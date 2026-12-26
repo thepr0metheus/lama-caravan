@@ -75,7 +75,7 @@ export class MachineModelsChoice {
     // How long each text may be, as the controller said it (/api/model-notes `limits`): null is a reading that did not say, and a box of that
     // page puts no limit on its field.
     this.limits = null;
-    // The text being written on this page (text-boxes.js TextBox): one box is open at a time, as on /models (its `noteEdit`), and the ones left for
+    // The text being written on this page (text-boxes.js TextBox): one box is open at a time, as on /models (its `writing`), and the ones left for
     // it with words in them wait in `boxes`.
     this.editing = null;
     this.boxes = new TextBoxes();

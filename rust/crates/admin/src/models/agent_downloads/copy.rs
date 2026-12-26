@@ -3,6 +3,7 @@
 //! alone may be a download cut short and renamed, a copy written over, or one put there by hand.
 
 use super::super::downloads::{DownloadFile, Downloads};
+use super::super::hf::Namesakes;
 use super::super::verify::{CopyProofs, ModelVerify};
 use crate::app::App;
 use rules::Coerce;
@@ -102,6 +103,11 @@ impl<'app> CopyLook<'app> {
         Self { app, repo: repo.to_string(), jobs, checking }
     }
 
+    /// The library's folder of a row of the hub's listing.
+    pub(super) fn folder(repo: &str, row: &Value) -> String {
+        DownloadFile::library_folder(repo, &Coerce::text(row.get(Namesakes::FIELD)), &Coerce::text(row.get("quant")))
+    }
+
     /// The sha256 the hub's listing gives a file; none where it gives none.
     pub(super) fn hub_sha256(row: &Value) -> Option<String> {
         Some(Coerce::text(row.get("oid"))).filter(|oid| oid.len() == 64)
@@ -113,7 +119,7 @@ impl<'app> CopyLook<'app> {
             source_url: None,
             path: Coerce::text(row.get("path")),
             name: Coerce::text(row.get("name")),
-            dest_dir: DownloadFile::library_folder(&self.repo, &Coerce::text(row.get("quant"))),
+            dest_dir: Self::folder(&self.repo, &row),
             // absent-ok: a size the hub did not say is no promise; such a file is never a copy.
             size: Coerce::whole(row.get("size")),
             sum: None,

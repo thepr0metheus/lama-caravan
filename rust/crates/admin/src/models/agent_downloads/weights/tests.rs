@@ -688,6 +688,31 @@ fn a_file_its_source_did_not_read_at_the_revision_it_is_fetched_at_refuses_the_s
     }
 }
 
+/// Two places of a set may name one repository at two revisions, and a file of the one then lands where the other's does: the set is refused in words that
+/// name the place, before anything is fetched (issue #772).
+#[test]
+fn a_set_with_two_files_at_one_place_is_refused_before_anything_is_fetched() {
+    let (mut table, files) = voice_clone_summed();
+    let other = "0".repeat(40);
+    let mut source = table["sources"]["coqui/XTTS-v2"].clone();
+    source["from"] = json!(source["from"].as_str().unwrap().replace("6c2b0d75eae4b7047358e3b6bd9325f857d43f77", &other));
+    table["sources"]["older"] = source;
+    let row = &mut table["rows"][0];
+    let mut twin = row["files"][0].clone();
+    twin["source"] = json!("older");
+    row["companions"] = json!([{"repo": row["repo"], "variant": row["variant"], "revision": other, "files": [twin]}]);
+    let stand = Stand::hub("voice-clone-one-place", &table, files);
+    let refused = stand.look(&WeightsSet::Model("xtts".to_string())).err().unwrap();
+    assert_eq!((refused.status, refused.code), (409, "cannot_check"));
+    let said = refused.answer()["error"].as_str().unwrap().to_string();
+    assert!(
+        said.starts_with("voice-clone xtts: two files of the request land at one place, XTTS-v2/coqui/default/config.json: "),
+        "{said}"
+    );
+    assert!(said.ends_with("; nothing of the set is fetched"), "{said}");
+    assert!(stand.origin.asked().is_empty() && Downloads::of(&stand.app).all().is_empty(), "negative: nothing fetched, no job");
+}
+
 /// The voice clone's table (#518) is the common format of a package's table (#437) and nothing of its own: a row a set, by the words of
 /// the package's choices in their order, the first the default an empty field takes; each place a repository of the hub pinned to a
 /// revision; each file sized and summed by the hub's own numbers, SHA-256 for a file in Git LFS, Git's blob id for any other, from a

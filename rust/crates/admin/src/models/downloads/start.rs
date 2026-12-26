@@ -17,7 +17,7 @@ pub struct Claim {
 
 impl Downloads<'_> {
     /// Starts a job; a running job for the same files is that job.
-    pub fn start(&self, repo: &str, files: Vec<DownloadFile>, models_dir: &str, token: &str) -> String {
+    pub fn start(&self, repo: &str, files: Landing, models_dir: &str, token: &str) -> String {
         self.start_with(repo, files, models_dir, token, |_, _| {})
     }
 
@@ -25,12 +25,12 @@ impl Downloads<'_> {
     pub(crate) fn start_with(
         &self,
         repo: &str,
-        files: Vec<DownloadFile>,
+        files: Landing,
         models_dir: &str,
         token: &str,
         accepted: impl FnOnce(&str, &mut Value),
     ) -> String {
-        let mut job = self.record(repo, &files, Map::new());
+        let mut job = self.record(repo, files.files(), Map::new());
         let mut jobs = self.jobs();
         let same = jobs.iter_mut().find(|(_, other)| {
             !Coerce::truthy(other.get("done"))
@@ -45,7 +45,7 @@ impl Downloads<'_> {
         accepted(&id, &mut job);
         jobs.insert(id.clone(), job);
         drop(jobs);
-        self.launch(&id, repo, files, models_dir, token);
+        self.launch(&id, repo, files.into_files(), models_dir, token);
         id
     }
 
@@ -98,19 +98,12 @@ impl Downloads<'_> {
     /// Claims `files` for one new job, its record carrying `signed` (who started it, for which store, what to check it by). A file a running
     /// job of any author fetches stays that job's and is named in `held`; the rest go to the new job. The look and the new record are one
     /// step under the jobs' lock, so two claims at once cannot both start the same file.
-    pub fn claim(
-        &self,
-        repo: &str,
-        files: Vec<DownloadFile>,
-        models_dir: &str,
-        token: &str,
-        signed: Map<String, Value>,
-    ) -> Claim {
+    pub fn claim(&self, repo: &str, files: Landing, models_dir: &str, token: &str, signed: Map<String, Value>) -> Claim {
         let mut held = Vec::new();
         let (id, rest) = {
             let mut jobs = self.jobs();
             let mut rest = Vec::new();
-            for file in files {
+            for file in files.into_files() {
                 let place = file.dest_path();
                 match Self::holding(&jobs, &place) {
                     Some((job, _)) => held.push((place, job.clone())),
@@ -151,14 +144,11 @@ impl Downloads<'_> {
             .sum()
     }
 
-    /// Starts the check a job asked for, and keeps its ID — or why it did not start — on the job.
+    /// Starts the check a job asked for, of its files where they landed, and keeps its ID — or why it did not start — on the job.
     pub(super) fn check_after(&self, job_id: &str, repo: &str) {
-        let files: Vec<Value> = self
-            .job(job_id)
-            .and_then(|job| job.get("verifyFiles").and_then(Value::as_array).cloned())
-            .into_iter()
-            .flatten()
-            .collect();
+        let job = self.job(job_id).unwrap_or_default(); // absent-ok: a job gone asked for no check
+        let listed = |key: &str| job.get(key).and_then(Value::as_array).cloned().unwrap_or_default(); // absent-ok: a job of the /hf page names no rows
+        let (files, places) = (listed("verifyFiles"), listed("filePaths"));
         if files.is_empty() {
             return;
         }
@@ -166,7 +156,8 @@ impl Downloads<'_> {
         let none = json!({});
         // absent-ok: a folder with no weight file in it holds none to check; the check then says so.
         let found = local.get("localFiles").unwrap_or(&none);
-        let fields = match ModelVerify::of(self.app).start(repo, &files, found, Vec::new()) {
+        let places: Vec<String> = places.iter().filter_map(Value::as_str).map(str::to_string).collect();
+        let fields = match ModelVerify::of(self.app).start_landed(repo, &files, found, &places) {
             Ok(check) => json!({"verifyJobId": check}),
             Err(error) => json!({"verifyError": error.message}),
         };

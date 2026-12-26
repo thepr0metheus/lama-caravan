@@ -224,7 +224,9 @@ impl<'app> HubBrowser<'app> {
         let is_weights = Self::checkpoint_weights;
         // Read before the plan is drawn: its `model_type` says which folders the engine reads beside the weights (issue #338).
         let config = if Self::plans_checkpoint(&st_files, &bundles) { self.repo_config(repo_id) } else { None };
-        let (st_files, other_files, other_weights) = self.sort_out(st_files, other_files, config.as_ref(), &bundles, weights);
+        let (st_files, other_files, mut other_weights) = self.sort_out(st_files, other_files, config.as_ref(), &bundles, weights);
+        let mut files = files;
+        Namesakes::mark(files.iter_mut().chain(&mut other_weights));
         let mut result = json!({"ok": true, "repo": repo_id, "files": files, "lastModified": last_modified});
         let Value::Object(fields) = &mut result else {
             return result;

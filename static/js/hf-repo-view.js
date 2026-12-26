@@ -3,8 +3,9 @@ import { CaravanIcon } from "./caravan-icons.js";
 // the chosen quant, the weights of a format the caravan does not read, the
 // model tree and everything else in the repository.
 //
-// Quants are grouped by bit depth, best first; the parts of a split quant
-// (-00001-of-00002 …) are one row, because nobody wants half of a model. The
+// Quants are grouped by bit depth, best first; a row is one file of the model,
+// and the parts of a split one (-00001-of-00002 …) are one row, because nobody
+// wants half of a model. Two models of one quant are two rows (issue #772). The
 // low ones (2- and 3-bit and below) sit folded. The companions — projectors and
 // MTP heads — are their own table, and the ones that go with the chosen quant
 // are marked: every mmproj, and the MTP whose own quant, read off its file
@@ -15,8 +16,12 @@ import { CaravanIcon } from "./caravan-icons.js";
 // Rendering only: the page owns the state and the requests.
 import { DIFFERS, compareLocalFile, freshMark } from "./model-freshness.js";
 import { escapeHtml } from "./utils.js";
-import { HfFormat, hfT, hfText } from "./hf-text.js";
+import { HfCopies } from "./hf-copies.js";
+import { HfFormat } from "./hf-format.js";
+import { hfT, hfText } from "./hf-text.js";
 import { HfDownloads } from "./hf-downloads.js";
+import { HfRows } from "./hf-rows.js";
+import { HfStanding } from "./hf-standing.js";
 import { ModelFits } from "./model-fits.js";
 const QUANT_RANK = {
   IQ1_S: 0.5, IQ1_M: 0.6,
@@ -77,8 +82,6 @@ const QUANT_IN_NAME_RE = new RegExp(
 //: The tail the parts of a split GGUF carry ("-00003-of-00006"): no part of the quant, which is why it is cut off before
 //: the name is read (HubMemory::quant_of). contract/hf_quant.json is the one table both copies are run against.
 const SHARD_TAIL_RE = /-\d{5}-of-\d{5}(?=\.gguf$)/i;
-//: How bad a copy's standing is: a row of parts shows its worst part.
-const FRESH_ORDER = { size: 3, date: 3, unknown: 2, same: 1 };
 //: What a verify of a checkpoint can find besides a file that matches, worst first, with the
 //: word that counts it. A file the hub gave no hash for ("size-only") matched by size, which is
 //: not a match: it is counted apart and the mark stays a "?".
@@ -165,11 +168,11 @@ export class HfQuant {
 }
 
 export class HfRepoView {
-  // The repository's files, shaped for the page: quant rows grouped by bits,
-  // companions, and model files with no quant at all.
+  // The repository's files, shaped for the page: a row per model file (hf-rows.js) grouped by bits, companions, and model files with no
+  // quant at all.
   static shape(facts) {
     const files = facts.files || [];
-    const rows = new Map();
+    const own = [];
     const loose = [];
     const companions = [];
     for (const f of files) {
@@ -177,18 +180,15 @@ export class HfRepoView {
       // tokenizer of LFM2.5-Audio, which the library has hidden since #146, stood here as a model with a Q8_0 badge of its own).
       if (f.kind !== "model") { companions.push(f); continue; }
       if (!f.quant) { loose.push(f); continue; }
-      if (!rows.has(f.quant)) rows.set(f.quant, { quant: f.quant, files: [] });
-      rows.get(f.quant).files.push(f);
+      own.push(f);
     }
-    const quants = [...rows.values()].map((row) => {
-      row.files.sort((a, b) => String(a.name).localeCompare(String(b.name)));
-      row.size = row.files.reduce((sum, f) => sum + (Number(f.size) || 0), 0);
+    const quants = HfRows.of(own);
+    for (const row of quants) {
       row.rank = HfQuant.rank(row.quant);
       row.bits = HfQuant.bits(row.quant);
       row.low = HfQuant.isLow(row.quant);
-      row.date = row.files.map((f) => f.date || "").sort().pop() || "";
-      return row;
-    }).sort((a, b) => (b.rank - a.rank) || (b.size - a.size));
+    }
+    quants.sort((a, b) => (b.rank - a.rank) || (b.size - a.size));
     const groups = [];
     for (const row of quants) {
       let group = groups.find((g) => g.bits === row.bits);
@@ -236,39 +236,18 @@ export class HfRepoView {
   }
 
   // How our copy of one file stands against HF: a hash result wins over the
-  // size-and-date guess.
+  // size-and-date guess. A copy that may be another file of the same name stands
+  // as unknown, whatever its size says, and is marked so (`namesake`, issue #772).
   static fresh(facts, file, verified) {
-    const meta = (facts.localFiles || {})[file.name];
-    const check = verified && verified[file.name];
+    const here = facts.here(file), compared = compareLocalFile(here?.meta, file), read = here?.meta?.sha256;
+    const kept = HfCopies.shares(file) && read && file.oid ? { state: read === file.oid ? "same" : "differs" } : null;
+    const check = (verified && verified[HfCopies.key(file)]) || kept;
+    if (here && !here.sure && check?.state !== "same") return { ...compared, state: "unknown", namesake: true };
     if (check) {
       const state = { same: "same", differs: "size", unknown: "unknown", unreadable: "unknown" }[check.state] || "unknown";
-      return { state, detail: compareLocalFile(meta, file).detail, verified: check.state };
+      return { state, detail: compared.detail, verified: check.state };
     }
-    return compareLocalFile(meta, file);
-  }
-
-  static freshTitle(fresh) {
-    const d = fresh.detail || {};
-    const ours = `${hfT("freshOurs")}: ${d.localSize ? HfFormat.bytes(d.localSize) : "?"}${d.localDate ? ` · ${d.localDate}` : ""}`;
-    const theirs = `${hfT("freshTheirs")}: ${d.remoteSize ? HfFormat.bytes(d.remoteSize) : "?"}${d.remoteDate ? ` · ${d.remoteDate}` : ""}`;
-    let head;
-    if (fresh.verified) {
-      head = { same: hfT("verifiedSame"), differs: hfT("verifiedDiffers"), unknown: hfT("verifiedUnknown"), unreadable: hfT("verifiedUnreadable") }[fresh.verified] || hfT("verifiedUnknown");
-    } else {
-      head = { size: hfT("freshSize"), date: hfT("freshDate"), unknown: hfT("freshUnknown"), same: hfT("freshSame") }[fresh.state] || "";
-    }
-    return `${head}\n${ours}\n${theirs}`;
-  }
-
-  static freshWord(state) {
-    if (state === "size" || state === "date") return hfT("freshWordDiffers");
-    if (state === "unknown") return hfT("freshWordUnknown");
-    return hfT("freshWordSame");
-  }
-
-  // The colour class of a standing: another build is amber, whatever made it so.
-  static freshClass(fresh) {
-    return fresh.state === "size" || fresh.state === "date" ? "is-differs" : `is-${fresh.state}`;
+    return compared;
   }
 
   // How one copy of a checkpoint stands after a verify, or null while it says nothing yet: a
@@ -290,47 +269,36 @@ export class HfRepoView {
     return { folder, label: folder.split("/").pop(), state: wrong ? "size" : unproven ? "unknown" : "same", parts };
   }
 
-  // The worst standing among the local parts of one row decides the row.
+  // The standing of a row by the parts of it on this disk; null for none.
   static rowFresh(facts, row, verified) {
-    let worst = null;
-    for (const f of row.files) {
-      if (!facts.localNames || !facts.localNames.has(f.name)) continue;
-      const fresh = HfRepoView.fresh(facts, f, verified);
-      if (!worst || (FRESH_ORDER[fresh.state] || 0) > (FRESH_ORDER[worst.state] || 0)) worst = fresh;
-    }
-    return worst;
+    return HfStanding.of(row, row.files.filter((f) => facts.here(f)).map((f) => HfRepoView.fresh(facts, f, verified)));
   }
 
   // A copy in a library — a move carried it to a NAS share — held against
   // Hugging Face the same way as ours: by size and day. The first library's
   // copy is compared; the places name every library holding one.
   static libraryFresh(facts, file) {
-    const copies = facts.inLibrary(file.name);
-    if (!copies.length) return null;
-    return { ...compareLocalFile(copies[0], file), places: copies.map((copy) => copy.store.name) };
+    const found = facts.inLibrary(file);
+    if (!found) return null;
+    const compared = compareLocalFile(found.copies[0], file);
+    return { ...compared, ...(found.sure ? {} : { state: "unknown", namesake: true }), places: found.copies.map((copy) => copy.store.name) };
   }
 
-  // A row of parts in libraries: the worst part's standing, every library named.
+  // A row of parts in libraries: by the same rule, every library named.
   static rowLibraryFresh(facts, row) {
-    let worst = null;
-    const places = new Set();
-    for (const f of row.files) {
-      const fresh = HfRepoView.libraryFresh(facts, f);
-      if (!fresh) continue;
-      fresh.places.forEach((place) => places.add(place));
-      if (!worst || (FRESH_ORDER[fresh.state] || 0) > (FRESH_ORDER[worst.state] || 0)) worst = fresh;
-    }
-    return worst ? { ...worst, places: [...places] } : null;
+    const here = row.files.map((f) => HfRepoView.libraryFresh(facts, f)).filter(Boolean);
+    const worst = HfStanding.of(row, here);
+    return worst && { ...worst, places: [...new Set(here.flatMap((fresh) => fresh.places))] };
   }
 
   // Whether we already have a file, and where: "disk" (this one), "library" (one a move carried it to) or null. A copy that is the
   // build HF has now, or whose standing cannot be told (a "?"), is not downloaded again: the box on it stays empty and shut (the
   // owner, 2026-10-18: "do not let the box be ticked on files that are already downloaded here, so as not to download them twice").
-  // A copy that differs from HF's — by size, by date or by a verify, the ⇪ — is the one case left: a newer build can still be
-  // downloaded over it, after the page's question.
+  // A copy that differs from HF's — by size, by date or by a verify, the ⇪ — can still be written over by a newer build, after the
+  // page's question; and a copy that may be another file of the same name shuts no box: this file has a folder of its own to land in.
   static haveIt(facts, file, verified) {
-    const settled = (fresh) => !!fresh && !DIFFERS.includes(fresh.state);
-    if (facts.localNames && facts.localNames.has(file.name) && settled(HfRepoView.fresh(facts, file, verified))) return "disk";
+    const settled = (fresh) => !!fresh && !fresh.namesake && !DIFFERS.includes(fresh.state);
+    if (facts.here(file) && settled(HfRepoView.fresh(facts, file, verified))) return "disk";
     return settled(HfRepoView.libraryFresh(facts, file)) ? "library" : null;
   }
 
@@ -363,7 +331,7 @@ export class HfRepoView {
 
   // state: { picks: Set of paths, lowOpen: Set of bits, benchOpen, treeOpen,
   //          otherOpen, verify: { running, pct } | null, verified: {name: {state}},
-  //          loading, error }
+  //          deleting: Set of names, loading, error }
   html(facts, state) {
     if (!facts) return `<div class="hfp-empty">${escapeHtml(hfT("selectRepo"))}</div>`;
     const head = this.headHtml(facts, state);
@@ -435,10 +403,11 @@ export class HfRepoView {
   // (`folder`), and says why when the repository is no whole model by the table's rule. The row and its button carry the folder.
   checkpointHtml(facts, state = {}) {
     const verified = (state.verifiedCheckpoints || []).map((copy) => this.copyCheckHtml(copy)).join("");
-    return facts.checkpoints.map((checkpoint) => this.downloadFolderHtml(checkpoint)).join("") + verified;
+    return facts.checkpoints.map((checkpoint) => this.downloadFolderHtml(checkpoint, facts, state)).join("") + verified;
   }
 
-  downloadFolderHtml(checkpoint) {
+  // The folder that lies on this disk has a bin, as a file has (issue #772): its row could only download it.
+  downloadFolderHtml(checkpoint, facts, state) {
     if (checkpoint.error) return `<p class="hfp-note">${escapeHtml(checkpoint.error)}</p>`;
     if (!checkpoint.whole) return "";
     const table = checkpoint.kind === "table";
@@ -449,8 +418,9 @@ export class HfRepoView {
     return `<div class="hfp-checkpoint" data-t="hf-checkpoint" data-t-id="${escapeHtml(table ? checkpoint.folder : checkpoint.kind)}">`
       + badge
       + `<span class="hfp-checkpoint-name">${escapeHtml(title)}</span>`
-      + `<span class="hfp-num">${escapeHtml(HfFormat.bytes(checkpoint.totalSize))}</span><span class="grow"></span>`
-      + `<button type="button" class="hfp-btn" data-act="checkpoint" data-kind="${checkpoint.kind}"${folder} data-t="hf-checkpoint-download" aria-label="${escapeHtml(`${hfT("a11yDownloadCheckpoint")}: ${checkpoint.name}`)}">${CaravanIcon.html("download")} ${escapeHtml(hfT("a11yStartDownload"))}</button></div>`;
+      + `<span class="hfp-num">${escapeHtml(HfFormat.bytes(checkpoint.totalSize))}</span><span class="hfp-checkpoint-acts">`
+      + this.folderBinHtml(facts.foldersOf(checkpoint).map((one) => one.path), state)
+      + `<button type="button" class="hfp-btn" data-act="checkpoint" data-kind="${checkpoint.kind}"${folder} data-t="hf-checkpoint-download" aria-label="${escapeHtml(`${hfT("a11yDownloadCheckpoint")}: ${checkpoint.name}`)}">${CaravanIcon.html("download")} ${escapeHtml(hfT("a11yStartDownload"))}</button></span></div>`;
   }
 
   copyCheckHtml(copy) {
@@ -458,7 +428,7 @@ export class HfRepoView {
     if (!check) return "";
     const more = (names) => names.slice(0, CHECKPOINT_NAMES).join(", ") + (names.length > CHECKPOINT_NAMES ? ", …" : "");
     const title = [check.folder, ...check.parts.filter((part) => part.names.length).map((part) => `${part.text}: ${more(part.names)}`)].join("\n");
-    const mark = `<span class="hfp-fresh ${HfRepoView.freshClass(check)} is-verified">${freshMark(check)}</span>`;
+    const mark = `<span class="hfp-fresh ${HfStanding.tone(check)} is-verified">${freshMark(check)}</span>`;
     return `<p class="hfp-note" data-t="hf-checkpoint-verified" data-t-id="${escapeHtml(check.folder)}" title="${escapeHtml(title)}">`
       + `${mark} ${escapeHtml(check.label)} · ${escapeHtml(check.parts.map((part) => part.text).join(" · "))}</p>`;
   }
@@ -469,13 +439,13 @@ export class HfRepoView {
       return facts.checkpoints.length ? "" : `<div class="hfp-empty">${escapeHtml(hfT("noGguf"))}</div>`;
     }
     const picked = new Set(state.picks || []);
-    const pickedQuants = shape.groups.flatMap((g) => g.rows).filter((row) => HfRepoView.rowOn(facts, row, picked, state.verified)).map((row) => row.quant);
+    const pickedQuants = [...new Set(shape.groups.flatMap((g) => g.rows).filter((row) => HfRepoView.rowOn(facts, row, picked, state.verified)).map((row) => row.quant))];
     const rec = HfRepoView.recommended(facts, pickedQuants);
     let body = "";
     for (const group of shape.groups) {
       const open = !group.low || (state.lowOpen && state.lowOpen.has(group.bits));
       if (group.low) {
-        const names = group.rows.map((r) => r.quant).join(", ");
+        const names = [...new Set(group.rows.map((r) => r.quant))].join(", ");
         body += `<tr class="hfp-bits is-low"><td colspan="7"><button type="button" class="hfp-fold" data-act="low" data-bits="${group.bits}" data-t="hf-low-toggle" data-t-id="${group.bits}" aria-expanded="${open}">`
           + `${open ? CaravanIcon.html("down") : CaravanIcon.html("right")} ${escapeHtml(hfT("bitsLow", { n: group.bits || "?", count: group.rows.length }))}`
           + `${open ? "" : ` <span class="hfp-fold-names">${escapeHtml(names)}</span>`}</button></td></tr>`;
@@ -516,22 +486,35 @@ export class HfRepoView {
   // `fetchPaths`: the paths of this row whose copy differs from HF — beside the ⇪ stands "fetch new", the same button /models
   // has (issue #266), so the operator need not tick the row and run the general download to update one file.
   diskCellHtml(fresh, library = null, fetchPaths = null) {
-    const cls = HfRepoView.freshClass;
+    const cls = HfStanding.tone;
     const parts = [];
     if (fresh) {
-      parts.push(`<span class="hfp-fresh ${cls(fresh)}${fresh.verified ? " is-verified" : ""}" title="${escapeHtml(HfRepoView.freshTitle(fresh))}">`
-        + `${freshMark(fresh)} ${escapeHtml(HfRepoView.freshWord(fresh.state))}</span>`);
+      parts.push(`<span class="hfp-fresh ${cls(fresh)}${fresh.verified ? " is-verified" : ""}" title="${escapeHtml(HfStanding.title(fresh))}">`
+        + `${HfStanding.html(fresh)}</span>`);
       if (fetchPaths && fetchPaths.length && DIFFERS.includes(fresh.state)) {
         parts.push(`<button type="button" class="hfp-fetch-new" data-act="fetch-new" data-paths="${escapeHtml(JSON.stringify(fetchPaths))}"`
           + ` data-t="hf-fetch-new" data-t-id="${escapeHtml(fetchPaths[0])}" title="${escapeHtml(hfT("mdlStagedGetTip"))}">${escapeHtml(hfT("mdlStagedGet"))}</button>`);
       }
     }
     if (library) {
-      const title = `${hfT("inLibrary", { places: library.places.join(", ") })}\n${HfRepoView.freshTitle(library)}`;
+      const title = `${hfT("inLibrary", { places: library.places.join(", ") })}\n${HfStanding.title(library)}`;
       parts.push(`<span class="hfp-fresh hfp-in-lib ${cls(library)}" data-t="hf-file-in-library" title="${escapeHtml(title)}">`
-        + `${CaravanIcon.html("library")} ${freshMark(library)}${fresh ? "" : ` ${escapeHtml(HfRepoView.freshWord(library.state))}`}</span>`);
+        + `${CaravanIcon.html("library")} ${HfStanding.html(library, !!fresh)}</span>`);
     }
     return parts.join(" ");
+  }
+
+  // The bin of a row, over what of it lies on this disk, `names` as the page calls each (`copiesOf`); none for none. While one of them is being
+  // deleted (`state.deleting`) the bin is off, with the mark of work on it, whatever has the page drawn meanwhile (issue #772).
+  binHtml(names, state, says = hfT("deleteLocalTitle"), shut = "") {
+    if (!names.length) return "";
+    const busy = names.some((name) => state.deleting?.has(name)), off = busy ? " disabled" : shut && ' aria-disabled="true"';
+    return `<button type="button" class="hfp-icon-btn${busy ? " btn-busy" : ""}" data-act="delete" data-names="${escapeHtml(JSON.stringify(names))}" data-t="hf-file-delete" data-t-id="${escapeHtml(names[0])}" title="${escapeHtml(shut || says)}" aria-label="${escapeHtml(shut ? `${says}. ${shut}` : says)}"${off}>${CaravanIcon.html("delete")}</button>`;
+  }
+
+  // The bin of a folder names it. While a download writes into the folder the bin is off, and pressed all the same it says why: a phone has no hover.
+  folderBinHtml(folders, state) {
+    return this.binHtml(folders, state, `${hfT("deleteWord")}: ${folders.join(", ")}`, folders.some((path) => state.landing?.(path)) ? hfT("deleteLanding") : "");
   }
 
   quantRowHtml(facts, row, picked, state) {
@@ -542,17 +525,17 @@ export class HfRepoView {
     const fresh = HfRepoView.rowFresh(facts, row, state.verified);
     const library = HfRepoView.rowLibraryFresh(facts, row);
     const differsPaths = row.files.filter((f) => DIFFERS.includes((HfRepoView.fresh(facts, f, state.verified) || {}).state)).map((f) => f.path);
-    const local = row.files.filter((f) => facts.localNames && facts.localNames.has(f.name));
+    const local = row.files.filter((f) => facts.here(f)?.sure);
     const paths = JSON.stringify(open.map((f) => f.path));
     const cls = ["hfp-q", on ? "is-picked" : "", local.length ? "is-local" : library ? "is-library" : "", row.low ? "is-low" : ""].filter(Boolean).join(" ");
-    const del = local.length
-      ? `<button type="button" class="hfp-icon-btn" data-act="delete" data-names="${escapeHtml(JSON.stringify(local.map((f) => f.name)))}" data-t="hf-file-delete" data-t-id="${escapeHtml(local[0].name)}" title="${escapeHtml(hfT("deleteLocalTitle"))}" aria-label="${escapeHtml(hfT("deleteLocalTitle"))}">${CaravanIcon.html("delete")}</button>`
-      : "";
+    const del = this.binHtml(local.map(HfCopies.key), state);
     const parts = row.files.length > 1 ? ` <span class="hfp-parts">×${row.files.length}</span>` : "";
-    return `<tr class="${cls}" data-t="hf-quant" data-t-id="${escapeHtml(row.quant)}">`
-      + `<td${note}><input type="checkbox" class="hfp-check" data-act="pick" data-paths="${escapeHtml(paths)}" data-t="hf-file-check" data-t-id="${escapeHtml(row.files[0].path)}"${on ? " checked" : ""}${shut ? " disabled" : ""} aria-label="${escapeHtml(`${hfT("selectForDownload")}: ${row.quant}`)}"${note}></td>`
-      + `<td class="q">${escapeHtml(row.quant)}${parts}</td>`
-      + `<td class="fn" title="${escapeHtml(row.files.map((f) => f.path).join("\n"))}">${escapeHtml(row.files[0].name)}</td>`
+    const twin = row.twin ? `<span class="hfp-twin" title="${escapeHtml(row.twin)}">${escapeHtml(row.twin)}</span>` : "";
+    const called = [row.quant, row.twin].filter(Boolean).join(" · ");
+    return `<tr class="${cls}" data-t="hf-quant" data-t-id="${escapeHtml(row.id)}">`
+      + `<td${note}><input type="checkbox" class="hfp-check" data-act="pick" data-paths="${escapeHtml(paths)}" data-t="hf-file-check" data-t-id="${escapeHtml(row.files[0].path)}"${on ? " checked" : ""}${shut ? " disabled" : ""} aria-label="${escapeHtml(`${hfT("selectForDownload")}: ${called}`)}"${note}></td>`
+      + `<td class="q">${escapeHtml(row.quant)}${parts}${twin}</td>`
+      + `<td class="fn" title="${escapeHtml(row.files.map((f) => f.path).join("\n"))}">${escapeHtml(HfCopies.key(row.files[0]))}</td>`
       + `<td class="r">${escapeHtml(HfFormat.bytes(row.size))}</td>`
       + `<td>${this.diskCellHtml(fresh, library, differsPaths)}</td>`
       + `<td class="hfp-muted" title="${escapeHtml(row.date)}">${escapeHtml(hfText.ago(row.date))}</td>`
@@ -563,20 +546,18 @@ export class HfRepoView {
     const shut = !!HfRepoView.haveIt(facts, f, state.verified);
     const note = shut ? ` title="${escapeHtml(HfRepoView.haveNote(facts, [f], state.verified))}"` : "";
     const on = !shut && picked.has(f.path);
-    const local = facts.localNames && facts.localNames.has(f.name);
-    const fresh = local ? HfRepoView.fresh(facts, f, state.verified) : null;
+    const here = facts.here(f), local = here?.sure;
+    const fresh = here ? HfRepoView.fresh(facts, f, state.verified) : null;
     const library = HfRepoView.libraryFresh(facts, f);
     const differsPaths = fresh && DIFFERS.includes(fresh.state) ? [f.path] : [];
     const isRec = rec.has(f.path);
     const cls = ["hfp-q", on ? "is-picked" : "", local ? "is-local" : library ? "is-library" : "", isRec ? "is-rec" : ""].filter(Boolean).join(" ");
     const kind = f.kind === "mmproj" ? `${CaravanIcon.html("projector")} mmproj` : f.kind === "mtp" ? `${CaravanIcon.html("mtp")} mtp` : escapeHtml(f.kind);
-    const del = local
-      ? `<button type="button" class="hfp-icon-btn" data-act="delete" data-names="${escapeHtml(JSON.stringify([f.name]))}" data-t="hf-file-delete" data-t-id="${escapeHtml(f.name)}" title="${escapeHtml(hfT("deleteLocalTitle"))}" aria-label="${escapeHtml(hfT("deleteLocalTitle"))}">${CaravanIcon.html("delete")}</button>`
-      : "";
+    const del = this.binHtml(local ? [HfCopies.key(f)] : [], state);
     return `<tr class="${cls}" data-t="hf-file" data-t-id="${escapeHtml(f.path)}">`
       + `<td${note}><input type="checkbox" class="hfp-check" data-act="pick" data-paths="${escapeHtml(JSON.stringify([f.path]))}" data-t="hf-file-check" data-t-id="${escapeHtml(f.path)}"${on ? " checked" : ""}${shut ? " disabled" : ""} aria-label="${escapeHtml(`${hfT("selectForDownload")}: ${f.name}`)}"${note}></td>`
       + `<td class="q">${f.kind === "model" ? escapeHtml(f.quant || "—") : `<span class="hfp-badge is-${escapeHtml(f.kind)}">${kind}</span>`}</td>`
-      + `<td class="fn" title="${escapeHtml(f.path)}">${escapeHtml(f.name)}</td>`
+      + `<td class="fn" title="${escapeHtml(f.path)}">${escapeHtml(HfCopies.key(f))}</td>`
       + `<td class="r">${escapeHtml(HfFormat.bytes(f.size))}</td>`
       + `<td>${this.diskCellHtml(fresh, library, differsPaths)}${isRec ? ` <span class="hfp-rec">${escapeHtml(hfT("recLabel"))}</span>` : ""}</td>`
       + `<td class="hfp-muted" title="${escapeHtml(f.date || "")}">${escapeHtml(hfText.ago(f.date))}</td>`
@@ -597,12 +578,12 @@ export class HfRepoView {
       const on = picked.has(f.path);
       return `<tr class="hfp-q${on ? " is-picked" : ""}" data-t="hf-other-weight" data-t-id="${escapeHtml(f.path)}">`
         + `<td><input type="checkbox" class="hfp-check" data-act="pick" data-paths="${escapeHtml(JSON.stringify([f.path]))}" data-t="hf-file-check" data-t-id="${escapeHtml(f.path)}"${on ? " checked" : ""} aria-label="${escapeHtml(`${hfT("selectForDownload")}: ${f.name}`)}"></td>`
-        + `<td class="fn" title="${escapeHtml(f.path)}">${escapeHtml(f.name)}</td>`
+        + `<td class="fn" title="${escapeHtml(f.path)}">${escapeHtml(HfCopies.key(f))}</td>`
         + `<td class="r">${escapeHtml(HfFormat.bytes(f.size))}</td></tr>`;
     }).join("");
     const cols = `<colgroup><col class="c-check"><col class="c-file"><col class="c-size"></colgroup>`;
-    // Every one lands where a file with no quant does: the folder the download itself names.
-    const folder = HfDownloads.destDir(facts.id, rows[0]);
+    // Every one lands where a file with no quant does, or in the folder of its own: the ones the download itself names.
+    const folder = [...new Set(rows.map((f) => HfDownloads.destDir(facts.id, f)))].join("/, ");
     return `<div class="hfp-sect" data-t="hf-other-weights"><span>${escapeHtml(hfT("otherWeightsTitle"))}</span>`
       + `<em>· ${rows.length} · ${escapeHtml(HfFormat.bytes(bytes))}</em></div>`
       + `<table class="hfp-files">${cols}<tbody>${body}</tbody></table>`

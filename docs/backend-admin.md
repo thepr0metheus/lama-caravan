@@ -675,6 +675,11 @@ machine's report by that id (`ServerCells::node_cell`), never by a port: a slot 
 port a running cell holds is the one its scout leased for this run. Until issue #237 the GC named a cell by its slot's
 port, every cell was `host:?`, and a running cell on a machine that reports was never found reading — a move and a
 rename went ahead under it.
+That mark is for the request (`withCells`): a person knows no assembly by it. The answers say the marks in words, `assemblies` (`Called`,
+`models/gc/called.rs`, issue #772): the name a client asks for the assembly by at its machine's entry (`rules::ModelName`) and the machine as the
+board calls it, «day (Studio)»; two that come out alike say their cells too. `GET /api/models/unused` has the words of every saved assembly, for the
+libraries' rows and a rename are told by them as well, `GET /api/hf/local-check` of those its rows name. The words of a file that stayed after a
+deletion (`params` of `kept`) name the assemblies so; its `error` keeps the marks. The controller's own launch config is no assembly and has no words.
 How a saved slot names its files is read in one place, `named_paths`: the slot's own `model`, the files its runner
 declares and the path its runner's model field names (any package's field since #437; vLLM's alone before). The path is read plain
 (`rules::StorePath::plain`, #763): `./M/x`, `M//x` and `M/a/../x` name the file `M/x`, for a start reads it by each of them and a machine keeps
@@ -795,14 +800,16 @@ assembly is lost while its file is still there. A machine that is off the board 
 assembly goes. A link goes as a link: the file it comes to is another path, which nobody was asked about.
 
 The answer: `{ok, deleted, freedGb, kept, cells, stopped, strata}`. `ok` is true only when everything went. `kept` says each path that stayed and why
-(`{path, error, key, params}`; `gcKeptRunning`, `gcKeptNamed`, `gcKeptLast`, or the disk's own words without a key), `error` says the first of them in one line,
+(`{path, error, key, params}`; `gcKeptRunning`, `gcKeptNamed`, `gcKeptLast`, `diskNeededByConfig` for the controller's own launch config, or the disk's own words
+without a key), `error` says the first of them in one line,
 `cells` the assemblies that went, `stopped` those that ran, were stopped and stay, `strata` the work copies of Strata on the machines.
 Until #762 the answer of a stop was not read, so a file went from under a server that still ran; and the first refusal ended the request with no
 word of the files that were gone already.
 
 A folder goes file by file, and the disk may refuse one in the middle. What is left is no whole model then, and `kept` says so (`Removed::InPart`, #768):
 `gcKeptInPart`, or `gcKeptInPartOf` with the assemblies that stay with it and may not start. What did go is in `freedGb`. Where nothing of the folder went,
-the disk's own words stand alone, as for a file.
+the disk's own words stand alone, as for a file. No list of the pages may show what is left, for it is no whole model, so the row of a folder that went in part
+names it: `left`, the paths in the folder of the files that are still there (#772).
 
 Owns: —.
 Key functions: `ModelGc::list_unused`, `ModelGc::delete`, `ModelGc::references`, `ModelGc::own_starts`, `ModelGc::losing`, `ModelGc::name_copies`, `holders`, `holders_in`,
@@ -1209,7 +1216,31 @@ the hub says of its bytes, read once by `HubHash`: `oid` (the LFS sha256, empty 
 `hf_local_check` says which files of a repository lie under `<models>/<model>/<author>/…`, each name with every place it lies at
 (`copies`: `path`, `sizeBytes`, `referencedBy`, `readBy`, said by the clean-up's own rule, `ModelGc::name_copies`): one name may lie in two quants, and
 what the page deletes is paths (#762; `### How a model's file goes`). It also names `checkpointFolders` — the folders there that hold safetensors weights —
-which is all the page needs to offer the verify for a repo with no GGUF file.
+which is all the page needs to offer the verify for a repo with no GGUF file — and `folders`: the models of the repository that are folders here, a
+checkpoint or a folder of a package's table, each with its path, its weight and who loses it, told with the files' copies out of
+one reading of the saved cells (#772): the row of such a model on the page only downloaded it, said nothing of the folder on the disk and had no bin.
+They come of the walk a deletion takes its folders from (`ModelTables::dirs`), so a folder behind a link and one inside another model's folder are not
+among them: a deletion refuses both. `linkedFrom` says which paths of the library lead to a folder, or into it, by a link (`Shelf::ways`): it is the copy
+of another model as well, and the page draws no bin for it.
+The name of the repository says the folder, so one with a step in it (`..`) is refused (#772).
+
+**Two files of one name (#772).** A repository may keep `full/unet.gguf` beside `small/unet.gguf`. Everything knew a file by its name without the
+folder: both went to `<model>/<author>/default/unet.gguf`, the second over the first, and one copy on the disk stood for the two.
+`models/hf/namesakes.rs` holds both halves of the rule, and nothing asks by the name alone any more.
+
+- *Where it lands.* `Namesakes::mark` writes `variant` on the listing's rows whose name another row has: the last folder of the path, the whole path
+  joined by `-` where that folder is another's too, empty for the one at the repository's root. `DownloadFile::library_folder` puts it in place of the
+  quant. A folder's name passes the check every part of a place passes; one that does not is no folder of its own. Nor is one called by the quant of the
+  name, or `default` (`DownloadFile::shared_folder`), in whatever case of letters: every file of the name landed there before #772, so the folder tells
+  none of them. Such a file lands where it did, and its copy is told by the sum and the size. The cases: `scripts/fixtures/hf-dest-dir-cases.json`.
+- *Two files at one place.* A download is started with a `Landing` and with nothing else (`Downloads::start_with`, `claim`), and `Landing::of` refuses two
+  files of one place in words that name both. So the page, an agent, an import by links and the resume of a job are all refused by the one rule.
+- *Which file a copy is.* `Namesakes::origin` asks in this order: the sum a check read in it (`CopyProofs`), the folder a namesake has for its own, the
+  size when one of them alone has it. When none of these tells, the copy is one of them or an older build of one: no file says that it is here,
+  the watcher fetches nothing over it, and nothing deletes it by that file's bin. The cases: `contract/hf_namesakes.json`.
+
+A copy that is in `default` from before stays there: a move would take a file from under an assembly that names it. The page (`HfCopies`,
+`HfDownloads.destDir`), the watcher, the check of content and an agent's downloads go by this one rule.
 Owns: `_hf_cache` (TtlCache 300s).
 Key functions: `hf_search`, `hf_list_files`, `hf_local_check`, `_hf_request`
 (shared by benchmarks).
@@ -1259,7 +1290,7 @@ name and config.json at download time and a gated repo's cannot be read, so toda
 the one the copy was filed under); it looks and stats, and reads nothing. `CheckpointFile` decides a
 file's row — `same`, `differs`, `wrong-size`, `missing`, `size-only` (the hub gave no hash: checked by
 size only, and the row says so) or `unreadable` — and says which rows need the hash computed.
-`CheckpointResult` is what a job knows of one copy as its rows come in, with a `summary` that counts
+`CheckpointResult` (`verify/job.rs`) is what a job knows of one copy as its rows come in, with a `summary` that counts
 what is still `pending`.
 Owns: —.
 Key functions: `CheckpointFinder.copies`, `CheckpointFile.settled`, `CheckpointFile.judged`.
@@ -1267,8 +1298,12 @@ Key functions: `CheckpointFinder.copies`, `CheckpointFile.settled`, `CheckpointF
 ## `models/verify.rs`
 
 Checking local files against Hugging Face by content, on a button press. A job runs in a thread with
-progress in bytes; one job per repository. GGUF files are hashed against the LFS sha256 (`files`, by
-name: `same`, `differs`, `unknown`, `unreadable`, each with the `hash` kind the hub gave). A
+progress in bytes; one job per repository (`models/verify/job.rs`). A start during a check gives its files to the job that
+runs, which reads them too; one it took before is read again only when it was written since (#772: a download that ended
+while its repository was being checked asked for a check of its files, and the running job, done with its own, said it was over).
+The look for the next file and the end of a job are one step under the jobs' lock. GGUF files are hashed against the LFS sha256 (`files`, by
+name, or by the path in the repository where another file has that name: `same`, `differs`, `unknown`, `unreadable`, each with the
+`hash` kind the hub gave). Of several files of one name a download's check reads what landed (`start_landed`), and the button reads every copy. A
 safetensors repository answers in `checkpoints`, one entry per folder holding a copy: a missing file
 is named, a file of another size is named without being read, a file whose hash the hub gave is
 compared (the sha256 of an LFS file, the git blob id of an ordinary one), and one whose hash is
@@ -1625,7 +1660,8 @@ The word is the controller's (`models/unpaired.rs`), which sees every library an
   put back to a release before it does, so the word stays in the protocol and on the page («stays for now»).
 - `needed`: a saved assembly of any machine reads the file, and no library has it by its path. The rule of `models/gc/owners.rs` says who reads
   what, the same one by which files are deleted on /models and /hf. It reads the assembly's path plain (`models/gc.rs`, above).
-- `moved`: a file of the same name and size lies in another folder of a library, or of the models folder.
+- `moved`: a file of the same name and size lies in another folder of a library, or of the models folder. A folder behind a link is one of
+  them (#772). Each folder is read once, however many links lead to it.
 - `unknown`: the models folder or a library did not answer, is empty, is not the library it was, or could not be read to its end just now; the
   file is on its way into it; its place is a link that leads nowhere, or a folder on the way to it is a link to a disk that is away; the
   caravan did not read its settings file (`Store::unread`); no library has the file, and no assembly is saved at all; the library's

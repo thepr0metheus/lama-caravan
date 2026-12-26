@@ -25,10 +25,12 @@ import { ModelHeads } from "./model-heads.js";
 import { ShelfWords } from "./model-places.js";
 import { ModelImportUI } from "./model-import.js";
 import { mountMoves } from "./model-moves.js";
+import { ModelOwners } from "./model-owners.js";
 import { RenamePlaces, RenameQuestion, RenameRule } from "./model-rename.js";
 import { mountStores } from "./model-stores.js";
 import { fetchQuestion as stagedQuestion, freshRowOf, stagedPost } from "./staged-fetch.js";
 import { ui } from "./state.js";
+import { TextBoxes } from "./text-boxes.js";
 import { $, api, escapeHtml, fmtGb, markPageState, toast, fillVersionChipFromHealth } from "./utils.js";
 //: The controller's own models directory, as the stores registry names it.
 const LOCAL_ID = "local";
@@ -73,10 +75,12 @@ const NOTE_FIELDS = [
     hooks: { box: 'data-t="models-comment"', add: 'data-t="models-comment-add"', edit: 'data-t="models-comment-edit"', input: 'data-t="models-comment-input"', save: 'data-t="models-comment-save"', cancel: 'data-t="models-comment-cancel"' } },
 ];
 
-// The comment being written on a model: whose it is and the words so far. They
+// The text being written on a model (text-boxes.js): the box that is open, null
+// for none, and those left for another with words in them (issue #772). They
 // are kept here and not in the markup, because the tree is drawn anew after
 // every answer and a box only the markup held would lose what was typed.
-const noteEdit = { model: "", field: "note", draft: "" };
+const writing = { box: null, boxes: new TextBoxes() };
+const isWriting = (model, field) => writing.box?.model === model && writing.box.field === field;
 // The box was just opened: the next drawing puts the cursor in it.
 let noteFocus = false;
 // The branches that were open before a filter or a name narrowed the list.
@@ -455,7 +459,8 @@ function draw() {
   // free to move — ⇢, at the row's right edge.
   const fileRow = (f, depth) => {
     const name = f.path.split("/").pop();
-    const usedBy = (f.referencedBy || []).join(", ");
+    const owners = new ModelOwners(f.referencedBy), called = ModelOwners.by(data);
+    const usedBy = [owners.names(called).join(", "), owners.ownConfig && t("diskNeededByConfig")].filter(Boolean).join(" · ");
     const way = moves ? moves.onWay(f.path) : null;
     // A rename on its way here: the row says so where the download buttons stand, and offers nothing that would argue with it.
     const renaming = moves ? moves.renaming(f.path) : null;
@@ -463,8 +468,8 @@ function draw() {
     // stopped, and the chip says the model may still travel.
     const used = f.referenced
       ? `<span class="mdl-used${readBy(f) ? "" : " parked"}"`
-        + ` title="${escapeHtml(readBy(f) ? usedBy : t("mdlUsedStopped", { names: usedBy }))}">`
-        + `${CaravanIcon.html("used")} ${escapeHtml(usedBy || "used")}</span>`
+        + ` title="${escapeHtml(readBy(f) ? usedBy : t("mdlUsedStopped", { names: owners.line(called) }))}">`
+        + `${CaravanIcon.html("used")} ${escapeHtml(usedBy)}</span>`
       : "";
     // data-t-id is the model's PATH, not its display name: the name is just
     // the last segment and two quantisations of the same model share it, so a
@@ -575,11 +580,11 @@ function draw() {
     + (noted && model !== noted.root ? ModelFits.chipsHtml(model, ModelFits.of(FITS.reading.fits, model), last?.engineIds, FITS.rows(noted.runners), t, { language: lang, day: ModelFits.day(lang) }) : "");
   const fieldHtml = (model, f) => {
     const text = textOf(model, f), id = escapeHtml(model), flag = f.field === "note" ? "" : ` data-note-field="${f.field}"`;
-    if (noteEdit.model === model && noteEdit.field === f.field) {
+    if (isWriting(model, f.field)) {
       return `<div class="mdl-note editing" ${f.hooks.box} data-t-id="${id}"><span class="mdl-note-head">${escapeHtml(t(f.head))}</span>`
         + `<textarea class="mdl-note-input" data-note-input ${f.hooks.input} data-t-id="${id}" maxlength="${Number(noted.limits?.[f.field] ?? noted.limit)}" rows="4"`
-        + ` placeholder="${escapeHtml(t(f.hint))}">${escapeHtml(noteEdit.draft)}</textarea>`
-        + `<span class="mdl-note-actions"><button class="mdl-mini save" type="button" data-note-save="${id}" ${f.hooks.save} data-t-id="${id}">${escapeHtml(t("save"))}</button>`
+        + ` placeholder="${escapeHtml(t(f.hint))}">${escapeHtml(writing.box.draft)}</textarea>`
+        + `<span class="mdl-note-actions"><button class="mdl-mini save" type="button" data-note-save="${id}" ${f.hooks.save} data-t-id="${id}"${writing.box.saving ? " disabled" : ""}>${escapeHtml(t("save"))}</button>`
         + `<button class="mdl-mini" type="button" data-note-cancel ${f.hooks.cancel} data-t-id="${id}">${escapeHtml(t("cancel"))}</button></span></div>`;
     }
     if (!text) return "";
@@ -592,7 +597,7 @@ function draw() {
     if (!noted || model === noted.root) return "";
     const id = escapeHtml(model);
     // What has no words yet is one line of buttons under the texts, with the like and the dislike.
-    const adds = NOTE_FIELDS.filter((f) => !textOf(model, f) && !(noteEdit.model === model && noteEdit.field === f.field))
+    const adds = NOTE_FIELDS.filter((f) => !textOf(model, f) && !isWriting(model, f.field))
       .map((f) => `<button class="mdl-mini" type="button" data-note-edit="${id}"${f.field === "note" ? "" : ` data-note-field="${f.field}"`} ${f.hooks.add} data-t-id="${id}">${CaravanIcon.html("add")} ${escapeHtml(t(f.add))}</button>`).join("");
     return NOTE_FIELDS.map((f) => fieldHtml(model, f)).join("")
       + `<div class="mdl-note mdl-note-foot">${adds}${ModelRating.buttonsHtml(model, ModelRating.of(noted.ratings, model), t, { cls: "mdl-rate", hook: 'data-t="models-rate"' })}`
@@ -956,14 +961,14 @@ function bindStagedButtons() {
     if (FITS.clicked(e.target)) return undefined;
     if (e.target.closest?.("[data-note-cancel]")) return closeNote();
     const save = e.target.closest?.("[data-note-save]");
-    if (save) return saveNote(save.dataset.noteSave, save);
+    if (save) return saveNote(save.dataset.noteSave);
     return undefined;
   });
-  // What is typed in the comment box is kept as it is typed (see noteEdit), and Escape lets it go.
+  // What is typed in the comment box is kept as it is typed (see `writing`), and Escape lets it go.
   tree.addEventListener("input", (e) => {
     if (FITS.typed(e.target)) return;
     const box = e.target.closest?.("[data-note-input]");
-    if (box) noteEdit.draft = box.value;
+    if (box && writing.box) writing.box.draft = box.value;
   });
   tree.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && e.target.closest?.("[data-note-input]")) closeNote();
@@ -983,27 +988,23 @@ async function askRename(btn) {
   const store = btn.dataset.renameStore;
   const places = RenamePlaces.of(last.data.files, last.libs && last.libs.libraries);
   const job = await RenameQuestion.ask({ path, store, folder: btn.dataset.renameScope === "folder",
-    place: moves ? moves.nameOf({ id: store }) : store, facts: places.facts(path) });
+    place: moves ? moves.nameOf({ id: store }) : store, facts: places.facts(path), name: ModelOwners.by(last.data) });
   if (!job) return;
   if (moves) await moves.refresh();
   await refresh({ force: true });
 }
 
-// The box of a text on a model opens with the words it has now.
+// The box of a text on a model opens with the words that were left in it, else with those the text has now.
 function openNote(model, field = "note") {
   const from = NOTE_FIELDS.find((f) => f.field === field).from;
   const kept = last && last.notes && last.notes[from] ? String(last.notes[from][model] || "") : "";
-  noteEdit.model = model;
-  noteEdit.field = field;
-  noteEdit.draft = kept;
+  writing.box = writing.boxes.turn(writing.box, model, field, kept);
   noteFocus = true;
   draw();
 }
 
 function closeNote() {
-  noteEdit.model = "";
-  noteEdit.field = "note";
-  noteEdit.draft = "";
+  writing.box = null;
   draw();
 }
 
@@ -1023,28 +1024,26 @@ async function rateModel(model, kind) {
 // Saves what was typed — one text of its field for the model, whatever its quants; an
 // empty box takes it away. The page keeps what the server says it
 // kept (it trims the ends), so the tree needs no second trip. A refusal says
-// why and leaves the box open with the words in it.
-async function saveNote(model, btn) {
-  if (noteEdit.model !== model) return;
-  btn.disabled = true;
-  const field = noteEdit.field;
+// why and leaves the box with the words in it, open or waiting for its turn.
+async function saveNote(model) {
+  const { box } = writing;
+  if (box?.model !== model || box.saving) return;
+  const { field, draft } = box;
+  box.saving = true;
+  draw();
+  let kept = null;
   try {
-    const res = await api("/api/model-notes", { method: "POST", body: { model, field, note: noteEdit.draft } });
-    const from = NOTE_FIELDS.find((f) => f.field === field).from;
-    if (last?.notes) {
-      const kept = (last.notes[from] ||= {});
-      if (res.note) kept[model] = res.note;
-      else delete kept[model];
-    }
-    toast(t(res.note ? "mdlNoteSaved" : "mdlNoteGone"));
-    noteEdit.model = "";
-    noteEdit.field = "note";
-    noteEdit.draft = "";
-    draw();
+    kept = String((await api("/api/model-notes", { method: "POST", body: { model, field, note: draft } })).note || "");
+    if (last?.notes) (last.notes[NOTE_FIELDS.find((f) => f.field === field).from] ||= {})[model] = kept;
+    toast(t(kept ? "mdlNoteSaved" : "mdlNoteGone"));
   } catch (err) {
     toast(String(err.message || err));
-    btn.disabled = false;
   }
+  if (box.answered(draft, kept)) {
+    writing.boxes.over(box);
+    if (writing.box === box) writing.box = null;
+  }
+  draw();
 }
 
 // Clears what narrows the list — the filter and the name — and keeps the place.
@@ -1174,8 +1173,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   openBefore = null;
   // Nothing kept from before the page opened: the last answers (a comment read once is not one to fall back on), an open box, the picker.
   last = null;
-  noteEdit.model = "";
-  noteEdit.draft = "";
+  Object.assign(writing, { box: null, boxes: new TextBoxes() });
   noteFocus = false;
   FITS.picker.close();
   initDialogLlamas();
@@ -1195,7 +1193,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // mounts, because the tracker asks for it right away.
   moves = mountMoves({
     tree: $("mdlTree"), summary: $("mdlMovesSum"), button: $("mdlMove"), select: $("mdlMoveTo"), picked: pickedFiles,
-    stores: () => (stores ? stores.stores : null),
+    stores: () => (stores ? stores.stores : null), list: () => last?.data,
     // `libraries`: a rename ended, and the libraries are listed again rather than drawn from their last look.
     onChange: (why = {}) => { refresh({ force: !!why.libraries }); if (stores) stores.refresh(true); },
     // The line "⇢ N files on their way" shows exactly those files: every
@@ -1257,7 +1255,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.querySelectorAll("#mdlTree input[data-del-path]").forEach((el) => { el.checked = true; });
     updatePicked();
   });
-  const deletion = new DialogDeletion({ rows: pickedRows, refresh, button: $("mdlDelete") });
+  const deletion = new DialogDeletion({ rows: pickedRows, list: () => last?.data, refresh, button: $("mdlDelete") });
   $("mdlDelete").addEventListener("click", () => (pickedFiles().length ? deletion.run() : undefined));
 
   refresh();

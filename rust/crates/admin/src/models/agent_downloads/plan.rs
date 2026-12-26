@@ -2,7 +2,7 @@
 //! the /hf page's own check of content, and what is proven or already under way is named, not started again. A plan is made with no lock
 //! held and starts under the agents' rights, where nobody asks for `admin.json` (#765): it carries what the start needs of the settings.
 
-use super::super::downloads::{DownloadFile, Downloads};
+use super::super::downloads::{DownloadFile, Downloads, Landing};
 use super::super::hf::HubBrowser;
 use super::super::stores::ModelStore;
 use super::super::verify::ModelVerify;
@@ -11,21 +11,22 @@ use super::copy::{CopyState, Placed};
 use crate::app::App;
 use serde_json::{Map, Value, json};
 
-/// The store, its room, every file the agent named, placed, the hub's token, and the repository's files that lie in the library, as a
-/// check of content takes them: none unless one of the named files is to be checked.
+/// The store, its room, every file the agent named, placed, those files as one download, the hub's token, and the repository's files that lie in the
+/// library, as a check of content takes them: none unless one of the named files is to be checked.
 pub struct Plan {
     repo: String,
     store: ModelStore,
     room: Room,
     placed: Vec<Placed>,
+    landing: Landing,
     token: String,
     lying: Value,
 }
 
 impl Plan {
-    /// The plan of `placed`, made with no lock held.
-    pub(super) fn of(app: &App, repo: &str, store: ModelStore, room: Room, placed: Vec<Placed>) -> Self {
-        let mut plan = Self { repo: repo.to_string(), store, room, placed, token: app.hf_token(), lying: json!({}) };
+    /// The plan of `placed`, whose files are `landing`, made with no lock held.
+    pub(super) fn of(app: &App, repo: &str, store: ModelStore, room: Room, (placed, landing): (Vec<Placed>, Landing)) -> Self {
+        let mut plan = Self { repo: repo.to_string(), store, room, placed, landing, token: app.hf_token(), lying: json!({}) };
         if !plan.unproven().is_empty() {
             let local = HubBrowser::of(app).local_check(repo);
             // absent-ok: a folder with no weight file holds none to check; the start then says so and the files stay unverified.
@@ -49,19 +50,17 @@ impl Plan {
         if rows.is_empty() {
             return None;
         }
-        ModelVerify::of(app).start(&self.repo, &rows, &self.lying, Vec::new()).ok()
+        let places: Vec<String> = self.placed.iter().map(|placed| placed.file.dest_path()).collect();
+        ModelVerify::of(app).start_landed(&self.repo, &rows, &self.lying, &places).ok()
     }
 
     /// Starts what is needed, signed with `author`, and answers what each file is now: a missing file goes to the /hf page's download (a
     /// file a running job of any author fetches stays that job's), a file of the hub's size no check has read goes to the /hf page's
     /// check, and a proven copy starts nothing. A repeat of the same files names the job, the check or the copy.
     pub fn start(self, app: &App, author: Value) -> Value {
-        let missing: Vec<DownloadFile> = self
-            .placed
-            .iter()
-            .filter(|placed| matches!(placed.copy, CopyState::Missing { .. }))
-            .map(|placed| placed.file.clone())
-            .collect();
+        let is_missing = |placed: &Placed| matches!(placed.copy, CopyState::Missing { .. });
+        let wanted = |file: &DownloadFile| self.placed.iter().any(|placed| placed.file == *file && is_missing(placed));
+        let missing = self.landing.clone().only(wanted);
         let mut signed = Map::new();
         signed.insert("author".to_string(), author);
         signed.insert("storeId".to_string(), json!(self.store.id));

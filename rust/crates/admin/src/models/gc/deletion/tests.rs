@@ -179,7 +179,7 @@ fn an_assembly_that_did_not_stop_keeps_its_files_and_the_others_go() {
     assert_eq!(said["cells"], json!([{"cellId": "c2", "hostId": "gpu"}]));
     let kept: Vec<(&Value, &Value, &Value)> =
         said["kept"].as_array().unwrap().iter().map(|row| (&row["path"], &row["key"], &row["params"])).collect();
-    let words = json!({"cells": "box:c1", "why": "port 23001 is held by an unrecognized process"});
+    let words = json!({"cells": "model (box)", "why": "port 23001 is held by an unrecognized process"});
     let key = json!("gcKeptRunning");
     assert_eq!(kept, [(&json!("M/a/model.gguf"), &key, &words), (&json!("M/a/sight.gguf"), &key, &words)]);
     let error = said["kept"][0]["error"].as_str().unwrap();
@@ -238,7 +238,8 @@ fn a_silent_machine_is_asked_once_for_all_its_assemblies() {
         let kept: Vec<(&Value, &Value)> =
             said["kept"].as_array().unwrap().iter().map(|row| (&row["key"], &row["params"]["cells"])).collect();
         let key = json!("gcKeptRunning");
-        assert_eq!(kept, [(&key, &json!("box:c1, box:c2")), (&key, &json!("box:c3"))], "{name}: every file says why it stays");
+        let words = [json!("one (box, c1), one (box, c2)"), json!("two (box)")];
+        assert_eq!(kept, [(&key, &words[0]), (&key, &words[1])], "{name}: every file says why it stays");
         assert_eq!(saved(&app), ["c1", "c2", "c3"], "{name}");
     }
 }
@@ -262,7 +263,7 @@ fn an_assembly_stopped_for_a_file_that_stays_is_said_and_kept() {
         );
         let said = ask(&app, &["M/m.gguf"], json!(true)).unwrap();
         assert_eq!((&said["stopped"], &said["cells"]), (&stopped, &json!([])), "{answer}");
-        assert_eq!(said["kept"][0]["params"]["cells"], json!("gpu:c2"), "only the one that did not stop is the reason");
+        assert_eq!(said["kept"][0]["params"]["cells"], json!("m (gpu)"), "only the one that did not stop is the reason");
         assert!(file.exists());
         assert_eq!(saved(&app), ["c1", "c2"]);
     }
@@ -347,7 +348,7 @@ fn a_file_the_disk_does_not_let_go_keeps_its_assembly() {
 /// What the disk refused is told by what is left (#768): files that are gone make it a part, whatever they weighed, and what was not there is no refusal.
 #[test]
 fn a_refusal_of_the_disk_is_told_by_what_is_left_of_the_folder() {
-    let held = |files: usize, size: i64| Held { files, size };
+    let held = |files: usize, size: i64| Held { files: (0..files).map(|at| format!("{at}.bin")).collect(), size };
     let denied = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
     for (before, since, went) in [
         (held(3, 900), held(3, 900), None),
@@ -356,8 +357,11 @@ fn a_refusal_of_the_disk_is_told_by_what_is_left_of_the_folder() {
         (held(3, 900), held(2, 950), Some(0)),
         (held(1, 0), held(0, 0), Some(0)),
     ] {
-        let said = match Removed::refused(denied(), before, since) {
-            Removed::InPart(size, _) => Some(size),
+        let said = match Removed::refused(denied(), before.clone(), since.clone()) {
+            Removed::InPart { freed, left, .. } => {
+                assert_eq!(left, since.files, "{before:?}: what is still there");
+                Some(freed)
+            }
             Removed::Nothing(_) => None,
             other => panic!("{other:?}"),
         };
@@ -365,16 +369,16 @@ fn a_refusal_of_the_disk_is_told_by_what_is_left_of_the_folder() {
     }
     let gone = Removed::refused(std::io::ErrorKind::NotFound.into(), held(1, 5), held(0, 0));
     assert!(matches!(gone, Removed::NotThere), "{gone:?}");
-    let who = |cells: &[&str]| cells.iter().map(|cell| cell.to_string()).collect::<BTreeSet<_>>();
-    let said = |cells: &[&str]| Deletion::in_part(&who(cells), &denied()).answer();
-    let (taken, free) = (said(&["box:c1", "gpu:c2"]), said(&[]));
-    assert_eq!((&taken["key"], &taken["params"]["cells"]), (&json!("gcKeptInPartOf"), &json!("box:c1, gpu:c2")), "{taken}");
+    let said = |cells: &str| Deletion::in_part(cells.to_string(), &denied()).answer();
+    let (taken, free) = (said("day (Studio), night (gpu)"), said(""));
+    let words = (&json!("gcKeptInPartOf"), &json!("day (Studio), night (gpu)"));
+    assert_eq!((&taken["key"], &taken["params"]["cells"]), words, "{taken}");
     assert_eq!((&free["key"], free["params"].get("cells")), (&json!("gcKeptInPart"), None), "{free}");
 }
 
 /// A model's folder the disk let go in part is no whole model any more (#768): its weights were gone, its assembly stayed and would not start, and the answer
 /// said the disk's words alone, with nothing freed. One the disk did not touch says those words, for its model is whole. In which order a folder goes is the
-/// system's affair, so the answer is held to what is left on the disk.
+/// system's affair, so the answer is held to what is left on the disk, and names it, a hidden file too: no list of a page shows what is no model (issue #772).
 #[test]
 fn a_folder_that_went_in_part_says_so_and_names_its_assemblies() {
     let mut in_part = 0;
@@ -382,8 +386,10 @@ fn a_folder_that_went_in_part_says_so_and_names_its_assemblies() {
         let (_folder, app) = controller("in-part");
         let folder = app.models_dir().join("C/a/ckpt");
         let weights: Vec<String> = (1..=9).map(|number| format!("C/a/ckpt/model-0000{number}-of-00009.safetensors")).collect();
-        let files = weights.iter().cloned().chain(["C/a/ckpt/config.json".to_string(), format!("C/a/ckpt/{name}/inside.json")]);
-        let files: Vec<PathBuf> = files.map(|rel| put(&app, &rel, b"{}")).collect();
+        let beside =
+            ["config.json".to_string(), ".note".to_string(), format!("{name}/inside.json")].map(|rel| format!("C/a/ckpt/{rel}"));
+        let mut files: Vec<PathBuf> = weights.iter().chain(&beside).map(|rel| put(&app, rel, b"{}")).collect();
+        files.sort();
         let model = if taken_by { "C/a/ckpt" } else { "N/n.gguf" };
         topology(&app, &[("box", 1, json!({"RUNNER": "vllm", "VLLM_MODEL": model}))], json!({}));
         let shut = Shut::at(&folder.join(name));
@@ -397,10 +403,12 @@ fn a_folder_that_went_in_part_says_so_and_names_its_assemblies() {
         assert_eq!((&said["ok"], &said["deleted"], &row["path"]), (&json!(false), &json!([]), &json!("C/a/ckpt")), "{said}");
         let key = if taken_by { "gcKeptInPartOf" } else { "gcKeptInPart" };
         assert_eq!(row.get("key").and_then(Value::as_str), (went > 0).then_some(key), "{name}: {went} are gone: {said}");
+        let still = files.iter().filter(|file| file.exists()).filter_map(|file| Walker::relative(file, &folder));
+        assert_eq!(row.get("left"), (went > 0).then(|| json!(still.collect::<Vec<_>>())).as_ref(), "{name}: {said}");
         if went > 0 {
             in_part += 1;
             assert!(row["params"]["why"].as_str().unwrap().contains("denied"), "{said}");
-            assert_eq!(row["params"].get("cells"), taken_by.then(|| json!("box:c1")).as_ref(), "{said}");
+            assert_eq!(row["params"].get("cells"), taken_by.then(|| json!("C (box)")).as_ref(), "{said}");
         }
         assert_eq!(saved(&app), ["c1"], "its assembly stays, with its settings");
     }
@@ -419,7 +427,7 @@ fn a_folder_the_disk_took_nothing_from_says_the_disk_s_words() {
     }
     let said = ask(&app, &["C/a/ckpt"], json!(["box:c1"])).unwrap();
     drop(shut);
-    assert_eq!((said["kept"][0].get("key"), &said["freedGb"]), (None, &json!(0.0)), "{said}");
+    assert_eq!((said["kept"][0].get("key"), said["kept"][0].get("left"), &said["freedGb"]), (None, None, &json!(0.0)), "{said}");
     assert!(files.iter().all(|file| file.exists()), "{said}");
 }
 
@@ -445,9 +453,31 @@ fn a_file_named_while_an_assembly_was_stopping_stays() {
     let kept = &said["kept"][0];
     assert!(kept["error"].as_str().unwrap().contains("gpu:c9"), "{said}");
     assert_eq!((&kept["path"], &kept["key"]), (&json!("M/second.gguf"), &json!("gcKeptNamed")), "the page has words of its own");
-    assert_eq!((&kept["params"], &said["cells"]), (&json!({"cells": "gpu:c9"}), &json!([])));
+    assert_eq!((&kept["params"], &said["cells"]), (&json!({"cells": "second (gpu)"}), &json!([])), "its page names it (#772)");
     assert!(!first.exists() && second.exists());
     assert_eq!(saved(&app), ["c9"]);
+}
+
+/// So does the controller's own launch config. It is no assembly, and the page was given an English phrase to put among their names (#772).
+#[test]
+fn a_file_the_controller_s_own_config_came_to_need_is_said_in_words_of_its_own() {
+    let (_folder, app) = controller("own-config-meanwhile");
+    put(&app, "M/first.gguf", b"1");
+    let second = put(&app, "M/second.gguf", b"2");
+    let script = app.paths.start_script.clone();
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    let machine = machine_while(&app, move |_| {
+        std::fs::write(&script, "# BEGIN LLAMA CONFIG\nMODEL_FILE=\"M/second.gguf\"\n# END LLAMA CONFIG\n").unwrap();
+    });
+    let hosts = json!({"box": {"checksHostId":true,"agentUrl": machine.address()}});
+    topology(&app, &[("box", 1, json!({"MODEL_FILE": "M/first.gguf"}))], hosts);
+    let said = ask(&app, &["M/first.gguf", "M/second.gguf"], json!(["box:c1"])).unwrap();
+    let kept = &said["kept"][0];
+    assert_eq!((&said["deleted"], &kept["path"]), (&json!(["M/first.gguf"]), &json!("M/second.gguf")), "{said}");
+    assert_eq!((&kept["key"], &kept["params"]), (&json!("diskNeededByConfig"), &json!({})), "{said}");
+    let error = kept["error"].as_str().unwrap();
+    assert!(error.contains("the controller's own launch config") && !error.contains("legacy"), "{error}");
+    assert!(second.exists());
 }
 
 /// The same of the very file whose assembly is being stopped: it used to go from under the one saved meanwhile. Nobody agreed to lose that
@@ -476,7 +506,7 @@ fn a_file_named_while_its_own_assembly_was_stopping_does_not_go_from_under_the_n
         );
         assert_eq!(
             said["kept"].get(0).map(|row| (&row["key"], &row["params"])),
-            (!goes).then_some((&json!("gcKeptNamed"), &json!({"cells": "gpu:c9"})))
+            (!goes).then_some((&json!("gcKeptNamed"), &json!({"cells": "m (gpu)"})))
         );
     }
 }
@@ -517,7 +547,7 @@ fn a_library_is_walked_again_after_the_disk_refused() {
     assert_eq!((&said["deleted"], &said["kept"][0]["path"]), (&json!([]), &json!("M/stuck.gguf")), "{said}");
     assert_eq!(
         (&said["kept"][1]["path"], &said["kept"][1]["params"]),
-        (&json!("M/a/x.gguf"), &json!({"cells": "box:c2"})),
+        (&json!("M/a/x.gguf"), &json!({"cells": "cell-c2 (box)"})),
         "{said}"
     );
 }
@@ -571,7 +601,7 @@ fn the_last_file_of_a_name_is_kept_whatever_went_before_it_in_the_list() {
         assert_eq!(left, kept.iter().map(|rel| json!(rel)).collect::<Vec<_>>().iter().collect::<Vec<_>>(), "{name}: {said}");
         // Nothing was saved meanwhile, and the reason says none was: it is the last of its name.
         let why = said["kept"].get(0).map(|row| json!([row["key"], row["params"]["cells"]]));
-        assert_eq!(why, kept.map(|_| json!(["gcKeptLast", "box:c1"])), "{name}: {said}");
+        assert_eq!(why, kept.map(|_| json!(["gcKeptLast", "cell-c1 (box)"])), "{name}: {said}");
         for rel in list {
             assert_eq!(app.models_dir().join(rel).exists(), kept == Some(rel), "{name}: {rel}");
         }

@@ -167,6 +167,11 @@ class Cases(StepCases):
     #: The blocks of the windows people have, px: a large one, a middle one, two low ones, a narrow one.
     LARGE, MIDDLE, LOW, LOWEST, NARROW = (1568, 490), (1187, 490), (931, 369), (738, 274), (666, 490)
 
+    @staticmethod
+    def there(model, quant):
+        """Where «Download» of a file goes: its repository on /hf, the file by its name and its quant (issue #772)."""
+        return f"/hf?repo=acme%2F{model}&file={MadeUp.path(model, quant).split('/')[-1]}&pick={quant}"
+
     def block(self, size):
         self.page.eval(f"page.wide({size[0]}); page.high({size[1]})")
 
@@ -522,13 +527,13 @@ class HandCases(Cases):
             assert (at_once == self.look()["view"]["from"] < was) is less and self.look()["view"]["from"] < was, (less, was, at_once, self.look()["view"]["from"])
 
     def pressed(self):
-        """What a person does with the mouse: reads the hover; looks at a file that is not here, whose «Download» goes to its own repository and quant; clears it; picks one that is — the page goes
+        """What a person does with the mouse: reads the hover; looks at a file that is not here, whose «Download» goes to its own repository and names the file; clears it; picks one that is — the page goes
         on, and back on the step the bar is marked and in sight. A part of a file is only looked at: the path still asks for a quant."""
         page = self.open()
         self.quant(MadeUp.CODER)
         assert self.of(self.look(), "UD-Q8_K_XL")["hover"] == "UD-Q8_K_XL · 33,5 ГиБ · 8,5 бит · почти без потерь · нет на машине · Tern-Coder-30B-A3B-UD-Q8_K_XL.gguf", self.of(self.look(), "UD-Q8_K_XL")["hover"]
         got = self.viewed("UD-Q8_K_XL")
-        assert got["line"]["load"]["href"] == f"/hf?repo=acme%2F{MadeUp.CODER}&pick=UD-Q8_K_XL" and self.of(got, "UD-Q8_K_XL")["on"] and page.eval("page.build.picked.quant") == "", got["line"]
+        assert got["line"]["load"]["href"] == self.there(MadeUp.CODER, "UD-Q8_K_XL") and self.of(got, "UD-Q8_K_XL")["on"] and page.eval("page.build.picked.quant") == "", got["line"]
         assert self.of(got, "Q8_0")["mark"]["link"].endswith("pick=Q8_0"), "and so does the sign under a bar"
         page.click('[data-build-empty="quant"]')
         assert not any(bar["on"] for bar in self.look()["bars"]), "cleared"
@@ -788,7 +793,7 @@ class SavedCases(Cases):
         assert page.eval("document.activeElement.matches('[data-quant-viewport]')") and self.look()["view"]["from"] == was + 160, page.eval("page.held()")
         page.key("Tab", 9)
         first = page.eval("[document.activeElement.dataset.t, document.activeElement.getAttribute('href')]")
-        assert first == ["launch-quant-fetch", f"/hf?repo=acme%2F{MadeUp.NEXT}&pick=UD-IQ1_S"], first
+        assert first == ["launch-quant-fetch", self.there(MadeUp.NEXT, "UD-IQ1_S")], first
 
     def gone(self):
         """The build's file is not here: its bar is in a red frame with red words, the fact over the bars is red, and «Download» stands in the first line."""

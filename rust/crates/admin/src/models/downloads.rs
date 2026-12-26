@@ -18,6 +18,7 @@ use std::time::Duration;
 mod file;
 mod interrupted;
 mod journal;
+mod landing;
 mod pause;
 mod source;
 mod start;
@@ -28,6 +29,7 @@ mod sum;
 mod tests;
 
 pub use file::DownloadFile;
+pub use landing::Landing;
 pub use start::Claim;
 pub use sum::{SourceCheck, SourceSum, SumFlaw};
 
@@ -155,14 +157,6 @@ impl<'app> Downloads<'app> {
             drop(std::fs::remove_file(partial));
             Self::drop_manifest(partial);
         }
-    }
-
-    /// The destinations of `files` that already hold a file.
-    pub fn replaces_on_disk(files: &[DownloadFile], models_dir: &str) -> Vec<String> {
-        let mut out: Vec<String> =
-            files.iter().map(DownloadFile::dest_path).filter(|rel| Path::new(models_dir).join(rel).is_file()).collect();
-        out.sort();
-        out
     }
 
     fn run(&self, job_id: &str, repo: &str, files: &[DownloadFile], models_dir: &str, token: &str) {

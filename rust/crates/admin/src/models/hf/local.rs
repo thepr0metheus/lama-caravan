@@ -2,7 +2,10 @@
 
 use super::*;
 use crate::fleet::model_cache::ShelfReader;
-use crate::models::gc::ModelGc;
+use crate::models::gc::{Called, ModelGc};
+use crate::models::model_tables::ModelTables;
+use crate::models::verify::{CheckpointLayout, CopyProofs};
+use rules::StorePath;
 use std::path::Path;
 
 impl<'app> HubBrowser<'app> {
@@ -21,14 +24,21 @@ impl<'app> HubBrowser<'app> {
         if repo_id.is_empty() {
             return json!({"ok": false, "error": "missing repo"});
         }
+        // The name says the folder, so it is checked before the disk is read (issue #772).
+        if repo_id.split('/').any(|part| matches!(part, "." | "..")) {
+            return json!({"ok": false, "error": "invalid repo id"});
+        }
         let (root, model, author) = self.scan_root(repo_id);
+        let own = if author.is_empty() { model } else { format!("{model}/{author}") };
+        let models_dir = self.app.models_dir();
         let mut names = BTreeSet::new();
         let mut files = Map::new();
-        let mut folders = Vec::new();
+        let (mut checkpoints, mut folders) = (Vec::new(), Vec::new());
         let formats = self.app.runners.weight_formats();
         let mut paths = Vec::new();
         if root.is_dir() {
-            folders = Self::checkpoint_folders(&root);
+            checkpoints = Self::checkpoint_folders(&root);
+            folders = self.folder_copies(repo_id, &models_dir);
             paths = Walker::ending_in_any(&root, &formats.endings());
             for path in &paths {
                 let name = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
@@ -45,7 +55,6 @@ impl<'app> HubBrowser<'app> {
             }
         }
         if !files.is_empty() {
-            let models_dir = self.app.models_dir();
             let shelves = ShelfReader::of(self.app);
             // A name can exist in several quants. Describe the same path the local row selected.
             for fields in files.values_mut().filter_map(Value::as_object_mut) {
@@ -54,28 +63,50 @@ impl<'app> HubBrowser<'app> {
                     fields.extend(shelves.words_for_path(&rel));
                 }
             }
-            self.add_copies(&mut files, &paths, &models_dir);
         }
-        let prefix = if author.is_empty() { format!("{model}/") } else { format!("{model}/{author}/") };
-        let library = Self::library_files(&ModelList::locations(self.app, false), &prefix, &formats);
-        json!({"ok": true, "localNames": names, "localFiles": files, "libraryFiles": library, "checkpointFolders": folders})
-    }
-
-    /// The copies of each name of `files` among `paths`, as `copies`: what the page asks about before it deletes (#762). A name can lie in
-    /// several quants, and each copy is a path of its own, with what its deletion frees — a link goes as a link — and who loses it
-    /// (`ModelGc::name_copies`).
-    fn add_copies(&self, files: &mut Map<String, Value>, paths: &[PathBuf], models_dir: &Path) {
-        let copy = |path: &PathBuf| {
-            let (rel, meta) = (Walker::relative(path, models_dir)?, std::fs::symlink_metadata(path).ok()?);
-            Some(json!({"path": rel, "sizeBytes": meta.size()}))
-        };
-        let mut copies: Vec<Value> = paths.iter().filter_map(copy).collect();
-        ModelGc::of(self.app).name_copies(copies.iter_mut());
-        for (name, row) in files.iter_mut() {
+        let mut copies = self.file_copies(&paths, &models_dir);
+        if !copies.is_empty() || !folders.is_empty() {
+            // Who loses each is told out of one reading of the saved cells.
+            ModelGc::of(self.app).name_copies(copies.iter_mut().chain(folders.iter_mut()));
+        }
+        for (name, row) in &mut files {
             let same = |copy: &&Value| RelPath::name(&Coerce::text(copy.get("path"))) == name;
             let named: Vec<&Value> = copies.iter().filter(same).collect();
             Coerce::put(row, "copies", json!(named));
         }
+        // A mark of `referencedBy` is for the request; its reader is told an assembly by its name (issue #772).
+        let assemblies = Called::of(self.app).among(copies.iter().chain(&folders)).said();
+        let library = Self::library_files(&ModelList::locations(self.app, false), &format!("{own}/"), &formats);
+        json!({"ok": true, "localNames": names, "localFiles": files, "libraryFiles": library, "checkpointFolders": checkpoints, "folders": folders, "assemblies": assemblies})
+    }
+
+    /// The models of the repository that are folders themselves — a checkpoint, a folder of a package's table — each by its path, with `sizeBytes`,
+    /// what its deletion frees. The page's row of such a model could only download it: it did not say that the model was here, and had no bin
+    /// (issue #772). They come of the walk a deletion takes its folders from (`Picked::all`), so nothing is offered that it would refuse: a folder
+    /// behind a link, or one inside another model's folder.
+    fn folder_copies(&self, repo_id: &str, models_dir: &Path) -> Vec<Value> {
+        let own = CheckpointLayout::repo_folder(repo_id);
+        let row = |(rel, kind): (String, String)| {
+            let (size, _) = ModelArtifacts::folder_weight(&models_dir.join(&rel));
+            json!({"path": rel, "kind": kind, "sizeBytes": size})
+        };
+        let folders = ModelTables::new(&self.app.runners).dirs(models_dir).into_iter();
+        folders.filter(|(rel, _)| StorePath::lies_in(rel, &own)).map(row).collect()
+    }
+
+    /// The copies of the files at `paths`: what the page asks about before it deletes (#762). A name can lie in several quants, and each copy is a
+    /// path of its own, with `sizeBytes`, what its deletion frees: a link goes as a link. `size` and `mtime` are the file's own, through a link
+    /// too, and `sha256` is what a check read in it as it is now: they tell the copies of two files of one name apart (`Namesakes::origin`,
+    /// issue #772). No file at a link's end, no size; no check, no sum.
+    fn file_copies(&self, paths: &[PathBuf], models_dir: &Path) -> Vec<Value> {
+        let proofs = CopyProofs::of(self.app);
+        let copy = |path: &PathBuf| {
+            let (rel, freed) = (Walker::relative(path, models_dir)?, std::fs::symlink_metadata(path).ok()?.size());
+            let (size, mtime) = std::fs::metadata(path).ok().map(|file| (file.size(), file.mtime())).unzip();
+            let read = proofs.read(&rel);
+            Some(json!({"path": rel, "sizeBytes": freed, "size": size, "mtime": mtime, "sha256": read}))
+        };
+        paths.iter().filter_map(copy).collect()
     }
 
     /// The folders directly under <model>/<author>/ that hold safetensors weights, by name.
@@ -99,7 +130,7 @@ impl<'app> HubBrowser<'app> {
                 // absent-ok: `int(f.get(...) or 0)`: what the look did not get is no figure.
                 let figure = |key: &str| Coerce::whole(file.get(key));
                 found.entry(RelPath::name(rel).to_string()).or_default().push(
-                    json!({"store": {"id": store.id, "name": store.name}, "size": figure("size"), "mtime": figure("mtime")}),
+                    json!({"store": {"id": store.id, "name": store.name}, "path": rel, "size": figure("size"), "mtime": figure("mtime")}),
                 );
             }
         }

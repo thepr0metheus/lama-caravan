@@ -46,11 +46,12 @@ names from the registry's label keys, and /hf words them from its own table. The
 read off the registry itself, so a runner added tomorrow is held to the same account — its
 name must be in the /hf table and read what the shared dictionary says, language by language.
 
-So are the icons of the bar on /hf (issue #106): /hf words each icon of its bar by the keys
-the bar itself names (hf-page.js), and five of the eight had no hover there while the table
-named three. The keys are read off static/hf.html, the bar as scripts/gen_header.py made it:
-every page icon must name a hover, and every key its label and its hover name must be in the
-/hf table and read what the shared dictionary says, language by language.
+So are the words of the bar on /hf (issue #106, #772): /hf words its bar by the keys the bar
+itself names (hf-page.js). Five of the eight icons had no hover there while the table named
+three, and the way back and the way out of the account stood in English in every language. The
+keys are read off static/hf.html, the bar as scripts/gen_header.py made it: every page icon
+must name a hover, and every key a text of the bar or a hover names must be in the /hf table
+and read what the shared dictionary says, language by language.
 
 Dynamic keys (t(someVar), t(`x${y}`)) cannot be checked and are skipped: this
 looks only at plain string literals.
@@ -77,6 +78,10 @@ LANGS_SRC = ROOT / "static" / "js" / "i18n-data.js"
 PACE_RULE = ROOT / "static" / "js" / "pace-rule.js"
 HF_PAGE = ROOT / "static" / "hf.html"
 #: The bar's list of pages on /hf, and a page icon in it: its id, its attributes and what it holds.
+BAR = re.compile(r'<header class="topbar".*?</header>', re.S)
+#: A text of the bar with a key of its own. The tour's button is worded with the tour, by the tour's own words (hf-tour.js).
+BAR_TEXT = re.compile(r'<\w+((?:\s[^<>]*)?)\sdata-i18n="([A-Za-z]\w*)"')
+TOUR_BUTTON = 'id="obBtnLabel"'
 BAR_PAGES = re.compile(r'<nav id="headerPages".*?</nav>', re.S)
 BAR_ICON = re.compile(r'<(a|button) id="([\w-]+)" class="topbar-page"([^>]*)>(.*?)</\1>', re.S)
 
@@ -95,6 +100,8 @@ MARKS_WORD = "fit"
 #: /models, the machine page and /hf (issue #17) — one question must not read three ways on three screens.
 #: The engine badges' label (issue #23) stands on the same three screens.
 COPIED_WORDS = {"quantsHelpLink", "modelEnginesTitle", "modelDiskWorkLabel",
+                # a file some parts of which are missing, as the quant step of a machine's page says it (issue #772)
+                "machineBuildParts",
                 # the disk card /hf draws with the same rule as /models (issue #25)
                 "storeLocalName", "storeStateOk", "storeStateLowSpace", "storeStateReadOnly",
                 "storeStateForeign", "storeStateNotMounted", "storeStateMissing", "storeStateUnknown",
@@ -288,30 +295,30 @@ def check_engine_names(blocks) -> list:
 
 
 def check_bar_words(blocks) -> list:
-    """Every icon of the bar on /hf names its page in its hover, in the words the other pages say it (issue #106).
+    """The bar on /hf speaks as the other pages' bar does: its texts (issue #772), and every icon names its page in its hover (issue #106).
 
     The bar is one template (scripts/gen_header.py); with the bar tight its icons are all that stands of it, the label in the hover
-    (issue #76). /hf does not load the shared dictionary and words each icon by the keys the bar names, from its own table (hf-page.js):
+    (issue #76). /hf does not load the shared dictionary and words the bar by the keys the bar names, from its own table (hf-page.js):
     a key that table lacks shows the key itself, and an icon that names no hover shows none. The keys are read off static/hf.html, so a
-    page the bar gains tomorrow is held to the same account. A bar the guard can no longer read is a failure, for then it looks at nothing."""
-    bar = BAR_PAGES.search(HF_PAGE.read_text(encoding="utf-8"))
-    icons = BAR_ICON.findall(bar.group(0)) if bar else []
-    if not icons:
-        return ["static/hf.html: no page icon found in its bar (#headerPages): this guard is looking at nothing"]
+    word the bar gains tomorrow is held to the same account. A bar the guard can no longer read is a failure, for then it looks at nothing."""
+    page = HF_PAGE.read_text(encoding="utf-8")
+    bar, pages = BAR.search(page), BAR_PAGES.search(page)
+    icons = BAR_ICON.findall(pages.group(0)) if pages else []
+    keys = [key for before, key in BAR_TEXT.findall(bar.group(0)) if TOUR_BUTTON not in before] if bar else []
+    if not icons or not keys:
+        return ["static/hf.html: no page icon found in its bar (#headerPages), or no text with a key: this guard is looking at nothing"]
     problems = []
-    keys = []
-    for _, ident, attrs, inner in icons:
+    for _, ident, attrs, _ in icons:
         said = re.search(r'data-title-i18n="([^"]*)"', attrs)
         hover = said.group(1).split() if said else []
         if not hover:
             problems.append(f"static/hf.html: the page icon #{ident} says nothing in its hover")
-        label = re.search(r'class="topbar-page-label" data-i18n="([A-Za-z]\w*)"', inner)
-        keys += hover + ([label.group(1)] if label else [])
+        keys += hover
     for code in re.findall(r'code: "(\w+)"', LANGS_SRC.read_text(encoding="utf-8")):
         shared, own = shared_block(code), blocks.get(code, {})
         for key in dict.fromkeys(keys):
             if key not in own:
-                problems.append(f"HFS.{code}: no `{key}`, which the bar of hf.html names: its icon there would show the key, or no hover")
+                problems.append(f"HFS.{code}: no `{key}`, which the bar of hf.html names: the bar there would show the key, or no hover")
             elif key in shared and shared[key] != own[key]:
                 problems.append(f"HFS.{code}.{key}: says {own[key]!r}, the shared dictionary says {shared[key]!r}")
     return problems
@@ -394,7 +401,7 @@ def main() -> int:
         for problem in table[:40]:
             print(f"  - {problem}", file=sys.stderr)
     if pace:
-        print(f"i18n words /hf copies (time left, the models page, the registry's names, the bar's icons): {len(pace)} problem(s):", file=sys.stderr)
+        print(f"i18n words /hf copies (time left, the models page, the registry's names, the bar): {len(pace)} problem(s):", file=sys.stderr)
         for problem in pace[:40]:
             print(f"  - {problem}", file=sys.stderr)
     if missing or wiring or table or pace:

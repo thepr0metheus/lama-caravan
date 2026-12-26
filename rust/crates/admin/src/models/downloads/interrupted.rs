@@ -7,13 +7,12 @@ use super::*;
 /// (`rest`, written since 2026-11-03: before, a restart forgot them, and the resume of a five-file set brought one file) that are neither on the disk nor
 /// written by a running job. A manifest of an older controller names none: its job is its one file.
 pub(super) struct InterruptedJob {
-    current: DownloadFile,
-    rest: Vec<DownloadFile>,
+    files: Landing,
 }
 
 impl InterruptedJob {
     /// The job of the partial's manifest `said`, under the models folder `root`, `live` being where running jobs write. A list of the other files that cannot
-    /// be read is refused, not guessed: a guess leaves a file of the job out unsaid.
+    /// be read is refused, not guessed: a guess leaves a file of the job out unsaid. So are two files of one place, which a job of a release before could have.
     pub(super) fn read(said: &Value, current: DownloadFile, root: &Path, live: &[String]) -> Result<Self, String> {
         let named = match said.get("rest") {
             None | Some(Value::Null) => Vec::new(),
@@ -24,9 +23,8 @@ impl InterruptedJob {
         // it counts, where a file with no sum that is there is taken as the job left it.
         let rest = named
             .into_iter()
-            .filter(|file| !live.contains(&file.dest_path()) && (file.sum.is_some() || !root.join(file.dest_path()).is_file()))
-            .collect();
-        Ok(Self { current, rest })
+            .filter(|file| !live.contains(&file.dest_path()) && (file.sum.is_some() || !root.join(file.dest_path()).is_file()));
+        Ok(Self { files: Landing::of(std::iter::once(current).chain(rest).collect())? })
     }
 
     fn entry(raw: &Value) -> Result<DownloadFile, String> {
@@ -53,7 +51,7 @@ impl InterruptedJob {
 
     /// Every file a resume fetches, the partial's first.
     pub(super) fn files(&self) -> Vec<DownloadFile> {
-        std::iter::once(&self.current).chain(&self.rest).cloned().collect()
+        self.files.files().to_vec()
     }
 }
 
@@ -218,6 +216,6 @@ impl<'app> Downloads<'app> {
             return Err(AppError::new("this partial belongs to an active job"));
         }
         let job = InterruptedJob::read(&manifest, current, Path::new(models_dir), &live).map_err(AppError::new)?;
-        Ok(self.start_with(&repo, job.files(), models_dir, token, accepted))
+        Ok(self.start_with(&repo, job.files, models_dir, token, accepted))
     }
 }

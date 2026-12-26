@@ -1,5 +1,6 @@
 //! The Hugging Face browser. Every answer of the hub is kept five minutes: a page asks for the same list many times over.
 
+use super::downloads::DownloadFile;
 use super::hub::{HubAccess, HubHash, HubPages};
 use super::listing::ModelListing;
 use super::locator::Locations;
@@ -20,6 +21,7 @@ use wire::Percent;
 mod base;
 mod bundles;
 mod local;
+mod namesakes;
 mod quant;
 #[cfg(not(feature = "half_two"))]
 #[cfg(test)]
@@ -27,6 +29,7 @@ mod tests;
 mod weights;
 
 pub use base::CardBase;
+pub use namesakes::{CopyTraits, Namesakes, Origin};
 use quant::QuantRule;
 use weights::OtherWeights;
 
@@ -135,9 +138,10 @@ impl<'app> HubBrowser<'app> {
         }
     }
 
-    /// `^[\w.\-]+$`: a supplier's name, or a model's.
+    /// `^[\w.\-]+$`: a supplier's name, or a model's; no step to another folder.
     fn is_name(word: &str) -> bool {
-        !word.is_empty() && word.chars().all(|letter| letter.is_alphanumeric() || matches!(letter, '_' | '.' | '-'))
+        DownloadFile::is_plain_name(word)
+            && word.chars().all(|letter| letter.is_alphanumeric() || matches!(letter, '_' | '.' | '-'))
     }
 
     /// `^[\w.\-]+/[\w.\-]+$`.

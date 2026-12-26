@@ -28,6 +28,11 @@ mod owners;
 
 pub use owners::Owners;
 
+/// What a page calls the assemblies that need a file (issue #772).
+mod called;
+
+pub(crate) use called::Called;
+
 /// One deletion of files with the assemblies that name them (issues #271 and #762).
 mod deletion;
 
@@ -213,9 +218,12 @@ impl<'app> ModelGc<'app> {
     /// under. Not its port: a slot keeps none since 2026-11-07, the scout leases one for each run, so a cell named by its port was
     /// "host:?" for every cell, and `running_owners` found none of them reading on a machine that answers (issue #237).
     fn owner_of(id: &str, slot: &Value) -> String {
-        let host =
-            if Coerce::truthy(slot.get("hostId")) { Coerce::text(slot.get("hostId")) } else { Self::NO_MACHINE.to_string() };
-        format!("{host}:{id}")
+        format!("{}:{id}", Self::machine_of(slot))
+    }
+
+    /// The machine a slot names, or the "?" of one that names none.
+    fn machine_of(slot: &Value) -> String {
+        if Coerce::truthy(slot.get("hostId")) { Coerce::text(slot.get("hostId")) } else { Self::NO_MACHINE.to_string() }
     }
 
     /// What a slot names: its model, the files its runner declares, those its start reads besides (`read_by_start`), and the folders of the
@@ -241,19 +249,6 @@ impl<'app> ModelGc<'app> {
                 found.add(Some(&json!(folder)), &owner);
             }
         }
-    }
-
-    fn group_owners(owners: &BTreeMap<String, Vec<String>>) -> BTreeMap<String, Vec<String>> {
-        let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for (rel, who) in owners {
-            let group = groups.entry(Self::part_group(rel)).or_default();
-            for owner in who {
-                if !group.contains(owner) {
-                    group.push(owner.clone());
-                }
-            }
-        }
-        groups
     }
 
     /// A folder model's row, weighed as one: a checkpoint, a hub cache, or a folder of a package's table of models — the runner and the
@@ -337,7 +332,7 @@ impl<'app> ModelGc<'app> {
             Self::unsay(files.iter_mut());
             return json!({"ok": true, "path": models_dir.to_string_lossy(), "files": files, "unusedCount": null, "unusedGb": null, "ownersUnknown": unread.refusal().answer()});
         }
-        json!({"ok": true, "path": models_dir.to_string_lossy(), "files": files, "unusedCount": unused.len(), "unusedGb": Coerce::rounded(unused_bytes as f64 / 1_073_741_824.0, 1)})
+        json!({"ok": true, "path": models_dir.to_string_lossy(), "files": files, "unusedCount": unused.len(), "unusedGb": Coerce::rounded(unused_bytes as f64 / 1_073_741_824.0, 1), "assemblies": Called::of(self.app).said()})
     }
 
     /// Deletes the paths `files` names, inside the models folder, with the assemblies `withCells` agrees to lose (`Deletion`). A refusal is

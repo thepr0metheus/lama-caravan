@@ -5,7 +5,7 @@
 
 use crate::app::App;
 use crate::models::agent_downloads::{ModelAsk, ModelShelf, Plan};
-use crate::models::downloads::{DownloadFile, Downloads};
+use crate::models::downloads::{DownloadFile, Downloads, Landing};
 use crate::routes::AllRoutes;
 use crate::tests::{HandClock, TestApp, TestFolder};
 use crate::web::{RouteTable, server::ServedOnce};
@@ -446,7 +446,7 @@ fn a_repeat_returns_the_running_job_and_only_the_account_that_started_a_job_canc
     let q5 = DownloadFile::of(
         &json!({"path": "m-Q5_K_M.gguf", "name": "m-Q5_K_M.gguf", "size": 4000, "destDir": "m-GGUF/acme/Q5_K_M"}),
     );
-    let unsigned = Downloads::of(&stand.app).start(REPO, vec![q5], &models, "");
+    let unsigned = Downloads::of(&stand.app).start(REPO, Landing::one(q5), &models, "");
     let (status, refused) = stand.as_agent(&codex, "POST", CANCEL, Some(json!({"jobId": unsigned})));
     assert_eq!(
         (status, refused["code"].clone()),
@@ -570,6 +570,60 @@ fn a_cut_download_or_a_file_no_check_has_read_is_no_copy_and_the_check_alone_pro
         (409, json!("copy_differs")),
         "negative: a copy of other content is not written over"
     );
+}
+
+/// Two files of one name are two places for an agent too (issue #772): a copy of the one is no copy of the other, and each says its own check.
+#[test]
+fn two_files_of_one_name_are_two_places_and_each_is_checked_as_itself() {
+    let (full, small) = (bytes(3000, 1), bytes(2000, 2));
+    let hub = Hub::new(vec![
+        ("full/unet.gguf", full.clone(), Give::Whole, 3000),
+        ("small/unet.gguf", small.clone(), Give::Whole, 2000),
+    ]);
+    let stand = Stand::new("agent-models-namesakes", hub);
+    let (_, token) = stand.agent("Codex", json!([store("local")]));
+    let place = |folder: &str| format!("m-GGUF/acme/{folder}/unet.gguf");
+    let (_, files) = stand.as_agent(&token, "GET", &format!("{FILES}?storeId=local&repo={REPO}"), None);
+    let dests: Vec<&Value> = files["files"].as_array().unwrap().iter().map(|file| &file["dest"]).collect();
+    assert_eq!(dests, [&json!(place("full")), &json!(place("small"))]);
+    let (status, started) = stand.download(&token, "local", &["full/unet.gguf", "small/unet.gguf"]);
+    assert_eq!(status, 200, "{started}");
+    let done = stand.job_until(&token, started["jobId"].as_str().unwrap(), |row| row["ready"] == true);
+    let row = |folder: &str| json!({"dest": place(folder), "integrity": "same", "modelId": place(folder)});
+    assert_eq!(done["files"], json!([row("full"), row("small")]), "{done}");
+    let written = |folder: &str| std::fs::read(stand.app.models_dir().join(place(folder))).unwrap();
+    assert_eq!((written("full"), written("small")), (full, small));
+}
+
+/// Two files of one request that land at one place (issue #772): the second was written over the first, the answer was 200, and the job never came to be
+/// `ready`. The page was refused in words, and an agent was not.
+#[test]
+fn two_files_of_one_place_are_refused_to_an_agent_in_words_and_nothing_starts() {
+    let paths = [
+        "unet.gguf",
+        "default/unet.gguf",
+        "m-Q4_K_M.gguf",
+        "Q4_K_M/m-Q4_K_M.gguf",
+        "a-x/unet.gguf",
+        "a/x/unet.gguf",
+        "b/x/unet.gguf",
+    ];
+    let hub = Hub::new(paths.iter().enumerate().map(|(at, path)| (*path, bytes(3000, at), Give::Whole, 3000)).collect());
+    let stand = Stand::new("agent-models-one-place", hub);
+    let (_, token) = stand.agent("Codex", json!([store("local")]));
+    for (place, first, second) in [
+        ("default/unet.gguf", "unet.gguf", "default/unet.gguf"),
+        ("Q4_K_M/m-Q4_K_M.gguf", "m-Q4_K_M.gguf", "Q4_K_M/m-Q4_K_M.gguf"),
+        ("a-x/unet.gguf", "a-x/unet.gguf", "a/x/unet.gguf"),
+    ] {
+        let (status, refused) = stand.download(&token, "local", &[first, second]);
+        let words = format!("two files of the request land at one place, m-GGUF/acme/{place}: {first} and {second}");
+        assert_eq!((status, &refused["code"], &refused["error"]), (400, &json!("invalid_parameter"), &json!(words)), "{refused}");
+    }
+    assert!(Downloads::of(&stand.app).all().is_empty(), "negative: no refusal starts a job");
+    let (status, started) = stand.download(&token, "local", &["a/x/unet.gguf", "b/x/unet.gguf"]);
+    assert_eq!(status, 200, "two files of two places go: {started}");
+    stand.job_until(&token, started["jobId"].as_str().unwrap(), |row| row["ready"] == true);
 }
 
 #[test]

@@ -325,7 +325,7 @@ class Bars:
         for (scene, at), (words, quant) in ways.items():
             link, = self.mark(self.bars(scene)[at]).tags("a")
             assert link.name == words == link["title"] and link.says == "⟦download⟧", link
-            assert link["href"] == f"/hf?repo=acme%2FZeta-GGUF&pick={quant}" and link["tabindex"] == "-1" and "data-launch-catalog" in link.attrs, link.attrs
+            assert link["href"] == f"/hf?repo=acme%2FZeta-GGUF&file=Zeta-{quant}.gguf&pick={quant}" and link["tabindex"] == "-1" and "data-launch-catalog" in link.attrs, link.attrs
             assert "target" not in link.attrs, "it opens in this tab"
         assert not self.rows["homeless"].tags("a"), "a file of no repository is fetched nowhere"
         assert [("tabindex" in link.attrs) for link in self.rows["saved"].tags("a")] == [False, False, False], "a saved build's are the keyboard's too"

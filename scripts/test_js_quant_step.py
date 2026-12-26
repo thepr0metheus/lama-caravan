@@ -510,9 +510,11 @@ class Draft:
         assert [press.says for press in again] == ["Попробовать снова"] and "data-launch-retry" in again[0].attrs and not self.at["blocksReading"].line.tags("button"), again
 
     def fetched(self):
-        """The press opens /hf with the quant's files ticked, and says that nothing is downloaded by itself."""
+        """The press opens /hf with the file ticked, named with its quant (#772: a repository may hold two models of one quant), and says that nothing is
+        downloaded by itself."""
         press = {name: self.at[name].line.one("launch-quant-load") for name in ("viewed", "parts", "cut")}
-        assert {name: one["href"] for name, one in press.items()} == {name: f"/hf?repo=acme%2FZeta-GGUF&pick={quant}" for name, quant in (("viewed", "UD-Q8_K_XL"), ("parts", "IQ3_S"), ("cut", "Q6_K"))}, press
+        assert {name: one["href"] for name, one in press.items()} == {name: f"/hf?repo=acme%2FZeta-GGUF&file=Zeta-{quant}{part}.gguf&pick={quant}"
+                                                                     for name, quant, part in (("viewed", "UD-Q8_K_XL", ""), ("parts", "IQ3_S", "-00001-of-00002"), ("cut", "Q6_K", ""))}, press
         assert press["viewed"]["title"] == "Откроет /hf и отметит файлы UD-Q8_K_XL. Скачивание не начнётся само.", press["viewed"].attrs
         for name, one in press.items():
             assert one.tag == "a" and "data-launch-catalog" in one.attrs and "target" not in one.attrs and "tabindex" not in one.attrs, (name, "the keyboard comes to it, and the launch is there when the person is back", one.attrs)
@@ -632,7 +634,7 @@ class Saved:
                 assert step.said == want, (name, step.said)
             assert [one.says for one in step.card.all("launch-quant-legend")] == self.LEGENDS.get(name, self.SIGNS), (name, step.card)
         press = self.at["gone"].line.one("launch-quant-load")
-        assert press["href"] == "/hf?repo=acme%2FZeta-GGUF&pick=Q8_0", press.attrs
+        assert press["href"] == "/hf?repo=acme%2FZeta-GGUF&file=Zeta-Q8_0.gguf&pick=Q8_0", press.attrs
 
     def bars(self):
         for name, want in self.OWN.items():

@@ -4,6 +4,7 @@
 // A model is what a person looks for: a name and an author, whatever variants and files of it are here. Its files that an assembly needs and its files that none needs are two
 // different answers, so one model may stand in two groups — «a build, but of another variant» is exactly that.
 import { LibraryPath } from "./library-path.js";
+import { ModelOwners } from "./model-owners.js";
 
 /** The files of one model that stand alike with the assemblies. `group` — which of FreeSpace.GROUPS; `key` — what its line of the list is called by. */
 class DiskModel {
@@ -92,9 +93,6 @@ export class FreeSpace {
 
 /** Who needs a model's files, by what the board's picture says of the assemblies. */
 export class DiskOwners {
-  /** The controller's own launch settings among the owners: no assembly, and no machine. */
-  static OWN = "legacy";
-
   /** `nodes`: the machines of GET /api/topology; `space`: what lies on the disk. */
   constructor(nodes, space) {
     this.hosts = new Map(nodes.map((node) => [node.id, node.name || node.id]));
@@ -111,12 +109,13 @@ export class DiskOwners {
   /** What to say of the files of `model`: how many assemblies need them and on which machines; which other models' assemblies — a draft or a projector is read by a model
    *  that is not its own —; and whether the controller's own settings do. */
   of(model) {
-    const cells = model.owners.filter((one) => one !== DiskOwners.OWN).map((one) => { const at = one.lastIndexOf(":"); return { host: one.slice(0, at), cell: one.slice(at + 1) }; });
+    const owners = new ModelOwners(model.owners);
+    const cells = owners.cells.map((one) => { const at = one.lastIndexOf(":"); return { host: one.slice(0, at), cell: one.slice(at + 1) }; });
     const mine = [], others = new Set();
     for (const one of cells) {
       const runs = this.runsOf(one.cell);
       if (runs && !(runs.name === model.name && runs.author === model.author)) others.add(runs.name); else mine.push(one);
     }
-    return { builds: mine.length, hosts: [...new Set(mine.map(({ host }) => this.hosts.get(host) || host))], models: [...others].sort(), own: model.owners.includes(DiskOwners.OWN) };
+    return { builds: mine.length, hosts: [...new Set(mine.map(({ host }) => this.hosts.get(host) || host))], models: [...others].sort(), own: owners.ownConfig };
   }
 }

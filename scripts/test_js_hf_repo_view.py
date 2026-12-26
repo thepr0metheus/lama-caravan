@@ -88,6 +88,9 @@ const rowOf = (h, quant) => rowAt(h, `data-t="hf-quant" data-t-id="${quant}"`);
 const fileRowOf = (h, path) => rowAt(h, `data-t="hf-file" data-t-id="${path}"`);
 """
 
+#: The first line of the hover on a copy that may be either of two files.
+NAMESAKE = "The repository has several files of this name, and nothing tells which of them this copy is: «Verify» reads the copy and tells"
+
 PINS = [
     ("quant_ranks_low_and_bits", "",
      r"""[["Q8_0", "Q4_K_M", "IQ4_XS", "Q5_K_XL", "IQ3_WEIRD", "Q3_NEW", "IQ4_NEW", "", "TQ1_0", "UD-Q4_K_XL", "UD-IQ4_XS", "UD-Q2_K_XL"].map((q) => V.HfQuant.rank(q)),
@@ -129,6 +132,84 @@ PINS = [
                 row.includes('data-paths="[&quot;m-Q8_0-00001-of-00003.gguf&quot;,&quot;m-Q8_0-00002-of-00003.gguf&quot;,&quot;m-Q8_0-00003-of-00003.gguf&quot;]"')]; })()""",
      '[1,true,true,true]',
      "в разметке Q8_0 из трёх частей — одна строка «×3»: отмечена, когда выбраны все части, и один щелчок берёт все три пути"),
+
+    # A quant says how the weights are packed, not which model they are (issue #772): a repository holds a 26B and a 31B, each as a Q4_K_M,
+    # and one row for both ticked both with one box and said of both what was true of the one on the disk.
+    ("two_models_of_one_quant_are_two_rows", "",
+     r"""(() => { const small = "gem-26B-A4B-Q4_K_M.gguf", big = "gem-31B-Q4_K_M.gguf";
+        const files = [F("model", "Q8_0", 9 * GB, "gem-31B-Q8_0.gguf"), F("model", "Q4_K_M", 4 * GB, small), F("model", "Q4_K_M", 5 * GB, big)];
+        const f = repo({ files, local: { localNames: [small], localFiles: { [small]: { size: 4 * GB, mtime: 1788790379 } } } });
+        const rows = (h) => [...h.matchAll(/<tr class="([^"]*)" data-t="hf-quant" data-t-id="([^"]*)">([^]*?)<\/tr>/g)].map(([, cls, id, row]) => ({ id, cls,
+          quant: row.match(/<td class="q">([^<]*)/)[1], twin: (row.match(/class="hfp-twin"[^>]*>([^<]*)</) || [])[1] ?? null, file: row.match(/<td class="fn"[^>]*>([^<]*)</)[1],
+          size: row.match(/<td class="r">([^<]*)</)[1], paths: row.match(/data-paths="([^"]*)"/)[1].replaceAll("&quot;", '"'), parts: row.includes("hfp-parts"),
+          box: [row.includes(" checked"), row.includes(" disabled")], says: (row.match(/⟧ ([^<]*)<\/span>/) || [])[1] ?? null, bin: row.includes('data-t="hf-file-delete"'),
+          label: row.match(/aria-label="([^"]*)"/)[1] }));
+        const h = view.html(f, state({ picks: [big] })); const [q8, ...q4] = rows(h);
+        return { q8: [q8.id, q8.twin, q8.label], q4, note: h.match(/for the selected [^<]*/)?.[0] ?? null,
+          groups: V.HfRepoView.shape(f).groups.map((g) => [g.bits, g.rows.map((r) => r.files.map((x) => x.name))]) }; })()""",
+     json.dumps({"q8": ["Q8_0", None, "Select for download: Q8_0"],
+                 "q4": [{"id": "gem-31B-Q4_K_M.gguf", "cls": "hfp-q is-picked", "quant": "Q4_K_M", "twin": "31B", "file": "gem-31B-Q4_K_M.gguf", "size": "5.0 GB",
+                         "paths": '["gem-31B-Q4_K_M.gguf"]', "parts": False, "box": [True, False], "says": None, "bin": False, "label": "Select for download: Q4_K_M · 31B"},
+                        {"id": "gem-26B-A4B-Q4_K_M.gguf", "cls": "hfp-q is-local", "quant": "Q4_K_M", "twin": "26B-A4B", "file": "gem-26B-A4B-Q4_K_M.gguf", "size": "4.0 GB",
+                         "paths": "[]", "parts": False, "box": [False, True], "says": "matches", "bin": True, "label": "Select for download: Q4_K_M · 26B-A4B"}],
+                 "note": None, "groups": [[8, [["gem-31B-Q8_0.gguf"]]], [4, [["gem-31B-Q4_K_M.gguf"], ["gem-26B-A4B-Q4_K_M.gguf"]]]]}, ensure_ascii=False),
+     "две модели одного кванта (26B и 31B, обе Q4_K_M) — две строки: у каждой своё имя, свой размер, своя галочка и то, чем она отличается («31B», «26B-A4B»); "
+     "26B на диске — «совпадает» и корзина только у неё, у 31B отметки нет и её галочка открыта; id строки — путь файла, а у единственной строки кванта — квант"),
+
+    ("a_split_file_beside_another_model_of_its_quant", "",
+     r"""(() => { const f = repo({ files: [F("model", "Q8_0", 50 * GB, "a/m-Q8_0-00001-of-00002.gguf"), F("model", "Q8_0", 30 * GB, "a/m-Q8_0-00002-of-00002.gguf"),
+          F("model", "Q8_0", 9 * GB, "b/m-Q8_0.gguf"), F("model", "IQ2_M", 3 * GB, "m-IQ2_M.gguf"), F("model", "IQ2_M", 2 * GB, "n-IQ2_M.gguf")].map((x) => ({ ...x, name: x.path.split("/").pop() })) });
+        const h = view.html(f, state({ picks: ["a/m-Q8_0-00001-of-00002.gguf", "a/m-Q8_0-00002-of-00002.gguf", "b/m-Q8_0.gguf"] }));
+        const s = V.HfRepoView.shape(f).groups;
+        return [s.map((g) => g.rows.map((r) => [r.id, r.twin, r.files.length])), (h.match(/data-t="hf-low-toggle" data-t-id="2"[^>]*>(.*?)<\/button>/) || [])[1]?.replace(/<[^>]*>/g, ""),
+                [...h.matchAll(/class="hfp-parts">([^<]*)</g)].map((m) => m[1])]; })()""",
+     json.dumps([[[["a/m-Q8_0-00001-of-00002.gguf", "a", 2], ["b/m-Q8_0.gguf", "b", 1]], [["m-IQ2_M.gguf", "m", 1], ["n-IQ2_M.gguf", "n", 1]]],
+                 "⟦right⟧ 2-bit · low · 2 IQ2_M", ["×2"]]),
+     "части одного файла — одна строка «×2», файл того же имени в другой папке — своя, их отличают папки «a» и «b»; в свёрнутой группе две строки, а имя кванта названо один раз"),
+
+    ("a_row_of_parts_that_are_not_all_here_is_not_the_file", "",
+     r"""(() => { const part = (n) => `m-Q8_0-0000${n}-of-00003.gguf`, NEW = 1788790379, A = { id: "lib-a", name: "lama-caravan-models" };
+        const files = [F("model", "Q8_0", 50 * GB, part(1)), F("model", "Q8_0", 50 * GB, part(2)), F("model", "Q8_0", 30 * GB, part(3))];
+        const at = (sizes, lib = {}) => repo({ files, local: { localNames: Object.keys(sizes), localFiles: Object.fromEntries(Object.entries(sizes).map(([n, size]) => [n, { size, mtime: NEW }])), libraryFiles: lib } });
+        const cell = (facts) => { const row = rowOf(view.html(facts, state()), "Q8_0"); return [...row.matchAll(/<span class="(hfp-fresh[^"]*)"[^>]*title="([^"]*)">(.*?)<\/span>/g)].map(([, cls, title, words]) => [cls, title.split("\n"), words]); };
+        return { one: cell(at({ [part(1)]: 50 * GB })), all: cell(at({ [part(1)]: 50 * GB, [part(2)]: 50 * GB, [part(3)]: 30 * GB })).map(([cls, , words]) => [cls, words]),
+          differs: cell(at({ [part(1)]: 50 * GB, [part(2)]: 7 * GB })).map(([cls, , words]) => [cls, words]),
+          library: cell(at({}, { [part(1)]: [{ store: A, size: 50 * GB, mtime: NEW }], [part(3)]: [{ store: A, size: 30 * GB, mtime: NEW }] })) }; })()""",
+     json.dumps({"one": [["hfp-fresh is-differs", ["1 of 3 parts", "ours: 50.0 GB · 2026-09-07", "on HF: 130.0 GB · 2026-07-27"], "1 of 3 parts"]],
+                 "all": [["hfp-fresh is-same", "⟦installed⟧ matches"]], "differs": [["hfp-fresh is-differs", "⟦newer⟧ other build"]],
+                 "library": [["hfp-fresh hfp-in-lib is-differs", ["In a library: lama-caravan-models", "2 of 3 parts", "ours: 80.0 GB · 2026-09-07", "on HF: 130.0 GB · 2026-07-27"], "⟦library⟧ 2 of 3 parts"]]}),
+     "из трёх частей файла на диске одна — «1 из 3 частей», не «совпадает», в подсказке наши и общие размеры; все три — «совпадает»; есть часть другой сборки — «другая сборка»; "
+     "две части в библиотеке — так же, «2 из 3 частей»"),
+
+    ("two_files_of_one_name_never_share_a_copy", "",
+     r"""(() => { const NEW = 1788790379, A = { id: "lib-a", name: "lama-caravan-models" };
+        const row = (variant, size, oid) => ({ kind: "model", quant: "", size, oid, variant, name: "unet.gguf", path: `${variant}/unet.gguf`, date: "2026-07-27T00:00:00Z" });
+        const weights = [{ name: "te.bin", path: "te.bin", size: GB }, { name: "vae.bin", path: "one/vae.bin", variant: "one", size: GB }, { name: "vae.bin", path: "two/vae.bin", variant: "two", size: GB }];
+        const copy = (folder, size, sha256 = null) => ({ path: `kx-GGUF/acme/${folder}/unet.gguf`, sizeBytes: 57, size, mtime: NEW, sha256, referencedBy: [], readBy: [] });
+        const at = (sizes, copies, over = {}, lib = {}) => { const f = repo({ id: "acme/kx-GGUF", weights, files: [row("full", sizes[0], "a"), row("small", sizes[1], "b")],
+            local: { localNames: copies.length ? ["unet.gguf"] : [], localFiles: copies.length ? { "unet.gguf": { size: copies[0].size, mtime: NEW, copies } } : {}, libraryFiles: lib } });
+          const h = view.html(f, state(over)); return { h, rows: ["full/unet.gguf", "small/unet.gguf"].map((path) => { const r = fileRowOf(h, path);
+            const [, title, words] = r.match(/<span class="hfp-fresh[^"]*"[^>]*title="([^"\n]*)[^>]*>(.*?)<\/span>/) || [, null, null];
+            return [r.match(/<td class="fn"[^>]*>([^<]*)</)[1], words, r.includes(" disabled aria-label="), (r.match(/data-names="([^"]*)"/) || [])[1]?.replaceAll("&quot;", '"') ?? null, title]; }) }; };
+        const says = (rows) => rows.map((one) => one.slice(0, 4));
+        const own = at([4 * GB, 4 * GB], [copy("full", 4 * GB)]), either = at([4 * GB, 4 * GB], [copy("default", 4 * GB)]);
+        return { own: says(own.rows), bySize: says(at([4 * GB, 3 * GB], [copy("default", 3 * GB)]).rows), either: either.rows, read: at([4 * GB, 4 * GB], [copy("default", 4 * GB, "b")]).rows,
+          checked: says(at([4 * GB, 4 * GB], [copy("default", 4 * GB)], { verified: { "small/unet.gguf": { state: "same" } } }).rows),
+          older: says(at([4 * GB, 4 * GB], [copy("full", 5 * GB)]).rows), library: says(at([4 * GB, 4 * GB], [], {}, { "unet.gguf": [{ store: A, path: "kx-GGUF/acme/small/unet.gguf", size: 4 * GB, mtime: NEW }] }).rows),
+          weights: [...own.h.matchAll(/data-t="hf-other-weight"[^]*?<td class="fn"[^>]*>([^<]*)</g)].map((m) => m[1]), note: own.h.match(/<p class="hfp-note">(.*?) The caravan/)[1] }; })()""",
+     json.dumps({"own": [["full/unet.gguf", "⟦installed⟧ matches", True, '["full/unet.gguf"]'], ["small/unet.gguf", None, False, None]],
+                 "bySize": [["full/unet.gguf", None, False, None], ["small/unet.gguf", "⟦installed⟧ matches", True, '["small/unet.gguf"]']],
+                 "either": [["full/unet.gguf", "⟦unknown⟧ can&#39;t compare", False, None, NAMESAKE], ["small/unet.gguf", "⟦unknown⟧ can&#39;t compare", False, None, NAMESAKE]],
+                 "read": [["full/unet.gguf", None, False, None, None],
+                          ["small/unet.gguf", "⟦installed⟧ matches", True, '["small/unet.gguf"]', "Verified: the same bytes as on HF"]],
+                 "checked": [["full/unet.gguf", "⟦unknown⟧ can&#39;t compare", False, None], ["small/unet.gguf", "⟦installed⟧ matches", True, None]],
+                 "older": [["full/unet.gguf", "⟦newer⟧ other build", False, '["full/unet.gguf"]'], ["small/unet.gguf", None, False, None]],
+                 "library": [["full/unet.gguf", None, False, None], ["small/unet.gguf", "⟦library⟧ ⟦installed⟧ matches", True, None]],
+                 "weights": ["te.bin", "one/vae.bin", "two/vae.bin"],
+                 "note": "Downloaded as they are into kx-GGUF/acme/default/, kx-GGUF/acme/one/, kx-GGUF/acme/two/."}, ensure_ascii=False),
+     "два файла с одним именем (issue #772): строка называет файл с папкой; копия в папке первого — «совпадает», корзина и закрытая галочка только у него; "
+     "старая копия в default: размер подошёл одному — его; размер обоих — «не сравнить» у обоих, галочки открыты, корзин нет, подсказка говорит, что делать; "
+     "проверка прочла сумму — это второй; другая сборка в своей папке — «другая сборка» у своего; копия в библиотеке — так же; у весов другого формата названы все папки"),
 
     ("ud_and_plain_quants_are_separate_rows_issue_217", "",
      r"""(() => { const names = ["Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf", "Qwen3.8-Flash-Next-Q4_K_XL-00001-of-00004.gguf",
@@ -414,6 +495,39 @@ PINS = [
      "кнопкой, что называет папку; формата ответ не назвал — значка нет и «null» нет, строку называет слово поля; «GGUF нет» не пишется. Строка whisper — "
      "значок формата из ответа; прежний ключ ctranslate2 рядом не рисует вторую строку. Неполный репозиторий говорит почему, без кнопки. "
      "negative: ответ только с прежним ключом translate страница больше не читает"),
+
+    # A model that is a folder had a row with one button, «Download», wherever it lay: nothing said that it was here, and it could be deleted from
+    # /models alone (issue #772).
+    ("a_folder_that_is_on_the_disk_has_a_bin", "",
+     r"""(() => { const files = (...names) => names.map((name) => ({ path: name, name, size: 10 })), at = (word) => `tiny-build/acme/${word}`;
+        const build = (word) => ({ runner: "strata", word, folder: at(word), format: null, files: files(`${word}.strata`), totalSize: 10 });
+        const there = (path, kind) => ({ path, kind, sizeBytes: 10, referencedBy: [], readBy: [] }), disk = (...folders) => ({ localNames: [], localFiles: {}, folders });
+        const bins = (f, over) => [...view.html(f, state(over)).matchAll(/data-t="hf-checkpoint" data-t-id="([^"]*)">(.*?)<\/div>/g)].map(([, id, row]) => {
+          const bin = row.match(/<button[^>]*data-act="delete"[^>]*>/)?.[0]; return [id, bin ? JSON.parse(bin.match(/data-names="([^"]*)"/)[1].replaceAll("&quot;", '"')) : null, !!bin?.includes(" disabled")]; });
+        const tables = (local, over) => bins(repo({ id: "acme/tiny-build", files: [], answer: { table: [build("compact"), build("balanced")] }, local }), over);
+        const st = { format: "BF16", totalSize: 10, files: files("model.safetensors") }, whole = (local) => bins(repo({ id: "acme/tiny", files: [], st, local }));
+        return { table: tables(disk(there(at("balanced"), "table"))), going: tables(disk(there(at("balanced"), "table")), { deleting: new Set([at("balanced")]) }), nowhere: tables(disk()), before: tables({ localNames: [], localFiles: {} }),
+          st: whole(disk(there("tiny/acme/BF16", "safetensors"), there("tiny/acme/F32", "safetensors"), there("tiny/acme/default", "table"))), none: whole(disk()) }; })()""",
+     json.dumps({"table": [["tiny-build/acme/compact", None, False], ["tiny-build/acme/balanced", ["tiny-build/acme/balanced"], False]],
+                 "going": [["tiny-build/acme/compact", None, False], ["tiny-build/acme/balanced", ["tiny-build/acme/balanced"], True]],
+                 "nowhere": [["tiny-build/acme/compact", None, False], ["tiny-build/acme/balanced", None, False]],
+                 "before": [["tiny-build/acme/compact", None, False], ["tiny-build/acme/balanced", None, False]],
+                 "st": [["safetensors", ["tiny/acme/BF16", "tiny/acme/F32"], False]], "none": [["safetensors", None, False]]}, ensure_ascii=False),
+     "модель, которая лежит папкой (issue #772): корзина стоит в строке той папки, что есть на диске, и называет её путь; у соседней сборки, которой нет, — нет; пока папку удаляют, корзина закрыта; "
+     "у чекпойнта safetensors корзина называет каждую его папку и не берёт чужую; папок нет или контроллер их не назвал — корзин нет"),
+    ("the_bin_of_a_folder_a_download_writes_into_is_off_and_says_why", "",
+     r"""(() => { const at = (word) => `tiny/acme/${word}`, there = (word) => ({ path: at(word), kind: "safetensors", sizeBytes: 10, referencedBy: [], readBy: [] });
+        const st = { format: "BF16", totalSize: 10, files: [{ path: "model.safetensors", name: "model.safetensors", size: 10 }] };
+        const f = repo({ id: "acme/tiny", files: [], st, local: { localNames: [], localFiles: {}, folders: [there("BF16"), there("F32")] } });
+        const bin = (over) => { const [tag] = view.html(f, state(over)).match(/<button[^>]*data-act="delete"[^>]*>/); const says = (name) => tag.match(new RegExp(` ${name}="([^"]*)"`))?.[1] ?? null;
+          return [says("title"), says("aria-label"), says("aria-disabled"), / disabled/.test(tag)]; };
+        return { free: bin({ landing: () => false }), landing: bin({ landing: (path) => path === at("F32") }), going: bin({ landing: () => true, deleting: new Set([at("BF16")]) })[3], unsaid: bin()[2] }; })()""",
+     json.dumps({"free": ["Delete: tiny/acme/BF16, tiny/acme/F32", "Delete: tiny/acme/BF16, tiny/acme/F32", None, False],
+                 "landing": ["A download is writing into this folder: wait for it to end or cancel it",
+                             "Delete: tiny/acme/BF16, tiny/acme/F32. A download is writing into this folder: wait for it to end or cancel it", "true", False],
+                 "going": True, "unsaid": None}, ensure_ascii=False),
+     "корзина папки называет путь папки (issue #772); в одну из папок строки идёт загрузка — корзина закрыта, подсказка говорит почему, а слышно и папку, и причину; она остаётся под клавишей Tab "
+     "(`aria-disabled`, а не `disabled`), чтобы причину можно было узнать и без мыши; идёт удаление — закрыта совсем"),
 
     ("verify_button_for_a_checkpoint_on_disk", "",
      r"""(() => { const st = { format: "BF16", totalSize: 100, files: [{ name: "m.safetensors", path: "m.safetensors", size: 100 }] };

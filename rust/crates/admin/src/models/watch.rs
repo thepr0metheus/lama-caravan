@@ -1,9 +1,11 @@
 //! The model watcher: which files on the disk have diverged from Hugging Face. Three tiers, and each one turns on the one before it: check, download, keep the previous build. The day's pass starts at the first opening of the board.
 
-use super::hf::HubBrowser;
+use super::hf::{CopyTraits, HubBrowser, Namesakes};
 use super::staging::ModelStaging;
+use super::verify::CopyProofs;
 use crate::app::App;
 use crate::common::freshness::ModelFreshness;
+use crate::store::base::Document;
 use os::LocalTime;
 use plumbing::Log;
 use rules::Coerce;
@@ -29,7 +31,10 @@ pub struct ModelWatch<'app> {
 }
 
 impl<'app> ModelWatch<'app> {
-    const REPORT_KEYS: &'static str = "path";
+    const SECTION: &'static str = "modelWatch";
+    /// How a report is made: a row for each copy, by its path, held against its own file of the repository (`Namesakes::origin`). One that says another word is of a
+    /// release before, and is not believed: it held a whole copy against another file of its name, and by it that file would be fetched over the copy (issue #772).
+    pub(crate) const REPORT_KEYS: &'static str = "path, own file";
     const LIVE_TTL: f64 = 1.0;
 
     /// The view.
@@ -37,13 +42,24 @@ impl<'app> ModelWatch<'app> {
         Self { app }
     }
 
-    fn saved(&self) -> Map<String, Value> {
+    /// The watcher's section of the document.
+    fn section(doc: &Document) -> Map<String, Value> {
         // absent-ok: a document that has no watcher's section has said nothing yet: every tier is off.
-        self.app.admin.read(|doc| doc.get("modelWatch").and_then(Value::as_object).cloned().unwrap_or_default())
+        doc.get(Self::SECTION).and_then(Value::as_object).cloned().unwrap_or_default()
     }
 
-    fn put_saved(&self, saved: Map<String, Value>) {
-        self.app.admin.saving(|doc| doc.insert("modelWatch".to_string(), Value::Object(saved)));
+    fn saved(&self) -> Map<String, Value> {
+        self.app.admin.read(Self::section)
+    }
+
+    /// Changes the section in one write of the document: what another write says meanwhile is not lost.
+    fn keep<R>(&self, edit: impl FnOnce(&mut Map<String, Value>) -> R) -> R {
+        self.app.admin.saving(|doc| {
+            let mut saved = Self::section(doc);
+            let said = edit(&mut saved);
+            doc.insert(Self::SECTION.to_string(), Value::Object(saved));
+            said
+        })
     }
 
     /// The watcher's settings and what its last pass said.
@@ -64,16 +80,16 @@ impl<'app> ModelWatch<'app> {
 
     /// Saves the three tiers.
     pub fn set_settings(&self, body: &Value) -> Value {
-        let mut saved = self.saved();
-        saved.insert("check".to_string(), json!(Coerce::truthy(body.get("check"))));
-        saved.insert("download".to_string(), json!(Coerce::truthy(body.get("download"))));
-        saved.insert("keepPrev".to_string(), json!(Coerce::truthy(body.get("keepPrev"))));
-        saved.shift_remove("at");
-        saved.shift_remove("replace");
-        if Coerce::truthy(body.get("download")) {
-            saved.insert("check".to_string(), json!(true));
-        }
-        self.put_saved(saved);
+        self.keep(|saved| {
+            saved.insert("check".to_string(), json!(Coerce::truthy(body.get("check"))));
+            saved.insert("download".to_string(), json!(Coerce::truthy(body.get("download"))));
+            saved.insert("keepPrev".to_string(), json!(Coerce::truthy(body.get("keepPrev"))));
+            saved.shift_remove("at");
+            saved.shift_remove("replace");
+            if Coerce::truthy(body.get("download")) {
+                saved.insert("check".to_string(), json!(true));
+            }
+        });
         self.settings()
     }
 
@@ -188,7 +204,7 @@ impl<'app> ModelWatch<'app> {
                 repos.insert(repo.clone(), Self::refused_row(&repo, &local, &words));
                 continue;
             }
-            repos.insert(repo.clone(), Self::repo_row(&repo, &local, &listing));
+            repos.insert(repo.clone(), self.repo_row(&repo, &local, &listing));
         }
         self.app.admin.saving(|doc| {
             doc.insert("modelFreshness".to_string(), json!({"checkedAt": stamp, "repos": repos, "keys": Self::REPORT_KEYS}))
@@ -196,16 +212,16 @@ impl<'app> ModelWatch<'app> {
         *self.app.watch_memory.live.lock().unwrap_or_else(PoisonError::into_inner) = None;
         let download = settings.get("download") == Some(&json!(true));
         let fetched = if download { self.autofetch(&repos) } else { Vec::new() };
-        let mut saved = self.saved();
-        saved.insert("lastCheckAt".to_string(), json!(stamp));
-        saved.insert(
-            "lastError".to_string(),
-            json!(if errors > 0 { format!("{errors} repo(s) unreachable") } else { String::new() }),
-        );
-        if download {
-            saved.insert("lastFetched".to_string(), json!(fetched.iter().take(20).collect::<Vec<_>>()));
-        }
-        self.put_saved(saved);
+        self.keep(|saved| {
+            saved.insert("lastCheckAt".to_string(), json!(stamp));
+            saved.insert(
+                "lastError".to_string(),
+                json!(if errors > 0 { format!("{errors} repo(s) unreachable") } else { String::new() }),
+            );
+            if download {
+                saved.insert("lastFetched".to_string(), json!(fetched.iter().take(20).collect::<Vec<_>>()));
+            }
+        });
         let differs: i64 = repos.values().filter_map(|row| row.get("summary")?.get("differs")?.as_i64()).sum();
         json!({"checked": true, "repos": repos.len(), "unreachable": errors, "differs": differs, "fetched": fetched})
     }
@@ -229,19 +245,22 @@ impl<'app> ModelWatch<'app> {
         json!({"error": words, "files": files, "summary": ModelFreshness::repo_summary(states)})
     }
 
-    fn repo_row(repo: &str, local: &Map<String, Value>, listing: &Value) -> Value {
-        let remote: BTreeMap<String, &Value> = listing
-            .get("files")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .map(|file| (Coerce::text(file.get("name")), file))
-            .collect();
+    /// Each file we have against the file of the repository it is. Several files of a repository may have one name (issue #772): a copy nobody
+    /// can tell from its namesakes is held against none of them, so it reads as unknown and nothing is fetched over it.
+    fn repo_row(&self, repo: &str, local: &Map<String, Value>, listing: &Value) -> Value {
+        let remote = Namesakes::of(listing.get("files").and_then(Value::as_array).into_iter().flatten());
         let mut files = Map::new();
         let mut states = Vec::new();
         for (key, meta) in local {
             let name = Coerce::text(meta.get("name"));
-            let row = remote.get(&name).copied();
+            let row = match remote.named(&name) {
+                [] => None,
+                [only] => Some(*only),
+                several => {
+                    let copy = CopyTraits::at(key, Coerce::whole(meta.get("size")), CopyProofs::of(self.app).read(key));
+                    Namesakes::origin(several, &copy).file(&copy.folder)
+                }
+            };
             let (state, detail) = ModelFreshness::compare_file(Some(meta), row);
             if state == "missing" {
                 continue;
@@ -276,44 +295,78 @@ impl<'app> ModelWatch<'app> {
         out
     }
 
-    /// The board was opened: the day's first opening starts the day's pass. Never in the way of a page.
-    pub fn board_opened(&self) -> Value {
-        let now = self.app.now_whole();
-        let today = LocalTime::of(now).map_or_else(String::new, |local| local.date());
+    /// Why the day's pass is not to start, by what the document says; none where it is.
+    fn held_back(saved: &Map<String, Value>, today: &str) -> Option<&'static str> {
+        if !Coerce::truthy(saved.get("check")) {
+            return Some("auto-check off");
+        }
+        (Coerce::text(saved.get("lastCheckDay")) == today).then_some("already checked today")
+    }
+
+    /// Marks whether a pass runs, and says whether one ran. The lock is held for the mark alone, and never while the document is asked for: whoever
+    /// holds the document may want the watcher's lock, and each would wait for the other for ever (issue #772).
+    fn mark_running(&self, runs: bool) -> bool {
         #[cfg(test)]
         crate::tests::DocumentHeld::forbid("WatchMemory.running");
-        let mut running = self.app.watch_memory.running.lock().unwrap_or_else(PoisonError::into_inner);
-        let settings = self.settings();
-        if settings.get("check") != Some(&json!(true)) {
-            return json!({"started": false, "reason": "auto-check off"});
+        std::mem::replace(&mut *self.app.watch_memory.running.lock().unwrap_or_else(PoisonError::into_inner), runs)
+    }
+
+    /// Takes the turn of a pass; false where one runs.
+    fn take_turn(&self) -> bool {
+        !self.mark_running(true)
+    }
+
+    fn give_turn_back(&self) {
+        self.mark_running(false);
+    }
+
+    /// The board's page was opened. The look at the day reads the document, which a write may hold, so it goes behind the page's back: the page
+    /// does not wait for it (issue #772).
+    pub fn page_opened(&self) {
+        let Some(app) = self.app.shared() else { return };
+        let look = move || drop(ModelWatch::of(&app).board_opened());
+        if let Err(error) = std::thread::Builder::new().name("model-day".to_string()).spawn(look) {
+            Log::line(&format!("[model-watch] no thread for the look at the day: {error}"));
         }
-        if settings.get("lastCheckDay").and_then(Value::as_str) == Some(&today) {
-            return json!({"started": false, "reason": "already checked today"});
-        }
-        if *running {
-            return json!({"started": false, "reason": "a pass is running"});
+    }
+
+    /// The board was opened: the day's first opening starts the day's pass. A page asks by `page_opened` and does not wait. Of two boards
+    /// opened at once one starts it: the other finds the turn taken, or the day marked by the write that looks at it again.
+    pub fn board_opened(&self) -> Value {
+        let refused = |reason: &str| json!({"started": false, "reason": reason});
+        let today = LocalTime::of(self.app.now_whole()).map_or_else(String::new, |local| local.date());
+        if let Some(reason) = Self::held_back(&self.saved(), &today) {
+            return refused(reason);
         }
         let Some(app) = self.app.shared() else {
-            return json!({"started": false, "reason": "the program is ending"});
+            return refused("the program is ending");
         };
-        let mut saved = self.saved();
-        saved.insert("lastCheckDay".to_string(), json!(today));
-        self.put_saved(saved);
-        *running = true;
+        if !self.take_turn() {
+            return refused("a pass is running");
+        }
+        let marked_since = self.keep(|saved| {
+            let reason = Self::held_back(saved, &today);
+            if reason.is_none() {
+                saved.insert("lastCheckDay".to_string(), json!(today));
+            }
+            reason
+        });
+        if let Some(reason) = marked_since {
+            self.give_turn_back();
+            return refused(reason);
+        }
         let started = std::thread::Builder::new().name("model-watch".to_string()).spawn(move || {
             let watch = ModelWatch::of(&app);
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| watch.check_pass(true)));
             if result.is_err() {
-                let mut saved = watch.saved();
-                saved.insert("lastError".to_string(), json!("check failed: the pass ended early"));
-                watch.put_saved(saved);
+                watch.keep(|saved| saved.insert("lastError".to_string(), json!("check failed: the pass ended early")));
                 Log::line("[model-watch] a pass failed");
             }
-            *app.watch_memory.running.lock().unwrap_or_else(PoisonError::into_inner) = false;
+            watch.give_turn_back();
         });
         if started.is_err() {
-            *running = false;
-            return json!({"started": false, "reason": "no thread for the pass"});
+            self.give_turn_back();
+            return refused("no thread for the pass");
         }
         json!({"started": true, "reason": ""})
     }

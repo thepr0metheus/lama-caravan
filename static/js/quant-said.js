@@ -58,11 +58,12 @@ export class QuantSaid {
 
   /** What fetching it is called: the rest of it, the whole anew, or the file. */
   get fetch() { return t({ parts: "quantFetchRest", broken: "quantFetchAgain" }[this.state] || "quantFetch"); }
-  /** Where it is fetched: /hf with the file's repository open and the files of its quant ticked (issue #268: nothing downloads by itself). The one
-   *  place this address is written; /hf reads the same two words (hf-page.js `start`). "" for a file of no repository. */
+  /** Where it is fetched: /hf with the file's repository open and the file ticked (issue #268: nothing downloads by itself), by its quant and by its own
+   *  name: a repository may hold two models of one quant (#772). The one place this address is written; /hf reads the same words (hf-page.js `start`).
+   *  "" for a file of no repository. */
   get href() {
-    const { repo, pick } = this.entry;
-    return repo ? `/hf?repo=${encodeURIComponent(repo)}&pick=${encodeURIComponent(pick)}` : "";
+    const { repo, pick, file } = this.entry;
+    return repo ? `/hf?repo=${encodeURIComponent(repo)}&file=${encodeURIComponent(file.name)}&pick=${encodeURIComponent(pick)}` : "";
   }
 
   /** All of it in one line: the hover of the bar and what a screen reader calls it. */

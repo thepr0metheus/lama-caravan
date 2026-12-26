@@ -106,6 +106,10 @@ PINS = [
      + f" await v.tick('system-free-pick', '{CEDAR}'); await v.hook('system-free-delete'); await v.hook('system-free-do');",
      "[seen(v.window.hit('h2')), seen(v.window.hit('[data-win-body]')), seen(v.window.hit('[data-win-foot]'))]",
      said(["Удалено не всё", "Освобождено 4 GB Cedar-8B/oakworks/Q4/cedar-1.gguf the disk is read-only", "OK"]), "файл не удалился: окно ждёт читателя и говорит причину"),
+    ("stopped-by-name", WINDOW % "it.answers['/api/models/unused'].assemblies = { 'dune:c1': 'day (Dune)' }; it.answers['POST /api/models/gc'] = ({ files }) => ({ deleted: files, freedGb: 4, cells: [], kept: [], stopped: [{ hostId: 'dune', cellId: 'c1' }], strata: [] });"
+     + f" await v.tick('system-free-pick', '{CEDAR}'); await v.hook('system-free-delete'); await v.hook('system-free-do');",
+     "[seen(v.window.hit('h2')), seen(v.window.hit('[data-win-body]'))]", said(["Освобождено 4 GB", "Остановлены, но не удалены, потому что их файл остался: day (Dune)"]),
+     "сборку остановили, и она осталась: окно называет её именем и машиной, а не отметкой «dune:c1» (#772)"),
     ("kept-closed", WINDOW % "it.answers['POST /api/models/gc'] = ({ files }) => ({ deleted: files.slice(1), freedGb: 4, cells: [], kept: [{ path: files[0], error: 'the disk is read-only' }], stopped: [], strata: [] });" + HELD
      + f" await v.tick('system-free-pick', '{CEDAR}'); await v.hook('system-free-delete'); await v.hook('system-free-do'); await v.hook('system-free-space-close'); held.go(); await settle();",
      "v.window && [seen(v.window.hit('h2')), seen(v.window.hit('[data-win-body]')).includes('the disk is read-only')]", said(["Удалено не всё", True]), "окно закрыли, а файл не удалился: окно встаёт снова и говорит причину"),

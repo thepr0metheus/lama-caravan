@@ -98,7 +98,8 @@ class AppHeader:
         "models": Page(file="models.html", title="Models on disk", title_key="modelsPage", tour=False),
         "system": Page(file="system.html", title="System &amp; settings", title_key="systemSubtitleBrand",
                        tour=False),
-        "hf": Page(file="hf.html", title="HuggingFace Browser"),
+        # A name, as its icon in the row has it: no key, and nothing to translate (issue #772).
+        "hf": Page(file="hf.html", title="Hugging Face"),
         "params": Page(file="params.html", title="Engine launch parameters", title_key="launchParamsPage", tour=False),
         "engines": Page(file="engines.html", title="Engines", title_key="engineCatalogTitle", tour=False),
         "quants": Page(file="quants.html", title="Quants &amp; formats", title_key="quantsPageTitle", tour=False),

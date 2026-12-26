@@ -23,7 +23,7 @@ use admin::fleet::remote_cells::TokenRates;
 use admin::models::defaults::ModelDefaults;
 use admin::models::gguf_header::GgufHeader;
 use admin::models::headers::ModelHeader;
-use admin::models::hf::HubMemory;
+use admin::models::hf::{CopyTraits, HubMemory, Namesakes};
 use admin::models::listing::ModelListing;
 use admin::models::model_code::ModelCode;
 use admin::models::notes::ModelNotes;
@@ -240,7 +240,7 @@ fn a_table_s_folders_are_where_hf_downloads_and_its_file_is_handed_to_the_cell()
         for model in &table.rows {
             for place in model.places() {
                 let Some(repo) = &place.repo else { continue };
-                assert_eq!(place.folder, DownloadFile::library_folder(repo, &place.variant), "{id} {}", model.word);
+                assert_eq!(place.folder, DownloadFile::library_folder(repo, "", &place.variant), "{id} {}", model.word);
             }
         }
         declared.push(id);
@@ -250,6 +250,44 @@ fn a_table_s_folders_are_where_hf_downloads_and_its_file_is_handed_to_the_cell()
         ["whisper", "moonshine", "translate", "voice-clone"],
         "the packages that declare a table, in the registry's order"
     );
+}
+
+/// Which of a repository's files of one name a copy on the disk is (#772): the page's copy of the rule (`HfCopies.origin`) runs the same table
+/// (scripts/test_js_hf_catalog.py).
+#[test]
+fn which_of_the_files_of_one_name_a_copy_is() {
+    let data = table("hf_namesakes");
+    for case in rows(&data, "cases") {
+        let files: Vec<&Value> = rows(case, "files").iter().collect();
+        let copy = &case["copy"];
+        let traits = CopyTraits {
+            folder: text(&copy["folder"]).to_string(),
+            size: copy["size"].as_i64().unwrap(),
+            sha256: text(&copy["sha256"]).to_string(),
+        };
+        let origin = Namesakes::origin(&files, &traits);
+        let paths: Vec<&str> = origin.files.iter().map(|file| text(&file["path"])).collect();
+        assert_eq!((json!(paths), json!(origin.sure)), (case["is"].clone(), case["sure"].clone()), "{}", case["why"]);
+    }
+}
+
+/// The folders that table says its files have for their own are the controller's words (`Namesakes::mark`): a case with a folder no listing says
+/// would hold neither the page nor the controller to anything (#772).
+#[test]
+fn the_files_of_one_name_have_the_folders_their_table_says() {
+    let (data, quants) = (table("hf_namesakes"), HubMemory::new().unwrap());
+    for case in rows(&data, "cases") {
+        let listed = |file: &Value| {
+            let path = text(&file["path"]);
+            let name = path.rsplit('/').next().unwrap();
+            json!({"path": path, "name": name, "quant": quants.quant_of(name)})
+        };
+        let mut files: Vec<Value> = rows(case, "files").iter().map(listed).collect();
+        Namesakes::mark(files.iter_mut());
+        let said: Vec<Option<&Value>> = files.iter().map(|file| file.get(Namesakes::FIELD)).collect();
+        let written: Vec<Option<&Value>> = rows(case, "files").iter().map(|file| file.get("variant")).collect();
+        assert_eq!(said, written, "{}", case["why"]);
+    }
 }
 
 /// What makes a folder one NLLB checkpoint, over real folders read by the controller's reader (`DiskFolder`, #437) by the translator's

@@ -322,6 +322,27 @@ fn a_file_moved_to_another_folder_is_no_lost_file() {
     }
 }
 
+/// A folder of a library may be a link to a folder of another disk. The look went past it: a file moved in there was said to be in no library, and
+/// the machine's copy went as the last one of a model nobody has (issue #772).
+#[test]
+fn a_file_moved_behind_a_link_to_a_folder_is_no_lost_file() {
+    use std::os::unix::fs::symlink;
+    let shelves = Shelves::new("moved-behind");
+    let far = shelves.folder.path.join("another disk");
+    let there = put(&far, "maker/Q4/lost-Q4.gguf", BYTES, b'l');
+    shelves.is_free(LOST, "negative: the folder is no part of the library");
+    symlink(&far, shelves.library.join("Linked")).unwrap();
+    shelves.stays(Unpaired::Moved, LOST, "the library gives it as Linked/maker/Q4/lost-Q4.gguf");
+    // A folder may be reached by two links, and by one that leads back to a folder it lies in.
+    symlink(&shelves.library, far.join("back")).unwrap();
+    symlink(&far, shelves.library.join("Again")).unwrap();
+    shelves.stays(Unpaired::Moved, LOST, "each folder is read once");
+    std::fs::remove_file(there).unwrap();
+    shelves.is_free(LOST, "negative: read to the end, and it is not there");
+    std::fs::rename(&far, shelves.folder.path.join("unmounted")).unwrap();
+    shelves.stays(Unpaired::Unknown, LOST, "the disk behind the links is away, and the file may lie there");
+}
+
 #[test]
 fn a_copy_an_assembly_reads_stays_and_the_assembly_is_named() {
     let shelves = Shelves::new("needed");

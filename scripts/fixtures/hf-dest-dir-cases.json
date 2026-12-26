@@ -1,11 +1,32 @@
 {
-  "why": "Where a repository's file lands in the library: <model>/<author>/<quant>, default with no quant, unknown with no author. The /hf page (HfDownloads.destDir, static/js/hf-downloads.js) and the controller's download for an agent (DownloadFile::library_folder, rust/crates/admin/src/models/downloads/file.rs, issue #291) both run this table.",
+  "why": "Where a repository's file lands in the library: <model>/<author>/<quant>, default with no quant, unknown with no author. A file whose name the repository has more than once lands in a folder of its own instead, the `variant` its row of the listing says (issue #772). The /hf page (HfDownloads.destDir, static/js/hf-downloads.js) and the controller's download for an agent (DownloadFile::library_folder, rust/crates/admin/src/models/downloads/file.rs, issue #291) both run `cases`. Which files say a variant, and which one, is the controller's alone (Namesakes::mark, rust/crates/admin/src/models/hf/namesakes.rs), by `namesakes`: null for a name the repository has once.",
   "cases": [
     {"repo": "bartowski/gemma-4-12B-it-GGUF", "quant": "Q4_K_M", "folder": "gemma-4-12B-it-GGUF/bartowski/Q4_K_M"},
     {"repo": "bartowski/gemma-4-12B-it-GGUF", "quant": "", "folder": "gemma-4-12B-it-GGUF/bartowski/default"},
     {"repo": "solo-GGUF", "quant": "Q8_0", "folder": "solo-GGUF/unknown/Q8_0"},
     {"repo": "unsloth/Qwen3.6-35B-A3B-GGUF", "quant": "UD-Q4_K_XL", "folder": "Qwen3.6-35B-A3B-GGUF/unsloth/UD-Q4_K_XL"},
     {"repo": "a/b/c", "quant": "IQ1_M", "folder": "c/a/IQ1_M"},
-    {"repo": "acme/m-GGUF", "quant": "BF16", "folder": "m-GGUF/acme/BF16"}
+    {"repo": "acme/m-GGUF", "quant": "BF16", "folder": "m-GGUF/acme/BF16"},
+    {"repo": "acme/m-GGUF", "quant": "", "variant": "distilled", "folder": "m-GGUF/acme/distilled"},
+    {"repo": "acme/m-GGUF", "quant": "Q4_K_M", "variant": "distilled", "folder": "m-GGUF/acme/distilled"},
+    {"repo": "acme/m-GGUF", "quant": "Q4_K_M", "variant": "", "folder": "m-GGUF/acme/Q4_K_M"},
+    {"repo": "acme/m-GGUF", "quant": "", "variant": "", "folder": "m-GGUF/acme/default"},
+    {"repo": "solo-GGUF", "quant": "", "variant": "a-small", "folder": "solo-GGUF/unknown/a-small"}
+  ],
+  "namesakes": [
+    {"paths": ["a/m.gguf", "a/n.gguf"], "variants": [null, null]},
+    {"paths": ["full/unet.gguf", "distilled/unet.gguf", "vae.gguf"], "variants": ["full", "distilled", null]},
+    {"paths": ["unet.gguf", "distilled/unet.gguf"], "variants": ["", "distilled"]},
+    {"paths": ["v1/full/unet.gguf", "v2/full/unet.gguf"], "variants": ["v1-full", "v2-full"]},
+    {"paths": ["v1/full/unet.gguf", "v2/full/unet.gguf", "v2/small/unet.gguf"], "variants": ["v1-full", "v2-full", "small"]},
+    {"paths": ["full/unet.gguf", "v2/full/unet.gguf"], "variants": ["full", "v2-full"]},
+    {"paths": [".cache/unet.gguf", "full/unet.gguf"], "variants": ["", "full"]},
+    {"paths": ["default/unet.gguf", "full/unet.gguf"], "variants": ["", "full"]},
+    {"paths": ["Q4_K_M/elm-Q4_K_M.gguf", "Q4_K_M-fixed/elm-Q4_K_M.gguf"], "variants": ["", "Q4_K_M-fixed"]},
+    {"paths": ["yew-Q4_K_M.gguf", "Q4_K_M/yew-Q4_K_M.gguf"], "variants": ["", ""]},
+    {"paths": ["q8_0/fir-q8_0.gguf", "small/fir-q8_0.gguf"], "variants": ["", "small"]},
+    {"paths": ["UD/Q4_K_M/oak-UD-Q4_K_M.gguf", "v2/Q4_K_M/oak-UD-Q4_K_M.gguf"], "variants": ["", "v2-Q4_K_M"]},
+    {"paths": ["Q4_K_M/m.gguf", "Q8_0/m.gguf"], "variants": ["Q4_K_M", "Q8_0"]},
+    {"paths": ["a-x/unet.gguf", "a/x/unet.gguf", "b/x/unet.gguf"], "variants": ["a-x", "a-x", "b-x"]}
   ]
 }

@@ -26,13 +26,27 @@ pub struct Owners<'found> {
 impl<'found> Owners<'found> {
     /// Of one reading.
     pub fn of(found: &'found References) -> Self {
-        Self { found, groups: ModelGc::group_owners(&found.owners), for_good: false }
+        Self { found, groups: Self::group_owners(&found.owners), for_good: false }
     }
 
     /// Of one reading, those that lose the path for good when it goes. A cell that says no more than the end of a path, `mmproj.gguf` or `../Q4`, is an owner
     /// of every file it may mean (`BuildTexts::name`), and loses nothing for good while another of them is there: its record went with another model's file (#768).
     pub(super) fn for_good(found: &'found References) -> Self {
         Self { for_good: true, ..Self::of(found) }
+    }
+
+    /// `owners` with the parts of one split model taken together, by its group.
+    fn group_owners(owners: &BTreeMap<String, Vec<String>>) -> BTreeMap<String, Vec<String>> {
+        let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (rel, who) in owners {
+            let group = groups.entry(ModelGc::part_group(rel)).or_default();
+            for owner in who {
+                if !group.contains(owner) {
+                    group.push(owner.clone());
+                }
+            }
+        }
+        groups
     }
 
     /// Who names the file `rel`, as "host:cell": the cells that name it, or — for a part of a split model — those that name any of its parts,
@@ -164,7 +178,8 @@ impl ModelGc<'_> {
     }
 
     /// `rows` of paths of this disk with who loses something when each goes, `referencedBy`, and who of them reads it now, `readBy`: what a
-    /// page names before it deletes. By the rule the deletion itself goes by (`losing`), out of one reading of the saved cells.
+    /// page names before it deletes. By the rule the deletion itself goes by (`losing`), out of one reading of the saved cells. The row of a
+    /// folder says too which links of the library lead to it or into it, `linkedFrom`: it is the copy of another model as well (issue #772).
     pub fn name_copies<'rows>(&self, rows: impl Iterator<Item = &'rows mut Value>) {
         if self.app.admin.store().unread().is_some() {
             return Self::unsay(rows);
@@ -173,10 +188,15 @@ impl ModelGc<'_> {
         let owners = Owners::of(&found);
         let running = self.running_owners(owners.all());
         for row in rows {
-            let by = self.losing(&owners, &Coerce::text(row.get("path")));
+            let rel = Coerce::text(row.get("path"));
+            let by = self.losing(&owners, &rel);
             let read_by: Vec<&String> = by.intersection(&running).collect();
             Coerce::put(row, "referencedBy", json!(by));
             Coerce::put(row, "readBy", json!(read_by));
+            if Coerce::truthy(row.get("kind")) {
+                let links: Vec<String> = found.shelf.ways(&rel).into_iter().skip(1).collect();
+                Coerce::put(row, "linkedFrom", json!(links));
+            }
         }
     }
 

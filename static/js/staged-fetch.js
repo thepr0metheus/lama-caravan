@@ -20,14 +20,20 @@ export function freshRowOf(fresh, path) {
 
 /** The report's KEY for a repository's file, or null. The staged download takes the key the report files its rows under — the
  *  library-relative path — while /hf knows the file by its path inside the HF repository, and the two differ (the disk layout
- *  adds the quant's folder). The row names its file and its repository, so the key is found by them, not guessed from the path. */
-export function reportKeyFor(fresh, repoId, name) {
+ *  adds the quant's folder). The row names its file and its repository, so the key is found by them, not guessed from the path.
+ *  Two files of one repository may have one name (issue #772): the row is the one whose `remotePath` is `path`. The watcher's row of a copy nobody
+ *  can tell from its namesakes says an empty one, and is neither's. A row of a repository Hugging Face did not list says none, only why: it is found by the
+ *  name, and the server refuses to fetch by it. */
+export function reportKeyFor(fresh, repoId, name, path = "") {
+  let before = null;
   for (const [repoKey, repo] of Object.entries((fresh && fresh.repos) || {})) {
     for (const [key, row] of Object.entries((repo && repo.files) || {})) {
-      if (row && row.name === name && (row.repo || repoKey) === repoId) return key;
+      if (!row || row.name !== name || (row.repo || repoKey) !== repoId) continue;
+      if (!path || row.remotePath === path) return key;
+      if (row.remotePath === undefined) before ??= key;
     }
   }
-  return null;
+  return before;
 }
 
 /** Before "fetch new": which file, how big the build that replaces it is, and whether the build on disk now survives. */

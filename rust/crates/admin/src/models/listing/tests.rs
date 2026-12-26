@@ -123,7 +123,7 @@ fn a_model_is_offered_its_folders_companions_then_defaults_then_its_sisters() {
 fn a_row_says_its_family_its_window_its_freshness_and_its_size() {
     let stand = picker_folder("facts");
     let local = stand.app.models_dir().join(Q4);
-    let report = json!({"checkedAt": 1, "keys": "path", "repos": {"unsloth/gemma4-12b-it-GGUF": {"files": {Q4: {"state": "size", "localPath": local.to_string_lossy(), "remoteSize": 5, "remoteDate": "2030-01-01"}}}}});
+    let report = json!({"checkedAt": 1, "keys": ModelWatch::REPORT_KEYS, "repos": {"unsloth/gemma4-12b-it-GGUF": {"files": {Q4: {"state": "size", "localPath": local.to_string_lossy(), "remoteSize": 5, "remoteDate": "2030-01-01"}}}}});
     stand.app.admin.saving(|doc| doc.insert("modelFreshness".to_string(), report));
     let got = stand.rows(&[]);
     let q4 = &got.by[Q4];

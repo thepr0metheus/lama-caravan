@@ -94,7 +94,7 @@ checkout's branch — in its `title` (issue #89: a full bar cut it to «v2.1.7 �
 ## One `<h1>` per page, and it names the page
 
 Every page has exactly one `<h1>`, and it is the page's own name — `Main board`,
-`Models on disk`, `System & settings`, `Routing`, `HuggingFace Browser`.
+`Models on disk`, `System & settings`, `Routing`, `Hugging Face`.
 The product name in the banner is **not** a heading; it is a plain container
 with the same class, so nothing moved visually.
 
@@ -2919,7 +2919,7 @@ Repeated elements carry the identity the page already works in:
 | `hf-tab` | `results`, `favorites` |
 | `hf-size-filter` | `all`, `0-9`, `10-19`, `20-29`, `30-39`, `40-74`, `75+` |
 | `hf-capability-filter` | the type as the API names it (`it`, `vision`, `audio`, `mmproj`, `mtp`, `uncensored`) |
-| `hf-quant` | the quant, e.g. `Q4_K_M` — one row for all parts of a split quant |
+| `hf-quant` | the quant, e.g. `Q4_K_M` — one row for all parts of a split file; the path of the row's first file where the quant has more rows than one, two models of one repository (issue #772) |
 | `hf-low-toggle` | the bit depth of the folded group, e.g. `2` |
 | `hf-file`, `hf-file-check` | the file path in the repository (a quant row's check names its first part) |
 | `hf-file-delete` | the file name on disk (a quant row's deletes all its parts) |

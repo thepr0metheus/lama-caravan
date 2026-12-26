@@ -54,9 +54,9 @@ export class DiskOutcome {
 
   // Who a copy stays for: the assemblies by their names, two of one name said once, and the controller's own launch config, which is none of them (#772).
   needed(marks) {
-    const { cells, ownConfig } = new ModelOwners(marks), names = [...new Set(cells.map(this.name))], said = [];
+    const owners = new ModelOwners(marks), names = owners.names(this.name), said = [];
     if (names.length) said.push(`${esc(t("diskNeeded"))}: <bdi dir="ltr">${esc(names.join(", "))}</bdi>`);
-    if (ownConfig) said.push(esc(t("diskNeededByConfig")));
+    if (owners.ownConfig) said.push(esc(t("diskNeededByConfig")));
     return said;
   }
 

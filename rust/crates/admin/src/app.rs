@@ -348,8 +348,7 @@ impl App {
 
     /// The board was opened: what wakes the day's first check of the models.
     pub fn board_opened(&self) {
-        // Its answer is for the routes that ask; a page is not held up by it.
-        drop(ModelWatch::of(self).board_opened());
+        ModelWatch::of(self).page_opened();
     }
 
     /// Starts the cell a finished move was bringing a model home for: `{hostId, port}`.

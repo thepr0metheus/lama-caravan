@@ -47,6 +47,15 @@ PINS = [
      '["x/m-Q8_0.gguf","y/other.gguf",null,null,null]',
      "ключ отчёта для файла репозитория: строка называется именем файла и репозиторием, ключ — путь на диске (он отличается от пути на HF); чужой репозиторий, незнаемое имя, нет отчёта — null, не выдуманный ключ"),
 
+    ("the_reports_key_of_two_files_of_one_name", "",
+     r"""(() => { const row = (remotePath) => ({ state: "size", name: "unet.gguf", repo: "a/b", ...(remotePath === undefined ? {} : { remotePath }) });
+         const report = (files) => ({ repos: { "a/b": { files } } }), asks = (fresh) => ["full/unet.gguf", "small/unet.gguf"].map((path) => S.reportKeyFor(fresh, "a/b", "unet.gguf", path));
+         return [asks(report({ "m/a/full/unet.gguf": row("full/unet.gguf"), "m/a/small/unet.gguf": row("small/unet.gguf") })),
+                 asks(report({ "m/a/default/unet.gguf": row(""), "m/a/small/unet.gguf": row("small/unet.gguf") })), asks(report({ "m/a/default/unet.gguf": row(undefined) }))]; })()""",
+     '[["m/a/full/unet.gguf","m/a/small/unet.gguf"],[null,"m/a/small/unet.gguf"],["m/a/default/unet.gguf","m/a/default/unet.gguf"]]',
+     "два файла репозитория с одним именем (issue #772): ключ — той строки, что называет путь этого файла на HF; копия, про которую сторож не знает, какой это из двух, "
+     "ничьим ключом не служит и чужой не заслоняет; репозитория, на который HF не ответил, пути в строке нет — ключ по имени: строка говорит, почему не проверено"),
+
     ("the_question_says_what_is_lost", "",
      r"""[S.fetchQuestion("x/m-Q8_0.gguf", S.freshRowOf(FRESH, "x/m-Q8_0.gguf"), true, t, bytes),
          S.fetchQuestion("x/m-Q8_0.gguf", S.freshRowOf(FRESH, "x/m-Q8_0.gguf"), false, t, bytes),

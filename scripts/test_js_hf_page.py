@@ -15,7 +15,9 @@ page marked ready (with how many start-up loads got nothing), the loader
 hidden, the search box focused, the tour buttons. An address with ?q= searches
 and an exact "author/repo" opens its repository with one request per kind. An
 address with ?repo=&pick= (the quant step's «download», issue #268) opens the
-repository and ticks the named quant's files — no download starts.
+repository and ticks the named quant's files — no download starts; `file` names
+the one of them that was asked for, where a repository has two models of one
+quant, and a folded group that holds a ticked row is open (issue #772).
 
 The search: nothing for blank words, "Searching…" with the button off, the
 results sorted, the server's refusal or a network error shown in the list.
@@ -87,6 +89,8 @@ IconSnapshot.useNames();
 // The bar's page icons as static/hf.html holds them (scripts/gen_header.py): each its id, the keys of its hover and of its label, and the
 // label's words before the page words it (issue #106).
 const BAR = __HF_BAR__;
+// Every other word of the bar with a key of its own: the way back, the caravan's name, the way out of the account.
+const BAR_WORDS = __HF_BAR_WORDS__;
 import { pathToFileURL } from "node:url";
 const NOW = Date.parse("2026-09-16T12:00:00Z"); Date.now = () => NOW;
 // hf-paint.js draws a container around a comment box being typed in, over a real tree (test_js_hf_paint.py). This document has no
@@ -190,6 +194,8 @@ const gate = (path) => { let open; gates.set(path, new Promise((r) => { open = r
 const calls = () => globalThis.__fetchCalls.map((c) => [c.method, c.path, c.body === null ? null : JSON.parse(c.body)]);
 const results = (html) => [...html.matchAll(/data-t="hf-result" data-t-id="([^"]+)"/g)].map((m) => m[1]);
 const pressed = (html, id) => (html.match(new RegExp(`data-t-id="${id}" aria-pressed="(true|false)"`)) || [])[1];
+// The bins of the repository's rows as the markup draws them, in their order: "busy" is off and with the mark of work, "free" neither.
+const bins = (html) => [...html.matchAll(/<button type="button" class="([^"]*)" data-act="delete"[^>]*?(disabled)?>/g)].map(([, cls, off]) => (cls.includes("btn-busy") && off ? "busy" : cls.includes("btn-busy") || off ? "half" : "free"));
 const runTimers = async () => { const due = timers.splice(0); for (const t of due) await t.fn(); await settle(); };
 globalThis.setInterval = (fn, ms) => { intervals.push([ms, fn]); return intervals.length; };
 const DEFAULTS = () => ({ "/api/hf/token": { ok: true, set: false }, "/api/hf/favorites": { ok: true, favorites: [] }, "/api/hf/download/jobs": { ok: true, jobs: [] },
@@ -216,6 +222,9 @@ const reset = () => { localStorage.clear(); globalThis.__fetchCalls.length = 0; 
     if (hover !== null) icon.dataset.titleI18n = hover;
     const tag = icon.querySelector(".topbar-page-label"); if (label) tag.dataset.i18n = label; tag.textContent = words; return icon; });
   doc.els.headerPages.querySelectorAll = (sel) => (sel === ".topbar-page" ? icons : []);
+  const words = BAR_WORDS.map(({ key, said }) => { const el = (doc.els[`word:${key}`] = mkEl()); el.dataset.i18n = key; el.textContent = said; return el; });
+  const keyed = [...icons.map((icon) => icon.kids[".topbar-page-label"]).filter((tag) => tag.dataset.i18n), ...words];
+  doc.querySelectorAll = (sel) => { if (sel !== ".topbar [data-i18n]:not(#obBtnLabel)") throw new Error(`selector the fake document does not know: ${sel}`); return keyed; };
   page = new P.HfPage(doc, { storage: localStorage, later: (fn, ms) => timers.push({ fn, ms }), now: () => 1000, location: { search: "" } });
   page.bench.wait = async () => {};
   page.dialog = { confirm: async (...a) => { asked.push(a); return answers.length ? answers.shift() : false; } }; };
@@ -245,6 +254,9 @@ NOTICE = ('<div class="hf-confirm-box" role="dialog" aria-modal="true"><div clas
 # What the question of a deletion says (issue #762, model-deletion.js), and the copies the pin's disk holds of the two names.
 ASKED, NAMED = "Delete 3 model file(s) from the disk? This cannot be undone. (25.0 GB)", "Assemblies that need these files will be deleted too:"
 CHANGED = "The list has changed since this page read it, and nothing was deleted."
+# What the page reads right before the question of a deletion: what of the repository lies on the disk, and which downloads run.
+READ = [["GET", LOCAL_G, None], ["GET", "/api/hf/download/jobs", None]]
+LANDING = "A download is writing into this folder: wait for it to end or cancel it"
 UNANSWERED = ("The caravan takes longer to delete a large folder than the connection waits. The deletion may have ended or may still be going: this page cannot see which. "
               "Wait a minute and close this window: the page then reads the list again.")
 COPIES = ["g/x/Q8_0/g-Q8_0.gguf", "g/y/Q8_0/g-Q8_0.gguf", "g/x/Q8_0/mmproj-g-bf16.gguf"]
@@ -387,6 +399,30 @@ PINS = [
         return [d.picks(G), e.repo.innerHTML.includes('data-t-id="g-Q8_0.gguf" checked')]; })()""",
      J([[], False]),
      "issue #268: квант, чей файл уже на диске, не отмечается — pruneSelection снимает его, как при ручной выборе; negative: отмеченного файла нет, скачивание не нужно"),
+
+    ("address_repo_pick_opens_the_group_its_quant_is_folded_in", "",
+     r"""await (async () => { const group = (html) => (html.match(/data-t="hf-low-toggle" data-t-id="2" aria-expanded="(true|false)"/) || [])[1];
+        const at = async (search, local = { localNames: [], localFiles: {} }) => { reset(); await boot({ [SEARCH(G)]: { ok: true, repos: [REPOS()[0]] }, [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, ...local } }, search);
+          const html = page.el.repo.innerHTML; return [group(html), html.includes('data-t-id="g-IQ2_M.gguf" checked'), html.includes('data-t="hf-quant" data-t-id="IQ2_M"')]; };
+        const here = { localNames: ["g-IQ2_M.gguf"], localFiles: { "g-IQ2_M.gguf": { size: 4 * GB, mtime: 1788790379 } } };
+        const out = [await at(`?repo=${enc(G)}&pick=IQ2_M`), await at(`?repo=${enc(G)}&pick=iq2_m`, here), await at(`?repo=${enc(G)}&pick=Q4_K_M`), await at(`?repo=${enc(G)}`)];
+        await fire(node(page.el.repo, { act: "low", bits: "2" }), "click"); const opened = group(page.el.repo.innerHTML); await fire(node(page.el.repo, { act: "low", bits: "2" }), "click");
+        return [...out, opened, group(page.el.repo.innerHTML)]; })()""",
+     J([["true", True, True], ["true", False, True], ["false", False, False], ["false", False, False], "true", "false"]),
+     "«скачать» у мелкого кванта: группа «2 бит · низкие», в которой лежит его строка, открыта, и строка отмечена (issue #772: виднелось только «Выбрано 1» внизу); файл уже на диске — группа "
+     "тоже открыта, строка без галочки; negative: другой квант и адрес без кванта группу не открывают, а нажатие её по-прежнему открывает и закрывает"),
+
+    ("address_repo_pick_takes_the_one_file_it_names", "",
+     r"""await (async () => { const small = "g-26B-Q4_K_M.gguf", big = "g-31B-Q4_K_M", parts = [1, 2].map((n) => FILE("Q4_K_M", 9 * GB, `${big}-0000${n}-of-00002.gguf`));
+        const files = { ...FILES(), files: [FILE("Q4_K_M", 7 * GB, small), ...parts, FILE("Q8_0", 12 * GB, "g-31B-Q8_0.gguf")] };
+        const at = async (rest) => { reset(); await boot({ [SEARCH(G)]: { ok: true, repos: [REPOS()[0]] }, [FILES_URL(G)]: files, [LOCAL_URL(G)]: { ok: true, localNames: [], localFiles: {} } }, `?repo=${enc(G)}${rest}&pick=Q4_K_M`); return page.downloads.picks(G).sort(); };
+        return { small: await at(`&file=${small}`), parts: await at(`&file=${enc(big)}-00002-of-00002.gguf`), none: await at(""), stranger: await at("&file=renamed.gguf"), other: await at("&file=g-31B-Q8_0.gguf") }; })()""",
+     J({"small": ["g-26B-Q4_K_M.gguf"], "parts": ["g-31B-Q4_K_M-00001-of-00002.gguf", "g-31B-Q4_K_M-00002-of-00002.gguf"],
+        "none": ["g-26B-Q4_K_M.gguf", "g-31B-Q4_K_M-00001-of-00002.gguf", "g-31B-Q4_K_M-00002-of-00002.gguf"],
+        "stranger": ["g-26B-Q4_K_M.gguf", "g-31B-Q4_K_M-00001-of-00002.gguf", "g-31B-Q4_K_M-00002-of-00002.gguf"],
+        "other": ["g-26B-Q4_K_M.gguf", "g-31B-Q4_K_M-00001-of-00002.gguf", "g-31B-Q4_K_M-00002-of-00002.gguf"]}),
+     "две модели одного кванта (issue #772): адрес называет файл (`file`) — отмечен только он, у файла из частей все его части, какую бы часть адрес ни назвал; адрес без файла, "
+     "с именем, которого в репозитории нет, или с файлом другого кванта отмечает файлы кванта, как раньше"),
 
     ("exact_search_keeps_known_counts", "",
      r"""await (async () => { await boot({ "/api/hf/favorites": { ok: true, favorites: [{ id: G, downloads: 61351, likes: 17 }] },
@@ -908,8 +944,8 @@ PINS = [
           "mmproj-g-bf16.gguf": { size: GB, copies: [copy("g/x/Q8_0/mmproj-g-bf16.gguf", 1, ["box:c1"], ["box:c1"])] } } });
         await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: disk() }); const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle();
         const press = async (list, pressed, ...said) => { asked = []; answers = pressed; globalThis.__fetchCalls.length = 0; let at = 0; replies[GC] = () => said[at++];
-          const b = node(e.repo, { act: "delete", names: JSON.stringify(list) }), held = []; b.classList.toggle = (name, on) => held.push([name, on, b.disabled]);
-          await fire(b, "click"); return { asked, calls: calls(), held, toast: (doc.els.hfToast || {}).textContent ?? "" }; };
+          const held = [], html = page.view.html; page.view.html = (...given) => { const drawn = html.apply(page.view, given), now = bins(drawn); if (now.join() !== (held.at(-1) || []).join()) held.push(now); return drawn; };
+          await fire(node(e.repo, { act: "delete", names: JSON.stringify(list) }), "click"); page.view.html = html; return { asked, calls: calls(), held, toast: (doc.els.hfToast || {}).textContent ?? "" }; };
         const gone = { ok: true, deleted: ["a", "b", "c"], freedGb: 25, kept: [], cells: [{ hostId: "box", cellId: "c1" }], stopped: [], strata: [] };
         const nothing = await press([], []), declined = await press(names, [false]), all = await press(names, [true], gone);
         replies[LOCAL_URL(G)] = () => disk(...(calls().some((c) => c[1] === GC) ? ["box:c7"] : []));
@@ -918,31 +954,140 @@ PINS = [
         const refused = await press(names, [true], { __status: 400, error: "not a gguf" }); doc.els.hfToast.textContent = "";
         throws[GC] = "offline"; const offline = await press(names, [true]); delete throws[GC];
         replies[LOCAL_URL(G)] = { ok: true, localNames: [], localFiles: {} }; const none = await press(names, []);
-        return [[nothing.asked, nothing.calls], [declined.asked, declined.calls, declined.held], [all.calls, all.held.length, all.toast], since.asked.map((q) => [q[0], q[4].lines[0], q[4].lines[1]]), some.asked[1], refused.toast,
+        return [[nothing.asked, nothing.calls], [declined.asked, declined.calls, declined.held], [all.calls, all.held, all.toast], since.asked.map((q) => [q[0], q[4].lines[0], q[4].lines[1]]), some.asked[1], refused.toast,
           [offline.toast, offline.asked.slice(1), offline.calls.map((c) => c[0])], [none.asked, none.calls]]; })()""",
      J([[[], []],
         [[[ASKED, f"{COPIES[0]}\n{COPIES[1]}\n{COPIES[2]}", "Delete", True, {"lines": [f"{NAMED} box:c1. Running ones are stopped first."], "notice": False}]],
-         [["GET", LOCAL_G, None]], [["btn-busy", True, True], ["btn-busy", False, False]]],
-        [[["GET", LOCAL_G, None], ["POST", "/api/models/gc", {"files": COPIES, "withCells": ["box:c1"]}], ["GET", LOCAL_G, None]], 4, "25 GB freed · Assemblies deleted with the files: 1"],
+         READ, [["busy", "busy"], ["free", "free"]]],
+        [[*READ, ["POST", "/api/models/gc", {"files": COPIES, "withCells": ["box:c1"]}], ["GET", LOCAL_G, None]], [["busy", "busy"], ["free", "free"], ["busy", "busy"], ["free", "free"]], "25 GB freed · Assemblies deleted with the files: 1"],
         [[ASKED, f"{NAMED} box:c1. Running ones are stopped first.", None], [CHANGED, ASKED, f"{NAMED} box:c7 and box:c1. Running ones are stopped first."]],
         ["Not everything was deleted", "", "OK", False,
          {"lines": ["25 GB freed\nAssemblies deleted with the files: 1", f"{COPIES[0]}\nPermission denied"], "notice": True}],
         "Failed to delete: not a gguf",
-        ["", [["The caravan did not answer the deletion", "", "OK", False, {"lines": [UNANSWERED], "notice": True}]], ["GET", "POST", "GET", "GET"]],
-        [[[CHANGED, "", "OK", False, {"lines": [], "notice": True}]], [["GET", LOCAL_G, None]]]]),
-     "удаление (#762): пустой список — ничего; сначала диск читают заново, кнопка на это время занята; один вопрос — опасное окно с путями всех копий и сборками, которые их указывают; "
+        ["", [["The caravan did not answer the deletion", "", "OK", False, {"lines": [UNANSWERED], "notice": True}]], ["GET", "GET", "POST", "GET", "GET"]],
+        [[[CHANGED, "", "OK", False, {"lines": [], "notice": True}]], READ]]),
+     "удаление (#762): пустой список — ничего; сначала заново читают диск и список загрузок, корзины этих файлов на это время заняты; один вопрос — опасное окно с путями всех копий и сборками, которые их указывают; "
      "«нет» — ни одного запроса на удаление; «да» — один запрос в дверь страницы «Модели» на все файлы, с названными сборками, потом диск перечитан, итог — тост; "
      "файл назвали после чтения — вопрос снова, с этой сборкой; удалено не всё — сообщение с причиной; отказ — тост; ответа не было — не тост, а окно: удаление могло закончиться, и диск читают ещё раз, когда окно закрыли (#768); "
      "файлов уже нет — сообщение без запроса"),
+    ("the_bin_of_a_folder_deletes_the_folder", "",
+     r"""await (async () => { const ID = "acme/tiny-build", FOLDER = "tiny-build/acme/compact", GC = "/api/models/gc";
+        const table = [{ runner: "strata", word: "compact", folder: FOLDER, format: null, files: [{ path: "compact.strata", name: "compact.strata", size: 3 * GB }], totalSize: 3 * GB }];
+        const disk = (...folders) => ({ ok: true, localNames: [], localFiles: {}, checkpointFolders: [], folders, assemblies: { "box:c1": "day (Studio)" } });
+        const there = { path: FOLDER, kind: "table", sizeBytes: 3 * GB, referencedBy: ["box:c1"], readBy: [] };
+        await boot({ [FILES_URL(ID)]: { ok: true, files: [], table }, [LOCAL_URL(ID)]: () => disk(...(calls().some((c) => c[1] === GC) ? [] : [there])) }); const e = page.el;
+        page.catalog.setResults([{ id: ID }]); await page.select(ID); await settle();
+        const drawn = () => [...e.repo.innerHTML.matchAll(/data-act="delete" data-names="([^"]*)"/g)].map((m) => JSON.parse(m[1].replaceAll("&quot;", '"')));
+        const before = drawn(); replies[GC] = { ok: true, deleted: [FOLDER], freedGb: 3, kept: [], cells: [{ hostId: "box", cellId: "c1" }], stopped: [], strata: [] };
+        asked = []; answers = [true]; globalThis.__fetchCalls.length = 0; await fire(node(e.repo, { act: "delete", names: JSON.stringify([FOLDER]) }), "click"); await settle();
+        return [before, asked.map((q) => [q[0], q[1], q[4].lines]), calls().filter((c) => c[1] === GC), drawn()]; })()""",
+     J([[["tiny-build/acme/compact"]], [["Delete 1 model file(s) from the disk? This cannot be undone. (3.00 GB)", "tiny-build/acme/compact", [f"{NAMED} day (Studio)."]]],
+        [["POST", "/api/models/gc", {"files": ["tiny-build/acme/compact"], "withCells": ["box:c1"]}]], []]),
+     "корзина папки (issue #772): один вопрос с путём папки и сборкой, которая её читает, по имени, а не по отметке «машина:номер»; «да» — один запрос на удаление этой папки той же дверью, что и файлы; папки нет — корзины нет"),
+    ("the_bin_of_a_folder_names_the_files_that_lie_in_it", "",
+     r"""await (async () => { const ID = "acme/birch", FOLDER = "birch/acme/BF16", GGUF = "birch-BF16.gguf";
+        const listing = { ok: true, files: [{ path: GGUF, name: GGUF, kind: "model", quant: "BF16", size: 2 * GB, oid: "" }],
+          safetensors: { format: "BF16", files: [{ path: "model.safetensors", name: "model.safetensors", size: 3 * GB }], totalSize: 3 * GB } };
+        const copy = { path: `${FOLDER}/${GGUF}`, sizeBytes: 2 * GB, size: 2 * GB, mtime: 1, sha256: null, referencedBy: [], readBy: [] };
+        const disk = { ok: true, localNames: [GGUF], localFiles: { [GGUF]: { size: 2 * GB, mtime: 1, path: `/m/${FOLDER}/${GGUF}`, copies: [copy] } }, checkpointFolders: ["BF16"],
+          folders: [{ path: FOLDER, kind: "safetensors", sizeBytes: 5 * GB, referencedBy: [], readBy: [] }], assemblies: {} };
+        await boot({ [FILES_URL(ID)]: listing, [LOCAL_URL(ID)]: disk }); const e = page.el; page.catalog.setResults([{ id: ID }]); await page.select(ID); await settle();
+        const press = async (names) => { asked = []; answers = [false]; await fire(node(e.repo, { act: "delete", names: JSON.stringify(names) }), "click"); await settle(); return asked.map((q) => [q[0], q[1], q[4].lines]); };
+        return [await press([FOLDER]), await press([GGUF])]; })()""",
+     J([[["Delete 1 model file(s) from the disk? This cannot be undone. (5.00 GB)", "birch/acme/BF16", ["Files that lie in the folder will be deleted with it (1): birch/acme/BF16/birch-BF16.gguf."]]],
+        [["Delete 1 model file(s) from the disk? This cannot be undone. (2.00 GB)", "birch/acme/BF16/birch-BF16.gguf", []]]]),
+     "корзина папки, в которой лежит и файл со своей строкой (issue #772): вопрос называет этот файл и вес всей папки; negative: корзина самого файла спрашивает только о нём"),
+    ("the_bin_of_a_folder_names_a_file_hugging_face_does_not_show", "",
+     r"""await (async () => { const ID = "acme/cedar", FOLDER = "cedar/acme/BF16", OWN = "cedar-own-BF16.gguf";
+        const listing = { ok: true, files: [], safetensors: { format: "BF16", files: [{ path: "model.safetensors", name: "model.safetensors", size: 3 * GB }], totalSize: 3 * GB } };
+        const copy = { path: `${FOLDER}/${OWN}`, sizeBytes: 2 * GB, size: 2 * GB, mtime: 1, sha256: null, referencedBy: [], readBy: [] };
+        const disk = { ok: true, localNames: [OWN], localFiles: { [OWN]: { size: 2 * GB, mtime: 1, path: `/m/${FOLDER}/${OWN}`, copies: [copy] } }, checkpointFolders: ["BF16"],
+          folders: [{ path: FOLDER, kind: "safetensors", sizeBytes: 5 * GB, referencedBy: [], readBy: [] }], assemblies: {} };
+        await boot({ [FILES_URL(ID)]: listing, [LOCAL_URL(ID)]: disk }); const e = page.el; page.catalog.setResults([{ id: ID }]); await page.select(ID); await settle();
+        asked = []; answers = [false]; await fire(node(e.repo, { act: "delete", names: JSON.stringify([FOLDER]) }), "click"); await settle();
+        return [e.repo.innerHTML.includes(OWN), asked.map((q) => [q[0], q[1], q[4].lines])]; })()""",
+     J([False, [["Delete 1 model file(s) from the disk? This cannot be undone. (5.00 GB)", "cedar/acme/BF16", ["Files that lie in the folder will be deleted with it (1): cedar/acme/BF16/cedar-own-BF16.gguf."]]]]),
+     "чекпойнт и свой GGUF в одной папке (issue #772): Hugging Face этого GGUF не показывает, строки у него на странице нет, а вопрос корзины папки его называет: заново его не скачать"),
+    ("a_folder_a_download_writes_into_is_not_deleted", "",
+     r"""await (async () => { const ID = "acme/tiny-build", FOLDER = "tiny-build/acme/compact", GC = "/api/models/gc", JOBS = "/api/hf/download/jobs";
+        const table = [{ runner: "strata", word: "compact", folder: FOLDER, format: null, files: [{ path: "compact.strata", name: "compact.strata", size: 3 * GB }], totalSize: 3 * GB }];
+        const there = { path: FOLDER, kind: "table", sizeBytes: 3 * GB, referencedBy: [], readBy: [] }, disk = { ok: true, localNames: [], localFiles: {}, checkpointFolders: [], folders: [there] };
+        const writes = (status, folder, jobId = "x1") => { replies[JOBS] = { ok: true, jobs: status === "done" ? [] : [{ jobId, status, repo: ID, title: ID, total_files: 1, filePaths: [`${folder}/compact.strata`] }] };
+          replies[`/api/hf/download/status?job=${jobId}`] = { ok: true, status, total_files: 1, filePaths: [`${folder}/compact.strata`], total_bytes: 8, total_bytes_done: 2 }; };
+        await boot({ [FILES_URL(ID)]: { ok: true, files: [], table }, [LOCAL_URL(ID)]: disk }); const e = page.el; page.catalog.setResults([{ id: ID }]); await page.select(ID); await settle();
+        const shut = () => /<button[^>]*data-act="delete"[^>]*aria-disabled="true"/.test(e.repo.innerHTML);
+        const press = async (...pressed) => { asked = []; answers = pressed; (doc.els.hfToast || {}).textContent = ""; globalThis.__fetchCalls.length = 0; const before = shut();
+          await fire(node(e.repo, { act: "delete", names: JSON.stringify([FOLDER]) }), "click"); return [before, asked.length, calls().filter(([, path]) => path === GC).length, (doc.els.hfToast || {}).textContent, shut()]; };
+        replies[GC] = { ok: true, deleted: [FOLDER], freedGb: 3, kept: [], cells: [], stopped: [], strata: [] };
+        writes("running", FOLDER); const unseen = await press(true); const seen = await press(true);
+        writes("done", FOLDER); await runTimers(); const ended = await press(false);
+        writes("retrying", `${FOLDER}-b`, "x2"); const beside = await press(false); return { unseen, seen, ended, beside }; })()""",
+     J({"unseen": [False, 0, 0, LANDING, True], "seen": [True, 0, 0, LANDING, True], "ended": [False, 1, 0, "", False], "beside": [False, 1, 0, "", False]}),
+     "в папку идёт загрузка (issue #772): корзина не спрашивает и не удаляет, а говорит почему, и закрыта; загрузку начали не с этой страницы — страница узнаёт о ней при нажатии, до вопроса; "
+     "загрузка кончилась — корзина снова спрашивает; загрузка в соседнюю папку, чьё имя начинается так же, не мешает"),
+    ("the_keyboard_comes_back_to_the_row_after_a_deletion", "",
+     r"""await (async () => { const { Page } = await import("./_js_dom.mjs"), { HfDeletion } = await import(pathToFileURL(process.env.JS_ROOT + "/hf-deletion.js").href), GC = "/api/models/gc";
+        const row = (word, bin) => `<div data-t="hf-checkpoint" data-t-id="${word}">${word}<span>${bin ? `<button data-act="delete" data-t="hf-file-delete" data-t-id="m/a/${word}">bin</button>` : ""}<button data-act="checkpoint">get</button></span></div>`;
+        const run = async (said, answer, window) => { const small = new Page(""), root = small.body, disk = new Set(["one", "two"]), draw = () => { root.innerHTML = [...["one", "two"].map((word) => row(word, disk.has(word))), "<input>"].join(""); };
+          draw(); replies[GC] = answer; const bin = () => root.querySelectorAll('[data-act="delete"]').at(-1), at = () => { const on = small.activeElement; return on === root ? "" : [on.closest("[data-t-id]:not(button)")?.dataset.tId, on.dataset.act].join(" ").trim(); };
+          const copies = { repo: () => ({ copiesOf: (name) => [{ path: name, sizeBytes: 1, referencedBy: [], readBy: [] }] }) };
+          const deletion = new HfDeletion({ catalog: copies, downloads: { jobs: [], adopt: async () => {} }, confirm: async () => { small.holds = null; window?.(root); return said; },
+            refresh: async () => { if (calls().some(([, path]) => path === GC)) disk.delete("two"); draw(); }, drawn: draw, root: () => root, toast: () => {} });
+          globalThis.__fetchCalls.length = 0; bin().focus(); await deletion.run("acme/m", ["m/a/two"], bin()); return at(); };
+        const gone = { ok: true, deleted: ["m/a/two"], freedGb: 1, kept: [], cells: [], stopped: [], strata: [] };
+        return [await run(false, gone), await run(true, gone), await run(false, gone, (root) => root.querySelector("input").focus())]; })()""",
+     J(["two delete", "two checkpoint", ""]),
+     "клавиатура после окна удаления (issue #772): «нет» — она снова на корзине этой строки; удалили, корзины больше нет — на том, что ещё есть в строке; "
+     "человек сам ушёл в другое поле — страница клавиатуру не отбирает"),
+
+    ("a_deletion_under_way_holds_its_bins_through_every_drawing", "",
+     r"""await (async () => { const names = ["g-Q8_0.gguf"], GC = "/api/models/gc", copies = [{ path: "g/x/Q8_0/g-Q8_0.gguf", sizeBytes: 12 * GB, referencedBy: [], readBy: [] }];
+        const disk = { ok: true, localNames: ["g-Q8_0.gguf", "mmproj-g-bf16.gguf"], localFiles: { "g-Q8_0.gguf": { size: 12 * GB, copies }, "mmproj-g-bf16.gguf": { size: 1, copies: [] } } };
+        await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: disk }); const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle();
+        const bin = () => node(e.repo, { act: "delete", names: JSON.stringify(names) }), now = () => [bins(e.repo.innerHTML), asked.length];
+        const before = now(); replies[GC] = { ok: true, deleted: ["a"], freedGb: 12, kept: [], cells: [], stopped: [], strata: [] }; answers = [true]; const open = gate(GC);
+        await fire(bin(), "click"); const under = now(); await fire(node(e.repo, { act: "star" }), "click"); const drawnAgain = now(); await fire(bin(), "click"); const pressedAgain = now();
+        replies[LOCAL_URL(G)] = { ok: true, localNames: ["mmproj-g-bf16.gguf"], localFiles: { "mmproj-g-bf16.gguf": { size: 1, copies: [] } } }; open(); await settle();
+        const after = now(), sent = calls().filter(([, path]) => path === GC).length; replies[LOCAL_URL(G)] = disk; await page.refreshLocal(G); await settle(); throws[GC] = "offline"; answers = [true]; await fire(bin(), "click");
+        return { before, under, drawnAgain, pressedAgain, after, sent, failed: now() }; })()""",
+     J({"before": [["free", "free"], 0], "under": [["busy", "free"], 1], "drawnAgain": [["busy", "free"], 1], "pressedAgain": [["busy", "free"], 1], "after": [["free"], 1], "sent": 1,
+        "failed": [["free", "free"], 3]}),
+     "идёт удаление (issue #772): корзина файла закрыта и с меткой работы, и остаётся такой, когда страница перерисовалась (нажали звезду); второе нажатие ничего не спрашивает и "
+     "не шлёт; корзина соседнего файла свободна; файл удалён — строки с корзиной нет; ответа нет — об этом говорит окно, и корзина снова свободна"),
     ("delete_asks_in_the_language_the_page_speaks_now", "",
      r"""await (async () => { const names = ["g-Q8_0.gguf"], copies = [{ path: "g/Q8_0/g-Q8_0.gguf", sizeBytes: 12 * GB, referencedBy: [], readBy: [] }];
         await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: names, localFiles: { "g-Q8_0.gguf": { size: 12 * GB, copies } } } }); page.catalog.setResults(REPOS()); await page.select(G); await settle();
-        const press = async (code) => { localStorage.setItem("llamacppAdminLang", code); asked = []; await page.deleteLocal(G, names, node(page.el.repo, {})); return [asked[0][0], asked[0][2]]; };
+        const press = async (code) => { localStorage.setItem("llamacppAdminLang", code); asked = []; await page.deletion.run(G, names); return [asked[0][0], asked[0][2]]; };
         return [await press("de"), await press("ru"), await press("en")]; })()""",
      J([["1 Modelldatei(en) von der Festplatte löschen? Dies kann nicht rückgängig gemacht werden. (12.0 GB)", "Löschen"],
         ["Удалить 1 файл(ов) моделей с диска? Это необратимо. (12.0 GB)", "Удалить"],
         ["Delete 1 model file(s) from the disk? This cannot be undone. (12.0 GB)", "Delete"]]),
      "вопрос удаления — на языке, на котором страница говорит сейчас: общего словаря она до первого нажатия не читала, а тур меняет язык без перезагрузки"),
+
+    ("two_files_of_one_name_are_two_files_to_every_press", "",
+     r"""await (async () => { const GC = "/api/models/gc", FRESH = "/api/models/freshness", STAGED = "/api/models/staged/download", VERIFY = "/api/hf/verify", LAND = "g/bartowski";
+        const row = (variant, size) => ({ kind: "model", quant: "", size, oid: variant, variant, name: "unet.gguf", path: `${variant}/unet.gguf`, date: "2026-07-27T00:00:00Z" });
+        const copy = (folder, size, sha256 = null) => ({ path: `${LAND}/${folder}/unet.gguf`, sizeBytes: 57, size, mtime: 1788790379, sha256, referencedBy: [], readBy: [] });
+        const disk = (...copies) => ({ ok: true, localNames: copies.length ? ["unet.gguf"] : [], localFiles: copies.length ? { "unet.gguf": { size: copies[0].size, mtime: 1788790379, copies } } : {} });
+        const at = async (sizes, local) => { reset(); await boot({ [FILES_URL(G)]: { ok: true, files: [row("full", sizes[0]), row("small", sizes[1])] }, [LOCAL_URL(G)]: local }); page.catalog.setResults(REPOS()); await page.select(G); await settle(); globalThis.__fetchCalls.length = 0; };
+        await at([12 * GB, 12 * GB], disk(copy("full", 12 * GB), copy("small", 12 * GB)));
+        replies[GC] = { ok: true, deleted: ["x"], freedGb: 12, kept: [], cells: [], stopped: [], strata: [] }; answers = [true]; asked = [];
+        await fire(node(page.el.repo, { act: "delete", names: JSON.stringify(["small/unet.gguf"]) }), "click"); await settle();
+        const deleted = [asked[0][1], calls().filter(([, path]) => path === GC).map(([, , body]) => body.files)];
+        await at([12 * GB, 12 * GB], disk(copy("full", 11 * GB), copy("small", 11 * GB)));
+        const fresh = (variant) => ({ state: "size", remoteSize: 12 * GB, name: "unet.gguf", remotePath: `${variant}/unet.gguf`, repo: G });
+        replies[FRESH] = { ok: true, watch: { keepPrev: true }, repos: { [G]: { files: { [`${LAND}/full/unet.gguf`]: fresh("full"), [`${LAND}/small/unet.gguf`]: fresh("small") } } } }; replies[STAGED] = { ok: true, jobId: "s" }; answers = [true];
+        await fire(node(page.el.repo, { act: "fetch-new", paths: JSON.stringify(["small/unet.gguf"]) }), "click");
+        const fetched = calls().filter(([, path]) => path === STAGED).map(([, , body]) => body.file);
+        await at([12 * GB, 12 * GB], disk(copy("default", 12 * GB))); const says = () => [...page.el.repo.innerHTML.matchAll(/<span class="hfp-fresh ([\w-]+)/g)].map((m) => m[1]);
+        const before = says(); replies[VERIFY] = { ok: true, jobId: "v1" }; replies[`${VERIFY}?job=v1`] = { ok: true, job: { done: true, files: { "small/unet.gguf": { state: "same" } }, checkpoints: [], totalBytes: 1, bytesDone: 1 } };
+        replies[LOCAL_URL(G)] = disk(copy("default", 12 * GB, "small")); await fire(node(page.el.repo, { act: "verify" }), "click"); await settle(); const after = says();
+        page.downloads.toggle(G, page.catalog.repo(G).files, true); const plan = page.downloads.plan((repo, file, dir) => page.catalog.repo(repo).writesOver(file, dir));
+        return { deleted, fetched, before, after, dirs: plan.groups[0].dirs.map((d) => d.dir), over: plan.overwrite }; })()""",
+     J({"deleted": ["g/bartowski/small/unet.gguf", [["g/bartowski/small/unet.gguf"]]], "fetched": ["g/bartowski/small/unet.gguf"],
+        "before": ["is-unknown", "is-unknown"], "after": ["is-same"], "dirs": ["gemma-4-12B-it-GGUF/bartowski/full"], "over": []}),
+     "два файла с одним именем (issue #772): корзина одного удаляет только его копию; «обновить» одного шлёт его ключ отчёта, а не ключ соседа; "
+     "«Проверить» прочла старую копию — диск перечитан, и «совпадает» стоит только у того файла, чья это копия; его из выбора страница снимает, второй идёт в свою папку, и поверх старой копии ничего не ляжет"),
 
     ("fetch_new_asks_then_posts_the_staged_download", "",
      r"""await (async () => { const FRESH = "/api/models/freshness", STAGED = "/api/models/staged/download";
@@ -1294,7 +1439,8 @@ PINS = [
      r"""await (async () => { localStorage.setItem("llamacppAdminLang", "ru"); await boot(); const e = page.el;
         return [e.searchInput.placeholder, e.searchInput.attrs["aria-label"], e.searchBtn.textContent, e.tokenSave.textContent, e.tokenEdit.textContent, e.tokenClear.textContent,
                 e.pages.querySelectorAll(".topbar-page").map((icon) => [icon.kids[".topbar-page-label"].textContent, icon.title]), e.sort.innerHTML.split("</option>")[0], e.tabResults.innerHTML, e.tabFavs.innerHTML,
-                e.sizeChips.innerHTML.includes('aria-pressed="true">Все <em>0</em></button>'), e.list.innerHTML.includes("Search to browse"), e.tokenBtn.kids[".hfp-token-label"].textContent]; })()""",
+                e.sizeChips.innerHTML.includes('aria-pressed="true">Все <em>0</em></button>'), e.list.innerHTML.includes("Search to browse"), e.tokenBtn.kids[".hfp-token-label"].textContent,
+                BAR_WORDS.map(({ key }) => [key, doc.els[`word:${key}`].textContent])]; })()""",
      J(["поставщик или модель", "Поиск по Hugging Face", "Найти", "Сохранить", "Изменить", "Очистить",
         [["Машины", "Машины — Машины, подключённые к каравану"],
          ["Схема железа", "Схема железа — Из чего собрана эта машина и как быстро связаны её части"],
@@ -1307,9 +1453,11 @@ PINS = [
          ["Маршрутизация", "Маршрутизация — Куда идут запросы: клиенты, пулы и модели"],
          ["Бенчмарки", "Бенчмарки — Бенчмарки моделей каравана"],
          ["Счётчики токенов", "Счётчики токенов — Сколько караван сгенерировал — по периодам и за всё время"]],
-        '<option value="downloads">Загрузки', "Результаты <em>0</em>", "⟦favorite⟧ Избранное <em>0</em>", True, False, "HF-токен"]),
+        '<option value="downloads">Загрузки', "Результаты <em>0</em>", "⟦favorite⟧ Избранное <em>0</em>", True, False, "HF-токен",
+        [["boardPageName", "Главная доска"], ["appTitle", "LAMA CARAVAN"], ["authLogout", "Выйти"]]]),
      "язык страницы: подписи, кнопки, порядок, вкладки, чипы и подпись токена — по-русски, английского не остаётся; подписи и подсказки всех "
-     "значков шапки — по-русски тоже (issue #106), «Hugging Face» — имя, оно не переводится"),
+     "значков шапки — по-русски тоже (issue #106), «Hugging Face» — имя, оно не переводится; остальные слова шапки — «Главная доска» и «Выйти» — "
+     "читаются с самой шапки, а не по списку страницы (issue #772)"),
 ]
 
 
@@ -1330,7 +1478,15 @@ class HfBar:
                         "words": label.group(2).replace("&amp;", "&") if label else ""})
         return out
 
+    @classmethod
+    def words(cls):
+        """Every other word of the bar with a key of its own, in the bar's order; the tour's button is worded with the tour."""
+        html = (Path(__file__).resolve().parent.parent / "static" / "hf.html").read_text(encoding="utf-8")
+        bar = re.sub(r'<nav id="headerPages".*?</nav>', "", re.search(r'<header class="topbar".*?</header>', html, re.S).group(0), flags=re.S)
+        return [{"key": key, "said": said} for before, key, said in re.findall(r'<\w+([^>]*) data-i18n="([A-Za-z]\w*)"[^>]*>([^<]*)<', bar) if 'id="obBtnLabel"' not in before]
+
 
 if __name__ == "__main__":
-    sys.exit(run("js hf-page", ".probe_js_hf_page.tmp.mjs", PREAMBLE.replace("__HF_BAR__", json.dumps(HfBar.icons(), ensure_ascii=False)), PINS,
+    sys.exit(run("js hf-page", ".probe_js_hf_page.tmp.mjs", PREAMBLE.replace("__HF_BAR__", json.dumps(HfBar.icons(), ensure_ascii=False))
+                 .replace("__HF_BAR_WORDS__", json.dumps(HfBar.words(), ensure_ascii=False)), PINS,
                  stubs="onboarding,hf-paint"))

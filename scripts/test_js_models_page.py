@@ -172,14 +172,17 @@ const REPLY = (files, extra = {}) => ({ ok: true, path: "/models", files, unused
 // Страница стартует обработчиком DOMContentLoaded: он биндит кнопки и делает первый refresh.
 // The controller's answer to a deletion that took everything it was asked for.
 const GONE = { ok: true, deleted: ["x"], freedGb: 9, kept: [], cells: [], stopped: [], strata: [] };
-const boot = async (files = FILES(), disk = { ok: true, freeGb: 120 }, fresh = undefined, jobs = undefined) => {
-  globalThis.__fetchReply["/api/models/unused"] = REPLY(files); globalThis.__fetchReply["/api/models/disk"] = disk;
+const boot = async (files = FILES(), disk = { ok: true, freeGb: 120 }, fresh = undefined, jobs = undefined, extra = {}) => {
+  globalThis.__fetchReply["/api/models/unused"] = REPLY(files, extra); globalThis.__fetchReply["/api/models/disk"] = disk;
   if (fresh !== undefined) globalThis.__fetchReply["/api/models/freshness"] = fresh;
   // Задания приходят С СЕРВЕРА при каждой отрисовке — поэтому то же самое
   // видно и после перезагрузки страницы, и во второй вкладке.
   if (jobs !== undefined) globalThis.__fetchReply["/api/hf/download/jobs"] = jobs;
   for (const fn of docListeners.DOMContentLoaded) await fn(); await settle(); globalThis.__fetchCalls.length = 0;
 };
+// Models with who needs them, as a caravan has them, and the names the answer gives the marks: `CALLED` is what a person reads on the page (issue #772).
+const CALLED = { assemblies: { "box:c1": "day (Studio)", "gpu:c2": "night (Bay)" } };
+const NEEDED = (name, by, reads = []) => ({ path: `need/N/Q4/${name}.gguf`, sizeBytes: 2 ** 30, ageDays: 5, referenced: true, referencedBy: by, readBy: reads });
 const reset = () => { timers.forget(); globalThis.__fields = Object.fromEntries(IDS.map((id) => [id, mkEl(id === "mdlTree" ? _wipeScroll : null)])); globalThis.__boxes = []; globalThis.__openBranches = []; st.ui.pendingConfirm = null;
   ModelFitsReading.PAGE.fits = null; globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = { "/api/auth/me": { enabled: false }, "/api/engine-catalog": { ok: true, engines: [] } }; globalThis.__stubReturns = { "dialogs.appConfirm": async () => true,
   // The stores band is a module of its own; a pin that does not care about it
@@ -609,6 +612,31 @@ PINS = [
      '[true,true,true,4,true,true]',
      "строка файла: используемый — чекбокс с путём и ✓ с ячейками в колонке состояния (удаляется вместе со сборками, issue #271); неиспользуемый — чекбокс с путём (не именем) "
      "и размером; размер и возраст — в своих колонках"),
+    ("a_file_says_its_assemblies_by_their_names", '',
+     r"""await (async () => { const files = [NEEDED("runs", ["box:c1", "gpu:c2"], ["box:c1"]), NEEDED("stands", ["gpu:c2"]), NEEDED("own", ["legacy"], ["legacy"]),
+         NEEDED("both", ["box:c1", "legacy"], ["legacy"]), NEEDED("new", ["box:c9"], ["box:c9"])];
+       await boot(files, undefined, undefined, undefined, CALLED); const h = tree();
+       return [files.map((f) => (rowOf(h, f.path.split("/").pop()).match(/<span class="(mdl-used[^"]*)" title="([^"]*)">⟦used⟧ ([^<]*)</) || []).slice(1)), h.includes("legacy")]; })()""",
+     json.dumps([[["mdl-used", "day (Studio), night (Bay)", "day (Studio), night (Bay)"], ["mdl-used parked", EN["mdlUsedStopped"].replace("{names}", "night (Bay)"), "night (Bay)"],
+                  ["mdl-used", EN["diskNeededByConfig"].replace("'", "&#39;"), EN["diskNeededByConfig"].replace("'", "&#39;")],
+                  ["mdl-used", "day (Studio) · " + EN["diskNeededByConfig"].replace("'", "&#39;"), "day (Studio) · " + EN["diskNeededByConfig"].replace("'", "&#39;")],
+                  ["mdl-used", "box:c9", "box:c9"]], False], ensure_ascii=False),
+     "отметка файла (issue #772): сборка названа именем и машиной, а не «машина:номер»; у стоящей сборки имя и в подсказке; `legacy` — собственная конфигурация контроллера, не сборка, "
+     "и сказана словами страницы, одна и рядом со сборкой; negative: у отметки без слов стоит она сама"),
+    ("a_question_and_a_rename_say_the_same_names",
+     'globalThis.__fetchReply["/api/models/gc"] = GONE; globalThis.__stubReturns["model-moves.mountMoves"] = (opts) => { globalThis.__movesOpts = opts; return tracker(); }; '
+     'globalThis.__fetchReply["/api/model-stores/copies?path=need%2FN%2FQ4%2Fstands.gguf"] = { ok: true, hosts: [] }; '
+     'globalThis.__fetchReply["/api/model-stores/move"] = { ok: false, code: "own-words", error: "x", cells: ["gpu:c2"] };',
+     r"""await (async () => { const files = [NEEDED("runs", ["box:c1", "gpu:c2"], ["box:c1"]), NEEDED("stands", ["gpu:c2"])], asked = [];
+       globalThis.__stubReturns["dialogs.appConfirm"] = async (words) => { asked.push(words.split("\n")[1]); return true; };
+       globalThis.__stubReturns["dialogs.appPrompt"] = async (message, opts) => { asked.push(opts.text.split("\n")[4], (await opts.check("need/N/Q4/other.gguf")).words); return null; };
+       await boot(files, undefined, undefined, undefined, CALLED); globalThis.__boxes = [box(files[0].path, 2 ** 30, true)]; await F().mdlDelete.listeners.click[0](); await settle();
+       const btn = { dataset: { rename: files[1].path, renameStore: "local", renameScope: "file" } };
+       await F().mdlTree.listeners.click[0]({ target: { closest: (s) => (s === "[data-rename]" ? btn : null) }, preventDefault() {} }); await settle();
+       return [asked, calls().find((c) => c.path === "/api/models/gc").body.withCells, globalThis.__movesOpts.list().assemblies]; })()""",
+     json.dumps([[f"{EN['gcConfirmCells'].replace('{names}', 'day (Studio) and night (Bay)')} {EN['gcConfirmCellsRunning']}", en("mdlRenameCells", names="night (Bay)"),
+                  en("mdlRenameNoOwnWords", names="night (Bay)")], ["box:c1", "gpu:c2"], {"box:c1": "day (Studio)", "gpu:c2": "night (Bay)"}], ensure_ascii=False),
+     "те же имена в вопросе до удаления, в вопросе до переименования и в отказе переименовать (issue #772); запрос на удаление шлёт отметки; слова о том, что последовало за переименованием, берут имена из того же ответа"),
     ("tree_empty", '', 'await (async () => { await boot([]); return [tree().includes("Nothing unused"), F().mdlDelete.disabled, F().mdlPicked.textContent, document.body.dataset.tState]; })()', '[true,true,"","ready"]', "пустой каталог — подсказка, удаление выключено, страница ready"),
     ("refresh_not_ok_and_throw", '', 'await (async () => { globalThis.__fetchReply["/api/models/unused"] = { ok: false, error: "no such dir" }; for (const fn of docListeners.DOMContentLoaded) await fn(); await settle(); const a = [tree().includes("no such dir"), document.body.dataset.tState]; globalThis.__fetchReply["/api/models/unused"] = { __status: 500, error: "boom" }; for (const fn of docListeners.DOMContentLoaded) await fn(); await settle(); return [...a, tree().includes("boom"), document.body.dataset.tState]; })()',
      '[true,"error",true,"error"]', "negative: ok:false и исключение — текст в дереве и состояние error (страница честно говорит, что не загрузилась)"),
@@ -933,12 +961,12 @@ PINS = [
      r"""await (async () => { await boot(); await press("noteEdit", "llama"); const opened = [noteBox(), /maxlength="777"/.test(tree()), idsOf(tree(), "models-note-add")];
        typeNote("Meta's 70B"); pressFilter("unused"); const afterRedraw = noteBox(); pressFilter("unused");
        globalThis.__fetchReply["/api/model-notes"] = { ok: true, model: "llama", note: "Meta's 70B" }; globalThis.__fetchCalls.length = 0;
-       const save = await press("noteSave", "llama"); const h = tree();
+       await press("noteSave", "llama"); const h = tree();
        return { opened, afterRedraw, calls: calls(), saved: textsOf(h), chips: chipsOf(h).map((c) => c[0]), boxGone: noteBox() === null, adds: idsOf(h, "models-note-add"),
-         toast: F().toast.textContent, busy: save.disabled }; })()""",
+         toast: F().toast.textContent }; })()""",
      json.dumps({"opened": ["", True, ["qwen"]], "afterRedraw": "Meta&#39;s 70B",
                  "calls": [{"path": "/api/model-notes", "method": "POST", "body": {"model": "llama", "field": "note", "note": "Meta's 70B"}}],
-                 "saved": [["llama", "Meta&#39;s 70B"]], "chips": ["llama"], "boxGone": True, "adds": ["qwen"], "toast": EN["mdlNoteSaved"], "busy": True}, ensure_ascii=False),
+                 "saved": [["llama", "Meta&#39;s 70B"]], "chips": ["llama"], "boxGone": True, "adds": ["qwen"], "toast": EN["mdlNoteSaved"]}, ensure_ascii=False),
      "the add button opens an empty box for that model with the limit the server told (not one of the page's own); what is typed is kept through a redraw of the tree "
      "(a filter pressed there and back); Save sends the model's folder and the words in one POST, and the tree then shows the comment, its chip and a pencil with no second trip; "
      "the box is gone and the toast says the comment is saved"),
@@ -956,11 +984,27 @@ PINS = [
      'globalThis.__fetchReply["/api/model-notes"] = NOTES({});',
      r"""await (async () => { await boot(); await press("noteEdit", "llama"); typeNote("words that took long to write");
        globalThis.__fetchReply["/api/model-notes"] = { __status: 400, error: "a comment is at most 1000 characters, this one has 1001" };
-       const save = await press("noteSave", "llama"); pressFilter("unused"); pressFilter("unused");
-       const got = { toast: F().toast.textContent, box: noteBox(), busy: save.disabled, chips: chipsOf(tree()).length };
+       await press("noteSave", "llama"); pressFilter("unused"); pressFilter("unused");
+       const got = { toast: F().toast.textContent, box: noteBox(), busy: /data-note-save="llama"[^>]* disabled/.test(tree()), chips: chipsOf(tree()).length };
        await press("noteCancel"); return got; })()""",
      json.dumps({"toast": "a comment is at most 1000 characters, this one has 1001", "box": "words that took long to write", "busy": False, "chips": 0}),
      "negative: a refusal says why in the toast and leaves the box open, with the words still held (a redraw of the tree puts them back) and Save pressable again; nothing is drawn as kept"),
+    ("a_text_left_for_another_waits_with_its_words",
+     'globalThis.__fetchReply["/api/model-notes"] = { ...NOTES({ qwen: "old words" }), params: {}, comments: {} };',
+     r"""await (async () => { await boot(); const NOTE = "/api/model-notes", plain = globalThis.fetch, reads = globalThis.__fetchReply[NOTE];
+       const open = async (model, field = "note") => { const el = hit("noteEdit", model); el.dataset.noteField = field; await F().mdlTree.listeners.click[0]({ target: el }); await settle(); return noteBox(); };
+       await open("qwen"); typeNote("words that took long to write"); const second = await open("qwen", "params"); typeNote("--temp 1"); const third = await open("llama");
+       const back = [await open("qwen"), await open("qwen", "params")]; await press("noteCancel"); const dropped = [noteBox(), await open("qwen", "params"), await open("qwen")];
+       let release; const gate = new Promise((go) => { release = go; }); globalThis.fetch = async (path, asked) => { if (asked?.method === "POST") await gate; return plain(path, asked); };
+       globalThis.__fetchCalls.length = 0; const save = hit("noteSave", "qwen"); F().mdlTree.listeners.click[0]({ target: save }); await settle(); const shut = /data-note-save="qwen"[^>]* disabled/.test(tree());
+       F().mdlTree.listeners.click[0]({ target: hit("noteSave", "qwen") }); await open("llama"); typeNote("meanwhile");
+       globalThis.__fetchReply[NOTE] = { ok: true, model: "qwen", note: "words that took long to write" }; release(); await settle(); globalThis.fetch = plain;
+       const sent = calls().filter((one) => one.method === "POST").length, during = noteBox(), kept = textsOf(tree()); await press("noteCancel"); globalThis.__fetchReply[NOTE] = reads;
+       return { second, third, back, dropped, shut, sent, during, kept }; })()""",
+     json.dumps({"second": "", "third": "", "back": ["words that took long to write", "--temp 1"], "dropped": [None, "", "words that took long to write"], "shut": True, "sent": 1,
+                 "during": "meanwhile", "kept": [["qwen", "words that took long to write"]]}),
+     "a text opened over another one (issue #772): the one that was left waits with its words, a text of the same model and one of another; Cancel lets go of its own words alone; "
+     "while a save is on its way its button is shut and sends nothing twice, and the text begun meanwhile stays open with its words when the answer comes"),
     ("the_other_two_texts_of_a_model",
      'globalThis.__fetchReply["/api/model-notes"] = { ...NOTES({}), params: { qwen: "--temp 1" }, comments: {}, limits: { note: 777, params: 4000, comment: 500 } };',
      r"""await (async () => { await boot(); const h = tree(); const shown = { params: textsOf(h, "models-params"), adds: [idsOf(h, "models-note-add").sort(), idsOf(h, "models-params-add").sort(), idsOf(h, "models-comment-add").sort()], edits: idsOf(h, "models-params-edit") };

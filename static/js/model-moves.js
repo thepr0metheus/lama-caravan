@@ -75,7 +75,7 @@ export class MoveTracker {
     this.jobs = null;
     // path → {job, row} from the newest job that holds the file; a rename's rows are the renames' own.
     this.byPath = new Map();
-    this.renames = new RenameJobs();
+    this.renames = new RenameJobs(opts.list);
     // job id → {t, work, rate}: the last reading of its work, and the speed.
     this.pace = new Map();
     this.seen = this.loadSeen();
@@ -615,7 +615,7 @@ export class MoveTracker {
   // window; its "hide" there hides the note as the × beside it does.
   async renameDetails(btn) {
     const job = (this.jobs || []).find((j) => j.id === btn.dataset.renameDone);
-    if (!job || !(await RenameJobs.details(job))) return;
+    if (!job || !(await this.renames.details(job))) return;
     const hide = btn.nextElementSibling;
     if (hide && hide.dataset && hide.dataset.moveSeen) this.dismiss(hide);
   }

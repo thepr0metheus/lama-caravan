@@ -8,8 +8,10 @@ files and the very assemblies the question named. A refusal `stale` reads the pa
 that came to name a file; so does a page that has seen what the question named become another, and no request is made; a list with
 nothing left in it is a notice and no request. What came of it is one toast, and a window
 where something stayed: what went, each path that stayed with its reason under it — by its key in the page's language, by the
-controller's own words where it has none —, and the assemblies stopped for nothing. One stopped that stays with every file gone is a
-window too (#768). A request the controller refused is said by the page, and the list is read again either way; one with no answer may
+controller's own words where it has none —, and the assemblies stopped for nothing. An assembly is said by the words the page's list
+has for its mark, its name and its machine (#772): the request alone says the marks. One stopped that stays with every file gone is a
+window too (#768). A folder goes with every file in it: those that have rows of their own in the page's list are named (#772). A request the
+controller refused is said by the page, and the list is read again either way; one with no answer may
 have been done, or still go on: a window says so, and the list is read once more when it is closed.
 
 DialogDeletion is the same in the shared window and toast, for /models.
@@ -41,23 +43,26 @@ const gone = (more = {}) => ({ ok: true, deleted: ["x"], freedGb: 4, kept: [], c
 // last one staying; each page has its own, so that a reading nobody waited for cannot change the list of the next pin.
 let did, presses;
 const ended = (asked) => { if (asked.length > 50) throw new Error("the questions have no end"); };
-const page = (lists) => ({
+const page = (lists, called = {}) => ({
   rows: () => lists[0],
-  refresh: async () => { did.push("refresh"); for (let turn = 0; turn < 9; turn++) await null; if (lists.length > 1) lists.shift(); },
+  list: () => ({ ok: true, assemblies: called, files: listed }),
+  refresh: async () => { did.push("refresh"); called = {}; for (let turn = 0; turn < 9; turn++) await null; if (lists.length > 1) lists.shift(); },
   ask: async (question) => { did.push(["ask", question]); ended(did); return presses.length ? presses.shift() : true; },
   tell: async (notice) => { did.push(["tell", notice]); },
   toast: (words) => { did.push(["toast", words]); },
   failed: (error) => { did.push(["failed", error.message, error.status]); },
-  button: { classList: { toggle: (_, on) => { did.push(on ? "busy" : "free"); } } },
+  hold: (on) => { did.push(on ? "busy" : "free"); },
 });
-// The presses of a person over `picked`, the lists read afterwards, and the controller's answers one after another.
+// The presses of a person over `picked`, the lists read afterwards, and the controller's answers one after another; `called`: the names the first list has
+// for the marks. The list read again has none, so that what came of it is seen to say them as the question did. `listed`: every row of the page's list.
+let called, listed;
 const deletion = async (picked, answers, ...later) => {
   let at = 0;
   __fetchReply[GC] = () => answers[Math.min(at++, answers.length - 1)];
-  await new ModelDeletion(page([picked, ...later])).run();
+  await new ModelDeletion(page([picked, ...later], called)).run();
   return { did, sent: __fetchCalls.filter((call) => call.path === GC).map((call) => [call.method, JSON.parse(call.body)]) };
 };
-const reset = () => { did = []; presses = []; __fetchCalls.length = 0; globalThis.__fetchReply = {}; globalThis.__stubReturns = {}; };
+const reset = () => { did = []; presses = []; called = {}; listed = []; __fetchCalls.length = 0; globalThis.__fetchReply = {}; globalThis.__stubReturns = {}; };
 """
 
 
@@ -76,6 +81,7 @@ def told(head, lines=(), paths=()):
 GROWN = "Grown/maker/NVFP4"
 TALK, SIGHT, FREE, OWN = "Talk/maker/Q8/talk.gguf", "Talk/maker/Q8/sight.gguf", "Free/maker/Q4/free.gguf", "Old/maker/Q4/old.gguf"
 CHANGED = "The list has changed since this page read it, and nothing was deleted."
+INSIDE = "Files that lie in the folder will be deleted with it"
 OWN_WORDS = "The controller's own launch config names some of these files; those cannot be deleted here."
 ONE = "Delete 1 model file(s) from the disk? This cannot be undone. (4.00 GB)"
 NO_ANSWER = ("The caravan takes longer to delete a large folder than the connection waits. The deletion may have ended or may still be going: this page cannot see which. "
@@ -96,6 +102,16 @@ PINS = [
      J([{"did": [asked([ONE], [FREE]), *WORK, ["toast", "4 GB freed"]], "sent": [["POST", {"files": [FREE], "withCells": []}]]},
         asked([ONE, "Assemblies that need these files will be deleted too: box:c9."], [FREE])]),
      "файл ничей: сборок в вопросе нет, в запросе пустой список; negative: стоящая сборка названа, про остановку ни слова"),
+    ("an_assembly_is_said_by_its_name_and_sent_by_its_mark", 'called = { "box:c1": "day (Studio)", "gpu:c2": "night (Bay)" };',
+     '''await deletion([TALK, row(SIGHT.path, 1, ["box:c1", "box:c9"], ["box:c1"])], [gone({ ok: false, deleted: [SIGHT.path], freedGb: 1, stopped: [cell("box", "c1"), cell("gpu", "c2")],
+          kept: [{ path: TALK.path, error: "Permission denied" }] })])''',
+     J({"did": [asked(["Delete 2 model file(s) from the disk? This cannot be undone. (9.00 GB)",
+                       "Assemblies that need these files will be deleted too: day (Studio), night (Bay), and box:c9. Running ones are stopped first."], [TALK, SIGHT]), *WORK,
+                told("Not everything was deleted", ["1 GB freed", f"{TALK}\nPermission denied",
+                                                    "Stopped, but not deleted, because a file they need stayed: day (Studio) and night (Bay)"])],
+        "sent": [["POST", {"files": [TALK, SIGHT], "withCells": ["box:c1", "gpu:c2", "box:c9"]}]]}),
+     "сборку человек знает по имени, а не по отметке «машина:номер» (issue #772): вопрос и окно после удаления называют её словами списка страницы, теми же и тогда, когда список уже перечитан; "
+     "запрос шлёт отметки; negative: у отметки без слов сказана она сама"),
     ("declined_asks_the_controller_nothing", "presses = [false];", "await deletion([TALK], [gone()])",
      J({"did": [asked(["Delete 1 model file(s) from the disk? This cannot be undone. (8.00 GB)",
                        "Assemblies that need these files will be deleted too: box:c1 and gpu:c2. Running ones are stopped first."], [TALK])], "sent": []}),
@@ -117,6 +133,21 @@ PINS = [
      " __fetchReply[GC] = () => gone(); await new ModelDeletion(seen).run(); return { did, sent: __fetchCalls.filter((call) => call.path === GC).map((call) => JSON.parse(call.body).files) }; })()",
      J({"did": [asked(["Delete 2 model file(s) from the disk? This cannot be undone. (7.00 GB)"], [FREE, GROWN]), asked([ONE], [FREE], CHANGED), *WORK, ["toast", "4 GB freed"]], "sent": [[FREE]]}),
      "страница увидела, что названное в вопросе уже другое: ничего не отправлено, спрошено заново со словами «список изменился», ушло только то, о чём спросили второй раз"),
+    ("a_folder_names_the_files_in_it_that_have_rows_of_their_own", "",
+     """await (async () => { const inside = row(`${GROWN.path}/grown-NVFP4.gguf`, 2), beside = row(`${GROWN.path}-fixed/grown-NVFP4.gguf`, 1), rows = [GROWN, inside, beside, FREE];
+          const asks = async (picked, of = rows) => { reset(); listed = of; return (await deletion(picked, [gone()])).did[0][1]; };
+          const one = await asks([GROWN, FREE]), both = await asks([GROWN, inside]), file = await asks([inside]), unread = await asks([GROWN], null);
+          const many = await asks([GROWN], Array.from({ length: 14 }, (_, at) => row(`${GROWN.path}/part-${at + 1}.gguf`, 1)));
+          const said = {}; for (const code of ["ru", "ar"]) { await setLang(code); said[code] = (await asks([GROWN])).lines[1]; } await setLang("en");
+          return [one, both, file.lines, unread.lines, many.lines[1], said]; })()""",
+     J([{"head": "", "lines": ["Delete 2 model file(s) from the disk? This cannot be undone. (7.00 GB)", f"{INSIDE} (1): {GROWN}/grown-NVFP4.gguf."], "paths": [GROWN, FREE]},
+        {"head": "", "lines": ["Delete 2 model file(s) from the disk? This cannot be undone. (3.00 GB)"], "paths": [GROWN, f"{GROWN}/grown-NVFP4.gguf"]},
+        ["Delete 1 model file(s) from the disk? This cannot be undone. (2.00 GB)"], ["Delete 1 model file(s) from the disk? This cannot be undone. (3.00 GB)"],
+        f"{INSIDE} (14): " + ", ".join(f"{GROWN}/part-{at}.gguf" for at in range(1, 13)) + ", and ….",
+        {"ru": f"Вместе с папкой удалятся файлы, которые лежат в ней (1): {GROWN}/grown-NVFP4.gguf.",
+         "ar": f"ستُحذف مع المجلد الملفات الموجودة داخله (1): \u2068{GROWN}/grown-NVFP4.gguf\u2069."}]),
+     "папка уходит вместе с файлами, у которых в списке страницы своя строка (issue #772): вопрос их называет, путём, и сколько их; больше 12 — названы 12; размер — всей папки; "
+     "файл внутри выбран сам — он уже назван, и его байты не считаются дважды; negative: соседняя папка, чьё имя начинается так же, файл без папки и непрочитанный список не добавляют ничего"),
     ("a_list_that_lost_the_file_is_a_notice", "", "await deletion([FREE], [STALE], [])",
      J({"did": [asked([ONE], [FREE]), *WORK, told(CHANGED)], "sent": [["POST", {"files": [FREE], "withCells": []}]]}),
      "после перечитывания выбранного нет: сообщение «список изменился», второго запроса нет"),
@@ -125,17 +156,28 @@ PINS = [
           { path: TALK.path, error: "box:c1 did not stop: …", key: "gcKeptRunning", params: { cells: "box:c1", why: "the machine is silent" } },
           { path: SIGHT.path, error: "named", key: "gcKeptNamed", params: { cells: "box:c8" } },
           { path: "a/b.gguf", error: "last", key: "gcKeptLast", params: { cells: "box:c6" } },
+          { path: "c/d.gguf", error: "the controller's own launch config names it", key: "diskNeededByConfig", params: {} },
           { path: OWN.path, error: "Permission denied (os error 13)" }, { path: "x/y.gguf", error: "in words", key: "gcNoSuchWords" }] })])""",
      J({"did": [asked(["Delete 2 model file(s) from the disk? This cannot be undone. (12.0 GB)",
                        "Assemblies that need these files will be deleted too: box:c1 and gpu:c2. Running ones are stopped first."], [TALK, FREE]), *WORK,
                 told("Not everything was deleted",
                      ["4 GB freed\nAssemblies deleted with the files: 1", f"{TALK}\nnot deleted: box:c1 did not stop — the machine is silent",
                       f"{SIGHT}\nnot deleted: it came to be needed while the deletion was under way, by box:c8",
-                      "a/b.gguf\nnot deleted: it is the last file of this name, and an assembly finds it by the name: box:c6", f"{OWN}\nPermission denied (os error 13)", "x/y.gguf\nin words",
+                      "a/b.gguf\nnot deleted: it is the last file of this name, and an assembly finds it by the name: box:c6",
+                      "c/d.gguf\nneeded by the controller's own launch config", f"{OWN}\nPermission denied (os error 13)", "x/y.gguf\nin words",
                       "Stopped, but not deleted, because a file they need stayed: box:c1 and box:c5"])],
         "sent": [["POST", {"files": [TALK, FREE], "withCells": ["box:c1", "gpu:c2"]}]]}),
      "удалено не всё: окно, а не тост — что ушло, каждый оставшийся путь с причиной под ним (по ключу словами страницы, без ключа и с незнакомым — словами контроллера) "
      "и сборки, которые остановили зря"),
+    ("a_folder_that_went_in_part_names_what_is_left", "",
+     """await (async () => { const folder = "Tiny/maker/BF16", kept = (left) => gone({ ok: false, deleted: [], kept: [{ path: folder, error: "Permission denied", ...(left && { left }) }] });
+          const lines = async (left) => (await deletion([{ ...row(folder, 4), kind: "safetensors" }], [kept(left)])).did.at(-1)[1].lines.at(-1);
+          const many = Array.from({ length: 14 }, (_, at) => `part-${at + 1}`), two = await lines(["config.json", "sub/x.bin"]); reset(); const cut = await lines(many); reset();
+          const none = await lines([]); reset(); const old = await lines(); reset(); await setLang("ru"); const ru = await lines(["config.json"]); await setLang("en"); return [two, cut, none, old, ru]; })()""",
+     J(["Tiny/maker/BF16\nPermission denied\nFiles left (2): config.json and sub/x.bin",
+        "Tiny/maker/BF16\nPermission denied\nFiles left (14): " + ", ".join(f"part-{at}" for at in range(1, 13)) + ", and …",
+        "Tiny/maker/BF16\nPermission denied", "Tiny/maker/BF16\nPermission denied", "Tiny/maker/BF16\nPermission denied\nОстались файлы (1): config.json"]),
+     "папка ушла не вся (issue #772): под причиной названы файлы, которые остались; их больше 12 — названы 12 и сказано, сколько всего; контроллер файлов не назвал — только причина"),
     ("a_folder_that_went_in_part_says_the_model_is_not_whole", "",
      """await (async () => { const part = (key, cells) => ({ ok: false, deleted: [], freedGb: 3, cells: [], kept: [{ path: "M/a/ckpt", error: "only a part", key, params: { why: "Permission denied", ...cells } }] });
           const { did } = await deletion([FREE], [gone(part("gcKeptInPartOf", { cells: "box:c1" }))]); reset(); return [did.at(-1), (await deletion([FREE], [gone(part("gcKeptInPart", {}))])).did.at(-1)]; })()""",
@@ -180,7 +222,7 @@ PINS = [
      """await (async () => { const shown = [], went = []; const toast = { textContent: "", classList: { add() {}, remove() {} } }; globalThis.__fields = { toast };
           const button = { disabled: false, classList: { toggle: (name, on) => went.push([name, on, button.disabled]) } };
           globalThis.__stubReturns = { "dialogs.appConfirm": async (...words) => { shown.push(words); ended(shown); return true; } };
-          const press = async (answer, ...lists) => { __fetchReply[GC] = answer; await new DialogDeletion({ rows: () => lists[0], refresh: page(lists).refresh, button }).run(); return toast.textContent; };
+          const press = async (answer, ...lists) => { __fetchReply[GC] = answer; const { rows, list, refresh } = page(lists); await new DialogDeletion({ rows, list, refresh, button }).run(); return toast.textContent; };
           await press(STALE, [FREE], [OWN]); const said = [toast.textContent, await press(gone(), [FREE]), await press({ __status: 400, error: "not a gguf" }, [FREE])];
           await press(gone({ ok: false, kept: [{ path: FREE.path, error: "Permission denied" }] }), [FREE]);
           delete globalThis.__fields; return [shown.slice(0, 2), shown.length, shown.at(-1), said, went.slice(0, 2), button.disabled]; })()""",

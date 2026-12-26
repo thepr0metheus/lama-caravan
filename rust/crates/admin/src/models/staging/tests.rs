@@ -128,7 +128,7 @@ impl Update {
         self.app.admin.saving(|doc| {
             doc.insert(
                 "modelFreshness".to_string(),
-                json!({"keys": "path", "checkedAt": 1, "repos": {"acme/model": {"files": {key: row}}}}),
+                json!({"keys": ModelWatch::REPORT_KEYS, "checkedAt": 1, "repos": {"acme/model": {"files": {key: row}}}}),
             );
         });
     }
@@ -273,7 +273,7 @@ fn two_copies_of_one_name_are_two_files_and_the_update_writes_the_one_it_was_ask
     update.app.admin.saving(|doc| {
         doc.insert(
             "modelFreshness".to_string(),
-            json!({"keys": "path", "checkedAt": 1, "repos": {"acme/model": {"files": {KEY: row(&update.live), "Q/a/Q8/m.gguf": row(&other)}}}}),
+            json!({"keys": ModelWatch::REPORT_KEYS, "checkedAt": 1, "repos": {"acme/model": {"files": {KEY: row(&update.live), "Q/a/Q8/m.gguf": row(&other)}}}}),
         );
     });
     update.run();

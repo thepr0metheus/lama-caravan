@@ -1481,6 +1481,9 @@ it is not there and asks nothing.
 
 What gives way where the list is short of room: from 1201 px «Status», and then the name, by what the heads ask and no more; from 721 to 1200 px,
 where the status stands under the row, the columns stand closer and «What for» gives way, so with two columns of sizes the name keeps all it had.
+From 901 to 1120 px, where the places and the filters stand beside the list, there is no «What for» at all: it gave way to the last pixel, and a name kept one letter
+or two of its own; where a scrollbar takes room, the head stood on two lines as well. Its room is the name's (the owner, 2026-12-25, issue #772); the filter of
+jobs beside the list stays.
 A job longer than its column ends in «…».
 
 What does not fit in «Status» goes under and stays whole (issue #772): the marks of the engine IDs (`.model-fits`) and what stands beside them, the button for a
@@ -1493,6 +1496,15 @@ showed 39 of its 66 px and «Откатить · 13.0 GB» 43 of 108.
 - Key exports: `ModelHeads` (`html({two, library})`, `watch(tree)`).
 - Measured in a real Chrome by `scripts/test_js_models_heads_chrome.py`: six languages, one size column and two, both
   sides of every width the page changes at; and every mark, word and button of «Status», in eleven windows from 320 to 1880 px.
+
+## model-owners.js
+
+`ModelOwners`: who needs a model's file, by the marks the controller says them with, «machine:cell» (issue #772). A mark goes back to the controller as it came; a
+person is told a name. One rule for every page: `names(name)` says each assembly as `name` does, two of one name once; `line(name)` is the same in one line for a
+sentence, kept apart from Arabic words; and `ownConfig` is the controller's own launch config, `legacy` among the marks, which is no assembly and is said in words of its own. `ModelOwners.by(answer)` says a mark in the words the answer has for
+it, `assemblies` of `GET /api/models/unused` and `GET /api/hf/local-check`: so do the ✓ of a file on `/models`, the question before a deletion and the window after it,
+the question before a rename, its refusal and what followed it. A mark the answer has no words for is said as it came. The disk tab of a machine names them by the
+board's picture instead (`CellName.ofMark`).
 
 ## models-page.js
 
@@ -1559,8 +1571,10 @@ The selection bar floats over the list only while something is picked.
   description has a 💬 (the words in its tooltip) and its 👍 or 👎, with `×8` once the presses count more than one (issue #180); an opened one
   reads each text above its authors, under its name, with a pencil, and
   offers the ones it lacks (`＋ Description`, `＋ Recommended parameters`, `＋ My comment`) in one line with its like and dislike.
-  The box (`noteEdit`) keeps what is typed in the page and not in the markup, because the tree is drawn anew after every answer; a
-  redraw puts the words and the cursor back. Save sends the model and the words in one POST and draws what the server says it kept
+  The box keeps what is typed in the page (`writing`) and not in the markup, because the tree is drawn anew after every answer; a
+  redraw puts the words and the cursor back. One box is open at a time; the one left for another text or another model waits with its
+  words, as on a machine's page (text-boxes.js `TextBoxes`, issue #772), until a Save or a Cancel of its own. Save sends the model and
+  the words in one POST, its button shut until the answer, and draws what the server says it kept
   (an empty box removes the comment); a refusal is said in the toast and the box stays open; Cancel and Escape let it go. The
   row of the files lying straight in the models folder ("(root)") is many models and has none. A page that could not read the
   comments offers no box at all — a box that opened empty over a comment it did not read would save over it — and says so under
@@ -1693,7 +1707,8 @@ path lies (`StorePath::lies_in`) the page no longer keeps as its own copy: the s
 machines' copies by it, and the page only asks the question (issue #240).
 
 - Owns: nothing between drawings — `RenamePlaces` is made from the page's last answers, and
-  `RenameJobs` from the tracker's last list of jobs.
+  `RenameJobs` from the tracker's last list of jobs. The names of the assemblies come of the page's
+  answer (`ModelOwners.by`), which `mountMoves` is given as `list()`.
 - Key exports: `RenameRule`, `RenamePlaces`, `RenameCopies`, `RenameWords`, `RenameQuestion`,
   `RenameJobs` (classes).
 
@@ -1703,16 +1718,23 @@ One deletion of model files for `/models`, the window «Free up space» of `/sys
 then, which knew nothing of the assemblies that name a file, and its door on the controller took every file of that name in every quant.
 
 `ModelDeletion.run()` is the whole of it: one question, one request (`POST /api/models/gc`), and what came of it. A page gives it `rows()` — what is
-picked, as its list has it now —, `refresh()`, its window (`ask`, `tell`), its toast and the button that was pressed.
+picked, as its list has it now —, `list()` — the answer that list is of, which has the assemblies' names (`ModelOwners.by`, model-owners.js) and its `files`, every
+file it knows by its path, one without a row on the page too —, `refresh()`, its window (`ask`, `tell`), its toast and the button that was pressed. What came of a deletion says the
+assemblies by the names the question said, for by then the list is read again.
 
 - The question says how many files and how much, every assembly that names one, once each, whether a running one will be stopped, and the files
   the controller's own launch config names: those stay, and are left out of the request. Where nothing of what was picked can go, it is a notice.
+- A folder takes along every file that lies in it, and one of them may be a model of its own: a checkpoint and a GGUF of one precision land in one folder.
+  The question names those files, 12 of them at most and their number (`gcConfirmInside`, issue #772). They come of `list().files`: `/hf` gives every copy on the disk
+  (`HfRepoFacts.onDisk`), one that Hugging Face does not show too, for that one cannot be downloaded again. The size is the folder's whole, and a file picked beside its
+  folder is not counted in it twice.
 - The request names the files and the assemblies of the question (`withCells`, a list). An assembly that came to name one of them after the page read
   its list refuses it whole (409, `stale`). The page then reads its list again and asks again under «The list has changed…», until the answer is yes or no.
 - A window that has read its list again while its question stood, and sees what the question named become another, answers `ModelDeletion.ANOTHER`: it is asked again the same
   way, and nothing was requested.
 - Everything went: one toast in one line — the space, the assemblies, the copies of Strata on the machines. Something stayed: a window that waits
-  for its reader: what went, each path that stayed with the reason under it, and the assemblies stopped for nothing, a paragraph each. An assembly may be
+  for its reader: what went, each path that stayed with the reason under it, and the assemblies stopped for nothing, a paragraph each. A folder that went in
+  part names the files left in it (`left` of the answer), 12 of them at most and their number (issue #772). An assembly may be
   stopped and stay with every file gone too, where its words mean another file as well (#768): the window says it, for its server is to be started.
 - No answer came (`isUnanswered`, utils.js; #768): the connection ended, or a gateway answered in the caravan's place, for a large folder takes longer to delete
   than a gateway waits. The deletion goes on to its end all the same, so this is no failure: a window says that it is not known, and the list is read again when
@@ -6574,7 +6596,7 @@ the page and waits for the user to retry. `nomination-people.js` manages launch 
 `nomination-brief.js` asks the server for instructions and enables copying only the latest response.
 Tests live in `scripts/test_js_nominations.py` and `scripts/test_js_nominations_chrome.py`.
 
-## hf-page.js / hf-dialog.js / hf-catalog.js / hf-stars.js / hf-bench.js / hf-repo-view.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js / hf-tour.js
+## hf-page.js / hf-dialog.js / hf-catalog.js / hf-stars.js / hf-copies.js / hf-bench.js / hf-repo-view.js / hf-rows.js / hf-standing.js / hf-deletion.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js / hf-format.js / hf-tour.js
 
 The HuggingFace browser at `/hf`, as classes. Two columns and a dock: on the left the search, its
 filters, the HF token and the list with two tabs (results, ★ favorites); on the right the
@@ -6598,6 +6620,11 @@ repository; along the bottom the selection plan and the downloads. The header is
   the model lies here, and the scores in the room that is left — a score is there whole or not at all, the bar gives up its length
   first; the owner's 👍/👎 and the marks of engine IDs stand on a third line, which a model without them does not have. The same
   test measures the row at 360, 400 and 452 px.
+  An address `?repo=<id>&file=<name>&pick=<quant>` (the quant step's «download», issue #268) opens the repository and ticks the file it names by any
+  of its parts; with no `file`, or one the repository does not hold, every file of the quant, as before (issue #772: two models of one quant were both
+  ticked). The folded group a ticked row lies in is opened: the row was ticked out of sight, a number in the dock and nothing else.
+  The bar is worded from the page's own table by the keys the bar itself names, its texts and its icons' hovers alike (issue #106, #772):
+  `check_i18n_calls.py` holds each of them to the shared dictionary, so a word the bar gains cannot stay in English here.
 - **hf-dialog.js** — `HfDialog`, the page's own question: a title, the sentences under it (`lines`), and paths, which scroll where they are many, so
   the buttons stay on the screen. A dangerous one opens with the keyboard on «Cancel»: Enter pressed by habit deletes nothing. A `notice` has one button.
 - **hf-catalog.js** — `HfCheckpoint` (one folder a repository downloads whole, issue #441: a row of the answer's
@@ -6622,7 +6649,7 @@ repository; along the bottom the selection plan and the downloads. The header is
   `HfRepoView`: the head (name, ☆, Verify, and under them the owner's comment on the model, drawn by the `HfComments`
   it is given), quants grouped by bit depth, a group folded only when EVERY quant on it loses too much (issue #274:
   the fold used to ask a bit-depth number of its own, so a whole shelf went away while a 3.8-bit first choice stood on it),
-  a split quant as one row (until 1.3.565 only
+  a row for each file of a quant (`HfRows`, below), a split file as one row (until 1.3.565 only
   `BF16` and the `IQ…` quants were: every part of a `Q8_0` or `Q4_K_M` model read its own tail as its quant, so each part
   was a row of its own on the page and, as a quant names the folder a file lands in, a folder of its own on the disk),
   companions — every file the server's one rule (`ModelListing::gguf_kind`) does not call a model, which the page lists by
@@ -6658,6 +6685,30 @@ repository; along the bottom the selection plan and the downloads. The header is
   whole is never "chosen", so it marks no companions. The page keeps the selection to the same rule at every repaint of the
   repository on show (`pruneSelection`, `HfDownloads.unpickWhere`): a file that landed since it was ticked, or that a verify found the
   same, leaves it. Files in a running job are not covered: the job's files are out of the selection, the box on them is not shut.
+- **hf-rows.js** — `HfRows`: the model files of a repository as rows, one for a file and not one for a quant (issue #772). A quant says how the weights
+  are packed, not which model they are: a repository with a 26B and a 31B, each a `Q4_K_M`, had one row for both, one box ticked the two, and one of
+  them on the disk made the row say "matches". Which paths are the parts of one file `QuantFile.place` says, the rule of a machine's quant step. Where a
+  quant has more rows than one, each says under the quant what tells it apart (`twin`): the words the names differ by (`QuantFile.apart`), and
+  the folder where two names are one. `asked` is which rows an address asks for.
+- **hf-copies.js** — `HfCopies`: which of our copies is which file of a repository (issue #772). A repository may keep `full/unet.gguf` beside
+  `small/unet.gguf`, and a name alone is then no answer: one copy on the disk was drawn as the copy of both, the bin of either took both, and both
+  downloads went to one place. The listing marks such a file with a folder of its own (`variant`), the download goes there
+  (`HfDownloads.destDir`), and `origin` tells a copy by the sum a check read in it, by that folder, by its size — the controller's
+  `Namesakes::origin`, both held to `contract/hf_namesakes.json`. `key` is what the page and a check call a file by: its name, or its path in the
+  repository where the name is not its own. A copy nothing tells apart is "?" on every file it may be, with the reason on hover and no bin; the
+  boxes stay open, since the download has a folder of its own and writes over nothing. «Verify» reads it, and the page looks at the disk
+  again when the check ends.
+- **hf-standing.js** — `HfStanding`: the words, the colour and the hover of the "on disk" column. A row of parts shows its worst part; one that lacks
+  parts is not the file, whatever its parts match, and says how many of them are here ("3 of 5 parts", the machine page's words), with our size held
+  against the whole one's. It has no mark: ✓ and ⇪ both speak of a whole file.
+- **hf-deletion.js** — `HfDeletion`: the bin of a row, through the one question and the one door of /models (`ModelDeletion`). The names being deleted
+  are kept here and the bins are drawn from them, off and with the mark of work, so a redraw in the middle does not free them (issue #772:
+  the mark stood on the pressed button, and the button a redraw put in its place asked the question again). The row of a model that is a folder has a bin
+  while the folder is on this disk (`HfRepoFacts.foldersOf`), and none where another path of the library leads to the folder by a link. While a download
+  under way writes into the folder, a paused one too, the bin is off and says why (`landing`); the page reads the list of downloads once more right
+  before the question, since one may have been started from another window. The bin stays pressable then (`aria-disabled`), and says the reason in a
+  toast: a phone has no hover. `keyboard` gives the focus back to the bin once a window or a drawing took it, and with the bin gone to what else its row
+  offers.
 - **hf-stars.js** — `HfStars`: a star pressed is drawn at once and the whole list goes to the controller. What the controller did not take is drawn as it
   has it (`keptFavoriteIds`, hf-catalog.js), and the page says why; a star pressed since then decides for both.
 - **hf-comments.js** — `HfComments`: the owner's own comment on a model, written where the model is looked at
@@ -6710,8 +6761,8 @@ repository; along the bottom the selection plan and the downloads. The header is
   page" button opens it any time — also when the browser would not open the window. A job's row carries the comment
   of the model it downloads (`commentHtml`, the page's `HfComments`), a failed one too; an interrupted partial does not.
 - **hf-text.js** — the page's words: `HF_LANGS` (a mirror of `LANGS`), the six-language `HFS`
-  table, `HfText` (`t`, `ago`, `tour`) and `HfFormat` (counts, sizes, `eta`); the tour is hf-tour.js's (`HF_TOUR`, `HfTour.of`), its own
-  module since #720 so the table's file stays under its ceiling (#677). The page says its own words from here; the shared
+  table and `HfText` (`t`, `ago`, `tour`); the numbers are hf-format.js's (`HfFormat`: counts, sizes, `eta`), the tour hf-tour.js's
+  (`HF_TOUR`, `HfTour.of`, its own module since #720), so the table's file stays under its ceiling (#677). The page says its own words from here; the shared
   dictionary is read for a deletion alone, whose words are the same on three pages. `check_i18n_calls.py` holds the table to the shared rules (every key in every
   language, same placeholders, actually translated); `check_tour_i18n.py` the tour and the mirror.
   `HfFormat.eta` words a time left with the rule of `pace-rule.js` — the same rule the models page uses —

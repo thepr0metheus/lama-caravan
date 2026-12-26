@@ -1,14 +1,10 @@
-// The /hf page's words: its own table in the app's languages, its tour, and the class
-// that reads them. The page does not start with the shared dictionary of its language
-// (static/js/i18n/*): it needs a few hundred words, not the board's thousands,
-// and it reads the same language key the rest of the app writes. The question before a
-// deletion is the one of /models, in the same words (model-deletion.js): the page brings
-// that dictionary in when it is pressed.
-// Guards: scripts/check_i18n_calls.py (every word the page asks for is defined, and all
-// the languages carry the same keys and placeholders) and
+// The /hf page's words: its own table in the app's languages, its tour, and the class that reads them. The page does not start with the shared
+// dictionary of its language (static/js/i18n/*): it needs a few hundred words, not the board's thousands, and it reads the same language key the rest
+// of the app writes. The question before a deletion is the one of /models, in the same words (model-deletion.js): the page brings that dictionary in
+// when it is pressed.
+// Guards: scripts/check_i18n_calls.py (every word the page asks for is defined, and all the languages carry the same keys and placeholders) and
 // scripts/check_tour_i18n.py (the tour and the language mirror below).
 
-import { PaceRule } from "./pace-rule.js";
 import { HfTour } from "./hf-tour.js";
 
 //: The language every page of the app reads and the pickers write.
@@ -165,10 +161,12 @@ const HFS = {
     freshSize: "A different build: the size does not match",
     freshDate: "Possibly re-uploaded: same size, newer commit",
     freshUnknown: "Cannot compare: a size or a date is missing",
+    freshNamesake: "The repository has several files of this name, and nothing tells which of them this copy is: «Verify» reads the copy and tells",
     freshSame: "Matches what is on HF",
     freshWordSame: "matches",
     freshWordDiffers: "other build",
     freshWordUnknown: "can't compare",
+    machineBuildParts: "{found} of {parts} parts",
     mdlStagedGet: "fetch new",
     mdlStagedGetTip: "Download the new build over this file. A running assembly keeps the weights it loaded until it is restarted.",
     mdlStagedStarting: "starting…",
@@ -181,6 +179,7 @@ const HFS = {
     onDiskNoPick: "Already on disk — delete the copy first to download it again",
     inLibraryNoPick: "Already in a library: {places} — no need to download it again",
     deleteWord: "Delete",
+    deleteLanding: "A download is writing into this folder: wait for it to end or cancel it",
     deleteFailed: "Failed to delete: {err}",
     companionsTitle: "Companions",
     companionsFor: "for the selected {quant}",
@@ -251,8 +250,7 @@ const HFS = {
     replaceLocalTitle: "Download over files already on disk?",
     replaceLocalCount: "Will be replaced: {n}",
     replaceLocalOk: "Replace",
-    // The disk card's words, copied from the shared dictionary (issue #25);
-    // check_i18n_calls.py holds every copy equal to it, language by language.
+    // The disk card's words, copied from the shared dictionary (issue #25): check_i18n_calls.py holds every copy equal to it.
     storeLocalName: "This controller's disk",
     storeStateOk: "available",
     storeStateLowSpace: "low on space",
@@ -309,6 +307,9 @@ const HFS = {
     commentFailed: "Not saved: {error}",
     topologyRouterTitle: "Routing",
     topologyMachinesSection: "Machines",
+    boardPageName: "Main board",
+    appTitle: "LAMA CARAVAN",
+    authLogout: "Log out",
     headerPagesLabel: "Pages",
     headerRoutingTitle: "Where requests go: clients, pools and models",
     headerMachinesTitle: "The machines connected to the caravan",
@@ -478,10 +479,12 @@ const HFS = {
     freshSize: "版本不同:大小不一致",
     freshDate: "可能已重新上传:大小相同,提交记录更新",
     freshUnknown: "无法比较:缺少大小或日期",
+    freshNamesake: "仓库中有多个同名文件，无法判断此副本是其中哪一个：点击「校验」会读取该副本并指明",
     freshSame: "与 HF 一致",
     freshWordSame: "一致",
     freshWordDiffers: "版本不同",
     freshWordUnknown: "无法比较",
+    machineBuildParts: "{parts} 个部分中的 {found} 个",
     mdlStagedGet: "获取新版",
     mdlStagedGetTip: "下载新版本并覆盖此文件。正在运行的组装会保留已加载的权重,直到重启。",
     mdlStagedStarting: "启动中…",
@@ -494,6 +497,7 @@ const HFS = {
     onDiskNoPick: "已在磁盘上 — 要重新下载，请先删除该副本",
     inLibraryNoPick: "已在库中: {places} — 无需重复下载",
     deleteWord: "删除",
+    deleteLanding: "正在向此文件夹下载：请等待完成或取消下载",
     deleteFailed: "删除失败：{err}",
     companionsTitle: "配套文件",
     companionsFor: "配合所选 {quant}",
@@ -564,8 +568,7 @@ const HFS = {
     replaceLocalTitle: "下载并覆盖本地已有的文件？",
     replaceLocalCount: "将被替换：{n}",
     replaceLocalOk: "替换",
-    // The disk card's words, copied from the shared dictionary (issue #25);
-    // check_i18n_calls.py holds every copy equal to it, language by language.
+    // The disk card's words, copied from the shared dictionary (issue #25): check_i18n_calls.py holds every copy equal to it.
     storeLocalName: "本控制器的磁盘",
     storeStateOk: "可用",
     storeStateLowSpace: "空间不足",
@@ -622,6 +625,9 @@ const HFS = {
     commentFailed: "未保存：{error}",
     topologyRouterTitle: "路由",
     topologyMachinesSection: "机器",
+    boardPageName: "主面板",
+    appTitle: "LAMA CARAVAN",
+    authLogout: "退出登录",
     headerPagesLabel: "页面",
     headerRoutingTitle: "请求的去向:客户端、池和模型",
     headerMachinesTitle: "已连接到车队的机器",
@@ -791,10 +797,12 @@ const HFS = {
     freshSize: "Build diferente: el tamaño no coincide",
     freshDate: "Posiblemente resubido: mismo tamaño, commit más reciente",
     freshUnknown: "No se puede comparar: falta el tamaño o la fecha",
+    freshNamesake: "El repositorio tiene varios archivos con este nombre y nada indica cuál de ellos es esta copia: «Verificar» la lee y lo indica",
     freshSame: "Coincide con HF",
     freshWordSame: "coincide",
     freshWordDiffers: "otra build",
     freshWordUnknown: "no se puede comparar",
+    machineBuildParts: "{found} de {parts} partes",
     mdlStagedGet: "Descargar nuevo",
     mdlStagedGetTip: "Descargar la nueva versión sobre este archivo. Un ensamblaje en ejecución conserva los pesos cargados hasta que se reinicie.",
     mdlStagedStarting: "Iniciando…",
@@ -807,6 +815,7 @@ const HFS = {
     onDiskNoPick: "Ya está en el disco — elimina la copia antes de descargarlo de nuevo",
     inLibraryNoPick: "Ya está en una biblioteca: {places} — no hace falta descargarlo otra vez",
     deleteWord: "Eliminar",
+    deleteLanding: "Hay una descarga en curso en esta carpeta: espera a que termine o cancélala",
     deleteFailed: "Fallo al eliminar: {err}",
     companionsTitle: "Complementos",
     companionsFor: "para el {quant} seleccionado",
@@ -877,8 +886,7 @@ const HFS = {
     replaceLocalTitle: "¿Sobrescribir los archivos que ya están en el disco?",
     replaceLocalCount: "Se reemplazarán: {n}",
     replaceLocalOk: "Reemplazar",
-    // The disk card's words, copied from the shared dictionary (issue #25);
-    // check_i18n_calls.py holds every copy equal to it, language by language.
+    // The disk card's words, copied from the shared dictionary (issue #25): check_i18n_calls.py holds every copy equal to it.
     storeLocalName: "Disco de este controlador",
     storeStateOk: "disponible",
     storeStateLowSpace: "poco espacio",
@@ -935,6 +943,9 @@ const HFS = {
     commentFailed: "No se guardó: {error}",
     topologyRouterTitle: "Enrutamiento",
     topologyMachinesSection: "Máquinas",
+    boardPageName: "Tablero principal",
+    appTitle: "LAMA CARAVAN",
+    authLogout: "Cerrar sesión",
     headerPagesLabel: "Páginas",
     headerRoutingTitle: "A dónde van las solicitudes: clientes, grupos y modelos",
     headerMachinesTitle: "Las máquinas conectadas a la caravana",
@@ -1104,10 +1115,12 @@ const HFS = {
     freshSize: "بنية مختلفة: الحجم غير متطابق",
     freshDate: "ربما أُعيد رفعه: نفس الحجم، لكن بإيداع أحدث",
     freshUnknown: "تعذّرت المقارنة: الحجم أو التاريخ غير متوفر",
+    freshNamesake: "في المستودع عدة ملفات بهذا الاسم، ولا شيء يبيّن أيّ واحد منها هو هذه النسخة: زر «تحقق» يقرأ النسخة ويبيّن ذلك",
     freshSame: "مطابق لما هو على HF",
     freshWordSame: "مطابق",
     freshWordDiffers: "بنية مختلفة",
     freshWordUnknown: "تعذّرت المقارنة",
+    machineBuildParts: "{found} من {parts} أجزاء",
     mdlStagedGet: "جلب الجديد",
     mdlStagedGetTip: "تنزيل الإصدار الجديد فوق هذا الملف. التجميع قيد التشغيل يحتفظ بالأوزان التي حمّلها حتى إعادة تشغيله.",
     mdlStagedStarting: "جارٍ البدء…",
@@ -1120,6 +1133,7 @@ const HFS = {
     onDiskNoPick: "موجود بالفعل على القرص — احذف النسخة أولاً لتنزيله مرة أخرى",
     inLibraryNoPick: "موجود بالفعل في مكتبة: {places} — لا حاجة لتنزيله مرة أخرى",
     deleteWord: "حذف",
+    deleteLanding: "يجري تنزيل إلى هذا المجلد: انتظر انتهاءه أو ألغِه",
     deleteFailed: "فشل الحذف: {err}",
     companionsTitle: "الملفات المرافقة",
     companionsFor: "لـ {quant} المحدد",
@@ -1190,8 +1204,7 @@ const HFS = {
     replaceLocalTitle: "تنزيل فوق ملفات موجودة بالفعل على القرص؟",
     replaceLocalCount: "عدد الملفات المستبدلة: {n}",
     replaceLocalOk: "استبدال",
-    // The disk card's words, copied from the shared dictionary (issue #25);
-    // check_i18n_calls.py holds every copy equal to it, language by language.
+    // The disk card's words, copied from the shared dictionary (issue #25): check_i18n_calls.py holds every copy equal to it.
     storeLocalName: "قرص هذا المتحكم",
     storeStateOk: "متاح",
     storeStateLowSpace: "مساحة منخفضة",
@@ -1248,6 +1261,9 @@ const HFS = {
     commentFailed: "لم يُحفظ: {error}",
     topologyRouterTitle: "التوجيه",
     topologyMachinesSection: "الأجهزة",
+    boardPageName: "اللوحة الرئيسية",
+    appTitle: "LAMA CARAVAN",
+    authLogout: "تسجيل الخروج",
     headerPagesLabel: "الصفحات",
     headerRoutingTitle: "إلى أين تذهب الطلبات: العملاء والمجموعات والنماذج",
     headerMachinesTitle: "الأجهزة المتصلة بالقافلة",
@@ -1417,10 +1433,12 @@ const HFS = {
     freshSize: "Другая сборка: размер не совпадает",
     freshDate: "Возможно, перезалит: размер тот же, коммит новее",
     freshUnknown: "Сравнить нельзя: нет размера или даты",
+    freshNamesake: "В репозитории несколько файлов с таким именем, и неизвестно, какой из них скачан: «Проверить» прочитает копию и ответит",
     freshSame: "Совпадает с тем, что на HF",
     freshWordSame: "совпадает",
     freshWordDiffers: "другая сборка",
     freshWordUnknown: "не сравнить",
+    machineBuildParts: "{found} из {parts} частей",
     mdlStagedGet: "Скачать новую",
     mdlStagedGetTip: "Скачать новую версию поверх этого файла. Запущенная сборка хранит загруженные веса до перезапуска.",
     mdlStagedStarting: "Запуск…",
@@ -1433,6 +1451,7 @@ const HFS = {
     onDiskNoPick: "Уже на диске — чтобы скачать снова, сначала удалите копию",
     inLibraryNoPick: "Уже в библиотеке: {places} — скачивать снова не нужно",
     deleteWord: "Удалить",
+    deleteLanding: "В эту папку идёт загрузка: дождитесь конца или отмените её",
     deleteFailed: "Не удалось удалить: {err}",
     companionsTitle: "Спутники",
     companionsFor: "к выбранному {quant}",
@@ -1503,8 +1522,7 @@ const HFS = {
     replaceLocalTitle: "Скачать поверх файлов, которые уже на диске?",
     replaceLocalCount: "Будет заменено: {n}",
     replaceLocalOk: "Заменить",
-    // The disk card's words, copied from the shared dictionary (issue #25);
-    // check_i18n_calls.py holds every copy equal to it, language by language.
+    // The disk card's words, copied from the shared dictionary (issue #25): check_i18n_calls.py holds every copy equal to it.
     storeLocalName: "Диск этого контроллера",
     storeStateOk: "доступно",
     storeStateLowSpace: "мало места",
@@ -1561,6 +1579,9 @@ const HFS = {
     commentFailed: "Не сохранено: {error}",
     topologyRouterTitle: "Маршрутизация",
     topologyMachinesSection: "Машины",
+    boardPageName: "Главная доска",
+    appTitle: "LAMA CARAVAN",
+    authLogout: "Выйти",
     headerPagesLabel: "Страницы",
     headerRoutingTitle: "Куда идут запросы: клиенты, пулы и модели",
     headerMachinesTitle: "Машины, подключённые к каравану",
@@ -1730,10 +1751,12 @@ const HFS = {
     freshSize: "Anderer Build: Größe stimmt nicht überein",
     freshDate: "Möglicherweise neu hochgeladen: gleiche Größe, neuerer Commit",
     freshUnknown: "Vergleich nicht möglich: Größe oder Datum fehlt",
+    freshNamesake: "Das Repository hat mehrere Dateien dieses Namens, und nichts sagt, welche davon diese Kopie ist: «Prüfen» liest die Kopie und sagt es",
     freshSame: "Stimmt mit HF überein",
     freshWordSame: "identisch",
     freshWordDiffers: "anderer Build",
     freshWordUnknown: "kein Vergleich möglich",
+    machineBuildParts: "{found} von {parts} Teilen",
     mdlStagedGet: "Build holen",
     mdlStagedGetTip: "Den neuen Build über diese Datei herunterladen. Eine laufende Zusammenstellung behält die geladenen Gewichte bis zum Neustart.",
     mdlStagedStarting: "Startet…",
@@ -1746,6 +1769,7 @@ const HFS = {
     onDiskNoPick: "Bereits auf der Festplatte — Kopie zuerst löschen, um sie erneut herunterzuladen",
     inLibraryNoPick: "Bereits in einer Bibliothek: {places} — kein erneuter Download nötig",
     deleteWord: "Löschen",
+    deleteLanding: "In diesen Ordner läuft ein Download: das Ende abwarten oder ihn abbrechen",
     deleteFailed: "Löschen fehlgeschlagen: {err}",
     companionsTitle: "Begleitdateien",
     companionsFor: "für das gewählte {quant}",
@@ -1816,8 +1840,7 @@ const HFS = {
     replaceLocalTitle: "Vorhandene Dateien auf dem Datenträger überschreiben?",
     replaceLocalCount: "Werden ersetzt: {n}",
     replaceLocalOk: "Ersetzen",
-    // The disk card's words, copied from the shared dictionary (issue #25);
-    // check_i18n_calls.py holds every copy equal to it, language by language.
+    // The disk card's words, copied from the shared dictionary (issue #25): check_i18n_calls.py holds every copy equal to it.
     storeLocalName: "Festplatte dieses Controllers",
     storeStateOk: "verfügbar",
     storeStateLowSpace: "wenig Speicherplatz",
@@ -1874,6 +1897,9 @@ const HFS = {
     commentFailed: "Nicht gespeichert: {error}",
     topologyRouterTitle: "Routing",
     topologyMachinesSection: "Maschinen",
+    boardPageName: "Hauptübersicht",
+    appTitle: "LAMA CARAVAN",
+    authLogout: "Abmelden",
     headerPagesLabel: "Seiten",
     headerRoutingTitle: "Wohin Anfragen gehen: Clients, Gruppen und Modelle",
     headerMachinesTitle: "Die mit der Karawane verbundenen Maschinen",
@@ -1944,34 +1970,6 @@ export class HfText {
 
   tour() {
     return HfTour.of(this.lang);
-  }
-}
-
-// Numbers the page prints, one rule each. Sizes are binary gigabytes, the unit
-// the models disk and the rest of the app speak.
-export class HfFormat {
-  static count(n) {
-    const v = Number(n) || 0;
-    if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
-    if (v >= 1e3) return `${(v / 1e3).toFixed(1)}k`;
-    return String(v);
-  }
-
-  static bytes(b) {
-    const v = Number(b) || 0;
-    if (!v) return "—";
-    if (v >= 1073741824) return `${(v / 1073741824).toFixed(1)} GB`;
-    return `${Math.max(1, Math.round(v / 1048576))} MB`;
-  }
-
-  static gib(b, digits = 1) {
-    return ((Number(b) || 0) / 1073741824).toFixed(digits);
-  }
-
-  // A time left in the page's words: the rule is the board's (pace-rule.js, which /models words through the shared
-  // dictionary), the three phrases are this table's copies of the shared ones (check_i18n_calls.py keeps them equal).
-  static eta(seconds) {
-    return PaceRule.eta(seconds, hfT);
   }
 }
 

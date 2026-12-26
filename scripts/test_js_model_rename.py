@@ -115,6 +115,8 @@ const LIBS = () => [
   { id: "lib-b", name: "Old", files: [{ path: "O/a/o.gguf", size: GB }] }];
 const JOB = (over = {}, row = {}) => ({ id: "mv-r1", status: "running", reason: "", target: { id: "lib-a", name: "NAS" }, createdAt: 3,
   files: [{ path: "M/a/Q4", to: "M/a/Q4_K_M", item: "pending", phase: "", done: 0, size: 7 * GB, note: "", detail: "", removeIn: 0, ...row }], ...over });
+// How a page says a mark (`ModelOwners.by`): the answer it has names one of the two assemblies.
+const NAME = (await import(pathToFileURL(process.env.JS_ROOT + "/model-owners.js").href)).ModelOwners.by({ assemblies: { "box:c3f9a02b1": "day (Studio)" } });
 const out = {};
 """
 
@@ -203,7 +205,8 @@ PINS = [
                m.RenameWords.of({ ok: false, code: "source-glacier", error: "the store it lies in is glacier" }, vars),
                m.RenameWords.of({ ok: false, code: "no-random", error: "the system gives no random bytes" }, vars),
                m.RenameWords.of({ ok: false }, vars), m.RenameWords.of(null, vars),
-               ...["own-words", "by-link", "whole-folder"].map((code) => m.RenameWords.of({ ok: false, code, error: "x", cells: ["box:c3f9a02b1", "gpu:c0aa11bb2"] }, vars))]; })()""",
+               ...["own-words", "by-link", "whole-folder"].map((code) => m.RenameWords.of({ ok: false, code, error: "x", cells: ["box:c3f9a02b1", "gpu:c0aa11bb2"] }, vars)),
+               m.RenameWords.of({ ok: false, code: "own-words", error: "x", cells: ["box:c3f9a02b1", "gpu:c0aa11bb2"] }, vars, NAME)]; })()""",
      json.dumps([[en("mdlRenameNoOtherModel", model="M"), EN["mdlRenameNoHubCache"], EN["mdlRenameNoSplitPart"], EN["mdlRenameNoOtherStore"],
                   EN["mdlRenameNoNameTaken"], EN["mdlRenameNoBusy"], EN["mdlRenameNoInUse"], en("mdlRenameNoEnding", ending=".gguf"),
                   EN["mdlRenameNoBadPath"], EN["mdlRenameNoIntoItself"], EN["mdlRenameNoSame"], EN["mdlRenameNoLink"], EN["mdlRenameNoUnknown"],
@@ -211,7 +214,8 @@ PINS = [
                  en("mdlRenameNoSourceState", place="NAS", state=EN["storeStateNotMounted"]),
                  en("mdlRenameNoSourceState", place="NAS", state=EN["storeStateUnknown"]),
                  "the system gives no random bytes", "?", "?",
-                 *(en(key, names="box:c3f9a02b1, gpu:c0aa11bb2") for key in ("mdlRenameNoOwnWords", "mdlRenameNoByLink", "mdlRenameNoWholeFolder"))], ensure_ascii=False),
+                 *(en(key, names="box:c3f9a02b1, gpu:c0aa11bb2") for key in ("mdlRenameNoOwnWords", "mdlRenameNoByLink", "mdlRenameNoWholeFolder")),
+                 en("mdlRenameNoOwnWords", names="day (Studio), gpu:c0aa11bb2")], ensure_ascii=False),
      "отказ сервера — словами по коду, а не кодом: папка модели, кэш хаба, часть модели, другое место, путь занят, занят переносом или загрузкой (один код busy), "
      "читает сборка, окончание, плохой путь, внутрь себя, уже здесь, ссылка, ничего нет, место не читается, папка таблицы моделей пакета (table-path, #437); "
      "место не годится сейчас — со словом его состояния "
@@ -222,17 +226,28 @@ PINS = [
        const folder = m.RenameQuestion.text({ place: "NAS", folder: true, facts: { count: 2, bytes: 7 * GB, named: ["box:c3f9a02b1", "gpu:c0aa11bb2"], read: false }, model: "M", ending: "", copies });
        const file = m.RenameQuestion.text({ place: "NAS", folder: false, facts: { count: 1, bytes: 5 * GB, named: [], read: false }, model: "M", ending: ".gguf", copies: { holders: [], unsure: [] } });
        const blind = m.RenameQuestion.text({ place: "NAS", folder: false, facts: { count: 1, bytes: null, named: null, read: false }, model: "M", ending: ".gguf", copies: null });
-       return [folder, file, blind]; })()""",
+       const facts = (...named) => ({ count: 1, bytes: 5 * GB, named, read: false }), said = (...named) => m.RenameQuestion.text({ place: "NAS", folder: true, facts: facts(...named), model: "M", ending: "",
+         copies: { holders: [], unsure: [] }, name: NAME }).split("\n").slice(3, -1);
+       return [folder, file, blind, said("box:c3f9a02b1", "legacy"), said("legacy")]; })()""",
      json.dumps(["\n".join([en("mdlRenameFolder", place="NAS", n=2, size="7.00 GB"), en("mdlRenameStays", model="M"), "",
                             en("mdlRenameCells", names="box:c3f9a02b1, gpu:c0aa11bb2"), en("mdlRenameCopies", names="Box (2)"),
                             en("mdlRenameCopiesAway", names="Gpu"), en("mdlRenameCopiesUnsure", names="Old")]),
                  "\n".join([en("mdlRenameFile", place="NAS", size="5.00 GB"), en("mdlRenameStays", model="M"), en("mdlRenameKeepsEnding", ending=".gguf"), "",
                             EN["mdlRenameCellsNone"], EN["mdlRenameCopiesNone"]]),
                  "\n".join([en("mdlRenameFile", place="NAS", size="?"), en("mdlRenameStays", model="M"), en("mdlRenameKeepsEnding", ending=".gguf"), "",
-                            EN["mdlRenameCellsUnknown"], EN["mdlRenameCopiesUnknown"]])], ensure_ascii=False),
+                            EN["mdlRenameCellsUnknown"], EN["mdlRenameCopiesUnknown"]]),
+                 [en("mdlRenameCells", names="day (Studio)"), EN["mdlRenameOwnConfig"]], [EN["mdlRenameCellsNone"], EN["mdlRenameOwnConfig"]]], ensure_ascii=False),
      "окно говорит, что было (место, папка или файл, сколько и сколько весит), в какой папке модели остаётся путь, что файл сохраняет окончание, и что "
      "последует: сборки по именам, копии машин на связи (сколько, если больше одной), машины не на связи — их копии останутся по старому пути, "
-     "машины, о копиях которых не известно; никого — так и сказано; не известно — «не известно», а не «нет», и вес — «?», а не 0"),
+     "машины, о копиях которых не известно; никого — так и сказано; не известно — «не известно», а не «нет», и вес — «?», а не 0; "
+     "сборка названа именем и машиной, `legacy` — собственная конфигурация контроллера, не сборка, и о ней своя фраза (issue #772)"),
+    ("a_name_in_an_arabic_sentence_is_a_run_of_its_own", '',
+     r"""await (async () => { const { setLang } = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href); const said = [];
+       for (const code of ["ar", "ru"]) { await setLang(code); said.push(m.RenameQuestion.text({ place: "NAS", folder: true, facts: { count: 1, bytes: 5 * GB, named: ["box:c3f9a02b1"], read: false }, model: "M", ending: "",
+         copies: { holders: [], unsure: [] }, name: NAME }).split("\n")[3].match(/\u2068?day \(Studio\)\u2069?/)[0]); }
+       await setLang("en"); return said; })()""",
+     json.dumps(["\u2068day (Studio)\u2069", "day (Studio)"], ensure_ascii=False),
+     "имя сборки и машина внутри арабской фразы стоят отдельной строкой слева направо (#772); в языке, который и так идёт слева направо, лишних знаков нет"),
     ("the_box_chooses_the_last_name", '',
      r"""(() => [m.RenameQuestion.selection("M/a/Q4/x.gguf", false), m.RenameQuestion.selection("M/a/Q4", true), m.RenameQuestion.selection("M/a/Q4.v2", true)])()""",
      '[[7,8],[4,6],[4,9]]',
@@ -323,18 +338,18 @@ PINS = [
      "скрытая пометка не возвращается (тот же ключ «задание|путь», что у пометок переноса); законченные переименования считаются по id — "
      "одно новое значит, что список библиотеки надо прочитать заново"),
     ("what_followed_machine_by_machine", '',
-     r"""(() => { const job = JOB({ status: "done", followed: { cells: ["box:c22002", "gpu:c3f9a02b1"], copies: [{ hostId: "box", ok: true, renamed: 2 }, { hostId: "gpu", ok: true, renamed: 0 },
+     r"""(() => { const job = JOB({ status: "done", followed: { cells: ["box:c3f9a02b1", "gpu:c3f9a02b1"], copies: [{ hostId: "box", ok: true, renamed: 2 }, { hostId: "gpu", ok: true, renamed: 0 },
          { hostId: "nas", ok: false, renamed: 1, why: "work: Permission denied" }, { hostId: "old", ok: false, why: "the scout did not answer" }] } }, { item: "done" });
        const names = new Map([["box", "Box"], ["gpu", "Gpu"]]);
        return [m.RenameJobs.detailsText(job, names).split("\n"),
                m.RenameJobs.detailsText(JOB({ status: "done", followed: { cells: [], copies: [] } }, { item: "done" })).split("\n"),
-               m.RenameJobs.detailsText(JOB({ status: "done" }, { item: "done" })).split("\n")]; })()""",
-     json.dumps([["M/a/Q4 → M/a/Q4_K_M", "", en("mdlRenameResultCells", names="box:c22002, gpu:c3f9a02b1"), "", EN["mdlRenameResultCopiesHead"],
+               m.RenameJobs.detailsText(JOB({ status: "done" }, { item: "done" })).split("\n"), m.RenameJobs.detailsText(job, names, NAME).split("\n")[2]]; })()""",
+     json.dumps([["M/a/Q4 → M/a/Q4_K_M", "", en("mdlRenameResultCells", names="box:c3f9a02b1, gpu:c3f9a02b1"), "", EN["mdlRenameResultCopiesHead"],
                   en("mdlRenameResultCopied", host="Box", n=2), en("mdlRenameResultNoCopy", host="Gpu"),
                   en("mdlRenameResultKept", host="nas", why="work: Permission denied"), en("mdlRenameResultKept", host="old", why="the scout did not answer")],
                  ["M/a/Q4 → M/a/Q4_K_M", "", EN["mdlRenameResultCellsNone"], "", EN["mdlRenameResultNoCaches"]],
-                 ["M/a/Q4 → M/a/Q4_K_M", "", EN["mdlRenameResultUnknown"]]], ensure_ascii=False),
-     "что последовало — по машинам: сборки, которые теперь называют новый путь; у кого копии переименованы (сколько), у кого копии не было, "
+                 ["M/a/Q4 → M/a/Q4_K_M", "", EN["mdlRenameResultUnknown"]], en("mdlRenameResultCells", names="day (Studio), gpu:c3f9a02b1")], ensure_ascii=False),
+     "что последовало — по машинам: сборки, которые теперь называют новый путь, именами, какие дал ответ страницы (#772); у кого копии переименованы (сколько), у кого копии не было, "
      "у кого копии остались по старому пути — со словами сервера почему (не на связи, отказ полки, старый скаут); машины без кэша — так и сказано; "
      "сервер ничего не сказал — «не известно», а не «ничего»; машину зовут по имени из списка шапки, а без него — по id"),
     ("a_machine_says_what_it_did_with_its_copies_in_the_pages_own_words", '',
@@ -372,8 +387,8 @@ PINS = [
     ("the_details_window_names_the_machines_and_offers_to_hide", '',
      r"""await (async () => { const job = JOB({ status: "done", followed: { cells: [], copies: [{ hostId: "box", ok: true, renamed: 1 }] } }, { item: "done" });
        const asked = []; const confirm = async (text, opts) => { asked.push([text, opts]); return true; };
-       const s = sender({ "/api/machines": { machines: [{ id: "box", name: "Box", online: true }] } }); const hide = await m.RenameJobs.details(job, { send: s.send, confirm });
-       const t = sender({ "/api/machines": new Error("502") }); await m.RenameJobs.details(job, { send: t.send, confirm });
+       const s = sender({ "/api/machines": { machines: [{ id: "box", name: "Box", online: true }] } }); const hide = await new m.RenameJobs().details(job, { send: s.send, confirm });
+       const t = sender({ "/api/machines": new Error("502") }); await new m.RenameJobs().details(job, { send: t.send, confirm });
        return [hide, asked[0][0].split("\n").pop(), asked[0][1], asked[1][0].split("\n").pop()]; })()""",
      json.dumps([True, en("mdlRenameResultCopied", host="Box", n=1),
                  {"title": EN["mdlRenameDoneTitle"], "confirmLabel": EN["moveStayedHide"], "cancelLabel": EN["close"], "danger": False, "scene": "move"},

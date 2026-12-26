@@ -117,7 +117,7 @@ EXPECT = {
     "tokens": ("Token counters", "tokensPageTitle", False, False, False),
     "benchmarks": ("Benchmarks", "benchmarksPageTitle", False, False, False),
     "hardware": ("Hardware map", "hardwarePageTitle", False, False, False),
-    "hf":     ("HuggingFace Browser",   "",                     False, True,  False),
+    "hf":     ("Hugging Face",          "",                     False, True,  False),
 }
 #: What every bar has: the ids the pages' scripts find the account, the language picker and the version chip by — and the way to a machine's
 #: hardware map, a link and a list of which the page's script shows one (issue #117, header-machines.js).

@@ -17,7 +17,7 @@ pub use room::Room;
 pub use view::DownloadView;
 pub use weights::{SetFile, WeightsAsk, WeightsPlan, WeightsSet, WeightsTable};
 
-use super::downloads::Downloads;
+use super::downloads::{Downloads, Landing};
 use super::hf::HubBrowser;
 use super::stores::{ModelStore, StoreRegistry};
 use crate::app::App;
@@ -94,8 +94,8 @@ impl<'app> ModelShelf<'app> {
             "notOffered": not_offered}))
     }
 
-    /// What a download of `ask` would do, refused with its reason where it cannot: a file the listing does not offer, a copy of another
-    /// size or content, or too little room for what is still missing.
+    /// What a download of `ask` would do, refused with its reason where it cannot: a file the listing does not offer, two files of one place, a
+    /// copy of another size or content, or too little room for what is still missing.
     pub fn plan(&self, ask: &ModelAsk) -> Result<Plan, ModelRefusal> {
         let store = self.store(&ask.store)?;
         let (rows, _) = self.weights(&ask.repo)?;
@@ -119,6 +119,8 @@ impl<'app> ModelShelf<'app> {
             .filter(|row| ask.paths.iter().any(|path| row["path"].as_str() == Some(path.as_str())))
             .filter_map(|row| look.placed(row))
             .collect();
+        let landing = Landing::of(placed.iter().map(|placed| placed.file.clone()).collect())
+            .map_err(|words| ModelRefusal::new(400, "invalid_parameter", words))?;
         let differs: Vec<String> = placed
             .iter()
             .filter(|placed| matches!(placed.copy, CopyState::Differs { .. }))
@@ -140,7 +142,7 @@ impl<'app> ModelShelf<'app> {
             .sum();
         let room = Room::of(self.app, &store);
         room.fits(need)?;
-        Ok(Plan::of(self.app, &ask.repo, store, room, placed))
+        Ok(Plan::of(self.app, &ask.repo, store, room, (placed, landing)))
     }
 
     /// The hub's repositories for a query, as the /hf page searches them.

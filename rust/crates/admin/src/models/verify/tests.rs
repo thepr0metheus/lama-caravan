@@ -434,24 +434,29 @@ fn a_file_that_vanishes_between_the_look_and_the_read_is_unreadable() {
     assert_eq!(job["checkpoints"][0]["summary"], summary(&[("files", 7), ("same", 6), ("unreadable", 1)]));
 }
 
-/// A job as `start` would keep it before its thread has read a byte, with `works` still to read.
-fn held_job(stand: &Stand, id: &str) -> Vec<Work> {
+/// A job as `start` would keep it before its thread has read a byte.
+fn held_job(stand: &Stand, id: &str) {
     let mut files = content();
     files.remove(WEIGHTS2);
     stand.lay(REPO, "BF16", files);
     let listing = HubBrowser::of(&stand.app).list_files(REPO);
     let copies = CheckpointCopy::find(&stand.app.models_dir(), REPO, listing.get("safetensors")).unwrap();
-    let (works, _, results) = ModelVerify::work_of(&[], &json!({}), copies);
-    let doc = json!({"id": id, "repo": REPO, "done": false, "error": null, "files": {}, "checkpoints": [], "totalFiles": works.len(), "bytesDone": 0, "startedAt": 1.0, "finishedAt": null});
     let verify = ModelVerify::of(&stand.app);
-    verify.jobs().push((id.to_string(), VerifyJob { doc: Coerce::fields(&doc), results }));
-    works
+    let (works, results) = verify.work_of(&[], &json!({}), copies);
+    hold(stand, id, REPO, works, results);
+}
+
+/// Keeps a job of `repo` that has read nothing of `works` yet.
+fn hold(stand: &Stand, id: &str, repo: &str, works: Vec<Work>, results: Vec<CheckpointResult>) {
+    let mut job = VerifyJob::new(id, repo, 1.0);
+    job.take(works, results);
+    ModelVerify::of(&stand.app).jobs().push((id.to_string(), job));
 }
 
 #[test]
 fn a_half_read_copy_does_not_read_as_a_whole_one() {
     let stand = Stand::of_tree("pending", REPO, hub_tree(false, Vec::new()));
-    let works = held_job(&stand, "job-1");
+    held_job(&stand, "job-1");
     let (_, mid) = RouteCall::get(&stand.app, &HfRoutes::ROUTES, "/api/hf/verify?job=job-1");
     let copy = &mid["job"]["checkpoints"][0];
     assert_eq!(mid["job"]["done"], json!(false));
@@ -461,7 +466,7 @@ fn a_half_read_copy_does_not_read_as_a_whole_one() {
         "the missing file is in, six are still to come"
     );
     assert_eq!(copy["files"].as_object().unwrap().keys().collect::<Vec<_>>(), [WEIGHTS2], "only the rows that are settled");
-    ModelVerify::of(&stand.app).run("job-1", works);
+    ModelVerify::of(&stand.app).run("job-1");
     let job = ModelVerify::of(&stand.app).status("job-1", "")["job"].clone();
     assert_eq!(
         (&job["done"], &job["checkpoints"][0]["summary"]),
@@ -473,9 +478,12 @@ fn a_half_read_copy_does_not_read_as_a_whole_one() {
 #[test]
 fn a_second_start_on_a_repository_being_verified_is_the_same_job() {
     let stand = Stand::of_tree("same-job", REPO, hub_tree(false, Vec::new()));
-    let _works = held_job(&stand, "job-1");
+    held_job(&stand, "job-1");
+    let to_read = || ModelVerify::of(&stand.app).status("job-1", "")["job"]["totalFiles"].clone();
+    let before = to_read();
     let answer = RouteCall::post(&stand.app, &HfRoutes::ROUTES, "/api/hf/verify", json!({"repo": REPO})).1;
     assert_eq!(answer, json!({"ok": true, "jobId": "job-1"}), "no second pass over the same files");
+    assert_eq!((before, to_read()), (json!(6), json!(6)));
     let other = ModelVerify::of(&stand.app)
         .start("another/repo", &[json!({"name": "x.gguf"})], &json!({"x.gguf": {"path": "/nowhere/x.gguf"}}), Vec::new())
         .unwrap();
@@ -488,6 +496,106 @@ fn a_second_start_on_a_repository_being_verified_is_the_same_job() {
     let (answer, job) = stand.verify(REPO);
     assert_ne!(answer["jobId"], json!("job-1"), "a job that ended is not the one a new start joins");
     assert_eq!(job.unwrap()["done"], json!(true));
+}
+
+/// Weight files of `author/repo` in the test's folder, each of bytes of its own, with their rows of a listing.
+fn two_weights(stand: &Stand) -> (Vec<Value>, Value) {
+    let (mut files, mut local) = (Vec::new(), json!({}));
+    for (name, data) in [("a.gguf", b"first".repeat(100)), ("b.gguf", b"second".repeat(200))] {
+        let path = stand.folder.path.join(name);
+        std::fs::write(&path, &data).unwrap();
+        files.push(json!({"name": name, "size": data.len(), "oid": sha(&data)}));
+        local[name] = local_row(&path);
+    }
+    (files, local)
+}
+
+/// A download that ended while its repository was being checked asked for a check of its files and was given the running one, which was not
+/// reading them: they stayed unchecked for good, and the page said the check was done (issue #772).
+#[test]
+fn a_file_of_a_second_start_is_read_by_the_check_that_runs() {
+    let stand = Stand::new("joined", Vec::new());
+    let (files, local) = two_weights(&stand);
+    let verify = ModelVerify::of(&stand.app);
+    let (works, results) = verify.work_of(&files[..1], &local, Vec::new());
+    hold(&stand, "job-1", "author/repo", works, results);
+    assert_eq!(verify.start("author/repo", &files, &local, Vec::new()).unwrap(), "job-1", "one check of a repository at a time");
+    let job = || verify.status("job-1", "")["job"].clone();
+    assert_eq!(
+        (&job()["totalFiles"], &job()["totalBytes"]),
+        (&json!(2), &json!(500 + 1200)),
+        "a file it has to read already is one file"
+    );
+    verify.run("job-1");
+    let read = |name: &str| job()["files"][name]["state"].clone();
+    assert_eq!((read("a.gguf"), read("b.gguf")), (json!("same"), json!("same")));
+    assert_eq!((&job()["done"], &job()["bytesDone"]), (&json!(true), &json!(500 + 1200)));
+}
+
+#[test]
+fn a_file_the_running_check_has_read_is_read_again_only_when_it_was_written_since() {
+    let stand = Stand::new("joined-again", Vec::new());
+    let (files, local) = two_weights(&stand);
+    let verify = ModelVerify::of(&stand.app);
+    let (works, results) = verify.work_of(&files, &local, Vec::new());
+    hold(&stand, "job-1", "author/repo", works, results);
+    let next = || verify.next("job-1").map(|work| work.path.rsplit('/').next().unwrap().to_string());
+    assert_eq!((next().as_deref(), next().as_deref()), (Some("a.gguf"), Some("b.gguf")));
+    verify.start("author/repo", &files, &local, Vec::new()).unwrap();
+    stamped(&stand.folder.path.join("b.gguf"), 7);
+    verify.start("author/repo", &files, &local, Vec::new()).unwrap();
+    assert_eq!(next().as_deref(), Some("b.gguf"), "written since it was taken");
+    assert_eq!(next(), None, "negative: `a.gguf` is as it was, and is not read twice");
+    assert_eq!(verify.status("job-1", "")["job"]["done"], json!(true), "the look that finds nothing more ends the check");
+    let after = verify.start("author/repo", &files, &local, Vec::new()).unwrap();
+    assert_ne!(after, "job-1", "a start after it is a check of its own: the ended one reads no more");
+    stand.ended(&after);
+}
+
+/// The copies `a_copy_from_before…` lays: what lies in `folder`, and what the check of the repository says of it.
+fn namesakes_said(name: &str, copies: &[(&str, &[u8])]) -> Value {
+    let tree =
+        vec![TestHub::lfs("full/unet.gguf", 300, &sha(&[b'F'; 300])), TestHub::lfs("small/unet.gguf", 300, &sha(&[b'S'; 300]))];
+    let stand = Stand::new(&format!("namesakes-{name}"), vec![TestHub::tree(BOTH, tree)]);
+    for (folder, data) in copies {
+        stand.lay(BOTH, folder, [("unet.gguf", data.to_vec())]);
+    }
+    let files = stand.job_of(BOTH)["files"].clone();
+    let states = files.as_object().unwrap().iter().map(|(name, row)| (name.clone(), row["state"].clone()));
+    Value::Object(states.collect())
+}
+
+/// Two files of one name used to be one row of a check, by the name: whichever the listing said last was the one the copy was held against,
+/// and both rows of the page read its answer (issue #772).
+#[test]
+fn a_copy_from_before_is_told_by_its_sum_which_of_two_files_of_one_name_it_is() {
+    let (full, small, neither) = ([b'F'; 300], [b'S'; 300], [b'N'; 300]);
+    assert_eq!(namesakes_said("small", &[("default", &small)]), json!({"small/unet.gguf": "same"}), "the other is not here");
+    assert_eq!(
+        namesakes_said("neither", &[("default", &neither)]),
+        json!({"full/unet.gguf": "unknown", "small/unet.gguf": "unknown"}),
+        "an older build of one of them, and nobody may say of which"
+    );
+    assert_eq!(
+        namesakes_said("own", &[("full", &full), ("small", &neither)]),
+        json!({"full/unet.gguf": "same", "small/unet.gguf": "differs"}),
+        "a copy in the folder of its own is that file, whatever is in it"
+    );
+}
+
+/// A download's check reads what the download brought: a copy of a namesake that lay there before is not its file.
+#[test]
+fn the_check_of_a_download_reads_a_name_only_where_it_landed() {
+    let stand = Stand::new("landed", Vec::new());
+    for (folder, byte) in [("default", b'F'), ("small", b'S')] {
+        stand.lay(BOTH, folder, [("unet.gguf", vec![byte; 300])]);
+    }
+    let row = json!({"name": "unet.gguf", "path": "small/unet.gguf", "variant": "small", "size": 300, "oid": sha(&[b'S'; 300])});
+    let local = HubBrowser::of(&stand.app).local_check(BOTH)["localFiles"].clone();
+    let landed = ["Both-7B/acme/small/unet.gguf".to_string()];
+    let verify = ModelVerify::of(&stand.app);
+    let job = stand.ended(&verify.start_landed(BOTH, std::slice::from_ref(&row), &local, &landed).unwrap());
+    assert_eq!((&job["totalFiles"], &job["files"]["small/unet.gguf"]["state"]), (&json!(1), &json!("same")));
 }
 
 /// A repository with both kinds of file.
@@ -709,10 +817,9 @@ fn a_download_is_ready_when_its_check_has_ended_and_not_with_its_last_row() {
     std::fs::write(&path, b"good").unwrap();
     let row = json!({"name": "good.gguf", "kind": "model", "size": 4, "oid": sha(b"good")});
     let local = json!({"good.gguf": local_row(&path)});
-    let (works, _, results) = ModelVerify::work_of(std::slice::from_ref(&row), &local, Vec::new());
-    let doc = json!({"id": "job-1", "repo": "author/repo", "done": false, "files": {}, "startedAt": 1.0});
     let verify = ModelVerify::of(&stand.app);
-    verify.jobs().push(("job-1".to_string(), VerifyJob { doc: Coerce::fields(&doc), results }));
+    let (works, results) = verify.work_of(std::slice::from_ref(&row), &local, Vec::new());
+    hold(&stand, "job-1", "author/repo", works.clone(), results);
     let download =
         json!({"status": "done", "done": true, "filePaths": ["repo/good.gguf"], "verifyFiles": [row], "verifyJobId": "job-1"});
     let said = || {
@@ -720,9 +827,9 @@ fn a_download_is_ready_when_its_check_has_ended_and_not_with_its_last_row() {
         (row["files"][0]["integrity"].clone(), row["integrity"]["state"].clone(), row["ready"].clone())
     };
 
-    verify.with_job("job-1", |job| ModelVerify::store(job, &works[0], Ok(&sha(b"good"))));
+    verify.with_job("job-1", |job| job.store(&works[0], Ok(&sha(b"good"))));
     assert_eq!(said(), (json!("same"), json!("checking"), json!(false)), "negative: the last row is in, the check still runs");
-    verify.run("job-1", works);
+    verify.run("job-1");
     assert_eq!(said(), (json!("same"), json!("checked"), json!(true)), "the check ended");
 }
 

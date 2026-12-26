@@ -9,7 +9,9 @@ import { CaravanIcon } from "./caravan-icons.js";
 //
 // No DOM here: the page renders what these classes answer, and the snapshot in
 // scripts/test_js_hf_catalog.py pins the answers.
-import { HfFormat, hfT } from "./hf-text.js";
+import { HfCopies } from "./hf-copies.js";
+import { HfFormat } from "./hf-format.js";
+import { hfT } from "./hf-text.js";
 
 //: The number before "B" in a repository name, as a whole token: 27B, 0.6B.
 const PARAMS_RE = /(?:^|[-_])(\d+(?:\.\d+)?)[Bb](?:[-_]|$)/;
@@ -120,6 +122,8 @@ export class HfRepoFacts {
     this.localFiles = {};
     this.libraryFiles = {};
     this.checkpointFolders = [];
+    this.folders = [];
+    this.assemblies = {};
     this.tree = undefined;
   }
 
@@ -159,16 +163,54 @@ export class HfRepoFacts {
   // in the libraries a move carried files to (libraryFiles: name → one entry
   // per library, with its size and time). A safetensors checkpoint is a folder
   // with no file name to list: checkpointFolders names the folders that hold one.
+  // `assemblies`: the names of those that need a copy, by the marks its row says (`ModelOwners.by`).
   setLocal(data) {
     this.localNames = new Set(data.localNames || []);
     this.localFiles = data.localFiles || {};
     this.libraryFiles = data.libraryFiles || {};
     this.checkpointFolders = data.checkpointFolders || [];
+    this.folders = data.folders || [];
+    this.assemblies = data.assemblies || {};
   }
 
-  // The copies of one file in libraries, or an empty list.
-  inLibrary(name) {
-    return (this.libraryFiles || {})[name] || [];
+  /** Our copies of a file on this disk, {copies, sure, meta}, or null for none (`HfCopies`): `meta` is the one held against Hugging Face's; `sure` is
+   *  false where the repository has several files of this name and nothing tells which of them the copy is (issue #772). */
+  here(file) {
+    if (!this.localNames || !this.localNames.has(file.name)) return null;
+    const local = this.localFiles[file.name];
+    if (!HfCopies.shares(file)) return { copies: local?.copies || [], sure: true, meta: local };
+    const found = HfCopies.of(file, this.pickable(), local?.copies || []);
+    return found && { ...found, meta: HfCopies.shown(file, found.copies) };
+  }
+
+  /** The copies of a file in libraries, as `here` says them, or null for none. */
+  inLibrary(file) { return HfCopies.of(file, this.pickable(), this.libraryFiles[file.name] || []); }
+
+  /** The folders on this disk that the bin of a whole folder's row (`HfCheckpoint`) takes: the one its table names, or every folder that holds a safetensors
+   *  checkpoint (issue #772). One that another path of the library leads to by a link is another model's too: it is no bin's here. */
+  foldersOf(checkpoint) {
+    const its = (one) => (checkpoint.kind === "table" ? one.path === checkpoint.folder : one.kind === checkpoint.kind);
+    return this.folders.filter((one) => its(one) && !one.linkedFrom?.length);
+  }
+
+  /** What goes from this disk with what the page calls `key`: a folder by its path, or a file (`HfCopies.key`) with every copy that is surely it. */
+  copiesOf(key) {
+    const folders = this.folders.filter((one) => one.path === key);
+    if (folders.length) return folders;
+    const file = (this.files || []).find((one) => HfCopies.key(one) === key), here = file && this.here(file);
+    return file ? (here?.sure ? here.copies : []) : this.localFiles[key]?.copies || [];
+  }
+
+  /** What of it lies on this disk, as /api/models/unused says a list: every copy of every file of weights, one that Hugging Face does not show too, and the `assemblies` by their
+   *  marks. The question about a folder names the `files` that lie in it (`DeletionPlan`, issue #772): a GGUF of a person's own goes with the folder, and nothing downloads it again. */
+  get onDisk() {
+    return { files: Object.values(this.localFiles).flatMap((file) => file.copies || []), assemblies: this.assemblies };
+  }
+
+  /** Whether a download of `file` into the folder `dir` writes over a copy on this disk. */
+  writesOver(file, dir) {
+    if (!HfCopies.shares(file)) return !!this.localNames && this.localNames.has(file.name);
+    return (this.localFiles[file.name]?.copies || []).some((copy) => copy.path === `${dir}/${file.name}`);
   }
 
   get author() {

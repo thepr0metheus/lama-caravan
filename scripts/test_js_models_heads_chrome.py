@@ -8,11 +8,16 @@ two, and reads what the browser laid out. The window is changed under the open p
 
 Pinned at every width from 721 px:
   * each head is whole in its column, on one line, and does not come near the next one; all of them stand, «Status» from 1201 px on, where it has
-    a column;
+    a column, and «What for» in no window of 901 to 1120 px: the places and the filters stand beside the list there, and the column's room is
+    the name's (issue #772);
   * every row, of a model, an author, a build and a file, has the columns of the heads, and its numbers and its jobs stand inside them;
   * the row ends inside the list;
-  * the name of the model gives up no more than the heads ask over what their columns had; with two sizes, up to 1201 px, it gives up nothing: a
-    box to tick, the folder's mark and the pencil have no room to spare there.
+  * the name of the model gives up no more than the heads ask over what their columns had; with two sizes, up to 1201 px, it gives up nothing where
+    the jobs have a column: a box to tick, the folder's mark and the pencil have no room to spare there;
+  * a model is known by its name: of «Ling-3.1-flash-1019-GGUF» no less than «Ling-3.1-fl…» is read at 901 px and «Ling-3.1-flash-1019…» at 960 px,
+    and from 1024 to 1200 px the whole of it (issue #772); from 1201 px on the status has its column out of the name's room, and that is not
+    judged here;
+  * the page is no wider than its window.
 At 720 px and less there are no heads. The same holds when the language is changed on the open page, with the widths of the language before it
 still on the list.
 
@@ -69,7 +74,14 @@ class ModelHeadsTest:
     #: The two views of the list by the place chosen: every place has a column for the disk and one for the library, one place has one.
     VIEWS = {"all": ("name", "job", "window", "status", "here", "library", "age", "go"), "local": ("name", "job", "window", "status", "size", "age", "go")}
     #: Both sides of every width the page changes at, and the windows people have.
-    WINDOWS = (720, 721, 900, 901, 960, 1024, 1200, 1201, 1280, 1440, 1880)
+    WINDOWS = (720, 721, 900, 901, 960, 1024, 1120, 1121, 1200, 1201, 1280, 1440, 1880)
+    #: The windows whose list has no column of jobs.
+    JOBLESS = range(901, 1121)
+    #: The name a person reads the list by, and how much of it is read from a window's width on, as measured where the least is: in Spanish, whose heads
+    #: ask the most, beside a scrollbar that takes 15 px. At 901 px that is «Ling-3.1-fl…», 49.7 %: the model and its version. At 960 px it is
+    #: «Ling-3.1-flash-1019…», 84.6 %: all but the format. Where the scrollbar takes nothing it is «Ling-3.1-flas…», 56 %, and «Ling-3.1-flash-1019-G…»,
+    #: 91 %. With a column of jobs there, 15 % was read at both widths: a letter or two.
+    NAME, READ = "Ling-3.1-flash-1019-GGUF", ((1201, 0), (1024, 1), (960, .84), (901, .49), (0, 0))
 
     #: The list as the browser paints it next: the heads and the rows, each cell's box and the ink of what it holds, in px of the window.
     LAID = """(async () => {
@@ -80,7 +92,8 @@ class ModelHeadsTest:
         return { shown: look.display !== "none", below: look.gridRowStart === "2", left: at.left, right: at.right, text: cell.textContent.trim(), from: ink.left, to: ink.right, tall: ink.height,
                  parts: Math.max(at.left, ...[...cell.children].map((part) => part.getBoundingClientRect().right)) }; });
       const rows = [...tree.querySelectorAll(".mdl-row:not(.mdl-head)")].filter((row) => row.checkVisibility());
-      return { left: box.left, right: box.right, heads: read(tree.querySelector(".mdl-head")), rows: rows.map(read),
+      const names = [...tree.querySelectorAll(".mdl-name")].map((name) => [name.textContent, name.clientWidth / name.scrollWidth]);
+      return { left: box.left, right: box.right, heads: read(tree.querySelector(".mdl-head")), rows: rows.map(read), names, over: document.documentElement.scrollWidth - innerWidth,
                gap: parseFloat(getComputedStyle(rows[0]).columnGap), one: tree.classList.contains("one") };
     })()"""
     NEAR = .6
@@ -127,8 +140,13 @@ class ModelHeadsTest:
             if heads and laid["heads"][0]["right"] > laid["heads"][0]["left"]:
                 wrong("heads where the list has none")
             return
-        if set(columns) - set(heads) != ({"status"} if window <= 1200 else set()):
+        if set(columns) - set(heads) != ({"status"} if window <= 1200 else set()) | ({"job"} if window in self.JOBLESS else set()):
             wrong(f"the heads that stand are {', '.join(heads)}")
+        if laid["over"] > 0:
+            wrong(f"the page is {laid['over']} px wider than its window")
+        read, least = next(part for name, part in laid["names"] if name == self.NAME), next(least for width, least in self.READ if window >= width)
+        if read < least:
+            wrong(f"«{self.NAME}» is read to {read:.0%} of its length")
         said = [(name, head) for name, head in heads.items() if head["text"]]
         for name, head in said:
             if head["from"] < head["left"] - self.NEAR or head["to"] > head["right"] + self.NEAR:
@@ -142,7 +160,7 @@ class ModelHeadsTest:
         had = heads["go"]["right"] - heads["name"]["left"] - self.GAP * len(others) - sum(self.WAS[name] for name in others)
         asked = sum(max(0, math.ceil(heads[name]["to"] - heads[name]["from"]) - self.WAS[name]) for name in others)
         has = heads["name"]["right"] - heads["name"]["left"]
-        if has < had - (0 if "here" in heads and window <= 1201 else asked) - self.NEAR:
+        if has < had - (0 if "here" in heads and "job" in heads and window <= 1201 else asked) - self.NEAR:
             wrong(f"the name has {has:.1f} px of the {had:.1f} it had, and the heads ask {asked}")
         for row in laid["rows"]:
             for name, cell in zip(columns, row):
@@ -173,7 +191,8 @@ class MarkedModels(DiskAndLibrary):
         said = super().said
         for file in said["/api/models/unused"]["files"]:
             if file["path"] in (self.BOTH, self.NEWER):
-                file.update(referenced=True, referencedBy=["For the day", "For the night"], readBy=["For the day"])
+                file.update(referenced=True, referencedBy=["box:c1", "gpu:c2", "legacy"], readBy=["box:c1", "legacy"])
+        said["/api/models/unused"]["assemblies"] = {"box:c1": "For the day (Studio)", "gpu:c2": "For the night (Bay)"}
         worked, told = {"source": "auto", "at": 1766102400}, {"source": "manual", "at": None}
         said["/api/engine-ids"]["engineIds"] = [{"number": number, "engine": "llama-server", "name": name} for number, name in self.NAMES.items()]
         said["/api/model-fits"]["fits"] = {self.BIG: {"E1": worked, "E3": worked, "E33": told}, self.SMALL: {"E1": worked, "E104": told}, self.TABLE: {"E3": worked}}
@@ -196,7 +215,8 @@ class StatusColumnTest:
     NEAR = .6
 
     #: Each row's column and what stands in it, a mark by itself: how far each part comes over an edge of the column, and the lines they stand on. Of
-    #: a mark also the lines of its own name, how far they and its sign come over its edge, a round corner with it, and how large the sign is.
+    #: a mark, and of the one that says who needs the file, also the lines of its own words, how far they and its sign come over its edge, a round corner
+    #: with it, and how large the sign is.
     HELD = """(async () => {
       await new Promise((painted) => requestAnimationFrame(() => setTimeout(painted)));
       const over = (box, edge, round = 0) => Math.max(...[box.left, box.right].flatMap((x) => [box.top, box.bottom].map((y) => {
@@ -211,9 +231,9 @@ class StatusColumnTest:
       return [...document.querySelectorAll("#mdlTree .mdl-row:not(.mdl-head)")].filter((row) => row.checkVisibility()).map((row) => {
         const cell = row.querySelector(".mdl-c-status"), at = cell.getBoundingClientRect(), look = getComputedStyle(cell);
         const parts = [...cell.children].flatMap((part) => part.matches(".model-fits") ? [...part.children] : [part]).map((part) => {
-          const box = part.getBoundingClientRect(), mark = part.matches(".fit-chip");
-          return { says: part.textContent.trim() || part.title, mark, button: part.matches("button"), middle: (box.top + box.bottom) / 2, wide: box.width, tall: box.height,
-                   over: over(box, at), ...(mark ? named(part) : { lines: 1 }) }; });
+          const box = part.getBoundingClientRect(), mark = part.matches(".fit-chip"), used = part.matches(".mdl-used");
+          return { says: part.textContent.trim() || part.title, mark, used, button: part.matches("button"), middle: (box.top + box.bottom) / 2, wide: box.width, tall: box.height,
+                   over: over(box, at), ...(mark || used ? named(part) : { lines: 1, out: 0 }) }; });
         return { name: row.querySelector(".mdl-name, code").textContent, tall: row.getBoundingClientRect().height, wide: at.width,
                  room: at.width - parseFloat(look.paddingLeft) - parseFloat(look.paddingRight), parts }; });
     })()"""
@@ -233,13 +253,13 @@ class StatusColumnTest:
         return self.problems
 
     def weigh(self, where, window, rows):
-        marks, buttons = (sum(part[kind] for row in rows for part in row["parts"]) for kind in ("mark", "button"))
-        assert (marks, buttons) == (6, 3), (where, marks, buttons, rows)
+        held = tuple(sum(part[kind] for row in rows for part in row["parts"]) for kind in ("mark", "used", "button"))
+        assert held == (6, 2, 3), (where, held, rows)
         for row in rows:
             for part in row["parts"]:
                 if part["over"] > self.NEAR:
                     self.problems.append(f"{where}: «{part['says']}» of {row['name']} is cut by {part['over']:.0f} px of the column's {row['wide']:.0f}")
-                if part["mark"] and part["out"] > self.NEAR:
+                if part["out"] > self.NEAR:
                     self.problems.append(f"{where}: what «{part['says']}» of {row['name']} says comes {part['out']:.0f} px over its own edge")
                 if part["mark"] and part["sign"] < self.SIGN - self.NEAR:
                     self.problems.append(f"{where}: the sign of «{part['says']}» of {row['name']} is {part['sign']:.0f} px of {self.SIGN}")

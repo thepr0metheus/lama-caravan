@@ -1,7 +1,7 @@
 //! An import of a set of an engine's weights as it stands: each file's place looked at once, the store's room counted, and the start through the /hf
 //! page's own download queue, signed with its author, every file held to its source's sum.
 
-use super::super::super::downloads::{DownloadFile, Downloads};
+use super::super::super::downloads::{DownloadFile, Downloads, Landing};
 use super::super::super::stores::ModelStore;
 use super::super::{ModelRefusal, ModelShelf, Room};
 use super::{SetFile, WeightsSet, WeightsTable};
@@ -66,6 +66,7 @@ pub struct WeightsPlan {
     store: ModelStore,
     room: Room,
     placed: Vec<(SetFile, Lies)>,
+    landing: Landing,
 }
 
 impl WeightsPlan {
@@ -74,6 +75,13 @@ impl WeightsPlan {
     pub fn look(app: &App, store: &str, set: &WeightsSet, table: &WeightsTable) -> Result<Self, ModelRefusal> {
         let store = ModelShelf::of(app).store(store)?;
         let files = table.files(set)?;
+        let landing = Landing::of(files.iter().map(|set| set.file.clone()).collect()).map_err(|words| {
+            ModelRefusal::new(
+                409,
+                "cannot_check",
+                format!("{}: {words}; nothing of the set is fetched", set.words(table.engine())),
+            )
+        })?;
         let jobs = Downloads::of(app).all();
         let placed = files
             .into_iter()
@@ -82,7 +90,7 @@ impl WeightsPlan {
                 (set, lies)
             })
             .collect();
-        Ok(Self { engine: table.engine().to_string(), set: set.clone(), room: Room::of(app, &store), store, placed })
+        Ok(Self { engine: table.engine().to_string(), set: set.clone(), room: Room::of(app, &store), store, placed, landing })
     }
 
     /// How many files the set has.
@@ -140,8 +148,9 @@ impl WeightsPlan {
     /// lies there to be read against its sum. The answer says each file now. Under the agents' rights, so nothing here asks for the settings
     /// (#765): the folder is the store's, read with the plan.
     pub fn start(self, app: &App, author: Value) -> Value {
-        let free: Vec<DownloadFile> =
-            self.placed.iter().filter(|(_, lies)| !matches!(lies, Lies::Held { .. })).map(|(set, _)| set.file.clone()).collect();
+        let held =
+            |file: &DownloadFile| self.placed.iter().any(|(set, lies)| set.file == *file && matches!(lies, Lies::Held { .. }));
+        let free = self.landing.clone().only(|file| !held(file));
         let mut signed = Map::new();
         signed.insert("author".to_string(), author);
         signed.insert("storeId".to_string(), json!(self.store.id));

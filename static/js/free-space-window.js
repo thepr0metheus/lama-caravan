@@ -24,15 +24,15 @@ export class FreeSpaceWindow {
     this.row = row;
     this.win = new AliasWindow(row.page.doc);
     this.fresh();
-    const window = this;
     this.deletion = new ModelDeletion({
       rows: () => this.leaving(),
+      list: () => this.row.page.files.value,
       refresh: () => this.row.refresh(),
       ask: ({ head }) => this.ask(head),
       tell: (said) => this.tell(said),
       toast: (words) => this.done(words),
       failed: (error) => this.tell({ head: t("sysFreeFailed"), lines: [Reading.why(error)], paths: [], ok: t("okAction") }),
-      button: { set disabled(on) { window.busy = on; window.paint(); }, classList: { toggle() {} } },
+      hold: (on) => { this.busy = on; this.paint(); },
     });
   }
 

@@ -1,7 +1,9 @@
 //! A download job as an agent reads it: who started it, how far it is, and what the /hf page's check of content found in each file.
 
+use super::super::hf::Namesakes;
 use super::super::stores::StoreRegistry;
 use super::super::verify::ModelVerify;
+use super::copy::CopyLook;
 use crate::app::App;
 use rules::Coerce;
 use serde_json::{Map, Value, json};
@@ -69,10 +71,15 @@ impl<'app> DownloadView<'app> {
     /// One file of the job, by its place: what the check found in it, and the ID a draft takes it by once it is a model in the library.
     fn file(job: &Value, place: &str, check: &str, rows: &Value) -> Value {
         let name = place.rsplit('/').next().unwrap_or(place); // absent-ok: a split yields at least one part
-        let row = job.get("verifyFiles").and_then(Value::as_array).and_then(|files| files.iter().find(|row| row["name"] == name));
+        let repo = Coerce::text(job.get("repo"));
+        // Of files that share a name, the one that lands here (issue #772).
+        let lands = |row: &Value| !Namesakes::shares(row) || format!("{}/{name}", CopyLook::folder(&repo, row)) == place;
+        let mut asked = job.get("verifyFiles").and_then(Value::as_array).into_iter().flatten();
+        let row = asked.find(|row| row["name"] == name && lands(row));
+        let called = row.map_or_else(|| name.to_string(), Namesakes::key);
         let integrity = match check {
             "pending" | "not_asked" => json!(check),
-            "checking" | "checked" => rows.get(name).and_then(|found| found.get("state")).cloned().unwrap_or_else(|| {
+            "checking" | "checked" => rows.get(&called).and_then(|found| found.get("state")).cloned().unwrap_or_else(|| {
                 // absent-ok: a file the check has not reached yet, or that it does not read (not a weight file of the repository).
                 json!(if check == "checking" { "checking" } else { "not_checked" })
             }),

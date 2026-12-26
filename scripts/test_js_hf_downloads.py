@@ -82,7 +82,7 @@ PINS = [
         replies[url] = { ok: true, status: "running", current_file: "a.gguf", total_bytes: 10, total_bytes_done: 4 };
         const job = dl.addJob({ jobId: "j", repoId: A, title: A, state: "running" });
         dl.jobsOpen = true; dl.poll(job); await settle();
-        const shown = (act) => dl.html(() => null).includes('data-act="' + act + '"');
+        const shown = (act) => dl.html(() => false).includes('data-act="' + act + '"');
         const running = [shown("job-pause"), shown("job-cancel"), shown("job-resume")];
         replies["/api/hf/download/pause"] = { ok: true };
         if (shown("job-pause")) await dl.pause(job.uid);
@@ -101,12 +101,12 @@ PINS = [
         made.addJob({ jobId: "j1", repoId: A, title: A, state: "running", pct: 40 }); made.addJob({ jobId: null, repoId: B, title: B, state: "starting" });
         made.addJob({ jobId: "j3", repoId: "", title: "someone/else", state: "running" }); made.addJob({ jobId: "j4", repoId: A, title: A, state: "error", error: "x" });
         made.interrupted = [{ repo: A, title: A, current_file: "a.gguf", destDir: "m/a/Q4", total_bytes: 4, total_bytes_done: 1, resumable: true }];
-        made.jobsOpen = true; const h = made.html(() => null);
+        made.jobsOpen = true; const h = made.html(() => false);
         const row = (id) => { const at = h.indexOf(`data-t="hf-download-job" data-t-id="${id}"`); return at < 0 ? "" : h.slice(at, h.indexOf('<div class="hfp-job ', at + 1) < 0 ? h.length : h.indexOf('<div class="hfp-job ', at + 1)); };
         const under = (id) => row(id).includes(`</div><div data-stand-in="comment" data-for="${id}"></div></div>`);
         const plain = new D.HfDownloads({}); plain.addJob({ jobId: "j9", repoId: A, title: A, state: "running" }); plain.jobsOpen = true;
         return [asked, under("j1"), under("dlj2"), under("j4"), row("j3").includes("data-stand-in"), h.split('data-t="hf-download-interrupted"')[1].includes("data-stand-in"),
-                plain.html(() => null).includes("data-stand-in")]; })()""",
+                plain.html(() => false).includes("data-stand-in")]; })()""",
      '[[["bartowski/gemma-4-12B-it-GGUF","j1"],["unsloth/Qwen3.6-35B-A3B-GGUF","dlj2"],["bartowski/gemma-4-12B-it-GGUF","j4"]],true,true,true,false,false,false]',
      "строка загрузки: под строкой состояния — комментарий модели, которую она качает (страница рисует его, HfComments), с id задания или, пока его нет, своим uid; "
      "и у упавшей тоже; negative: у задания без репозитория его нет, у прерванного остатка нет, без рисовальщика — ничего"),
@@ -115,7 +115,7 @@ PINS = [
      r"""(() => { const plain = new D.HfDownloads({});
         plain.addJob({ jobId: "j1", repoId: A, title: A, state: "running", pct: 40 });
         plain.addJob({ jobId: "j2", repoId: "", title: "solo", state: "running" });
-        plain.jobsOpen = true; const h = plain.html(() => null);
+        plain.jobsOpen = true; const h = plain.html(() => false);
         const row = (id) => { const at = h.indexOf(`data-t="hf-download-job" data-t-id="${id}"`); const next = h.indexOf('<div class="hfp-job ', at + 1); return at < 0 ? "" : h.slice(at, next < 0 ? h.length : next); };
         return [row("j1").includes(`<a class="hfp-icon-btn hfp-job-repo" href="/hf?q=${encodeURIComponent(A)}" target="_blank" rel="noopener" data-t="hf-download-repo"`),
                 row("j1").includes(">⟦hf⟧</a>"), row("j1").includes('class="hfp-job-title has-repo"'), row("j2").includes("hf-download-repo")]; })()""",
@@ -125,7 +125,7 @@ PINS = [
     ("the_hf_jump_opens_in_place_when_the_page_hands_it_over", "",
      r"""(() => { const openedRepos = []; const made = new D.HfDownloads({ openRepo: (repoId) => openedRepos.push(repoId) });
         made.addJob({ jobId: "j1", repoId: A, title: A, state: "running" });
-        made.jobsOpen = true; const h = made.html(() => null);
+        made.jobsOpen = true; const h = made.html(() => false);
         const isButton = h.includes(`data-act="job-open-repo" data-repo="${A}"`) && h.includes('data-t="hf-download-repo"');
         made.openRepoOf(A); made.openRepoOf("");
         return [isButton, h.includes("/hf?q="), openedRepos]; })()""",
@@ -136,7 +136,7 @@ PINS = [
      r"""(() => { const repo = 'a&b/c d';
         const plain = new D.HfDownloads({}); plain.addJob({ jobId: "j1", repoId: repo, title: "x", state: "running" }); plain.jobsOpen = true;
         const made = new D.HfDownloads({ openRepo: () => {} }); made.addJob({ jobId: "j1", repoId: repo, title: "x", state: "running" }); made.jobsOpen = true;
-        return [plain.html(() => null).includes(`href="/hf?q=${encodeURIComponent(repo)}"`), made.html(() => null).includes('data-repo="a&amp;b/c d"')]; })()""",
+        return [plain.html(() => false).includes(`href="/hf?q=${encodeURIComponent(repo)}"`), made.html(() => false).includes('data-repo="a&amp;b/c d"')]; })()""",
      '[true,true]',
      "issue #46: репозиторий в ссылке кодирован (encodeURIComponent), в data-repo экранирован — имя с & и пробелом не ломает разметку"),
 
@@ -149,9 +149,10 @@ PINS = [
     ("where_files_land_by_the_shared_cases", "",
      r"""await (async () => { const fs = await import("node:fs");
         const data = JSON.parse(fs.readFileSync(process.env.JS_ROOT + "/../../scripts/fixtures/hf-dest-dir-cases.json", "utf8"));
-        return [data.cases.length >= 5, data.cases.filter((c) => D.HfDownloads.destDir(c.repo, { quant: c.quant }) !== c.folder).map((c) => c.repo)]; })()""",
+        return [data.cases.length >= 5, data.cases.filter((c) => D.HfDownloads.destDir(c.repo, { quant: c.quant, variant: c.variant }) !== c.folder).map((c) => c.repo)]; })()""",
      '[true,[]]',
-     "issue #291: путь файла в библиотеке — одна таблица случаев с контроллером (DownloadFile::library_folder): загрузка агента кладёт файл туда же, куда /hf"),
+     "issue #291: путь файла в библиотеке — одна таблица случаев с контроллером (DownloadFile::library_folder): загрузка агента кладёт файл туда же, куда /hf; "
+     "у файла с чужим именем — своя папка из репозитория (issue #772)"),
 
     ("selection_spans_repositories", "",
      r"""(() => { dl.toggle(A, [F("a-Q4.gguf", "Q4_K_M", 7 * GIB), F("a-Q8.gguf", "Q8_0", 12 * GIB)], true); dl.toggle(B, [F("b-Q4.gguf", "Q4_K_M", 20 * GIB)], true);
@@ -176,7 +177,7 @@ PINS = [
     ("plan_groups_and_overwrite", "",
      r"""(() => { dl.toggle(A, [F("a-Q4-00001-of-00002.gguf", "Q4_K_M", GIB), F("a-Q4-00002-of-00002.gguf", "Q4_K_M", GIB), F("mmproj-a.gguf", "", 100 * MIB)], true);
         dl.toggle(B, [F("b-Q8.gguf", "Q8_0", 2 * GIB)], true);
-        const p = dl.plan((id) => (id === A ? new Set(["mmproj-a.gguf"]) : null));
+        const p = dl.plan((id, file) => id === A && file.name === "mmproj-a.gguf");
         return [p.groups.map((g) => [g.repoId, g.dirs.map((d) => [d.dir, d.files.map((f) => f.name)])]), p.count, p.bytes, p.overwrite, dl.plan().overwrite]; })()""",
      '[[["bartowski/gemma-4-12B-it-GGUF",[["gemma-4-12B-it-GGUF/bartowski/Q4_K_M",["a-Q4-00001-of-00002.gguf","a-Q4-00002-of-00002.gguf"]],["gemma-4-12B-it-GGUF/bartowski/default",["mmproj-a.gguf"]]]],'
      '["unsloth/Qwen3.6-35B-A3B-GGUF",[["Qwen3.6-35B-A3B-GGUF/unsloth/Q8_0",["b-Q8.gguf"]]]]],4,4399824896,["gemma-4-12B-it-GGUF/bartowski/default/mmproj-a.gguf"],[]]',
@@ -294,6 +295,17 @@ PINS = [
      '"[{\\"jobId\\":\\"x1\\",\\"title\\":\\"t1\\",\\"repoId\\":\\"bartowski/gemma-4-12B-it-GGUF\\",\\"totalFiles\\":3}]"],1,[600,10000]]',
      "сверка со списком сервера: через 10000 мс страница спрашивает список заданий и подхватывает чужое (запущено другой вкладкой или скриптом): "
      "оно в доке, список заданий открыт, сохранено в браузере, опрашивается; второй просмотр списка не делает копию; сверка ставит следующую сама"),
+
+    ("a_job_knows_the_places_it_writes_to", "",
+     r"""await (async () => { const status = (id, over = {}) => { replies[`/api/hf/download/status?job=${id}`] = { ok: true, status: "running", total_bytes: 10, total_bytes_done: 1, current_idx: 0, total_files: 1, ...over }; };
+        const paths = () => dl.jobs.map((j) => [j.jobId, j.paths]); replies["/api/hf/download"] = { ok: true, jobId: "mine" }; status("mine", { filePaths: ["m/a/F16/w.safetensors"] });
+        const started = dl.launch(A, [{ name: "w.safetensors", path: "w.safetensors", size: 10, destDir: "m/a/BF16" }]); const asked = paths(); await started; await settle(); const answered = paths();
+        dl.follow(); status("x1"); replies["/api/hf/download/jobs"] = { ok: true, jobs: [{ jobId: "x1", status: "running", repo: B, title: B, total_files: 1, filePaths: ["n/b/Q8_0/n.gguf"] }] };
+        const next = timers.pop(); await next.fn(); await settle(); const adopted = paths().at(-1); const old = dl.addJob({ jobId: "old", repoId: A, title: A, totalFiles: 1, state: "resuming" });
+        return [asked, answered, adopted, old.paths]; })()""",
+     '[[[null,["m/a/BF16/w.safetensors"]]],[["mine",["m/a/F16/w.safetensors"]]],["x1",["n/b/Q8_0/n.gguf"]],[]]',
+     "загрузка знает, куда пишет (issue #772): начатая здесь — до ответа по своей просьбе, потом по слову сервера; начатая в другом месте — по списку сервера; "
+     "сервер о месте ещё не сказал — мест нет, а не ошибка"),
 
     ("follow_takes_only_live_jobs_it_does_not_hold", "",
      r"""await (async () => { dl.follow(); dl.addJob({ jobId: "k1", repoId: A, title: "k", totalFiles: 1, state: "running" });
@@ -436,7 +448,7 @@ PINS = [
           access: { kind: "gated", url: "https://huggingface.co/" + REPO, repo: REPO, status: 403, tokenSet } });
         const withToken = gated(true), withoutToken = gated(false);
         const plain = dl.addJob({ jobId: "j3", repoId: REPO, title: "other/repo", state: "error", error: "HTTP Error 404: Not Found" });
-        dl.jobsOpen = true; const h = dl.html(() => null);
+        dl.jobsOpen = true; const h = dl.html(() => false);
         const row = (id) => { const at = h.indexOf(`data-t="hf-download-job" data-t-id="${id}"`); const next = h.indexOf('<div class="hfp-job ', at); return h.slice(h.lastIndexOf("<div", at), next < 0 ? h.length : next); };
         const a = row("j1"), b = row("j2"), c = row("j3");
         return [dl.jobLabel(withToken), dl.jobLabel(withoutToken), dl.jobLabel(plain),
@@ -529,13 +541,13 @@ PINS = [
      "сохраняются только живые задания с id; без хранилища или с его отказом — без исключения"),
 
     ("dock_bar_and_plan", "",
-     r"""(() => { const empty = [dl.visible(), dl.html(() => null)];
+     r"""(() => { const empty = [dl.visible(), dl.html(() => false)];
         dl.toggle(A, [F("a-Q4.gguf", "Q4_K_M", 7 * GIB), F("mmproj-a.gguf", "", 100 * MIB)], true); dl.toggle(B, [F("b-Q8.gguf", "Q8_0", 2 * GIB)], true);
-        const closed = dl.html(() => new Set(["mmproj-a.gguf"]));
-        dl.detailsOpen = true; const open = dl.html((id) => (id === A ? new Set(["mmproj-a.gguf"]) : new Set()));
-        const clean = dl.html(() => new Set());
-        dl.setDisk({ ok: true, freeGb: 50, totalGb: 200 }); const known = dl.html(() => new Set());
-        dl.setDisk({ ok: true, freeGb: 10, totalGb: 200 }); const tight = dl.html(() => new Set());
+        const closed = dl.html((id, file) => file.name === "mmproj-a.gguf");
+        dl.detailsOpen = true; const open = dl.html((id, file) => id === A && file.name === "mmproj-a.gguf");
+        const clean = dl.html(() => false);
+        dl.setDisk({ ok: true, freeGb: 50, totalGb: 200 }); const known = dl.html(() => false);
+        dl.setDisk({ ok: true, freeGb: 10, totalGb: 200 }); const tight = dl.html(() => false);
         return [empty, dl.visible(),
           closed.includes('<span class="hfp-sel">Selected 3 · 9.1 GB</span>'), closed.includes("→ gemma-4-12B-it-GGUF/bartowski/Q4_K_M/ · gemma-4-12B-it-GGUF/bartowski/default/ +1<"),
           closed.includes('aria-expanded="false">Details ⟦down⟧'), closed.includes('data-act="download" data-t="hf-download-start">Download<'), closed.includes("hf-selection-plan"), closed.includes("hf-downloads-toggle"),
@@ -551,13 +563,13 @@ PINS = [
     ("dock_jobs_and_partials", "",
      r"""(() => { dl.interrupted = [{ title: "a/m", current_file: "m-Q4.gguf", destDir: "m/a/Q4_K_M", total_bytes: 4 * GIB, total_bytes_done: GIB, resumable: true },
           { title: "b/n", current_file: "n.gguf", total_bytes: 0, total_bytes_done: 300 * MIB, resumable: false }];
-        const onlyPartials = [dl.jobsButtonHtml(), dl.html(() => null).includes('data-t="hf-downloads"')];
+        const onlyPartials = [dl.jobsButtonHtml(), dl.html(() => false).includes('data-t="hf-downloads"')];
         dl.addJob({ jobId: "j1", title: "run/one", totalFiles: 2, state: "running", pct: 40, idx: 1, file: "a.gguf", filePct: 80 });
         dl.addJob({ jobId: null, title: "start/two", state: "starting", pct: 0 });
         const failed = dl.addJob({ jobId: "j3", title: "err/three", state: "error", error: "disk full", pct: 30 });
         dl.addJob({ jobId: "j4", title: "done/four", state: "done", totalFiles: 5, pct: 100 });
         dl.addJob({ jobId: "j5", title: "cancel/five", state: "cancelling", pct: 150 });
-        dl.jobsOpen = true; const h = dl.html(() => null); const button = dl.jobsButtonHtml();
+        dl.jobsOpen = true; const h = dl.html(() => false); const button = dl.jobsButtonHtml();
         const row = (hook, id) => { const at = h.indexOf(`data-t="${hook}" data-t-id="${id}"`); if (at < 0) return ""; const next = h.indexOf('<div class="hfp-job ', at); return h.slice(h.lastIndexOf("<div", at), next < 0 ? h.length : next); };
         const r1 = row("hf-download-job", "j1"), r2 = row("hf-download-job", "dlj2"), r3 = row("hf-download-job", "j3"), r4 = row("hf-download-job", "j4"), r5 = row("hf-download-job", "j5");
         const p1 = row("hf-download-interrupted", "m-Q4.gguf"), p2 = row("hf-download-interrupted", "n.gguf");
@@ -582,7 +594,7 @@ PINS = [
      r"""(() => { dl.interrupted = [{ title: "a/m", current_file: "m-00004.gguf", destDir: "m/a/IQ1_M", total_files: 2, total_bytes: 74 * GIB, total_bytes_done: 8 * GIB, resumable: true },
           { title: "a/m", current_file: "one.gguf", destDir: "m/a/Q8", total_files: 1, total_bytes: 4 * GIB, total_bytes_done: GIB, resumable: true },
           { title: "b/n", current_file: "n.gguf", total_files: 3, total_bytes: 0, total_bytes_done: 300 * MIB, resumable: false }];
-        dl.jobsOpen = true; const h = dl.html(() => null); const mark = 'hfp-job-label hfp-warn">';
+        dl.jobsOpen = true; const h = dl.html(() => false); const mark = 'hfp-job-label hfp-warn">';
         const label = (id) => { const at = h.indexOf(`data-t="hf-download-interrupted" data-t-id="${id}"`); const from = h.indexOf(mark, at) + mark.length; return h.slice(from, h.indexOf("</div>", from)); };
         return [label("m-00004.gguf"), label("one.gguf"), label("n.gguf")]; })()""",
      '["Interrupted — 8.0 GB / 74.0 GB downloaded · 2 files left","Interrupted — 1.0 GB / 4.0 GB downloaded","Interrupted — 300 MB on disk, source unknown"]',

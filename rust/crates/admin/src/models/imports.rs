@@ -48,7 +48,7 @@ impl<'app> ModelImport<'app> {
 
     /// Start explicit URL sources through the resumable download queue, without a hub credential.
     pub fn start_urls(&self, asked: &Value) -> Result<Value, AppError> {
-        use super::downloads::{DownloadFile, Downloads};
+        use super::downloads::{DownloadFile, Downloads, Landing};
         let folder = Self::folder(asked)?;
         let raw = asked
             .get("files")
@@ -73,8 +73,9 @@ impl<'app> ModelImport<'app> {
                 sum: None,
             });
         }
+        let files = Landing::of(files).map_err(AppError::new)?;
         let root = self.root()?;
-        for file in &files {
+        for file in files.files() {
             let target = Self::inside(&root, &file.dest_path())?;
             if target.exists() {
                 return Err(AppError::with_status(format!("file already exists: {}", file.dest_path()), 409));

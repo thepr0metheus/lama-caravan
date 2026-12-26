@@ -11,22 +11,34 @@ import { ModelOwners } from "./model-owners.js";
 import { api, fmtGb, isStale, isUnanswered, toast } from "./utils.js";
 
 /** What goes with the `rows` of a page's list, each as /api/models/unused and /api/hf/local-check say a file: its path in the models folder, its
- *  size, the assemblies that name it (`referencedBy`) and those of them that run on it now (`readBy`). */
+ *  size, the assemblies that name it (`referencedBy`) and those of them that run on it now (`readBy`). They are named by their marks: `name` says one in words. */
 class DeletionPlan {
-  constructor(rows) {
+  /** How many files a window names; it says how many there are. */
+  static NAMED = 12;
+
+  static named(names) { return names.length > DeletionPlan.NAMED ? [...names.slice(0, DeletionPlan.NAMED), "…"] : names; }
+
+  /** `listed`: the path of every file the page's list knows, one without a row on the page too. */
+  constructor(rows, name, listed) {
     // The controller's own launch config among those that name a file: no assembly, so its file stays, and is named before the press.
     const own = (row) => new ModelOwners(row.referencedBy).ownConfig;
     this.rows = rows.filter((row) => !own(row));
     this.files = this.rows.map((row) => row.path);
     this.staying = rows.filter(own).map((row) => row.path);
+    this.name = name;
     this.cells = [...new Set(this.rows.flatMap((row) => row.referencedBy || []))];
+    // A folder goes with all it holds, and weighs it: a GGUF that lay in it went too, and the question did not say so (issue #772).
+    const inside = (path) => this.files.some((folder) => path.startsWith(`${folder}/`));
+    this.inside = listed.filter((path) => inside(path) && !this.files.includes(path));
+    this.bytes = this.rows.reduce((sum, row) => sum + (inside(row.path) ? 0 : row.sizeBytes), 0);
   }
 
   /** The question, under `head` where it is asked again. */
   question(head) {
-    const bytes = this.rows.reduce((sum, row) => sum + row.sizeBytes, 0), running = this.rows.some((row) => (row.readBy || []).length > 0);
-    const lines = [`${t("gcConfirm", { count: String(this.files.length) })} (${IsolatedWords.mark(fmtGb(bytes))})`];
-    if (this.cells.length) lines.push(IsolatedWords.text("gcConfirmCells", { names: this.cells }) + (running ? ` ${t("gcConfirmCellsRunning")}` : ""));
+    const running = this.rows.some((row) => (row.readBy || []).length > 0);
+    const lines = [`${t("gcConfirm", { count: String(this.files.length) })} (${IsolatedWords.mark(fmtGb(this.bytes))})`];
+    if (this.inside.length) lines.push(IsolatedWords.text("gcConfirmInside", { names: DeletionPlan.named(this.inside) }, { count: String(this.inside.length) }));
+    if (this.cells.length) lines.push(IsolatedWords.text("gcConfirmCells", { names: new ModelOwners(this.cells).names(this.name) }) + (running ? ` ${t("gcConfirmCellsRunning")}` : ""));
     if (this.staying.length) lines.push(t("gcConfirmLegacy"), ...this.staying);
     return { head, lines, paths: this.files };
   }
@@ -37,9 +49,9 @@ class DeletionPlan {
   }
 }
 
-/** What came of a deletion, as the controller answers it. */
+/** What came of a deletion, as the controller answers it; `name` as the question said the assemblies. */
 class DeletionAnswer {
-  constructor(said) { this.said = said; }
+  constructor(said, name) { Object.assign(this, { said, name }); }
 
   /** What went, a sentence each: the files, their assemblies, the work copies of Strata on the machines (issue #2) and the copies that stayed there. A folder
    *  that went in part stayed by its path, and freed what it freed (#768). */
@@ -50,15 +62,18 @@ class DeletionAnswer {
       removed.length && t("gcStrataFreed", { count: String(removed.length), gb: gb.toFixed(2) }), left && t("gcStrataKept", { count: String(left) })].filter(Boolean);
   }
 
-  /** Why a file stayed: by its key in the reader's language, else in the words the disk or the controller said. */
+  /** Why a file stayed: by its key in the reader's language, else in the words the disk or the controller said. A folder that went in part names what is
+   *  left of it: no row of a page does, for what is left is no model (issue #772). */
   static why(row) {
-    return errorWords({ ...row, params: Object.fromEntries(Object.entries(row.params || {}).map(([name, word]) => [name, IsolatedWords.mark(word)])) });
+    const why = errorWords({ ...row, params: Object.fromEntries(Object.entries(row.params || {}).map(([name, word]) => [name, IsolatedWords.mark(word)])) });
+    const { left = [] } = row;
+    return left.length ? `${why}\n${IsolatedWords.text("gcKeptLeft", { count: left.length, names: DeletionPlan.named(left) })}` : why;
   }
 
   /** Everything went: one line that passes by. Something stayed: a window that waits for its reader, each path with its reason under it, and the assemblies that
    *  were stopped and stay. One of those stays with every file gone too, where its words mean another file of that name (#768): its server is to be started. */
   say(page) {
-    const { kept, stopped } = this.said, went = this.went(), idle = stopped.map(({ hostId, cellId }) => `${hostId}:${cellId}`);
+    const { kept, stopped } = this.said, went = this.went(), idle = new ModelOwners(stopped.map(({ hostId, cellId }) => `${hostId}:${cellId}`)).names(this.name);
     if (!kept.length && !idle.length) return page.toast(went.join(" · ") || t("gcListChanged"));
     const head = kept.length ? t("gcKeptTitle") : went.shift();
     const lines = [went.join("\n"), ...kept.map((row) => `${row.path}\n${DeletionAnswer.why(row)}`), idle.length && IsolatedWords.text("gcStoppedKept", { names: idle })].filter(Boolean);
@@ -76,9 +91,10 @@ export class ModelDeletion {
   /** What `ask` answers where what the question named is another by the answer: nobody agreed to that, so it is asked about again. */
   static ANOTHER = "another";
 
-  /** `page`: rows() — what is picked, as its list has it now; refresh() — reads that list again; ask({head, lines, paths}) — whether to go on, or ANOTHER;
+  /** `page`: rows() — what is picked, as its list has it now; list() — the answer that list is of, for the names of the assemblies (`ModelOwners.by`) and the `files` that lie
+   *  in a folder; refresh() — reads it again; ask({head, lines, paths}) — whether to go on, or ANOTHER;
    *  tell({head, lines, paths, ok}) — a window with nothing to answer, until it is closed; toast(words); failed(error) — a request the controller refused; and
-   *  `button`, the press the deletion was asked from. */
+   *  hold(on) — the press the deletion was asked from waits for the controller, or waits no longer. */
   constructor(page) { this.page = page; }
 
   async run() {
@@ -88,13 +104,13 @@ export class ModelDeletion {
   /** One question and its request. True where it is to be asked again: the controller refused because of an assembly the question did not name, or the page has seen that what it
    *  named is another by now. */
   async once(head) {
-    const plan = new DeletionPlan(this.page.rows());
+    const list = this.page.list(), plan = new DeletionPlan(this.page.rows(), ModelOwners.by(list), (list?.files || []).map((row) => row.path));
     if (!plan.files.length) return void this.page.tell(plan.notice());
     const yes = await this.page.ask(plan.question(head));
     if (yes === ModelDeletion.ANOTHER) return true;
     if (!yes) return false;
     const { said, error } = await this.send(plan), drawn = this.page.refresh();
-    if (said) new DeletionAnswer(said).say(this.page);
+    if (said) new DeletionAnswer(said, plan.name).say(this.page);
     else if (isUnanswered(error)) await this.unanswered(error);
     else if (!isStale(error)) this.page.failed(error);
     await drawn;
@@ -108,24 +124,20 @@ export class ModelDeletion {
   }
 
   async send({ files, cells }) {
-    this.hold(true);
+    this.page.hold(true);
     try { return { said: await api("/api/models/gc", { method: "POST", body: { files, withCells: cells } }) }; }
     catch (error) { return { error }; }
-    finally { this.hold(false); }
-  }
-
-  /** The press waits for the controller: off, with the mark of work on it. */
-  hold(on) {
-    this.page.button.disabled = on;
-    this.page.button.classList.toggle("btn-busy", on);
+    finally { this.page.hold(false); }
   }
 }
 
-/** The same in the shared window and toast, for /models; /system and /hf have windows of their own (free-space-window.js, hf-dialog.js). `rows`, `refresh` and `button` as above. */
+/** The same in the shared window and toast, for /models; /system and /hf have windows of their own (free-space-window.js, hf-dialog.js). `rows`, `list` and `refresh` as above; `button`,
+ *  the press itself, which no drawing of the page replaces: held, it is off, with the mark of work on it. */
 export class DialogDeletion extends ModelDeletion {
-  constructor({ rows, refresh, button }) {
+  constructor({ rows, list, refresh, button }) {
     super({
-      rows, refresh, button, toast,
+      rows, list, refresh, toast,
+      hold: (on) => { button.disabled = on; button.classList.toggle("btn-busy", on); },
       ask: ({ head, lines }) => appConfirm(lines.join("\n"), { title: head, confirmLabel: t("gcDelete") }),
       tell: ({ head, lines, paths, ok }) => appConfirm(lines.join("\n\n"), { title: head, detail: paths.join("\n"), confirmLabel: ok, danger: false, notice: true }),
       failed: (error) => toast(error.message),

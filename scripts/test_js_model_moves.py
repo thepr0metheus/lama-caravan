@@ -153,7 +153,7 @@ const reset = () => { globalThis.__fetchCalls.length = 0; globalThis.__fetchRepl
   globalThis.__stubReturns = { "dialogs.appConfirm": async (msg, opts) => { globalThis.__confirms.push([msg, opts && opts.confirmLabel, opts && opts.title, opts && opts.scene]); return globalThis.__confirmAnswer !== false; } }; };
 const mount = async (jobs = [JOB()], opts = {}) => { globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs };
   const tree = mkTree(); const summary = mkEl(); const button = mkEl(); const select = mkEl();
-  const p = m.MoveTracker.mount({ tree, summary, button, select, picked: opts.picked || (() => []), stores: opts.stores || (() => LIBS()),
+  const p = m.MoveTracker.mount({ tree, summary, button, select, picked: opts.picked || (() => []), stores: opts.stores || (() => LIBS()), list: opts.list,
     onChange: (why) => { globalThis.__changes += 1; globalThis.__whys.push(why ?? null); }, onReveal: opts.onReveal, now: () => globalThis.__now, storage: "storage" in opts ? opts.storage : mkStorage() });
   await settle(); const first = globalThis.__changes; globalThis.__changes = 0; globalThis.__whys = []; globalThis.__fetchCalls.length = 0;
   return { p, tree, summary, button, select, first }; };
@@ -537,9 +537,9 @@ PINS = [
      "«Остановить» у переименования спрашивает своими словами (путь, который ещё не сменился, остаётся прежним), потом отменяет задание по id; "
      "клик на ветке не сворачивает её"),
     ("a_rename_note_hides_beside_its_x_and_from_its_window", '',
-     r"""await (async () => { const done = RENAME({ status: "done", followed: { cells: [], copies: [{ hostId: "box", ok: true, renamed: 1 }] } }, { item: "done" });
+     r"""await (async () => { const done = RENAME({ status: "done", followed: { cells: ["box:c1", "box:c2"], copies: [{ hostId: "box", ok: true, renamed: 1 }] } }, { item: "done" });
        globalThis.__fetchReply["/api/machines"] = { machines: [{ id: "box", name: "Box" }] };
-       const store = mkStorage(); const { p, tree } = await mount([done], { storage: store }); const before = p.renameHtml("M/a/Q4_K_M").includes('data-t="models-rename-done"');
+       const store = mkStorage(); const { p, tree } = await mount([done], { storage: store, list: () => ({ assemblies: { "box:c1": "day (Box)" } }) }); const before = p.renameHtml("M/a/Q4_K_M").includes('data-t="models-rename-done"');
        let removed = 0; const noteEl = { dataset: { t: "models-rename-done" }, remove: () => { removed += 1; } };
        const hide = { dataset: { moveSeen: "mv-r1", moveSeenPath: "M/a/Q4_K_M" }, previousElementSibling: noteEl, remove: () => { removed += 1; } };
        globalThis.__confirmAnswer = false; const btn = { dataset: { renameDone: "mv-r1" }, nextElementSibling: hide };
@@ -547,10 +547,10 @@ PINS = [
        globalThis.__confirmAnswer = true; c = click(tree, on("[data-rename-done]", btn)); await c.r; await settle();
        const stayed = { dataset: { t: "models-rename-stayed" }, remove: () => { removed += 1; } };
        p.dismiss({ dataset: { moveSeen: "mv-r1", moveSeenPath: "M/a/Q4" }, previousElementSibling: stayed, remove: () => { removed += 1; } });
-       return [before, declined, globalThis.__confirms.map((x) => [x[0].split("\n").pop(), x[1], x[2], x[3]]), removed, store.data["mdl.moveSeen"], p.renameHtml("M/a/Q4_K_M"), c.prevented()]; })()""",
-     json.dumps([True, [0, None], [[en("mdlRenameResultCopied", host="Box", n=1), EN["moveStayedHide"], EN["mdlRenameDoneTitle"], "move"]] * 2, 4,
+       return [before, declined, globalThis.__confirms.map((x) => [x[0].split("\n")[2], x[0].split("\n").pop(), x[1], x[2], x[3]]), removed, store.data["mdl.moveSeen"], p.renameHtml("M/a/Q4_K_M"), c.prevented()]; })()""",
+     json.dumps([True, [0, None], [[en("mdlRenameResultCells", names="day (Box), box:c2"), en("mdlRenameResultCopied", host="Box", n=1), EN["moveStayedHide"], EN["mdlRenameDoneTitle"], "move"]] * 2, 4,
                  '["mv-r1|M/a/Q4_K_M","mv-r1|M/a/Q4"]', "", 1], ensure_ascii=False),
-     "пометка переименования открывает окно «что последовало» с именами машин; «Закрыть» ничего не скрывает, «Скрыть пометку» в окне скрывает её как ×, "
+     "пометка переименования открывает окно «что последовало» с именами машин и сборок (имена сборок — из ответа списка страницы, #772); «Закрыть» ничего не скрывает, «Скрыть пометку» в окне скрывает её как ×, "
      "на месте и запомнив в браузере; пометка «не переименовано» скрывается своим × так же"),
     ("render_speaks_the_new_language", '',
      r"""await (async () => { const { p, summary, button } = await mount(); summary.innerHTML = "stale"; button.textContent = "stale"; p.render(); return [summary.innerHTML, button.textContent]; })()""",

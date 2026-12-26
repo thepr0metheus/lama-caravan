@@ -7,6 +7,7 @@ use crate::routes::pages::PageRoutes;
 use crate::tests::{HandClock, StandIn, TestApp, TestFolder};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::mpsc::channel;
 use std::time::{Duration, SystemTime};
 
 /// A moment of 2026-08-15, before the 19th and after 2020 in any time zone.
@@ -98,6 +99,29 @@ impl Stand {
     /// The day the clock says, as the watcher writes it.
     fn today(&self) -> String {
         LocalTime::of(self.app.now_whole()).unwrap().date()
+    }
+
+    /// The board's page as its route answers it.
+    fn board_page(&self) -> (u16, String) {
+        RouteCall::page(&self.app, &PageRoutes::ROUTES, "/board")
+    }
+
+    /// The file behind the board's and the machines' pages.
+    fn put_the_page(&self) {
+        let page = self.app.paths.static_dir.join("index.html");
+        std::fs::create_dir_all(page.parent().unwrap()).unwrap();
+        std::fs::write(&page, b"the page").unwrap();
+    }
+
+    /// Waits for the day a board's page marks behind the page's back.
+    fn day_marked(&self) {
+        for _ in 0..5000 {
+            if self.watch().settings()["lastCheckDay"] == json!(self.today()) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        panic!("the day was not marked");
     }
 }
 
@@ -266,9 +290,7 @@ fn a_refused_repository_loses_its_row_when_the_file_leaves() {
 fn a_later_pass_that_reads_everything_clears_the_error() {
     let stand = Stand::new("error-clears", vec![TestHub::tree("a/b", vec![remote("m.gguf", 100, OLDER)])]);
     stand.put("b/a/Q4/m.gguf", 100, DAY);
-    let mut saved = stand.watch().saved();
-    saved.insert("lastError".to_string(), json!("1 repo(s) unreachable"));
-    stand.watch().put_saved(saved);
+    stand.watch().keep(|saved| saved.insert("lastError".to_string(), json!("1 repo(s) unreachable")));
     stand.watch().check_pass(true);
     assert_eq!(stand.watch().settings()["lastError"], json!(""));
 }
@@ -301,6 +323,72 @@ fn one_name_in_two_quants_is_two_rows_each_measured_on_its_own() {
         "a row leads to its own file"
     );
     assert_eq!(row["summary"]["differs"], json!(2));
+}
+
+/// A file of a repository's tree of this size and with this sum.
+fn summed(path: &str, size: i64, sum: &str) -> Value {
+    let mut entry = remote(path, size, OLDER);
+    entry["lfs"]["oid"] = json!(sum.repeat(64));
+    entry
+}
+
+/// A repository may keep two files of one name in two folders (issue #772). The hub's file was known by its name alone, the last one listed: a
+/// whole copy of the other read as an old build of it, and a pass fetched that one's bytes over the copy.
+#[test]
+fn a_copy_is_held_against_its_own_file_of_a_name_the_repository_has_twice() {
+    let tree = vec![summed("full/unet.gguf", 300, "a"), summed("small/unet.gguf", 100, "b")];
+    let rows = vec![TestHub::tree("a/b", tree), TestHub::refused("/a/b/resolve/main/", "403 Forbidden")];
+    let stand = Stand::new("namesakes", rows);
+    for (folder, size) in [("default", 300), ("full", 300), ("small", 90), ("aside", 70)] {
+        stand.put(&format!("b/a/{folder}/unet.gguf"), size, DAY);
+    }
+    stand.turned_on(&json!({"download": true}));
+    let pass = stand.watch().check_pass(false);
+    stand.downloads_ended();
+    let report = stand.watch().report();
+    let said = |folder: &str| {
+        let row = &report["repos"]["a/b"]["files"][format!("b/a/{folder}/unet.gguf")];
+        (row["state"].clone(), row["remotePath"].clone())
+    };
+    assert_eq!(said("default"), (json!("same"), json!("full/unet.gguf")), "a copy from before is told by its size");
+    assert_eq!(said("full"), (json!("same"), json!("full/unet.gguf")), "one in the folder of its own is that file");
+    assert_eq!(said("small"), (json!("size"), json!("small/unet.gguf")), "of any size: an older build of it");
+    assert_eq!(said("aside"), (json!("unknown"), json!("")), "nobody can say which of the two this one was");
+    let fetched: Vec<&Value> = pass["fetched"].as_array().unwrap().iter().map(|row| &row["path"]).collect();
+    assert_eq!(fetched, [&json!("b/a/small/unet.gguf")], "and nothing is fetched over a copy nobody can name");
+    let asked: Vec<String> = stand.hub.targets().into_iter().filter(|target| target.contains("/resolve/main/")).collect();
+    assert!(asked.iter().all(|target| target.contains("small/unet.gguf") || target.contains("config.json")), "{asked:?}");
+}
+
+/// Every file of one name landed in the folder of its quant before issue #772. A folder of the repository called by that quant was taken for the mark of
+/// its own file: a whole copy of the other in it read as an old build of this one, and a pass fetched this one's bytes over it.
+#[test]
+fn a_copy_in_the_folder_of_its_quant_is_told_by_its_size_and_nothing_is_fetched_over_it() {
+    let tree = vec![
+        summed("Q4_K_M/elm-Q4_K_M.gguf", 300, "a"),
+        summed("Q4_K_M-fixed/elm-Q4_K_M.gguf", 280, "b"),
+        summed("yew-Q8_0.gguf", 300, "c"),
+        summed("Q8_0/yew-Q8_0.gguf", 280, "d"),
+        summed("Q5_K_M/ash-Q5_K_M.gguf", 300, "e"),
+        summed("Q5_K_M-fixed/ash-Q5_K_M.gguf", 300, "f"),
+    ];
+    let rows = vec![TestHub::tree("a/b", tree), TestHub::refused("/a/b/resolve/main/", "403 Forbidden")];
+    let stand = Stand::new("quant-folder", rows);
+    for (rel, size) in [("Q4_K_M/elm-Q4_K_M.gguf", 280), ("Q8_0/yew-Q8_0.gguf", 300), ("Q5_K_M/ash-Q5_K_M.gguf", 300)] {
+        stand.put(&format!("b/a/{rel}"), size, DAY);
+    }
+    stand.turned_on(&json!({"download": true}));
+    let pass = stand.watch().check_pass(false);
+    stand.downloads_ended();
+    let report = stand.watch().report();
+    let said = |rel: &str| {
+        let row = &report["repos"]["a/b"]["files"][format!("b/a/{rel}")];
+        (row["state"].clone(), row["remotePath"].clone())
+    };
+    assert_eq!(said("Q4_K_M/elm-Q4_K_M.gguf"), (json!("same"), json!("Q4_K_M-fixed/elm-Q4_K_M.gguf")), "the other file, whole");
+    assert_eq!(said("Q8_0/yew-Q8_0.gguf"), (json!("same"), json!("yew-Q8_0.gguf")), "the file of the root, whole");
+    assert_eq!(said("Q5_K_M/ash-Q5_K_M.gguf"), (json!("unknown"), json!("")), "of one size both: nobody can say which it is");
+    assert_eq!(pass["fetched"], json!([]), "negative: nothing is fetched over a whole file");
 }
 
 #[test]
@@ -381,7 +469,13 @@ fn no_report_reads_as_not_checked_and_an_old_keyed_report_too() {
     );
     assert_eq!(stand.watch().freshness_by_path(), BTreeMap::new());
     stand.saved_report(&json!({"checkedAt": 9, "keys": "path", "repos": {"a/b": {"files": {}}}}));
-    assert_eq!(stand.watch().report()["checkedAt"], json!(9), "one marked by the path reads as its own");
+    assert_eq!(
+        stand.watch().report(),
+        unchecked,
+        "nor those of a report of the release before: it held a whole copy against another file of its name (issue #772)"
+    );
+    stand.watch().check_pass(true);
+    assert_eq!(stand.watch().report()["checkedAt"], json!(NOW), "a pass of this release reads as its own");
 }
 
 #[test]
@@ -521,17 +615,79 @@ fn the_board_page_starts_the_days_pass_and_the_machines_page_does_not() {
     let stand = Stand::new("board-page", vec![TestHub::tree("a/b", Vec::new())]);
     stand.put("b/a/Q4/x.gguf", 1, DAY);
     stand.saved_watch(&json!({"check": true, "lastCheckDay": "2026-09-07"}));
-    let page = stand.app.paths.static_dir.join("index.html");
-    std::fs::create_dir_all(page.parent().unwrap()).unwrap();
-    std::fs::write(&page, b"the page").unwrap();
+    stand.put_the_page();
     assert_eq!(RouteCall::page(&stand.app, &PageRoutes::ROUTES, "/machine"), (200, "the page".to_string()));
     assert_eq!(stand.watch().settings()["lastCheckDay"], json!("2026-09-07"), "a machine's page starts nothing");
-    assert_eq!(
-        RouteCall::page(&stand.app, &PageRoutes::ROUTES, "/board"),
-        (200, "the page".to_string()),
-        "and the page does not wait for the pass"
-    );
-    assert_eq!(stand.watch().settings()["lastCheckDay"], json!(stand.today()));
+    assert_eq!(stand.board_page(), (200, "the page".to_string()), "and the page does not wait for the pass");
+    stand.day_marked();
     stand.pass_ended();
     assert_eq!(stand.hub.targets().len(), 1);
+}
+
+/// The page read the document, and a write that held it held the page too (issue #772).
+#[test]
+fn the_board_page_answers_while_another_write_holds_the_document() {
+    let stand = Stand::new("board-busy", vec![TestHub::tree("a/b", Vec::new())]);
+    stand.put("b/a/Q4/x.gguf", 1, DAY);
+    stand.saved_watch(&json!({"check": true, "lastCheckDay": "2026-09-07"}));
+    stand.put_the_page();
+    let (said, heard) = channel();
+    let answer = std::thread::scope(|scope| {
+        stand.app.admin.saving(|_| {
+            scope.spawn(|| drop(said.send(stand.board_page())));
+            heard.recv_timeout(Duration::from_secs(10))
+        })
+    });
+    assert_eq!(answer, Ok((200, "the page".to_string())), "the answer came with the document still held");
+    stand.day_marked();
+    stand.pass_ended();
+    assert_eq!(stand.hub.targets().len(), 1, "and the day's pass starts once the write is over");
+}
+
+/// Two locks taken in two orders hang the controller: whoever writes the document must always find the watcher's lock free (issue #772).
+#[test]
+fn a_board_that_waits_for_the_document_holds_no_lock_of_the_watcher() {
+    let stand = Stand::new("board-lock", Vec::new());
+    stand.saved_watch(&json!({"check": true, "lastCheckDay": stand.today()}));
+    let (said, heard) = channel();
+    let free = std::thread::scope(|scope| {
+        stand.app.admin.saving(|_| {
+            scope.spawn(|| {
+                said.send(()).unwrap();
+                stand.watch().board_opened()
+            });
+            heard.recv().unwrap();
+            // The board waits for the document by now; the lock is looked at for as long as a slow start takes.
+            (0..100).all(|_| {
+                std::thread::sleep(Duration::from_millis(2));
+                stand.app.watch_memory.running.try_lock().is_ok()
+            })
+        })
+    });
+    assert!(free);
+}
+
+/// Of two boards opened at once one starts the day's pass: the day is looked at again in the write that marks it.
+#[test]
+fn a_board_that_looked_before_the_day_was_marked_starts_no_second_pass() {
+    let stand = Stand::new("board-twice", vec![TestHub::tree("a/b", Vec::new())]);
+    stand.put("b/a/Q4/x.gguf", 1, DAY);
+    stand.saved_watch(&json!({"check": true, "lastCheckDay": "2026-09-07"}));
+    let (said, heard) = channel();
+    let second = std::thread::scope(|scope| {
+        let turn = stand.app.watch_memory.running.lock().unwrap();
+        let second = scope.spawn(|| {
+            said.send(()).unwrap();
+            stand.watch().board_opened()
+        });
+        heard.recv().unwrap();
+        // It has read the day of before by now, and waits for its turn.
+        std::thread::sleep(Duration::from_millis(100));
+        stand.saved_watch(&json!({"check": true, "lastCheckDay": stand.today()}));
+        drop(turn);
+        second.join().unwrap()
+    });
+    assert_eq!(second, json!({"started": false, "reason": "already checked today"}));
+    assert!(!stand.running(), "and the turn it took is given back");
+    assert_eq!(stand.hub.targets(), Vec::<String>::new());
 }

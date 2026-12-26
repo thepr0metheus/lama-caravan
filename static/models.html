@@ -209,6 +209,15 @@
       .mdl-row > .mdl-c-status { grid-column: 1 / -1; grid-row: 2; padding: 0 0 6px calc(var(--lvl, 0) * 18px + 20px); }
       .mdl-row > .mdl-c-status:empty { display: none; }
     }
+    /* From 901 px the places and the filters stand beside the list, and it is
+       the shortest there is: the jobs gave way to the last pixel, and a name
+       still kept a letter or two (issue #772). Up to 1120 px the list has no
+       column of jobs, and the name has its room (the owner, 2026-12-25); the
+       filter of jobs beside the list stays. */
+    @media (min-width: 901px) and (max-width: 1120px) {
+      .mdl-tree { --cols: minmax(70px, 1fr) var(--window) var(--sizes) var(--age) 28px; }
+      .mdl-tree .mdl-c-job { display: none; }
+    }
     /* What a model does and the window its weights were trained with
        (model-facts.js): a group with nothing to offer is not drawn. */
     .mdl-side-facts:has(> nav:empty) { display: none; }
@@ -266,10 +275,10 @@
       .mdl-tree:not(.one) .mdl-c-size.lib::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-library) center / contain no-repeat; pointer-events: none; margin-inline-end: .25em; }
     }
 
+    /* Who needs the file, by name (issue #772): a long list of names goes on inside the mark, as a long name of an engine ID does. */
     .mdl-used {
-      font-size: 10px; padding: 1px 6px; border-radius: 4px; white-space: nowrap;
+      font-size: 10px; padding: 1px 6px; border-radius: 4px; overflow-wrap: anywhere;
       background: color-mix(in srgb, #4fc38a 18%, transparent); color: #6fd6a4;
-      max-width: 220px; overflow: hidden; text-overflow: ellipsis;
     }
     /* A stopped cell's model: named by a cell, read by none — quieter. */
     .mdl-used.parked { background: transparent; color: var(--muted); border: 1px solid var(--line); }

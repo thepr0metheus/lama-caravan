@@ -1,6 +1,6 @@
 //! Updating a model file in place, and flagging that a cell is still running the old one.
 
-use super::downloads::{DownloadFile, Downloads};
+use super::downloads::{DownloadFile, Downloads, Landing};
 use super::watch::ModelWatch;
 use crate::app::App;
 use os::Disk;
@@ -172,7 +172,7 @@ impl<'app> ModelStaging<'app> {
             size,
             sum: None,
         };
-        let job = Downloads::of(self.app).start(&repo, vec![file], &models_dir.to_string_lossy(), &self.app.hf_token());
+        let job = Downloads::of(self.app).start(&repo, Landing::one(file), &models_dir.to_string_lossy(), &self.app.hf_token());
         Ok(json!({"ok": true, "jobId": job, "file": key, "path": live.to_string_lossy(), "prev": kept}))
     }
 

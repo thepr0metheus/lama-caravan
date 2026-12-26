@@ -16,6 +16,7 @@ import { appConfirm, appPrompt } from "./dialogs.js";
 import { t } from "./i18n.js";
 import { LibraryPath } from "./library-path.js";
 import { ModelCopy } from "./model-copy.js";
+import { ModelOwners } from "./model-owners.js";
 import { StoreCard } from "./store-card.js";
 import { api, escapeHtml, fmtGb } from "./utils.js";
 
@@ -163,10 +164,10 @@ export class RenameWords {
   };
 
   /** The words of `answer` ({code, error, cells}); `vars` fill them: {model, ending, place}, and the assemblies it is refused for (`cells`,
-   *  #758). A place that is not usable now (`source-<state>`) is said with its state's word. */
-  static of(answer, vars = {}) {
+   *  #758), as `name` says their marks. A place that is not usable now (`source-<state>`) is said with its state's word. */
+  static of(answer, vars = {}, name = ModelOwners.by()) {
     const code = String((answer && answer.code) || "");
-    if (RenameWords.CODES[code]) return t(RenameWords.CODES[code], { ...vars, names: ((answer && answer.cells) || []).join(", ") });
+    if (RenameWords.CODES[code]) return t(RenameWords.CODES[code], { ...vars, names: new ModelOwners(answer.cells).line(name) });
     if (code.startsWith("source-")) return t("mdlRenameNoSourceState", { ...vars, state: StoreCard.stateWord(code.slice(7), t) });
     return String((answer && answer.error) || code || "?");
   }
@@ -203,15 +204,17 @@ export class RenameQuestion {
   }
 
   /** The words above the box: where it lies and how much, the folder it stays in, a file's ending, and what follows the new path — the
-   *  assemblies that name it and the machines' copies; what is not known is said so. */
-  static text({ place, folder, facts, model, ending, copies }) {
+   *  assemblies that name it and the machines' copies; what is not known is said so. The controller's own launch config is no assembly and
+   *  keeps its path: the server refuses such a rename. */
+  static text({ place, folder, facts, model, ending, copies, name = ModelOwners.by() }) {
     const size = facts && facts.bytes !== null ? fmtGb(facts.bytes) : "?";
     const where = folder ? t("mdlRenameFolder", { place, n: facts ? facts.count : 0, size }) : t("mdlRenameFile", { place, size });
     const lines = [where, t("mdlRenameStays", { model })];
     if (!folder) lines.push(t("mdlRenameKeepsEnding", { ending }));
     lines.push("");
-    const named = facts ? facts.named : null;
-    lines.push(named === null ? t("mdlRenameCellsUnknown") : named.length ? t("mdlRenameCells", { names: named.join(", ") }) : t("mdlRenameCellsNone"));
+    const owners = facts && facts.named ? new ModelOwners(facts.named) : null;
+    lines.push(!owners ? t("mdlRenameCellsUnknown") : owners.cells.length ? t("mdlRenameCells", { names: owners.line(name) }) : t("mdlRenameCellsNone"));
+    if (owners && owners.ownConfig) lines.push(t("mdlRenameOwnConfig"));
     lines.push(...RenameQuestion.copiesLines(copies));
     return lines.join("\n");
   }
@@ -237,10 +240,10 @@ export class RenameQuestion {
   }
 
   /** Asks, and sends the rename from the window when its button is pressed: resolves the job the server took, or null when the operator
-   *  said no. `where`: {path, store, folder, place, facts}. A refusal keeps the window open with its words beside the box, and the server's
-   *  own sentence in the line's hover. */
+   *  said no. `where`: {path, store, folder, place, facts, name}, `name` saying an assembly's mark in words. A refusal keeps the window open with
+   *  its words beside the box, and the server's own sentence in the line's hover. */
   static async ask(where, { send = api, prompt = appPrompt, copies = RenameCopies.read } = {}) {
-    const { path, store, folder, place, facts } = where;
+    const { path, store, folder, place, facts, name } = where;
     const model = new LibraryPath(path).model();
     const ending = folder ? "" : RenameRule.ending(path);
     const seen = await copies(path, send);
@@ -250,12 +253,12 @@ export class RenameQuestion {
       if (to === path) return { ok: false, words: t("mdlRenameNoSame") };
       if (!folder && !RenameRule.keepsEnding(path, to)) return { ok: false, words: t("mdlRenameNoEnding", { ending }) };
       const res = await send("/api/model-stores/move", { method: "POST", body: { files: [path], from: store, to: store, as: to } });
-      if (!res || res.ok !== true) return { ok: false, words: RenameWords.of(res, { model, ending, place }), detail: String((res && res.error) || "") };
+      if (!res || res.ok !== true) return { ok: false, words: RenameWords.of(res, { model, ending, place }, name), detail: String((res && res.error) || "") };
       job = res.job || null;
       return { ok: true };
     };
     const value = await prompt(t("mdlRenameTitle"), {
-      title: t("mdlRenameTitle"), text: RenameQuestion.text({ place, folder, facts, model, ending, copies: seen }), detail: path,
+      title: t("mdlRenameTitle"), text: RenameQuestion.text({ place, folder, facts, model, ending, copies: seen, name }), detail: path,
       value: path, select: RenameQuestion.selection(path, folder), confirmLabel: t("mdlRenameGo"), needed: t("mdlRenameNeeded"),
       checking: t("mdlRenameChecking"), scene: "move", check,
     });
@@ -270,7 +273,9 @@ export class RenameJobs {
     "own-words": "mdlRenameNoteOwnWords", "by-link": "mdlRenameNoteByLink", "whole-folder": "mdlRenameNoteWholeFolder",
     "cross-device": "mdlRenameNoteDevice", errors: "moveNoteErrors" };
 
-  constructor() {
+  /** `list()`: the page's answer that says the assemblies' names by their marks (`ModelOwners.by`). */
+  constructor(list = () => null) {
+    this.list = list;
     // A path — where a rename took a path from, or where it took it — → {job, row} of the newest rename that names it.
     this.byKey = new Map();
   }
@@ -369,15 +374,15 @@ export class RenameJobs {
       + ` title="${stop}" aria-label="${stop}">${CaravanIcon.html("close")}</button>`;
   }
 
-  /** What followed a finished rename, machine by machine: the paths, the assemblies that name the new one, and each machine's copies. A
-   *  machine is named by the bar's list when it is read, by its id when it is not. */
-  static detailsText(job, names = new Map()) {
+  /** What followed a finished rename, machine by machine: the paths, the assemblies that name the new one, as `name` says their marks, and each
+   *  machine's copies. A machine is named by the bar's list when it is read, by its id when it is not. */
+  static detailsText(job, names = new Map(), name = ModelOwners.by()) {
     const row = (job.files || []).find(RenameJobs.is) || {};
     const lines = [`${row.path} → ${row.to}`, ""];
     const followed = job.followed && typeof job.followed === "object" ? job.followed : null;
     if (!followed) return [...lines, t("mdlRenameResultUnknown")].join("\n");
-    const cells = Array.isArray(followed.cells) ? followed.cells : [];
-    lines.push(cells.length ? t("mdlRenameResultCells", { names: cells.join(", ") }) : t("mdlRenameResultCellsNone"), "");
+    const owners = new ModelOwners(followed.cells);
+    lines.push(owners.cells.length ? t("mdlRenameResultCells", { names: owners.line(name) }) : t("mdlRenameResultCellsNone"), "");
     const copies = Array.isArray(followed.copies) ? followed.copies : [];
     if (!copies.length) return [...lines, t("mdlRenameResultNoCaches")].join("\n");
     lines.push(t("mdlRenameResultCopiesHead"));
@@ -401,9 +406,9 @@ export class RenameJobs {
   }
 
   /** What followed, in a window: resolves true when the operator chose to hide the note. */
-  static async details(job, { send = api, confirm = appConfirm } = {}) {
+  async details(job, { send = api, confirm = appConfirm } = {}) {
     const names = await RenameJobs.machineNames(send);
-    return confirm(RenameJobs.detailsText(job, names), {
+    return confirm(RenameJobs.detailsText(job, names, ModelOwners.by(this.list())), {
       title: t("mdlRenameDoneTitle"), confirmLabel: t("moveStayedHide"), cancelLabel: t("close"), danger: false, scene: "move",
     });
   }

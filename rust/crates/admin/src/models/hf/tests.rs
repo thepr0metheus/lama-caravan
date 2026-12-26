@@ -711,6 +711,42 @@ fn a_gguf_file_keeps_its_hash_its_kind_and_its_quant() {
     assert!(hub.targets().iter().all(|target| !target.contains("config.json")), "and no config to read");
 }
 
+/// A repository may keep two files of one name in two folders (issue #772): each says the folder it lands in, `variant`, whatever its format, and a
+/// file whose name is its own says none, so it lands where it always did.
+#[test]
+fn a_file_whose_name_the_repository_has_twice_says_its_folder_in_the_listing() {
+    let tree = vec![
+        TestHub::lfs("full/unet.gguf", 4000, &sha(1)),
+        TestHub::lfs("small/unet.gguf", 900, &sha(2)),
+        TestHub::lfs("full/Model-Q4_K_M.gguf", 8000, &sha(3)),
+        TestHub::lfs("Q8_0/Model-Q8_0.gguf", 7000, &sha(6)),
+        TestHub::lfs("Q8_0-fixed/Model-Q8_0.gguf", 7000, &sha(7)),
+        TestHub::lfs("full/vae.onnx", 10, &sha(4)),
+        TestHub::lfs("vae.onnx", 20, &sha(5)),
+    ];
+    let (_folder, _hub, app) = stand("namesakes", vec![TestHub::tree("acme/Model-GGUF", tree)]);
+    let got = HubBrowser::of(&app).list_files("acme/Model-GGUF");
+    let said = |key: &str| -> Vec<Value> {
+        by_path(got.get(key)).into_iter().map(|(path, row)| json!([path, row.get("variant")])).collect()
+    };
+    assert_eq!(
+        said("files"),
+        [
+            json!(["Q8_0-fixed/Model-Q8_0.gguf", "Q8_0-fixed"]),
+            json!(["Q8_0/Model-Q8_0.gguf", ""]),
+            json!(["full/Model-Q4_K_M.gguf", null]),
+            json!(["full/unet.gguf", "full"]),
+            json!(["small/unet.gguf", "small"])
+        ],
+        "a folder called by the quant of the name is where every file of the name landed before: it is nobody's own"
+    );
+    assert_eq!(
+        said("otherWeights"),
+        [json!(["full/vae.onnx", "full"]), json!(["vae.onnx", ""])],
+        "the root has no folder's name"
+    );
+}
+
 #[test]
 fn the_kinds_of_a_gguf_go_by_the_libraries_rule_in_any_case() {
     // #169: this page used to carry a copy of the rule, reading names alone, and it had drifted from the library's. Now it asks the same
@@ -891,7 +927,7 @@ fn the_last_change_is_the_newest_commit_a_file_names() {
 #[test]
 fn an_invalid_id_is_a_refusal_with_no_request() {
     let (_folder, hub, app) = stand("bad-id", Vec::new());
-    for bad in ["bad id", "no-slash", "a/b/c", "/", "a/", "/b", "a b/c", ""] {
+    for bad in ["bad id", "no-slash", "a/b/c", "/", "a/", "/b", "a b/c", "", "a/..", "../b", "./b", "a/."] {
         assert_eq!(HubBrowser::of(&app).list_files(bad), json!({"ok": false, "error": "invalid repo id"}), "{bad:?}");
     }
     assert_eq!(hub.targets(), Vec::<String>::new());
@@ -1550,7 +1586,8 @@ fn the_ggufs_of_a_repositorys_folder_are_read_by_name() {
     assert_eq!(got["localNames"], json!(["mtp-gemma-4-31B-it.gguf", "twin.gguf"]));
     let row = &got["localFiles"]["mtp-gemma-4-31B-it.gguf"];
     let path = app.models_dir().join("gemma-4-31B-it-GGUF/unsloth/default/mtp-gemma-4-31B-it.gguf");
-    let copy = json!({"path": "gemma-4-31B-it-GGUF/unsloth/default/mtp-gemma-4-31B-it.gguf", "sizeBytes": 267, "referencedBy": [], "readBy": []});
+    let copy = json!({"path": "gemma-4-31B-it-GGUF/unsloth/default/mtp-gemma-4-31B-it.gguf", "sizeBytes": 267, "size": 267,
+        "mtime": 1_780_100_000, "sha256": null, "referencedBy": [], "readBy": []});
     assert_eq!(row, &json!({"size": 267, "mtime": 1_780_100_000, "path": path.to_string_lossy(), "copies": [copy]}));
 }
 
@@ -1577,14 +1614,14 @@ fn local_files_name_shelf_copies_by_library_path_even_after_a_machine_goes_offli
         );
     });
     let browser = HubBrowser::of(&app);
-    let copy = |path: &str, size: i64| json!({"path": path, "sizeBytes": size, "referencedBy": [], "readBy": []});
+    let copy = |path: &str, size: i64, mtime: i64| json!({"path": path, "sizeBytes": size, "size": size, "mtime": mtime, "sha256": null, "referencedBy": [], "readBy": []});
     let want = json!({
         "x-00001-of-00002.gguf": {"size": 20, "mtime": 1_780_200_000, "path": app.models_dir().join(part),
             "alsoOn": [{"hostId": "sky", "host": "Sirius", "shelf": "work", "dir": "/ssd", "name": "M/a/Q8",
                         "bytes": 40, "complete": true, "inUse": false}], "alsoCut": true,
-            "copies": [copy("M/a/Q4/x-00001-of-00002.gguf", 10), copy(part, 20)]},
+            "copies": [copy("M/a/Q4/x-00001-of-00002.gguf", 10, 1_780_000_000), copy(part, 20, 1_780_200_000)]},
         "other.gguf": {"size": 4, "mtime": 1_780_200_000, "path": app.models_dir().join("M/a/Q80/other.gguf"),
-            "alsoOn": [], "alsoCut": true, "copies": [copy("M/a/Q80/other.gguf", 4)]}
+            "alsoOn": [], "alsoCut": true, "copies": [copy("M/a/Q80/other.gguf", 4, 1_780_200_000)]}
     });
     assert_eq!(browser.local_check("a/M")["localFiles"], want);
     clock.pass(86_400);
@@ -1593,7 +1630,7 @@ fn local_files_name_shelf_copies_by_library_path_even_after_a_machine_goes_offli
     assert_eq!(browser.local_check("a/M")["localFiles"], want);
     assert_eq!(
         browser.local_check("a/Remote"),
-        json!({"ok": true, "localNames": [], "localFiles": {}, "libraryFiles": {}, "checkpointFolders": []})
+        json!({"ok": true, "localNames": [], "localFiles": {}, "libraryFiles": {}, "checkpointFolders": [], "folders": [], "assemblies": {}})
     );
 }
 
@@ -1646,12 +1683,35 @@ fn a_repository_with_no_author_is_the_models_folder() {
     assert_eq!(HubBrowser::of(&app).local_check("solo-model")["localNames"], json!(["solo-Q4_K_M.gguf"]));
 }
 
+/// The name of a repository comes from the address of the page and says the folder that is read: one with a step in it is refused (issue #772).
+#[test]
+fn a_name_that_steps_out_of_the_models_folder_is_refused_and_names_no_file() {
+    let (folder, app) = local_stand("steps-out");
+    put(&app, "solo-model/Q4/ours.gguf", 1, 1_780_000_000);
+    std::fs::create_dir_all(folder.path.join("private/a")).unwrap();
+    std::fs::write(folder.path.join("private/theirs.gguf"), b"x").unwrap();
+    std::fs::write(folder.path.join("private/a/theirs-too.gguf"), b"x").unwrap();
+    for name in ["..", "../..", "a/..", "../private", "private/../..", "a/../private", "./solo-model", "solo-model/."] {
+        let refused = json!({"ok": false, "error": "invalid repo id"});
+        assert_eq!(HubBrowser::of(&app).local_check(name), refused, "{name:?}");
+        let (_, said) = RouteCall::get(&app, &HfRoutes::ROUTES, &format!("/api/hf/local-check?repo={name}"));
+        assert_eq!(said, refused, "{name:?} by the page's address");
+    }
+    for name in ["solo-model", "...", "a..b/solo-model..x"] {
+        assert_eq!(
+            HubBrowser::of(&app).local_check(name)["ok"],
+            json!(true),
+            "negative: dots within a name step nowhere: {name:?}"
+        );
+    }
+}
+
 #[test]
 fn nothing_anywhere_is_empty_everywhere_and_no_repository_is_a_refusal() {
     let (_folder, app) = local_stand("nothing");
     assert_eq!(
         HubBrowser::of(&app).local_check("nobody/none-GGUF"),
-        json!({"ok": true, "localNames": [], "localFiles": {}, "libraryFiles": {}, "checkpointFolders": []})
+        json!({"ok": true, "localNames": [], "localFiles": {}, "libraryFiles": {}, "checkpointFolders": [], "folders": [], "assemblies": {}})
     );
     assert_eq!(HubBrowser::of(&app).local_check(" / "), json!({"ok": false, "error": "missing repo"}));
 }
@@ -1686,6 +1746,107 @@ fn a_checkpoint_folder_is_a_folder_under_the_author_that_holds_weights_at_any_de
     );
     assert_eq!(browser.local_check("other/Robot-3B")["checkpointFolders"], json!(["NVFP4"]));
     assert_eq!(browser.local_check("acme/Robot-3B-GGUF")["checkpointFolders"], json!([]));
+}
+
+/// A model that is a folder is on the disk or not, as a file is (issue #772): what it weighs and who loses it, by the word its deletion takes it by.
+#[test]
+fn a_model_that_is_a_folder_is_said_with_its_weight_and_the_assemblies_that_read_it() {
+    let folder = TestFolder::new("hf-local-folders");
+    let now = 8_640_000;
+    let app = TestApp::with_clock(&folder.path, &[], crate::tests::HandClock::at(now));
+    let (whisper, robot) = ("faster-whisper-small/Systran/default", "Robot-3B/acme/BF16");
+    for (rel, size) in [("model.bin", 40), ("config.json", 2), ("tokenizer.json", 3), ("vocabulary.txt", 1)] {
+        put(&app, &format!("{whisper}/{rel}"), size, 1_780_000_000);
+    }
+    put(&app, &format!("{robot}/model.safetensors"), 90, 1_780_000_000);
+    put(&app, &format!("{robot}/config.json"), 5, 1_780_000_000);
+    put(&app, "Robot-3B/acme/Q4_K_M/Robot-3B-Q4_K_M.gguf", 7, 1_780_000_000);
+    app.admin.saving(|doc| {
+        let slot = json!({"id": "c0badcafe", "hostId": "box", "config": {"RUNNER": "whisper", "WHISPER_MODEL": "small"}});
+        let hosts = json!({"box": {"lastSeen": now, "llamaNodes": [{"id": "c0badcafe", "running": true}]}});
+        doc.insert("topology".into(), json!({"serverSlots": {"c0badcafe": slot}, "hosts": hosts}));
+    });
+    let said = |repo: &str| HubBrowser::of(&app).local_check(repo)["folders"].clone();
+    let by = json!(["box:c0badcafe"]);
+    assert_eq!(
+        said("Systran/faster-whisper-small"),
+        json!([{"path": whisper, "kind": "table", "sizeBytes": 46, "referencedBy": by, "readBy": by, "linkedFrom": []}])
+    );
+    assert_eq!(
+        said("acme/Robot-3B"),
+        json!([{"path": robot, "kind": "safetensors", "sizeBytes": 95, "referencedBy": [], "readBy": [], "linkedFrom": []}]),
+        "negative: a folder of a GGUF is no model by itself"
+    );
+    assert_eq!(said("other/Robot-3B"), json!([]), "negative: another supplier's");
+    let called = |repo: &str| HubBrowser::of(&app).local_check(repo)["assemblies"].clone();
+    assert_eq!(called("Systran/faster-whisper-small"), json!({"box:c0badcafe": "whisper-small (box)"}), "who reads it, in words");
+    assert_eq!(called("acme/Robot-3B"), json!({}), "nobody reads it");
+}
+
+/// The page offers to delete a folder that a deletion takes, and no other (issue #772): one behind a link and one inside another model's folder are
+/// refused there, and a repository without an author was given the folders of every author. A folder another place of the library leads to by a link
+/// is the copy of a second model: its row says which.
+#[test]
+fn a_folder_the_page_may_delete_is_one_the_deletion_takes_and_says_who_leads_to_it() {
+    let folder = TestFolder::new("hf-local-linked-folders");
+    let app = TestApp::over(&folder.path, &[]);
+    let at = |rel: &str| app.models_dir().join(rel);
+    for rel in
+        ["Tiny/acme/BF16", "Tiny/acme/F16", "Tiny/acme/F32", "Outer", "Outer/acme/BF16", "solo/unknown/BF16", "solo/acme/BF16"]
+    {
+        put(&app, &format!("{rel}/model.safetensors"), 90, 1_780_000_000);
+    }
+    put(&app, "loose.safetensors", 90, 1_780_000_000);
+    std::fs::create_dir_all(at("Twin/acme/F32")).unwrap();
+    for (link, to) in [
+        ("Twin/acme/BF16", "Tiny/acme/BF16"),
+        ("Twin/acme/F32/model.safetensors", "Tiny/acme/F32/model.safetensors"),
+        ("Tiny/acme/F16/same.safetensors", "Tiny/acme/F16/model.safetensors"),
+        ("Alias", "solo"),
+    ] {
+        std::os::unix::fs::symlink(at(to), at(link)).unwrap();
+    }
+    let offered = |repo: &str| -> Vec<(String, Value)> {
+        let said = HubBrowser::of(&app).local_check(repo)["folders"].clone();
+        said.as_array().unwrap().iter().map(|row| (Coerce::text(row.get("path")), row["linkedFrom"].clone())).collect()
+    };
+    let row = |path: &str, from: &[&str]| (path.to_string(), json!(from));
+    let tiny = [
+        row("Tiny/acme/BF16", &["Twin/acme/BF16"]),
+        row("Tiny/acme/F16", &[]),
+        row("Tiny/acme/F32", &["Twin/acme/F32/model.safetensors"]),
+    ];
+    assert_eq!(offered("acme/Tiny"), tiny, "a link inside the folder itself is a part of it");
+    let twin = [row("Twin/acme/F32", &[])];
+    assert_eq!(offered("acme/Twin"), twin, "a folder of links goes with its links; one that is a link does not");
+    let solo = [row("solo/unknown/BF16", &["Alias/unknown/BF16"])];
+    assert_eq!(offered("solo"), solo, "a repository without an author has a folder of its own, beside acme's");
+    for repo in ["acme/Alias", "acme/Outer", "acme/loose.safetensors"] {
+        assert!(offered(repo).is_empty(), "{repo}: {:?}", offered(repo));
+    }
+    let delete = |files: &[String]| crate::models::gc::ModelGc::of(&app).delete(&json!({"files": files}));
+    for path in ["Twin/acme/BF16", "Alias/acme/BF16", "Outer/acme/BF16", ""] {
+        assert_eq!(delete(&[path.to_string()]).unwrap_err().status, 400, "{path}: not offered, for it is refused");
+    }
+    let all: Vec<String> = [&tiny[..], &twin, &solo].into_iter().flatten().map(|(path, _)| path.clone()).collect();
+    let said = delete(&all).unwrap();
+    assert_eq!((&said["ok"], &said["deleted"]), (&json!(true), &json!(all)), "each of the offered goes: {said}");
+}
+
+/// While the settings are unread nobody can say who reads a folder either, and the row does not say that nobody does.
+#[test]
+fn a_folder_of_a_caravan_with_unread_settings_has_readers_nobody_knows() {
+    let folder = TestFolder::new("hf-local-folders-unread");
+    let app = TestApp::over(&folder.path, &[]);
+    put(&app, "Tiny/acme/BF16/model.safetensors", 90, 1_780_000_000);
+    let row = |app: &App| HubBrowser::of(app).local_check("acme/Tiny")["folders"][0].clone();
+    assert_eq!((&row(&app)["referencedBy"], &row(&app)["readBy"]), (&json!([]), &json!([])), "negative: they read");
+    let settings = app.admin.store().path().to_path_buf();
+    drop(app);
+    std::fs::write(settings, "{").unwrap();
+    let app = TestApp::over(&folder.path, &[]);
+    assert!(app.admin.store().unread().is_some());
+    assert_eq!((&row(&app)["referencedBy"], &row(&app)["readBy"]), (&Value::Null, &Value::Null));
 }
 
 #[test]
@@ -1734,7 +1895,8 @@ fn libraries_say_this_repositorys_ggufs_with_one_entry_per_library_that_holds_it
     );
     assert_eq!(
         found["gemma-4-31B-it-Q5_K_M.gguf"],
-        json!([{"store": {"id": "lib-a", "name": "lama-caravan-models"}, "size": 20_200, "mtime": 1_780_000_000}])
+        json!([{"store": {"id": "lib-a", "name": "lama-caravan-models"}, "path": "gemma-4-31B-it-GGUF/unsloth/Q5_K_M/gemma-4-31B-it-Q5_K_M.gguf",
+            "size": 20_200, "mtime": 1_780_000_000}])
     );
     let shelves: Vec<&Value> =
         found["gemma-4-31B-it-Q8_0.gguf"].as_array().unwrap().iter().map(|copy| &copy["store"]["name"]).collect();
@@ -1776,25 +1938,60 @@ fn every_copy_of_a_name_is_said_with_the_assemblies_that_name_it() {
         );
     });
     let got = HubBrowser::of(&app).local_check("a/M");
-    let copies = |name: &str| got["localFiles"][name]["copies"].clone();
-    let copy = |path: &str, size: Value, by: Value, read_by: Value| json!({"path": path, "sizeBytes": size, "referencedBy": by, "readBy": read_by});
+    let copies = |name: &str| -> Vec<Value> {
+        let row = |copy: &Value| json!([copy["path"], copy["sizeBytes"], copy["referencedBy"], copy["readBy"]]);
+        got["localFiles"][name]["copies"].as_array().unwrap().iter().map(row).collect()
+    };
+    let copy = |path: &str, size: Value, by: Value, read_by: Value| json!([path, size, by, read_by]);
     assert_eq!(
         copies("twin.gguf"),
-        json!([
+        [
             copy("M/a/Q4/twin.gguf", json!(10), json!([]), json!([])),
             copy("M/a/Q8/twin.gguf", json!(20), json!(["box:c3f9a02b1"]), json!(["box:c3f9a02b1"])),
-        ]),
+        ],
         "the name's row is one file, and its deletion takes two"
     );
     assert_eq!(
         copies("big-00002-of-00002.gguf"),
-        json!([copy("M/a/Q8/big-00002-of-00002.gguf", json!(40), json!(["box:c0badcafe"]), json!([]))]),
+        [copy("M/a/Q8/big-00002-of-00002.gguf", json!(40), json!(["box:c0badcafe"]), json!([]))],
         "a part is its model's: the assembly names the first, and it does not read now"
     );
     assert_eq!(
         copies("dead.gguf"),
-        json!([copy("M/a/Q4/dead.gguf", json!("nowhere.gguf".len()), json!([]), json!([]))]),
+        [copy("M/a/Q4/dead.gguf", json!("nowhere.gguf".len()), json!([]), json!([]))],
         "a link goes as a link, so it frees what a link weighs"
+    );
+}
+
+/// Two files of one name are told apart by their copies (issue #772): each says the size and the day of its own file and the sum a check read
+/// in it. A copy that is a link says the file's, not the link's; a link to nothing says none.
+#[test]
+fn a_copy_says_what_tells_it_from_a_namesake() {
+    let (_folder, app) = local_stand("copy-traits");
+    put(&app, "M/a/full/unet.gguf", 300, 1_780_000_000);
+    put(&app, "elsewhere/kept.gguf", 200, 1_780_200_000);
+    std::fs::create_dir_all(app.models_dir().join("M/a/small")).unwrap();
+    std::os::unix::fs::symlink(app.models_dir().join("elsewhere/kept.gguf"), app.models_dir().join("M/a/small/unet.gguf"))
+        .unwrap();
+    std::fs::create_dir_all(app.models_dir().join("M/a/tiny")).unwrap();
+    std::os::unix::fs::symlink("nowhere", app.models_dir().join("M/a/tiny/unet.gguf")).unwrap();
+    let read = app.models_dir().join("M/a/full/unet.gguf");
+    let stamp = crate::models::verify::FileStamp::of(&read).unwrap();
+    crate::models::verify::CopyProofs::of(&app).keep(&read, "ab12", stamp);
+    let got = HubBrowser::of(&app).local_check("a/M");
+    let said: Vec<Value> = got["localFiles"]["unet.gguf"]["copies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|copy| json!([copy["path"], copy["size"], copy["mtime"], copy["sha256"]]))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            json!(["M/a/full/unet.gguf", 300, 1_780_000_000, "ab12"]),
+            json!(["M/a/small/unet.gguf", 200, 1_780_200_000, null]),
+            json!(["M/a/tiny/unet.gguf", null, null, null]),
+        ]
     );
 }
 

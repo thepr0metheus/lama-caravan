@@ -34,9 +34,12 @@ from pace_cases import expected as eta_expected, inputs_js as eta_inputs, say_in
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 const C = await import(pathToFileURL(process.env.JS_ROOT + "/hf-catalog.js").href);
 const T = await import(pathToFileURL(process.env.JS_ROOT + "/hf-text.js").href);
+const { HfCopies } = await import(pathToFileURL(process.env.JS_ROOT + "/hf-copies.js").href);
+const { HfFormat } = await import(pathToFileURL(process.env.JS_ROOT + "/hf-format.js").href);
 const GB = 2 ** 30;
 const bench = { data: {}, scores(id) { return (this.data[id] || {}); } };
 const facts = (id, record = {}) => new C.HfRepoFacts(id).merge(record);
@@ -169,14 +172,69 @@ PINS = [
      "неизвестные числа: ответ без чисел (точный author/repo, когда HF не ответил) не затирает известные у избранного; чего не знали — «—», а в сохранении избранного его нет; настоящий ноль — «0»; для сортировки неизвестное — 0"),
 
     ("library_copies_by_name", "",
-     r"""(() => { const f = new C.HfRepoFacts("unsloth/gemma-4-31B-it-GGUF"); const before = [f.libraryCount, f.libraryNames, f.inLibrary("x.gguf")];
+     r"""(() => { const f = new C.HfRepoFacts("unsloth/gemma-4-31B-it-GGUF"); const before = [f.libraryCount, f.libraryNames, f.inLibrary({ name: "x.gguf" })];
         f.setLocal({ localNames: ["mtp.gguf"], localFiles: {}, libraryFiles: { "q5.gguf": [{ store: { id: "a", name: "lama-caravan-models" }, size: 1, mtime: 2 }],
           "q8.gguf": [{ store: { id: "a", name: "lama-caravan-models" }, size: 3, mtime: 4 }, { store: { id: "b", name: "second-shelf" }, size: 3, mtime: 5 }] } });
-        const after = [f.libraryCount, f.libraryNames, f.inLibrary("q8.gguf").map((copy) => copy.store.name), f.inLibrary("mtp.gguf"), f.localCount];
+        const after = [f.libraryCount, f.libraryNames, f.inLibrary({ name: "q8.gguf" }).copies.map((copy) => copy.store.name), f.inLibrary({ name: "mtp.gguf" }), f.localCount];
         f.setLocal({ localNames: [] });
         return [before, after, [f.libraryCount, f.libraryNames]]; })()""",
-     '[[0,[],[]],[2,["lama-caravan-models","second-shelf"],["lama-caravan-models","second-shelf"],[],1],[0,[]]]',
+     '[[0,[],null],[2,["lama-caravan-models","second-shelf"],["lama-caravan-models","second-shelf"],null,1],[0,[]]]',
      "копии в библиотеках: по имени файла, счёт — файлов, библиотеки — каждая один раз; файл только на этом диске в библиотеке не числится; новый ответ без библиотек их стирает"),
+
+    ("a_copy_is_told_from_its_namesakes_by_the_cases_the_controller_is_held_to", "",
+     r"""(() => { const { cases } = JSON.parse(fs.readFileSync(process.env.JS_ROOT + "/../../contract/hf_namesakes.json", "utf8"));
+        const said = (one) => { const { files, sure } = HfCopies.origin(one.files, one.copy); return JSON.stringify([files.map((f) => f.path), sure]); };
+        return [cases.length >= 5, cases.filter((one) => said(one) !== JSON.stringify([one.is, one.sure])).map((one) => one.why)]; })()""",
+     '[true,[]]',
+     "issue #772: какой из файлов с одним именем скачан — одна таблица случаев с контроллером (Namesakes::origin): сначала сумма, потом своя папка, потом размер; не сказало ничего — не уверен"),
+
+    ("two_files_of_one_name_have_a_copy_each", "",
+     r"""(() => { const row = (variant, size, oid) => ({ path: `${variant}/unet.gguf`, name: "unet.gguf", kind: "model", quant: "", variant, size, oid });
+        const full = row("full", 10, "a"), small = row("small", 10, "b"), vae = { path: "vae.gguf", name: "vae.gguf", kind: "model", quant: "", size: 5 };
+        const copy = (folder, size, mtime, sha256 = null) => ({ path: `m-GGUF/acme/${folder}/unet.gguf`, sizeBytes: 57, size, mtime, sha256 });
+        const f = new C.HfRepoFacts("acme/m-GGUF"); f.setFiles({ files: [full, small, vae] });
+        const at = (copies, libraryFiles = {}) => { f.setLocal({ localNames: ["unet.gguf", "vae.gguf"], localFiles: { "unet.gguf": { size: 10, copies }, "vae.gguf": { size: 5, mtime: 1, copies: [{ path: "m-GGUF/acme/default/vae.gguf" }] } }, libraryFiles }); };
+        const says = (file) => { const here = f.here(file); return here && [here.sure, here.copies.map((c) => c.path.split("/")[2]), here.meta.size, here.meta.mtime]; };
+        const all = () => [says(full), says(small), f.copiesOf("full/unet.gguf").length, f.copiesOf("small/unet.gguf").length];
+        at([copy("full", 10, 3)]); const own = all();
+        at([copy("default", 10, 3)]); const either = all();
+        at([copy("default", 10, 3, "b")]); const read = all();
+        at([copy("default", 10, 9, "a"), copy("full", 10, 3)]); const twice = all();
+        at([]); const none = [...all(), f.here(vae).sure, f.copiesOf("vae.gguf").length, f.here({ name: "stranger.gguf" })];
+        at([copy("full", 10, 3)]); const over = [f.writesOver(full, "m-GGUF/acme/full"), f.writesOver(small, "m-GGUF/acme/small"), f.writesOver(vae, "m-GGUF/acme/default"), f.writesOver({ name: "x" }, "d")];
+        at([], { "unet.gguf": [{ store: { name: "shelf" }, path: "m-GGUF/acme/small/unet.gguf", size: 10, mtime: 2 }] }); const shelf = [f.inLibrary(full), f.inLibrary(small).copies.length];
+        return { own, either, read, twice, none, over, shelf }; })()""",
+     json.dumps({"own": [[True, ["full"], 10, 3], None, 1, 0], "either": [[False, ["default"], 10, 3], [False, ["default"], 10, 3], 0, 0],
+                 "read": [None, [True, ["default"], 10, 3], 0, 1], "twice": [[True, ["default", "full"], 10, 3], None, 2, 0],
+                 "none": [None, None, 0, 0, True, 1, None], "over": [True, False, True, False], "shelf": [None, 1]}),
+     "два файла с одним именем (issue #772): копия в своей папке — только этот файл; старая копия в default с размером обоих — может быть любым, "
+     "и ни у одного нечего удалить; проверка прочла сумму — копия этого файла; две копии одного файла показаны по той, что в своей папке; запись поверх "
+     "грозит только своему месту; файл со своим именем — как раньше; копия в библиотеке различается так же"),
+
+    ("a_folder_is_a_copy_by_its_path", "",
+     r"""(() => { const f = new C.HfRepoFacts("acme/tiny-build"), at = (path, kind) => ({ path, kind, sizeBytes: 10, referencedBy: [], readBy: [] });
+        const table = at("tiny-build/acme/compact", "table"), one = at("tiny-build/acme/BF16", "safetensors"), two = at("tiny-build/acme/F32", "safetensors");
+        const paths = (rows) => rows.map((row) => row.path), of = (kind, folder) => paths(f.foldersOf({ kind, folder }));
+        const before = [of("safetensors"), f.copiesOf(table.path)]; f.setLocal({ localNames: [], localFiles: {}, folders: [table, one, two] });
+        const here = [of("table", table.path), of("table", "tiny-build/acme/balanced"), of("safetensors"), paths(f.copiesOf(table.path)), f.copiesOf("compact.gguf")];
+        f.setLocal({ localNames: [], localFiles: {} }); const none = of("safetensors"), led = (row) => ({ ...row, linkedFrom: ["other-build/acme/BF16"] });
+        f.setLocal({ localNames: [], localFiles: {}, folders: [led(table), led(one), { ...two, linkedFrom: [] }] });
+        return [before, here, none, [of("table", table.path), of("safetensors")]]; })()""",
+     '[[[],[]],[["tiny-build/acme/compact"],[],["tiny-build/acme/BF16","tiny-build/acme/F32"],["tiny-build/acme/compact"],[]],[],[[],["tiny-build/acme/F32"]]]',
+     "модель-папка на диске (issue #772): строка таблицы — та папка, которую она называет, строка safetensors — каждая папка с такими весами; удаление узнаёт папку по её пути; "
+     "имени файла папка не отвечает; новый ответ без папок их стирает; папка, на которую в библиотеке ведёт ещё одна ссылка, — и чужая модель: корзина её не берёт"),
+
+    ("what_lies_on_the_disk_is_every_copy_and_not_only_those_hugging_face_shows", "",
+     r"""(() => { const f = new C.HfRepoFacts("acme/birch"), file = (name, variant) => ({ path: variant ? `${variant}/${name}` : name, name, kind: "model", quant: "", size: 5, oid: name + variant, ...(variant && { variant }) });
+        const at = (...paths) => ({ size: 5, copies: paths.map((path) => ({ path: `birch/acme/${path}`, sizeBytes: 5, size: 5, mtime: 1 })) }), empty = f.onDisk;
+        f.setFiles({ files: [file("birch-BF16.gguf"), file("unet.gguf", "full"), file("unet.gguf", "small")], otherWeights: [file("birch.pt")] });
+        f.setLocal({ localNames: [], localFiles: { "birch-BF16.gguf": at("BF16/birch-BF16.gguf"), "unet.gguf": at("full/unet.gguf", "small/unet.gguf"), "stray.gguf": at("BF16/stray.gguf") },
+          folders: [{ path: "birch/acme/BF16", kind: "safetensors" }], assemblies: { "box:c1": "day (Studio)" } });
+        return [empty, { files: f.onDisk.files.map((copy) => copy.path), assemblies: f.onDisk.assemblies }]; })()""",
+     json.dumps([{"files": [], "assemblies": {}}, {"files": ["birch/acme/BF16/birch-BF16.gguf", "birch/acme/full/unet.gguf", "birch/acme/small/unet.gguf", "birch/acme/BF16/stray.gguf"],
+                  "assemblies": {"box:c1": "day (Studio)"}}]),
+     "что лежит на диске, списком (issue #772): каждая копия каждого файла один раз и сборки по отметкам — по нему вопрос корзины папки называет файлы внутри неё; "
+     "файл, которого Hugging Face не показывает, в списке тоже: он уходит с папкой, и заново его не скачать; ничего не прочитано — пусто"),
 
     ("checkpoint_folders_on_disk", "",
      r"""(() => { const f = new C.HfRepoFacts("nvidia/GR00T-N1.7-3B"); const before = [f.checkpointFolders, f.verifiable];
@@ -210,16 +268,16 @@ PINS = [
      "«назад»: сегодня, вчера, дни, месяцы, годы; дата в будущем — сегодня, а не «-15d»; негодная и пустая — пусто"),
 
     ("numbers_and_sizes", "",
-     r"""[T.HfFormat.count(999), T.HfFormat.count(61351), T.HfFormat.count(1268083), T.HfFormat.count(undefined),
-        T.HfFormat.bytes(12669647328), T.HfFormat.bytes(175115712), T.HfFormat.bytes(1000), T.HfFormat.bytes(0), T.HfFormat.gib(50 * GB, 1)]""",
+     r"""[HfFormat.count(999), HfFormat.count(61351), HfFormat.count(1268083), HfFormat.count(undefined),
+        HfFormat.bytes(12669647328), HfFormat.bytes(175115712), HfFormat.bytes(1000), HfFormat.bytes(0), HfFormat.gib(50 * GB, 1)]""",
      '["999","61.4k","1.3M","0","11.8 GB","167 MB","1 MB","—","50.0"]',
      "числа: счёт 999/61.4k/1.3M; размеры в двоичных GB и MB, крошечный — 1 MB, ноль — «—»"),
 
     ("time_left_is_the_shared_rule", "",
-     r"""(() => { const at = """ + eta_inputs() + r""".map((s) => T.HfFormat.eta(s));
-        localStorage.setItem(T.LANG_KEY, "ru"); const ru = T.HfFormat.eta(4200);
-        localStorage.setItem(T.LANG_KEY, "zh"); const zh = T.HfFormat.eta(185);
-        localStorage.setItem(T.LANG_KEY, "xx"); const unknown = T.HfFormat.eta(185); localStorage.clear();
+     r"""(() => { const at = """ + eta_inputs() + r""".map((s) => HfFormat.eta(s));
+        localStorage.setItem(T.LANG_KEY, "ru"); const ru = HfFormat.eta(4200);
+        localStorage.setItem(T.LANG_KEY, "zh"); const zh = HfFormat.eta(185);
+        localStorage.setItem(T.LANG_KEY, "xx"); const unknown = HfFormat.eta(185); localStorage.clear();
         return [at, ru, zh, unknown]; })()""",
      json.dumps([eta_expected(say_in("en")), say_in("ru")("moveEtaHours", h=1, m=10), say_in("zh")("moveEtaMinutes", n=4),
                  say_in("en")("moveEtaMinutes", n=4)], ensure_ascii=False),

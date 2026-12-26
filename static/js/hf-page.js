@@ -24,19 +24,21 @@ import { TitleWords } from "./title-words.js";
 import { HfBench } from "./hf-bench.js";
 import { CAPABILITIES, HfCatalog, SIZE_BUCKETS, SORT_KEYS } from "./hf-catalog.js";
 import { HfComments } from "./hf-comments.js";
+import { HfCopies } from "./hf-copies.js";
+import { HfDeletion } from "./hf-deletion.js";
 import { HfDialog } from "./hf-dialog.js";
 import { HfDownloads } from "./hf-downloads.js";
+import { HfFormat } from "./hf-format.js";
 import { ShelfCopy, ShelfWords } from "./model-places.js";
 import { fetchQuestion as stagedQuestion, reportKeyFor, stagedPost } from "./staged-fetch.js";
 import { HfPaint } from "./hf-paint.js";
 import { HfRepoView } from "./hf-repo-view.js";
+import { HfRows } from "./hf-rows.js";
 import { HfStars } from "./hf-stars.js";
-import { initLanguage } from "./i18n.js";
-import { ModelDeletion } from "./model-deletion.js";
 import { ModelRating } from "./model-rating.js";
 import { FitHands, FitPicker, ModelFits, ModelFitsReading } from "./model-fits.js";
 import { StoreCard } from "./store-card.js";
-import { HF_LANGS, HfFormat, LANG_KEY, hfT, hfText } from "./hf-text.js";
+import { HF_LANGS, LANG_KEY, hfT, hfText } from "./hf-text.js";
 
 //: Repositories whose file lists load at once in the background.
 const FILES_CONCURRENCY = 5;
@@ -93,6 +95,10 @@ export class HfPage {
       now: now || (() => (globalThis.performance ? globalThis.performance.now() : Date.now())),
       onChange: () => { this.renderDock(); this.renderRepo(); },
       onFinished: (repoId) => this.refreshLocal(repoId),
+    });
+    this.deletion = new HfDeletion({
+      catalog: this.catalog, downloads: this.downloads, confirm: (...args) => this.dialog.confirm(...args), refresh: (id) => this.refreshLocal(id),
+      drawn: () => this.renderRepo(), root: () => this.el.repo, toast: (words) => this.toast(words),
     });
     this.activeId = null;
     this.repoStates = new Map();
@@ -171,7 +177,7 @@ export class HfPage {
     if (repo) {
       // The quant step's «download» leads here (issue #268): open the repository and tick the named quant's files — no download starts.
       this.el.searchInput.value = repo;
-      this.openRepoPick(repo, params.get("pick"));
+      this.openRepoPick(repo, params.get("pick"), params.get("file"));
     } else if (query) {
       this.el.searchInput.value = query;
       this.search();
@@ -183,15 +189,18 @@ export class HfPage {
 
   /** Open a repository by its exact id and tick one quant's files (issue #268, the quant step's «download»): the search fills the catalog
    *  and opens an exact match, the file list is awaited, then the quant's model files are selected — `downloads.toggle` only marks them; the
-   *  download starts on the dock's own button, never here. Files already on disk are left unticked (`pruneSelection`), as a manual pick is. */
-  async openRepoPick(repo, quant) {
+   *  download starts on the dock's own button, never here. Files already on disk are left unticked (`pruneSelection`), as a manual pick is.
+   *  `file` names the one file asked for where the repository has two models of that quant. A folded group is opened where it holds a row asked
+   *  for: ticked in it, the file was a number at the bottom of the page and nothing else (issue #772). */
+  async openRepoPick(repo, quant, file) {
     await this.search();
     if (this.activeId !== repo) await this.select(repo);
     await this.filesFor(repo);
     if (this.activeId === repo && quant) {
-      const facts = this.catalog.repo(repo);
-      const files = (facts.files || []).filter((f) => f.kind === "model" && String(f.quant || "").toUpperCase() === String(quant).toUpperCase());
-      if (files.length) this.downloads.toggle(repo, files, true);
+      const shelves = HfRepoView.shape(this.catalog.repo(repo)).groups, { lowOpen } = this.stateFor(repo);
+      const rows = HfRows.asked(shelves.flatMap((shelf) => shelf.rows), quant, file);
+      for (const row of rows) lowOpen.add(row.bits);
+      if (rows.length) this.downloads.toggle(repo, rows.flatMap((row) => row.files), true);
     }
     this.renderRepo();
     this.renderDock();
@@ -253,18 +262,16 @@ export class HfPage {
     // The way to Hugging Face itself (issue #265): its hover and its name for a reader, in the page's language.
     e.siteLink.title = hfT("openHfSite");
     e.siteLink.setAttribute("aria-label", hfT("openHfSite"));
-    // The bar's pages (scripts/gen_header.py, BAR_PAGES): this page does not load the shared dictionary, so its own table words them, by
-    // the keys the bar itself names — each icon's label and its hover, its label first and then what the page is for, by the shared
-    // dictionary's one rule (TitleWords). Until issue #106 a list of its own named three of the eight, and five icons had no hover at all;
-    // read off the bar, a page it gains is worded here with no line of its own. check_i18n_calls.py holds this table to every key the bar
-    // of hf.html names, with the shared words.
+    // The bar (scripts/gen_header.py): this page does not load the shared dictionary, so its own table words the bar, by the keys the bar
+    // itself names: its texts, and the hover of each page's icon, its label first and then what the page is for, by the shared dictionary's
+    // one rule (TitleWords). Named one by one here, words were forgotten: five icons of eight had no hover (issue #106), and the way back and
+    // the way out of the account stood in English in every language (issue #772); read off the bar, a word it gains is worded here with no
+    // line of its own. check_i18n_calls.py holds this table to every key the bar of hf.html names, with the shared words. The tour's button
+    // is worded with the tour (`startTourButtons`).
+    for (const word of this.doc.querySelectorAll(".topbar [data-i18n]:not(#obBtnLabel)")) word.textContent = hfT(word.dataset.i18n);
     if (e.pages) {
       e.pages.setAttribute("aria-label", hfT("headerPagesLabel"));
-      for (const icon of e.pages.querySelectorAll ? e.pages.querySelectorAll(".topbar-page") : []) {
-        const label = icon.querySelector ? icon.querySelector(".topbar-page-label") : null;
-        if (label?.dataset?.i18n) label.textContent = hfT(label.dataset.i18n);
-        TitleWords.apply(icon, hfT);
-      }
+      for (const icon of e.pages.querySelectorAll ? e.pages.querySelectorAll(".topbar-page") : []) TitleWords.apply(icon, hfT);
     }
   }
 
@@ -440,7 +447,7 @@ export class HfPage {
         this.renderRepo();
         break;
       case "open-repo": this.select(target.dataset.repo); break;
-      case "delete": this.deleteLocal(id, JSON.parse(target.dataset.names || "[]"), target); break;
+      case "delete": this.deletion.run(id, JSON.parse(target.dataset.names || "[]"), target); break;
       case "fetch-new": this.fetchNew(id, JSON.parse(target.dataset.paths || "[]"), target); break;
       case "checkpoint": {
         // The row the button names by its kind and its folder (issue #441); a button that names none downloads nothing.
@@ -694,6 +701,8 @@ export class HfPage {
       state.verify = null;
       this.renderRepo();
       if (job.error) this.toast(job.error);
+      // What the check read tells which of the files of one name a copy is, and the answer about the disk says it.
+      if (this.catalog.repo(id).files?.some(HfCopies.shares)) await this.refreshLocal(id);
     };
     tick();
   }
@@ -714,34 +723,11 @@ export class HfPage {
     const post = (url, opts) => (opts && opts.method === "POST" ? this.postJson(url, opts.body) : this.getJson(url));
     for (const path of paths) {
       const name = fileOf(path).name || path.split("/").pop();
-      const key = reportKeyFor(fresh, id, name) || path;
+      const key = reportKeyFor(fresh, id, name, path) || path;
       if (!(await stagedPost(post, (m) => this.toast(m), hfT, "/api/models/staged/download", key, btn, "mdlStagedStarting"))) return;
     }
     await this.downloads.adopt();
     this.renderRepo();
-  }
-
-  // The files `names` of a repository go from the models folder, every copy of each, by the one question and the one door of /models
-  // (model-deletion.js). First the page reads what may have changed since it opened: who names each file, and the language it speaks.
-  async deleteLocal(id, names, button) {
-    if (!names.length) return;
-    const facts = this.catalog.repo(id), refresh = () => this.refreshLocal(id);
-    const show = ({ head, lines, paths }, ok, danger) => {
-      const [title, ...rest] = [head, ...lines].filter(Boolean);
-      return this.dialog.confirm(title, paths.join("\n"), ok, danger, { lines: rest, notice: !danger });
-    };
-    const deletion = new ModelDeletion({
-      button, refresh,
-      rows: () => names.flatMap((name) => facts.localFiles[name]?.copies || []),
-      ask: (question) => show(question, hfT("deleteWord"), true),
-      tell: (notice) => show(notice, notice.ok, false),
-      toast: (words) => this.toast(words),
-      failed: (error) => this.toast(hfT("deleteFailed", { err: error.message })),
-    });
-    deletion.hold(true);
-    await Promise.all([refresh(), initLanguage(hfText.lang)]);
-    deletion.hold(false);
-    await deletion.run();
   }
 
   // ── the token ─────────────────────────────────────────────────────────────
@@ -1116,7 +1102,7 @@ export class HfPage {
   renderRepo() {
     const facts = this.activeId ? this.catalog.repo(this.activeId) : null;
     if (facts && this.pruneSelection(facts.id)) this.renderDock();
-    const state = facts ? { ...this.stateFor(facts.id), picks: this.downloads.picks(facts.id) } : {};
+    const state = facts ? { ...this.stateFor(facts.id), picks: this.downloads.picks(facts.id), deleting: this.deletion.going(facts.id), landing: (path) => this.deletion.landing(path) } : {};
     // The search of the engine IDs' picker, typed in, keeps its caret across the drawing (issue #720).
     const searching = FitPicker.typedIn(this.doc);
     this.paint(this.el.repo, this.view.html(facts, state));
@@ -1126,7 +1112,7 @@ export class HfPage {
   renderDock() {
     const visible = this.downloads.visible();
     this.el.dock.hidden = !visible;
-    this.paint(this.el.dock, visible ? this.downloads.html((repoId) => this.catalog.repo(repoId).localNames || new Set()) : "");
+    this.paint(this.el.dock, visible ? this.downloads.html((repoId, file, dir) => this.catalog.repo(repoId).writesOver(file, dir)) : "");
   }
 
   renderFrontier() {

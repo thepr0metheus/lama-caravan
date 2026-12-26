@@ -1410,6 +1410,10 @@ BREAKAGES = {
         ([], "static/hf.html",
          ' data-t="header-quants" data-title-i18n="quantsPageTitle quantsPageSub"',
          ' data-t="header-quants"'),
+        # A text of that bar whose key /hf's own table has not (issue #772): the way back would read the key…
+        ([], "static/hf.html", '<span data-i18n="boardPageName">', '<span data-i18n="quantsTableLead">'),
+        # …and one the table words otherwise than the other pages do.
+        ([], "static/js/hf-text.js", '    authLogout: "Выйти",', '    authLogout: "Выход",'),
         # The /hf modules ask their own table, not the shared one.
         ([], "static/js/hf-page.js",
          'error.message) || hfT("networkError"));', 'error.message) || hfT("networkErrorNeverDefined"));'),

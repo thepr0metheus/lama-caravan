@@ -1,7 +1,7 @@
 //! The Hugging Face page's routes.
 
 use crate::app::App;
-use crate::models::downloads::{DownloadFile, Downloads};
+use crate::models::downloads::{DownloadFile, Downloads, Landing};
 use crate::models::hf::HubBrowser;
 use crate::models::verify::{CheckpointCopy, ModelVerify};
 use crate::web::journal::Journalled;
@@ -167,7 +167,7 @@ impl HfRoutes {
         if files.iter().any(|file| file.source_url.is_some()) {
             return Err(AppError::new("use model import for external URLs"));
         }
-        if files.iter().any(|file| file.dest_dir.contains("..") || file.dest_dir.starts_with('/')) {
+        if files.iter().any(|file| !DownloadFile::folder_stays_inside(&file.dest_dir)) {
             h.ok(&json!({"ok": false, "error": "invalid destDir"}));
             return Ok(());
         }
@@ -176,9 +176,16 @@ impl HfRoutes {
             h.ok(&json!({"ok": false, "error": "invalid name"}));
             return Ok(());
         }
+        let files = match Landing::of(files) {
+            Ok(files) => files,
+            Err(words) => {
+                h.ok(&json!({"ok": false, "error": words}));
+                return Ok(());
+            }
+        };
         let models_dir = app.models_dir().to_string_lossy().into_owned();
         if !Flag::yes(body.get("replace")) {
-            let taken = Downloads::replaces_on_disk(&files, &models_dir);
+            let taken = files.taken(&app.models_dir());
             if !taken.is_empty() {
                 h.ok(&json!({"ok": false, "code": "exists", "files": taken, "error": format!("already on disk: {}", taken.join(", "))}));
                 return Ok(());

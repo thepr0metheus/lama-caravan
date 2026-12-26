@@ -1,13 +1,9 @@
 import { CaravanIcon } from "./caravan-icons.js";
-// Getting files onto the models disk from /hf: the selection, the plan of
-// where each file lands, the jobs on the server and the partials they left.
+// Getting files onto the models disk from /hf: the selection, the plan of where each file lands, the jobs on the server and the partials they left.
 //
-// The selection spans repositories and survives a new search. The plan shows,
-// before anything is sent, the folder each file lands in, whether the whole
-// selection fits the models disk and which files it would write over. Starting
-// sends one job per repository (the endpoint takes one repository id). Writing
-// over a file on disk and downloading more than fits both ask first, in the
-// page's own dialog; a declined question sends nothing.
+// The selection spans repositories and survives a new search. The plan shows, before anything is sent, the folder each file lands in, whether the
+// whole selection fits the models disk and which files it would write over. Starting sends one job per repository (the endpoint takes one repository
+// id). Writing over a file on disk and downloading more than fits both ask first, in the page's own dialog; a declined question sends nothing.
 //
 // Jobs are polled while they run, including while the server retries a dropped
 // connection. Cancel stops the job on the server; what it fetched comes back as
@@ -20,7 +16,8 @@ import { CaravanIcon } from "./caravan-icons.js";
 // once — the person goes there anyway, and found the way by asking. A job brought
 // back by a reload does not open it again; the row's button does, at any time.
 import { escapeHtml } from "./utils.js";
-import { HfFormat, hfT } from "./hf-text.js";
+import { HfFormat } from "./hf-format.js";
+import { hfT } from "./hf-text.js";
 //: This browser's own copy of the running jobs, for when the server list fails.
 const STORE_KEY = "hfDlJobs";
 //: How often a running job is asked about.
@@ -79,7 +76,7 @@ export class HfDownloads {
 
   static destDir(repoId, file) {
     const author = repoId.includes("/") ? repoId.split("/")[0] : "unknown";
-    return `${HfDownloads.modelOf(repoId)}/${author}/${file.quant || "default"}`;
+    return `${HfDownloads.modelOf(repoId)}/${author}/${file.variant || file.quant || "default"}`;
   }
 
   static checkpointDir(repoId, format) {
@@ -157,19 +154,18 @@ export class HfDownloads {
   }
 
   // Where everything lands, grouped by repository and folder, and which of it
-  // is already on disk by name. The server is the one that refuses to write
-  // over a file; this is the warning before the button, not the guard.
-  plan(localNamesOf) {
+  // writes over a file on the disk (`writesOver(repoId, file, dir)`). The server is the one
+  // that refuses to write over a file; this is the warning before the button, not the guard.
+  plan(writesOver = () => false) {
     const groups = [];
     const overwrite = [];
     for (const [repoId, picked] of this.selection) {
       const dirs = new Map();
-      const local = (localNamesOf && localNamesOf(repoId)) || new Set();
       for (const file of picked.values()) {
         const dir = HfDownloads.destDir(repoId, file);
         if (!dirs.has(dir)) dirs.set(dir, []);
         dirs.get(dir).push(file);
-        if (local.has(file.name)) overwrite.push(`${dir}/${file.name}`);
+        if (writesOver(repoId, file, dir)) overwrite.push(`${dir}/${file.name}`);
       }
       groups.push({ repoId, dirs: [...dirs.entries()].map(([dir, files]) => ({ dir, files })) });
     }
@@ -217,7 +213,7 @@ export class HfDownloads {
   }
 
   async launch(repoId, payload, fromSelection = true) {
-    const job = this.addJob({ repoId, title: repoId, totalFiles: payload.length, state: "starting" });
+    const job = this.addJob({ repoId, title: repoId, totalFiles: payload.length, state: "starting", paths: payload.map((f) => `${f.destDir}/${f.name}`) });
     this.jobsOpen = true;
     this.changed();
     let answer;
@@ -267,7 +263,7 @@ export class HfDownloads {
   // ── jobs ──────────────────────────────────────────────────────────────────
   addJob(fields) {
     const job = { uid: `dlj${++this.seq}`, jobId: null, repoId: "", title: "", totalFiles: 1, pct: 0, state: "starting",
-      idx: 0, file: "", filePct: 0, speed: 0, pace: 0, bytesDone: 0, bytesTotal: 0, error: "", pollError: "", access: null, ...fields };
+      idx: 0, file: "", paths: [], filePct: 0, speed: 0, pace: 0, bytesDone: 0, bytesTotal: 0, error: "", pollError: "", access: null, ...fields };
     this.jobs.push(job);
     return job;
   }
@@ -296,7 +292,7 @@ export class HfDownloads {
         this.dropJob(job);
         return;
       }
-      job.pollError = "";
+      job.pollError = ""; job.paths = s.filePaths || job.paths;
       job.pct = s.total_bytes > 0 ? Math.round((s.total_bytes_done / s.total_bytes) * 100)
         : (s.total_files > 0 ? Math.round((s.current_idx / s.total_files) * 100) : 0);
       if (s.status === "done") {
@@ -544,7 +540,7 @@ export class HfDownloads {
     let joined = 0;
     for (const j of answer.jobs) {
       if (!LIVE_STATES.includes(j.status) || !j.jobId || this.jobs.some((x) => x.jobId === j.jobId)) continue;
-      this.poll(this.addJob({ jobId: j.jobId, title: j.title || "", repoId: j.repo || "", totalFiles: j.total_files || 1, state: "resuming" }));
+      this.poll(this.addJob({ jobId: j.jobId, title: j.title || "", repoId: j.repo || "", totalFiles: j.total_files || 1, state: "resuming", paths: j.filePaths || [] }));
       joined += 1;
     }
     if (joined) {
@@ -610,11 +606,11 @@ export class HfDownloads {
     return this.count() > 0 || this.jobs.length > 0 || this.interrupted.length > 0;
   }
 
-  html(localNamesOf) {
+  html(writesOver) {
     const count = this.count();
     const bar = [];
     if (count) {
-      const plan = this.plan(localNamesOf);
+      const plan = this.plan(writesOver);
       const dirs = plan.groups.flatMap((g) => g.dirs.map((d) => `${d.dir}/`));
       const shownDirs = dirs.slice(0, 2).join(" · ") + (dirs.length > 2 ? ` +${dirs.length - 2}` : "");
       bar.push(`<span class="hfp-sel">${escapeHtml(hfT("selSummary", { n: count, size: HfFormat.bytes(plan.bytes) }))}</span>`
@@ -625,7 +621,7 @@ export class HfDownloads {
     bar.push(`<span class="grow"></span>`);
     if (this.jobs.length || this.interrupted.length) bar.push(this.jobsButtonHtml());
     let html = `<div class="hfp-dock-bar">${bar.join("")}</div>`;
-    if (count && this.detailsOpen) html += this.planHtml(localNamesOf);
+    if (count && this.detailsOpen) html += this.planHtml(writesOver);
     if (this.jobsOpen && (this.jobs.length || this.interrupted.length)) html += this.jobsHtml();
     return html;
   }
@@ -644,8 +640,8 @@ export class HfDownloads {
     return `<button type="button" class="hfp-btn${warn ? " is-warn" : ""}" data-act="jobs" data-t="hf-downloads-toggle" aria-expanded="${this.jobsOpen}">${CaravanIcon.html("download")} ${escapeHtml(parts.join(" · "))} ${this.jobsOpen ? CaravanIcon.html("up") : CaravanIcon.html("down")}</button>`;
   }
 
-  planHtml(localNamesOf) {
-    const plan = this.plan(localNamesOf);
+  planHtml(writesOver) {
+    const plan = this.plan(writesOver);
     const groups = plan.groups.map((g) => `<div class="hfp-plan-repo"><div class="hfp-plan-name">${escapeHtml(g.repoId)}</div>`
       + g.dirs.map((d) => `<div class="hfp-plan-dir">${escapeHtml(d.dir)}/</div>`
         + d.files.map((f) => `<div class="hfp-plan-file"><span class="hfp-plan-fn">${escapeHtml(f.name)}</span><span class="hfp-num">${escapeHtml(HfFormat.bytes(f.size))}</span>`

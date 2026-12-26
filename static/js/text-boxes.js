@@ -1,6 +1,6 @@
-// The boxes a page's texts are typed in (issue #772). One is open at a time, as on /models, and a text opened over another one threw away what was typed
-// there. Now the box that was left waits with its words, until a Save or a Cancel of its own. What a box opens over and where its words go is the page's to
-// say (machine-models.js `openText`, `saveText`).
+// The boxes a page's texts are typed in, a machine's page and /models (issue #772). One is open at a time, and a text opened over another one threw away what
+// was typed there. Now the box that was left waits with its words, until a Save or a Cancel of its own. What a box opens over and where its words go is the
+// page's to say (machine-models.js `openText`, `saveText`; models-page.js `openNote`, `saveNote`).
 
 /** A box over the text `field` of `model` — an engine's note is asked for by the engine's Permanent ID —: what is typed in it (`draft`), and whether a save of
  *  it is on its way (`saving`). `kept` is the text the caravan keeps, as the page knew it when the box opened. */

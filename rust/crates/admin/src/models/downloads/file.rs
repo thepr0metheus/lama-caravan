@@ -23,6 +23,9 @@ pub struct DownloadFile {
 }
 
 impl DownloadFile {
+    /// The library's folder of a file with no quant, under its model and its author.
+    pub const NO_QUANT: &'static str = "default";
+
     /// The file as a request's body says it. A request names no sum: a sum is what the controller read in a source's table, and a page
     /// that could say one could say it wrong.
     pub fn of(raw: &Value) -> Self {
@@ -88,15 +91,22 @@ impl DownloadFile {
         Self::is_plain_name(&self.name) && Self::folder_stays_inside(&self.dest_dir)
     }
 
-    /// The library's folder of a repository's file: `<model>/<author>/<quant>`, `default` with no quant, `unknown` with no author. It is
-    /// the /hf page's rule (`HfDownloads.destDir`, static/js/hf-downloads.js), here for a download the controller places itself (an
-    /// agent's, issue #291): both copies run the one table of cases, `scripts/fixtures/hf-dest-dir-cases.json`.
-    pub fn library_folder(repo: &str, quant: &str) -> String {
+    /// The folder of a file that has none of its own, under its model and its author: its quant, `default` with no quant. Before issue #772 every file of one
+    /// name landed there, so it tells none of them (`Namesakes::mark`).
+    pub fn shared_folder(quant: &str) -> &str {
+        if quant.is_empty() { Self::NO_QUANT } else { quant }
+    }
+
+    /// The library's folder of a repository's file: `<model>/<author>/<quant>`, `default` with no quant, `unknown` with no author; the
+    /// folder of its own (`variant`, `Namesakes`) where another file of the repository has its name. It is the /hf page's rule
+    /// (`HfDownloads.destDir`, static/js/hf-downloads.js), here for a download the controller places itself (an agent's, issue #291):
+    /// both copies run the one table of cases, `scripts/fixtures/hf-dest-dir-cases.json`.
+    pub fn library_folder(repo: &str, variant: &str, quant: &str) -> String {
         let author = if repo.contains('/') { repo.split('/').next().unwrap_or("") } else { "unknown" };
         // absent-ok: a split yields at least one part, so the repository itself never stands in.
         let model = repo.rsplit('/').next().unwrap_or(repo);
-        let quant = if quant.is_empty() { "default" } else { quant };
-        format!("{model}/{author}/{quant}")
+        let folder = if variant.is_empty() { Self::shared_folder(quant) } else { variant };
+        format!("{model}/{author}/{folder}")
     }
 }
 
@@ -149,7 +159,8 @@ mod tests {
         let cases = cases["cases"].as_array().unwrap();
         assert!(cases.len() >= 5, "the table is read, not skipped");
         for case in cases {
-            let said = DownloadFile::library_folder(case["repo"].as_str().unwrap(), case["quant"].as_str().unwrap());
+            let variant = case["variant"].as_str().unwrap_or_default();
+            let said = DownloadFile::library_folder(case["repo"].as_str().unwrap(), variant, case["quant"].as_str().unwrap());
             assert_eq!(said, case["folder"].as_str().unwrap(), "{case}");
         }
     }

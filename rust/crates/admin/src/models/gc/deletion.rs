@@ -16,7 +16,9 @@ use crate::fleet::scout::Unmet;
 use crate::fleet::start::ScoutStart;
 use crate::models::walk::{RelPath, Resolved};
 use plumbing::log::Log;
+use removed::{Held, Removed};
 
+mod removed;
 #[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
@@ -40,23 +42,33 @@ impl Agreed {
         names.map(Self::Named).ok_or_else(|| AppError::new("withCells must be true, or a list of assemblies as host:cell"))
     }
 
-    /// Who of `who`, all that name one file, it was not agreed to lose: in words; none where the file may go with them all.
-    fn against(&self, who: &BTreeSet<String>) -> Option<String> {
+    /// Who of `who`, all that name one file, it was not agreed to lose; none where the file may go with them all. The controller's own launch
+    /// config is said alone: it is no assembly, so nobody can agree to lose it.
+    fn against(&self, who: &BTreeSet<String>) -> Option<Vec<String>> {
         if who.contains(References::OWN_CONFIG) {
-            return Some("the controller's own launch config".to_string());
+            return Some(vec![References::OWN_CONFIG.to_string()]);
         }
         let unasked = |one: &&String| match self {
             Self::Nobody => true,
             Self::Everybody => false,
             Self::Named(names) => !names.contains(*one),
         };
-        let left: Vec<&str> = who.iter().filter(unasked).map(String::as_str).collect();
-        (!left.is_empty()).then(|| left.join(", "))
+        let left: Vec<String> = who.iter().filter(unasked).cloned().collect();
+        (!left.is_empty()).then_some(left)
+    }
+
+    /// `marks` in a sentence of the controller: as they are, and its own launch config in words, for its mark says nothing to a reader.
+    fn sentence(marks: &[String]) -> String {
+        let one = |mark: &String| {
+            if mark == References::OWN_CONFIG { "the controller's own launch config".to_string() } else { mark.clone() }
+        };
+        marks.iter().map(one).collect::<Vec<_>>().join(", ")
     }
 
     /// The refusal of the whole list for `rel`, which `against` names too. A page's question no longer says what is there: the page reads
     /// the list again and asks anew (`StaleCopy::is`).
-    fn refusal(&self, rel: &str, against: &str) -> AppError {
+    fn refusal(&self, rel: &str, against: &[String]) -> AppError {
+        let against = Self::sentence(against);
         match self {
             Self::Nobody => {
                 AppError::with_status(format!("refusing to delete a referenced model: {rel} (needed by {against})"), 409)
@@ -122,42 +134,13 @@ impl Picked {
 
     fn held(&self) -> Held {
         if self.is_folder {
-            return Held { files: Walker::files(&self.target).len(), size: ModelArtifacts::folder_weight(&self.target).0 };
+            let there = Walker::files(&self.target);
+            let files = there.iter().filter_map(|(path, _)| Walker::relative(path, &self.target)).collect();
+            return Held { files, size: ModelArtifacts::folder_weight(&self.target).0 };
         }
+        let itself = |meta: std::fs::Metadata| Held { files: vec![self.clean.clone()], size: meta.size() as i64 };
         // absent-ok: a file that is not there weighs nothing.
-        std::fs::symlink_metadata(&self.target).map(|meta| Held { files: 1, size: meta.size() as i64 }).unwrap_or_default()
-    }
-}
-
-/// What lies at a path: how many files and links, a hidden one too, and what they weigh.
-#[derive(Debug, Clone, Copy, Default)]
-struct Held {
-    files: usize,
-    size: i64,
-}
-
-/// What came of taking a path off the disk, with what went weighed.
-#[derive(Debug)]
-enum Removed {
-    /// It was not there.
-    NotThere,
-    Whole(i64),
-    /// Files of the folder are gone, and the disk refused the rest (#768): what stays is no whole model.
-    InPart(i64, std::io::Error),
-    /// The disk refused it, and nothing of it is gone.
-    Nothing(std::io::Error),
-}
-
-impl Removed {
-    /// What a refusal of the disk came to, by what lay there before it and what lies there since.
-    fn refused(error: std::io::Error, before: Held, since: Held) -> Self {
-        if error.kind() == std::io::ErrorKind::NotFound {
-            Self::NotThere
-        } else if since.files < before.files {
-            Self::InPart((before.size - since.size).max(0), error)
-        } else {
-            Self::Nothing(error)
-        }
+        std::fs::symlink_metadata(&self.target).map(itself).unwrap_or_default()
     }
 }
 
@@ -245,10 +228,10 @@ impl<'gc> Deletion<'gc> {
                 self.deleted.push(pick.rel.clone());
                 self.freed += size;
             }
-            Removed::InPart(size, error) => {
-                self.freed += size;
+            Removed::InPart { freed, left, error } => {
+                self.freed += freed;
                 self.shelf = Rc::new(self.gc.shelf());
-                return self.keep(pick, Self::in_part(&who, &error));
+                return self.keep_rest(pick, Self::in_part(self.called(&who), &error), &left);
             }
             Removed::Nothing(error) => {
                 self.shelf = Rc::new(self.gc.shelf());
@@ -259,9 +242,14 @@ impl<'gc> Deletion<'gc> {
         who.iter().for_each(|owner| self.forget(owner));
     }
 
-    /// Why a folder stayed in part, `who` being the assemblies that stay with it: their model is not whole any more.
-    fn in_part(who: &BTreeSet<String>, error: &std::io::Error) -> AppError {
-        let (why, cells) = (error.to_string(), who.iter().map(String::as_str).collect::<Vec<_>>().join(", "));
+    /// `cells` as a person knows them (`Called`): so the page's words of a file that stayed name them. Its `error`, and the request, say their marks.
+    fn called<'mark>(&self, cells: impl IntoIterator<Item = &'mark String>) -> String {
+        Called::of(self.gc.app).say(cells)
+    }
+
+    /// Why a folder stayed in part, `cells` being the assemblies that stay with it (`called`): their model is not whole any more.
+    fn in_part(cells: String, error: &std::io::Error) -> AppError {
+        let why = error.to_string();
         let said = AppError::with_status(format!("only a part of it is gone, and the model is not whole any more: {why}"), 500);
         if cells.is_empty() {
             said.said("gcKeptInPart", [("why", why)])
@@ -278,16 +266,16 @@ impl<'gc> Deletion<'gc> {
             let found = self.gc.references_over(Rc::clone(&self.shelf));
             let who = self.losing(&Owners::of(&found), pick);
             if let Some(against) = self.agreed.against(&who) {
-                return Err(self.unasked(pick, against));
+                return Err(self.unasked(pick, &against));
             }
             let asked = self.stops.len();
-            let runs: Vec<(&str, String)> =
-                who.iter().filter_map(|owner| self.stop(owner).err().map(|why| (owner.as_str(), why))).collect();
+            let runs: Vec<(&String, String)> =
+                who.iter().filter_map(|owner| self.stop(owner).err().map(|why| (owner, why))).collect();
             if !runs.is_empty() {
-                let cells = runs.iter().map(|(owner, _)| *owner).collect::<Vec<_>>().join(", ");
-                let why = runs.iter().map(|(_, why)| why.as_str()).collect::<Vec<_>>().join("; ");
-                let refused = AppError::with_status(format!("{cells} did not stop: {why}"), 502);
-                return Err(refused.said("gcKeptRunning", [("cells", cells), ("why", why)]));
+                let (cells, why): (Vec<&String>, Vec<&str>) = runs.iter().map(|(owner, why)| (*owner, why.as_str())).unzip();
+                let (marks, why) = (cells.iter().map(|cell| cell.as_str()).collect::<Vec<_>>().join(", "), why.join("; "));
+                let refused = AppError::with_status(format!("{marks} did not stop: {why}"), 502);
+                return Err(refused.said("gcKeptRunning", [("cells", self.called(cells)), ("why", why)]));
             }
             if self.stops.len() == asked {
                 return Ok(if who.is_empty() { who } else { self.losing(&Owners::for_good(&found), pick) });
@@ -296,21 +284,35 @@ impl<'gc> Deletion<'gc> {
     }
 
     /// Why `pick` stays for `against`, whom the question did not name. Files of its name went before it, and what tells it now is the name: it was nobody's
-    /// when the list was checked, and nothing was saved since (`Shelf::is_told_by_name`). Or an assembly came to name it.
-    fn unasked(&self, pick: &Picked, against: String) -> AppError {
+    /// when the list was checked, and nothing was saved since (`Shelf::is_told_by_name`). Or an assembly came to name it, or the controller's own launch
+    /// config: that one has no name to put into their words, so a page says it in words of its own.
+    fn unasked(&self, pick: &Picked, against: &[String]) -> AppError {
         let found = self.gc.references_over(Rc::clone(&self.checked));
-        match self.agreed.against(&self.losing(&Owners::of(&found), pick)) {
-            None => AppError::with_status(format!("it is the last file of its name, and {against} finds it by the name"), 409)
-                .said("gcKeptLast", [("cells", against)]),
-            Some(named) => AppError::with_status(format!("{named} names it since the deletion was asked for"), 409)
-                .said("gcKeptNamed", [("cells", named)]),
-        }
+        let named = self.agreed.against(&self.losing(&Owners::of(&found), pick));
+        let (key, who) = named.as_deref().map_or(("gcKeptLast", against), |named| ("gcKeptNamed", named));
+        let marks = Agreed::sentence(who);
+        let why = if named.is_some() {
+            format!("{marks} names it since the deletion was asked for")
+        } else {
+            format!("it is the last file of its name, and {marks} finds it by the name")
+        };
+        let (key, cells) = match who {
+            [own] if own == References::OWN_CONFIG => ("diskNeededByConfig", None),
+            _ => (key, Some(("cells", self.called(who)))),
+        };
+        AppError::with_status(why, 409).said(key, cells)
     }
 
     fn keep(&mut self, pick: &Picked, why: AppError) {
         let mut row = json!({"path": pick.rel});
         Coerce::extend(&mut row, &why.answer());
         self.kept.push(row);
+    }
+
+    /// `pick`, a folder, kept as the files still in it, `left`. The answer names them: they are no whole model, so no list of a page may show them (issue #772).
+    fn keep_rest(&mut self, pick: &Picked, why: AppError, left: &[String]) {
+        self.keep(pick, why);
+        self.kept.last_mut().into_iter().for_each(|row| Coerce::put(row, "left", json!(left)));
     }
 
     /// The machine and the cell "host:cell" names.

@@ -7,8 +7,9 @@ use crate::models::folder::ModelFolder;
 use crate::models::walk::RelPath;
 use rules::Coerce;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::io::{self, ErrorKind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Where the file is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +46,48 @@ impl FileTrace {
     }
 }
 
+/// One look over a store for a file of this name and size, wherever it lies now.
+struct Search<'look> {
+    name: &'look str,
+    bytes: Option<u64>,
+    /// Whether the store holds a file at all: one that holds none may be a disk that is away.
+    held: bool,
+    elsewhere: bool,
+    /// The folders read, each by its real place: links may lead to one folder twice, and back to one the look came through.
+    read: BTreeSet<PathBuf>,
+}
+
+impl Search<'_> {
+    /// Every file under `folder` that is not hidden, through its links too: a folder behind a link is a folder of the store (issue #772). `real` is
+    /// its real place. A link that leads nowhere is an error where the file may lie behind it: it may be a folder's, or the file's own.
+    fn through(&mut self, folder: &Path, real: PathBuf) -> io::Result<()> {
+        if !self.read.insert(real.clone()) {
+            return Ok(());
+        }
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if ModelArtifacts::hidden(&name) {
+                continue;
+            }
+            let (path, kind) = (entry.path(), entry.file_type()?);
+            let leads = if kind.is_symlink() { path.metadata().map(|there| there.is_dir()) } else { Ok(kind.is_dir()) };
+            match leads {
+                Ok(true) if !kind.is_symlink() => self.through(&path, real.join(entry.file_name()))?,
+                Ok(true) if StoreProbeChild::hides(&path) => return Err(ErrorKind::NotFound.into()),
+                Ok(true) => self.through(&path, path.canonicalize()?)?,
+                Ok(false) => {
+                    self.held = true;
+                    self.elsewhere |= name == self.name && path.metadata().is_ok_and(|file| Some(file.len()) == self.bytes);
+                }
+                Err(error) if name == self.name || !RelPath::ends_as_a_file(&name) => return Err(error),
+                Err(_) => self.held = true,
+            }
+        }
+        Ok(())
+    }
+}
+
 impl StoreProbeChild {
     /// The answer: the store's mark, and where the file is.
     pub(super) fn trace(&self, marker: Option<Value>) -> Value {
@@ -56,19 +99,14 @@ impl StoreProbeChild {
         let root = Path::new(&self.root);
         let rel = Coerce::text(self.args.get("rel"));
         let bytes = self.args.get("bytes").and_then(Value::as_u64);
-        let mut held = false;
-        let mut elsewhere = false;
         for end in std::iter::once("").chain(ModelFolder::PARTIAL) {
             if !Self::is_absent(root, &format!("{rel}{end}"))? {
                 return Ok(FileTrace::Unknown);
             }
         }
-        Self::files_under(root, &mut |path| {
-            held = true;
-            elsewhere |= path.file_name().is_some_and(|name| name.to_string_lossy() == RelPath::name(&rel))
-                && path.metadata().is_ok_and(|meta| Some(meta.len()) == bytes);
-        })?;
-        Ok(match (held, elsewhere) {
+        let mut search = Search { name: RelPath::name(&rel), bytes, held: false, elsewhere: false, read: BTreeSet::new() };
+        search.through(root, root.canonicalize()?)?;
+        Ok(match (search.held, search.elsewhere) {
             (false, _) => FileTrace::Unknown,
             (true, true) => FileTrace::Elsewhere,
             (true, false) => FileTrace::Nowhere,
@@ -76,33 +114,20 @@ impl StoreProbeChild {
     }
 
     /// Whether nothing lies at `rel` under `root`. A place that cannot be looked at is an error, not an empty one. Nor is it absent behind a folder
-    /// that is a link and does not read, or reads as empty: the disk it leads to may be away just now.
+    /// that hides it (`hides`).
     fn is_absent(root: &Path, rel: &str) -> io::Result<bool> {
         let path = root.join(rel);
-        let hides = |at: &Path| at.is_symlink() && !at.read_dir().is_ok_and(|mut inside| inside.next().is_some());
         match path.symlink_metadata() {
             Ok(_) => Ok(false),
             Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-                Ok(!path.ancestors().take_while(|at| *at != root).any(hides))
+                Ok(!path.ancestors().take_while(|at| *at != root).any(Self::hides))
             }
             Err(error) => Err(error),
         }
     }
 
-    /// Every file under `folder` that is not hidden, a link to one among them; links to folders are not followed.
-    fn files_under(folder: &Path, each: &mut dyn FnMut(&Path)) -> io::Result<()> {
-        for entry in std::fs::read_dir(folder)? {
-            let entry = entry?;
-            if ModelArtifacts::hidden(&entry.file_name().to_string_lossy()) {
-                continue;
-            }
-            let path = entry.path();
-            if entry.file_type()?.is_dir() {
-                Self::files_under(&path, each)?;
-            } else {
-                each(&path);
-            }
-        }
-        Ok(())
+    /// Whether the folder at `at` is a link and does not read, or reads as empty: the disk it leads to may be away just now.
+    fn hides(at: &Path) -> bool {
+        at.is_symlink() && !at.read_dir().is_ok_and(|mut inside| inside.next().is_some())
     }
 }
