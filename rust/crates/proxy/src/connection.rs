@@ -46,6 +46,10 @@ impl<'a> Connection<'a> {
         };
         let settings = self.proxy.settings.current();
         head.target = Front::plain_target(&head.target);
+        // The port is the controller's to close, and it does a moment after the file says so: nobody is served meanwhile (#772).
+        if settings.closed && self.proxy.config.keeper.is_some() {
+            return self.refuse(&head, None, &EntryRefusal::closed());
+        }
         match Front::before_body(&settings, &head, self.proxy.clock.epoch() as i64) {
             BeforeBody::ReadBody(route, body_for) => self.read_body_and_go_on(&settings, &head, &route, body_for, source),
             BeforeBody::Answer(answer) => self.answer(&answer),
@@ -141,5 +145,51 @@ impl<'a> Connection<'a> {
             return KeyEntry::PROBE_CLIENT.to_string();
         }
         ClientAddress::of(&self.peer, forwarded.as_deref(), head.headers.get(ClientAddress::REAL_IP).as_deref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::ProxyConfig;
+    use std::io::Read;
+    use std::net::TcpListener;
+
+    /// The first line a client with a good key hears that asks `proxy` for its models.
+    fn heard(proxy: &Proxy) -> String {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut near = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (far, peer) = listener.accept().unwrap();
+        near.write_all(b"GET /v1/models HTTP/1.1\r\nAuthorization: Bearer k\r\n\r\n").unwrap();
+        Connection::new(proxy, far, peer).serve();
+        let mut told = String::new();
+        near.read_to_string(&mut told).unwrap();
+        told.lines().next().unwrap().to_string()
+    }
+
+    /// The clients' file did not read, and the entry opened to say so, closed though a person had it. The file was repaired, and for the half second until the
+    /// controller closed the port the clients with a good key were answered (issue #772).
+    #[test]
+    fn a_closed_entry_answers_nobody_while_its_port_is_open() {
+        const OPEN: &str =
+            r#"{"routes": [{"label": "one", "id": "client-one", "kind": "consumer", "apiKey": "k"}], "entry": {"port": 23456}}"#;
+        const CLOSED: &str =
+            r#"{"routes": [{"label": "one", "id": "client-one", "kind": "consumer", "apiKey": "k"}], "entry": {}}"#;
+        for (name, keeper, of_closed) in [("kept", "4242", "503 Service Unavailable"), ("by-hand", "", "200 OK")] {
+            let folder = std::env::temp_dir().join(format!("caravan-closed-{name}-{}", std::process::id()));
+            let config = ProxyConfig::from_lookup(|said| match said {
+                "CARAVAN_DATA_DIR" => Some(folder.to_string_lossy().into_owned()),
+                "CARAVAN_RUST_ENTRY_PORT" => Some("23456".to_string()),
+                "CARAVAN_PROXY_KEEPER" => Some(keeper.to_string()),
+                _ => None,
+            });
+            let proxy = Proxy::new(config.unwrap());
+            std::fs::create_dir_all(proxy.config.proxies_file.parent().unwrap()).unwrap();
+            for (text, said) in [("{", "503 Service Unavailable"), (CLOSED, of_closed), (OPEN, "200 OK"), (CLOSED, of_closed)] {
+                std::fs::write(&proxy.config.proxies_file, text).unwrap();
+                assert_eq!(heard(&proxy), format!("HTTP/1.1 {said}"), "{name}: {text}");
+            }
+            std::fs::remove_dir_all(&folder).unwrap();
+        }
     }
 }

@@ -87,12 +87,36 @@ impl Planted {
             book["participants"]["test-run"] = json!({"id":"test-run","name":"Blue sk-zq7-nickname",
                 "cell":Self::FIELDS,"file":"sk-zq7-folder/default/weight.gguf","engine":"river","passes":0,"thinking":null});
             book["results"]["test-run"] = json!({"t1-1":{"mark":"yes","seconds":1,"version":"old","testedAt":"2026-01-02"}});
+            Self::judged(book, now);
             book["changes"] = json!([{"id":1,"by":by,"at":now,"categories":["code"],"action":"tasks","ids":["t1-1"]}]);
             book["revision"] = json!(1);
             Ok(Value::Null)
         })
         .unwrap();
         door.app.answers.plant("sk-zq7-kept-answer", &format!("t1-1@{now}"));
+        Self::judging(door, now);
+    }
+
+    /// A category that judges check: one answer they scored, the judge's name and model with it, and one that waits.
+    fn judged(book: &mut Value, now: i64) {
+        book["nominations"]["logic"]["check"] = json!("judges");
+        for (id, spoiled) in [("t1-2", "zq7-spoiled-one"), ("t1-3", "zq7-spoiled-two")] {
+            book["tasks"][id] = json!({"id":id,"nomination":"logic","by":{"user":"admin"},"at":now,"text":"Tell why.",
+                "rule":"10 for whoever names sk-zq7-rule","spoiled":[spoiled]});
+        }
+        let said = json!({"agent":"Umber sk-zq7-judge","model":"river sk-zq7-judge-model","score":8,"round":1});
+        book["results"]["test-run"]["t1-2"] =
+            json!({"mark":"pending","seconds":2,"version":"old","testedAt":"2026-01-02","said":[said]});
+        book["results"]["test-run"]["t1-3"] = json!({"mark":"pending","seconds":2,"version":"old","testedAt":"2026-01-02"});
+    }
+
+    /// A round over the answer that waits, one judge of it at work. Its file holds nothing but the judge's name and model that is not shut.
+    fn judging(door: &Door, now: i64) {
+        let lock = crate::nominations::Answers::of(&door.app).name().unwrap();
+        let seat = json!({"name":"Umber sk-zq7-seat","named":now,"model":"river sk-zq7-seat-model","order":"zq7-seat-order",
+            "key":{"mark":"zq7-seat-mark","pack":"zq7-seat-pack"},"scores":{"1":"zq7-seat-score"}});
+        door.app.judging.plant(json!({"id":1,"nomination":"logic","kind":"waiting","word":"zq7-round-word","lock":lock,"at":now,
+            "until":now + 9_000,"of":2,"questions":[format!("t1-3@{now}")],"deal":"zq7-round-deal","judges":[seat]}));
     }
 
     /// What the owner wrote of a model and of an engine, with a key in it: a text keeps its words, so a key there is known by its first letters alone.
@@ -219,16 +243,14 @@ impl Planted {
                            "updatedAt": null}]})
     }
 
-    /// The files that lie beside the settings: the script of the controller's own server, a copy of a build's settings, the accounts, the journal of
-    /// the proxies and what they do now.
+    /// The files that lie beside the settings: the script of the controller's own server, the accounts, the journal of the proxies and what
+    /// they do now.
     fn files(door: &Door, now: i64) {
         let paths = &door.app.paths;
         std::fs::create_dir_all(paths.start_script.parent().unwrap()).unwrap();
         let script =
             "# BEGIN LLAMA CONFIG\nAPI_KEY=\"zq7-script-key\"\nEXTRA_ARGS=\"--hf-token zq7-script-extra\"\n# END LLAMA CONFIG\n";
         std::fs::write(&paths.start_script, script).unwrap();
-        let copy = json!({"savedAt": "2026-12-25", "name": "copy", "config": {"MODEL_FILE": "maker/a.gguf", "API_KEY": "zq7-copy-key", "ENV": "A=zq7-copy-env"}});
-        put_down(&paths.server_backups_dir.join("box/target/one.json"), &copy);
         let account = json!({"id": "openrouter-main", "kind": "openrouter", "name": "Main", "authMode": "apiKey", "enabled": true,
                              "baseUrl": "http://me:zq7-base-password@127.0.0.1:9/zq7-base-path?api_key=zq7-base-parameter",
                              "oauthConfig": {"tokenUrl": "http://me:zq7-token-password@127.0.0.1:9/token", "clientId": "zq7-client-id"}});

@@ -5,13 +5,14 @@
 //! the pools' file took every pool from the board and from the clients (issue #769). A file that does not read says nothing: it does not say "none". Nor
 //! does one that was there and is gone: renamed for a minute it was taken for a first start, and the first edit wrote a file of that edit alone.
 
+use crate::one_look::OneLook;
 use crate::reading::{Reading, Unread, Written};
 use serde_json::Value;
 use std::fmt;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 /// What tells one state of a file from another: its inode, the time of its last change and its size. The change is of its text or of its rights: a file
 /// whose rights were taken away holds the same text, was written at the same time, and does not read.
@@ -40,7 +41,7 @@ impl Look {
 }
 
 /// The last look, and the state of the file it was made of; no state for a file that is to be read again whatever its stamp says.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Held {
     stamp: Option<Stamp>,
     look: Look,
@@ -50,7 +51,7 @@ struct Held {
 pub struct FollowedFile {
     path: PathBuf,
     say: SayLine,
-    held: Mutex<Held>,
+    looks: OneLook<Held>,
 }
 
 /// One of these files holds the API keys: what it said is in no line of a log.
@@ -63,7 +64,7 @@ impl fmt::Debug for FollowedFile {
 impl FollowedFile {
     /// The file at `path`. That it stopped reading, and that it reads again, is told `say` once.
     pub fn new(path: PathBuf, say: SayLine) -> Self {
-        Self { path, say, held: Mutex::default() }
+        Self { path, say, looks: OneLook::default() }
     }
 
     /// Where it lives.
@@ -78,11 +79,21 @@ impl FollowedFile {
 
     /// The file as it is now. One `stat` while it stays the same.
     pub fn look(&self) -> Look {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        self.looks.now(|last| self.seen(last)).look
+    }
+
+    /// The same for a client's request: it does not stand in line behind the others for a disk that does not answer, and goes by the last look then (#772).
+    pub fn look_soon(&self) -> Look {
+        self.looks.soon(|last| self.seen(last)).look
+    }
+
+    fn seen(&self, last: Option<Held>) -> Held {
+        // absent-ok: before the first look nothing is known of the file.
+        let mut held = last.unwrap_or_default();
         // Taken before the reading: a file changed in between has another stamp at the next look.
         let stamp = self.stamp();
         if stamp.is_some() && held.stamp == stamp {
-            return held.look.clone();
+            return held;
         }
         let reading = Reading::of(&self.path);
         // A file that is not given may be given in a moment, with the same stamp.
@@ -100,7 +111,7 @@ impl FollowedFile {
         // absent-ok: no look before this one is the look numbered 0, of a file nobody has read.
         let number = held.look.number + u64::from(!same);
         held.look = Look { document, unread, number };
-        held.look.clone()
+        held
     }
 
     /// The document and its text as the disk holds them at this moment: what a change starts from, for the last look may be of before. None for a file that
@@ -125,12 +136,17 @@ impl FollowedFile {
 
     /// The line of a file that stopped reading, or that reads again.
     fn line(&self, unread: Option<&Unread>, known: bool) -> String {
-        let Some(Unread { file, why, .. }) = unread else {
+        let Some(unread) = unread else {
             let name = Unread::of(&self.path, String::new()).file;
             return format!("settings: {name} reads again");
         };
         let meanwhile = if known { "what it said last stays in force" } else { "it has not read once since this start" };
-        format!("settings: {file} does not read ({why}): {meanwhile}")
+        format!("settings: {unread}: {meanwhile}")
+    }
+
+    /// Says `words` where the file's own lines are said: in the log of the program that reads it.
+    pub fn tell(&self, words: &str) {
+        (self.say)(words);
     }
 }
 
@@ -139,6 +155,7 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::os::unix::fs::PermissionsExt;
+    use std::sync::Mutex;
 
     struct Place {
         folder: PathBuf,
@@ -278,7 +295,7 @@ mod tests {
         fs::rename(place.file.path(), &aside).unwrap();
         fs::create_dir(place.file.path()).unwrap();
         assert_eq!(place.seen(), (json!({"list": [1]}), false), "not given: what it said last");
-        assert!(place.file.held.lock().unwrap().stamp.is_none(), "and asked for again, whatever its stamp");
+        assert!(place.file.looks.last().unwrap().stamp.is_none(), "and asked for again, whatever its stamp");
         (0..20).for_each(|_| drop(place.seen()));
         assert_eq!(place.lines().len(), 1, "read again at each look, it is one breakage and one line of the log");
         fs::remove_dir(place.file.path()).unwrap();

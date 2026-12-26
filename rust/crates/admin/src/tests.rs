@@ -60,6 +60,32 @@ pub fn put_down(path: &Path, document: &Value) {
     std::fs::write(path, document.to_string()).unwrap();
 }
 
+/// Stands in the way of every write of a file by one thread while it lives: a folder in the place of the file the write goes through first
+/// (`files::AtomicFile`). A folder closed for writes would stop nobody where the tests run as root.
+pub struct InTheWay(PathBuf);
+
+impl InTheWay {
+    /// Of the writes of `path` by this thread, from now on.
+    pub fn of(path: &Path) -> Self {
+        let place = Self::place(path);
+        std::fs::create_dir(&place).unwrap();
+        Self(place)
+    }
+
+    /// Where it stands, for a hand that puts it there later and takes it away.
+    pub fn place(path: &Path) -> PathBuf {
+        let thread: String = format!("{:?}", std::thread::current().id()).chars().filter(char::is_ascii_digit).collect();
+        let name = path.file_name().unwrap().to_string_lossy();
+        path.with_file_name(format!("{name}.{}.{thread}.tmp", std::process::id()))
+    }
+}
+
+impl Drop for InTheWay {
+    fn drop(&mut self) {
+        std::fs::remove_dir(&self.0).unwrap();
+    }
+}
+
 thread_local! {
     static DOCUMENTS: Cell<usize> = const { Cell::new(0) };
     static RIGHTS_HELD: Cell<bool> = const { Cell::new(false) };
@@ -135,7 +161,7 @@ impl Drop for RightsHeld {
 
 /// Another hand that changes `admin.json`, or the accounts, at the worst moment for whoever looks at them, decides, and writes under a lock of its own: after
 /// the last look and before that write (#763). Two threads meet there by luck, so the one that writes does the other's work too, as it asks for the lock. The
-/// controller's own build has none of this.
+/// controller's own build has none of this. A deletion of a model uses it after the last look at who names the file (#772).
 ///
 /// The value is the hand: gone, it does nothing any more.
 pub struct Meanwhile(());

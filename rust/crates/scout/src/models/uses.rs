@@ -42,8 +42,7 @@ impl CacheKeep {
     }
 }
 
-/// The setting: how much a shelf's models may take in all, in bytes. The model cache's is `None` until the operator chooses — a size nobody chose is not made up for him; the SSD cache
-/// has one from the start, the owner's 300 GB (shelf.rs).
+/// The model cache's setting in bytes. On the SSD shelf the old figure is reported for compatibility only.
 pub struct CacheBudget {
     state: Arc<ScoutState>,
     key: &'static str,

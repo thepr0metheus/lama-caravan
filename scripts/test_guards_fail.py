@@ -699,9 +699,9 @@ BREAKAGES = {
          "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {",
          "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {\n        let _ = ConfigField::word(&app.config, \"CTX_SIZE\");"),
         # …by one of the named readers of `BuildFields`, in a file that read none: the name in a string is the read, whoever gives it.
-        ([], "rust/crates/admin/src/fleet/backups.rs",
-         'out.insert("ctxSize".to_string(), json!(Coerce::text(Field::CTX_SIZE.in_value(config))));',
-         'out.insert("ctxSize".to_string(), json!(Coerce::text(Field::CTX_SIZE.in_value(config)))); let _ = fields.get_named("CTX_SIZE");'),
+        ([], "rust/crates/admin/src/fleet/engine_cells.rs",
+         "let model = Coerce::stripped(Field::ENGINE_MODEL.in_value(config));",
+         'let model = Coerce::stripped(Field::ENGINE_MODEL.in_value(config)); let _ = fields.get_named("CTX_SIZE");'),
         # The page reads a field by a property, by a string key, and in a file that read none.
         ([], "static/js/launch-cards.js", "alias?.role === AliasRoles.CONTEXT", "alias?.role === AliasRoles.CONTEXT && config.CTX_SIZE"),
         ([], "static/js/launch-cards.js", "alias?.role === AliasRoles.CONTEXT", 'alias?.role === AliasRoles.CONTEXT && fields["CTX_SIZE"]'),
@@ -718,9 +718,9 @@ BREAKAGES = {
                             "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {",
                             "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {\n        let _ = env.get(\"LLAMA_HOME\");")])),
         # The typed way is no read by a name: a `Field` is a constant of the program, and a misspelt one does not compile.
-        ([], AllowedEdits([("rust/crates/admin/src/fleet/backups.rs",
-                            'out.insert("ctxSize".to_string(), json!(Coerce::text(Field::CTX_SIZE.in_value(config))));',
-                            'out.insert("ctxSize".to_string(), json!(Coerce::text(Field::CTX_SIZE.in_value(config)))); let _ = Field::PORT.in_value(config);')])),
+        ([], AllowedEdits([("rust/crates/admin/src/fleet/engine_cells.rs",
+                            "let model = Coerce::stripped(Field::ENGINE_MODEL.in_value(config));",
+                            "let model = Coerce::stripped(Field::ENGINE_MODEL.in_value(config)); let _ = Field::PORT.in_value(config);")])),
         # A constant of a class has the shape of a property and is not a read of a config.
         ([], AllowedEdits([("static/js/launch-cards.js", "alias?.role === AliasRoles.CONTEXT", "alias?.role === AliasRoles.CTX_SIZE")])),
     ],
@@ -766,8 +766,8 @@ BREAKAGES = {
               ("rust/crates/admin/src/lib.rs", "pub mod app;\n",
                '#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\n#[path = "routes/journal_tests.rs"]\nmod journal_tests;\npub mod app;\n')]),
         # The same by main.rs: the second half is the library's tests, and the program is not in it.
-        ([], [("rust/crates/admin/src/fleet/mod.rs", "pub mod backups;\n", ""),
-              ("rust/crates/admin/src/main.rs", "use admin::app::{App, Outside};\n", '#[path = "fleet/backups.rs"]\nmod backups;\nuse admin::app::{App, Outside};\n')]),
+        ([], [("rust/crates/admin/src/fleet/mod.rs", "pub mod clients;\n", ""),
+              ("rust/crates/admin/src/main.rs", "use admin::app::{App, Outside};\n", '#[path = "fleet/clients.rs"]\nmod clients;\nuse admin::app::{App, Outside};\n')]),
         # Tests that both halves run: a module whose `#[cfg(…)]` takes several lines, and a test right in a file of the program.
         ([], "rust/crates/admin/src/cloud/pool_edits.rs", "mod accounts;\n",
          'mod accounts;\n#[cfg(all(\n    test,\n    target_os = "linux"\n))]\nmod more_tests {\n}\n'),
@@ -1179,7 +1179,9 @@ BREAKAGES = {
     ],
     "check_oauth_owner": [
         ([], "rust/crates/proxy/src/connection.rs", "/// A client's connection.", 'const _DUPLICATE: [(&str, &str); 1] = [("grant_type", "refresh_token")];\n\n/// A client\'s connection.'),
-        ([], "rust/crates/admin/src/cloud/data.rs", "        CredentialVault::over(Arc::clone(&self.app.secrets_file))", '        drop(std::fs::write(&self.app.paths.provider_secrets_file, "{}"));\n        CredentialVault::over(Arc::clone(&self.app.secrets_file))'),
+        ([], "rust/crates/admin/src/cloud/data.rs", "        &self.app.vault", '        drop(std::fs::write(&self.app.paths.provider_secrets_file, "{}"));\n        &self.app.vault'),
+        # A vault of a second maker knows nothing of a sign-in the first could not write (issue #772).
+        ([], "rust/crates/admin/src/cloud/data.rs", "        &self.app.vault", "        drop(CredentialVault::over(Arc::clone(&self.app.secrets_file)));\n        &self.app.vault"),
     ],
     "check_models_dir_source": [
         ([], "rust/crates/admin/src/fleet/launch/migration.rs", "    /// A complete, self-contained start script.", '    fn models(llama_home: &std::path::Path) -> std::path::PathBuf { llama_home.join("models") }\n\n    /// A complete, self-contained start script.'),
@@ -1766,7 +1768,9 @@ BREAKAGES = {
         'grep "Status: active" >/dev/null', 'grep -q "Status: active"'),
     # The board's words about installing a scout against the installer (issue #108). Each breakage is a way they part again.
     "check_scout_target": [
-        ([], "rust/crates/admin/src/fleet/scout.rs", "fields.push((ScoutTarget::HEADER, Percent::encode(&self.host_id)));", ""),
+        ([], "rust/crates/admin/src/fleet/host_power.rs", "let result = ScoutCall::of_host", 'let client = &self.app.http; let result = ScoutCall::of_host'),
+        ([], "rust/crates/admin/src/fleet/host_power.rs", "let result = ScoutCall::of_host", 'let url = host.pointer("/agentUrl"); let result = ScoutCall::of_host'),
+        ([], "rust/crates/admin/src/fleet/scout.rs", "fields.push((ScoutTarget::HEADER, Percent::encode(host)));", ""),
         ([], "rust/crates/admin/src/fleet/host_power.rs", "let result = ScoutCall::of_host", 'let url = host.get("agentUrl"); let result = ScoutCall::of_host'),
         ([], "rust/crates/admin/src/fleet/scout_pairing.rs", "match scout.unpair()", 'self.app.http.ask("POST", url, &[], &[], timeout)?; match scout.unpair()'),
     ],
@@ -1997,8 +2001,14 @@ BREAKAGES = {
         [], "engines/whisper/whisper_server.py",
         '        self.state["phase"] = "loading"',
         '        class Load:\n            def start(self):\n                self.state["phase"] = "loading"'),
-    # A provider's refusal sent as the board's own 401: the page goes to /login.
-    "check_board_401": ([], "rust/crates/admin/src/cloud/subscription.rs", "sign in again in the account settings\"),\n                        502,", "sign in again in the account settings\"),\n                        401,"),
+    "check_board_401": [
+        # A provider's refusal sent as the board's own 401: the page goes to /login.
+        ([], "rust/crates/admin/src/cloud/subscription.rs", "sign in again in the account settings\"),\n                        502,",
+         "sign in again in the account settings\"),\n                        401,"),
+        # The words of a judge's dead key in a file whose answers a page meets (#779): let through there, they would send its reader to /login.
+        ([], "rust/crates/admin/src/nominations/answers/refusal.rs", 'AppError::with_status(format!("the caravan did not write {file}: {why}"), 503)',
+         'AppError::with_status("This key opens nothing", 401)'),
+    ],
     "check_cell_python_floor": (
         # moonshine's signatures carry `str | None`: without the deferral the cell dies on 3.9 at import.
         [], "engines/moonshine/moonshine_server.py",
@@ -2056,7 +2066,7 @@ BREAKAGES = {
     # An engine named in the caravan's own code (issue #231): what the engine is, its package says.
     "check_engine_names": [
         # A branch on an engine's id grows in a file that names none: the defect the guard is for.
-        ([], "rust/crates/admin/src/fleet/backups.rs", "    pub fn of(app: &'app App) -> Self {",
+        ([], "rust/crates/admin/src/fleet/clients.rs", "    pub fn of(app: &'app App) -> Self {",
          "    pub fn of(app: &'app App) -> Self {\n        if RunnerRegistry::runner_id(&app.config()) == \"vllm\" {}"),
         # The same in the page, as a key a table looks the engine up by: an identifier that is the id, not a string.
         ([], "static/js/card-fold.js", "export const CARD_FOLD = new CardFold();",
@@ -2068,14 +2078,14 @@ BREAKAGES = {
         ([], "scripts/check_engine_names.py", '    StillNamed("rust/crates/scout/src/cells/probe.rs", "strata vllm", Why.METRICS),\n', ""),
         # The ratchet: an entry for a file that names no engine stays on the list, and the list lies.
         ([], "scripts/check_engine_names.py", "STILL_NAMED = [\n",
-         'STILL_NAMED = [\n    StillNamed("rust/crates/admin/src/fleet/backups.rs", "vllm", Why.METRICS),\n'),
+         'STILL_NAMED = [\n    StillNamed("rust/crates/admin/src/fleet/clients.rs", "vllm", Why.METRICS),\n'),
         # The other half of the ratchet: a new exception with the code it excuses. Within the tree alone both are green; held to the
         # list of the base (here the untouched guard of the tree under test), the list grew, and it only melts.
         (["--base-file", str(ROOT / "scripts" / "check_engine_names.py")], [
-            ("rust/crates/admin/src/fleet/backups.rs", "    pub fn of(app: &'app App) -> Self {",
+            ("rust/crates/admin/src/fleet/clients.rs", "    pub fn of(app: &'app App) -> Self {",
              "    pub fn of(app: &'app App) -> Self {\n        if RunnerRegistry::runner_id(&app.config()) == \"vllm\" {}"),
             ("scripts/check_engine_names.py", "STILL_NAMED = [\n",
-             'STILL_NAMED = [\n    StillNamed("rust/crates/admin/src/fleet/backups.rs", "vllm", Why.METRICS),\n'),
+             'STILL_NAMED = [\n    StillNamed("rust/crates/admin/src/fleet/clients.rs", "vllm", Why.METRICS),\n'),
         ]),
         # An exception made wider: a branch excused on its line, now excused in the whole file — green in the tree, red against the base.
         (["--base-file", str(ROOT / "scripts" / "check_engine_names.py")], "scripts/check_engine_names.py",
@@ -2106,10 +2116,10 @@ BREAKAGES = {
         ]),
         # And HOMONYMS melt alike: a word written anew as a homonym, with the line it excuses — a branch on the engine would pass so.
         (["--base-file", str(ROOT / "scripts" / "check_engine_names.py")], [
-            ("rust/crates/admin/src/fleet/backups.rs", "    pub fn of(app: &'app App) -> Self {",
+            ("rust/crates/admin/src/fleet/clients.rs", "    pub fn of(app: &'app App) -> Self {",
              "    pub fn of(app: &'app App) -> Self {\n        let _job = \"translate\";"),
             ("scripts/check_engine_names.py", "HOMONYMS = [\n",
-             'HOMONYMS = [\n    Homonym("rust/crates/admin/src/fleet/backups.rs", "translate", JOB, at=(\'let _job = "translate"\',)),\n'),
+             'HOMONYMS = [\n    Homonym("rust/crates/admin/src/fleet/clients.rs", "translate", JOB, at=(\'let _job = "translate"\',)),\n'),
         ]),
         # A new key of a dictionary that names an engine. A dictionary is excused by its keys, not whole: excused whole, the new key
         # passed in silence, for the pair (en.js, whisper) was excused already and only the hits grew (#442).
@@ -2305,7 +2315,7 @@ BREAKAGES = {
     ],
     "check_why_refs": (
         [], "docs/why.md",
-        "`rust/crates/admin/src/fleet/cell_ops.rs` (`client_server_slot_delete`)", "`rust/crates/admin/src/fleet/gone.rs` (`client_server_slot_delete`)"),
+        "`rust/crates/admin/src/fleet/cell_ops/deletion.rs` (`CellOps::delete_answered`)", "`rust/crates/admin/src/fleet/gone.rs` (`CellOps::delete_answered`)"),
     "check_oop_contract": [
         # A cell forgets a member the base declares abstract: it starts fine and
         # dies on the first request. The guard must name the member.

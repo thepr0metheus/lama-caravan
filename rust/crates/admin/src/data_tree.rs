@@ -9,7 +9,7 @@ pub struct DataTree {
 }
 
 impl DataTree {
-    const SUBDIRS: [&'static str; 6] = ["state", "config", "logs", "secrets", "models", "server-backups"];
+    const SUBDIRS: [&'static str; 5] = ["state", "config", "logs", "secrets", "models"];
     const PROBE: &'static str = ".write-probe";
 
     /// The tree at `root`.
@@ -50,8 +50,21 @@ mod tests {
     fn the_tree_is_made_where_it_can_be() {
         let root = std::env::temp_dir().join(format!("caravan-tree-{}", std::process::id()));
         assert_eq!(DataTree::new(&root).problem(), "");
-        assert!(root.join("server-backups").is_dir());
+        assert!(root.join("state").is_dir());
+        assert!(!root.join("server-backups").exists(), "nothing is kept there since #772");
         std::fs::remove_dir_all(&root).unwrap();
         assert!(!DataTree::new(Path::new("/proc/nowhere/at-all")).problem().is_empty());
+    }
+
+    /// The copies of builds' settings are read by nobody since #772, and they are their owner's all the same: a start leaves them as they lie.
+    #[test]
+    fn the_copies_an_older_caravan_kept_stay() {
+        let root = std::env::temp_dir().join(format!("caravan-tree-old-{}", std::process::id()));
+        let copy = root.join("server-backups/box/CPU/20260101-000000-old.json");
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        std::fs::write(&copy, "{}").unwrap();
+        assert_eq!(DataTree::new(&root).problem(), "");
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "{}");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

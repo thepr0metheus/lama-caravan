@@ -7,6 +7,7 @@ import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { HardwarePassports, HardwareSpeeds } from "./hardware-speeds.js";
 import { DecodeSpeed } from "./decode-speed.js";
+import { refusalSaid } from "./utils.js";
 
 export class HardwareFacts {
   /** A device's kind by the first two bytes of its class code: the kinds the page draws. */
@@ -39,7 +40,7 @@ export class HardwareFacts {
   isRead() { return this.hardware.ok === true; }
   /** Whether the machine is one chip with one memory (a Mac on Apple's own chip): HardwareChipFacts says yes. */
   isChip() { return false; }
-  error() { return String(this.hardware.error || ""); }
+  error() { return String(refusalSaid(this.hardware) || ""); }
 
   kind(device) { return HardwareFacts.KINDS[String(device?.classCode || "").slice(0, 6)] || "other"; }
   note(key) { const kept = this.notes[key]; return kept && typeof kept === "object" ? kept : {}; }

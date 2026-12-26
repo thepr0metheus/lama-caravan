@@ -1,11 +1,15 @@
 //! Whether the work a shelf does for somebody is still wanted (issue #763). A start used to ask that before its files and after them: one
 //! stopped between the two went on comparing copies for a quarter of an hour, and then copied its model of 64 GiB to the end of the file.
 
+use super::ModelFetcher;
+use super::last_copy::{Pair, Round};
 use crate::errors::AppError;
 use crate::http_client::Turns;
 use crate::log::Log;
+use crate::process::{CellLog, RunLog};
 use os::clock::Clock;
 use std::cell::Cell;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -61,18 +65,52 @@ impl std::fmt::Debug for Wanted {
 
 /// What whoever asked for files is told of them, a line each: a start puts the lines at the head of its cell's log, where the machine's page shows them.
 #[derive(Debug, Clone, Default)]
-pub struct Told(Arc<Mutex<Vec<String>>>);
+pub struct Told {
+    words: Arc<Mutex<Vec<String>>>,
+    samples: Arc<Mutex<Vec<(PathBuf, u64)>>>,
+}
 
 impl Told {
     /// One line more. The scout's journal says it too.
     pub(super) fn hears(&self, words: &str) {
         Log::line(&format!("[llama-node] {words}"));
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).push(words.to_string());
+        self.words.lock().unwrap_or_else(PoisonError::into_inner).push(words.to_string());
+    }
+
+    pub(super) fn sample(&self, files: &[(PathBuf, u64)]) {
+        self.samples.lock().unwrap_or_else(PoisonError::into_inner).extend_from_slice(files);
+    }
+
+    /// Only an actual launch opens this log. Check all its kept files within one deadline, without delaying the process.
+    pub(crate) fn run_log(&self, path: &Path, models: &Arc<ModelFetcher>) -> RunLog {
+        let log = RunLog::new(path, self.lines());
+        let copies = self.samples.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if copies.is_empty() {
+            return log;
+        }
+        let models = Arc::clone(models);
+        log.when_open(move |mut file| {
+            let spawned = std::thread::Builder::new().name("start-copies".into()).spawn(move || {
+                let round = Round::new(&models, ModelFetcher::START_ASKS, &|| true);
+                for (path, bytes) in copies {
+                    if matches!(round.standing(&path, bytes), Err(Pair::Other)) {
+                        let words = format!("{}: the library has another file or cannot confirm that its file is complete. The assembly runs from the copy here. To use the library's file, stop the assembly and move the copy aside.", path.display());
+                        Log::line(&format!("[llama-node] {words}"));
+                        if let Err(error) = CellLog::note(&mut file, &words) {
+                            Log::line(&format!("[llama-node] could not write the copy notice: {error}"));
+                        }
+                    }
+                }
+            });
+            if let Err(error) = spawned {
+                Log::line(&format!("[llama-node] could not compare the copies: {error}"));
+            }
+        })
     }
 
     /// The lines, in the order they were said.
     pub fn lines(&self) -> Vec<String> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.words.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
 

@@ -15,16 +15,17 @@ pub(crate) struct Plan {
 impl Plan {
     pub fn snapshot(app: &App) -> Result<(Value, Self), AppError> {
         let book = Book::read(&app.nominations)?;
-        Ok((book["revision"].clone(), Self::page(app, &book, &Builds::snapshot(app))))
+        Ok((book["revision"].clone(), Self::page(app, &book, &book, &Builds::snapshot(app))))
     }
 
-    pub fn page(app: &App, book: &Value, builds: &Value) -> Self {
+    pub fn page(app: &App, book: &Value, seen: &Value, builds: &Value) -> Self {
         let variant = Variant::of(app);
-        Self::of(book, builds, &GroupView::all(app), Some(&Answers::of(app)), &|b, n| variant.prepared(b, n).is_ok())
+        Self::of(book, seen, builds, &GroupView::all(app), Some(&Answers::of(app)), &|b, n| variant.prepared(b, n).is_ok())
     }
 
     pub fn of(
         book: &Value,
+        seen: &Value,
         builds: &Value,
         groups: &[GroupView],
         answers: Option<&Answers<'_>>,
@@ -56,7 +57,8 @@ impl Plan {
                     continue;
                 }
                 asked.insert(task.as_str());
-                if let Some(t) = m["seconds"].as_f64() {
+                // The time of an answer that waits for judges is told with the names.
+                if let Some(t) = seen["results"][id][task]["seconds"].as_f64() {
                     seconds += t;
                     n += 1;
                 }
@@ -111,6 +113,12 @@ impl Plan {
         queue
     }
 
+    /// Whether `p` runs as build `b` is saved, with its number told to nobody: the file loops by itself, and the engine has no choice of a number.
+    pub(super) fn as_saved(p: &Value, b: &Value) -> bool {
+        let looping = (b["builtIn"] == true && p["builtIn"] == true) || Book::same_loop(p, b);
+        looping && b["passChoices"].as_array().is_none_or(Vec::is_empty)
+    }
+
     pub(super) fn offer(p: &Value, builds: &Value, can: &dyn Fn(&Value, u64) -> bool) -> Value {
         let mut reason = "group";
         let mut temporary = None;
@@ -122,11 +130,10 @@ impl Plan {
             if reason == "group" {
                 reason = "variant";
             }
-            let builtin = b["builtIn"] == true && p["builtIn"] == true;
             if !p["reasoning"].is_null() {
                 continue;
             }
-            if p["passes"] == b["passes"] || (builtin && b["passChoices"].as_array().is_none_or(Vec::is_empty)) {
+            if p["passes"] == b["passes"] || Self::as_saved(p, b) {
                 return json!({"cell":b["cell"]});
             }
             if temporary.is_none()

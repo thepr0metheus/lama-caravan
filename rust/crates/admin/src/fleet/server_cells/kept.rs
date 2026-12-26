@@ -80,7 +80,7 @@ impl<'app> KeptCells<'app> {
             config: request.get("config"),
             values: request.get("values"),
             engine_id: request.get("engineId"),
-            model,
+            model: RecordModel::said(model),
             ..BuildSave::default()
         };
         self.app.admin.saving(|doc| {

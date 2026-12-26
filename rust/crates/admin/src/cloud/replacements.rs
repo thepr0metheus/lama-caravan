@@ -251,7 +251,12 @@ impl<'app> Replacements<'app> {
             return self.missing(body);
         }
         let ids = body.get("cellIds").and_then(Value::as_array).ok_or_else(|| AppError::new("cellIds must be a list"))?;
-        Ok(self.question(&ids.iter().filter_map(rules::CellId::read).collect::<Vec<_>>()))
+        let mut ids = ids.iter().filter_map(rules::CellId::read).collect::<Vec<_>>();
+        if body.get("files").is_some() {
+            let gone = crate::models::gc::ModelGc::of(self.cells.app).deleted_with(body)?;
+            ids.retain(|id| gone.contains(id));
+        }
+        Ok(self.question(&ids))
     }
 
     /// Re-read the row and the available targets in the writer's turn. No controller lock is taken in this closure.

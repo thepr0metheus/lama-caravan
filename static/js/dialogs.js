@@ -192,7 +192,7 @@ function openDialog(message, opts, mode) {
     // The markup carries data-i18n="deleteAction", but this line overwrites the
     // text on every open — so the translated default never survived to be seen.
     // Most callers pass nothing, which is exactly when it mattered.
-    btn.textContent = opts.confirmLabel || t("okAction");
+    btn.textContent = confirmWords(opts);
     btn.classList.toggle("danger", !asks && opts.danger !== false);
     // "Cancel", unless the dialog says what not answering means ("Not now").
     $("confirmCancel").textContent = opts.cancelLabel || t("cancel");
@@ -221,6 +221,13 @@ function openDialog(message, opts, mode) {
   });
 }
 
+// The words of the confirm button: it says what it will do. A choice that does something else than the dialog says names it
+// itself (`confirmLabel`), and the button says so while that one is pressed (#772).
+function confirmWords(opts) {
+  const pressed = _choice === null ? null : (opts.choices || []).find((c) => String(c.value) === _choice);
+  return pressed?.confirmLabel || opts.confirmLabel || t("okAction");
+}
+
 // The choices of a "confirm-choice" dialog: one pressed at
 // a time, as radio buttons are; opts.choice is pressed first, else the first
 // one. opts.list lays a long list out as a column that scrolls.
@@ -241,6 +248,7 @@ function renderChoices(meta, opts) {
     b.onclick = () => {
       _choice = b.dataset.choice;
       buttons.forEach((x) => x.setAttribute("aria-checked", String(x === b)));
+      $("confirmDelete").textContent = confirmWords(opts);
     };
   });
 }
@@ -352,8 +360,9 @@ export function appPrompt(message, opts = {}) {
 
 // A confirm that also asks one of several choices — where a new cell runs, and
 // for an engine the model it holds (docs/foreign-engines.md, cells in engines).
-// opts.choices: [{value, label}], opts.choice: pressed first, opts.choiceLabel:
-// what they choose, opts.list: a long list as a scrolling column. Resolves the
+// opts.choices: [{value, label, confirmLabel}], opts.choice: pressed first, opts.choiceLabel:
+// what they choose, opts.list: a long list as a scrolling column. confirmLabel: what the confirm button says while
+// that choice is pressed, where it does not do what opts.confirmLabel says. Resolves the
 // pressed choice's value as a string, or null on cancel.
 export function appConfirmChoice(message, opts = {}) {
   return openDialog(message, opts, "confirm-choice");
@@ -403,7 +412,7 @@ export function settleAppConfirm(ok) {
   // Legacy openers write the fields but not this caption: it goes back, and so does the button a notice does without.
   $("confirmCancel").textContent = t("cancel");
   $("confirmCancel").hidden = false;
-  // Legacy openers (backup delete, service action, save/restart) write the
+  // Legacy openers (service action, save/restart) write the
   // dialog fields directly and expect the destructive look.
   $("confirmOverlay").querySelector(".modal").dataset.tone = "danger";
   ui.pendingConfirm = null;

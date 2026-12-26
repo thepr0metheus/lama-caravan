@@ -212,7 +212,7 @@ fn a_run_that_got_ready_marks_its_model_and_a_mark_taken_off_stays_off() {
     });
     let cells = ServerCells::of(&app);
     cells.fixture_on_engine("box", "c0000000a", Some(&json!({"MODEL_FILE": QWEN})), None, None, Some(&json!(llama))).unwrap();
-    cells.fixture_on_engine("box", "c0000000b", Some(&json!({})), Some(&json!(STRATA)), None, Some(&json!(own))).unwrap();
+    cells.fixture_on_engine("box", "c0000000b", Some(&json!({"MODEL_FILE": STRATA})), None, None, Some(&json!(own))).unwrap();
     let reads = FleetReads::of(&app);
     reads.record(&report(&[("c0000000a", 1_040), ("c0000000b", 1_050)]), false).unwrap();
     let mut seen =
@@ -235,9 +235,14 @@ fn a_run_that_got_ready_marks_its_model_and_a_mark_taken_off_stays_off() {
     assert_eq!(read(&app)["Qwen"][&llama], json!({"source": "auto", "at": 1_120}), "the next run is");
 
     let other = "Other/author/Q4/other.strata";
-    cells.fixture_on_engine("box", "c0000000b", Some(&json!({})), Some(&json!(other)), None, Some(&json!(own))).unwrap();
+    cells
+        .fixture_on_engine("box", "c0000000b", Some(&json!({"MODEL_FILE": other})), Some(&json!(STRATA)), None, Some(&json!(own)))
+        .unwrap();
     reads.record(&report(&[("c0000000b", 1_050)]), false).unwrap();
     assert_eq!(read(&app).get("Other"), None, "negative: a run of the model before, said again, marks no model saved since");
+
+    reads.record(&report(&[("c0000000b", 1_125)]), false).unwrap();
+    assert_eq!(read(&app)["Other"][&own]["at"], 1_125, "the new run marks the configured file even with the old record name");
 
     let word = json!({"model": "Hy4-Flash-Strata", "engineId": own, "fit": true});
     app.admin.saving(|doc| ModelFits::said(doc, &app.runners, &word, &Author::Operator("owner"), 1_130)).unwrap();

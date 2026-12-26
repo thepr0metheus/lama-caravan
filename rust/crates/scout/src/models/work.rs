@@ -1,6 +1,6 @@
 //! The SSD cache, the second shelf (shelf.rs): the copies of the models of the cells that need a fast disk, and what those cells make from them. The owner, 2026-11-03: Strata writes
 //! a pack of about 2.3 GB at a start whether the cache keeps copies or not, and he wants it on a disk of his choosing; no start that needs the folder until he chose it; a folder that moves takes its files with it
-//! or deletes them, as he says; and the models stay there after a stop, up to a size he chooses, so that the disk is not written again at every start.
+//! or deletes them, as he says; and the models stay there after a stop, so that the disk is not written again at every start.
 
 use super::cache_move::Carry;
 use super::clearing::Clearing;
@@ -142,7 +142,7 @@ impl CacheKeeper {
     }
 
     /// What the board reads of this shelf (`work` in the cache's report): where it lies and whether the operator chose it; what it keeps — the copies of the models and what the cells made from them
-    /// — and the budget over the copies, the operator's or the shelf's own; the disk it lies on, and whether that disk spins, as the system says it. Nothing is measured while no folder is chosen:
+    /// — and the historical budget reported for compatibility; the disk it lies on, and whether that disk spins, as the system says it. Nothing is measured while no folder is chosen:
     /// the shelf is empty then, and a start that needs it is refused.
     pub fn work_facts(&self) -> Value {
         let chosen = self.models.folder_chosen();

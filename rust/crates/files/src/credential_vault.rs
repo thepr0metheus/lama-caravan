@@ -1,7 +1,7 @@
-//! What opens a provider, read when it is sent, and an OAuth token renewed.
+//! What opens a provider, read when it is sent, and an OAuth token renewed (`renewal`).
 //!
 //! Refresh tokens rotate: letting two processes renew one at once destroys the other's copy. Per-account file locks serialize a renewal, and a
-//! short document lock merges writes for unrelated accounts, with the same locks in either language. Every write re-reads the document under
+//! short document lock merges writes for unrelated accounts. Every write re-reads the document under
 //! that lock: a writer that read it, changed one entry and wrote it all back without the lock put a spent refresh token back whenever a
 //! renewal landed in between, and the subscription needed a new login.
 //!
@@ -12,22 +12,29 @@ use crate::atomic::AtomicFile;
 use crate::followed::FollowedFile;
 use crate::reading::Unread;
 use crate::unreadable::Unreadable;
+use memory::Memory;
 use os::FileLock;
+use renewal::{Asked, Patience};
 use rules::{AppError, CloudProvider, Coerce, PythonJson};
 use serde_json::{Map, Value, json};
+use sign_in::SignIn;
+use std::fmt;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
+
+mod memory;
+mod renewal;
+mod sign_in;
+
+pub use memory::Obstacle;
 
 /// A field to send: its name and its value.
 pub type AuthField = (String, String);
 
 /// What asks for a new token: it gets the address and the form, and what comes back is the provider's JSON.
 pub type TokenRequest<'a> = &'a dyn Fn(&str, &[(&str, &str)]) -> io::Result<Value>;
-
-/// The document to go by, none for no file, and why the file does not read now.
-type InForce = (Option<Map<String, Value>>, Option<Unread>);
 
 /// Why the document was not changed, or a token not renewed.
 #[derive(Debug)]
@@ -36,6 +43,19 @@ pub enum VaultError {
     Unread(Unread),
     /// The disk, or the provider that renews a token, as it says it.
     Failed(io::Error),
+    /// A token is not renewed, and its provider was not asked.
+    Obstacle(Obstacle),
+}
+
+/// Why, for a log and for the refusal of a request.
+impl fmt::Display for VaultError {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unread(unread) => unread.fmt(to),
+            Self::Failed(error) => error.fmt(to),
+            Self::Obstacle(obstacle) => obstacle.fmt(to),
+        }
+    }
 }
 
 impl From<io::Error> for VaultError {
@@ -50,35 +70,45 @@ impl From<Unread> for VaultError {
     }
 }
 
+impl From<Obstacle> for VaultError {
+    fn from(obstacle: Obstacle) -> Self {
+        Self::Obstacle(obstacle)
+    }
+}
+
 impl From<VaultError> for AppError {
     fn from(error: VaultError) -> Self {
         match error {
             VaultError::Unread(unread) => unread.refusal(),
             VaultError::Failed(error) => Self::with_status(error.to_string(), 500),
+            VaultError::Obstacle(obstacle) => Self::with_status(format!("the sign-in is not renewed: {obstacle}"), 503),
         }
     }
 }
 
-/// The credential document.
-#[derive(Debug, Clone)]
+/// The credential document, and what this program knows of its sign-ins beside it.
+#[derive(Debug)]
 pub struct CredentialVault {
     file: Arc<FollowedFile>,
+    memory: Memory,
+    patience: Patience,
 }
 
 impl CredentialVault {
-    /// A token this near its end is renewed before it goes.
-    const RENEW_WITHIN: i64 = 60;
-
-    /// The document in `file`.
-    pub const fn over(file: Arc<FollowedFile>) -> Self {
-        Self { file }
+    /// The document in `file`. A program has one of them: a second would not know of a sign-in the first could not write.
+    pub fn over(file: Arc<FollowedFile>) -> Self {
+        Self { file, memory: Memory::default(), patience: Patience::USUAL }
     }
 
-    /// The lock of one account's renewal, or of the document's writers: a file beside the document, named after it.
-    fn lock(&self, suffix: &str) -> io::Result<FileLock> {
+    /// The file of the lock of one account's renewal, or of the document's writers: beside the document, named after it.
+    fn lock_file(&self, suffix: &str) -> PathBuf {
         let path = self.file.path();
         let name = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-        FileLock::exclusive(&path.with_file_name(format!("{name}{suffix}.lock")))
+        path.with_file_name(format!("{name}{suffix}.lock"))
+    }
+
+    fn lock(&self, suffix: &str) -> io::Result<FileLock> {
+        FileLock::exclusive(&self.lock_file(suffix))
     }
 
     /// The lock of a change. A document that does not read is refused before it: made for one whose folder is gone, the lock would make an empty folder
@@ -94,18 +124,6 @@ impl CredentialVault {
         self.file.read().map(|said| said.map(|(document, _)| document))
     }
 
-    /// The document as the disk holds it or, while it does not read, what it said last and why it does not. One that has not read once is the error.
-    fn known(&self) -> Result<InForce, Unread> {
-        let unread = match self.document() {
-            Ok(document) => return Ok((document, None)),
-            Err(unread) => unread,
-        };
-        match self.file.look().document.as_deref() {
-            Some(Value::Object(last)) => Ok((Some(last.clone()), Some(unread))),
-            _ => Err(unread),
-        }
-    }
-
     /// Whether the document may be changed now. Asked before the first step of a change that has more of them than the document's own: one refused in
     /// the middle has changed half.
     pub fn takes_changes(&self) -> Result<(), VaultError> {
@@ -113,81 +131,28 @@ impl CredentialVault {
     }
 
     /// The field `provider`'s request goes with; `None` for no usable credential. `renew` asks for a new token: it gets the address and the
-    /// form, and what comes back is the provider's JSON. A credential that expired and cannot be renewed is no working sign-in.
-    pub fn field_for(&self, provider: &CloudProvider, now: i64, renew: TokenRequest<'_>) -> Option<AuthField> {
-        let entry = self.file.look().document?.get(&provider.credential_account_id)?.clone();
+    /// form, and what comes back is the provider's JSON. A credential that expired and cannot be renewed is no working sign-in, and the error says why.
+    pub fn field_for(
+        &self,
+        provider: &CloudProvider,
+        now: i64,
+        renew: TokenRequest<'_>,
+    ) -> Result<Option<AuthField>, VaultError> {
+        let account = provider.credential_account_id.as_str();
         if provider.oauth {
-            return self.oauth_field(provider, &entry, now, renew);
+            let (token_url, client_id) = (provider.token_url.as_str(), provider.client_id.as_str());
+            let token = self.renewed(&Asked { account, token_url, client_id, force: false, now }, renew)?.access();
+            return Ok((!token.is_empty()).then(|| ("Authorization".to_string(), format!("Bearer {token}"))));
         }
-        let key = match &entry {
-            Value::String(key) => key.clone(),
-            Value::Object(_) => Coerce::text(entry.get("apiKey")),
+        let look = self.file.look_soon();
+        let entry = look.document.as_ref().and_then(|document| document.get(account));
+        let key = match entry {
+            Some(Value::String(key)) => key.clone(),
+            Some(entry @ Value::Object(_)) => Coerce::text(entry.get("apiKey")),
             _ => String::new(),
         };
-        if key.is_empty() {
-            return None;
-        }
         let (field, prefix) = provider.key_field();
-        Some((field.to_string(), format!("{prefix}{key}")))
-    }
-
-    fn oauth_field(&self, provider: &CloudProvider, entry: &Value, now: i64, renew: TokenRequest<'_>) -> Option<AuthField> {
-        let oauth = entry.get("oauth").filter(|oauth| oauth.is_object())?;
-        let mut token = Coerce::text(oauth.get("accessToken"));
-        // absent-ok: `int(oauth.get("expiresAt") or 0)`: a token that names no end does not expire.
-        let expires = Coerce::int_or_zero(oauth.get("expiresAt")).unwrap_or(0);
-        if !token.is_empty() && expires != 0 && expires - now < Self::RENEW_WITHIN {
-            match self.renewed(provider, now, renew) {
-                Ok(renewed) if renewed.is_empty() => {}
-                Ok(renewed) => token = renewed,
-                // No token is renewed while there is nowhere to keep it: this one goes on until its end.
-                Err(VaultError::Unread(_)) if now < expires => {}
-                Err(_) => return None,
-            }
-        }
-        (!token.is_empty()).then(|| ("Authorization".to_string(), format!("Bearer {token}")))
-    }
-
-    /// The account's token after a renewal, under the account's lock: another process may have renewed it while this one waited, and then
-    /// nothing is asked. The refresh token a provider rotates is kept before anyone else can read the old one. The document is read before the provider
-    /// is asked: the provider spends the old refresh token when it gives a new one, and one that cannot be kept is a sign-in lost.
-    fn renewed(&self, provider: &CloudProvider, now: i64, renew: TokenRequest<'_>) -> Result<String, VaultError> {
-        let account = &provider.credential_account_id;
-        let _held = self.lock_to_change(&format!(".{account}"))?;
-        let mut oauth = Self::oauth_in(self.document()?, account);
-        // absent-ok: a token that names no end does not expire.
-        let expires = Coerce::int_or_zero(oauth.get("expiresAt")).unwrap_or(0);
-        let refresh = Coerce::text(oauth.get("refreshToken"));
-        if expires == 0 || expires - now >= Self::RENEW_WITHIN || refresh.is_empty() || provider.token_url.is_empty() {
-            return Ok(Coerce::text(oauth.get("accessToken")));
-        }
-        let form =
-            [("grant_type", "refresh_token"), ("refresh_token", refresh.as_str()), ("client_id", provider.client_id.as_str())];
-        let tokens = renew(&provider.token_url, &form)?;
-        let access = Coerce::text(tokens.get("access_token"));
-        if access.is_empty() {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "the renewal returned no access token").into());
-        }
-        oauth.insert("accessToken".to_string(), json!(access));
-        let new_refresh = Coerce::text(tokens.get("refresh_token"));
-        oauth.insert("refreshToken".to_string(), json!(if new_refresh.is_empty() { refresh } else { new_refresh }));
-        oauth.insert("obtainedAt".to_string(), json!(now));
-        if let Some(lasts) = tokens.get("expires_in").filter(|lasts| Coerce::truthy(Some(*lasts))).and_then(Coerce::int) {
-            oauth.insert("expiresAt".to_string(), json!(now + lasts));
-        }
-        self.put_oauth(account, oauth)?;
-        Ok(access)
-    }
-
-    fn oauth_in(document: Option<Map<String, Value>>, account: &str) -> Map<String, Value> {
-        let entry = document.and_then(|mut document| document.remove(account));
-        // absent-ok: an account with no sign-in has nothing to renew, and an empty map says so to the caller.
-        entry.and_then(|entry| entry.get("oauth").and_then(Value::as_object).cloned()).unwrap_or_default()
-    }
-
-    /// One account's tokens written, every other entry as the file holds them at this moment.
-    fn put_oauth(&self, account: &str, oauth: Map<String, Value>) -> Result<(), VaultError> {
-        self.put_field(account, "oauth", Value::Object(oauth))
+        Ok((!key.is_empty()).then(|| (field.to_string(), format!("{prefix}{key}"))))
     }
 
     fn put_field(&self, account: &str, field: &str, value: Value) -> Result<(), VaultError> {
@@ -215,10 +180,12 @@ impl CredentialVault {
         Ok(())
     }
 
-    /// The tokens a sign-in just took, under the account's lock: a renewal in another process waits for them.
+    /// The tokens a sign-in just took. They wait for no renewal: one that is under way writes over the sign-in it renews and over no other.
     pub fn take_oauth(&self, account: &str, oauth: Map<String, Value>) -> Result<(), VaultError> {
-        let _held = self.lock_to_change(&format!(".{account}"))?;
-        self.put_oauth(account, oauth)
+        self.put_field(account, "oauth", Value::Object(oauth))?;
+        // One that waited here to be written is of no use any more: let go now, it is in nobody's way.
+        drop(self.settle(account));
+        Ok(())
     }
 
     /// One account's API key set.
@@ -226,17 +193,15 @@ impl CredentialVault {
         self.put_field(account, "apiKey", json!(key))
     }
 
-    /// The cabinet session an account just took, under the account's lock: the entry's other fields — an API key — stay.
+    /// The cabinet session an account just took: the entry's other fields — an API key — stay.
     pub fn take_cabinet(&self, account: &str, cabinet: Map<String, Value>) -> Result<(), VaultError> {
-        let _held = self.lock_to_change(&format!(".{account}"))?;
         self.put_field(account, "cabinet", Value::Object(cabinet))
     }
 
     /// The cabinet session removed, the rest of the entry kept: a plan account holds an API key beside it. An entry left
     /// with nothing goes whole.
     pub fn drop_cabinet(&self, account: &str) -> Result<(), VaultError> {
-        let _renewal = self.lock_to_change(&format!(".{account}"))?;
-        let _held = self.lock(".write")?;
+        let _held = self.lock_to_change(".write")?;
         let Some(mut document) = self.document()? else {
             return Ok(());
         };
@@ -270,23 +235,39 @@ impl CredentialVault {
         self.write_document(document)
     }
 
-    /// This registration removed, never another login of its identity; what it held, or `None` when it held nothing.
+    /// This registration removed, never another login of its identity; what it held, or `None` when it held nothing. A renewal is not waited for: one that
+    /// is under way finds no sign-in to write over.
     pub fn delete(&self, account: &str) -> Result<Option<Value>, VaultError> {
-        let _renewal = self.lock_to_change(&format!(".{account}"))?;
-        let _held = self.lock(".write")?;
+        let _held = self.lock_to_change(".write")?;
         let Some(mut document) = self.document()? else {
             return Ok(None);
         };
-        let removed = document.remove(account);
-        if removed.is_some() {
-            self.write_document(document)?;
+        let Some(mut removed) = document.remove(account) else {
+            return Ok(None);
+        };
+        self.write_document(document)?;
+        if let Some(unsaved) = self.memory.unsaved(account) {
+            self.memory.let_go(account, &unsaved.given);
+            // The sign-in that is ended at its provider is the newest one: the other is spent.
+            unsaved.put_into(&mut removed);
         }
-        Ok(removed)
+        Ok(Some(removed))
+    }
+
+    /// What `delete` removed in its place again: the change it was the first step of did not go through. An entry made since stays.
+    pub fn put_back(&self, account: &str, entry: &Value) -> Result<(), VaultError> {
+        let _held = self.lock_to_change(".write")?;
+        // absent-ok: a document that is not there takes the entry as its first one.
+        let mut document = self.document()?.unwrap_or_default();
+        if document.contains_key(account) {
+            return Ok(());
+        }
+        document.insert(account.to_string(), entry.clone());
+        Ok(self.write_document(document)?)
     }
 
     /// The account's sign-in, renewed first when it is about to end (or always, when `force`). `token_url` empty, or a sign-in with no refresh
-    /// token, cannot be renewed: what is kept is the answer. While the document does not read, what it said last is the answer until the token's end; one
-    /// that is to be renewed is refused, for the new one could not be kept.
+    /// token, cannot be renewed: what is kept is the answer. While a new one could not be kept, the one there is is the answer until its end.
     pub fn oauth(
         &self,
         account: &str,
@@ -296,37 +277,7 @@ impl CredentialVault {
         renew: TokenRequest<'_>,
     ) -> Result<Map<String, Value>, VaultError> {
         let (token_url, client_id) = config;
-        // Nothing is renewed while the document does not read, so there is nobody to wait for.
-        let _held = if self.known()?.1.is_none() { Some(self.lock(&format!(".{account}"))?) } else { None };
-        let (known, unread) = self.known()?;
-        let mut oauth = Self::oauth_in(known, account);
-        // absent-ok: a token that names no end does not expire.
-        let expires = Coerce::int_or_zero(oauth.get("expiresAt")).unwrap_or(0);
-        let refresh = Coerce::text(oauth.get("refreshToken"));
-        if !force && (expires == 0 || expires - now >= Self::RENEW_WITHIN) {
-            return Ok(oauth);
-        }
-        if refresh.is_empty() || token_url.is_empty() {
-            return Ok(oauth);
-        }
-        if let Some(unread) = unread {
-            return Err(unread.into());
-        }
-        let form = [("grant_type", "refresh_token"), ("refresh_token", refresh.as_str()), ("client_id", client_id)];
-        let tokens = renew(token_url, &form)?;
-        let access = Coerce::text(tokens.get("access_token"));
-        if access.is_empty() {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "OAuth renewal returned no access token").into());
-        }
-        oauth.insert("accessToken".to_string(), json!(access));
-        let new_refresh = Coerce::text(tokens.get("refresh_token"));
-        oauth.insert("refreshToken".to_string(), json!(if new_refresh.is_empty() { refresh } else { new_refresh }));
-        oauth.insert("obtainedAt".to_string(), json!(now));
-        if let Some(lasts) = tokens.get("expires_in").filter(|lasts| Coerce::truthy(Some(*lasts))).and_then(Coerce::int) {
-            oauth.insert("expiresAt".to_string(), json!(now + lasts));
-        }
-        self.put_oauth(account, oauth.clone())?;
-        Ok(oauth)
+        self.renewed(&Asked { account, token_url, client_id, force, now }, renew).map(SignIn::into_fields)
     }
 }
 
@@ -378,7 +329,7 @@ mod tests {
     fn a_key_goes_in_the_field_its_type_names() {
         let place =
             Place::new("keys", &json!({"open": {"apiKey": "k1"}, "text": "k2", "anth": {"apiKey": "k3"}, "none": {}, "odd": 5}));
-        let field = |account: Value| place.vault.field_for(&provider(account), NOW, &no_renewal);
+        let field = |account: Value| place.vault.field_for(&provider(account), NOW, &no_renewal).unwrap();
         assert_eq!(field(json!({"id": "open", "type": "openai"})), Some(("Authorization".to_string(), "Bearer k1".to_string())));
         assert_eq!(field(json!({"id": "text"})), Some(("Authorization".to_string(), "Bearer k2".to_string())));
         assert_eq!(field(json!({"id": "anth", "type": "anthropic"})), Some(("x-api-key".to_string(), "k3".to_string())));
@@ -411,11 +362,11 @@ mod tests {
 
     #[test]
     fn a_token_is_renewed_inside_the_window_and_not_at_its_edge() {
-        let within = CredentialVault::RENEW_WITHIN;
+        let within = SignIn::RENEW_WITHIN;
         for (name, left, renewed) in [("edge", within, false), ("inside", within - 1, true), ("far", within * 1000, false)] {
             let temp = with_end(name, NOW + left);
             let asked = Cell::new(0);
-            let said = temp.vault.field_for(&signed_in_provider(), NOW, &renewing(&asked));
+            let said = temp.vault.field_for(&signed_in_provider(), NOW, &renewing(&asked)).unwrap();
             let token = if renewed { "Bearer new" } else { "Bearer old" };
             assert_eq!(said.map(|field| field.1), Some(token.to_string()), "{name}");
             assert_eq!(asked.get(), u32::from(renewed), "{name}");
@@ -426,29 +377,14 @@ mod tests {
     fn a_token_that_names_no_end_or_an_empty_one_is_not_renewed() {
         let temp = with_end("no-end", 0);
         let asked = Cell::new(0);
-        let said = temp.vault.field_for(&signed_in_provider(), NOW, &renewing(&asked));
+        let said = temp.vault.field_for(&signed_in_provider(), NOW, &renewing(&asked)).unwrap();
         assert_eq!(said.map(|field| field.1), Some("Bearer old".to_string()));
         assert_eq!(asked.get(), 0, "a token that names no end does not expire");
         let temp =
             Place::new("empty", &json!({"acc": {"oauth": {"accessToken": "", "refreshToken": "r", "expiresAt": NOW + 1}}}));
-        let said = temp.vault.field_for(&signed_in_provider(), NOW, &renewing(&asked));
+        let said = temp.vault.field_for(&signed_in_provider(), NOW, &renewing(&asked)).unwrap();
         assert_eq!(said, None, "no token is no sign-in");
         assert_eq!(asked.get(), 0);
-    }
-
-    #[test]
-    fn a_process_that_renewed_it_first_spares_this_one_the_question() {
-        let within = CredentialVault::RENEW_WITHIN;
-        for (name, expires) in [("renewed-meanwhile", NOW + within), ("no-end-meanwhile", 0)] {
-            let temp = with_end(name, expires);
-            let asked = Cell::new(0);
-            let said = temp.vault.renewed(&signed_in_provider(), NOW, &renewing(&asked)).unwrap();
-            assert_eq!((said.as_str(), asked.get()), ("old", 0), "{name}");
-        }
-        let temp = with_end("still-due", NOW + within - 1);
-        let asked = Cell::new(0);
-        let said = temp.vault.renewed(&signed_in_provider(), NOW, &renewing(&asked)).unwrap();
-        assert_eq!((said.as_str(), asked.get()), ("new", 1));
     }
 
     #[test]
@@ -472,6 +408,19 @@ mod tests {
 
     /// The texts of a file that is there and is no document: a comma too many, half a file, no byte at all, and a list.
     const BROKEN: [&str; 4] = ["{\"a\": {\"apiKey\": \"made-up\"},}", "{\"a\": {\"apiKey\": \"made-up", "", "[]"];
+
+    /// Whoever takes an account off and cannot end that puts its key back, and a person may have set another one meanwhile.
+    #[test]
+    fn what_was_removed_is_put_back_in_an_empty_place_and_over_no_newer_key() {
+        let place = Place::new("put-back", &json!({"a": {"apiKey": "old"}, "b": {"apiKey": "kept"}}));
+        let removed = place.vault.delete("a").unwrap().unwrap();
+        place.vault.put_back("a", &removed).unwrap();
+        assert_eq!(place.written(), json!({"a": {"apiKey": "old"}, "b": {"apiKey": "kept"}}));
+        place.vault.delete("a").unwrap();
+        place.vault.put_api_key("a", "new").unwrap();
+        place.vault.put_back("a", &removed).unwrap();
+        assert_eq!(place.written(), json!({"a": {"apiKey": "new"}, "b": {"apiKey": "kept"}}));
+    }
 
     #[test]
     fn a_file_that_does_not_read_is_changed_by_no_door() {
@@ -504,7 +453,7 @@ mod tests {
         let fields = |name: &str| Map::from_iter([(name.to_string(), json!("made-up"))]);
         let place = Place::new("keys-gone", &json!({"a": {"apiKey": "k1"}, "b": {"apiKey": "k2"}}));
         let open = provider(json!({"id": "a", "type": "openai"}));
-        let opens = || place.vault.field_for(&open, NOW, &no_renewal).map(|field| field.1);
+        let opens = || place.vault.field_for(&open, NOW, &no_renewal).unwrap().map(|field| field.1);
         assert_eq!(opens().as_deref(), Some("Bearer k1"));
         // The folder with it: the lock of a change would make an empty one in its place.
         let aside = place.folder.with_extension("aside");
@@ -564,7 +513,7 @@ mod tests {
         let place = Place::new("unread-last", &json!({"open": {"apiKey": "k1"}}));
         let path = place.folder.join("provider-secrets.json");
         let open = provider(json!({"id": "open", "type": "openai"}));
-        let field = || place.vault.field_for(&open, NOW, &no_renewal).map(|field| field.1);
+        let field = || place.vault.field_for(&open, NOW, &no_renewal).unwrap().map(|field| field.1);
         assert_eq!(field().as_deref(), Some("Bearer k1"));
         for text in BROKEN {
             fs::write(&path, text).unwrap();
@@ -575,7 +524,7 @@ mod tests {
         let unknown = Place::new("unread-first", &json!({}));
         fs::write(unknown.folder.join("provider-secrets.json"), BROKEN[0]).unwrap();
         assert_eq!(
-            unknown.vault.field_for(&open, NOW, &no_renewal),
+            unknown.vault.field_for(&open, NOW, &no_renewal).unwrap(),
             None,
             "negative: a file that has not read once opens nothing"
         );
@@ -583,30 +532,31 @@ mod tests {
 
     #[test]
     fn a_token_is_not_renewed_while_its_file_does_not_read_and_goes_on_until_its_end() {
-        let (within, config) = (CredentialVault::RENEW_WITHIN, ("https://t/x", "client"));
+        let (within, config) = (SignIn::RENEW_WITHIN, ("https://t/x", "client"));
         let place = with_end("unread-renewal", NOW + within);
         let path = place.folder.join("provider-secrets.json");
         // The provider spends the old refresh token when it gives a new one: asked with no file to keep the new one in, the sign-in is lost.
         let asked = Cell::new(0);
         let renew = renewing(&asked);
-        let bearer = |now| place.vault.field_for(&signed_in_provider(), now, &renew).map(|field| field.1);
+        let bearer = |now| place.vault.field_for(&signed_in_provider(), now, &renew).map(|field| field.unwrap().1);
         let board = |now, force| {
             let said = place.vault.oauth("acc", config, force, now, &renew);
             said.map(|oauth| Coerce::text(oauth.get("accessToken"))).map_err(|error| AppError::from(error).status)
         };
-        assert_eq!(bearer(NOW).as_deref(), Some("Bearer old"), "the file reads");
+        assert_eq!(bearer(NOW).unwrap(), "Bearer old", "the file reads");
         fs::write(&path, BROKEN[0]).unwrap();
-        assert_eq!(bearer(NOW + 1).as_deref(), Some("Bearer old"), "due, and good for a minute yet");
-        assert_eq!(bearer(NOW + within), None, "past its end it opens nothing");
-        assert_eq!(board(NOW, false).as_deref(), Ok("old"), "not due");
-        assert_eq!((board(NOW + 1, false), board(NOW, true)), (Err(409), Err(409)), "due, or asked for: the refusal says why");
+        assert_eq!(bearer(NOW + 1).unwrap(), "Bearer old", "due, and good for a minute yet");
+        let refused = bearer(NOW + within).unwrap_err().to_string();
+        assert!(refused.starts_with("provider-secrets.json does not read ("), "past its end it opens nothing: {refused}");
+        assert_eq!((board(NOW, false).as_deref(), board(NOW + 1, false).as_deref()), (Ok("old"), Ok("old")), "not due, and due");
+        assert_eq!((board(NOW + within, false), board(NOW, true)), (Err(409), Err(409)), "ended, or refused by the provider");
         assert_eq!(asked.get(), 0, "the provider is not asked");
         assert_eq!(fs::read_to_string(&path).unwrap(), BROKEN[0], "and the file is as it was");
     }
 
     #[test]
     fn the_board_s_sign_in_is_renewed_when_it_is_due_or_asked_for() {
-        let within = CredentialVault::RENEW_WITHIN;
+        let within = SignIn::RENEW_WITHIN;
         let config = ("https://t/x", "client");
         for (name, expires, force, renewed) in [
             ("edge", NOW + within, false, false),
@@ -664,12 +614,12 @@ mod tests {
         ] {
             let place = Place::new("far-oauth", &json!({"sub": {"oauth": oauth}}));
             assert_eq!(
-                place.vault.field_for(&provider(signed_in()), NOW, &no_renewal),
+                place.vault.field_for(&provider(signed_in()), NOW, &no_renewal).unwrap(),
                 Some(("Authorization".to_string(), "Bearer t".to_string()))
             );
         }
         let place = Place::new("none", &json!({"sub": {"oauth": {}}, "key": {"apiKey": "k"}}));
-        assert_eq!(place.vault.field_for(&provider(signed_in()), NOW, &no_renewal), None);
+        assert_eq!(place.vault.field_for(&provider(signed_in()), NOW, &no_renewal).unwrap(), None);
     }
 
     #[test]
@@ -684,7 +634,7 @@ mod tests {
             Ok(json!({"access_token": "new", "refresh_token": "r2", "expires_in": 3600}))
         };
         assert_eq!(
-            place.vault.field_for(&provider(signed_in()), NOW, &renew),
+            place.vault.field_for(&provider(signed_in()), NOW, &renew).unwrap(),
             Some(("Authorization".to_string(), "Bearer new".to_string()))
         );
         assert_eq!(asked.get(), 1);
@@ -704,7 +654,7 @@ mod tests {
         let place =
             Place::new("keep", &json!({"sub": {"oauth": {"accessToken": "old", "refreshToken": "r1", "expiresAt": NOW}}}));
         let renew = |_: &str, _: &[(&str, &str)]| Ok(json!({"access_token": "new"}));
-        assert!(place.vault.field_for(&provider(signed_in()), NOW, &renew).is_some());
+        assert!(place.vault.field_for(&provider(signed_in()), NOW, &renew).unwrap().is_some());
         let written = place.written();
         assert_eq!(written["sub"]["oauth"]["refreshToken"], "r1");
         assert_eq!(written["sub"]["oauth"]["expiresAt"], NOW);
@@ -715,9 +665,9 @@ mod tests {
         let document = json!({"sub": {"oauth": {"accessToken": "old", "refreshToken": "r1", "expiresAt": NOW}}});
         let place = Place::new("fail", &document);
         let refused = |_: &str, _: &[(&str, &str)]| Err(io::Error::other("refused"));
-        assert_eq!(place.vault.field_for(&provider(signed_in()), NOW, &refused), None);
         let empty = |_: &str, _: &[(&str, &str)]| Ok(json!({}));
-        assert_eq!(place.vault.field_for(&provider(signed_in()), NOW, &empty), None);
+        let why = |renew: TokenRequest<'_>| place.vault.field_for(&provider(signed_in()), NOW, renew).unwrap_err().to_string();
+        assert_eq!((why(&refused), why(&empty)), ("refused".to_string(), "the renewal returned no access token".to_string()));
         assert_eq!(place.written(), document);
     }
 
@@ -725,14 +675,14 @@ mod tests {
     fn with_nothing_to_renew_by_the_old_token_goes_on() {
         let place = Place::new("no-refresh", &json!({"sub": {"oauth": {"accessToken": "old", "expiresAt": NOW}}}));
         assert_eq!(
-            place.vault.field_for(&provider(signed_in()), NOW, &no_renewal),
+            place.vault.field_for(&provider(signed_in()), NOW, &no_renewal).unwrap(),
             Some(("Authorization".to_string(), "Bearer old".to_string()))
         );
         let place =
             Place::new("no-address", &json!({"sub": {"oauth": {"accessToken": "old", "refreshToken": "r", "expiresAt": NOW}}}));
         let bare = json!({"id": "sub", "authMode": "oauth", "accountType": "openai-subscription"});
         assert_eq!(
-            place.vault.field_for(&provider(bare), NOW, &no_renewal),
+            place.vault.field_for(&provider(bare), NOW, &no_renewal).unwrap(),
             Some(("Authorization".to_string(), "Bearer old".to_string()))
         );
     }

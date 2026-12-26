@@ -55,6 +55,9 @@ EXEMPT_ARRAYS = {
     "rust/crates/rules/src/model_kind.rs": {
         "SUBSCRIPTION_INPUTS": "a plan's choice: two words of the vocabulary, not the vocabulary"
     },
+    "rust/crates/admin/src/nominations/judging/names.rs": {
+        "COMMON": "words the names of models are made of, cut out of an answer a judge reads: no part of a request is told by them"
+    },
 }
 
 #: Files that name a modality word as a string. They put a part into another API's shape, or read a content type: none of

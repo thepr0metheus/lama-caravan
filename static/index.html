@@ -582,7 +582,7 @@
                        editor is named by its label-row and this one was not. -->
                   <input id="tr-HEALTH_PATH" name="HEALTH_PATH" type="text" placeholder="/health" style="width:100%" disabled
                          data-i18n-aria="a11yHealthPath" aria-label="Health-check path" data-t="cell-remote-health-path">
-                  <p class="field-note" data-i18n="cmdHealthOffNote">off = plain TCP port probe</p>
+                  <p class="field-note" data-i18n="cmdHealthOffNote">Without a readiness check, a request may arrive before the model loads. To wait until the model is ready, enter the HTTP path for the check.</p>
                 </div>
               </div>
             </div>
@@ -591,7 +591,7 @@
                 <div class="label-row" style="margin-top:8px"><label for="tr-VLLM_MODEL">VLLM_MODEL</label></div>
                 <input id="tr-VLLM_MODEL" name="VLLM_MODEL" type="text" placeholder="nvidia/Qwen3.6-27B-NVFP4 — HF repo id or local path" style="width:100%" data-t="cell-remote-vllm-model">
               </div>
-              <p class="field-note" data-i18n="vllmPanelNote">vLLM pulls HF repos into its own cache on first start; the venv self-provisions on the host.</p>
+              <p class="field-note" data-i18n="vllmPanelNote">Install the engine on the Engines page before starting the build. vLLM pulls HF repos into its own cache on first start.</p>
               <div class="runner-field" data-field="MAX_MODEL_LEN">
                 <div class="label-row" style="margin-top:8px"><label for="tr-MAX_MODEL_LEN">MAX_MODEL_LEN</label></div>
                 <input id="tr-MAX_MODEL_LEN" name="MAX_MODEL_LEN" type="number" style="width:100%" data-t="cell-remote-max-model-len">
@@ -768,7 +768,7 @@
                 <option value="f5">f5 · F5-TTS · en zh · non-commercial weights</option>
               </select>
               <!-- A div, not a <p>: the editor hides every <p> inside a field (monitor.css). -->
-              <div class="field-note" data-i18n="voiceClonePanelNote" data-words-field="TTS_ENGINE">The engine installs itself at the assembly's first start: 10–20 minutes and several GB. A voice kept on this machine is spoken by every voice-clone assembly here.</div>
+              <div class="field-note" data-i18n="voiceClonePanelNote" data-words-field="TTS_ENGINE">Install the engine on the Engines page before starting the build. A voice kept on this machine is spoken by every voice-clone assembly here.</div>
             </div>
             <!-- The page a cell serves itself (its runner's registry row says `page`: PersonaPlex's), and where it is
                  reached over https. Shown for such a runner alone (llama-edit.js); the save checks the form. -->
@@ -897,9 +897,8 @@
 
             <div class="chat-template-panel" id="tr-chatTemplatePanel">
               <div class="chat-template-head" data-i18n="chatTemplateHead">Chat template</div>
-              <input id="tr-CHAT_TEMPLATE_FILE" name="CHAT_TEMPLATE_FILE" list="tr-chatTemplateFileOptions">
-              <datalist id="tr-chatTemplateFileOptions"></datalist>
-              <div id="tr-chatTemplateHint" class="field-note"></div>
+              <input id="tr-CHAT_TEMPLATE_FILE" name="CHAT_TEMPLATE_FILE">
+              <p class="field-note" data-i18n="chatTemplateNote">Path on the disk of the machine where the model runs</p>
             </div>
             <div id="tr-modelInsight" class="model-insight"></div>
             <!-- Route-agent behaviour — not llama.cpp flags -->
@@ -918,11 +917,6 @@
             </article>
           </div>
           <div id="tr-llamaAside">
-          <article class="panel">
-            <h2 class="topo-aside-title" data-i18n="backups">Backups</h2>
-            <div id="tr-backupInfo" class="backup-info"></div>
-            <div id="tr-backups" class="backup-list"></div>
-          </article>
           <article class="panel">
             <h2 class="topo-aside-title" data-i18n="modelCacheHead">Model cache</h2>
             <div id="tr-cacheList" style="margin-bottom:8px"></div>
@@ -968,7 +962,7 @@
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" data-tone="danger">
       <header class="dlg-head">
         <span class="dlg-ico" aria-hidden="true"></span>
-        <h2 id="confirmTitle" data-i18n="deleteBackup" data-t="confirm-title">Delete backup?</h2>
+        <h2 id="confirmTitle" data-i18n="confirmActionTitle" data-t="confirm-title">Confirm the action</h2>
       </header>
       <p id="confirmText" data-t="confirm-text"></p>
       <div id="confirmMeta" class="modal-meta" hidden data-t="confirm-meta"></div>

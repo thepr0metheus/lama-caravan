@@ -122,6 +122,11 @@ impl<'app> HostPower<'app> {
 
     /// Fires any host poweroff whose minute has arrived.
     pub fn tick(&self) {
+        self.look(Log::line);
+    }
+
+    /// The same, `says` given each line of what was ordered and what came of it: nobody is at the board at that minute, and the journal alone keeps it.
+    fn look(&self, says: impl Fn(&str)) {
         let mut schedules = self.schedules();
         if schedules.is_empty() {
             return;
@@ -161,11 +166,9 @@ impl<'app> HostPower<'app> {
             });
         }
         for (host_id, at) in firing {
-            Log::line(&format!("[host-power-schedule] {host_id}: poweroff at {at}"));
-            if let Err(error) = self.act(&json!({"hostId": host_id}), "poweroff")
-                && !ScoutCall::wrong_machine(&error)
-            {
-                Log::line(&format!("[host-power-schedule] {host_id}: poweroff failed: {}", error.message));
+            says(&format!("[host-power-schedule] {host_id}: poweroff at {at}"));
+            if let Err(error) = self.act(&json!({"hostId": host_id}), "poweroff") {
+                says(&format!("[host-power-schedule] {host_id}: poweroff failed: {}", error.message));
             }
         }
     }
@@ -248,6 +251,14 @@ mod tests {
             self.clock.pass(minutes * 60);
             HostPower::of(&self.app).tick();
             self.asked()
+        }
+
+        /// The lines of the journal once `minutes` more have passed and the schedules were looked at.
+        fn journal_after(&self, minutes: u64) -> Vec<String> {
+            self.clock.pass(minutes * 60);
+            let lines = std::cell::RefCell::new(Vec::new());
+            HostPower::of(&self.app).look(|line| lines.borrow_mut().push(line.to_string()));
+            lines.into_inner()
         }
 
         /// How many times the machine was asked to power off so far: it is asked nothing else.
@@ -349,10 +360,32 @@ mod tests {
                     .hosts()
                     .insert("hotel".into(), json!({"id":"hotel","agentUrl":other.address(),"checksHostId":checks}));
             });
-            assert_eq!(hotel.asked_after(1), 0);
+            let lines = hotel.journal_after(1);
+            assert_eq!(hotel.asked(), 0);
             assert_eq!(other.targets(), [if checks { "/api/host/poweroff?addressed" } else { "/api/pairing" }]);
             assert!(other.asked().iter().all(|head| head.lines().any(|line| line == "X-Caravan-Host: hotel")));
+            assert_eq!(lines.len(), 2, "what was ordered, and what came of it: {lines:?}");
+            assert!(lines[0].starts_with("[host-power-schedule] hotel: poweroff at "), "{lines:?}");
+            let refused = "hotel: another machine answers at its address: other";
+            assert_eq!(lines[1], format!("[host-power-schedule] hotel: poweroff failed: {refused}"), "checks: {checks}");
         }
+    }
+
+    /// The machine never goes off by itself again until the next day, and nobody saw the refusal: the journal says each one, whatever its reason.
+    #[test]
+    fn a_schedule_that_came_to_nothing_is_said_in_the_journal() {
+        let hotel = Hotel::new("host-power-journal");
+        hotel.save(true, 1, true);
+        assert_eq!(hotel.journal_after(1).len(), 1, "negative: a machine that took the order has nothing more to say");
+        assert_eq!(hotel.asked(), 1);
+        hotel.app.admin.change(|doc| {
+            Topology::of(doc)
+                .hosts()
+                .insert("hotel".into(), json!({"id":"hotel","agentUrl":"http://127.0.0.1:1","checksHostId":true}));
+        });
+        let lines = hotel.journal_after(24 * 60);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].starts_with("[host-power-schedule] hotel: poweroff failed: hotel unreachable: "), "{lines:?}");
     }
 
     #[test]

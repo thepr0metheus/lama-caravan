@@ -90,7 +90,7 @@ const text = html => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 /** The words under the site's name in the opened row. */
 const under = () => text((root.innerHTML.match(/<div data-t="nom-unidentified">([^]*?)<\/div>/) || ["", ""])[1]);
 const shut = () => (root.innerHTML.match(/<span class="nm-muted">([^<]*)<\/span>/) || [])[1];
-const button = () => (root.innerHTML.match(/<button[^>]*data-do="names"[^>]*>/) || [""])[0];
+const button = () => (root.innerHTML.match(/<button[^>]*data-do="whichModels"[^>]*>/) || [""])[0];
 """
 
 HF = "Hugging Face не ответил. Спросим снова в 15:53."
@@ -113,11 +113,11 @@ PINS = [
                "page.press('open', 'code');", "[all, under()]", json.dumps([f"Ещё не узнали 1 модель: {HF} Какие модели", ""]),
      "выключенный участник не в счёт, и модель, которой нет в выбранном списке, тоже"),
     ("names", "const page = await opened(answer(silent('a', 'a2', 'b', 'c'))); page.press('open', 'code'); const before = [button().includes('aria-expanded=\"false\"'), root.innerHTML.includes('Heron-9B')];"
-              "page.press('names', '');",
+              "page.press('whichModels', '');",
      "[before, button().includes('aria-expanded=\"true\"'), under(), root.innerHTML.includes('<Crane>'), edits]",
      json.dumps([[True, False], True, f"Ещё не узнали 3 модели: {HF} Какие модели Otter-7B, Heron-9B, &lt;Crane&gt;", False, []]),
      "имена открываются по нажатию, каждое один раз, и экранированы"),
-    ("names_stay", "const page = await opened(answer(silent('b'))); page.press('open', 'code'); page.press('names', ''); const open = under(); await page.load(); const again = under(); page.press('names', '');",
+    ("names_stay", "const page = await opened(answer(silent('b'))); page.press('open', 'code'); page.press('whichModels', ''); const open = under(); await page.load(); const again = under(); page.press('whichModels', '');",
      "[open === again, open.endsWith('Heron-9B'), under().endsWith('Какие модели')]", "[true,true,true]",
      "открытые имена переживают новое чтение страницы и закрываются вторым нажатием"),
     ("no_word", "const data = answer({}); delete data.unidentified; const page = await opened(data); const closed = shut(); page.press('open', 'code');",

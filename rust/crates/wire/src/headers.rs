@@ -50,6 +50,11 @@ impl Headers {
         self.fields.iter().any(|field| field.name.eq_ignore_ascii_case(name))
     }
 
+    /// Whether they are of an event stream.
+    pub fn is_event_stream(&self) -> bool {
+        self.get("Content-Type").is_some_and(|value| value.to_lowercase().starts_with("text/event-stream"))
+    }
+
     /// The fields in their order.
     pub fn iter(&self) -> std::slice::Iter<'_, Field> {
         self.fields.iter()

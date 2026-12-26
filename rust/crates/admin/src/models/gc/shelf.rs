@@ -116,6 +116,17 @@ impl Shelf {
         }
     }
 
+    /// The longest relative suffix that names a file or folder here, when a machine mounts the library elsewhere.
+    pub(super) fn known_end<'path>(&self, path: &'path str) -> Option<&'path str> {
+        BuildTexts::ends(path.trim_matches('/'))
+            .filter(|end| !end.is_empty())
+            .filter(|end| {
+                let plain = BuildTexts::plain(end);
+                self.places.contains_key(&plain) || self.folders.contains(&plain) || self.within(&plain).next().is_some()
+            })
+            .last()
+    }
+
     /// Every path a link is said by: its own, and those through a link that leads to a folder around it, `pine/x` for `maker/x` where `pine` leads to `maker`.
     fn paths_of_links(&self) -> Vec<(String, String)> {
         // Few lie in a folder a link leads to, and the ways to one are a look at every link.

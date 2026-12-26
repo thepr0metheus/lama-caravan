@@ -162,7 +162,7 @@ eq(await page({ config: { RUNNER: "strata", MODEL_FILE: "m/a.gguf" }, values: nu
   "Strata pairs a draft with the model, and the assembly is saved with none: the list has a row for none, or a browser would show the first draft as the one saved");
 
 // ── a file taken away in its list stays away ──
-// The lists are written anew by the machine's answer of its copies of the models, by another engine, by a loaded backup. An empty list is what the person chose
+// The lists are written anew by the machine's answer of its copies of the models, by another engine. An empty list is what the person chose
 // («Text only», «No draft»), or what somebody else saved: the file of the record the form was opened on does not come back into it.
 const PAIRED = but(VALUES, { config: { SPEC_DRAFT_MODEL_FILE: "m/d.gguf" } }), COPIES = "/api/topology/client-llama/list-cache?hostId=h1";
 for (const [field, file, size] of [["MMPROJ_FILE", "m/p.gguf", "mmprojSize"], ["SPEC_DRAFT_MODEL_FILE", "m/d.gguf", "draftSize"]]) {
@@ -225,7 +225,7 @@ eq(await applied(VALUES, ({ tab, doc }) => tab.takeId("E2", doc)), { ...VALUES, 
     "another model: what the pick writes beside it goes too, and the card of a projector it does not have");
   eq(/b/.test(got.config.ALIAS), true, "the model's name is of the picked one");
 }
-eq(await applied(VALUES, ({ fake }) => { fake("tr-THREADS").value = "6"; }), but(VALUES, { config: { THREADS: "6" } }), "a field written with no word to the page (a loaded backup) is read again at «Apply»");
+eq(await applied(VALUES, ({ fake }) => { fake("tr-THREADS").value = "6"; }), but(VALUES, { config: { THREADS: "6" } }), "a field written with no word to the page is read again at «Apply»");
 
 // ── read again after «OK» ──
 eq(await page(VALUES, async ({ tab, doc, others, apply, sent, order, value, foot, fake }) => {

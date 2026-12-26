@@ -74,6 +74,8 @@ impl AllRoutes {
             weight_endings::WeightEndingRoutes::ROUTES,
             nominations::NominationRoutes::ROUTES,
             nomination_answers::NominationAnswerRoutes::ROUTES,
+            nomination_judges::NominationJudgeRoutes::ROUTES,
+            nomination_judges::NominationJudgeRoutes::JUDGE_ROUTES,
             weight_endings::WeightEndingRoutes::AGENT_ROUTES,
             nominations::NominationRoutes::AGENT_ROUTES,
             engine_installs::EngineInstallRoutes::ROUTES,
@@ -94,6 +96,7 @@ impl AllRoutes {
 }
 
 mod nomination_answers;
+mod nomination_judges;
 mod nominations;
 #[cfg(not(feature = "half_one"))]
 #[cfg(test)]

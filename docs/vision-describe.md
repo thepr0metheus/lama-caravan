@@ -132,9 +132,8 @@ What happens to a request that carries a picture, once its pool is known (`Entry
      `PROMPT_VERSION`), never with the client's own question. The reader's request is served like any request — its pool,
      its row, its queue, its account, its limits, its spend and its own record, under the client's name, with `readerFor`
      naming the request it reads for. Its answer comes back over a socket pair on the loopback, and the waiting request is
-     watched meanwhile: a stop from the board or a streaming client gone ends the wait at once. The reader's request then
-     leaves its model's queue if it is still waiting there; a description its model is already writing is finished and
-     dropped.
+     watched meanwhile: a stop from the board or a client gone ends the wait at once. The reader's request then ends too,
+     whether it waits in its model's queue or its model is writing the description already (issue #772).
    - What the reader said is kept in this process's memory (`captions.rs`): 256 captions at most, a day each, keyed by
      `MediaReader::key` — the digest of the `data:` URL as sent (the picture's bytes and the type they are said to be), the
      reader and the version of the words. A client sends its whole conversation again with every turn, so a screenshot is read

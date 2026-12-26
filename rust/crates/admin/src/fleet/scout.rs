@@ -4,22 +4,27 @@ use crate::app::App;
 use crate::domain::client::FleetClient;
 use crate::domain::host::HostRecord;
 use crate::store::topology::Topology;
-use plumbing::http_client::HttpError;
-use plumbing::log::Log;
+use plumbing::http_client::{HttpClient, HttpError};
 use rules::{AppError, Coerce, GroupCopies, PythonJson, ScoutTarget};
 use serde_json::{Value, json};
-use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use wire::Percent;
 
+mod identity;
 mod unmet;
+pub use identity::ScoutWarnings;
 pub use unmet::Unmet;
 
 /// The fleet token's field: a scout that holds a token asks for it.
 pub struct ScoutAuth;
 
 impl ScoutAuth {
+    pub(super) fn to_machine(app: &App, host: &str) -> Vec<(&'static str, String)> {
+        let mut fields = Self::fields(app);
+        fields.push((ScoutTarget::HEADER, Percent::encode(host)));
+        fields
+    }
+
     /// The field for controller→scout calls; none while accounts are off.
     pub fn fields(app: &App) -> Vec<(&'static str, String)> {
         if !app.auth.enabled().unwrap_or(false) {
@@ -53,21 +58,6 @@ impl UnderWay {
     /// Whether `refusal` is one.
     pub fn is(refusal: &AppError) -> bool {
         refusal.said.as_ref().is_some_and(|said| [Self::STARTS, Self::RUNS].contains(&said.key))
-    }
-}
-
-/// A repeated tick of a schedule or a group should not fill the journal with the same warning.
-#[derive(Default)]
-pub struct ScoutWarnings(Mutex<HashMap<String, String>>);
-
-impl ScoutWarnings {
-    fn changed(&self, host: &str, other: &str) -> bool {
-        let mut seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        seen.insert(host.to_string(), other.to_string()).as_deref() != Some(other)
-    }
-
-    fn clear(&self, host: &str) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).remove(host);
     }
 }
 
@@ -135,14 +125,13 @@ impl<'app> ScoutCall<'app> {
     }
 
     /// The one transport for a known machine, including reads and the identity question.
-    fn ask(&self, path: &str, payload: Option<&Value>, timeout: u64) -> Result<(Value, bool), HttpError> {
+    fn ask(&self, path: &str, payload: Option<&Value>, timeout: u64) -> (Result<Value, HttpError>, bool) {
         #[cfg(test)]
         {
             crate::tests::DocumentHeld::forbid("ScoutCall::ask");
             crate::tests::Asked::note(path, timeout);
         }
-        let mut fields = ScoutAuth::fields(self.app);
-        fields.push((ScoutTarget::HEADER, Percent::encode(&self.host_id)));
+        let mut fields = ScoutAuth::to_machine(self.app, &self.host_id);
         let (method, body, mark) = match payload {
             Some(value) => {
                 fields.push(("Content-Type", "application/json".to_string()));
@@ -151,10 +140,21 @@ impl<'app> ScoutCall<'app> {
             None => ("GET", String::new(), ""),
         };
         let url = format!("{}{path}{mark}", self.agent_url);
-        let answer = self.app.http.ask(method, &url, &fields, body.as_bytes(), Duration::from_secs(timeout))?;
-        // A report describes the scout that used this address then. Only this reply can confirm who checked this read.
-        let checked = answer.head.headers.all(ScoutTarget::HEADER) == [Percent::encode(&self.host_id)];
-        Ok((Self::parse(&answer.text(64 << 20)?)?, checked))
+        let answer = self.app.http.answer(method, &url, &fields, body.as_bytes(), Duration::from_secs(timeout));
+        // A refusal from the machine itself also confirms that its address has come back to it.
+        let checked =
+            answer.as_ref().is_ok_and(|reply| reply.head.headers.all(ScoutTarget::HEADER) == [Percent::encode(&self.host_id)]);
+        if checked {
+            self.app.scout_warnings.clear(self.host_id());
+        }
+        let body =
+            answer.and_then(|reply| HttpClient::refused_from(reply, 400)).and_then(|reply| Self::parse(&reply.text(64 << 20)?));
+        (body, checked)
+    }
+
+    fn get(&self, path: &str, timeout: u64) -> Result<(Value, bool), HttpError> {
+        let (answer, checked) = self.ask(path, None, timeout);
+        answer.map(|body| (body, checked))
     }
 
     /// This refusal means the order definitely did not run. A lost answer to an order is different.
@@ -164,7 +164,7 @@ impl<'app> ScoutCall<'app> {
 
     /// No order could reach the requested machine. A lost answer or a start already underway can still need a state read.
     pub(super) fn blocked(error: &AppError) -> bool {
-        Self::wrong_machine(error) || Self::unanswered(error)
+        Self::wrong_machine(error) || Self::unanswered(error) || Self::rolled_back(error)
     }
 
     /// The machine gave no answer. An identity check timed out or returned no usable id, and no order was sent; or the order itself got none, and may have run
@@ -173,38 +173,18 @@ impl<'app> ScoutCall<'app> {
         error.said.as_ref().is_some_and(|said| said.key == Self::SILENT)
     }
 
+    fn rolled_back(error: &AppError) -> bool {
+        error.said.as_ref().is_some_and(|said| said.key == Self::ROLLED_BACK)
+    }
+
+    const ROLLED_BACK: &'static str = "scoutRolledBack";
     const SILENT: &'static str = "engineMachineSilent";
-    const OTHER: &'static str = "driverOtherMachine";
-
-    /// Compare only the report id, never the displayed name, hostname or address.
-    fn answers(&self, said: Result<String, AppError>) -> Result<(), AppError> {
-        let host = self.host_id();
-        let other = said.map_err(|why| Self::silent(self.app, host, &why.message))?;
-        if other == host {
-            return Ok(());
-        }
-        let [name, actual] = self.app.admin.read(|doc| [host, &other].map(|id| HostRecord::shown_name(doc, id)));
-        let words = format!("{name}: another machine answers at its address: {actual}");
-        if self.app.scout_warnings.changed(host, &other) {
-            Log::line(&format!("[scout] {words}"));
-        }
-        Err(AppError::with_status(words, 502).said(Self::OTHER, [("host", name), ("other", actual)]))
-    }
-
-    /// Only this status together with the answering scout's id is an address refusal.
-    fn refusal(&self, failure: &HttpError) -> Option<AppError> {
-        let HttpError::Status(ScoutTarget::WRONG, body) = failure else { return None };
-        let said: Value = serde_json::from_str(body).ok()?;
-        let id = said.get(ScoutTarget::ACTUAL).filter(|id| id.is_string())?;
-        self.answers(FleetClient::validate_id(Some(id))).err()
-    }
-
     const PROBE_TIMEOUT: u64 = 10;
 
     fn probe(&self, timeout: u64) -> Result<(), AppError> {
         let (who, _) = self
             // Earlier scouts gather GPU facts here. A busy card can take several seconds.
-            .ask("/api/pairing", None, timeout)
+            .get("/api/pairing", timeout)
             .map_err(|why| self.refusal(&why).unwrap_or_else(|| Self::silent(self.app, self.host_id(), &why.to_string())))?;
         let id = who.get("hostId").filter(|id| id.is_string());
         self.answers(FleetClient::validate_id(id))
@@ -228,15 +208,23 @@ impl<'app> ScoutCall<'app> {
         refused: impl FnOnce(HttpError) -> AppError,
     ) -> Result<Value, AppError> {
         self.check_legacy(self.checks)?;
-        match self.ask(path, Some(payload), timeout) {
-            Ok((answer, _)) => {
-                self.app.scout_warnings.clear(self.host_id());
-                Ok(answer)
-            }
+        let (answer, checked) = self.ask(path, Some(payload), timeout);
+        match answer {
+            Ok(answer) => Ok(answer),
             Err(failure) => {
                 // A pre-header scout taking this address rejects the marked path. Identify it for the operator, never retry the order.
-                if self.checks && matches!(&failure, HttpError::Status(404, _) if Self::reason(&failure) == "not found") {
+                if self.checks
+                    && !checked
+                    && matches!(&failure, HttpError::Status(404, _) if Self::reason(&failure) == "not found")
+                {
                     self.probe(Self::PROBE_TIMEOUT)?;
+                    let name = self.app.admin.read(|doc| HostRecord::shown_name(doc, self.host_id()));
+                    let status = refused(failure).status;
+                    return Err(AppError::with_status(
+                        format!("{name}: the scout is older than its last report. Wait for its next report and try again."),
+                        status,
+                    )
+                    .said(Self::ROLLED_BACK, [("host", name)]));
                 }
                 Err(self.refusal(&failure).unwrap_or_else(|| refused(failure)))
             }
@@ -256,7 +244,7 @@ impl<'app> ScoutCall<'app> {
         });
         match result {
             Ok(_) => Ok(true),
-            Err(why) if Self::unanswered(&why) => Ok(false),
+            Err(why) if Self::unanswered(&why) || Self::rolled_back(&why) => Ok(false),
             Err(why) => Err(why),
         }
     }
@@ -312,7 +300,7 @@ impl<'app> ScoutCall<'app> {
     }
 
     fn got(&self, path: &str, timeout: u64, refused: impl FnOnce(HttpError) -> AppError) -> Result<(Value, bool), AppError> {
-        self.ask(path, None, timeout).map_err(|failure| self.refusal(&failure).unwrap_or_else(|| refused(failure)))
+        self.get(path, timeout).map_err(|failure| self.refusal(&failure).unwrap_or_else(|| refused(failure)))
     }
 
     /// A fresh report for a decision that depends on this machine, with the board's words for silence.
@@ -350,7 +338,7 @@ impl<'app> ScoutCall<'app> {
     /// Asks the scout for what a scout of before may not know: `None` when it answers 404, for it has no such path — which is not an
     /// answer of "nothing". Any other failure is a legible refusal, 502: a scout's own 401 would read as the board's session lost.
     pub fn read_if_known(&self, path: &str, timeout: u64) -> Result<Option<Value>, AppError> {
-        match self.ask(path, None, timeout) {
+        match self.get(path, timeout) {
             Ok((said, _)) => Ok(Some(said)),
             Err(HttpError::Status(404, _)) => Ok(None),
             Err(failure) => Err(self.refusal(&failure).unwrap_or_else(|| AppError::with_status(self.words_of(&failure), 502))),

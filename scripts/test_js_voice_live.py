@@ -257,6 +257,12 @@ const status = (w) => (w.statusText() || "");
   out.cellDown = [w.phase, w.notice, FakeSocket.made.length];
 }
 {
+  // Another machine has the address by now (issue #771): the health carries the refusal's key, and the page has the words.
+  const w = made({ call: async () => ({ health: { status: 0, error: "wire", key: "driverOtherMachine", params: { host: "Studio", other: "Lab" } } }) });
+  await w.start();
+  out.otherMachine = [w.phase, w.notice];
+}
+{
   const w = made({ call: async () => { throw new Error("HTTP 409"); } });
   await w.start();
   out.downThrown = [w.phase, w.notice?.key, w.notice?.args?.error, FakeSocket.made.length];
@@ -490,6 +496,8 @@ def main():
     print("each way a talk ends, said by why:")
     check(o["cellDown"] == ["failed", {"key": "liveCellDown", "args": {"error": "cell c3f9a02b1 did not answer"}}, 0],
           "the cell does not answer its health: said, and no talk dialled")
+    check(o["otherMachine"] == ["failed", {"key": "liveCellDown", "args": {"error": "Another machine, Lab, answers at the address of Studio."}}],
+          f"another machine at the address is said in the page's words, not in the controller's ({o['otherMachine']})")
     check(o["downThrown"] == ["failed", "liveCellDown", "HTTP 409", 0], "negative: the controller's own refusal is said the same way")
     check(o["busy"] == ["failed", {"key": "liveBusy", "args": {}}], "closed without a word while the models load: a busy cell, or the last talk still closing")
     check(o["door"] == ["failed", {"key": "liveDoorNoWs", "args": {"error": "WebSocket 1006"}}],

@@ -1,6 +1,6 @@
 import { CaravanIcon } from "./caravan-icons.js";
 import { NewCellDefaults } from "./cell-defaults.js";
-// Remote cell lifecycle: reserve/start/stop, tr- edit form, remote backups.
+// Remote cell lifecycle: reserve/start/stop, tr- edit form.
 import { CARD_FOLD } from "./card-fold.js";
 import { CellConfigCheck } from "./cell-config-check.js";
 import { CellFields } from "./cell-plan.js";
@@ -21,7 +21,6 @@ import {
   maybeAutofillModelHelpersPfx,
   modelWindowFor,
   readConfigForm,
-  renderChatTemplateHint,
   renderFields,
   renderModelInsight,
   renderModelSelects,
@@ -42,7 +41,6 @@ import {
   SavedCommand,
   usesLlamaConfig,
   setEditCurrentCommand,
-  suggestedSnapshotName,
   wireCellKindToggle,
 } from "./llama-edit.js";
 import { MachinePlanStart } from "./machine-plan.js";
@@ -62,6 +60,7 @@ import { cellRunnerId } from "./model-jobs.js";
 import { LiveCell, LiveWindow } from "./voice-live.js";
 import { PackageFields } from "./package-fields.js";
 import { SettingsRun } from "./settings-run.js";
+import { pendingCellActions as _pendingCellActions } from "./saved-run.js";
 
 // The machine a scout reports, by its id: GPUs, CPU, address, liveness. Its
 // own record (topology.hosts) — not the client that may share the id, which
@@ -95,10 +94,8 @@ export const _deletingSlots = new Set(); // cellIds currently being deleted
 export const _reservingCells = new Map();
 export const _newReservedCells = new Set(); // cellIds that should flash after creation
 export const _stoppingCells = new Set();   // cellIds currently being stopped
-// Any in-flight cell action (cellId -> "start"|"stop"|...): renders as a
-// busy card and is part of the structure fingerprint, so poll renders can't
-// skip the transition. Cleared in cellServiceAction's finally.
-export const _pendingCellActions = new Map();
+// Pending cell actions also drive the busy card and the structure fingerprint used when polling.
+export { _pendingCellActions };
 
 /** Questions use the board's name or cell ID. A port lasts only for one run. */
 export class CellButton {
@@ -288,7 +285,7 @@ export class CellForm {
     // form — the cell's Settings tab (cell-settings.js) and its own Discard — and module state outlives what the form
     // forgets, so one cell's figure could be read as another's. `held.gpus` and `held.cpu` are what the machine's last
     // report said when the form was filled; empty means it said nothing, which is not the same as a machine of no cards.
-    this.held = { cellId: "", hostId: "", gpuName: "", gpus: [], cpu: {}, startRefusal: null };
+    this.held = { cellId: "", hostId: "", gpus: [], cpu: {}, startRefusal: null };
     // `held.startRefusal` is the wait of a build the controller could not restore (`buildAdoptRefused`, with its `version`), as the board's row said it
     // at the filling — null for any other filling. The Settings tab asks it (cell-settings.js), `saveRecovery` returns its condition to the controller.
     // The engine ID the build is kept on (#650 step 4: a build picks an engine ID, not an engine), with the runner it was kept or picked
@@ -785,7 +782,7 @@ export async function cellServiceAction(cellId, actionName, { force = false, con
     // starting/downloading. Surface that instead of silently doing nothing.
     const refused = !!res && res.ok === false;
     if (refused) {
-      const raw = String((res.result && res.result.error) || res.error || t("cellActionFailed"));
+      const raw = String(res.result?.result?.error || res.result?.error || res.error || t("cellActionFailed"));
       const busy = /already|in progress|already running/i.test(raw);
       toast(busy ? `${raw} — ${t("cellSlotBusyHint")}` : raw, "warn");
     } else PeakMark.warn(res?.peak, actionName, toast);   // a start whose peak may not fit goes all the same, and says so (issue #712)
@@ -801,8 +798,11 @@ export async function cellServiceAction(cellId, actionName, { force = false, con
         else renderTopology();
       });
     } else {
-      _pendingCellActions.delete(cellKey);
-      refreshTopology().catch(() => {});
+      // The mark goes with the first reading that sets out from here: one on its way may have left before the start and says that nothing runs, which ended the
+      // line of settings saved meanwhile (issue #772). Refused, nothing starts, and the mark goes at once.
+      const over = () => { if (_pendingCellActions.get(cellKey) === actionName) _pendingCellActions.delete(cellKey); };
+      if (refused) over();
+      refreshTopology().catch(() => {}).finally(over);
     }
     return !refused;
   } catch (e) {
@@ -981,11 +981,13 @@ export async function deleteServerSlot(cellId, choices = {}) {
   _deletingSlots.add(key);
   renderTopology();
   try {
-    await api("/api/topology/server-slot/delete", {
+    const said = await api("/api/topology/server-slot/delete", {
       method: "POST",
       body: { cellId: key, ...choices },
     });
     _deletingSlots.delete(key);
+    // Its machine did not confirm the stop: the assembly is gone all the same, and its model may still run there (#772).
+    if (said?.stop?.ok === false) toast(errorWords(said.stop));
     refreshTopology().catch(() => {});
   } catch (e) {
     _deletingSlots.delete(key);
@@ -1380,12 +1382,11 @@ export function cellFormTitle(host, cell, existing) {
 }
 
 /** Fills the cell editor's form for a machine and a cell ("" — a cell not made yet): the machine's figures, the saved
- *  config over the defaults, the selects, the previews, the backups. Shows no screen of its own (issue #195):
+ *  config over the defaults, the selects, the previews. Shows no screen of its own (issue #195):
  *  the editor's node stands where `CellForm.mount` places it — the Settings tab of the cell's block. */
 export function fillCellForm(hostId, gpuName, clientGpus, cellId = "") {
   CELL_FORM.held.hostId = hostId;
   CELL_FORM.held.gpus = Array.isArray(clientGpus) ? clientGpus : [];
-  CELL_FORM.held.gpuName = String(gpuName || CELL_FORM.held.gpus[0]?.name || "");
   CELL_FORM.held.cpu = (topologyHost(hostId) || {}).cpu || {};
   CELL_FORM.held.cellId = cellId ? String(cellId) : "";
   CELL_FORM.held.startRefusal = null;
@@ -1423,7 +1424,6 @@ export function fillCellForm(hostId, gpuName, clientGpus, cellId = "") {
       if (whole || ["N_GPU_LAYERS", "DEVICE", "THREADS", "TENSOR_PARALLEL", "ENV"].includes(bareId)) refreshComputeTarget("tr-");
       renderModelInsight("tr-");
       renderCellPreviews("tr-");
-      renderChatTemplateHint("tr-");
     });
     // Every edit of every field draws every preview (renderCellPreviews): this listener is the one
     // place that does not have to know which runner's command reads which field. A fixed list of
@@ -1466,7 +1466,6 @@ export function fillCellForm(hostId, gpuName, clientGpus, cellId = "") {
   const existingCell = !!(CELL_FORM.held.cellId && slotHasConfig);
   setEditCurrentCommand("tr-", existingCell ? "cell" : "new");
   renderModelInsight("tr-");
-  renderChatTemplateHint("tr-");
   refreshFavoritesPanel("tr-");  // reflect the latest global favorites order/set
 
   // The result of the last purge belongs to the host it was run on: not to the form that opens next.
@@ -1481,9 +1480,6 @@ export function fillCellForm(hostId, gpuName, clientGpus, cellId = "") {
     remTitleEl.textContent = cellFormTitle(cellFormMachine(hostId, CELL_FORM.held.gpus, gpuName), slot?.model || CELL_FORM.held.cellId, existingCell);
   }
   CELL_FORM.emit("filled");
-
-  // Load backups asynchronously
-  fetchAndRenderRemoteBackups(hostId).catch(() => {});
 }
 
 /** The rules said before a save (cell-config-check.js), as a launch built on a machine's page asks them (main.js). */
@@ -1540,7 +1536,7 @@ export async function submitRemoteLlamaStart({ confirmed = false, recovery = nul
     if (!CELL_FORM.held.cellId && res?.cellId) CELL_FORM.held.cellId = String(res.cellId);
     // Saved is not applied: a running cell keeps the settings it started with (2026-10-17: a split mode picked on the running 70B, nothing
     // happened). The Settings tab says so for as long as it is so (settings-run.js); the short word is for a save nothing waits for.
-    if (!SettingsRun.saved(cellId, sent, whole ?? mine.reads(sent))) toast(t("saved"));
+    BuildEdit.saySaved(res, !SettingsRun.saved(cellId, sent, whole ?? mine.reads(sent)));
     // A cell this editor saves is the caravan's: a chip that hides the caravan's cells gives way, or a cell just made from a shelf's "+"
     // would be saved out of sight.
     CARD_FOLD.reveal(CELL_FORM.held.hostId, "caravan");
@@ -1620,108 +1616,3 @@ export async function purgeRemoteModelCache() {
     if (btn) { btn.disabled = false; btn.textContent = t("topologyPurgeCacheBtn"); }
   }
 }
-
-// ── Remote llama-node config backups ─────────────────────────────────────────
-
-// Save the current tr- form config as a named backup for this host, stored on the
-// controller under <host>/<gpu-or-CPU>/. The list, the save, the restore and the
-// delete stand in the editor's Backups panel (tr-backups), which the Settings tab mounts.
-export async function snapshotRemoteConfig(hostId) {
-  const name = await appPrompt(t("snapshotNamePrompt"), { value: suggestedSnapshotName("tr-"), confirmLabel: t("save"), scene: "create" });
-  if (name === null) return;
-  const trimmed = name.trim();
-  if (!trimmed) { toast(t("snapshotNameRequired")); return; }
-  // Same busy treatment as the controller editor: the prompt is already gone,
-  // so the save button carries the "working…" signal until the API returns.
-  const snapBtn = $("tr-backups")?.querySelector("[data-snapshot-remote]");
-  snapBtn?.classList.add("btn-busy");
-  if (snapBtn) snapBtn.disabled = true;
-  toast(t("snapshotSaving"));
-  try {
-    await api("/api/topology/client-llama/configs/save", {
-      method: "POST",
-      body: JSON.stringify({
-        hostId,
-        gpuName: CELL_FORM.held.gpuName,
-        name: trimmed,
-        config: readConfigForm("tr-"),
-      }),
-    });
-    await fetchAndRenderRemoteBackups(hostId);
-    toast(`${t("snapshotSaved")}: ${trimmed}`);
-  } catch (err) {
-    toast(err.message || String(err));
-  } finally {
-    snapBtn?.classList.remove("btn-busy");
-    if (snapBtn) snapBtn.disabled = false;
-  }
-}
-
-export async function fetchAndRenderRemoteBackups(hostId) {
-  const infoEl = $("tr-backupInfo");
-  const listEl = $("tr-backups");
-  if (!infoEl || !listEl) return;
-  infoEl.textContent = t("loadingEllipsis");
-  listEl.innerHTML = "";
-  const saveCurrentHtml = `
-    <button class="backup-save-current" type="button" data-snapshot-remote title="${escapeHtml(t("saveSnapshotHint"))}">
-      + ${escapeHtml(t("saveSnapshot"))}
-    </button>`;
-  try {
-    const data = await api(`/api/topology/client-llama/configs?hostId=${encodeURIComponent(hostId)}`);
-    const configs = data?.configs || [];
-    infoEl.textContent = configs.length ? t("clickBackupHint") : t("noBackups");
-    listEl.innerHTML = saveCurrentHtml + configs.map((cfg) => {
-      const modelShort = (cfg.modelName || cfg.modelPath || "").split("/").pop();
-      // Named snapshots lead with the user's name (the timestamp moves into the
-      // meta line); legacy no-name entries keep the old timestamp label.
-      const label = cfg.name ? `${cfg.name} — ${modelShort}` : `${cfg.savedAt} — ${modelShort}`;
-      // No port: a backup is the settings of a model's start, and a cell's port is its scout's to lease at each start.
-      const meta = `${cfg.name ? cfg.savedAt + " · " : ""}${cfg.target || "?"} · ctx ${cfg.ctxSize} · ${cfg.gpuLayers} layers`;
-      return `
-        <div class="backup-row" title="${escapeHtml(meta)}">
-          <button class="backup-item" type="button" data-remote-backup="${escapeHtml(cfg.filename)}">
-            <span>${escapeHtml(label)}</span>
-            <code>${escapeHtml(meta)}</code>
-          </button>
-          <button class="backup-delete" type="button"
-            data-remote-backup-delete="${escapeHtml(cfg.filename)}"
-            aria-label="${escapeHtml(t("deleteBackup"))}">${CaravanIcon.html("close")}</button>
-        </div>`;
-    }).join("");
-
-    // Click: load the full saved config into the form (model, ctx, flags…); a port an older backup kept has no field to go to.
-    listEl.querySelectorAll("[data-remote-backup]").forEach((btn) => {
-      const cfg = configs.find((c) => c.filename === btn.dataset.remoteBackup);
-      if (!cfg) return;
-      btn.addEventListener("click", () => {
-        applyConfigToForm(cfg.config || {}, "tr-");
-        maybeAutofillModelHelpersPfx("tr-");
-        refreshComputeTarget("tr-");
-        toast(`${t("loadedBackup")}: ${cfg.savedAt}`);
-        if ($("tr-backupInfo")) $("tr-backupInfo").textContent = `${t("loadedBackup")}: ${cfg.savedAt}`;
-      });
-    });
-
-    // Delete button
-    listEl.querySelectorAll("[data-remote-backup-delete]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        if (!(await appConfirm(t("dlgDeleteBackupName", { name: btn.dataset.remoteBackupDelete }), { confirmLabel: t("deleteAction") }))) return;
-        try {
-          await api("/api/topology/client-llama/configs/delete", {
-            method: "POST",
-            body: JSON.stringify({ hostId, filename: btn.dataset.remoteBackupDelete }),
-          });
-          await fetchAndRenderRemoteBackups(hostId);
-        } catch (e) { toast(String(e)); }
-      });
-    });
-  } catch (err) {
-    // Even on a list error, keep the Save button usable.
-    listEl.innerHTML = saveCurrentHtml;
-    if (infoEl) infoEl.textContent = `Error: ${err.message}`;
-  }
-  const saveBtn = listEl.querySelector("[data-snapshot-remote]");
-  if (saveBtn) saveBtn.addEventListener("click", () => snapshotRemoteConfig(hostId));
-}
-

@@ -400,6 +400,30 @@ mod tests {
         assert!(matches!(ended, Err(Ending::Refused(_))), "a move's hold has no limit, and is as stuck");
     }
 
+    /// A model at work whose one place is taken: the file that does not read changes nothing about it, and the place is given once it is free.
+    #[test]
+    fn a_request_that_waits_for_a_place_waits_on_while_the_file_does_not_read() {
+        for (name, mark) in [("place", Value::Null), ("place-of-a-group", json!({"group": "g1", "state": "open"}))] {
+            let (proxy, file) = proxy(name, &mark);
+            let output = output(&proxy);
+            let (record, mut client, _near) = waiting(&proxy);
+            let leave = QueueLeave { after: Some(20.0), to: LeaveTo::Refuse, limit: Some(20.0) };
+            let admission = Admission::new(&proxy, &record, &output, &Policy::read(None), leave);
+            let taken = proxy.queue.enter("r0", &output.group()).try_take(1).unwrap();
+            std::fs::write(&file, "{\"routes\": [],}").unwrap();
+            let ended = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(600));
+                    drop(taken);
+                });
+                admission.wait(&mut client, &|| false).map(|(_slot, waited)| waited)
+            });
+            drop(std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()));
+            let waited = ended.unwrap_or_else(|_| panic!("{name}: it was refused"));
+            assert!((500..10_000).contains(&waited), "{name}: {waited} ms");
+        }
+    }
+
     #[test]
     fn a_request_to_a_held_assembly_waits_its_turn_and_takes_no_place_meanwhile() {
         let held = json!({"group": "g1", "state": "held"});
@@ -517,6 +541,35 @@ mod tests {
         });
         drop(first);
         drop(std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()));
+    }
+
+    /// A client may close its own half once it has said all, and wait for its answer: to the socket that is what a client's leaving is too (issue #772).
+    #[test]
+    fn a_client_that_closed_its_own_half_waits_its_turn_and_one_that_left_does_not() {
+        let held = json!({"group": "g1", "state": "held"});
+        for (name, leaves) in [("half", false), ("left", true)] {
+            let (proxy, file) = proxy(name, &held);
+            let output = output(&proxy);
+            let (record, mut client, near) = waiting(&proxy);
+            near.shutdown(std::net::Shutdown::Write).unwrap();
+            let near = (!leaves).then_some(near);
+            let leave = QueueLeave { after: Some(20.0), to: LeaveTo::Refuse, limit: Some(20.0) };
+            let admission = Admission::new(&proxy, &record, &output, &Policy::read(None), leave);
+            let ended = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_secs(4));
+                    write(&file, &json!({"group": "g1", "state": "open"}));
+                });
+                admission.wait(&mut client, &|| false).map(|(_, waited)| waited)
+            });
+            if leaves {
+                assert!(matches!(ended, Err(Ending::ClientGone)), "nobody waits: {ended:?}");
+            } else {
+                assert!(ended.is_ok_and(|waited| waited >= 3_000), "it waits for the card");
+            }
+            drop(near);
+            drop(std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()));
+        }
     }
 
     #[test]

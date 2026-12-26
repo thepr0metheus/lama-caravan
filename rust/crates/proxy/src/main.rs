@@ -32,7 +32,11 @@ fn main() -> ExitCode {
             PoolWatch::start(&proxy);
             PlacesWatch::start(&proxy);
             UnreachedWatch::start(&proxy);
-            listener.serve()
+            proxy.access.keep_sign_ins();
+            let left = listener.serve();
+            // With the process goes what it alone knows.
+            proxy.access.save_sign_ins();
+            left
         }
         Err(words) => {
             Log::line(&format!("caravan-proxy: {words}"));

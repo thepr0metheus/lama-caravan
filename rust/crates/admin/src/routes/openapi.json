@@ -12862,7 +12862,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`groupId` names the group (issue #301), `cellId` the assembly. It joins only when it is an assembly of the group's machine (404 for\nno assembly of that id) — a record that waits (`adoptRefused`: the request its scout keeps, which the controller could not take) is none yet, and is refused with its reason (409) until its settings are saved —, in no group yet — an assembly is one group's at most —, must fit the group. An ordered pair requires both cards on the same host — llama.cpp by `DEVICE`, an explicit list for a pair; a runner that loads on one card by the card its ENV's `CUDA_VISIBLE_DEVICES` pins, else card 0; Strata · DeepSeek by\n`STRATA_DEVICES`; vLLM by `TENSOR_PARALLEL`; an assembly on the processor, or whose settings do not say, is refused —, in words such\nas «c… runs on GPU 0, the group holds GPU 1», and answers at its machine's entry\n(`rules::ModelName`) to a name no other assembly of the group, nor another of its machine, answers to: two of one name could not be told apart by a client.\nSince issue #317 the group puts an assembly on the card it fits:\none whose runner a pin moves (`Runner::on_card`: llama.cpp by `DEVICE`, a one-card runner by its ENV's pin) joins whatever single card\nits settings name; one that lands on several cards at once is refused, and one a pin does not move (vLLM, Strata · DeepSeek) joins\nonly on the group's card. Each refusal is 409, in words, and — where a page meets it — under the key a page says it by, with\nits params (issue #454): `onDemandJoinOtherGroup` `{cell, group}`, `onDemandJoinCard`\n`{cell, runs, holds}`, `onDemandJoinUnsaid` and `onDemandJoinProcessor` `{cell, holds}`, `onDemandJoinEvery` `{cell, runs, holds}`,\n`onDemandJoinTwin` `{cell, name, twin}`, `onDemandJoinMachineTwin` `{cell, name, twin, host}`, `onDemandJoinCardFit` `{cell, cards}`;\nGET /api/on-demand/groups says each of them before any add (`admits`). Since issue #454 an assembly its machine's last report names\nup on a card outside the group joins only where it may go on with its work on the group's card: the group moves it there — it stops\non its card once its answers end and starts on the group's at once, its requests waiting in its queue meanwhile —, so the group's\ncard must take it by its last run (`cardFit`: its size, NVFP4 — refused under `onDemandJoinCardFit` in the words of `cardFit.words`),\nand nothing outside the group may hold that card (refused as POST /api/on-demand/group/switch refuses: `onDemandCardsHeld`). A stopped one joins whatever its size. A group switched off stops an assembly of its own that runs, wherever it\nruns; it comes onto the group's card once the group is switched on. `switchOn` true (issue #454, «взять в группу и включить»)\nswitches the group on in the same change of the document: an assembly that holds the group's card, taken in, keeps running there\nas the group's own. It is switched on only where nothing outside it holds its card once the assembly is in it — refused as\nPOST /api/on-demand/group/switch refuses —, and then nothing of the request is kept. An add and a switch sent one after another would\nlet the group, still off, stop the assembly between them. Since issue #303 the add asks the machine's SSD cache to hold this assembly's copies and bring them now, before any start of it, and\nwrites nothing until the shelf answers: an assembly of a group is read from its machine's fast disk while the group's cards are switched to\nit, and the copy that used to come at its first start would make the first change of assemblies wait for it. `copies` says what came of the\nask: `{machine, copies: [{cellId, asked, shelf | why}]}`, `shelf` the shelf's own answer `{ok, cellId, needBytes, files}` — `needBytes` what\nit still has to bring — and `why` the reason nothing was asked of it (a scout of before knows no such ask, a machine that did not answer says\nnothing of its disk, settings that make no start name no files); its copies then come at its first start, as they did before. The shelf\nanswers for its own disk and its limit, and its refusal is this request's refusal: where the copies do not fit, where no fast disk was chosen\nfor them (`onDemandJoinNoFolder` `{host}`), where the machine never reported and nobody knows where its disk lies, 409 in the shelf's words, and the group is left exactly as it\nstood, with nothing copied; what this call had already got the shelf to promise is taken back first.\nA machine with no folder for them is said before any add too (`admits` of GET /api/on-demand/groups, issue #756); the rest only the machine\nsays, and it is heard here, or at the end of a wait. Each is 409, in the machine's words and under a key with its params (issue #763): `modelDiskNoRoom`\n`{need, free, reserve, missing}`, in GiB: no room, though every old copy that may go went; `modelLibrarySilent`: the library did not answer the machine, and nobody\ncan tell whether there is room; `modelFileNotInLibrary` `{file}`: the library has it no more; `modelFolderNotListed` `{file}`: the library hands that\nfolder to no machine; `modelFileNotOurs` `{file}`: something the caravan did not bring lies in its place on the machine; `modelFolderMoving`: the machine is\nmoving its folder of models, and the same add is taken once that is over. A scout of before says them without a key, and refuses an assembly whose settings\nchanged while the files of the former ones are still coming. The rest is in the machine's English alone: its disk is gone, or changed under the look.\nSince issue #763 nobody waits for the machine to find the room: it is told to answer within 3 seconds. One that takes the request and says nothing is\nwaited for up to 120 seconds. To free room it may have to compare old copies with the library first, minutes of it. The assembly is not in the group then, it waits to join it: the answer is 200, `group` names it in `joining`\n(GET /api/on-demand/groups) and not in `cells`, and its `shelf` says `checking`. The caravan asks the machine each second, whoever left the\npage meanwhile, and takes the assembly in by the rules as they stand at that moment, `switchOn` with it unless the group's switch was pressed since this request began;\na refusal of that moment stays in `joining` until somebody takes it away (POST /api/on-demand/group/remove with `waiting`). An answer of the machine is\nabout the files it was asked for: where the settings of the assembly were saved meanwhile, it waits as well, `copies` says why (`asked` false), and the\nmachine is asked for the files of now. The same add once more asks the same: a wait goes on, though the machine does not answer, and the group comes\non where either of them said `switchOn`. Old copies that went for the room do not come back when the wait ends without the assembly in the group. A scout of before\ncompares within the request: 409 «model comparison in progress, check again» after 45 seconds, and the same add later goes on with it. An\nassembly waits for one group: an add to another is refused, key `onDemandJoinWaits` `{cell, group}`. An assembly that moved to another machine\nwhile it waited is refused under `onDemandJoinElsewhere` `{cell, host, groupHost}`. Where the group itself went to another machine before the one that was asked\nanswered, a wait goes on, and the machine the group is on is asked; the add is refused, key `onDemandJoinGroupLeft` `{group, host, groupHost}`, and may be sent again. Answers `{ok, group, copies}`; 400 for no `groupId` or `cellId`, or a `switchOn` that is not true or false; 404 for no such group."
+        "description": "`groupId` names the group (issue #301), `cellId` the assembly. It joins only when it is an assembly of the group's machine (404 for\nno assembly of that id) — a record that waits (`adoptRefused`: the request its scout keeps, which the controller could not take) is none yet, and is refused with its reason (409) until its settings are saved —, in no group yet — an assembly is one group's at most —, must fit the group. An ordered pair requires both cards on the same host — llama.cpp by `DEVICE`, an explicit list for a pair; a runner that loads on one card by the card its ENV's `CUDA_VISIBLE_DEVICES` pins, else card 0; Strata · DeepSeek by\n`STRATA_DEVICES`; vLLM by `TENSOR_PARALLEL`; an assembly on the processor, or whose settings do not say, is refused —, in words such\nas «c… runs on GPU 0, the group holds GPU 1», and answers at its machine's entry\n(`rules::ModelName`) to a name no other assembly of the group, nor another of its machine, answers to: two of one name could not be told apart by a client.\nSince issue #317 the group puts an assembly on the card it fits:\none whose runner a pin moves (`Runner::on_card`: llama.cpp by `DEVICE`, a one-card runner by its ENV's pin) joins whatever single card\nits settings name; one that lands on several cards at once is refused, and one a pin does not move (vLLM, Strata · DeepSeek) joins\nonly on the group's card. Each refusal is 409, in words, and — where a page meets it — under the key a page says it by, with\nits params (issue #454): `onDemandJoinOtherGroup` `{cell, group}`, `onDemandJoinCard`\n`{cell, runs, holds}`, `onDemandJoinUnsaid` and `onDemandJoinProcessor` `{cell, holds}`, `onDemandJoinEvery` `{cell, runs, holds}`,\n`onDemandJoinTwin` `{cell, name, twin}`, `onDemandJoinMachineTwin` `{cell, name, twin, host}`, `onDemandJoinCardFit` `{cell, cards}`;\nGET /api/on-demand/groups says each of them before any add (`admits`). Since issue #454 an assembly its machine's last report names\nup on a card outside the group joins only where it may go on with its work on the group's card: the group moves it there — it stops\non its card once its answers end and starts on the group's at once, its requests waiting in its queue meanwhile —, so the group's\ncard must take it by its last run (`cardFit`: its size, NVFP4 — refused under `onDemandJoinCardFit` in the words of `cardFit.words`),\nand nothing outside the group may hold that card (refused as POST /api/on-demand/group/switch refuses: `onDemandCardsHeld`). A stopped one joins whatever its size. A group switched off stops an assembly of its own that runs, wherever it\nruns; it comes onto the group's card once the group is switched on. `switchOn` true (issue #454, «взять в группу и включить»)\nswitches the group on in the same change of the document: an assembly that holds the group's card, taken in, keeps running there\nas the group's own. It is switched on only where nothing outside it holds its card once the assembly is in it — refused as\nPOST /api/on-demand/group/switch refuses —, and then nothing of the request is kept. An add and a switch sent one after another would\nlet the group, still off, stop the assembly between them. Since issue #303 the add asks the machine's SSD cache to hold this assembly's copies and bring them now, before any start of it, and\nwrites nothing until the shelf answers: an assembly of a group is read from its machine's fast disk while the group's cards are switched to\nit, and the copy that used to come at its first start would make the first change of assemblies wait for it. `copies` says what came of the\nask: `{machine, copies: [{cellId, asked, shelf | why}]}`, `shelf` the shelf's own answer `{ok, cellId, needBytes, files}` — `needBytes` what\nit still has to bring — and `why` the reason nothing was asked of it (a scout of before knows no such ask, a machine that did not answer says\nnothing of its disk, settings that make no start name no files); its copies then come at its first start, as they did before. The shelf\nanswers for its own disk and its limit, and its refusal is this request's refusal: where the copies do not fit, where no fast disk was chosen\nfor them (`onDemandJoinNoFolder` `{host}`), where the machine never reported and nobody knows where its disk lies, 409 in the shelf's words, and the group is left exactly as it\nstood, with nothing copied; what this call had already got the shelf to promise is taken back first.\nA machine with no folder for them is said before any add too (`admits` of GET /api/on-demand/groups, issue #756); the rest only the machine\nsays, and it is heard here, or at the end of a wait. Each is 409, in the machine's words and under a key with its params (issue #763): `modelDiskNoRoom`\n`{need, free, reserve, missing}`, in GiB: no room, though every old copy that may go went; `modelLibrarySilent`: the library did not answer the machine, and nobody\ncan tell whether there is room; `modelFileNotInLibrary` `{file}`: the library has it no more; `modelFolderNotListed` `{file}`: the library hands that\nfolder to no machine; `modelFileNotOurs` `{file}`: something the caravan did not bring lies in its place on the machine; `modelFileAndFolder` `{file}`: a folder lies there and\nthe library has a file of that name, or the other way round; `modelFolderMoving`: the machine is\nmoving its folder of models, and the same add is taken once that is over. A scout of before says them without a key, and refuses an assembly whose settings\nchanged while the files of the former ones are still coming. The rest is in the machine's English alone: its disk is gone, or changed under the look.\nSince issue #763 nobody waits for the machine to find the room: it is told to answer within 3 seconds. One that takes the request and says nothing is\nwaited for up to 120 seconds. To free room it may have to compare old copies with the library first, minutes of it. The assembly is not in the group then, it waits to join it: the answer is 200, `group` names it in `joining`\n(GET /api/on-demand/groups) and not in `cells`, and its `shelf` says `checking`. The caravan asks the machine each second, whoever left the\npage meanwhile, and takes the assembly in by the rules as they stand at that moment, `switchOn` with it unless the group's switch was pressed since this request began;\na refusal of that moment stays in `joining` until somebody takes it away (POST /api/on-demand/group/remove with `waiting`). An answer of the machine is\nabout the files it was asked for: where the settings of the assembly were saved meanwhile, it waits as well, `copies` says why (`asked` false), and the\nmachine is asked for the files of now. The same add once more asks the same: a wait goes on, though the machine does not answer, and the group comes\non where either of them said `switchOn`. Old copies that went for the room do not come back when the wait ends without the assembly in the group. A scout of before\ncompares within the request: 409 «model comparison in progress, check again» after 45 seconds, and the same add later goes on with it. An\nassembly waits for one group: an add to another is refused, key `onDemandJoinWaits` `{cell, group}`. An assembly that moved to another machine\nwhile it waited is refused under `onDemandJoinElsewhere` `{cell, host, groupHost}`. Where the group itself went to another machine before the one that was asked\nanswered, a wait goes on, and the machine the group is on is asked; the add is refused, key `onDemandJoinGroupLeft` `{group, host, groupHost}`, and may be sent again. Answers `{ok, group, copies}`; 400 for no `groupId` or `cellId`, or a `switchOn` that is not true or false; 404 for no such group."
       }
     },
     "/api/on-demand/group/change": {
@@ -14692,6 +14692,9 @@
                   "cellIds": {
                     "description": "The assembly ids being removed."
                   },
+                  "files": {
+                    "description": "For a file deletion, the selected model paths. Only assemblies deleted with those files affect pools."
+                  },
                   "poolId": {
                     "description": "The pool with a missing row."
                   },
@@ -14730,7 +14733,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Pass `cellIds` together so two copies of one model count once. This reads only. Answers `{ok, unknown, models}` with whether the pools file is unreadable and one entry per affected model in the order of the first matching cell. Each entry gives `output`, `name`, `rows` (number of affected rows), `pools`, `enabledPools` (where this model has an enabled row), `empty` (pools losing their last enabled model), and ordered `choices` with their `target`, name, place, group, similarity flag and `already` (number of affected pools that already have that replacement). For a missing model pass `poolId`, `rowId` and optional `revision` instead of `cellIds`. An invalid list answers 400, a changed row 409."
+        "description": "Pass `cellIds` together so two copies of one model count once. When deleting model files, include `files` to exclude assemblies that will only stop. This reads only. Answers `{ok, unknown, models}` with whether the pools file is unreadable and one entry per affected model in the order of the first matching cell. Each entry gives `output`, `name`, `rows` (number of affected rows), `pools`, `enabledPools` (where this model has an enabled row), `empty` (pools losing their last enabled model), and ordered `choices` with their `target`, name, place, group, similarity flag and `already` (number of affected pools that already have that replacement). For a missing model pass `poolId`, `rowId` and optional `revision` instead of `cellIds`. An invalid list answers 400, a changed row 409."
       }
     },
     "/api/pools/save": {
@@ -16468,142 +16471,6 @@
         "description": "The board asks it before the window that deletes the copy (`POST /api/topology/client-llama/cache-work-delete`), so that a person\nwho deletes the last copy of a model knows it. `hostId` names the machine and `name` the model, as the inventory of its SSD\ncache does. Answers `{ok, hostId, look}`: `look` is the scout's own answer as it came (its\n`GET /api/llama-node/cache/work/pair`) — `{ok, name, pair}`, `pair` one of `there` (the library has every file that came whole),\n`none` (a file is missing), `other` (a different or incomplete file), `written` (written less than ten minutes ago),\n`itself` (the file belongs to the library itself) or `unknown` (no answer within 5 seconds), and null where\nnothing of the copy came whole — or null from a scout of before 2.82, which asked nobody. Reads only. 400 without `hostId` or\n`name`, 404 for a machine that never reported, 502 with the scout's words when it cannot be asked or has no such model."
       }
     },
-    "/api/topology/client-llama/configs": {
-      "get": {
-        "operationId": "get_api_topology_client_llama_configs",
-        "summary": "List a machine's saved launch configs, kept on the controller",
-        "tags": [
-          "topology"
-        ],
-        "parameters": [
-          {
-            "name": "hostId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-caravan-roles": [
-          "admin",
-          "viewer"
-        ],
-        "description": "`hostId` — the machine (400 when missing). Answers `{ok, hostId, configs}`, each\n`{filename, target, savedAt, name, config, ...}` plus the config's `modelName`,\n`modelPath`, `port`, `ctxSize` and `gpuLayers`. `filename` (`<target>/<file>.json`)\nis what the delete call takes, and `target` is `CPU` or the GPU model the config was\nmade for."
-      }
-    },
-    "/api/topology/client-llama/configs/delete": {
-      "post": {
-        "operationId": "post_api_topology_client_llama_configs_delete",
-        "summary": "Delete a saved launch-config backup from the controller's store",
-        "tags": [
-          "topology"
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {},
-                "description": "The fields the handler reads by name; it also passes the body on, so it may read more. Not described yet: the shape of this value is level 2 of the API description.",
-                "x-caravan-fields-complete": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-caravan-roles": [
-          "admin"
-        ],
-        "description": "`hostId` and `filename` are required; `filename` is the host-relative path\n(`target/file.json`) that `GET /api/topology/client-llama/configs` lists. Answers\n`{ok, hostId, deleted}`; 404 when the backup does not exist, 400 for a missing field\nor a path outside that machine's folder."
-      }
-    },
-    "/api/topology/client-llama/configs/save": {
-      "post": {
-        "operationId": "post_api_topology_client_llama_configs_save",
-        "summary": "Save a launch config as a named backup for a machine, on the controller",
-        "tags": [
-          "topology"
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {},
-                "description": "The fields the handler reads by name; it also passes the body on, so it may read more. Not described yet: the shape of this value is level 2 of the API description.",
-                "x-caravan-fields-complete": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-caravan-roles": [
-          "admin"
-        ],
-        "description": "`hostId`, `name` and `config` (which must name `MODEL_FILE`) are required; `gpuName`\npicks the folder the file lands in, or `CPU` when `N_GPU_LAYERS` is 0. Answers `{ok,\nhostId, filename, savedAt}`; list the backups with `GET\n/api/topology/client-llama/configs`. 400 when a required field is missing."
-      }
-    },
     "/api/topology/client-llama/list-cache": {
       "get": {
         "operationId": "get_api_topology_client_llama_list_cache",
@@ -17576,7 +17443,7 @@
     "/api/topology/server-slot/delete": {
       "post": {
         "operationId": "post_api_topology_server_slot_delete",
-        "summary": "Remove a cell's slot from a machine and ask its scout to stop the cell",
+        "summary": "Delete a cell: its slot goes first, then its scout is asked to stop its model",
         "tags": [
           "topology"
         ],
@@ -17623,7 +17490,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`cellId` names the cell. The controller asks the scout to disable autostart, then persists a deletion marker with the removal so late reports cannot restore the cell. The stop request to the scout is best effort, so an unreachable scout does not fail the call. For the last copy, optional `poolChoices` from `/api/pools/replacements` give `output` and `action` per model: `replace` with a listed `target`, `remove` to drop its rows, or `later` (the default) to keep the model name and deletion time. An unavailable replacement answers 409 before deletion. Answers `{ok, removed, autostart?}`, where `removed` says whether a slot was stored and `autostart` — only for a cell with autostart — `{cellId, enabled, ok, error?}`: whether the scout let its request go; 404 for a cell that is not kept."
+        "description": "`cellId` names the cell. The controller asks the scout to disable autostart, removes the slot with a deletion marker, so that late reports cannot restore the cell, and then asks the scout to stop the cell. The machine never keeps a cell from being deleted: a scout that is silent, off the board or does not confirm the stop is said in the answer. While a later report of a machine names the deleted cell running, the controller asks for the stop again, once a minute at most. For the last copy, optional `poolChoices` from `/api/pools/replacements` give `output` and `action` per model: `replace` with a listed `target`, `remove` to drop its rows, or `later` (the default) to keep the model name and deletion time. An unavailable replacement answers 409 before deletion. Answers `{ok, removed, stop, autostart?}`: `removed` says whether a slot was stored; `stop` is `{ok: true}` once the scout says that nothing of the cell runs, else `{ok: false, error, key, params}` with the words of a page (`cellDeletedSilent`, `cellDeletedOffBoard`, `cellDeletedRefused`); `autostart`, only for a cell with autostart, is `{cellId, enabled, ok, error?}`: whether the scout let its request go. 404 for a cell that is not kept."
       }
     },
     "/api/topology/server-slot/note": {
@@ -19699,6 +19566,87 @@
                           "description": "Only while the file of the answers does not read: the refusal every change of it meets (error, key, params)."
                         }
                       }
+                    },
+                    "judging": {
+                      "type": "object",
+                      "description": "What the judges are doing. No score, no reason and no name of a participant is in it.",
+                      "properties": {
+                        "of": {
+                          "type": "object",
+                          "description": "Keyed by nomination ID. A nomination with nothing to judge is left out.",
+                          "additionalProperties": {
+                            "type": "object",
+                            "properties": {
+                              "waiting": {
+                                "type": "integer",
+                                "description": "How many answers wait for judges."
+                              },
+                              "lost": {
+                                "type": "integer",
+                                "description": "How many more wait and cannot be given to a judge: their texts are gone, or are of the mark before."
+                              },
+                              "deals": {
+                                "type": "object",
+                                "description": "For an administrator alone: what each kind of round (waiting, again, more) would give every judge, as {answers, spoiled}. `again` tells besides how many answers more would lose their scores and get none, as `stripped`: their texts are gone, or the participant is hidden. It is left out where there are none.",
+                                "additionalProperties": {
+                                  "type": "object"
+                                }
+                              },
+                              "round": {
+                                "type": "object",
+                                "description": "The round whose names are still closed.",
+                                "properties": {
+                                  "state": {
+                                    "enum": [
+                                      "on",
+                                      "ended",
+                                      "void"
+                                    ],
+                                    "description": "on: judges are at work. ended: whoever was to be done is, and the names may be opened. void: every key is over, and nobody was done."
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "waiting",
+                                      "again",
+                                      "more"
+                                    ]
+                                  },
+                                  "judges": {
+                                    "description": "For an administrator the judges as {name, model, own, scored, done, out}, for a viewer how many there are."
+                                  },
+                                  "done": {
+                                    "type": "integer",
+                                    "description": "How many of them are done."
+                                  },
+                                  "until": {
+                                    "type": "integer",
+                                    "description": "For an administrator: when the keys go out, in seconds."
+                                  },
+                                  "of": {
+                                    "type": "integer",
+                                    "description": "For an administrator: how many answers each judge has."
+                                  }
+                                }
+                              },
+                              "opened": {
+                                "type": "boolean",
+                                "description": "The names of a round were opened, and the password opens them again."
+                              }
+                            }
+                          }
+                        },
+                        "closed": {
+                          "type": "array",
+                          "description": "For an administrator alone: the tasks whose texts a round holds closed, whatever the marks are. It is left out where there are none. While the file of the rounds does not read, every task with a rule is in it.",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "refused": {
+                          "type": "object",
+                          "description": "Only while the file of the rounds does not read: the refusal every change of it meets (error, key, params). Every score of a judge is closed then."
+                        }
+                      }
                     }
                   }
                 }
@@ -19772,6 +19720,13 @@
                     ],
                     "minimum": 1,
                     "maximum": 2000
+                  },
+                  "check": {
+                    "enum": [
+                      "answer",
+                      "judges"
+                    ],
+                    "description": "How answers are checked. answer: the caravan compares them with the task's answer. judges: judges score them by the task's rule, without knowing whose an answer is. A nomination without the word is answer. The overall one (all) has none."
                   }
                 },
                 "required": [
@@ -19848,7 +19803,25 @@
                         "answer": {
                           "type": "string",
                           "minLength": 1,
-                          "maxLength": 2000
+                          "maxLength": 2000,
+                          "description": "The expected answer. In a nomination that judges check a task has rule instead."
+                        },
+                        "rule": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000,
+                          "description": "What an answer must have to get 10 out of 10. In a nomination that judges check it stands in the place of answer, and only there."
+                        },
+                        "spoiled": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 65536
+                          },
+                          "minItems": 1,
+                          "maxItems": 5,
+                          "description": "Answers spoiled on purpose, mixed in among the models' own to test the judges. Each is up to 64 KiB, and a long one loses its middle as a long answer of a model does. They are shut as soon as they come, and no page and no agent is told that a task has them. An agent has to send them with a rule."
                         }
                       },
                       "required": [
@@ -19881,7 +19854,25 @@
                         "answer": {
                           "type": "string",
                           "minLength": 1,
-                          "maxLength": 2000
+                          "maxLength": 2000,
+                          "description": "The expected answer. In a nomination that judges check a task has rule instead."
+                        },
+                        "rule": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000,
+                          "description": "What an answer must have to get 10 out of 10. In a nomination that judges check it stands in the place of answer, and only there."
+                        },
+                        "spoiled": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 65536
+                          },
+                          "minItems": 1,
+                          "maxItems": 5,
+                          "description": "Answers spoiled on purpose, mixed in among the models' own to test the judges. Each is up to 64 KiB, and a long one loses its middle as a long answer of a model does. They are shut as soon as they come, and no page and no agent is told that a task has them. An agent has to send them with a rule."
                         }
                       },
                       "required": [
@@ -20139,6 +20130,7 @@
       "post": {
         "operationId": "post_api_nominations_undo",
         "summary": "Undo a change if its records have not changed since",
+        "description": "A mark of a round of judging waits until the names of the round are open.",
         "tags": [
           "benchmarks"
         ],
@@ -20298,6 +20290,13 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 2000
+                  },
+                  "check": {
+                    "enum": [
+                      "answer",
+                      "judges"
+                    ],
+                    "description": "How answers are checked. answer: the caravan compares them with the task's answer. judges: judges score them by the task's rule, without knowing whose an answer is. A nomination without the word is answer. The overall one (all) has none."
                   }
                 },
                 "required": [
@@ -20390,6 +20389,7 @@
       "post": {
         "operationId": "post_api_nominations_answers_open",
         "summary": "Open the kept answers to one task with the password",
+        "description": "Those of a round of judging wait until its names are open.",
         "tags": [
           "benchmarks"
         ],
@@ -20603,6 +20603,866 @@
         ]
       }
     },
+    "/api/nominations/judges/give": {
+      "post": {
+        "operationId": "post_api_nominations_judges_give",
+        "summary": "Give the answers of a nomination to judges, each with a key of its own",
+        "description": "One nomination has one round of judging at a time. Up to 12 judges, the administrator among them.",
+        "tags": [
+          "benchmarks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nomination": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "description": "Nomination ID."
+                  },
+                  "kind": {
+                    "enum": [
+                      "waiting",
+                      "again",
+                      "more"
+                    ],
+                    "description": "waiting, which is what a request without the word means: the answers nobody scored. again: all of them anew, and the names close until the judges are done. more: one more judge for those that are scored, and the names stay open."
+                  },
+                  "judges": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "maxItems": 12,
+                    "description": "The names of the agents. One name twice is one agent on two models: two judges."
+                  },
+                  "own": {
+                    "type": "boolean",
+                    "description": "Whether the administrator judges too."
+                  },
+                  "language": {
+                    "enum": [
+                      "ar",
+                      "de",
+                      "en",
+                      "es",
+                      "ru",
+                      "zh"
+                    ],
+                    "description": "The language the judges give their reasons in."
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The password of the answers, as it was typed, in the body alone. It is kept nowhere."
+                  }
+                },
+                "required": [
+                  "nomination",
+                  "judges",
+                  "language",
+                  "password"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A text for each agent with its key in it, told here and never again. 403 for a wrong password, 409 while judges are at work on this nomination or no answer waits, 429 while another password is being checked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "of": {
+                      "type": "integer",
+                      "description": "How many answers each judge has, the spoiled ones among them."
+                    },
+                    "until": {
+                      "type": "integer",
+                      "description": "When the keys go out, in seconds: a day from now."
+                    },
+                    "texts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string",
+                            "description": "What the person pastes into the agent's chat."
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/nominations/judges/finish": {
+      "post": {
+        "operationId": "post_api_nominations_judges_finish",
+        "summary": "End a round without the judges who are not done",
+        "tags": [
+          "benchmarks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nomination": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "description": "Nomination ID."
+                  }
+                },
+                "required": [
+                  "nomination"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The scores of whoever is done count, the keys of the others are dead. 409 when no round is on or nobody is done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/nominations/judges/revoke": {
+      "post": {
+        "operationId": "post_api_nominations_judges_revoke",
+        "summary": "Take the keys back and drop the round with its scores",
+        "tags": [
+          "benchmarks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nomination": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "description": "Nomination ID."
+                  },
+                  "done": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "How many judges are done, as whoever takes the keys back was told of it: the `done` of the round."
+                  }
+                },
+                "required": [
+                  "nomination",
+                  "done"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Every key of the round is dead and its answers wait again. The scores of the rounds before are as they were. 409 when there is no round whose names are closed, and when more judges are done by now than `done` says (key judgesSince, the number in `n`): nothing is changed then.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/nominations/judges/names": {
+      "post": {
+        "operationId": "post_api_nominations_judges_names",
+        "summary": "Open whose the answers are, with the scores and the reasons",
+        "tags": [
+          "benchmarks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nomination": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "description": "Nomination ID."
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The password of the answers, as it was typed, in the body alone. It is kept nowhere."
+                  }
+                },
+                "required": [
+                  "nomination",
+                  "password"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answers with their participants. The first time it writes the scores into the book. 403 for a wrong password, 409 while judges are at work or there is nothing to open, 429 while another password is being checked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "tasks": {
+                      "type": "object",
+                      "description": "Keyed by task ID.",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "answers": {
+                            "type": "object",
+                            "description": "Keyed by participant ID.",
+                            "additionalProperties": {
+                              "type": "object",
+                              "properties": {
+                                "answer": {
+                                  "type": "object",
+                                  "description": "As POST /api/nominations/answers/open gives it."
+                                },
+                                "said": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "agent": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ],
+                                        "description": "The model as the judge named it. Null: it said it does not know."
+                                      },
+                                      "own": {
+                                        "type": "boolean"
+                                      },
+                                      "score": {
+                                        "type": "integer"
+                                      },
+                                      "why": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "counts": {
+                                        "type": "boolean",
+                                        "description": "Whether the score is in the mean: only judges who scored every compared answer are."
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "spoiled": {
+                            "type": "array",
+                            "description": "The answers spoiled on purpose, and what each judge made of them.",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "mark": {
+                                  "enum": [
+                                    "yes",
+                                    "no"
+                                  ]
+                                },
+                                "mean": {
+                                  "type": "number"
+                                },
+                                "apart": {
+                                  "type": "boolean"
+                                },
+                                "answer": {
+                                  "type": "object"
+                                },
+                                "said": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "agent": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ],
+                                        "description": "The model as the judge named it. Null: it said it does not know."
+                                      },
+                                      "own": {
+                                        "type": "boolean"
+                                      },
+                                      "score": {
+                                        "type": "integer"
+                                      },
+                                      "why": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "counts": {
+                                        "type": "boolean",
+                                        "description": "Whether the score is in the mean: only judges who scored every compared answer are."
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "broken": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Judges whose lines of the file do not open. Their scores are not counted."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/nominations/judges/mine": {
+      "post": {
+        "operationId": "post_api_nominations_judges_mine",
+        "summary": "Read the answers the administrator judges, under numbers and without names",
+        "tags": [
+          "benchmarks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nomination": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "description": "Nomination ID."
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The password of the answers, as it was typed, in the body alone. It is kept nowhere."
+                  }
+                },
+                "required": [
+                  "nomination",
+                  "password"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The tasks with their answers. 403 for a wrong password, 409 when the administrator is no judge here, 429 while another password is being checked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "of": {
+                      "type": "integer"
+                    },
+                    "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "task": {
+                            "type": "string"
+                          },
+                          "rule": {
+                            "type": "string"
+                          },
+                          "answers": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "no": {
+                                  "type": "integer",
+                                  "description": "The number this judge scores the answer by. Another judge has it under another one."
+                                },
+                                "text": {
+                                  "type": "string",
+                                  "description": "The answer, or its beginning when it was too long. A bar (▇▇▇) stands where a model was named."
+                                },
+                                "tail": {
+                                  "type": "string",
+                                  "description": "The end of an answer that was too long."
+                                },
+                                "cut": {
+                                  "type": "integer",
+                                  "description": "How many letters are missing between text and tail."
+                                },
+                                "score": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ],
+                                  "description": "The administrator's own score so far."
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/nominations/judges/score": {
+      "post": {
+        "operationId": "post_api_nominations_judges_score",
+        "summary": "Score one answer as the administrator",
+        "tags": [
+          "benchmarks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nomination": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "description": "Nomination ID."
+                  },
+                  "no": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "score": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10
+                  }
+                },
+                "required": [
+                  "nomination",
+                  "no",
+                  "score"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The score is in the file, shut. 409 when the administrator is no judge here any more.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "scored": {
+                      "type": "integer"
+                    },
+                    "left": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/judge/start": {
+      "post": {
+        "operationId": "post_api_judge_start",
+        "summary": "Say who judges and on which model, once",
+        "description": "The key stands in the text an administrator gave this judge. It opens its own answers alone and goes out with the last score or after 24 hours. An unknown key, a dead one and another judge's meet the same 401.",
+        "tags": [
+          "benchmarks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "agent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60,
+                    "description": "The name the text calls this judge by."
+                  },
+                  "model": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 120,
+                    "description": "The model the judge runs on now. Null when it does not know it."
+                  }
+                },
+                "required": [
+                  "agent",
+                  "model"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How many answers there are. 400 for another name or no word of the model, 409 for a second model, for the same name and model as another judge's, and for a model that wrote some of the answers. A judge names its model up to 5 times: with the fifth refusal its key is over. 503 when the caravan cannot tell its judges: the owner's page says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "agent": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "answers": {
+                      "type": "integer"
+                    },
+                    "scored": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "judgeKey": []
+          }
+        ]
+      }
+    },
+    "/api/judge/answers": {
+      "get": {
+        "operationId": "get_api_judge_answers",
+        "summary": "Read the next task to judge with every answer to it",
+        "description": "The key stands in the text an administrator gave this judge. It opens its own answers alone and goes out with the last score or after 24 hours. An unknown key, a dead one and another judge's meet the same 401.",
+        "tags": [
+          "benchmarks"
+        ],
+        "responses": {
+          "200": {
+            "description": "One task, the first with an answer this judge has not scored. 409 before POST /api/judge/start. 503 when the caravan cannot tell its judges: the owner's page says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "task": {
+                      "type": "string"
+                    },
+                    "rule": {
+                      "type": "string",
+                      "description": "What an answer must have to get 10."
+                    },
+                    "answers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "no": {
+                            "type": "integer",
+                            "description": "The number this judge scores the answer by. Another judge has it under another one."
+                          },
+                          "text": {
+                            "type": "string",
+                            "description": "The answer, or its beginning when it was too long. A bar (▇▇▇) stands where a model was named."
+                          },
+                          "tail": {
+                            "type": "string",
+                            "description": "The end of an answer that was too long."
+                          },
+                          "cut": {
+                            "type": "integer",
+                            "description": "How many letters are missing between text and tail."
+                          },
+                          "scored": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "taskNo": {
+                      "type": "integer"
+                    },
+                    "tasks": {
+                      "type": "integer"
+                    },
+                    "scored": {
+                      "type": "integer"
+                    },
+                    "left": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "judgeKey": []
+          }
+        ]
+      }
+    },
+    "/api/judge/scores": {
+      "post": {
+        "operationId": "post_api_judge_scores",
+        "summary": "Send scores from 0 to 10, each with a short reason",
+        "description": "The key stands in the text an administrator gave this judge. It opens its own answers alone and goes out with the last score or after 24 hours. An unknown key, a dead one and another judge's meet the same 401.",
+        "tags": [
+          "benchmarks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "scores": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "no": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "score": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10
+                        },
+                        "why": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        }
+                      },
+                      "required": [
+                        "no",
+                        "score",
+                        "why"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "scores"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The whole list is taken, or none of it with a 400 that names the bad line. A score sent again replaces the one before, until the last answer is scored. 503 when the caravan cannot tell its judges: the owner's page says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "scored": {
+                      "type": "integer"
+                    },
+                    "left": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "judgeKey": []
+          }
+        ]
+      }
+    },
     "/api/agent/nominations": {
       "get": {
         "operationId": "get_api_agent_nominations",
@@ -20730,6 +21590,13 @@
                     ],
                     "minimum": 1,
                     "maximum": 2000
+                  },
+                  "check": {
+                    "enum": [
+                      "answer",
+                      "judges"
+                    ],
+                    "description": "How answers are checked. answer: the caravan compares them with the task's answer. judges: judges score them by the task's rule, without knowing whose an answer is. A nomination without the word is answer. The overall one (all) has none."
                   }
                 },
                 "required": [
@@ -20808,7 +21675,25 @@
                         "answer": {
                           "type": "string",
                           "minLength": 1,
-                          "maxLength": 2000
+                          "maxLength": 2000,
+                          "description": "The expected answer. In a nomination that judges check a task has rule instead."
+                        },
+                        "rule": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000,
+                          "description": "What an answer must have to get 10 out of 10. In a nomination that judges check it stands in the place of answer, and only there."
+                        },
+                        "spoiled": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 65536
+                          },
+                          "minItems": 1,
+                          "maxItems": 5,
+                          "description": "Answers spoiled on purpose, mixed in among the models' own to test the judges. Each is up to 64 KiB, and a long one loses its middle as a long answer of a model does. They are shut as soon as they come, and no page and no agent is told that a task has them. An agent has to send them with a rule."
                         }
                       },
                       "required": [
@@ -20841,7 +21726,25 @@
                         "answer": {
                           "type": "string",
                           "minLength": 1,
-                          "maxLength": 2000
+                          "maxLength": 2000,
+                          "description": "The expected answer. In a nomination that judges check a task has rule instead."
+                        },
+                        "rule": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000,
+                          "description": "What an answer must have to get 10 out of 10. In a nomination that judges check it stands in the place of answer, and only there."
+                        },
+                        "spoiled": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 65536
+                          },
+                          "minItems": 1,
+                          "maxItems": 5,
+                          "description": "Answers spoiled on purpose, mixed in among the models' own to test the judges. Each is up to 64 KiB, and a long one loses its middle as a long answer of a model does. They are shut as soon as they come, and no page and no agent is told that a task has them. An agent has to send them with a rule."
                         }
                       },
                       "required": [
@@ -20904,7 +21807,7 @@
         "x-caravan-agent-actions": [
           "nominations.write"
         ],
-        "description": "Update tasks of one nomination at the current revision. Use add, remove, restore or replace. Replacement creates a new task and preserves the old marks on the removed task. The answer field is the expected answer. Requires nominations.write."
+        "description": "Update tasks of one nomination at the current revision. Use add, remove, restore or replace. Replacement creates a new task and preserves the old marks on the removed task. The answer field is the expected answer. In a nomination with check judges each task has rule and spoiled in the place of answer. Requires nominations.write."
       }
     },
     "/api/agent/nominations/results": {
@@ -21121,6 +22024,11 @@
         "type": "http",
         "scheme": "bearer",
         "description": "The fleet token as a Bearer token: /metrics only (Prometheus sends no cookies)."
+      },
+      "judgeKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The key of a judge of a nomination's answers, from the text its owner gave it. Only /api/judge takes it, for one round and at most a day."
       }
     },
     "schemas": {

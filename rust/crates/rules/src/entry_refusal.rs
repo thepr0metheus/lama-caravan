@@ -55,6 +55,11 @@ impl EntryRefusal {
         )
     }
 
+    /// The entry is closed on the board, and its port has yet to follow. There is nothing to come back to.
+    pub fn closed() -> Self {
+        Self::of(OpenAiError::new(503, "The caravan's entry is closed."), "entry:closed")
+    }
+
     /// A client held back on the board.
     pub fn paused() -> Self {
         Self::of(OpenAiError::paused(), "entry:paused")

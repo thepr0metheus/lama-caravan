@@ -94,7 +94,6 @@ function configSteps(pfx) {
     { anchor: `#${pfx}-computeTarget`, title: t("tourCfgComputeT"), body: t("tourCfgComputeB") },
     { anchor: `#${pfx}-modelInsight`, title: t("tourCfgInsightT"), body: t("tourCfgInsightB") },
     { anchor: `#${pfx}-asideVramBar`, title: t("tourCfgVramT"), body: t("tourCfgVramB") },
-    { anchor: `#${pfx}-backups`, title: t("tourCfgBackupsT"), body: t("tourCfgBackupsB") },
     { anchor: `${form} .tr-block-head[data-tr-block="build"]`, title: t("tourCfgBuildT"), body: t("tourCfgBuildB") },
     { anchor: `${form} .companion-field:has(#${pfx}-MMPROJ_FILE)`, title: t("tourCfgMmprojT"), body: t("tourCfgMmprojB") },
     { anchor: `${form} .companion-field:has(#${pfx}-SPEC_DRAFT_MODEL_FILE)`, title: t("tourCfgSpecT"), body: t("tourCfgSpecB") },

@@ -2,7 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a stand of the test's own, and answers it compares itself")]
 
 use crate::app::App;
-use crate::nominations::{Answers, Book};
+use crate::domain::author::Author;
+use crate::nominations::{Answers, Book, Change};
 use crate::routes::AllRoutes;
 use crate::tests::{HandClock, TestApp, TestFolder};
 use crate::web::{RouteTable, server::ServedOnce};
@@ -297,6 +298,22 @@ fn a_text_under_a_mark_somebody_put_anew_says_so() {
     assert_eq!(s.open(json!({"task": "t2", "participant": "p"})), (200, json!({"p": {"text": "a new try"}})));
     s.edit("undo", json!({"change": said.1["revision"]}));
     assert_eq!(s.open(json!({"task": "t2", "participant": "p"})).1, json!({"p": {"text": "a new try", "remarked": true}}));
+}
+
+/// The rows of a check stand in the history while the book keeps its revision, so the rows after them run ahead of it. A mark put then is found by its own row.
+#[test]
+fn a_text_says_so_after_a_check_of_the_models_too() {
+    let s = Stand::full("answers-after-check");
+    let checked = Book::edit(&s.app.nominations, |book| {
+        book["check"] = json!({"state": "running", "done": 0, "queue": [["q", "t1", "build"]]});
+        let marks = json!({"revision": book["revision"], "participant": "q", "results": [{"task": "t1", "mark": "yes"}]});
+        Change::apply(book, &json!({}), "checked", &marks, Author::Operator("operator"), 1_000)
+    })
+    .unwrap();
+    let revision = s.edit("results", json!({"participant": "p", "results": [{"task": "t2", "mark": "yes"}]}));
+    assert_eq!(checked["change"]["id"], revision, "the row of the check has the number of the next revision");
+    let remarked = |task: &str| s.open(json!({"task": task, "participant": "p"})).1["p"]["remarked"].clone();
+    assert_eq!(["t1", "t2"].map(remarked), [Value::Null, json!(true)]);
 }
 
 /// Whose answer waits for the judges nobody is told until they are done. The owner is nobody here too.

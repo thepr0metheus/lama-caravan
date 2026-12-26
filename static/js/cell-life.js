@@ -80,7 +80,7 @@ export class CellLife {
       if (!err) return "";
       // What the attempt died of, in the same words the card's error block says a failure: the controller sends the log's lines here too, and
       // the cause they name outranks any one sentence kept aside for a kind of failure (issue #161 — «re-download it» for an architecture).
-      const { friendly: said, hidden } = CellError.classify(err.detail, err.tail);
+      const { friendly: said, hidden } = CellError.classify(err.detail, err.tail, srv.slotConfig);
       // Issue #162: a cell the watchdog brings back shows this ⚠ for every attempt — alone it read as the same failure once, so the line
       // carries which attempt this is. The scout says it; a page counting deaths of its own would disagree.
       const owed = SwitchState.retryOf(srv);

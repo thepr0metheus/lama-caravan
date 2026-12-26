@@ -2,6 +2,7 @@ import { t } from "./i18n.js";
 import { CaravanIcon } from "./caravan-icons.js";
 import { escapeHtml as esc } from "./utils.js";
 import { NominationCheck } from "./nomination-check.js";
+import { NominationJudges } from "./nomination-judges.js";
 import { NominationList } from "./nomination-list.js";
 import { NominationWords } from "./nomination-words.js";
 
@@ -13,6 +14,7 @@ export class NominationRows {
     this.data = page.data;
     this.list = new NominationList(page.data, page.mode);
     this.words = new NominationWords(page.engines);
+    this.judges = new NominationJudges(this);
     this.check = new NominationCheck(this);
   }
 
@@ -33,7 +35,7 @@ export class NominationRows {
     const empty = !Object.keys(this.data.tasks).length && !Object.keys(this.data.participants).length;
     return `<div class="nm-flex nm-toolbar"><div class="nm-flex">${modes}</div>${this.actions()}</div>
       ${this.check.bar()}
-      <p class="nm-muted" data-t="nom-summary">${esc(empty ? t("nomStart") : checked + old)}</p>${page.answers.refused()}
+      <p class="nm-muted" data-t="nom-summary">${esc(empty ? t("nomStart") : checked + old)}</p>${this.judges.summary()}${page.answers.refused()}
       ${list.rows.map(r => this.row(r)).join("")}
       ${list.omitted ? `<p class="nm-muted">${t("nomOmitted", {n:list.omitted})}</p>` : ""}
       ${this.hidden()}`;
@@ -52,7 +54,7 @@ export class NominationRows {
   menu(r) {
     if (!this.page.admin) return "";
     const hide = this.button("hide",t("nomHide"),r.id);
-    const choices = r.id === "all" ? hide : this.button("edit",t("nomEdit"),r.id) + hide
+    const choices = r.id === "all" ? hide : this.button("edit",t("nomEdit"),r.id) + this.judges.menu(r.id) + hide
       + this.button("confirm",t("nomConfirm"),r.id,'class="nm-danger"');
     return `<details class="nm-menu"><summary aria-label="${t("nomMenu")}" data-t="nom-more">${CaravanIcon.html("more")}</summary>
       <div>${choices}</div></details>`;
@@ -68,13 +70,15 @@ export class NominationRows {
     if (!c) return "";
     let summary = t("nomChanges",{a:c.added,b:c.removed});
     if (c.action === "save") summary = t("nomSaved");
+    if (c.action === "judged") summary = t("nomJudgedNews",{n:c.count});
+    if (c.action === "unanswered") summary = t("nomUnansweredNews",{n:c.count});
     if (c.action === "results") summary = t("nomRecorded",{name:this.data.participants[c.participant]?.name || t("nomParticipant"),n:c.count});
     let action = c, redo = false;
     for (let i = 0; action?.action === "undo" && i < this.data.changes.length; i++) {
       redo = !redo;
       action = this.data.changes.find(entry => entry.id === action.undone);
     }
-    const undo = c.action !== "delete" && this.page.admin ? this.button("undo",t(redo ? "nomShow" : "nomUndo"),c.id) : "";
+    const undo = !["delete","judged","unanswered"].includes(c.action) && this.page.admin ? this.button("undo",t(redo ? "nomShow" : "nomUndo"),c.id) : "";
     return `<div class="nm-note nm-between nm-history"><span>${esc(this.words.author(c))} · ${esc(summary)}</span>${undo}</div>`;
   }
 
@@ -88,8 +92,9 @@ export class NominationRows {
     const open = this.page.open === r.id, pairs = this.page.mode === "pairs";
     const info = r.total || r.fresh ? t("nomTaskTotal",{n:r.total}) : t("nomNoTasks");
     const extra = r.fresh ? ` <em>${t("nomFresh",{n:r.fresh})}</em>` : "";
-    const count = r.tested.length ? t("nomPassed",{a:r.passed,b:r.tested.length})
-      : r.total || r.fresh ? t("nomUntested") : r.external.length ? t("nomExternalRow") : "";
+    const wait = this.judges.line(r.id);
+    const count = wait && r.best ? `<span class="nm-warn">${esc(wait)}</span>` : wait ? "" : r.tested.length ? t("nomPassed",{a:r.passed,b:r.tested.length})
+      : r.total || r.fresh ? t(r.waits ? "nomWaits" : "nomUntested") : r.external.length ? t("nomExternalRow") : "";
     return `<section class="nm-row" data-t="nom-row" data-t-id="${esc(r.id)}">
       <button type="button" class="nm-head" data-do="open" data-value="${esc(r.id)}" aria-expanded="${open}" data-t="nom-open">
       <span><b>${esc(this.words.title(r))}</b><small>${info}${extra}</small></span>
@@ -110,6 +115,8 @@ export class NominationRows {
     const first = r.external[0];
     if (!r.total && !r.fresh && first) return `<span class="nm-lead"><b>${esc(d.participants[first.id].name)}</b>
       <span>${w.points(first.number)}</span>${this.flat(first.number)}</span>`;
+    const wait = this.judges.line(r.id);
+    if (wait) return `<span class="nm-warn" data-t="nom-waits">${esc(wait)}</span>`;
     return `<span class="nm-muted">${r.site?.loading ? t("nomLoading") : r.total || r.fresh ? "" : t(this.page.unidentified.explains(r) ? "nomMarksLater" : "nomNoData")}</span>`;
   }
 
@@ -122,7 +129,7 @@ export class NominationRows {
     const pieces = r.scored.map(id => {
       const mark = marks[id]?.mark || "skip";
       if (!active) return `<i class="nm-tick nm-${mark}"></i>`;
-      const title = this.question(this.data.tasks[id]) + " · " + this.words.mark(mark);
+      const title = this.question(this.data.tasks[id]) + " · " + this.judges.verdict(marks[id]);
       const key = s.participant + "/" + id;
       return this.button("mark", "", key, `aria-label="${esc(title)}" title="${esc(title)}" class="nm-tick nm-${mark}" aria-pressed="${this.page.mark === key}"`);
     }).join("");
@@ -137,10 +144,10 @@ export class NominationRows {
 
   detail(r) {
     const pairs = this.page.mode === "pairs";
-    const threshold = r.total ? t("nomThreshold", { a:r.need,b:r.total }) : "";
+    const threshold = [r.total && t("nomThreshold", { a:r.need,b:r.total }), r.check === "judges" && t("nomJudgesPass")].filter(Boolean).join(" ");
     const names = r.untested.map(s => this.data.participants[s.participant]);
     return `<div class="nm-detail" data-t="nom-detail"><div class="nm-between">
-      <span>${esc(this.words.meaning(r))} <span class="nm-muted">${threshold}</span></span>${this.menu(r)}</div>
+      <span>${esc(this.words.meaning(r))} <span class="nm-muted">${threshold}</span></span>${this.menu(r)}</div>${this.judges.panel(r.id)}
       ${pairs ? this.pairs(r) : this.scores(r)}
       ${!pairs && r.total + r.fresh && names.length ? `<p class="nm-muted">${t("nomUntested")} · ${names.map(p => this.words.person(p)).join("　")}</p>` : ""}
       ${this.tasks(r)}${this.site(r)}</div>`;
@@ -152,7 +159,7 @@ export class NominationRows {
     const rows = r.tested.map(s => this.score(r,s,versions)).join("");
     const notes = [...versions.values()].map(({engine,now,old}) =>
       t("nomStaleNote",{engine,now,old:this.joinVersions(old)}));
-    return `<h3>${t("nomResults")}</h3>
+    return `<div class="nm-between"><h3>${t("nomResults")}</h3>${this.judges.reasons(r.id)}</div>
       <div class="nm-score nm-label"><span>${t("nomParticipant")}</span><span>${t("nomSequence")}</span>
       <span>${t("nomSolved")}</span><span class="nm-end">${t("nomTime")}</span></div>
       ${rows}<small>${esc([...notes,t("nomAverage")].join(" "))}</small>`;
@@ -182,17 +189,17 @@ export class NominationRows {
       ${w.person(p,w.facts(p))}${this.strip(r,s,true)}
       <span>${w.symbol(s.state)} <b>${w.ratio(s)}</b>
       <small>${w.state(s.state)}${s.stale ? this.stale(r,p,versions) : ""}</small></span>
-      <span class="nm-end">${w.time(s.seconds)}</span></div>${this.mark(r,p)}`;
+      <span class="nm-end">${w.time(s.seconds)}</span>${this.judges.under(r,p.id)}</div>${this.mark(r,p)}`;
   }
 
   mark(r,p) {
     const [person, id] = this.page.mark.split("/");
     if (p.id !== person || !r.scored.includes(id)) return "";
     const answer = this.data.results[person]?.[id], pending = answer?.mark === "pending";
-    const info = [this.question(this.data.tasks[id]), pending ? t("nomShutJudges") : this.words.mark(answer?.mark), this.words.time(answer?.seconds)].filter(Boolean);
+    const info = [this.question(this.data.tasks[id]), pending ? t("nomShutJudges") : this.judges.verdict(answer), this.words.time(answer?.seconds)].filter(Boolean);
     const text = pending ? "" : this.page.answers.one(person,id);
     return `<div class="nm-note" data-t="nom-mark-detail"><div class="nm-between"><span>${esc(info.join(" · "))}</span>
-      ${this.button("dismiss","×","",`aria-label="${t("close")}"`)}</div>${text}</div>`;
+      ${this.button("dismiss","×","",`aria-label="${t("close")}"`)}</div>${this.judges.scores(answer)}${text}</div>`;
   }
 
   pairs(r) {
@@ -229,18 +236,19 @@ export class NominationRows {
 
   task(q,i) {
     const easy = this.list.isEasy(q);
-    const result = q.fresh ? t("nomNewTask") : t("nomDid",{a:q.solved,b:q.asked});
+    const result = q.fresh ? t("nomNewTask") : [q.asked && t("nomDid",{a:q.solved,b:q.asked}), q.waiting && t("nomWaits")].filter(Boolean).join(" · ");
+    const key = q.answer ? ["nomExpected",q.answer] : ["nomRule",q.rule];
     const open = this.page.task === q.id;
-    const wrong = this.list.people.filter(p => ["no","timeout","format","pending"].includes(this.data.results[p.id]?.[q.id]?.mark));
+    const wrong = this.list.people.filter(p => ["no","timeout","format"].includes(this.data.results[p.id]?.[q.id]?.mark));
     return `<div class="nm-question"><button data-do="task" data-value="${esc(q.id)}" aria-expanded="${open}" data-t="nom-task">
       <span>${i+1}</span><span>${esc(this.question(q))}</span><small>${easy ? t("nomEasy") + " · " : ""}${result}</small>
       <i class="nm-arrow"></i></button>${open ? `<div class="nm-note"><p>${esc(q.text)}</p>
-      ${q.answer ? `<p>${t("nomExpected")} · ${esc(q.answer)}</p>` : ""}
+      ${key[1] ? `<p>${t(key[0])} · ${esc(key[1])}</p>` : `<p class="nm-warn">${t("nomNoKey")}</p>`}
       ${this.unsolved(q,wrong)}
       <div class="nm-between"><small>${esc(this.words.author(q))}</small>${this.check.start(q.id)}${this.taskAction(q)}</div></div>` : ""}</div>`;
   }
 
-  /** Who did not solve it. An answer that is kept is shut until the password opens it, and one button opens them all. */
+  /** Who did not solve it. An answer that is kept is shut until the password opens it, and one button opens them all: not while a round of judging holds them closed. */
   unsolved(q,people) {
     if (!people.length) return "";
     const { answers } = this.page;
@@ -248,9 +256,9 @@ export class NominationRows {
     const lines = people.map(p => {
       const text = answers.open(p.id,q.id), { mark } = this.data.results[p.id][q.id];
       return `<div class="nm-unsolved"><span>${this.words.person(p)} · <span class="nm-muted">${
-        esc(mark === "no" && shut(p) ? t("nomShut") : this.words.mark(mark))}</span></span>${text ? answers.html(text) : ""}</div>`;
+        esc(mark === "no" && shut(p) && !q.rule ? t("nomShut") : this.judges.verdict(this.data.results[p.id][q.id]))}</span></span>${text ? answers.html(text) : ""}</div>`;
     });
-    return `<h5>${esc(t("nomUnsolved"))}</h5>${lines.join("")}${people.some(shut) ? answers.button("nomShowAnswers",q.id) : ""}`;
+    return `<h5>${esc(t("nomUnsolved"))}</h5>${lines.join("")}${answers.shut(q.id) || (people.some(shut) ? answers.button("nomShowAnswers",q.id) : "")}`;
   }
 
   site(r) {

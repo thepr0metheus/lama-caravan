@@ -121,8 +121,10 @@ mod tests {
             clock: Arc::clone(&clock) as Arc<dyn Clock>,
             say: Box::new(move |words| heard.lock().unwrap().push(words.to_string())),
         };
-        let answer: Arc<Answer> = Arc::new(|mut stream, _| {
+        let counted = Arc::clone(&connections);
+        let answer: Arc<Answer> = Arc::new(move |mut stream, _| {
             assert_eq!(KeepAlive::of(&stream).unwrap(), Some(Reception::ASKING), "the system asks after every client");
+            assert_eq!(counted.now(), 1, "a release in place waits for it while it is answered");
             stream.write_all(b"here").unwrap();
         });
         std::thread::spawn(move || reception.serve(&Script(Mutex::new(script)), &answer));

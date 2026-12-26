@@ -122,15 +122,18 @@ impl Book {
         ["file", "engine", "thinking"].iter().all(|k| person[*k] == build[*k])
     }
 
+    /// Whether a loop inside the model's file makes them one model: a person named its count, and the line of the build names none.
+    pub(super) fn same_loop(person: &Value, build: &Value) -> bool {
+        (build["passes"].is_null() || build["passes"] == 0)
+            && build["explicitPasses"] != true
+            && person["reasoning"].is_null()
+            && person["builtIn"] == true
+            && person["passes"].as_u64().is_some_and(|n| n > 0)
+            && Self::same_build(person, build)
+    }
+
     fn named_builtin(book: &Value, b: &Value) -> bool {
-        (b["passes"].is_null() || b["passes"] == 0)
-            && b["explicitPasses"] != true
-            && Self::rows(&book["participants"]).any(|p| {
-                p["reasoning"].is_null()
-                    && p["builtIn"] == true
-                    && p["passes"].as_u64().is_some_and(|n| n > 0)
-                    && Self::same_build(p, b)
-            })
+        Self::rows(&book["participants"]).any(|p| Self::same_loop(p, b))
     }
 
     pub(super) fn people(book: &Value, builds: &Value) -> Value {

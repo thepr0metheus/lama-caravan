@@ -5,7 +5,7 @@ use super::model_cache::{ModelCache, ShelfNeed};
 use super::on_demand::OnDemandGroups;
 use super::reports::FleetReads;
 use super::scout::{ScoutCall, Unmet};
-use super::server_cells::{BuildSave, ServerCells, VariantRun};
+use super::server_cells::{BuildSave, RecordModel, ServerCells, VariantRun};
 use crate::app::App;
 use crate::config::builder::{CellCommand, FoundFiles};
 use crate::config::text::ConfigText;
@@ -277,7 +277,7 @@ impl<'app> ScoutStart<'app> {
         let scout = ScoutCall::of_host(self.app, &host_id)?;
         let payload = self.payload(body)?;
         let id = Coerce::text(payload.get("cellId"));
-        let (config, model) = (body.get("config"), payload.get("modelPath"));
+        let (config, model) = (body.get("config"), RecordModel::said(payload.get("modelPath")));
         VariantRun::followed(self.app, &id);
         let result = scout.post(Self::START, &payload, Self::START_SECONDS)?;
         if Coerce::truthy(result.get("ok")) {

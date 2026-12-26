@@ -91,7 +91,7 @@ impl TurnedFile {
     /// The document as those who go by it see it: while the file does not read, what it said last (`FollowedFile`).
     pub fn look(&self) -> Look {
         #[cfg(test)]
-        crate::tests::DocumentHeld::forbid("FollowedFile.held");
+        crate::tests::DocumentHeld::forbid("FollowedFile.looks");
         self.file.look()
     }
 
@@ -178,8 +178,9 @@ impl TurnedFile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::TestFolder;
+    use crate::tests::{InTheWay, TestFolder};
     use serde_json::json;
+    use std::cell::Cell;
     use std::time::Duration;
 
     /// Two files: the outer one's changes may change the inner one too.
@@ -330,6 +331,23 @@ mod tests {
         assert_eq!(std::fs::read_to_string(file.path()).unwrap(), "{", "the file is as it was");
         brought("t").unwrap();
         assert_eq!(changes(&file), json!(1), "what a load leaves out comes of what the file said last");
+    }
+
+    #[test]
+    fn a_change_the_disk_did_not_take_is_told_to_nobody() {
+        let folder = TestFolder::new("turn-not-written");
+        let file = TurnedFile::new(folder.path.join("list.json"), None);
+        let told = Cell::new(0);
+        let change = |count: u64| {
+            file.change_then(|_| Ok((Some(json!({"changes": count}).to_string()), count)), |count| told.set(*count)).map(drop)
+        };
+        change(1).unwrap();
+        let in_the_way = InTheWay::of(file.path());
+        assert_eq!(change(2).unwrap_err().status, 500);
+        assert_eq!((told.get(), changes(&file)), (1, json!(1)), "nobody takes the file for one that holds the change");
+        drop(in_the_way);
+        change(3).unwrap();
+        assert_eq!((told.get(), changes(&file)), (3, json!(3)));
     }
 
     #[test]

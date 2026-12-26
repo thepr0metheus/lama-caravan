@@ -253,6 +253,14 @@ PINS = [
      '(() => { m.appConfirmChoice("W", { ...HOLDS, choice: "86400" }); return chips().map((c) => c[1]); })()',
      '["true","false","false"]',
      "boundary: заданного варианта нет среди кнопок — нажат первый, а не ни один"),
+    ("choice_names_what_the_button_does",
+     '',
+     '(() => { const two = { confirmLabel: "Move", choices: [{ value: "move", label: "Move them" }, { value: "delete", label: "Delete them", confirmLabel: "Delete" }] };'
+     ' const said = () => F().confirmDelete.textContent; m.appConfirmChoice("W", two); const seen = [said()]; const [move, drop] = F().confirmMeta.querySelectorAll();'
+     ' drop.onclick(); seen.push(said()); move.onclick(); seen.push(said()); m.appConfirmChoice("W", { ...two, choice: "delete" }); seen.push(said());'
+     ' m.appConfirmChoice("W", HOLDS); seen.push(said()); m.appConfirm("W2", { confirmLabel: "Go" }); return [...seen, said()]; })()',
+     '["Move","Delete","Move","Delete","OK","Go"]',
+     "кнопка говорит то, что сделает нажатый вариант, с открытия окна и после каждого нажатия; вариант без своих слов оставляет слова окна (#772)"),
     ("choice_labels_escaped",
      '',
      '(() => { m.appConfirmChoice("W", { choiceLabel: "<i>x</i>", choices: [{ value: "a<b", label: "<b>1</b>" }] }); return [F().confirmMeta.innerHTML.includes("<b>"), F().confirmMeta.innerHTML.includes("&lt;b&gt;1&lt;/b&gt;"), F().confirmMeta.innerHTML.includes("<i>"), F().confirmMeta.innerHTML.includes(`data-choice="a&lt;b"`)]; })()',

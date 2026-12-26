@@ -6,7 +6,7 @@ use super::StoppedCells;
 use crate::cells::table::Cell;
 use crate::starts::turn::tests::{CELL, TurnRig};
 use crate::state::ScoutState;
-use crate::tests::TestFolder;
+use crate::tests::{Soon, TestFolder};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::mpsc::channel;
@@ -170,15 +170,19 @@ fn said(rig: &TurnRig, cell: &Arc<Cell>) -> (Value, Option<Value>, bool) {
 #[test]
 fn a_stop_that_ends_late_leaves_the_start_after_it_alone() {
     let rig = TurnRig::new("late-stop");
-    assert_eq!(rig.start(&rig.command()).unwrap()["ok"], true);
+    let mut slow = rig.command();
+    slow["shellLine"] = json!(rig.slow_to_leave());
+    assert_eq!(rig.start(&slow).unwrap()["ok"], true);
     assert_eq!(rig.settled()["phase"], "running");
+    rig.comes("hears");
     let old = rig.cells().table.at(CELL);
     std::thread::scope(|scope| {
-        let turn = old.one_start();
         let late = scope.spawn(|| rig.cells().stop(Some(CELL)));
-        while rig.settled()["phase"] != "idle" {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        // Stop needs the turn to announce itself. Delay only its last step, after the process heard the signal.
+        rig.comes("heard");
+        let turn = old.one_start();
+        rig.let_go();
+        Soon::until("the old run ended", || rig.settled()["phase"] == "idle");
         rig.cells().table.drop_cell(CELL);
         assert_eq!(rig.start(&rig.command()).unwrap()["ok"], true);
         drop(turn);

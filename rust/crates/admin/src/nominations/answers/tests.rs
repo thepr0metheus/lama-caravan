@@ -417,6 +417,28 @@ fn what_the_disk_did_not_take_comes_with_the_next_write() {
     assert_eq!(stand.opened(PASSWORD, &u), json!({"p": {"text": ANSWER, "remarked": true}, "q": {"text": ANSWER}}));
 }
 
+/// Somebody wrote into the file by hand. It is JSON, and one line of it is not ours. The page says that nothing was changed, and a mark put in the book, or a
+/// task deleted for good, changes nothing in the file either.
+#[test]
+fn a_change_of_the_book_leaves_a_file_that_is_not_ours_as_it_is() {
+    let stand = Stand::shut("answers-by-hand");
+    let task = stand.asked("One?");
+    for person in ["p", "q"] {
+        stand.answers().keep(person, &task, ANSWER).unwrap();
+    }
+    let mut held = stand.json();
+    let line = held["texts"]["q"][format!("{task}@10")].take();
+    held["texts"]["q"] = json!([line, line, line]);
+    std::fs::write(stand.path(), held.to_string()).unwrap();
+    let (stand, before) = (stand.again(), held.to_string());
+    assert_eq!(word(stand.answers().change(PASSWORD, NEXT)), "unread");
+    let marked = stand.book("results", json!({"participant": "p", "results": [{"task": task, "mark": "yes"}]}));
+    stand.answers().follow(&marked);
+    assert_eq!(stand.text(), before, "a mark of the one whose line is ours");
+    stand.answers().follow(&stand.erased(&task));
+    assert_eq!(stand.text(), before, "the task deleted for good");
+}
+
 /// The name says without a password whether the lines shut a while ago still open: the check of the models keeps such lines of its own.
 #[test]
 fn the_lock_keeps_its_name_until_it_is_forgotten() {

@@ -2,12 +2,13 @@
 
 use crate::client::ClientSide;
 use crate::clock::RequestClock;
+use crate::provider_request::ProviderRequest;
 use crate::proxy::Proxy;
 use crate::record::{CapturedAnswer, Facts, RequestRecord};
 use crate::stop::{Ending, UpstreamEnd, Waited};
 use crate::watch::Watch;
 use net::Stream;
-use rules::{ChunkFold, ResponsesTally, StreamTranslator};
+use rules::{ChunkFold, ProviderStream, ResponsesTally, StreamTranslator};
 use serde_json::{Map, Value, json};
 use std::io::Read;
 use wire::{AnswerBody, Lines, Next};
@@ -54,15 +55,17 @@ impl<'a> Progress<'a> {
 /// An event stream, passed on as it comes, each event read for the record.
 pub struct StreamRelay<'a> {
     progress: Progress<'a>,
+    /// Of a provider's stream, with the request it answers: a failure told in it does not go to the client as it came.
+    provider: Option<(ProviderStream, &'a ProviderRequest)>,
 }
 
 impl<'a> StreamRelay<'a> {
     /// The line that ends a stream.
     const DONE: &'static [u8] = b"data: [DONE]";
 
-    /// The relay of `record`'s answer.
-    pub fn new(proxy: &'a Proxy, record: &'a RequestRecord) -> Self {
-        Self { progress: Progress::new(proxy, record) }
+    /// The relay of `record`'s answer: a machine's, or that of a `provider`.
+    pub fn new(proxy: &'a Proxy, record: &'a RequestRecord, provider: Option<(ProviderStream, &'a ProviderRequest)>) -> Self {
+        Self { progress: Progress::new(proxy, record), provider }
     }
 
     /// Passes the stream on, until it ends or `[DONE]` comes. Stopping at `[DONE]` is this side's choice, so the frame the client
@@ -102,7 +105,7 @@ impl<'a> StreamRelay<'a> {
     }
 
     /// One read of the stream: counted, read for the record when it is a whole line, and named as a piece when it is not. What comes of it
-    /// goes to the client as it came.
+    /// goes to the client as it came, but for a provider's failure.
     fn pass(
         &mut self,
         bytes: &[u8],
@@ -119,7 +122,8 @@ impl<'a> StreamRelay<'a> {
         } else {
             facts.stream.line_past_cap();
         }
-        client.write(bytes)?;
+        let told = self.provider.as_mut().filter(|_| whole).and_then(|provider| facts.retold(provider, bytes));
+        client.write(told.as_deref().unwrap_or(bytes))?;
         watch.check_stop()?;
         self.progress.tell_board(facts);
         Ok(())
@@ -145,7 +149,7 @@ impl<'a> WholeRelay<'a> {
     /// Passes the answer on, until it ends.
     pub fn run(
         &mut self,
-        body: &mut AnswerBody<Stream>,
+        body: &mut impl Read,
         facts: &mut Facts,
         clock: &mut RequestClock,
         watch: &mut Watch,
@@ -209,10 +213,15 @@ impl<'a> TranslatedRelay<'a> {
         self.progress.piece_came(facts, clock, chunk.len());
         facts.stream.add_translated(chunk);
         match whole {
-            Some(fold) => fold.add(chunk),
-            None => client.write(chunk)?,
+            Some(fold) => {
+                fold.add(chunk);
+                watch.gathering(client)?;
+            }
+            None => {
+                client.write(chunk)?;
+                watch.check_stop()?;
+            }
         }
-        watch.check_stop()?;
         self.progress.tell_board(facts);
         Ok(())
     }
@@ -258,15 +267,16 @@ impl<'a> TranslatedRelay<'a> {
     }
 }
 
-/// A Responses stream for a client that speaks Responses: event by event as it came, its tallies kept for the journal.
+/// A Responses stream for a client that speaks Responses: event by event as it came, but for a failure told in it, its tallies kept for the journal.
 pub struct ResponsesRelay<'a> {
     progress: Progress<'a>,
+    provider: (ProviderStream, &'a ProviderRequest),
 }
 
 impl<'a> ResponsesRelay<'a> {
     /// The relay of `record`'s answer.
-    pub fn new(proxy: &'a Proxy, record: &'a RequestRecord) -> Self {
-        Self { progress: Progress::new(proxy, record) }
+    pub fn new(proxy: &'a Proxy, record: &'a RequestRecord, provider: (ProviderStream, &'a ProviderRequest)) -> Self {
+        Self { progress: Progress::new(proxy, record), provider }
     }
 
     /// Reads the stream, passing it on when `to_client`; what it said comes back. A client that asked for a buffered answer gets the final
@@ -302,10 +312,13 @@ impl<'a> ResponsesRelay<'a> {
                 facts.stream.line_past_cap();
             }
             facts.stream.take_tally(&tally);
+            let told = if read.1 { facts.retold(&mut self.provider, &read.0) } else { None };
             if to_client {
-                client.write(&read.0)?;
+                client.write(told.as_deref().unwrap_or(&read.0))?;
                 watch.check_stop()?;
                 self.progress.tell_board(facts);
+            } else {
+                watch.gathering(client)?;
             }
         }
     }
@@ -339,6 +352,7 @@ impl WholeRead {
                     }
                     watch.byte_came();
                     raw.extend_from_slice(piece.get(..count).unwrap_or_default());
+                    watch.gathering(client)?;
                 }
                 Err(error) if Waited::is(&error) => watch.waited_for_upstream(client)?,
                 Err(error) => return Err(Ending::Upstream(UpstreamEnd::of(&error))),

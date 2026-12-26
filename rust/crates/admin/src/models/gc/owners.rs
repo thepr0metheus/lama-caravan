@@ -26,19 +26,19 @@ pub struct Owners<'found> {
 impl<'found> Owners<'found> {
     /// Of one reading.
     pub fn of(found: &'found References) -> Self {
-        Self { found, groups: Self::group_owners(&found.owners), for_good: false }
+        Self { found, groups: Self::group_owners(found, false), for_good: false }
     }
 
     /// Of one reading, those that lose the path for good when it goes. A cell that says no more than the end of a path, `mmproj.gguf` or `../Q4`, is an owner
     /// of every file it may mean (`BuildTexts::name`), and loses nothing for good while another of them is there: its record went with another model's file (#768).
     pub(super) fn for_good(found: &'found References) -> Self {
-        Self { for_good: true, ..Self::of(found) }
+        Self { found, groups: Self::group_owners(found, true), for_good: true }
     }
 
     /// `owners` with the parts of one split model taken together, by its group.
-    fn group_owners(owners: &BTreeMap<String, Vec<String>>) -> BTreeMap<String, Vec<String>> {
+    fn group_owners(found: &References, for_good: bool) -> BTreeMap<String, Vec<String>> {
         let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for (rel, who) in owners {
+        for (rel, who) in found.paths(for_good) {
             let group = groups.entry(ModelGc::part_group(rel)).or_default();
             for owner in who {
                 if !group.contains(owner) {
@@ -100,7 +100,7 @@ impl<'found> Owners<'found> {
         let (shelf, sought) = (&self.found.shelf, Sought::of(rel));
         let is_one =
             |named: &String| named.ends_with(SafetensorsHeader::ENDING) && StorePath::lies_in(rel, &RelPath::parent(named));
-        let in_a_field = self.found.owners.iter().filter(|(named, _)| is_one(named)).flat_map(|(_, who)| who);
+        let in_a_field = self.found.paths(self.for_good).filter(|(named, _)| is_one(named)).flat_map(|(_, who)| who);
         let in_a_text = self.found.said.iter().filter(|(_, texts)| texts.name_weights_beside(&sought, shelf));
         in_a_field.chain(in_a_text.map(|(owner, _)| owner)).cloned().collect()
     }
@@ -113,7 +113,7 @@ impl<'found> Owners<'found> {
     fn with_others(&self, mut who: Vec<String>, ways: &[String]) -> Vec<String> {
         let at = |named: &str, rel: &str| StorePath::lies_in(named, rel) || StorePath::lies_in(rel, named);
         let there = |named: &str| ways.iter().any(|rel| at(named, rel));
-        for owner in self.found.owners.iter().filter(|(named, _)| there(named)).flat_map(|(_, who)| who) {
+        for owner in self.found.paths(self.for_good).filter(|(named, _)| there(named)).flat_map(|(_, who)| who) {
             if !who.contains(owner) {
                 who.push(owner.clone());
             }
@@ -150,7 +150,12 @@ impl<'found> Owners<'found> {
 
     /// Every cell that names something.
     pub fn all(&self) -> BTreeSet<String> {
-        self.found.owners.values().flatten().chain(self.found.said.iter().map(|(owner, _)| owner)).cloned().collect()
+        self.found
+            .paths(self.for_good)
+            .flat_map(|(_, who)| who)
+            .chain(self.found.said.iter().map(|(owner, _)| owner))
+            .cloned()
+            .collect()
     }
 
     /// The libraries' rows (`StoreRegistry::library_files`) with `referencedBy` on each of their files and model folders, as this disk's

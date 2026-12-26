@@ -1347,7 +1347,7 @@ fn a_shelf_s_refusal_keeps_the_key_the_pages_say_it_by() {
     assert_eq!((&full.answer()["key"], &full.answer()["params"]), (&json!("modelDiskNoRoom"), &figures));
     let silent = hold(json!({"error": "the library did not answer", "key": "modelLibrarySilent", "params": {}}));
     assert_eq!((&silent.answer()["key"], &silent.answer()["params"]), (&json!("modelLibrarySilent"), &json!({})));
-    for key in ["modelFileNotInLibrary", "modelFolderNotListed", "modelFileNotOurs", "modelFolderMoving"] {
+    for key in ["modelFileNotInLibrary", "modelFolderNotListed", "modelFileNotOurs", "modelFileAndFolder", "modelFolderMoving"] {
         let named = json!({"error": "no", "key": key, "params": {"file": "org/a.gguf"}});
         assert_eq!(hold(named).answer(), json!({"error": "box: no", "key": key, "params": {"file": "org/a.gguf"}}));
     }

@@ -140,6 +140,8 @@ const reset = () => { SettingsRun.kept.clear(); SavedRun.seen.clear(); st.setSta
   delete globalThis.MutationObserver; };
 const calls = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c.method, body: c.body }));
 const toastText = () => globalThis.__fields.toast.innerHTML || globalThis.__fields.toast.textContent;
+/** A reading of the board came (the page's own is a stub that answers at once), and whoever waits for it has heard it. */
+const boardRead = () => new Promise((go) => { setImmediate(go); });
 const out = {};
 """
 
@@ -463,18 +465,18 @@ PINS = [
      'а отчёт назвал процесс: он может быть этого же запуска (отчёт снят до остановки), поэтому решает следующий отчёт, а не первый'),
     ('csa_start_clears_pending',
      '',
-     'await (async () => { await rc.cellServiceAction("c22001", "start"); return ({ calls: calls(), toast: toastText(), pending: rc._pendingCellActions.get("c22001") ?? null, stopping: [...rc._stoppingCells] }); })()',
+     'await (async () => { await rc.cellServiceAction("c22001", "start"); await boardRead(); return ({ calls: calls(), toast: toastText(), pending: rc._pendingCellActions.get("c22001") ?? null, stopping: [...rc._stoppingCells] }); })()',
      '{"calls": [{"path": "/api/topology/server-cell/action", "method": "POST", "body": "{\\"cellId\\":\\"c22001\\",\\"action\\":\\"start\\"}"}], "toast": "", "pending": null, "stopping": []}',
-     'defect-history: cellServiceAction: start — pending снят сразу после ответа, _stoppingCells пуст, тоста нет'),
+     'defect-history: cellServiceAction: start — pending снят первым чтением доски после ответа (#772), _stoppingCells пуст, тоста нет'),
     ('csa_start_whose_peak_may_not_fit_goes_and_warns',
      'globalThis.__fetchReply["/api/topology/server-cell/action"] = { ok: true, peak: { state: "measured", checked: true, warn: true,'
      ' ram: { mib: 23040, at: 1797516300, needMiB: 24192, boundMiB: 23552, fit: "above" }, cards: null } };',
-     'await (async () => { try { await rc.cellServiceAction("c22001", "start"); const said = toastText();'
+     'await (async () => { try { await rc.cellServiceAction("c22001", "start"); const said = toastText(); await boardRead();'
      ' return { warned: said.includes("RAM may run short") && said.includes("23.7 GiB") && said.includes("23.0 GiB") && said.includes("22.5 GiB, 17.12.2026 14:05"),'
      ' pending: rc._pendingCellActions.get("c22001") ?? null }; } finally { delete globalThis.__fetchReply["/api/topology/server-cell/action"]; } })()',
      '{"warned": true, "pending": null}',
      'issue #712, слово владельца 19.12.2026: старт, чей пик может не поместиться, идёт; ответ несёт предупреждение, и страница говорит его как предупреждение: '
-     'нужно с запасом 23,7 против предела 23,0, пик 22,5 и дата; отказа нет — pending снят, как после любого старта'),
+     'нужно с запасом 23,7 против предела 23,0, пик 22,5 и дата; отказа нет — pending снимает чтение доски, как после любого старта'),
     ('csa_a_peak_that_fits_or_a_stop_says_nothing',
      'globalThis.__fetchReply["/api/topology/server-cell/action"] = { ok: true, peak: { state: "measured", checked: true, warn: false,'
      ' ram: { mib: 20000, at: 1797516300, needMiB: 21024, boundMiB: 51814, fit: "fits" }, cards: null } };',
@@ -491,9 +493,9 @@ PINS = [
      'negative: тело действия — только id ячейки и действие: ни port, ни hostId (контроллер знает машину ячейки, порт даёт скаут при старте)'),
     ('csa_boot_clears_pending',
      '',
-     'await (async () => { await rc.cellServiceAction("c22001", "boot"); return ({ calls: calls(), toast: toastText(), pending: rc._pendingCellActions.get("c22001") ?? null, stopping: [...rc._stoppingCells] }); })()',
+     'await (async () => { await rc.cellServiceAction("c22001", "boot"); await boardRead(); return ({ calls: calls(), toast: toastText(), pending: rc._pendingCellActions.get("c22001") ?? null, stopping: [...rc._stoppingCells] }); })()',
      '{"calls": [{"path": "/api/topology/server-cell/action", "method": "POST", "body": "{\\"cellId\\":\\"c22001\\",\\"action\\":\\"boot\\"}"}], "toast": "", "pending": null, "stopping": []}',
-     'positive: cellServiceAction: boot идёт по ветке start — pending снят сразу'),
+     'positive: cellServiceAction: boot идёт по ветке start — pending снят первым чтением доски после ответа'),
     ('csa_confirmed_model',
      'globalThis.__withLlama();',
      r'''await (async () => {
@@ -729,6 +731,10 @@ PINS = [
      'await (async () => { await rc.cellServiceAction("c22001", "start"); return ({ calls: calls(), toast: toastText(), pending: rc._pendingCellActions.get("c22001") ?? null, stopping: [...rc._stoppingCells] }); })()',
      '{"calls": [{"path": "/api/topology/server-cell/action", "method": "POST", "body": "{\\"cellId\\":\\"c22001\\",\\"action\\":\\"start\\"}"}], "toast": "⟦warn⟧ boom", "pending": null, "stopping": []}',
      'negative: cellServiceAction: ответ ok:false «boom» → тост «⚠️ boom» без подсказки busy'),
+    ('csa_stop_scout_refusal',
+     'globalThis.__fetchReply["/api/topology/server-cell/action"] = {ok:false,result:{ok:false,result:{ok:false,error:"port in use"}}};',
+     'await (async () => { await rc.cellServiceAction("c22001", "stop"); return toastText(); })()',
+     '"⟦warn⟧ port in use"', "#772: stopping shows the scout’s refusal inside the controller’s reply"),
     ('csa_reply_result_error_precedence',
      'globalThis.__fetchReply["/api/topology/server-cell/action"] = { ok: false, result: { error: "nested" }, error: "outer" };',
      'await (async () => { await rc.cellServiceAction("c22001", "start"); return toastText(); })()',
@@ -783,6 +789,21 @@ PINS = [
      'await (async () => { await rc.deleteServerSlot("c22001"); return { calls: calls(), toast: toastText(), deleting: [...rc._deletingSlots] }; })()',
      '{"calls": [{"path": "/api/topology/server-slot/delete", "method": "POST", "body": "{\\"cellId\\":\\"c22001\\"}"}], "toast": "", "deleting": []}',
      'positive: deleteServerSlot: на провод {cellId} — без hostId и порта; после успеха _deletingSlots пуст, тоста нет'),
+    ('dss_says_why_the_model_may_still_run',
+     '',
+     'await (async () => { const i = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href); const shown = [];'
+     ' for (const lang of ["ar","de","es","ru","zh","en"]) { await i.setLang(lang);'
+     ' for (const key of ["cellDeletedSilent", "cellDeletedOffBoard", "cellDeletedRefused"]) {'
+     ' globalThis.__fetchReply["/api/topology/server-slot/delete"] = { ok: true, removed: true, stop: { ok: false, error: "c1 is deleted, and box unreachable", key, params: { name: "Night box" } } };'
+     ' await rc.deleteServerSlot("c22001"); shown.push(toastText()); } } return { shown, deleting: [...rc._deletingSlots] }; })()',
+     json.dumps({"shown": [_said(_table(code), key, {"name": "Night box"}) for code in ("ar", "de", "es", "ru", "zh", "en")
+                           for key in ("cellDeletedSilent", "cellDeletedOffBoard", "cellDeletedRefused")], "deleting": []}, ensure_ascii=False),
+     'issue #772: сборка удалена, а машина молчит, снята с доски или не подтвердила остановку: страница говорит это на языке читателя, без английской причины'),
+    ('dss_a_stopped_model_is_no_news',
+     'globalThis.__fetchReply["/api/topology/server-slot/delete"] = { ok: true, removed: true, stop: { ok: true } };',
+     'await (async () => { await rc.deleteServerSlot("c22001"); return toastText(); })()',
+     '""',
+     'negative: машина подтвердила остановку: сказать нечего'),
     ('dss_deleting_set_before_wire',
      'globalThis.__snap = null; globalThis.__stubReturns["topology-render.renderTopology"] = () => { if (globalThis.__snap === null) globalThis.__snap = [...rc._deletingSlots]; };',
      'await (async () => { await rc.deleteServerSlot("c22001"); return globalThis.__snap; })()',
@@ -1295,6 +1316,15 @@ PINS = [
      json.dumps([en("saved"), ["/api/topology/server-cell/save-config"]]),
      'negative: flash attention выключен, но кэш V из чисел (f16) — сохраняется: отказ только для сжатого'),
     # ── A cell's Apply only SAVES: a running cell keeps its old settings until it restarts, and the toast says so ──
+    ('apply_during_the_start_request',
+     KEPT_CELLS + ' rc.CELL_FORM.fill("c22013"); F({ "tr-MODEL_FILE": {value:"Iris.gguf"} });'
+     ' const slot=rc.boardCell("c22013");Object.assign(slot,{phase:"stopped",pid:null});SettingsRun.follow();',
+     'await (async()=>{ const result=[];try {rc._pendingCellActions.set("c22013","start");await rc.submitRemoteLlamaStart();'
+     ' const read=()=>result.push(SettingsRun.line("c22013"));read();SettingsRun.follow();read();rc._pendingCellActions.delete("c22013");'
+     ' slot.phase="warming";SettingsRun.follow();read();slot.phase="running";slot.pid=12;SettingsRun.follow();read();'
+     ' slot.pid=18;SettingsRun.follow();read();return result; }finally{rc._pendingCellActions.delete("c22013")} })()',
+     json.dumps(["savedAfterRestart"]*4+[""]),
+     "#772: a save after Start but before the first report waits for the next launch"),
     ('apply_of_a_stopped_cell_says_saved',
      'st.setTopology({ ...st.topology, hosts: [{ id: "h1", name: "box-a", ip: "192.0.2.21", gpus: [] }],'
      ' nodes: [{ id: "h1", role: "host", servers: [{ isSlot: true, clientId: "h1", cellId: "c22013", port: null, phase: "stopped" }] }] });'
@@ -1487,6 +1517,12 @@ PINS = [
      'await (async () => { const f = rc.CELL_FORM; const said = await f.save({ confirmed: true }); return [said, f.cellId(), f.holds(rc.CellForm.newKey("h1")), [...rc._newReservedCells], toastText()]; })()',
      json.dumps([False, "", True, [], "Error: disk full"]),
      'negative: отказ контроллера — ячейка не сделана: форма держит её как новую, id не выдуман, вспышки нет, отказ сказан'),
+    ('save_kept_but_not_on_the_machine',
+     KEPT_CELLS + ' rc.CELL_FORM.fill("c22013"); F({ "tr-MODEL_FILE": { value: "m/model.gguf" } });'
+     ' globalThis.__fetchReply["/api/topology/server-cell/save-config"] = {ok:true,autostart:{ok:false,error:"no reply"}};',
+     'await (async () => [await rc.CELL_FORM.save({ confirmed: true }), toastText()])()',
+     json.dumps([True, "⟦warn⟧ Saved. The machine did not confirm the new autostart settings. no reply"]),
+     "#772: a save stays successful but warns when the machine did not confirm the autostart update"),
     ('apply_sends_no_port_even_with_a_port_input_on_the_page',
      KEPT_CELLS + ' rc.CELL_FORM.fill("c22013"); F({ "tr-PORT": { value: "22013" }, "tr-MODEL_FILE": { value: "m/model.gguf" } }); globalThis.__fetchCalls.length = 0;',
      'await (async () => { await rc.CELL_FORM.save({ confirmed: true }); const b = JSON.parse(calls()[0].body); return [calls()[0].path, Object.keys(b).sort(), b.cellId, "PORT" in b.config]; })()',
@@ -1672,16 +1708,6 @@ PINS = [
      ' const ok = await rc.CELL_FORM.save(); return [ok, heard, calls().map((c) => c.path)]; })()',
      json.dumps([True, [[False, "m/model.gguf", "c22013"]], ["/api/topology/server-cell/save-config"]]),
      "the tab's Apply is the form's own save: it saves, answers true, and the save is heard with the record sent — which carries no PORT — and the build it was sent for"),
-    # #653: the board's row says the card the build is on since then. The folder of a backup is still named by the machine's first card, as
-    # every folder kept before it is: the save sends that name, not the row's.
-    ('backup_save_names_the_machines_first_card',
-     KEPT_CELLS + ' const box = st.topology.hosts[0]; box.gpus = [{ index: 0, name: "RTX 3090" }, { index: 1, name: "RTX 5090" }];'
-     ' st.topology.nodes[0].servers[0].gpuName = "RTX 5090"; rc.CELL_FORM.fill("c22013"); F({ "tr-MODEL_FILE": { value: "m/model.gguf" } });'
-     ' globalThis.__stubReturns["dialogs.appPrompt"] = async () => "night"; globalThis.__fetchCalls.length = 0;',
-     'await (async () => { await rc.snapshotRemoteConfig("h1"); const sent = calls().find((c) => c.path.endsWith("/configs/save"));'
-     ' const { hostId, gpuName, name } = JSON.parse(sent.body); return [hostId, gpuName, name]; })()',
-     json.dumps(["h1", "RTX 3090", "night"]),
-     "сохранение настроек в резервную копию шлёт имя первой карты машины — имя папки прежнее, хотя строка доски называет карту сборки"),
     ('cellform_save_refused_or_declined_is_false',
      KEPT_CELLS + ' rc.CELL_FORM.fill("c22013"); F({ "tr-MODEL_FILE": { value: "m/model.gguf" } }); globalThis.__fetchCalls.length = 0;',
      'await (async () => { const heard = []; rc.CELL_FORM.on("saved", () => heard.push(1));'
@@ -1835,7 +1861,7 @@ globalThis.__kept = async (saved, { press = [], set = [], models = [{ kind: "mod
     getBoundingClientRect: () => ({ top: 0, left: 0, width: 0, height: 0, right: 0, bottom: 0 }),
     get parentNode() { return parent; }, get parentElement() { return parent; }, get nextSibling() { return null; }, get previousElementSibling() { return wrap; }, get isConnected() { return true; } }, LISTS.includes(id) ? Object.getOwnPropertyDescriptors(list()) : {}),
     { get: (t, k) => (k in t || typeof k === "symbol" || k === "then") ? t[k] : (() => undefined), set: (t, k, v) => { t[k] = v; return true; } });
-  const named = (k) => typeof k === "string" && (k.startsWith("tr-") || k === "cellEditor" || k === "toast");
+  const named = (k) => typeof k === "string" && (k.startsWith("tr-") || k === "cellEditor" || k === "llamaRemoteEditForm" || k === "toast");
   globalThis.__fields = new Proxy({}, { get: (t, k) => (named(k) ? fake(k) : undefined), has: (t, k) => named(k),
     getOwnPropertyDescriptor: (t, k) => (named(k) ? { value: fake(k), enumerable: true, configurable: true } : undefined) });
   const made2 = globalThis.document.createElement; let wired = false;
@@ -1861,7 +1887,7 @@ globalThis.__kept = async (saved, { press = [], set = [], models = [{ kind: "mod
     // Another engine picked for the build: the form is put on it, and the box is read after each.
     const boxes = [];
     for (const runner of onto) { fake("tr-RUNNER").value = runner; (await import(pathToFileURL(process.env.JS_ROOT + "/llama-edit.js").href)).applyCellKindUI("tr-"); boxes.push(fake("tr-OFFLOAD_MMPROJ").checked); }
-    // The form's opening or a backup's load asks the same helper with no pick behind it (remote-cells.js fillCellForm, the backup's click).
+    // Opening a new build asks the helper with no explicit pick behind it.
     if (reopen) fm.maybeAutofillModelHelpersPfx("tr-");
     const offload = fake("tr-OFFLOAD_MMPROJ").checked;
     await rc.submitRemoteLlamaStart({ confirmed: true });
@@ -1897,22 +1923,49 @@ globalThis.__savedOver = (hands, build = {}) => __kept({ RUNNER: "llama-server",
     seen.push([slot.innerHTML.replace(/<button.*?<\/button>/g, "").replace(/<[^>]*>/g, ""), (slot.innerHTML.match(/<button/g) || []).length, toast.innerHTML || toast.textContent]);
     Object.assign(toast, { innerHTML: "", textContent: "" });
   };
-  const land = (number, row) => { st.TOPOLOGY_READINGS.land(number, { ...st.topology, nodes: [{ id: "h1", role: "host", servers: [row] }] }); tab.followBoard(doc); };
+  // As the page does it (refreshTopology): a reading older than what the page holds is not heard.
+  const land = (number, row) => { if (st.TOPOLOGY_READINGS.land(number, { ...st.topology, nodes: [{ id: "h1", role: "host", servers: [row] }] })) tab.followBoard(doc); };
   const row = () => st.topology.nodes[0].servers[0];
   let kept = {};
   const reads = (run = {}) => land(st.TOPOLOGY_READINGS.setOut(), { ...row(), ...kept, ...run });
   const threads = (value) => { rc.CELL_FORM.set("THREADS", value); tab.sync(doc); };
+  let applying = false;
   const apply = async () => {
+    applying = true;
     await tab.apply(doc);
     const { config: { ENABLE_MLOCK, ...slotConfig }, values: slotValues, engineId } = JSON.parse(globalThis.__fetchCalls.filter((c) => c.path.endsWith("/save-config")).pop().body);
     kept = { slotConfig, ...(slotValues && { slotValues }), ...(engineId && { engineId }) };
   };
+  // An action pressed by hand (#772): its answer, and each reading of the board the page asks for after it or after a save, come when the story says. The
+  // reading an «Apply» begins with lands at once.
+  const wire = globalThis.fetch;
+  const press = (action) => {
+    const readings = [];
+    let answered;
+    const gate = new Promise((go) => { answered = go; });
+    globalThis.__stubReturns["topology-render.refreshTopology"] = () => new Promise((done, failed) => {
+      const number = st.TOPOLOGY_READINGS.setOut();
+      if (applying) done(land(number, row())); else readings.push({ number, done, failed });
+    });
+    globalThis.fetch = async (path, asked) => {
+      if (String(path).endsWith("/save-config")) applying = false;
+      if (String(path).endsWith("/server-cell/action")) await gate;
+      return wire(path, asked);
+    };
+    const said = rc.cellServiceAction("c22031", action);
+    return { pending: () => rc._pendingCellActions.get("c22031") ?? null, answer: () => { answered(); return said; },
+      lands: (nth, run = {}) => { land(readings[nth].number, { ...row(), ...kept, ...run }); readings[nth].done(); return boardRead(); },
+      fails: (nth) => { readings[nth].failed(new Error("no answer")); return boardRead(); } };
+  };
   reads();
   await tab.open("c22031", doc);
-  await hands({ tab, doc, say, reads, land, row, threads, apply });
+  try { await hands({ tab, doc, say, seen, reads, land, row, threads, apply, press }); } finally { globalThis.fetch = wire; }
   return seen;
 } });
 """
+# What the board says of that assembly before its start, while the model loads and once it runs (#772); the story begins with the first.
+STANDS = (' const STOPPED = { phase: "stopped", pid: null, startedAt: null }, LOADING = { phase: "loading", pid: null, startedAt: 4990 }, RUNS = { phase: "running", pid: 50, startedAt: 5000 };'
+          ' reads(STOPPED);')
 FIELDS_OF_A_NEW_BUILD = ["PARALLEL", "N_GPU_LAYERS", "CACHE_TYPE_K", "CACHE_TYPE_V", "BATCH_SIZE", "UBATCH_SIZE", "ENABLE_JINJA", "ENABLE_FLASH_ATTN", "ENABLE_WEBUI"]
 KEPT = '{ RUNNER: "llama-server", MODEL_FILE: "m/a.gguf", CTX_SIZE: "4096" }'
 OPTIONAL_SWITCHES = ["ENABLE_JINJA", "ENABLE_FLASH_ATTN", "ENABLE_CONT_BATCHING", "ENABLE_WEBUI", "OFFLOAD_MMPROJ"]
@@ -1949,6 +2002,25 @@ PINS += [
      'await __savedOver(async ({ say, reads, land, row, threads, apply }) => { const late = st.TOPOLOGY_READINGS.setOut(), before = row(); threads("8"); await apply(); land(late, before); say(); reads(); say(); })',
      json.dumps([[en("savedAfterRestart"), 0, ""], [en("savedAfterRestart"), 0, ""]]),
      "#652: a reading of the board that set out before the save and lands after it says the settings of before: the line stays"),
+    ('settings_applied_right_after_start_wait_for_a_restart_when_the_start_is_answered_first', SAVED_OVER,
+     'await __savedOver(async ({ say, reads, threads, apply, press }) => {' + STANDS + ' const start = press("start"); threads("8"); await apply(); say(); await start.answer(); await start.lands(0, STOPPED); say();'
+     ' await start.lands(1, LOADING); say(); reads(RUNS); say(); threads(""); await apply(); say(); })',
+     json.dumps([[en("savedAfterRestart"), 0, ""]] * 4 + [[en("saved"), 0, ""]]),
+     "#772: Start and at once «Apply»: the start is answered while a reading of the board that left before it is on its way, and that one says that nothing runs: the line of the restart stays "
+     "through it, the load and the process, which runs the settings of the press; those brought back wait for nothing"),
+    ('settings_applied_right_after_start_wait_for_a_restart_when_the_older_reading_lands_first', SAVED_OVER,
+     'await __savedOver(async ({ say, reads, threads, apply, press }) => {' + STANDS + ' const start = press("start"); threads("8"); await apply(); say(); await start.lands(0, STOPPED); say(); await start.answer(); say();'
+     ' await start.lands(1, LOADING); say(); reads(RUNS); say(); })',
+     json.dumps([[en("savedAfterRestart"), 0, ""]] * 5),
+     "#772: the other order: the older reading lands before the start is answered"),
+    ('a_start_is_pending_until_a_reading_that_left_after_its_answer', SAVED_OVER,
+     'await __savedOver(async ({ seen, reads, threads, apply, press }) => {' + STANDS + ' const start = press("start"), marks = [start.pending()]; threads("8"); await apply(); await start.answer(); marks.push(start.pending());'
+     ' await start.lands(0, STOPPED); marks.push(start.pending()); await start.lands(1, LOADING); marks.push(start.pending());'
+     ' const other = press("restart"); await other.answer(); marks.push(other.pending()); await other.fails(0); marks.push(other.pending());'
+     ' const last = press("start"); await last.answer(); rc._pendingCellActions.set("c22031", "stop"); await last.lands(0); marks.push(last.pending()); seen.splice(0, seen.length, marks); })',
+     json.dumps([["start", "start", "start", None, "restart", None, "stop"]]),
+     "#772: neither the answer nor an older reading takes the mark of a start away: the first reading that left after the answer does, and so does one that never comes; the mark of a stop "
+     "pressed meanwhile stays"),
     ('settings_saved_are_told_of_the_build_they_were_saved_for', SAVED_OVER,
      'await __savedOver(async ({ say, threads, apply }) => { threads("8"); globalThis.__fetchReply["/api/topology/server-cell/save-config"] = () => { rc.CELL_FORM.held.cellId = "c9"; return { ok: true }; };'
      ' await apply(); say(); })',
@@ -2033,7 +2105,7 @@ PINS += [
      f'await (async () => {{ const k = await __kept({PROJECTOR} }}, {{ models: {SUGGESTS}, ctx: "8192", reopen: true }}); return [k.offload, k.config.OFFLOAD_MMPROJ ?? null, k.config.CTX_SIZE]; }})()',
      json.dumps([False, None, "8192"]),
      "#667, review of 7060b2e05 (I-R1): a kept build that says nothing of the projector's offload opens with the box OFF — the line it builds is "
-     "--no-mmproj-offload — and changing only the window saves no key; the opening and a backup's load write no suggestion into the box"),
+     "--no-mmproj-offload — and changing only the window saves no key; the opening writes no suggestion into the box"),
     ('a_fork_s_projector_stands_on_the_card_where_its_build_says_nothing', KEPT_FORM,
      f'await (async () => {{ const k = await __kept({PROJECTOR_OF_FORK} }}, {{ models: {SUGGESTS}, ctx: "8192" }}); return [k.offload, k.config.OFFLOAD_MMPROJ ?? null, k.config.CTX_SIZE]; }})()',
      json.dumps([True, None, "8192"]),

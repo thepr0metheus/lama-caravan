@@ -93,7 +93,7 @@ impl CacheKeeper {
         if let Some(other) = paths.iter().find(|path| !self.models.downloaded.has(path)) {
             return Err(AppError::with_status(
                 format!(
-                    "the model file looks damaged: {} — this scout did not download it, so it left it alone; replace or delete it on this machine",
+                    "the model file looks damaged: {} — this scout has no record of downloading this file separately and left it in place. Replace or delete it on this machine",
                     other.display()
                 ),
                 409,

@@ -28,8 +28,9 @@ export class CellControls {
     const cfgCore = `data-node-cell-start="${escapeHtml(node.id)}" data-cell-id="${escapeHtml(cellId)}" data-node-role="${escapeHtml(node.role)}"`;
     const cfgAttrs = `data-t="cell-configure" data-t-id="${escapeHtml(cellId)}" aria-label="${escapeHtml(t("nodeConfigure"))}: ${escapeHtml(cellTitle)}" ${cfgCore}`;
 
-    // ✕ delete — active only when reserved / stopped / error.
-    const canDelete = (isReserved || phase === "stopped" || isError) && !isDeleting && !isCellBusy;
+    // ✕ delete — active only when reserved / stopped / error: what runs is stopped first. A machine that says nothing cannot be told to stop it, and the
+    // deletion asks nothing of the machine (issue #772): what its last report said of the assembly, however long ago, holds no deletion there.
+    const canDelete = (isReserved || phase === "stopped" || isError || node.online === false) && !isDeleting && !isCellBusy;
     const delWhy = canDelete ? t("nodeRemoveCell") : t("nodeCannotRemoveActive");
     const delBtn = isDeleting
       ? `<button class="node-action-btn muted" type="button" disabled title="${escapeHtml(t("removingSlotLabel"))}"><span class="topology-spinner stopping-spinner" aria-hidden="true"></span><span class="nab-lbl">${escapeHtml(t("deleteAction"))}</span></button>`

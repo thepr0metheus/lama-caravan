@@ -4,15 +4,18 @@ use super::Exchange;
 use crate::provider_request::{Flavor, ProviderRequest};
 use crate::record::CapturedAnswer;
 use crate::relay::{ResponsesRelay, StreamRelay, TranslatedRelay, Translation, WholeRead, WholeRelay};
-use crate::stop::{Ending, UpstreamEnd};
-use crate::upstream::Answer;
+use crate::stop::{Ending, UpstreamEnd, Waited};
+use crate::upstream::{Answer, UpstreamCall};
 use net::{KeptConnections, Stream, Target};
-use rules::{AnthropicToChat, ChunkFold, OpenAiDialect, ResponsesToChat, StreamTranslator, UpstreamFailure};
+use rules::{
+    AnthropicToChat, ChunkFold, OpenAiDialect, ProviderRefusal, ProviderStream, RequestJson, ResponsesToChat, StreamTranslator,
+    Told, UpstreamFailure,
+};
 use serde_json::{Value, json};
 use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
-use wire::AnswerBody;
+use wire::{AnswerBody, Lines};
 
 impl Exchange<'_> {
     pub(super) fn relay_machine(&mut self, mut answer: Answer) -> Result<(), Ending> {
@@ -20,43 +23,104 @@ impl Exchange<'_> {
             let code = UpstreamFailure::code(&self.upstream_error_text);
             return self.tell_refusal(answer.head.status, code.as_ref());
         }
-        self.relay_plain(&mut answer)
+        if !self.client.head_sent() {
+            self.send_answer_head(&answer)?;
+        }
+        if answer.is_event_stream() {
+            return self.relay_stream(&mut answer, None);
+        }
+        self.relay_whole(&mut answer.body)
     }
 
     /// What a provider's answer comes back as, by who it was translated for.
     pub(super) fn relay_cloud(&mut self, request: &ProviderRequest, answer: &mut Answer) -> Result<(), Ending> {
         let status = answer.head.status;
-        match &request.flavor {
-            Flavor::SubscriptionResponses { client_stream } if status == 200 => self.relay_responses(answer, *client_stream),
+        let relayed = match &request.flavor {
+            Flavor::SubscriptionResponses { client_stream } if status == 200 => {
+                self.relay_responses(request, answer, *client_stream)
+            }
             Flavor::SubscriptionChat { completion_id, model } if status == 200 => {
                 self.relay_subscription_chat(answer, completion_id, model)
             }
             Flavor::Anthropic { completion_id, model } if status == 200 => self.relay_anthropic(answer, completion_id, model),
-            _ if status >= 400 => self.tell_refusal(status, None),
-            _ => self.relay_plain(answer),
+            _ if status >= 400 => self.tell_provider_refusal(status),
+            _ => self.relay_provider(request, answer),
+        };
+        if !self.facts.said_in_stream.is_empty() {
+            let said = request.words_for_journal(&self.facts.said_in_stream);
+            self.note("upstream_stream_failed", None, json!({"upstreamErrorBody": said}));
         }
+        relayed
     }
 
-    fn relay_plain(&mut self, answer: &mut Answer) -> Result<(), Ending> {
+    /// A provider's answer as it came, for a client that speaks its words. Some providers fail with a status of 200 and say so in the body: a whole answer that
+    /// does is a refusal, and is told as one.
+    fn relay_provider(&mut self, request: &ProviderRequest, answer: &mut Answer) -> Result<(), Ending> {
+        let streams = answer.is_event_stream();
+        let first = if answer.is_json() { self.gathered(answer)? } else { Vec::new() };
+        if let Some((status, said)) = ProviderRefusal::within(&first, UpstreamCall::ERROR_KEPT) {
+            self.upstream_error_text = request.words_for_journal(&said);
+            self.facts.status = status;
+            return self.tell_provider_refusal(status);
+        }
         if !self.client.head_sent() {
             self.send_answer_head(answer)?;
         }
-        let streams = answer.is_event_stream();
-        let (facts, clock, watch, client) = (&mut self.facts, &mut self.clock, &mut self.watch, &mut self.client);
         if streams {
-            return StreamRelay::new(self.proxy, self.record).run(&mut answer.body, facts, clock, watch, client);
+            return self.relay_stream(answer, Some((self.dialect.provider_stream(), request)));
         }
-        WholeRelay::new(self.proxy, self.record).run(&mut answer.body, facts, clock, watch, client)
+        self.relay_whole(&mut first.as_slice().chain(&mut answer.body))
+    }
+
+    /// A whole JSON answer, up to the length of a line that is read as one (`Lines::LIMIT`): no client reads any of it before its end, and its end may say that
+    /// it is none. The blank lines by which a provider keeps the client of a slow answer go on as they come, and what is no JSON object comes back at once.
+    fn gathered(&mut self, answer: &mut Answer) -> Result<Vec<u8>, Ending> {
+        let has_length = answer.head.headers.get("Content-Length").is_some();
+        let (mut said, mut piece) = (Vec::new(), vec![0u8; 64 * 1024]);
+        while said.len() < Lines::<Stream>::LIMIT {
+            match answer.body.read(&mut piece) {
+                Ok(0) => break,
+                Ok(count) => {
+                    self.clock.first_bytes();
+                    self.watch.byte_came();
+                    said.extend_from_slice(piece.get(..count).unwrap_or_default());
+                    match said.trim_ascii_start().first() {
+                        None if !has_length => {
+                            if !self.client.head_sent() {
+                                self.send_answer_head(answer)?;
+                            }
+                            self.relay_whole(&mut said.as_slice())?;
+                            said.clear();
+                        }
+                        None | Some(b'{') => self.watch.gathering(&mut self.client)?,
+                        Some(_) => break,
+                    }
+                }
+                Err(error) if Waited::is(&error) => self.watch.waited_for_upstream(&mut self.client)?,
+                Err(error) => return Err(Ending::Upstream(UpstreamEnd::of(&error))),
+            }
+        }
+        Ok(said)
+    }
+
+    fn relay_stream(&mut self, answer: &mut Answer, provider: Option<(ProviderStream, &ProviderRequest)>) -> Result<(), Ending> {
+        let (facts, clock, watch, client) = (&mut self.facts, &mut self.clock, &mut self.watch, &mut self.client);
+        StreamRelay::new(self.proxy, self.record, provider).run(&mut answer.body, facts, clock, watch, client)
+    }
+
+    fn relay_whole(&mut self, body: &mut impl Read) -> Result<(), Ending> {
+        let (facts, clock, watch, client) = (&mut self.facts, &mut self.clock, &mut self.watch, &mut self.client);
+        WholeRelay::new(self.proxy, self.record).run(body, facts, clock, watch, client)
     }
 
     /// A client that speaks Responses gets the Codex stream as it came, or, when it asked for a buffered answer, the final `response` as JSON.
-    fn relay_responses(&mut self, answer: &mut Answer, client_stream: bool) -> Result<(), Ending> {
+    fn relay_responses(&mut self, request: &ProviderRequest, answer: &mut Answer, client_stream: bool) -> Result<(), Ending> {
         if client_stream && !self.client.head_sent() {
             self.client.open_stream()?;
         }
+        let mut relay = ResponsesRelay::new(self.proxy, self.record, (self.dialect.provider_stream(), request));
         let (facts, clock, watch, client) = (&mut self.facts, &mut self.clock, &mut self.watch, &mut self.client);
-        let tally =
-            ResponsesRelay::new(self.proxy, self.record).run(&mut answer.body, client_stream, facts, clock, watch, client)?;
+        let tally = relay.run(&mut answer.body, client_stream, facts, clock, watch, client)?;
         if client_stream {
             return Ok(());
         }
@@ -165,17 +229,33 @@ impl Exchange<'_> {
         )
     }
 
-    /// An upstream's refusal, in the dialect's words: its body and headers stay here, and the journal keeps its reason. `code` is what a cell called
-    /// its refusal; a provider's code stays at the provider.
+    /// A machine's refusal, in the dialect's words: its body and headers stay here, and the journal keeps its reason. `code` is what the cell called it.
     fn tell_refusal(&mut self, status: u16, code: Option<&Value>) -> Result<(), Ending> {
         let (reason, _) = UpstreamFailure::summary(status, &self.upstream_error_text);
         let told = self.dialect.answer_error(status, &reason, code);
+        self.tell(&told)
+    }
+
+    /// A provider's refusal: the client is told the reason in the caravan's words, and the journal keeps the provider's.
+    fn tell_provider_refusal(&mut self, status: u16) -> Result<(), Ending> {
+        // absent-ok: a request that is no JSON has no field a refusal could name.
+        let asked = RequestJson::read(&self.asked.body).unwrap_or(Value::Null);
+        let told = self.dialect.provider_error(status, &self.upstream_error_text, &asked);
+        if self.client.head_sent() && !self.client.hears_events() {
+            // Blank lines have gone ahead of a whole answer (`gathered`), and it is the answer.
+            self.facts.bytes += told.body.len() as u64;
+            return self.client.write(&told.body);
+        }
+        self.tell(&told)
+    }
+
+    fn tell(&mut self, told: &Told) -> Result<(), Ending> {
         self.facts.bytes += told.body.len() as u64;
         if self.client.head_sent() {
             let payload: Value = serde_json::from_slice(&told.body).unwrap_or(Value::Null);
             return self.client.send_stream_error(&payload);
         }
-        self.client.send_told(&told, &self.record.id)
+        self.client.send_told(told, &self.record.id)
     }
 
     /// The upstream's status with the fields a consumer may see of it.

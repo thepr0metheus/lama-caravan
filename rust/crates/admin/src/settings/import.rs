@@ -7,7 +7,6 @@ use crate::proxies::routing_retired::RoutingRetired;
 use crate::store::auth::AuthStore;
 use net::Base64Std;
 use plumbing::Log;
-use std::sync::Arc;
 
 #[cfg(not(feature = "half_two"))]
 #[cfg(test)]
@@ -58,8 +57,7 @@ impl Credentials {
     fn write(self, app: &App, stamp: &str) -> Result<Vec<String>, AppError> {
         let mut written = Vec::new();
         if let Some(keys) = self.keys {
-            let vault = CredentialVault::over(Arc::clone(&app.secrets_file));
-            vault.replace(keys, stamp).map_err(SettingsBundle::not_written)?;
+            app.vault.replace(keys, stamp).map_err(SettingsBundle::not_written)?;
             written.push(SettingsBundle::SECRETS.to_string());
         }
         if let Some(accounts) = self.accounts {
@@ -230,7 +228,7 @@ impl<'app> SettingsBundle<'app> {
                 Self::ADMIN => self.app.admin.store().unread_kept(stamp).map_err(Self::not_written)?,
                 Self::PROXIES => self.app.proxies.file().unread_kept(stamp)?,
                 Self::POOLS => self.app.cloud_file.file().unread_kept(stamp)?,
-                _ => CredentialVault::over(Arc::clone(&self.app.secrets_file)).unread_kept(stamp).map_err(Self::not_written)?,
+                _ => self.app.vault.unread_kept(stamp).map_err(Self::not_written)?,
             };
             if let Some(kept) = kept {
                 let beside = kept.display();

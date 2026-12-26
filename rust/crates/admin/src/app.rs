@@ -5,8 +5,8 @@ use crate::cloud::{cabinet::PairingMemory, misses::ClientTallies, oauth::LoginMe
 use crate::domain::build_fields::{BuildFields, Field};
 use crate::domain::runner::{OwnTextRefusal, RunnerDefaults, RunnerRegistry};
 use crate::fleet::{
-    gpu_driver::DriverMemory, host_telemetry::TelemetryMemory, machine_scout::MachineScoutMemory, remote_cells::RemoteMemory,
-    scout::ScoutWarnings, scout_follow::ScoutFollow, scout_poll::Rerun,
+    deleted_runs::DeletedRuns, gpu_driver::DriverMemory, host_telemetry::TelemetryMemory, machine_scout::MachineScoutMemory,
+    remote_cells::RemoteMemory, scout::ScoutWarnings, scout_follow::ScoutFollow, scout_poll::Rerun,
 };
 use crate::models::{
     checkpoints::CheckpointConfigs,
@@ -32,8 +32,8 @@ use crate::store::{
     admin::AdminStore, agent_access::AgentAccess, cloud::CloudStore, journal::JournalMemory, proxies::ProxyStore,
 };
 use crate::topology::{WrittenOutputs, server::SlotSizeMemory, version::BoardVersion, watch::BoardWatch};
-use crate::{common::checkout::CheckoutCommit, config::text::ConfigText, hand_over::HandOver, web::Exchange};
-use files::{FollowedFile, Unreadable};
+use crate::{config::text::ConfigText, hand_over::HandOver, web::Exchange};
+use files::{CredentialVault, FollowedFile, Unreadable};
 use os::clock::Clock;
 use plumbing::{Commands, HttpClient, Log};
 use rules::AppError;
@@ -76,12 +76,16 @@ pub struct App {
     pub(crate) checks: crate::nominations::checks::Checks,
     /// What the models answered, shut under the owner's password (#778): outside the transferable settings as well.
     pub(crate) answers: crate::nominations::AnswerFile,
+    /// Who judges them, and what the judges said, shut under the same password (#779).
+    pub(crate) judging: crate::nominations::JudgeFile,
     /// `agent-proxies.json`.
     pub proxies: ProxyStore,
     /// `cloud-providers.json`.
     pub cloud_file: CloudStore,
-    /// `provider-secrets.json`: read here, and written by its vault alone (`CloudData::vault`).
+    /// `provider-secrets.json`: read here, and written by its vault alone.
     pub secrets_file: Arc<FollowedFile>,
+    /// The one writer of that file, and the sign-ins it could not write yet.
+    pub vault: CredentialVault,
     /// The accounts.
     pub auth: AuthStore,
     /// Agent accounts and their management journal.
@@ -144,6 +148,8 @@ pub struct App {
     pub board_watch: BoardWatch,
     /// The machines' scouts as they follow this controller's release.
     pub scout_follow: ScoutFollow,
+    /// The deleted builds whose model a machine still names, and when it was asked to stop each (#772).
+    pub deleted_runs: DeletedRuns,
     /// A warning for each change of machine at an address.
     pub scout_warnings: ScoutWarnings,
     /// The answers of the scout of the controller's machine.
@@ -206,6 +212,7 @@ impl App {
         let bench = BenchMemory::new()?;
         let stats = StatsMemory::new()?;
         let proxies = ProxyStore::new(paths.agent_proxy_config_file.clone());
+        let secrets_file = Arc::new(FollowedFile::new(paths.provider_secrets_file.clone(), Box::new(Log::line)));
         Ok(Arc::new_cyclic(|own| Self {
             engine_icon_receipts: net::digest::HmacSha256::random(),
             auth: AuthStore::open(&paths.auth_db, &stamp),
@@ -215,10 +222,12 @@ impl App {
                 clock.as_ref(),
             ),
             answers: crate::nominations::AnswerFile::beside(&paths.admin_state_file, clock.as_ref()),
+            judging: crate::nominations::JudgeFile::beside(&paths.admin_state_file, clock.as_ref()),
             agent_access: AgentAccess::open(paths.auth_db.with_file_name("agent-access.json")),
             cloud_file: CloudStore::new(paths.cloud_providers_file.clone(), proxies.turn()),
             proxies,
-            secrets_file: Arc::new(FollowedFile::new(paths.provider_secrets_file.clone(), Box::new(Log::line))),
+            vault: CredentialVault::over(Arc::clone(&secrets_file)),
+            secrets_file,
             http: HttpClient::new().outside_at(env.get(Self::OUTSIDE)),
             commit: OnceLock::new(),
             version: OnceLock::new(),
@@ -252,6 +261,7 @@ impl App {
             outputs: WrittenOutputs::default(),
             board_watch: BoardWatch::default(),
             scout_follow: ScoutFollow::default(),
+            deleted_runs: DeletedRuns::default(),
             scout_warnings: ScoutWarnings::default(),
             machine_scout: MachineScoutMemory::default(),
             remote: RemoteMemory::default(),
@@ -335,21 +345,6 @@ impl App {
     /// Who the request's cookie says it is.
     pub fn session_of(&self, h: &Exchange<'_>) -> Result<Option<SessionInfo>, AppError> {
         self.auth.validate_session(&h.cookie(AuthStore::SESSION_COOKIE), self.now())
-    }
-
-    /// The commit this controller runs, in its short form; "" when nothing says it. Read once: it cannot change under a running program.
-    pub fn running_commit(&self) -> String {
-        self.commit
-            .get_or_init(|| {
-                CheckoutCommit::of(
-                    &self.paths.project_root,
-                    true,
-                    self.env.get(CheckoutCommit::BAKED_ENV),
-                    self.commands.as_ref(),
-                )
-                .commit
-            })
-            .clone()
     }
 
     /// The board was opened: what wakes the day's first check of the models.

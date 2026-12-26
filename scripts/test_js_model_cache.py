@@ -316,10 +316,10 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
      ["New folder for the model cache of Box — the full path on that machine:", "/home/u/llama-model-cache", "Next"],
      "first the folder is asked, the present one in the box");
   const q = choiceAsked[0];
-  eq([q.message, q.opts.title, q.opts.detail, q.opts.confirmLabel, q.opts.choice, q.opts.choices.map((c) => [c.value, c.label])],
+  eq([q.message, q.opts.title, q.opts.detail, q.opts.confirmLabel, q.opts.choice, q.opts.choices.map((c) => [c.value, c.label, c.confirmLabel ?? null])],
      [`The old folder holds 95.0 GB of Caravan's files. Move them to the new folder, or delete them?${KEEP_OLD}`, "Move the model cache?",
-      "/home/u/llama-model-cache → /mnt/hdd/models", "Move", "move", [["move", "Move them"], ["delete", "Delete them"]]],
-     "then whether the files go with it or are deleted, naming how much, where from and where to, and when they may be deleted — moving them pressed first");
+      "/home/u/llama-model-cache → /mnt/hdd/models", "Move", "move", [["move", "Move them", null], ["delete", "Delete them", "Delete"]]],
+     "then whether the files go with it or are deleted, naming how much, where from and where to, and when they may be deleted — moving them pressed first, and the button says «Delete» where they are deleted (#772)");
   eq(sent(), [{ path: DIR, method: "POST", body: { hostId: "h1", path: "/mnt/hdd/models", how: "move" } }],
      "the controller gets the machine, the folder trimmed, and the choice");
   eq(spoken, ["Moving 95.0 GB to /mnt/hdd/models: the page shows how far it is"], "a move under way is said as one, with its size");

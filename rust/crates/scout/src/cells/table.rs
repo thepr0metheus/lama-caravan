@@ -88,8 +88,8 @@ pub struct Cell {
     pub process: CellProcess,
     facts: Mutex<CellFacts>,
     restart: Mutex<Restart>,
-    /// One start of it at a time (`StartTurn`, issue #755).
-    starting: Mutex<()>,
+    /// One start at a time. While nonzero, that many stops are still ending this run.
+    starting: Mutex<usize>,
     /// The port its run holds: leased by its start and given back when the cell stops or its start fails, set by nothing but the table.
     port: Mutex<Option<i64>>,
 }
@@ -130,7 +130,7 @@ impl Cell {
     }
 
     /// Held by a start until the cell says it is under way, and by a stop as the cell leaves the table.
-    pub(crate) fn one_start(&self) -> MutexGuard<'_, ()> {
+    pub(crate) fn one_start(&self) -> MutexGuard<'_, usize> {
         self.starting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -156,6 +156,10 @@ impl Cell {
     /// The words for this cell.
     pub fn called(&self) -> String {
         Self::words(&self.id, self.port())
+    }
+
+    pub(super) fn starting_up(&self) -> bool {
+        CellTable::LOADING.contains(&self.phase().as_str())
     }
 
     fn phase(&self) -> String {
@@ -318,7 +322,7 @@ impl CellTable {
         let Some(cell) = self.find(id) else {
             return false;
         };
-        cell.is_running() || Self::LOADING.contains(&cell.phase().as_str())
+        cell.is_running() || cell.starting_up()
     }
 
     /// Whether a cell of this scout of this name is on its way up and does not hold what it promised yet (issue #316): its files
@@ -328,7 +332,7 @@ impl CellTable {
         let Some(cell) = self.find(id) else {
             return false;
         };
-        Self::LOADING.contains(&cell.phase().as_str()) || cell.unanswered()
+        cell.starting_up() || cell.unanswered()
     }
 
     /// The clock its cells read.
@@ -372,7 +376,7 @@ impl CellsInUse for CellTable {
     }
 
     fn loading_cells(&self) -> BTreeSet<String> {
-        self.all().into_iter().filter(|(_, cell)| Self::LOADING.contains(&cell.phase().as_str())).map(|(id, _)| id).collect()
+        self.all().into_iter().filter(|(_, cell)| cell.starting_up()).map(|(id, _)| id).collect()
     }
 
     fn called(&self, cells: &BTreeSet<String>) -> Vec<String> {

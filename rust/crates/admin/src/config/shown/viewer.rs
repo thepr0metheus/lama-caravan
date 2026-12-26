@@ -35,10 +35,9 @@ impl ViewerSight {
     pub const MARK: &'static str = "‹hidden›";
     /// The answers that tell the settings of a build, its lines or its log's words. Those with another server's words in them are named beside the rule
     /// for these (`OthersWords`).
-    const ANSWERS: [&'static str; 13] = [
+    const ANSWERS: [&'static str; 12] = [
         "/api/topology",
         "/api/state",
-        "/api/topology/client-llama/configs",
         "/api/engine-ids",
         "/api/aliases",
         "/api/launch-sets",
@@ -50,9 +49,9 @@ impl ViewerSight {
         "/api/model-notes",
         "/api/gpu-driver",
     ];
-    /// Words a person may have entered in the book or the launch the participant came from.
-    const NOMINATION_WORDS: [&'static str; 10] =
-        ["name", "meaning", "title", "text", "answer", "file", "engine", "user", "version", "cards"];
+    /// Words a person may have entered in the book or the launch the participant came from, and what a judge says of itself: its name and its model.
+    const NOMINATION_WORDS: [&'static str; 13] =
+        ["name", "meaning", "title", "text", "answer", "rule", "file", "engine", "user", "version", "agent", "model", "cards"];
     /// How the address of an installation's progress ends, whatever is installed: it tells the lines its programs print.
     const PROGRESS: &'static str = "update-status";
     /// The variables whose values say the card of a build, which the page draws it by.

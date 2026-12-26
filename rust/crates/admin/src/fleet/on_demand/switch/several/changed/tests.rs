@@ -315,7 +315,7 @@ fn a_controller_started_anew_moves_it_too() {
 /// it stands where its process is, and gives up that card. It was taken for a run on the other card, outside the group, and stopped there.
 #[test]
 fn one_whose_card_was_changed_gives_up_the_card_it_stands_on() {
-    let stand = cards::stand("card-changed");
+    let stand = cards::stand("card-changed-given-up");
     let id = cards::group(&stand, 1, &[cards::SMALL, cards::BIG]);
     stand.app.admin.saving(|doc| doc["topology"]["serverSlots"][cards::SMALL]["config"]["DEVICE"] = json!("CUDA0"));
     let beat = || {

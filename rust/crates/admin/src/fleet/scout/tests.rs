@@ -35,6 +35,19 @@ impl Stand {
         ScoutCall::of_host(&self.app, ID).unwrap()
     }
 
+    /// The machine answers from now on by a scout that checks the addressee and names itself in the head of every answer, this one among them.
+    fn names_itself(&self, status: &'static str, answer: &Value) -> StandIn {
+        let body = answer.to_string().into_bytes();
+        let echo = "X-Caravan-Host: Box%20%D0%AF%202%25\r\n";
+        let scout = StandIn::serving_at_once(move |_| StandIn::answer(status, echo, &body));
+        self.app.admin.change(|doc| {
+            let record = &mut doc["topology"]["hosts"][ID];
+            record["agentUrl"] = json!(scout.address());
+            record["checksHostId"] = json!(true);
+        });
+        scout
+    }
+
     fn other(why: AppError) {
         assert_eq!(why.status, 502);
         assert_eq!(why.answer()["key"], "driverOtherMachine");
@@ -100,6 +113,32 @@ fn a_scout_of_before_at_a_new_ones_address_cannot_understand_the_order() {
     let stand = Stand::new("mixed", true, json!({"hostId":"other"}), "404 Not Found", json!({"error":"not found"}));
     Stand::other(stand.call().post("/order", &json!({}), 30).unwrap_err());
     assert_eq!(stand.scout.targets(), ["/order?addressed", "/api/pairing"]);
+}
+
+/// The scout of this very machine went back to a release of before and has not reported since: the record still says it checks the addressee. «Not found»
+/// says nothing to whoever pressed the button: the refusal names the cause and what to do. The order is not sent again.
+#[test]
+fn a_scout_older_than_its_last_report_is_said_with_the_cause_and_the_step() {
+    let stand = Stand::new("rolled-back", true, json!({"hostId":ID}), "404 Not Found", json!({"error":"not found"}));
+    let call = stand.call();
+    let ways = [ScoutCall::post, ScoutCall::post_or_silent, ScoutCall::post_as_said, ScoutCall::post_keyed];
+    for (post, status) in ways.into_iter().zip([502, 502, 404, 404]) {
+        let why = post(&call, "/order", &json!({}), 30).unwrap_err();
+        assert_eq!((why.status, &why.answer()["key"]), (status, &json!("scoutRolledBack")), "{}", why.message);
+        assert_eq!(why.answer()["params"], json!({"host":"Studio"}));
+        assert!(why.message.contains("older than its last report") && why.message.contains("next report"), "{}", why.message);
+        assert!(ScoutCall::blocked(&why), "the order did not run, and its state is not asked for");
+    }
+    assert_eq!(stand.scout.targets(), ["/order?addressed", "/api/pairing"].repeat(4));
+}
+
+#[test]
+fn a_path_the_machine_s_own_scout_lacks_is_its_own_word_and_nobody_is_asked_who_it_is() {
+    let stand = Stand::new("own-404", true, json!({}), "200 OK", json!({}));
+    let own = stand.names_itself("404 Not Found", &json!({"error":"not found"}));
+    let why = stand.call().post("/order", &json!({}), 30).unwrap_err();
+    assert_eq!((why.message.as_str(), why.said.is_none()), ("Box Я 2%: not found", true));
+    assert_eq!(own.targets(), ["/order?addressed"]);
 }
 
 #[test]
@@ -201,13 +240,30 @@ fn both_the_refusal_code_and_the_identity_are_required() {
     for (code, body) in [(421, json!({"hostId":"other"})), (409, json!({"scoutHostId":"other"}))] {
         assert!(call.refusal(&HttpError::Status(code, body.to_string())).is_none());
     }
+}
+
+/// The journal names the machine that took an address once, not at each tick, and once more when it takes it again. In between the machine itself answered
+/// there: an order done or refused, a look, or the question who it is. An answer that names nobody may be anybody's and ends nothing.
+#[test]
+fn any_answer_of_the_machine_itself_ends_the_memory_of_the_one_that_took_its_address() {
+    let stand = Stand::new("memory", false, json!({"hostId":ID}), "200 OK", json!({"host":{"id":ID}}));
     let warnings = &stand.app.scout_warnings;
-    assert!(warnings.changed(ID, "first"));
-    assert!(!warnings.changed(ID, "first"));
-    assert!(warnings.changed(ID, "second"));
-    assert!(!warnings.changed(ID, "second"));
-    call.post("/ok", &json!({}), 2).unwrap();
-    assert!(warnings.changed(ID, "second"));
+    assert!(warnings.changed(ID, "first") && !warnings.changed(ID, "first"));
+    assert!(warnings.changed(ID, "other") && !warnings.changed(ID, "other"));
+    let ended = |ask: &dyn Fn(&ScoutCall<'_>)| {
+        warnings.changed(ID, "other");
+        ask(&stand.call());
+        warnings.changed(ID, "other")
+    };
+    assert!(!ended(&|call| drop(call.read("/read", 2))), "negative: a scout of before does not say who answered a look");
+    assert!(ended(&|call| drop(call.check_legacy(false))), "it said who it is");
+    assert!(ended(&|call| drop(call.state(2))), "and its state names it");
+    for status in ["200 OK", "404 Not Found", "409 Conflict", "500 Internal Server Error"] {
+        let _own = stand.names_itself(status, &json!({"error":"not now"}));
+        assert!(ended(&|call| drop(call.read("/read", 2))), "{status}: a look");
+        assert!(ended(&|call| drop(call.read_if_known("/read", 2))), "{status}: a look at what may not be there");
+        assert!(ended(&|call| drop(call.post("/order", &json!({}), 2))), "{status}: an order");
+    }
 }
 
 #[test]
@@ -222,6 +278,10 @@ fn disconnect_keeps_a_refusing_scout_but_forgets_its_own_or_a_silent_one() {
     let stand = Stand::new("silent-unpair", false, json!({}), "200 OK", json!({}));
     assert_eq!(ScoutPairing::of(&stand.app).disconnect(ID).unwrap()["unpaired"], false);
     assert_eq!(stand.scout.targets(), ["/api/pairing"]);
+    // Older than its last report, it lacks the marked path. It may never report again: the record is let go all the same.
+    let stand = Stand::new("rolled-back-unpair", true, json!({"hostId":ID}), "404 Not Found", json!({"error":"not found"}));
+    assert_eq!(ScoutPairing::of(&stand.app).disconnect(ID).unwrap()["unpaired"], false);
+    assert!(ScoutCall::of_host(&stand.app, ID).is_err());
 }
 
 #[test]

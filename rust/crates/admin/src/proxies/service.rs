@@ -185,8 +185,7 @@ impl<'app> Services<'app> {
             return held.port.clone().or(handed).or_else(|| Some(before()));
         }
         let payload = super::config::ProxiesConfig::of(self.app).read_payload();
-        let port = Coerce::whole(payload.get("entry").and_then(|entry| entry.get("port")));
-        (port != 0).then(|| port.to_string())
+        EntrySocket::port_said(payload.get("entry")).map(|port| port.to_string())
     }
 
     fn proxy_program(&self) -> PathBuf {

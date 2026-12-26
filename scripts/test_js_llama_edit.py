@@ -2,8 +2,7 @@
 """Snapshot of static/js/llama-edit.js — the cell editor: what it will launch.
 
 The editor's form rules are pinned by value: effectiveRunnerId, artifact kinds,
-compute-capability, device fields, runner registry, backup labels and model code
-notes. The command preview itself is pinned in test_js_cell_previews.py.
+compute-capability, device fields, runner registry and model code notes. The command preview itself is pinned in test_js_cell_previews.py.
 
 The form is the globalThis.__fields dict (F({...})); fields carry the
 "te-"/"tr-" prefix. Pins live as data in PINS; each runs in its own
@@ -880,11 +879,6 @@ PINS += [
      ' const seen = [open({ MMPROJ_FILE: "far/p.gguf", SPEC_DRAFT_MODEL_FILE: "far/d.gguf" }), open({})]; document.createElement = made; return seen; })()',
      '[["far/p.gguf","far/d.gguf"],["",""]]',
      '#750: проектор и черновик записи стоят в своих списках сразу после заполнения, хотя списки их ещё не предлагают: перерисовка берёт слово из списка, а не из записи; negative: запись без них оставляет списки пустыми'),
-    ('a_backup_is_named_by_the_model_of_the_form',
-     'st.setState({ ...st.state, config: { MODEL_FILE: "m/default.gguf" } });',
-     '["", "m/own.gguf"].map((value) => { F({ "tr-MODEL_FILE": { value } }); return le.suggestedSnapshotName("tr-").replace(/-\\d{8}-stable$/, ""); })',
-     '["config","own"]',
-     '#750, тот же приём: имя резервной копии — по модели, что стоит в форме; без модели — «config», а не имя модели контроллера'),
     ('frcm_seamless_panel',
      _ON + ' const panel = (flag) => { onMachine(flag); F({ cellEditor: { dataset: {}, style: { removeProperty() {}, setProperty() {} }, prepend() {}, querySelector: () => null, querySelectorAll: () => [] },'
      ' "tr-CELL_KIND": { value: "" }, "tr-RUNNER": { value: "seamless" }, "tr-seamlessFields": { style: {} } });'

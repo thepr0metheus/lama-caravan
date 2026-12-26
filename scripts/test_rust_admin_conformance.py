@@ -85,6 +85,8 @@ class Fixture:
 
     #: Every file of the fixture carries this date, or the ages and the stamps would differ. It stands before OwnWords.MOMENTS.
     WHEN = 1_700_000_000
+    #: A copy of a build's settings that a caravan before #772 kept: nobody reads it now, and it stays.
+    COPY = "server-backups/hotel/CPU/20260101-000000-old.json"
 
     def __init__(self, data):
         self.data = data
@@ -123,6 +125,7 @@ class Fixture:
         self.file("models/whisper/models--Systran--faster-whisper-small/blob", b"123456")
         self.file("models/translate/models--facebook--nllb-200-distilled-600M/refs/main", b"abc")
         self.file("models/templates/chat.jinja", b"{{ x }}")
+        self.file(self.COPY, json.dumps({"CTX_SIZE": "4096"}))
         self.pricing()
         self.codex()
         self.bench()
@@ -779,7 +782,7 @@ class Scenarios:
         self.beat(name, {"host": {"id": "../bad"}})
         self.beat(name, self.report())
         self.beat(name, self.report("india", nodes=[]))
-        for target in ("/api/machines", "/api/topology", "/api/state", "/api/system-monitor?since=1", "/metrics", "/api/topology/client-monitor?hostId=hotel", "/api/topology/client-monitor?hostId=hotel&kind=btop", "/api/topology/client-monitor?hostId=nope", "/api/fleet/llama-update-status?hostId=hotel", "/api/fleet/vllm?hostId=hotel", "/api/fleet/vllm", "/api/fleet/vllm/update-status?hostId=hotel", "/api/topology/client-llama/list-cache?hostId=hotel", "/api/cell-log?cell=c22011&lines=5", "/api/cell-log?cell=x", "/api/cell-log", "/api/port-exclusions", "/api/topology/client-llama/configs?hostId=hotel", "/api/monitor/nvidia-smi", "/api/monitor/nope", "/api/machine-runs?hostId=hotel", "/api/machine-runs?hostId=nope"):
+        for target in ("/api/machines", "/api/topology", "/api/state", "/api/system-monitor?since=1", "/metrics", "/api/topology/client-monitor?hostId=hotel", "/api/topology/client-monitor?hostId=hotel&kind=btop", "/api/topology/client-monitor?hostId=nope", "/api/fleet/llama-update-status?hostId=hotel", "/api/fleet/vllm?hostId=hotel", "/api/fleet/vllm", "/api/fleet/vllm/update-status?hostId=hotel", "/api/topology/client-llama/list-cache?hostId=hotel", "/api/cell-log?cell=c22011&lines=5", "/api/cell-log?cell=x", "/api/cell-log", "/api/port-exclusions", "/api/monitor/nvidia-smi", "/api/monitor/nope", "/api/machine-runs?hostId=hotel", "/api/machine-runs?hostId=nope"):
             self.ask(name, "GET", target)
         hotel = {"hostId": "hotel"}
         cell = self.world.port
@@ -793,7 +796,6 @@ class Scenarios:
             # after the time — pipelines #596, #603, #604 were green only after 03:30. `00:00` is past at every hour.
             ("/api/host/reboot", {}), ("/api/host/poweroff", {}), ("/api/host/power-schedule", {"schedule": {"enabled": True, "at": "00:00", "daily": False}}), ("/api/host/power-schedule", {"schedule": {"enabled": False, "at": "99:99"}}),
             ("/api/topology/client-llama/purge-cache", {}), ("/api/topology/client-llama/cache-keep", {"keep": 2}), ("/api/topology/client-llama/cache-budget", {"budgetBytes": 1 << 31}), ("/api/topology/client-llama/cache-budget", {"budgetBytes": None}), ("/api/topology/client-llama/cache-dir", {"path": "/x/y"}), ("/api/topology/client-llama/cache-delete-foreign", {"expectBytes": 5}),
-            ("/api/topology/client-llama/configs/save", {"name": "one", "config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf", "CTX_SIZE": "4096"}}), ("/api/topology/client-llama/configs/save", {"name": "two", "config": {}}),
             # A cell is known by its id (Papyrus `caravan-scout-port-lease`, step 2): a new one gets one, `<cell>` here, and no port.
             ("/api/topology/server-slot/add", {}), ("/api/topology/server-slot/add", {"hostId": ""}),
             ("/api/topology/server-slot/note", {"cellId": "<cell>", "note": " a note "}), ("/api/topology/server-slot/note", {"cellId": "c9999", "note": "x"}), ("/api/topology/server-slot/note", {"port": 22020, "note": "x"}),
@@ -826,7 +828,13 @@ class Scenarios:
             ("/api/topology/server-slot/delete", {"cellId": new_cell}), ("/api/topology/server-slot/delete", {"cellId": "c9999"}),
         ):
             self.ask(name, "POST", path, {**hotel, **extra})
-        self.ask(name, "GET", "/api/topology/client-llama/configs?hostId=hotel")
+        # The copies of a build's settings are gone (#772): their doors answer as addresses nobody knows, and a copy kept before lies where it lay.
+        copies = "/api/topology/client-llama/configs"
+        for method, path, body in (("GET", copies + "?hostId=hotel", None), ("POST", copies + "/save", {**hotel, "name": "one", "config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf"}}),
+                                   ("POST", copies + "/delete", {**hotel, "filename": Fixture.COPY.split("/", 2)[2]})):
+            status, _, _ = self.ask(name, method, path, body)
+            assert status == 404, (path, status)
+        assert (self.program.folder / "data" / Fixture.COPY).is_file(), "the copy kept before is gone"
         self.ask(name, "POST", "/api/port-exclusions", {"add": [80], "remove": []})
         self.ask(name, "POST", "/api/topology/scout/scan", {"networks": "10.255.255.1", "port": cell})
         self.ask(name, "POST", "/api/topology/scout/scan", {"networks": "127.0.0.1", "port": cell})

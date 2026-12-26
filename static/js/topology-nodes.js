@@ -166,8 +166,8 @@ export function engineRunnerOf(srv) {
   return CellName.engineOf(srv);
 }
 
-export function classifyLlamaError(raw, tail = "") {
-  return CellError.classify(raw, tail);
+export function classifyLlamaError(...args) {
+  return CellError.classify(...args);
 }
 
 export function serverLifecycleBar(lcIdx, lcActiveStep, uptimeTxt = "", cfgAttrs = "") {

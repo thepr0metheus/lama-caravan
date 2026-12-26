@@ -61,4 +61,4 @@ pub use library_look::{LibraryLook, LibraryPlace};
 pub use pace::CopyPace;
 pub use shelf::{Shelf, ShelfParts};
 pub use space::{Space, SpaceUnder, SystemDisks};
-pub use wanted::{Caller, Patience, Wanted};
+pub use wanted::{Caller, Patience, Told, Wanted};

@@ -398,6 +398,21 @@ await train.act("save");
 assert.deepEqual(writes,[{train:true,cellId:"c1",hostId:"box",cacheModels:true,engineId:"E1",config:proposal.train.config,values:proposal.train.values}]);
 assert.deepEqual(cell.server.slotValues,{retain:"keep"});
 await train.mount(root,null,node);assert.match(panel.innerHTML,/Select an assembly/);
+{
+  // The change is kept, and the machine did not confirm the autostart of the assembly: the train says so, as its settings do (#772).
+  const fields=globalThis.__fields;
+  for(const [autostart,said] of [[{ok:false,error:"no answer"},`${say("savedAutostartUnconfirmed")} no answer`],[{ok:true},""],[undefined,""]]) {
+    const toast={classList:{add(){},remove(){}},innerHTML:""};
+    globalThis.__fields={toast};
+    const test=new MachineTrain({write:async (path,body)=>path.endsWith("save-config")?{ok:true,autostart}:body.placement?proposal:answer});
+    await test.mount(root,cell,node);
+    const held=test.carry("c1","wave");
+    await held.hover("1");held.drop();
+    await test.act("save");
+    assert.equal(toast.innerHTML.replace(/^<svg.*<\/svg> /,""),said,JSON.stringify(autostart));
+  }
+  globalThis.__fields=fields;
+}
 
 // The selected file and measured size are transient, while copied commands are independent.
 const cmd = {words:["--size","{v}"],places:{card:[],ram:["--size","{v}"],ssd:["--read"]}};

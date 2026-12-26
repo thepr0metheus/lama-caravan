@@ -102,11 +102,8 @@ impl AuthRoutes {
     }
 
     fn first_account(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        if app.auth.enabled()? {
-            return Err(AppError::with_status("auth is already enabled", 409));
-        }
         let password = Self::word(&body, "password");
-        let user = app.auth.create_user(&Self::word(&body, "username"), &password, "", app.now_whole())?;
+        let user = app.auth.create_first_user(&Self::word(&body, "username"), &password, app.now_whole())?;
         app.auth.fleet_token_ensure()?;
         let account = app.auth.verify_login(&Coerce::text(user.get("username")), &password, &h.client_address(), app.now())?;
         Self::answer_session(app, h, &account)

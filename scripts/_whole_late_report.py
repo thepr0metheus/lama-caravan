@@ -8,7 +8,11 @@ from test_rust_alone import until
 
 
 class LateReport(GroupTransfer):
-    def run(self, enabled):
+    """`enabled`: the assembly has work to go on with in the destination. `answers`: whether the machine says its state when the controller asks for it
+    right after the stop (#459). Where it does, that word is newer than the sample, which is not taken (#772). Where it does not, the sample is the last word of
+    the machine, and nothing is stopped or started by it (#734)."""
+
+    def run(self, enabled, answers):
         a, b = [self.group("create", hostId=self.w.host, cards=[index])["group"]["id"] for index in range(2)]
         self.group("add", groupId=a, cellId=self.cell, switchOn=True)
         if enabled:
@@ -19,7 +23,7 @@ class LateReport(GroupTransfer):
         self.output = self.groups()[a]["cells"][0]["output"]
         self.wait_run(a, "ready", 0)
         self.key = self.w.ask("POST", "/api/consumers/create", {"name": "Late"})[1]["key"]
-        sample, taken, revision = self.capture(a, b, enabled)
+        sample, taken, revision = self.capture(a, b, enabled, answers)
         self.require(until(lambda: self.commands() == ["start", "stop"], 10), self.commands())
         # A logged request is not its answer. The list now answers during the stop (#772). Wait for the scout to
         # drop the process and the switch to consume the reply, without a heartbeat that could replace our sample.
@@ -28,17 +32,25 @@ class LateReport(GroupTransfer):
         self.require(finished and self.commands() == ["start", "stop"], (after, self.commands(), self.events()))
         self.note("stop accepted", run=after, commands=self.commands(), events=self.events())
         self.require(not self.nodes() and self.events()[-1]["event"] == "terminate", self.events())
-        # lastSeen has whole seconds. Cross the receipt second to exercise the freshness test.
-        time.sleep(1.01 - time.time() % 1)
-        self.deliver(sample)
-        self.observe(b, revision, taken, enabled)
-        stopped = self.wait_run(b, "stopped", None)
-        self.require(stopped["revision"] == revision and self.commands() == ["start", "stop"], stopped)
+        # Which of the two it is depends on how soon the machine's stand-in answers. A stand-in made quicker turned one into the other once.
+        silent = "not read after the stop" in (self.w.caravan.base / "controller.log").read_text(errors="replace")
+        self.require(silent is not answers, "the controller read the machine after the stop" if answers else "the machine answered in time")
+        if answers:
+            self.deliver(sample)
+            self.goes_on(b, revision, taken)
+        else:
+            # lastSeen has whole seconds. Cross the receipt second to exercise the freshness test.
+            time.sleep(1.01 - time.time() % 1)
+            self.deliver(sample)
+            self.observe(b, revision, taken, enabled)
+            self.w.scout.slow_version.unlink()
+            stopped = self.wait_run(b, "stopped", None)
+            self.require(stopped["revision"] == revision and self.commands() == ["start", "stop"], stopped)
         if enabled:
             self.resume(b, revision, sample["llamaNodes"][0]["pid"])
         self.retained()
 
-    def capture(self, a, b, enabled):
+    def capture(self, a, b, enabled, answers):
         with ThreadPoolExecutor(max_workers=1) as client:
             stream = client.submit(self.chat, "stream")
             try:
@@ -52,6 +64,8 @@ class LateReport(GroupTransfer):
                 self.note("report prepared", enabled=enabled, created=sample["time"], pid=node["pid"], run=run)
                 self.require(node["id"] == self.cell and node["running"] and node["pid"] == self.events()[-1]["pid"], node)
                 self.require(not stream.done() and self.commands() == ["start"], self.commands())
+                if not answers:
+                    self.w.scout.slow_version.touch()
             finally:
                 (self.machine / "end-stream").touch()
             status, text = stream.result(5)
@@ -84,6 +98,14 @@ class LateReport(GroupTransfer):
         self.require(not nodes and not again and self.commands() == ["start", "stop"], (run, self.commands()))
         self.require(run["revision"] == revision and run["state"] == "unknown" and run["card"] is None, run)
         self.require(last["revision"] == revision and last["state"] in ("unknown", "stopped"), last)
+
+    def goes_on(self, group, revision, taken):
+        """The assembly is still on its way after the sample, and starts in the destination by itself, with no second stop."""
+        run = self.member(group)["run"]
+        self.note("late", elapsed=time.time() - taken, enabled=True, run=run, actual=self.nodes(), commands=self.commands())
+        self.require(run["revision"] == revision and run["state"] == "starting", run)
+        self.require(until(lambda: self.commands() == ["start", "stop", "start"], 12), (self.commands(), self.member(group)["run"]))
+        self.note("goes on", commands=self.commands(), run=self.member(group)["run"])
 
     def resume(self, group, revision, old_pid):
         (self.machine / "answer").touch()

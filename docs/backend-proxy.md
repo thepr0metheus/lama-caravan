@@ -73,7 +73,8 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
    its start are one). `SettingsFiles::current` gives the settings as the files say them now, so
    edits apply to the very next request. One request to a connection: every answer closes it.
 
-2. **The key and the path.** `Front::before_body`. Settings that do not read: 503 with `Retry-After`. The
+2. **The key and the path.** An entry closed on the board, whose port the controller has yet to close: 503
+   (`Connection::serve`, #772). The rest is `Front::before_body`. Settings that do not read: 503 with `Retry-After`. The
    presented key (`Authorization: Bearer`, else `x-api-key`) finds the route that carries it
    (`KeyEntry::route_for`); none, an unknown one or a key two routes carry: 401. A route that is no
    consumer: 403. `GET /v1/models` and `GET /v1/models/<id>` are answered here, from what the settings
@@ -112,6 +113,12 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
      (`rust/crates/rules/src/keepalive.rs`: a real `reasoning_content: " "` delta — clients ignore bare `: comment`
      lines); it resets the client's read-timeout without polluting the visible answer. `ClientSide::has_left` looks at
      the socket each turn, and a gone client ends the wait: the outcome is recorded with nothing written back.
+     A client may close only its own half of the connection and wait for its answer: it is not cut (issue #772). A socket
+     says the same of it and of one that has left (`Presence::Ended`), so both are sent a sign that is no part of the
+     answer (`ClientSide::sign`): before the head the next letter of `HTTP/1.1 `, in an event stream a comment. One that
+     has left refuses it, and the next look sees that (`Presence::Gone`). The signs go out 0, 1, 3, 7 … 255 s after the
+     end was seen, nine at the most. In the middle of a line, or of an answer that is no stream, nothing can be said: there
+     the next piece of the answer tells.
    - **The client's wait.** Each request's record says when its client gives up on it, counted from the
      receipt (`clientDeadline`, `connection.rs`): its route's `clientTimeoutSeconds`, else everyone's — the policy's
      `clientTimeoutSec`, 60 min unless said (`ModelQueuePolicy::client_timeout`, 1.3.666; before, a hidden 3600 nobody
@@ -171,10 +178,13 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
      address (`Unreached`, issue #772), and the requests after it do not wait for one there (`unreached`, below). With none left the client is told the failure it
      met. Anything else is not the pool's to handle.
    - The attempt is logged as `upstream_started`, the answer as `upstream_response` (an error's body, up to 4 KB, as
-     `upstreamErrorBody`). The reason a provider gives for an error it answered goes into the request's record too —
+     `upstreamErrorBody`), a failure a provider tells in its stream as `upstream_stream_failed` (the first such event of the stream, in the
+     same field). The reason a provider gives for an error it answered goes into the request's record too —
      `item.error` and `item.errorKind` of `finished`, which every panel reads (1.3.642: before, only the line of
      `finished` held it). A socket read comes back every 2 s, and the same thread looks around (`Watch`): whether the
-     client is there, whether the board stopped it, and at 600 s of silence the upstream counts as gone.
+     client is there, whether the board stopped it, and at 600 s of silence the upstream counts as gone. A client that asked
+     for the whole answer is looked at like one that asked for a stream. Before issue #772 it was not: it left, and its model
+     wrote on for up to ten minutes with the place taken.
 
 8. **Response relay.** Subscription and Anthropic SSE streams are translated chunk-by-chunk back into chat-completions
    SSE (`ResponsesToChat`, `AnthropicToChat`, `TranslatedRelay`); a Responses client gets the subscription stream
@@ -182,12 +192,15 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
    object as JSON when it asked for `stream: false`; a client that did not ask for a stream gets one chat completion
    (`ChunkFold`); a buffered Anthropic response is converted whole by `AnthropicToChat::whole`. Native llama/OpenAI SSE is
    passed through line-by-line until `data: [DONE]` (`StreamRelay`); non-streaming bodies are relayed with the first 1 MiB
-   captured for the summary (`WholeRelay`). Lines are read whole, up to `Lines::LIMIT` (1 MiB): the event that ends a stream is the
+   captured for the summary (`WholeRelay`). A failure a provider tells in its stream, or in a whole answer of 200, is told as its
+   refusals are (`ProviderRefusal`, below); a cell's goes as it came. Lines are read whole, up to `Lines::LIMIT` (1 MiB): the event that ends a stream is the
    biggest one, and a 64 KB read used to split it, so a long answer reached the client with no last chunk and the journal had no word for
    what it missed. A line past the cap still goes to the client, but as pieces and never as an event, and `StreamFold` counts what it
    could not read as `linesPastCap`: a stream read in pieces does not present itself as whole, and `done` stays what the provider said, not
    the `[DONE]` the caravan writes to end its own client's stream. Every chunk updates byte/chunk counters and `StreamFold` accumulates delta
    chars, usage, timings and finish reasons; the board's stop is looked at between chunks and ends with `Ending::Stopped`.
+   An answer that is gathered whole before its client gets any of it writes nothing that would tell of the client: there the client
+   is looked at between the pieces as well, once a second (`Watch::gathering`, issue #772).
    A client that speaks the Messages API is answered in that shape, so `StreamFold` reads it too: the text is the block's delta, the end word is
    `stop_reason`, and the provider's own word that the stream is complete is `message_stop` — `[DONE]` is never in a Messages stream.
    Where those words sit in an event is said once, in `MessagesWords`, which the translation reads as well; a tool argument being built
@@ -302,8 +315,13 @@ clients' file every client hears 503 (`unread`), not that its key is wrong; with
 something else hears the same (`Pick::Unsure`). There is no copy on the disk to start from: it would be one more file with the
 clients' keys, and it would let in a client taken out since.
 
+A disk may be silent for seconds. One request waits for it then, and the others go by what the files said last (`OneLook::soon`, #772): before, each read the
+same file anew behind the one before it, and the eighth waited eight times as long as the disk was silent. An asker waits for the look of another 250 ms at the
+most, and not at all once a look has proved long. The first look of a start is waited for by all: nothing is known before it. A client just taken out is let in for
+these seconds still, and an entry just closed still answers: the change is read when the disk answers.
+
 - Owns: the reading of the settings.
-- Key names: `Settings`, `SettingsFiles`, `SettingsSources`, `FollowedFile`, `Documents`, `Policy`, `Route`.
+- Key names: `Settings`, `SettingsFiles`, `SettingsSources`, `FollowedFile`, `OneLook`, `Documents`, `Policy`, `Route`.
 
 ## `recorder.rs`, `rust/crates/files/src/journal.rs`
 
@@ -349,12 +367,25 @@ across both processes, and the write re-reads the file under a document lock
 and writes it atomically, 0600. The vault is the file's one writer — the
 controller's key writes and restores go through it too. A document that is there and does not read is written by neither:
 what it said last opens the providers, and no token is renewed, for the provider spends the old refresh token when it gives a
-new one (#769). An account carries its
+new one (#769).
+
+A renewal and a full disk (`credential_vault/renewal.rs`, #772):
+
+- Before the provider is asked, a file of the document's size is written beside it and taken away. With no room for it nobody asks: the
+  sign-in there is goes on to its end, and a request after that fails with the cause in its record.
+- A new sign-in that the disk did not take after all stays in the memory of the program that asked. The program goes by it, writes it again
+  every 10 s and once more on its way out, and holds the account's lock meanwhile: the other program would ask with the spent one. Before
+  each answer it looks at the document: a person who signed in anew or took the account off has the last word. Stopped before the disk has
+  room, the program loses the new sign-in.
+- The other program does not wait for the lock while the sign-in it knows has more than 15 s left. After that it tries for 20 s, then
+  refuses and names the cause, and for the next 30 s refuses at once.
+
+So a program has one vault for its whole life. Each trouble is one line of its log, `sign-in of <account>: …`. An account carries its
 `accountType` (whether it is a ChatGPT subscription is the account's fact, not
 its address's) and the account whose limits it shares (`usageAccountId`).
 
 - Owns: per-provider auth header and prefix (`CloudProvider::key_field`), OAuth refresh.
-- Key names: `CredentialVault` (`field_for`, `renewed`), `ProviderAccess::field_for`, `CloudProvider`, `CloudAccounts`,
+- Key names: `CredentialVault` (`field_for`, `renewed`, `save_unsaved`), `Obstacle`, `ProviderAccess::field_for`, `CloudProvider`, `CloudAccounts`,
   `CloudPools`, `Credentials`.
 
 ## `subscription_usage.rs`, `rust/crates/rules/src/usage_limits.rs`
@@ -520,13 +551,13 @@ Admission control. `Admission::wait` is the blocking loop described in the lifec
 model's places, its line, and the leave of its queue (`leave`, `way_on`: `rust/crates/rules/src/model_queue.rs`). `Ending` is
 the control-flow protocol `Exchange` is written against: `ClientGone`, `Stopped`, `Blocked`, `Upstream`, `Yielded`,
 `Inside`. A stop request is read by the request it is about: `Watch::check_stop` looks at most every 0.25 s for its id in the
-settings' `stops`, between chunks and at each 2 s turn of a socket read, and the stream ends with `Ending::Stopped`; the
+settings' `stops`, between chunks and at each 2 s turn of a socket read, and the answer ends with `Ending::Stopped`; the
 upstream's socket goes with it. The queue's own events are `queued`, `admitted`, `queue_keepalive`, `queue_yield`,
 `queue_limit` and `client_disconnected_queued`.
 
 - Owns: the admission loop, the places, stop-request handling, the flow-control enum.
 - Key names: `Admission` (`wait`, `has_room`), `ModelQueue`, `Seat`, `Slot`, `Watch` (`turn`, `waited_for_upstream`,
-  `check_stop`), `Ending`, `UpstreamEnd`.
+  `gathering`, `check_stop`), `Ending`, `UpstreamEnd`.
 
 ## A model of a machine's entry (1.3.506)
 
@@ -790,7 +821,8 @@ as they come instead of in batches.
 How a request is told its failures. `OpenAiDialect` is a consumer of the entry's way: every failure in OpenAI's shape and
 the caravan's words; of a provider's headers only `Content-Type`, `Content-Length` and `Cache-Control` pass, plus its own
 `X-Request-Id`; a client that did not ask for a stream gets one JSON chat completion where the provider streams anyway.
-`Exchange` asks it at each such point (`failure`, `stream_failure`, `header_ok`, `answer_error`). There is no other dialect:
+`Exchange` asks it at each such point (`failure`, `stream_failure`, `header_ok`, `answer_error` for a machine's refusal, `provider_error` and `provider_stream`
+for a provider's). There is no other dialect:
 a port's way left with the ports.
 
 - Owns: nothing.
@@ -805,17 +837,68 @@ past the 60 s an OpenAI client still takes from it, `x-should-retry: false`
 too — a pool at its stop level for hours would only be asked again. The words
 name nothing behind a model: a provider refusing the caravan's sign-in (401,
 403) is a 502 to the consumer — a 401 would tell the client its own key is
-wrong — and a provider's 5xx is a 502 without the provider's words; a 4xx
-about the request (too long a context, a bad parameter) keeps them. A 4xx of
-a local row — a cell, or a machine's model — keeps its `error.code` too
+wrong — and a 5xx is a 502 without the words of who failed. A 4xx of
+a local row — a cell, or a machine's model — about the request (too long a context,
+a bad parameter) keeps its words and its `error.code`
 (`unsupported_robot_schema`), so a client branches on it as on OpenAI's own;
 only a word is told (`OpenAiError::clean_code`: letters, digits, `_` `.` `-`,
-64 at most), and a provider's code stays at the provider.
+64 at most). A provider's 4xx is told by `ProviderRefusal`.
 
 - Owns: nothing.
 - Key names: `OpenAiError` (`no_key`, `wrong_key`, `shared_key`,
   `unknown_model`, `invalid_url`, `unreadable`, `no_pool`, `paused`,
   `limit`, `unavailable`, `unsupported`, `closed`, `upstream`, `duration`).
+
+## `rust/crates/rules/src/provider_refusal.rs`
+
+Why a provider refused a request, in the caravan's words (issue #772). Providers word their refusals each in its own way, and a program reads one of the few
+reasons it can act on, or, when the reason is not known here, the provider's own sentence. A reason is known by the provider's code, by a phrase of its words, or by the status, in this order (`provider_refusal/signs.rs`, one table).
+A gateway may put the code of its provider before the words, in brackets, and it is read there too. The words are asked first in one case: a request of too many bytes, which
+some call a conversation too long.
+Its words are the strings of the fields where providers put them, at any depth, and in the answer of its provider that a reseller hands on (`provider_refusal/words.rs`): five answers, one within another, are read, the first hundred strings of a failure, and of each 4096 letters.
+Whatever else a refusal holds is no reason: a value of the request beside the error about it, an answer of the model that did not pass, a field that is not known here. A
+sentence that goes over to such a value is read up to it. A refusal longer than what is kept of it breaks off, and is read as far as it came.
+What the caravan always told by the status alone it tells so still: 401 and 403 as `upstream_auth`, 429 as busy, 5xx as failed. A 403 with a code of the provider's rules
+on content is told by that code: it is about the request.
+
+| Reason | Status | `code` |
+|---|---|---|
+| The conversation does not fit the model | 400 | `context_length_exceeded` |
+| The account has nothing left | 402 | `insufficient_quota`, or the provider's, when it is a known one |
+| Too many requests | 429 | `rate_limit_exceeded`, or the known one |
+| The provider does not have the model | 404 | `model_not_found` |
+| The provider's rules on content | 400 | `content_policy_violation`, or the known one |
+| The request has too many bytes | 413 | `request_too_large` |
+| Too many images, PDFs, videos or audios | 400 | `too_many_images`, `too_many_pdfs`, `too_many_videos`, `too_many_audios`; none when the kind is not known |
+| A picture that is too big, a picture that is none, thoughts signed elsewhere | 400 | `image_too_large`, `invalid_image` or the known one, none |
+| Any other request that is not valid, told with the provider's own sentence | its own | the known one, or none |
+
+- Some programs act on a reason by themselves: they shorten a conversation that does not fit, leave out the files that are too many or a picture that is not taken, and wait
+  for a busy model. OpenCode knows a reason by a phrase or a code (`packages/ai/src/provider-error.ts`), Codex by a code at a certain status (`codex-api/src/error.rs`),
+  Claude Code by a phrase (<https://code.claude.com/docs/en/llm-gateway-protocol>). The codes come through as they are, and the caravan's words hold the phrases. A new
+  phrase of a provider goes in the table.
+- A reason that is not in the table, of a request that is not valid or of a failure in a stream, is told with the provider's own sentence (`provider_refusal/sentence.rs`): the
+  programs know some of these by words that no table here holds, one at the beginning of the answer and one as the whole of it, so nothing stands beside the sentence. It is the
+  first string of the provider's words that has more than one word, those of the provider behind a reseller before the reseller's, in one line of 1000 letters at the most,
+  cut between two words. It is read out of the words as the journal keeps them (`ProviderRequest::words_for_journal`), and a word in it that is of the operator's account alone
+  is written `…`. A page and a beginning after which nothing came are no sentence: there the caravan says that the request is not valid.
+- The one sentence that goes on inside the caravan's words is that of a conversation whose answer has no room beside it (``input length and `max_tokens` exceed context
+  limit``): Claude Code asks for a shorter answer by its three numbers.
+- With the reason go the two numbers of a conversation too long, the kind of files that are too many and how many of them the provider takes
+  (`provider_refusal/files.rs`), how long to wait, and the field of the request, by the name the client itself gave it. A code or a field that is not known here is not told.
+- In a stream the event keeps its shape, and the `message`, `code` and `type` of its error are the caravan's (`ProviderStream`). Beside the error stay the fields by which
+  programs know an event (`ProviderStream::BESIDE`). In an event with more than 128 failures, as many answers as a program can ask for, the words of the others are not
+  read: each is told by its code alone (`ProviderStream::READ`).
+- A whole JSON answer of 200 is a refusal when it holds an `error` that says something: its own, or that of a choice, which some providers break off so. An error of zeros,
+  `false` and empty values says nothing, and the answer beside it goes on as it came. The refusal is told with the status the error names, else with that of its reason, else
+  with 502, and no more of it is kept than of any other. To know it the entry gathers the answer before its client gets any of it (`Exchange::gathered`); no program reads
+  half a JSON text. The blank lines by which a provider keeps the client of a slow answer go on as they come, and a refusal after them is told in the answer of 200 that
+  has begun.
+- All of the provider's words are in the journal and in the request's record, as `ProviderRequest::words_for_journal` keeps them. Those of a failure in a stream are in the
+  journal alone (`upstream_stream_failed`). A refusal of a request that is not valid, whose provider said no sentence, says that they are there.
+
+- Owns: nothing; `ProviderStream` lives as long as its stream.
+- Key names: `ProviderRefusal` (`of`, `within`, `error`), `ProviderStream` (`retold`), `OwnWords` (`read`, `of`, `label`), `Files` (`of`, `too_many`), `Sentence` (`of`), `Sign`, `Why`.
 
 ## `rust/crates/rules/src/upstream_type.rs`
 

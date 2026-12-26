@@ -4,7 +4,7 @@ use crate::common::stale_copy::StaleCopy;
 use crate::fleet::machine_models::MachineOutputs;
 use crate::fleet::machine_rows::MachineRows;
 use crate::proxies::config::ProxiesConfig;
-use crate::tests::{TestApp, TestFolder, put_down};
+use crate::tests::{InTheWay, TestApp, TestFolder, put_down};
 use std::collections::BTreeMap;
 use std::os::unix::fs::MetadataExt;
 use std::sync::Mutex;
@@ -113,6 +113,36 @@ fn two_pools(folder: &TestFolder) -> std::sync::Arc<crate::app::App> {
     });
     put_down(&app.paths.cloud_providers_file, &document);
     app
+}
+
+/// The keys' folder took no write, and an account was deleted: it left the list and every pool, and its key stayed in the file (issue #772).
+#[test]
+fn an_account_goes_with_its_key_or_stays_whole() {
+    let folder = TestFolder::new("account-goes-whole");
+    let app = two_pools(&folder);
+    let (pools, keys) = (&app.paths.cloud_providers_file, &app.paths.provider_secrets_file);
+    put_down(keys, &json!({"key": {"apiKey": "made-up"}, "sub": {"apiKey": "another"}}));
+    let both = || (std::fs::read_to_string(pools).unwrap(), std::fs::read_to_string(keys).unwrap());
+    let whole = both();
+    for (file, why) in [(keys, "the key of key was not deleted, and the account stays: "), (pools, "")] {
+        let in_the_way = InTheWay::of(file);
+        let refused = PoolDesk::of(&app).remove_account("key").unwrap_err();
+        drop(in_the_way);
+        assert_eq!(refused.status, 500, "{}: {refused:?}", file.display());
+        assert!(refused.message.starts_with(why) && refused.message.contains("directory"), "the cause is named: {refused:?}");
+        let (list, kept) = both();
+        assert_eq!((&list, serde_json::from_str::<Value>(&kept).unwrap()), (&whole.0, serde_json::from_str(&whole.1).unwrap()));
+    }
+    PoolDesk::of(&app).clone_test("sub").unwrap();
+    let refused = PoolDesk::of(&app).remove_account("sub").unwrap_err();
+    assert_eq!((refused.status, &app.secrets_file.read().unwrap().unwrap().0["sub"]), (409, &json!({"apiKey": "another"})));
+    assert_eq!(
+        PoolDesk::of(&app).remove_account("key").unwrap(),
+        Some(json!({"apiKey": "made-up"})),
+        "negative: nothing in the way"
+    );
+    assert_eq!(serde_json::from_str::<Value>(&both().1).unwrap(), json!({"sub": {"apiKey": "another"}}));
+    assert!(!both().0.contains("\"key\""), "{}", both().0);
 }
 
 fn pool_named(app: &crate::app::App, id: &str) -> Value {

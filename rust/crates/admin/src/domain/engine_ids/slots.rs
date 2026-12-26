@@ -299,14 +299,14 @@ impl EngineIds {
         Ok(first_global.and_then(|r| r.version.exact()).map(str::to_string))
     }
 
-    pub(super) fn assemblies_of(doc: &Document, number: &str) -> Vec<Value> {
+    pub(super) fn assemblies_of(doc: &Document, registry: &RunnerRegistry, number: &str) -> Vec<Value> {
         let slots = doc.get("topology").and_then(|t| t.get("serverSlots")).and_then(Value::as_object);
         let mut out = Vec::new();
         for (cell_id, slot) in slots.into_iter().flatten() {
             if slot.get("engineId").and_then(Value::as_str) != Some(number) {
                 continue;
             }
-            let name = Self::assembly_name(slot);
+            let name = Self::listed_name(registry, slot);
             out.push(json!({"cellId": cell_id, "hostId": Coerce::text(slot.get("hostId")), "name": name}));
         }
         out
@@ -314,13 +314,21 @@ impl EngineIds {
 
     /// What the page of the engine IDs calls the assembly `slot`: the name it was given, else its model's; none where it says neither.
     pub(crate) fn assembly_name(slot: &Value) -> Option<String> {
+        Self::given_name(slot).or_else(|| slot.get("model").map(|value| Coerce::stripped(Some(value))).filter(|s| !s.is_empty()))
+    }
+
+    /// Holder lists refer to the saved settings, even before an old build has been saved anew.
+    pub(crate) fn listed_name(registry: &RunnerRegistry, slot: &Value) -> Option<String> {
+        Self::given_name(slot).or_else(|| {
+            let model = crate::fleet::machine_cells::SlotModel::named(registry, slot);
+            (!model.is_empty()).then_some(model)
+        })
+    }
+
+    fn given_name(slot: &Value) -> Option<String> {
         let cfg = slot.get("config");
-        let said = [
-            slot.get("label"),
-            cfg.and_then(|c| Field::MODEL_NAME.in_value(c)),
-            cfg.and_then(|c| Field::ALIAS.in_value(c)),
-            slot.get("model"),
-        ];
+        let said =
+            [slot.get("label"), cfg.and_then(|c| Field::MODEL_NAME.in_value(c)), cfg.and_then(|c| Field::ALIAS.in_value(c))];
         said.into_iter().flatten().map(|v| Coerce::stripped(Some(v))).find(|s| !s.is_empty())
     }
 

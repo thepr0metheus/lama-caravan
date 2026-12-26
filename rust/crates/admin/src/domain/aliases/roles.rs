@@ -143,7 +143,7 @@ impl Aliases {
             }
         };
         let fit_err = target.and_then(|to_rec| Self::target_role_error(role, to_rec));
-        let scan = Self::scan_role_values(doc, from.map(|r| r.id.as_str()), target);
+        let scan = Self::scan_role_values(doc, registry, from.map(|r| r.id.as_str()), target);
         let err = fit_err.clone().or_else(|| Self::scan_conflict_message(&scan));
         let template_ok = fit_err.is_none();
         Ok(json!({
@@ -193,7 +193,7 @@ impl Aliases {
             && let (Some(from_rec), Some(to_rec)) = (&from, &target)
             && from_rec.id != to_rec.id
         {
-            let scan = Self::scan_role_values(doc, Some(from_rec.id.as_str()), Some(to_rec));
+            let scan = Self::scan_role_values(doc, registry, Some(from_rec.id.as_str()), Some(to_rec));
             if let Some(why) = Self::scan_conflict_message(&scan) {
                 return Err(AppError::with_status(why, 409));
             }
@@ -251,7 +251,12 @@ impl Aliases {
         Self::check_role_fit(role, &target.template, &target.commands).err().map(|e| e.message)
     }
 
-    fn scan_role_values(doc: &Document, from_id: Option<&str>, target: Option<&AliasRecord>) -> TransferScan {
+    fn scan_role_values(
+        doc: &Document,
+        registry: &RunnerRegistry,
+        from_id: Option<&str>,
+        target: Option<&AliasRecord>,
+    ) -> TransferScan {
         let mut scan = TransferScan {
             valued_assemblies: Vec::new(),
             valued_sets: Vec::new(),
@@ -267,7 +272,7 @@ impl Aliases {
         for (cell_id, slot) in slots.into_iter().flatten() {
             let Some(vals) = slot.get("values").and_then(Value::as_object) else { continue };
             let Some(old_val) = vals.get(old_id).filter(|v| !v.is_null()) else { continue };
-            let named = Self::slot_display_name(cell_id, slot);
+            let named = Self::slot_display_name(registry, cell_id, slot);
             scan.valued_assemblies.push(named.clone());
             if let Some(to_rec) = target
                 && to_rec.id != old_id

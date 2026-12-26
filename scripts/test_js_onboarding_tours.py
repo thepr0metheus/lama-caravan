@@ -67,8 +67,8 @@ PINS = [
     ("routing_tour_when_standalone", 'globalThis.ROUTER_STANDALONE = true;', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st[1].anchor, st[2].anchor, autos[0].key]; })()',
      '[6,"[data-t=\'pb-clients\']","[data-t=\'pb-direct\']","routing"]', "standalone-Маршрутизация — свой тур: приветствие, клиенты, «Напрямую», пулы, модели, очередь — и свой ключ автостарта (наборов нет с 1.3.675)"),
     ("editor_tour_when_shown_in_the_tab", 'globalThis.__fields = { cellEditor: { closest: () => null } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st[0].anchor, st[0].title]; })()',
-     json.dumps([13, ".setting-back > [data-cell-settings-fields]", "T:tourCfgValuesT"]),
-     "редактор показан на шаге «Настройки» (узел вне скрытого дома) — тур редактора, 13 шагов; первый стоит на кнопке «Назад к "
+     json.dumps([12, ".setting-back > [data-cell-settings-fields]", "T:tourCfgValuesT"]),
+     "редактор показан на шаге «Настройки» (узел вне скрытого дома) — тур редактора, 12 шагов; первый стоит на кнопке «Назад к "
      "настройкам» и говорит, где таблица настроек и айдишник движка (#650 круг 3, #752)"),
     ("no_editor_tour_while_the_node_is_home", 'globalThis.__fields = { cellEditor: { closest: (sel) => (sel === "[hidden]" ? {} : null) }, cellEditorHome: { hidden: true } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st.some((x) => String(x.anchor || "").includes("llamaRemoteEditForm"))]; })()',
      '[11,false]', "negative: узел редактора в своём скрытом доме — тур доски, не редактора (issue #195: диалога, который узнавали по открытому оверлею, больше нет)"),
@@ -104,10 +104,10 @@ PINS = [
      '["machine",false,true]',
      "автостарт страницы машины: готово, когда лоадер ушёл и голова машины нарисована; negative: раньше — нет"),
     ("editor_anchors_stand_on_what_the_form_shows", 'globalThis.__fields = { cellEditor: { closest: () => null } };',
-     '(() => { m.initOnboarding(); buttons.onClick(); out.editorAnchors = steps().map((x) => x.anchor); const st = steps(); return [st[8].anchor, st[9].anchor, st[11].anchor, st.map((x) => x.title)]; })()',
+     '(() => { m.initOnboarding(); buttons.onClick(); out.editorAnchors = steps().map((x) => x.anchor); const st = steps(); return [st[7].anchor, st[8].anchor, st[10].anchor, st.map((x) => x.title)]; })()',
      json.dumps(["#llamaRemoteEditForm .companion-field:has(#tr-MMPROJ_FILE)", "#llamaRemoteEditForm .companion-field:has(#tr-SPEC_DRAFT_MODEL_FILE)",
                  '.settings-room[data-cws-half="fields"] .setting-command',
-                 [f"T:tourCfg{name}T" for name in ("Values", "Service", "Model", "Compute", "Insight", "Vram", "Backups", "Build", "Mmproj",
+                 [f"T:tourCfg{name}T" for name in ("Values", "Service", "Model", "Compute", "Insight", "Vram", "Build", "Mmproj",
                                                    "Spec", "Own", "Line", "Start")]]),
      "шаги формы стоят на том, что форма показывает, в её порядке: дорога к таблице настроек, служебные поля, поля сборки, свои слова, команда, "
      "«Применить»; пара — на своей строке, а не на select за переключателем (2026-10-27); команда — на команде запуска под полями, а не на "
@@ -622,8 +622,8 @@ def main():
     check(not untied, f"части шага и вкладки полей в модели — как их рисует код (cell-settings-step.js, settings-command.js, form.js); не найдены: {untied}")
     anchors = got.get("editorAnchors") or []
     unseen = [a for a in anchors if not view.find(a)]
-    check(len(anchors) == 13 and not unseen,
-          "#650 круг 3: каждый из 13 шагов тура редактора стоит на части, которую шаг показывает: ни под [hidden], "
+    check(len(anchors) == 12 and not unseen,
+          "#650 круг 3: каждый из 12 шагов тура редактора стоит на части, которую шаг показывает: ни под [hidden], "
           f"ни под display: none, и со своим боксом; negative: на коде круга 2 четыре шага из 12 тур выбрасывал молча (не видны: {unseen})")
     on_selects = [a for a in anchors if any(n.tag == "select" for n in view.matched(a))]
     check(not on_selects,

@@ -8,7 +8,7 @@ use crate::cells::logs::CellLogs;
 use crate::commands::{Commands, NoAnswer, Ran};
 use crate::errors::AppError;
 use crate::starts::StartRequest;
-use crate::tests::{HandClock, StandIn, TestCells, TestFolder};
+use crate::tests::{HandClock, Soon, StandIn, TestCells, TestFolder};
 use os::clock::Clock;
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
@@ -77,11 +77,16 @@ impl TurnRig {
     }
 
     pub(crate) fn with_controller(name: &str, answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> Self {
+        Self::with_tools(name, answer, Arc::new(Gate::default()))
+    }
+
+    /// The same with these tools of the machine.
+    fn with_tools(name: &str, answer: impl Fn(&str) -> Vec<u8> + Send + 'static, tools: Arc<dyn Commands>) -> Self {
         let folder = TestFolder::new(&format!("turn-{name}"));
         let controller = StandIn::serving(answer);
         let clock = HandClock::at(1000);
         let clocks: Arc<dyn Clock> = clock.clone();
-        let rig = TestCells::with(&folder, controller.address(), Arc::new(Gate::default()), clocks);
+        let rig = TestCells::with(&folder, controller.address(), tools, clocks);
         let made = Self { folder, _controller: controller, rig, clock };
         let server = made.folder.path.join("bin").join("llama-server");
         std::fs::create_dir_all(server.parent().unwrap()).unwrap();
@@ -296,6 +301,56 @@ fn a_cell_being_stopped_is_not_under_way() {
     });
 }
 
+/// Every process is said to run still, until the test lets them go.
+#[derive(Default)]
+struct Lingers {
+    gone: AtomicBool,
+    asked: AtomicBool,
+}
+
+impl Commands for Lingers {
+    fn run(&self, argv: &[&str], _timeout: Duration) -> Result<Ran, NoAnswer> {
+        if argv.first() != Some(&"ps") || self.gone.load(Ordering::SeqCst) {
+            return Err(NoAnswer::NotFound);
+        }
+        self.asked.store(true, Ordering::SeqCst);
+        Ok(Ran { code: Some(0), stdout: "worker".to_string(), stderr: String::new() })
+    }
+}
+
+/// The process of a run is gone, and the stop still ends what the run left behind, up to 10 seconds. A start asked meanwhile is refused as before any other end of a stop. It took the process that was
+/// being ended for a run of the cell the scout had lost, and said that the cell was up.
+#[test]
+fn a_start_asked_while_a_stop_ends_what_a_run_left_is_refused() {
+    let tools = Arc::new(Lingers::default());
+    let rig = TurnRig::with_tools("being-swept", TurnRig::model, tools.clone());
+    let asked = rig.command();
+    assert_eq!(rig.start(&asked).unwrap()["ok"], true);
+    assert_eq!(rig.settled()["phase"], "running");
+    let mut left = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+    let marks = rig.path("proc").join(left.id().to_string());
+    std::fs::create_dir_all(&marks).unwrap();
+    std::fs::write(marks.join("environ"), format!("CARAVAN_SCOUT_CELL={CELL}\0")).unwrap();
+    let cell = rig.cells().table.at(CELL);
+    let (said, held, stopped) = std::thread::scope(|scope| {
+        let stopping = scope.spawn(|| rig.cells().stop(Some(CELL)));
+        Soon::until("the sweep", || tools.asked.load(Ordering::SeqCst));
+        let said = rig.start(&asked).unwrap();
+        let held = cell.process.running_pid();
+        std::fs::remove_dir_all(&marks).unwrap();
+        tools.gone.store(true, Ordering::SeqCst);
+        (said, held, stopping.join().unwrap())
+    });
+    drop(left.kill());
+    left.wait().unwrap();
+    assert_eq!((&said["ok"], said.get("underWay"), held), (&json!(false), None, None), "{said}");
+    assert!(said["error"].as_str().unwrap().contains("is being stopped"), "{said}");
+    assert_eq!(stopped["ok"], true, "{stopped}");
+    assert_eq!(rig.cells().stopped.names(), [CELL], "the stop is the last word");
+    assert_eq!(rig.start(&asked).unwrap()["ok"], true, "the next start is taken");
+    assert_eq!(rig.settled()["phase"], "running");
+}
+
 /// A run of the cell that this scout lost track of is the one its asker wants: it is held again, and the asker hears it is under way. The crash said of
 /// the cell was a second copy's, started beside it.
 #[test]
@@ -441,6 +496,52 @@ fn a_run_from_the_machine_s_own_copy_says_so_at_the_head_of_its_log() {
             assert!(head.contains(words), "{kind:?}: «{words}» is not in {head}");
         }
         assert!(!head.contains("delete"), "{kind:?}: it is the last copy: {head}");
+    }
+}
+
+/// A copy with the right length can still be an earlier model. The check must not hold the start up.
+#[test]
+fn the_machine_reports_another_file_of_the_same_length_without_waiting_for_the_library() {
+    for (kind, name) in [(Kind::Own, CellLogs::COMMAND), (Kind::Llama, CellLogs::LLAMA)] {
+        let asked = Arc::new(AtomicBool::new(false));
+        let free = Arc::new(AtomicBool::new(false));
+        let (question, release) = (asked.clone(), free.clone());
+        let rig = TurnRig::with_controller(&format!("pieces-{name}"), move |head| {
+            if head.contains("bytes=0-0") && head.contains('&') {
+                question.store(true, Ordering::SeqCst);
+                Soon::comes(|| release.load(Ordering::SeqCst));
+                return StandIn::answer(
+                    "206 Partial Content\r\nContent-Range: bytes 0-0/10\r\nX-Caravan-Source: second\r\nX-Caravan-Pieces: different",
+                    b"G",
+                );
+            }
+            TurnRig::model(head)
+        });
+        let mut start = rig.asks(kind);
+        start["modelFiles"] = json!([MODEL]);
+        start["cacheModels"] = json!(true);
+        start["inPlace"] = json!({MODEL: {"size": 10}});
+        assert_eq!(rig.start(&start).unwrap()["ok"], true);
+        assert_eq!(rig.settled()["phase"], "running");
+        assert_eq!(rig.cells().stop(Some(CELL))["ok"], true);
+        assert_eq!(rig.start(&start).unwrap()["ok"], true);
+        let running = rig.settled();
+        let did_ask = Soon::comes(|| asked.load(Ordering::SeqCst));
+        let path = rig.cells().logs.named(name, CELL);
+        let previous = path.with_extension("previous");
+        std::fs::rename(&path, &previous).unwrap();
+        std::fs::write(&path, "next run").unwrap();
+        free.store(true, Ordering::SeqCst);
+        assert!(did_ask, "{kind:?}: no question about the copy");
+        assert_eq!(running["phase"], "running", "{running}");
+        Soon::until("the note of the different model", || {
+            std::fs::read_to_string(&previous)
+                .is_ok_and(|log| log.contains("the library has another file") && log.contains(MODEL))
+        });
+        let note = std::fs::read_to_string(&previous).unwrap();
+        assert!(note.contains("cannot confirm that its file is complete"), "{note}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "next run");
+        assert_eq!(std::fs::read(rig.path("cache").join(MODEL)).unwrap(), b"GGUF model");
     }
 }
 

@@ -11,7 +11,7 @@ import { CaravanIcon } from "./caravan-icons.js";
  */
 import { t } from "./i18n.js";
 import { runnerRegistry } from "./llama-edit.js";
-import { api, escapeHtml } from "./utils.js";
+import { api, escapeHtml, refusalSaid } from "./utils.js";
 import { TalkError } from "./voice-talk.js";
 /** Float samples as a stream carries them: little-endian 32-bit floats, in base64 — and back. */
 export class PcmCodec {
@@ -373,7 +373,7 @@ export class LiveWindow {
     this.cellAnswers = health.status >= 200 && health.status < 400;
     if (!this.cellAnswers) {
       this.phase = "failed";
-      this.say("liveCellDown", { error: health.error || `HTTP ${health.status || 0}` });
+      this.say("liveCellDown", { error: refusalSaid(health) || `HTTP ${health.status || 0}` });
       return;
     }
     this.connect();

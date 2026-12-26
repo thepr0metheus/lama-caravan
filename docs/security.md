@@ -221,6 +221,26 @@ open one. The key that opens stands in `state/nomination-answers.json` under a p
   password: it says that the password does not open the answers.
 - An answer stands in the memory of the program while it is shut and while it is shown. Nothing here keeps it from somebody who reads that memory.
 
+## The judges' keys
+
+A judge of /benchmarks (#779, `rust/crates/admin/src/nominations/judging/`) is an agent the owner gives a text to. It has no account. The text holds a key of
+its own, `judge-…`, 256 random bits, and nothing but that key lets a judge in (`Access::Judge`).
+
+- **The key opens `/api/judge/…` alone.** It stands in a header and never in an address, so it is in no log. The controller tells it once, and the file holds
+  its fingerprint.
+- **It goes out** with the judge's last score, after 24 hours by the caravan's clock, when the owner takes the keys back, and with the fifth model it names that
+  is refused. A restart does not prolong the day. A dead key, an unknown one and somebody else's get the same 401.
+- **A judge reads its own answers only**, under numbers dealt by the system's chance. The names of the models are cut out of them. It is told neither how long
+  an answer took nor on which engine, and it is not told that some answers were spoiled on purpose.
+- **Until the last judge is done nobody reads a score, a reason or whose a number is**, on the page or in the file: all three are shut with the lock of the
+  answers. In the open stand who the judges are, on which models, and how many answers each has scored. A viewer is told how many of them are done. An agent is
+  told nothing.
+- **The texts of a round are closed whatever the mark** until its names are open, with the password too. A round of one more judge closes none: its names
+  stay open.
+- **A reason is somebody else's text**, and it may retell an answer. The page shows it to the owner alone, as plain text.
+- **Whoever holds the text is the judge.** The caravan cannot tell whose hands the key is in, nor on which model the agent runs: it writes down what the judge
+  says of itself. A model may be known by its manner of writing, too. Several judges and the spoiled answers are there against that, and neither is a proof.
+
 ## What this does NOT cover
 
 - **Cells' own ports** answer with no key: keep them closed to all but the controller

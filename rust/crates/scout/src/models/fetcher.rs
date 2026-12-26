@@ -336,7 +336,7 @@ impl ModelFetcher {
             return Err(Self::different_kind(&local));
         }
         let differs = self.copy_differs(&local, fetch.hint.as_ref());
-        if (fetch.use_cache || turn.one_came()) && local.exists() && differs.is_none() {
+        if (fetch.use_cache || turn.one_came()) && local.exists() && differs.is_none() && self.fits_folder(&local) {
             return Ok(local);
         }
         // Whose the file there is, is asked before a byte is fetched: a copy would take its name and a place on this scout's record, and the next clean-up would take the file.

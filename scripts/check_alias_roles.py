@@ -40,6 +40,7 @@ ROLE_HOMES = (
 HOMONYMS = {
     "rust/crates/admin/src/fleet/machine_measure.rs": {"threads"},  # disk speed measurement JSON field name
     "rust/crates/admin/src/monitoring/machine.rs": {"loop"},        # Linux /dev/loop* block device prefix
+    "rust/crates/admin/src/nominations/judging/names.rs": {"loop"},  # a word models' names are made of, cut out of an answer (#779)
     "static/js/machine-models.js": {"context"},                     # table column id
     "static/js/settings-line.js": {"batch"},                        # short display word of the Settings line
     "static/js/settings-set-tiles.js": {"batch"},                   # the same short word on the tile of a set (#752)

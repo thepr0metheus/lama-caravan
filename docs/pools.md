@@ -398,8 +398,9 @@ out of every pool and ends that registration's own sign-in at OpenAI; the board 
 confirmed.
 
 The shared credential vault serializes renewal across processes per account and merges token writes
-under a document lock. Controller and proxy use the same renewal implementation. The vault is also
-the file's one writer (`scripts/check_oauth_owner.py`).
+under a document lock. Controller and proxy use the same renewal implementation, each through one vault of its own. The vault is also
+the file's one writer (`scripts/check_oauth_owner.py`). A sign-in is not renewed while there is nowhere to write a new one
+([backend-proxy.md](backend-proxy.md), «A renewal and a full disk»).
 
 Admin APIs: `POST /api/pools/create`, `/api/pools/add-row`, `/api/pools/connect-row`,
 `/api/pools/remove-step`, `/api/pools/save`, `/api/pools/level`, `/api/pools/delete`,

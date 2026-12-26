@@ -1,6 +1,7 @@
 //! Local questions and marks. The book owns no build configuration or generated answers.
 #![allow(clippy::indexing_slicing, reason = "JSON object keys, writes target validated maps")]
 use crate::store::base::{CommitError, Document, Store};
+use judging::Verdicts;
 use rules::AppError;
 use serde_json::{Value, json};
 mod scores;
@@ -65,6 +66,8 @@ impl Book {
     }
 
     pub(crate) fn edit(store: &Store, edit: impl FnOnce(&mut Value) -> Result<Value, AppError>) -> Result<Value, AppError> {
+        #[cfg(test)]
+        crate::tests::Meanwhile::comes();
         if store.unread().is_some() {
             return Err(Self::unavailable());
         }
@@ -91,6 +94,9 @@ mod answers;
 mod builds;
 mod change;
 mod history;
+mod judged;
+mod judging;
+mod spoiled;
 #[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
@@ -99,6 +105,8 @@ use crate::domain::author::Author;
 pub(crate) use answers::{AnswerFile, Answers, Refusal};
 pub(crate) use builds::Builds;
 pub(crate) use change::Change;
+pub(crate) use judging::{Desk, JudgeFile, Judging, Order};
+pub(crate) use spoiled::Spoiled;
 pub(crate) mod checks;
 mod page;
 mod variant;

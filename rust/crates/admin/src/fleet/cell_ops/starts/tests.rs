@@ -9,13 +9,17 @@ use crate::config::shell::ShellSplit;
 use crate::domain::build_fields::BuildFields;
 use crate::domain::runner::{LINKED_FORK, hold_fork};
 use crate::fleet::machine_cells::SlotModel;
-use crate::tests::{PinsHeld, TestApp, TestFolder};
+use crate::tests::{PinsHeld, StandIn, TestApp, TestFolder};
 use rules::ModelName;
 
 /// A line of an engine ID's own that takes the build's model.
 const LINE: &str = "{home}/bin/serve --model {model} --host {host} --port {port}";
 const LLAMA_MODEL: &str = "/srv/models/first/M.gguf";
 const VLLM_MODEL: &str = "/srv/models/second/M";
+/// The engines whose field takes words of their own alone — a size of whisper's, a language, a voice engine — and never a path.
+const OWN_WORDS: [&str; 3] = ["whisper", "moonshine", "voice-clone"];
+/// How a start of a build with no model is refused.
+const NO_MODEL: &str = "the launch line needs a model file or folder path — select one first";
 
 /// An engine ID of `engine` that starts by `LINE`: its number.
 fn on_own_line(app: &App, engine: &str) -> String {
@@ -92,7 +96,7 @@ fn a_new_build_on_an_own_line_starts_with_the_model_of_its_engine_s_own_field() 
     }
 }
 
-/// Every engine of the program that names its model by a field, on a line of its own: the start's model is the preview's.
+/// Every engine of the program that names its model by a field a path may stand in, on a line of its own: the start's model is the preview's.
 #[test]
 fn the_start_and_the_preview_of_a_line_name_one_model_whatever_field_the_engine_keeps_it_in() {
     let folder = TestFolder::new("start-model-every-engine");
@@ -101,6 +105,9 @@ fn the_start_and_the_preview_of_a_line_name_one_model_whatever_field_the_engine_
     let mut own_fields = Vec::new();
     for runner in app.runners.all() {
         let (engine, Some(field)) = (runner.row().id, runner.row().model_field) else { continue };
+        if OWN_WORDS.contains(&engine) {
+            continue;
+        }
         let number = on_own_line(&app, engine);
         let mut config = json!({"RUNNER": engine, "MODEL_FILE": LLAMA_MODEL});
         Coerce::put(&mut config, field, json!(VLLM_MODEL));
@@ -160,6 +167,45 @@ fn a_build_whose_engine_s_own_field_names_no_model_is_refused_and_never_runs_the
     let unchecked = CellOps::of(&app).scout_start_body("box", &cell, &slot, false).unwrap();
     let refused = ScoutStart::of(&app).payload(&unchecked).unwrap_err();
     assert!(refused.message.contains("modelPath is required"), "the request for the boot too: {}", refused.message);
+}
+
+/// A size of whisper's, a language, a checkpoint of the translator's table, a voice engine: a word of the engine's own names no file, and a line that
+/// takes the model has none to take. Its start is refused for lack of a model path, before its machine is asked: it looked for a folder of that
+/// name, and the start ended there as a download that did not come. So is the request the machine would keep for its boot.
+#[test]
+fn a_line_that_takes_the_model_is_refused_where_the_field_holds_a_word_of_the_engine_s_own() {
+    let folder = TestFolder::new("start-model-word");
+    let app = TestApp::over(&folder.path, &[]);
+    PinsHeld::on(&app, "box");
+    let scout = StandIn::scout("box", |_| StandIn::answer("200 OK", "", br#"{"ok": true, "port": 25001}"#));
+    app.admin.saving(|doc| Coerce::put(&mut Topology::of(doc).hosts()["box"], "agentUrl", json!(scout.address())));
+    let press = |cell: &str| CellOps::of(&app).action(&json!({"cellId": cell, "action": "start", "force": true}));
+    for (engine, config) in [
+        ("whisper", json!({"RUNNER": "whisper", "WHISPER_MODEL": "large-v3-turbo"})),
+        ("moonshine", json!({"RUNNER": "moonshine", "MOONSHINE_MODEL": "en"})),
+        ("translate", json!({"RUNNER": "translate", "TRANSLATE_MODEL": "facebook/nllb-200-distilled-600M"})),
+        ("translate", json!({"RUNNER": "translate", "TRANSLATE_MODEL": "maker/of-no-row"})),
+        ("voice-clone", json!({"RUNNER": "voice-clone", "TTS_ENGINE": "f5"})),
+        // Its package names a voice engine where the field names none.
+        ("voice-clone", json!({"RUNNER": "voice-clone"})),
+    ] {
+        let cell = saved(&app, None, Some(&on_own_line(&app, engine)), &config);
+        assert_eq!(press(&cell).unwrap_err().message, NO_MODEL, "{config}");
+        assert_eq!(CellOps::of(&app).start_request("box", &cell)["error"], json!(NO_MODEL), "its machine asks: {config}");
+        let slot = app.admin.change(|doc| Topology::of(doc).slot(&cell));
+        let boot = CellOps::of(&app).scout_start_body("box", &cell, &slot, false).unwrap();
+        let refused = ScoutStart::of(&app).payload(&boot).unwrap_err();
+        assert!(refused.message.contains("modelPath is required"), "the request for the boot: {config}: {}", refused.message);
+    }
+    assert_eq!(scout.targets(), Vec::<String>::new(), "nobody asked the machine");
+
+    // Negative: a folder of the operator's own in the same field is a path, and so is the model of vLLM.
+    for (engine, field) in [("translate", "TRANSLATE_MODEL"), ("vllm", "VLLM_MODEL")] {
+        let cell = saved(&app, None, Some(&on_own_line(&app, engine)), &json!({"RUNNER": engine, field: VLLM_MODEL}));
+        runs(&request(&app, &cell), VLLM_MODEL);
+        assert_eq!(press(&cell).unwrap()["ok"], json!(true), "{engine}");
+    }
+    assert!(scout.targets().iter().any(|target| target == "/api/llama-node/start"), "{:?}", scout.targets());
 }
 
 /// A folder of the library, vLLM's model: the start of an own line brings the folder its line names, as the engine's own start brings it.

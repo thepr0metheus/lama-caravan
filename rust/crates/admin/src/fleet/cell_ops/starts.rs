@@ -8,10 +8,12 @@ use crate::domain::build_fields::Field;
 use crate::domain::engine_ids::{EngineIds, OwnLine};
 use crate::domain::runner::OtherPasses;
 use crate::fleet::adapter_assets::AdapterAssets;
+use crate::fleet::machine_cells::SlotModel;
 use crate::fleet::on_demand::OnDemandGroups;
 use crate::fleet::reports::FleetReads;
 use crate::fleet::server_cells::{KeptCells, VariantRun};
 use crate::fleet::start::ScoutStart;
+use crate::models::model_tables::ModelTables;
 use crate::paths::HostIds;
 use crate::store::topology::Topology;
 use plumbing::log::Log;
@@ -258,11 +260,16 @@ impl CellOps<'_> {
         let mut sent = fields.clone();
         AliasRoles::unlay(sent.as_map_mut());
         let config = Value::Object(sent.into_map());
-        // The word of the engine's own field, by the one rule of the form and the preview (#772): the record's `model` keeps the one of the
-        // engine the build was on before. A command somebody typed has no such field: its run is called by the record's word.
+        // The word of the engine's own field, by the one rule of the form, the board and the preview (#772): the record's `model` may be the one of
+        // the engine the build was on before.
         let runner = self.app.runners.for_config(&fields);
-        let is_typed = launch_row.is_none() && runner.row().model_field.is_none();
-        let model = if is_typed { Coerce::stripped(slot.get("model")) } else { runner.model_ref(&fields) };
+        let model = match launch_row.as_ref().and_then(|row| row.launch.as_ref()) {
+            // An engine ID's own line takes a place of the library or a path: a word of the engine's own — a size of whisper's, a voice engine —
+            // is neither. The machine looked for a folder of that name, and the start failed there as a download that did not come.
+            Some(line) if line.uses_model() && !ModelTables::field_is_a_path(runner.row(), &fields) => String::new(),
+            Some(_) => runner.model_ref(&fields),
+            None => SlotModel::of(runner, &fields, slot),
+        };
         if check {
             Self::preflight_slot(self.app, launch_row.as_ref(), &fields, &model)?;
         }
@@ -288,18 +295,22 @@ impl CellOps<'_> {
         fields: &crate::domain::build_fields::BuildFields,
         model: &str,
     ) -> Result<(), AppError> {
+        let runner = app.runners.for_config(fields);
+        let missing = || AppError::new("cell has no saved model — configure it first");
         if let Some(row) = launch_row {
             AdapterAssets::payload_assets(row)?;
             if row.launch.as_ref().is_some_and(|l| l.uses_model()) && model.is_empty() {
-                return Err(AppError::new("cell has no saved model — configure it first"));
+                if !ModelTables::field_is_a_path(runner.row(), fields) {
+                    return Err(AppError::new("the launch line needs a model file or folder path — select one first"));
+                }
+                return Err(missing());
             }
             return Ok(());
         }
-        let runner = app.runners.for_config(fields);
         if runner.row().command_path {
             runner.preflight_start(fields, model)
         } else if model.is_empty() {
-            Err(AppError::new("cell has no saved model — configure it first"))
+            Err(missing())
         } else {
             Ok(())
         }

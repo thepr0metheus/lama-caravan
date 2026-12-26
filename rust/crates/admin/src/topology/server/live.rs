@@ -165,9 +165,11 @@ impl<'app> TopologyServer<'app> {
         // A machine names the file of a run. Of a start it names what was asked for, and of a command the first letters of its line. The record of a cell
         // says its model, or that it has none: it does so of a start, and wherever the machine's words may be a line.
         let said = Coerce::text(node.get("modelPath"));
-        let of_the_record = row.slot.is_some() && (!row.running || ShownLine::may_be_line(&said));
-        let model_path = if said.is_empty() || of_the_record { slot_model.clone() } else { said };
+        let path = if row.slot.is_some() && (!row.running || ShownLine::may_be_line(&said)) { "" } else { &said };
         let mut health = self.live_health(row, is_command, way.as_ref());
+        let current = super::run_model::RunModel::changed(self.app, reading, row, &slot_model, &health, path);
+        let fallback = current.as_ref().map_or(slot_model.as_str(), |model| model.place.as_str());
+        let model_path = if path.is_empty() { fallback.to_owned() } else { said };
         let (effective, note) = Self::live_phase(row, &health, is_command);
         let well = way.as_ref().filter(|_| health.word.as_deref() == Some("ok") && !is_command);
         let pid = node.get("pid").and_then(Value::as_i64);
@@ -177,11 +179,14 @@ impl<'app> TopologyServer<'app> {
         let modalities =
             props.and_then(|props| props.words).or_else(|| Some(RemoteCells::normalize_modalities(node.get("modalities"))));
         let about = about.map_or_else(|| json!({}), |about| about.words);
-        let mut model_name = match slot_model.is_empty() {
-            true if ShownLine::may_be_line(&model_path) => model_path.clone(),
-            true => ModelCheckpoints::display_name(&model_path),
-            false => ModelCheckpoints::display_name(&slot_model),
-        };
+        let mut model_name = current.as_ref().map_or_else(
+            || match slot_model.is_empty() {
+                true if ShownLine::may_be_line(&model_path) => model_path.clone(),
+                true => ModelCheckpoints::display_name(&model_path),
+                false => ModelCheckpoints::display_name(&slot_model),
+            },
+            |model| model.name.clone(),
+        );
         if model_name.is_empty() {
             model_name = Coerce::text(about.get("model"));
         }
@@ -194,7 +199,7 @@ impl<'app> TopologyServer<'app> {
         let cells = CellCommand::of(self.app);
         let trained = Self::positive_int(node.get("ctxTrained"))
             .or_else(|| self.trained_of(&cells, &model_path, reading.models_dir))
-            .or_else(|| self.trained_of(&cells, &slot_model, reading.models_dir));
+            .or_else(|| self.trained_of(&cells, fallback, reading.models_dir));
         let crash = Self::crash_note(node.get("crash"));
         LiveFacts { is_command, slot_model, model_path, health, effective, note, modalities, crash, model_name, meta, trained }
     }

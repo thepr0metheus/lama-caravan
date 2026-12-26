@@ -11,6 +11,9 @@ pub struct Reply {
 }
 
 impl Reply {
+    /// What every head begins with, whatever it says after it.
+    pub const VERSION: &'static [u8] = b"HTTP/1.1 ";
+
     /// A reply of `status` under its standard words.
     pub fn new(status: u16) -> Self {
         Self::with_reason(status, Self::standard_reason(status))
@@ -27,10 +30,16 @@ impl Reply {
         self
     }
 
+    /// Whether what follows its head is an event stream.
+    pub fn is_event_stream(&self) -> bool {
+        self.headers.is_event_stream()
+    }
+
     /// The head's bytes, its blank line included. A value that carries a line end would let an
     /// upstream's words write a field of their own: such a field goes without its line ends.
     pub fn head(&self) -> Vec<u8> {
-        let mut out = format!("HTTP/1.1 {} {}\r\n", self.status, Self::single_line(&self.reason)).into_bytes();
+        let mut out = Self::VERSION.to_vec();
+        out.extend_from_slice(format!("{} {}\r\n", self.status, Self::single_line(&self.reason)).as_bytes());
         for field in self.headers.iter() {
             out.extend_from_slice(Self::single_line(&field.name).as_bytes());
             out.extend_from_slice(b": ");

@@ -28,7 +28,14 @@ impl ServerCells<'_> {
         self.save_build(
             host_id,
             id,
-            &BuildSave { config, values: config.map(|_| &empty), model, label, engine_id, ..BuildSave::default() },
+            &BuildSave {
+                config,
+                values: config.map(|_| &empty),
+                model: RecordModel::said(model),
+                label,
+                engine_id,
+                ..BuildSave::default()
+            },
         )
     }
 }

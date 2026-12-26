@@ -2,8 +2,10 @@
 //! one like it, and the password comes in the body, never in an address a log keeps.
 
 use crate::app::App;
-use crate::nominations::{Answers, Change, Refusal};
+use crate::domain::author::Author;
+use crate::nominations::{Answers, Change, Judging, Refusal};
 use crate::web::{Exchange, Routes};
+use plumbing::Log;
 use rules::AppError;
 use serde_json::{Value, json};
 
@@ -23,7 +25,7 @@ impl NominationAnswerRoutes {
     };
 
     /// A password as it was typed: no space is cut. A refusal names the field and never what stood in it.
-    fn password<'body>(body: &'body Value, field: &str) -> Result<&'body str, AppError> {
+    pub(super) fn password<'body>(body: &'body Value, field: &str) -> Result<&'body str, AppError> {
         body.get(field).and_then(Value::as_str).filter(|said| !said.is_empty()).ok_or_else(|| Change::bad(field))
     }
 
@@ -56,8 +58,20 @@ impl NominationAnswerRoutes {
 
     fn forget(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         Change::fields(&body, &["lock"])?;
-        let done = Answers::of(app).forget(Change::word(&body, "lock", 120)?);
-        Self::done(h, done)
+        let session = app.session_of(h)?;
+        let user = session.ok_or_else(|| AppError::with_status("no session after the guard let the write through", 500))?.user;
+        let lock = Change::word(&body, "lock", 120)?;
+        // What comes after the texts has to be able to hear of it: they are gone for good, and «nothing was changed» would be a lie then.
+        Judging::of(app).hears()?;
+        Answers::of(app).forget(lock).map_err(|refusal| refusal.told())?;
+        // The judges' keys are dead from here on: every one of them hangs on the lock that is gone. What a full disk leaves of the rounds lies there for nobody.
+        if let Err(refused) = Judging::of(app).forgotten(Author::Operator(&user), app.now_whole()) {
+            Log::line(&format!(
+                "nominations: the password is forgotten, and its rounds of judging are still in the files: {}",
+                refused.message
+            ));
+        }
+        Self::done(h, Ok(()))
     }
 }
 

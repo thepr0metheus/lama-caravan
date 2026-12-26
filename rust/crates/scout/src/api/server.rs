@@ -78,6 +78,9 @@ impl Api {
             client.refuse();
             return;
         }
+        if !self.addressed(head, client) {
+            return;
+        }
         if let Err((payload, status)) = Door::of(&self.scout.cells).pass(head, reader.buffer(), client.writer) {
             client.json(&payload, status);
         }

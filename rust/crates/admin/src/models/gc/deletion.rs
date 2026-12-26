@@ -16,9 +16,12 @@ use crate::fleet::cell_ops::CellOps;
 use crate::fleet::scout::Unmet;
 use crate::fleet::start::ScoutStart;
 use crate::models::walk::{RelPath, Resolved};
+use looks::Looks;
 use plumbing::log::Log;
 use removed::{Held, Removed};
 
+mod looks;
+mod plan;
 mod removed;
 #[cfg(not(feature = "half_two"))]
 #[cfg(test)]
@@ -170,29 +173,7 @@ pub(super) struct Deletion<'gc> {
 impl<'gc> Deletion<'gc> {
     /// The deletion `body` asks for, done; a refusal where nothing of it was.
     pub(super) fn done(gc: &'gc ModelGc<'gc>, body: &Value) -> Result<Self, AppError> {
-        let Some(said) = body.get("files").and_then(Value::as_array).filter(|said| !said.is_empty()) else {
-            return Err(AppError::new("files must be a non-empty list"));
-        };
-        let agreed = Agreed::read(body.get("withCells"))?;
-        let models_dir = gc.app.models_dir();
-        let root = std::fs::canonicalize(&models_dir).unwrap_or(models_dir);
-        let picks = Picked::all(gc.app, &root, said)?;
-        let shelf = Rc::new(gc.shelf());
-        let mut deletion = Self {
-            gc,
-            root,
-            checked: Rc::clone(&shelf),
-            shelf,
-            agreed,
-            answers: PoolChanges::default(),
-            stops: BTreeMap::new(),
-            silent: BTreeMap::new(),
-            asked: picks.len(),
-            deleted: Vec::new(),
-            freed: 0,
-            kept: Vec::new(),
-            cells: Vec::new(),
-        };
+        let (mut deletion, picks) = Self::planned(gc, body)?;
         deletion.answers = Replacements::for_deletion(gc.app, &deletion.check(&picks)?, body)?;
         picks.iter().for_each(|pick| deletion.take(pick));
         Ok(deletion)
@@ -206,20 +187,6 @@ impl<'gc> Deletion<'gc> {
     /// Who loses something when `pick` goes, by every spelling of its path.
     fn losing(&self, owners: &Owners, pick: &Picked) -> BTreeSet<String> {
         [&pick.rel, &pick.clean].into_iter().flat_map(|path| self.gc.losing(owners, path)).collect()
-    }
-
-    fn check(&self, picks: &[Picked]) -> Result<Vec<String>, AppError> {
-        let found = self.gc.references_over(Rc::clone(&self.shelf));
-        let owners = Owners::of(&found);
-        let mut ids = Vec::new();
-        for pick in picks {
-            let losing = self.losing(&owners, pick);
-            ids.extend(losing.iter().map(|owner| Self::address(owner).1.to_string()));
-            if let Some(against) = self.agreed.against(&losing) {
-                return Err(self.agreed.refusal(&pick.rel, &against));
-            }
-        }
-        Ok(ids)
     }
 
     /// `pick` taken off the disk with its assemblies, or kept with them.
@@ -267,7 +234,9 @@ impl<'gc> Deletion<'gc> {
     /// The assemblies that go with `pick`, and none that names it is running by now; a refusal where one was agreed to by nobody, or did not stop.
     /// Who names the file is read for each, and once more after a stop: that takes up to forty seconds, and an assembly saved meanwhile may name
     /// this very file, or one that comes next. One that may mean another file as well stops and keeps its record (`Owners::for_good`).
+    /// Check the settings again after resolving owners. A save during that work may have added a reference.
     fn stopped_for(&mut self, pick: &Picked) -> Result<BTreeSet<String>, AppError> {
+        let mut looks = Looks::default();
         loop {
             let found = self.gc.references_over(Rc::clone(&self.shelf));
             let who = self.losing(&Owners::of(&found), pick);
@@ -284,7 +253,10 @@ impl<'gc> Deletion<'gc> {
                 return Err(refused.said("gcKeptRunning", [("cells", self.called(cells)), ("why", why)]));
             }
             if self.stops.len() == asked {
-                return Ok(if who.is_empty() { who } else { self.losing(&Owners::for_good(&found), pick) });
+                let goes = if who.is_empty() { who } else { self.losing(&Owners::for_good(&found), pick) };
+                if looks.stand(self.gc, &found)? {
+                    return Ok(goes);
+                }
             }
         }
     }

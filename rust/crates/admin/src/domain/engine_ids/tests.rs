@@ -1006,3 +1006,18 @@ fn engine_id_weight_formats_return_warnings_on_put_and_preview_without_refusal()
     let put_empty = EngineIds::put(&mut doc, &reg, &json!({"number": num, "weightFormats": []})).unwrap();
     assert!(put_empty.get("warnings").is_none(), "empty weightFormats must omit warnings key");
 }
+
+#[test]
+fn both_holder_lists_name_the_build_by_the_current_model() {
+    use crate::domain::aliases::Aliases;
+    let folder = TestFolder::new("holders-model");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+    app.admin.saving(|doc| {
+        let number=EngineIds::put(doc,&app.runners,&json!({"name":"sample","engine":"vllm"})).unwrap()["engineId"]["number"].clone();
+        let slot=json!({"hostId":"box","engineId":number,"model":"old","config":{"RUNNER":"vllm","VLLM_MODEL":"Garden/Iris"},"values":{"an-alias":3}});
+        Topology::of(doc).put_slot("c1",slot);
+        let used=EngineIds::remove(doc,&app.runners,&json!({"number":number})).unwrap_err();
+        assert!(used.message.contains("c1 (Garden/Iris)"), "{}",used.message);
+        assert_eq!(Aliases::holders(doc,&app.runners,"an-alias",None).0, ["c1 (Garden/Iris)"]);
+    });
+}

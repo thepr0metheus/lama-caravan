@@ -1,7 +1,5 @@
-//! The two places this machine keeps copies of models in, as one table: the model cache, and the SSD cache — the folder of the engines that need a fast disk. The owner, 2026-11-03: Strata needs a fast disk — while it answers it
-//! reads its 29 GB table of n-grams at random, and through the controller or from an HDD it stalls — and a model it ran stays there after the stop, so that the next start does not write 68 GB to
-//! the disk again ("so as not to wear the disk"), up to a size he chooses: 300 GB unless he says otherwise, and a model that would not fit is refused in words before a byte is copied. The code of
-//! the cache keeps both; a row says only where they differ.
+//! Two shelves of model copies. The SSD cache also holds files an engine needs on a fast disk. It keeps them between starts.
+//! Its old budget remains in reports for compatibility. Free disk space limits what a start can bring (#695).
 
 use crate::config::ScoutConfig;
 use crate::http_client::HttpClient;
@@ -29,13 +27,11 @@ pub struct Shelf {
     pub named: &'static str,
     /// What the operator can do when its disk is full, said after a refusal.
     pub when_full: &'static str,
-    /// What the operator can do when a copy would take it over its budget, said after a refusal.
-    pub when_over: &'static str,
     /// Where a person deletes one copy of it, said after "delete this copy": the pages have a button for that on the SSD cache alone.
     pub(super) one_goes: &'static str,
     /// The key of its budget in `state.json`.
     pub budget_key: &'static str,
-    /// The budget it keeps until the operator chooses one; `None`: the last models by count.
+    /// The default figure reported when no budget was set.
     pub budget_default: Option<i64>,
     /// The key of its log of starts in `state.json`.
     pub uses_key: &'static str,
@@ -43,16 +39,12 @@ pub struct Shelf {
     pub can_be_off: bool,
     /// Whether a model this machine has where the controller reads it is read there, with no copy.
     pub reads_in_place: bool,
-    /// Whether a copy that would take it over its budget is refused before a byte is written. Otherwise the budget is what a trim keeps once a start ran.
-    pub budget_bounds_copies: bool,
-    /// Whether completed files of an interrupted first start stay within the budget, even before a model has run successfully.
+    /// Whether completed files of an interrupted first start stay on the shelf, even before a model has run successfully.
     pub keeps_staged: bool,
     /// The key of what the controller asks this shelf to hold for the assemblies of the on-demand groups (issue #303, `held.rs`). `None` for
     /// the model cache: a group asks its machine for the fast disk, never for the cache with its switch and its figures.
     pub held_key: Option<&'static str>,
-    /// How this shelf measures what it holds, for the board and for the bound over its budget (#164): a keeper measures one
-    /// shelf's figures only, and the row says which — the bound of a budget is read from the shelf's own numbers, so the
-    /// shelf that is asked and the shelf that is measured are the same by construction, not by the caller remembering.
+    /// How this shelf measures its own contents for the board.
     pub figures: fn(&CacheKeeper) -> Map<String, Value>,
     /// The folder the board chose for it.
     choice: fn(&Folders) -> &ChosenFolder,
@@ -72,14 +64,12 @@ impl Shelf {
         word: "cache",
         named: "the model cache",
         when_full: "Move the cache to a bigger folder, or turn it off.",
-        when_over: "Raise the cache's budget on the machine's page (Model disk).",
         one_goes: "on this machine",
         budget_key: "cacheBudgetBytes",
         budget_default: None,
         uses_key: "modelUse",
         can_be_off: true,
         reads_in_place: true,
-        budget_bounds_copies: false,
         keeps_staged: false,
         held_key: None,
         figures: CacheKeeper::measure,
@@ -93,14 +83,12 @@ impl Shelf {
         word: "work",
         named: "the SSD cache",
         when_full: "Choose a bigger disk for it on the machine's page (Model disk → SSD cache), or stop a cell that uses it.",
-        when_over: "Raise its limit on the machine's page (Model disk → SSD cache), or stop a cell that uses it.",
         one_goes: "on the machine's page (Disk → Delete)",
         budget_key: "workBudgetBytes",
         budget_default: Some(300 << 30),
         uses_key: "workModelUse",
         can_be_off: false,
         reads_in_place: false,
-        budget_bounds_copies: true,
         keeps_staged: true,
         held_key: Some("workHeld"),
         figures: CacheKeeper::measure_work,

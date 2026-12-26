@@ -7,11 +7,11 @@
     reason = "a helper of a test may stop where it found something wrong"
 )]
 
-use super::super::tests::{controller, put, refused, topology};
+use super::super::tests::{controller, controller_at, put, refused, topology};
 use super::*;
 use crate::common::stale_copy::StaleCopy;
 use crate::store::topology::Topology;
-use crate::tests::StandIn;
+use crate::tests::{Meanwhile, StandIn};
 use std::sync::Arc;
 
 /// A machine whose scout answers a stop with `said`, and knows nothing else.
@@ -324,7 +324,7 @@ fn an_assembly_whose_words_may_mean_another_file_keeps_its_record() {
         let (cells, stopped) = if goes { (c1, json!([])) } else { (json!([]), c1) };
         assert_eq!((&said["cells"], &said["stopped"]), (&cells, &stopped), "{words} {field}: {list:?}");
         assert_eq!(saved(&app).is_empty(), goes, "{words} {field}: {list:?}");
-        // A record that goes asks its machine once more by itself (`CellOps::slot_delete`).
+        // A record that goes asks its machine once more by itself (`CellOps::delete_answered`): the model may have been started since the file went.
         assert_eq!(stops(&machine), 1 + usize::from(goes), "{words} {field}: the deletion stops it once");
     }
 }
@@ -508,6 +508,133 @@ fn a_file_named_while_its_own_assembly_was_stopping_does_not_go_from_under_the_n
             said["kept"].get(0).map(|row| (&row["key"], &row["params"])),
             (!goes).then_some((&json!("gcKeptNamed"), &json!({"cells": "m (gpu)"})))
         );
+    }
+}
+
+/// Who names a file is worked out from a copy of the settings, and they are free meanwhile (#772): an assembly saved after the last look at them and
+/// before the file goes names it all the same. The file stays, alone or in a list, and the rest of the list goes.
+#[test]
+fn a_file_named_after_the_last_look_stays() {
+    const FILES: [&str; 3] = ["M/first.gguf", "M/second.gguf", "M/third.gguf"];
+    for (list, named) in [(&FILES[..1], 0), (&FILES, 0), (&FILES, 1), (&FILES, 2)] {
+        let (_folder, app) = controller("named-last");
+        let paths: Vec<PathBuf> = list.iter().map(|rel| put(&app, rel, b"m")).collect();
+        topology(&app, &[("box", 1, json!({"MODEL_FILE": "M/other.gguf"}))], json!({}));
+        let (board, mut look) = (Arc::clone(&app), 0);
+        let _hand = Meanwhile::before_a_change(move || {
+            look += 1;
+            if look <= named {
+                return false;
+            }
+            board.admin.saving(|doc| Topology::of(doc).slots().insert("c9".to_string(), c9(FILES[named])));
+            true
+        });
+        let said = ask(&app, list, json!([])).unwrap();
+        let there: Vec<usize> = (0..list.len()).filter(|at| paths[*at].exists()).collect();
+        assert_eq!(there, [named], "{list:?}: {said}");
+        let kept = &said["kept"][0];
+        assert_eq!((&kept["path"], &kept["key"]), (&json!(FILES[named]), &json!("gcKeptNamed")), "{said}");
+        let label = ["first (gpu)", "second (gpu)", "third (gpu)"][named];
+        assert_eq!((&kept["params"], saved(&app)), (&json!({"cells": label}), vec!["c1".to_string(), "c9".to_string()]));
+    }
+}
+
+/// Assemblies saved without a pause do not hold a deletion for ever (#772): after ten looks the file stays, and the answer says so.
+#[test]
+fn assemblies_that_never_stand_still_end_the_deletion() {
+    let (_folder, app) = controller("never-still");
+    let file = put(&app, "M/m.gguf", b"m");
+    topology(&app, &[("box", 1, json!({"MODEL_FILE": "M/other.gguf"}))], json!({}));
+    let looks = Rc::new(std::cell::Cell::new(0));
+    let (board, saves) = (Arc::clone(&app), Rc::clone(&looks));
+    let hand = Meanwhile::before_a_change(move || {
+        saves.set(saves.get() + 1);
+        board
+            .admin
+            .saving(|doc| Topology::of(doc).slots().insert("c9".to_string(), c9(&format!("M/other-{}.gguf", saves.get()))));
+        false
+    });
+    let said = ask(&app, &["M/m.gguf"], json!([])).unwrap();
+    drop(hand);
+    assert_eq!((&said["ok"], &said["deleted"], file.exists()), (&json!(false), &json!([]), true), "{said}");
+    assert!(said["kept"][0]["error"].as_str().unwrap().contains("Try deleting again"), "{said}");
+    assert_eq!(said["kept"][0]["key"], "gcBuildsChanging");
+    assert_eq!(looks.get(), Looks::MOST);
+    assert_eq!(
+        ask(&app, &["M/m.gguf"], json!([])).unwrap()["deleted"],
+        json!(["M/m.gguf"]),
+        "asked again in a quiet moment, it goes"
+    );
+}
+
+/// A machine reports every few seconds, and its figures name no file: the builds stand, and one look is enough (#772).
+#[test]
+fn a_report_of_a_machine_costs_a_deletion_no_other_look() {
+    let (_folder, app) = controller("reports");
+    let file = put(&app, "M/m.gguf", b"m");
+    topology(&app, &[("box", 1, json!({"MODEL_FILE": "M/other.gguf"}))], json!({"box": {"lastSeen": 0}}));
+    let looks = Rc::new(std::cell::Cell::new(0));
+    let (board, reports) = (Arc::clone(&app), Rc::clone(&looks));
+    let hand = Meanwhile::before_a_change(move || {
+        reports.set(reports.get() + 1);
+        board.admin.saving(|doc| Topology::of(doc).hosts()["box"]["lastSeen"] = json!(reports.get()));
+        false
+    });
+    let said = ask(&app, &["M/m.gguf"], json!([])).unwrap();
+    drop(hand);
+    assert_eq!((&said["deleted"], file.exists(), looks.get()), (&json!(["M/m.gguf"]), false, 1), "{said}");
+}
+
+/// A change to the model a machine reads matters, even where the settings stay the same.
+#[test]
+fn a_file_a_run_began_reading_after_the_last_look_stays() {
+    let (_folder, app) = controller("run-last");
+    let file = put(&app, "M/m.gguf", b"m");
+    topology(&app, &[("box", 1, json!({"MODEL_FILE": "M/next.gguf"}))], json!({"box": {}}));
+    let board = Arc::clone(&app);
+    let _hand = Meanwhile::before_a_change(move || {
+        board.admin.saving(|doc| {
+            Topology::of(doc).hosts()["box"]["llamaNodes"] = json!([{"port": 1, "running": true, "modelPath": "M/m.gguf"}]);
+        });
+        true
+    });
+    let said = ask(&app, &["M/m.gguf"], json!([])).unwrap();
+    assert_eq!(said["kept"][0]["key"], "gcKeptNamed", "{said}");
+    assert!(file.exists());
+}
+
+/// The stop can precede the report of it. Only the old run loses its file, so the saved settings for the next run stay.
+#[test]
+fn a_stop_for_a_file_only_the_run_names_keeps_the_saved_model() {
+    let (_folder, app) = controller("run-only");
+    let file = put(&app, "M/m.gguf", b"m");
+    let scout = machine(&json!({"ok": true}));
+    let hosts = json!({"box": {"checksHostId": true, "agentUrl": scout.address(), "llamaNodes": [{"id": "c1", "running": true, "modelPath": "M/m.gguf"}]}});
+    topology(&app, &[("box", 1, json!({"MODEL_FILE": "M/next.gguf"}))], hosts);
+    let said = ask(&app, &["M/m.gguf"], json!(["box:c1"])).unwrap();
+    assert_eq!((stops(&scout), file.exists(), saved(&app)), (1, false, vec!["c1".to_string()]), "{said}");
+}
+
+/// The last report of a silent machine is older than the deletion of a build it names running: switched off for good, it would hold the file of that model for
+/// ever, and no page has the build to stop. A machine that is heard does run it, and the file waits for the stop.
+#[test]
+fn a_run_of_a_deleted_build_holds_its_file_only_while_its_machine_is_heard() {
+    for (last_heard, is_saved, is_held) in
+        [(1, false, false), (0, false, false), (1_000, false, true), (1, true, true), (0, true, true), (1_000, true, true)]
+    {
+        let (_folder, app) = controller_at("deleted-run", 1_000);
+        let file = put(&app, "M/m.gguf", b"m");
+        let node = json!({"id": "c1", "running": true, "modelPath": "M/m.gguf"});
+        topology(
+            &app,
+            &[("box", 1, json!({"MODEL_FILE": "M/next.gguf"}))],
+            json!({"box": {"lastSeen": last_heard, "llamaNodes": [node]}}),
+        );
+        if !is_saved {
+            app.admin.saving(|doc| Topology::of(doc).drop_slot("c1"));
+        }
+        let said = ask(&app, &["M/m.gguf"], json!([]));
+        assert_eq!((said.is_err(), file.exists()), (is_held, is_held), "heard at {last_heard}, saved: {is_saved}: {said:?}");
     }
 }
 
@@ -761,4 +888,30 @@ fn check_every_pool_choice_before_the_first_file_and_apply_at_the_last_copy() {
     gc.delete(&request).unwrap();
     assert!(!first.exists() && !second.exists());
     assert_eq!(CloudData::of(&app).load()["pools"][0]["steps"], json!([]));
+}
+
+/// A stop for an old run leaves the saved assembly and its output in the pool.
+#[test]
+fn a_stop_alone_neither_asks_for_nor_accepts_a_pool_choice() {
+    use crate::fleet::machine_models::MachineOutputs;
+    let (_folder, app) = controller("pool-stop-only");
+    let first = put(&app, "M/rose/a.gguf", b"a");
+    put(&app, "M/rose/b.gguf", b"b");
+    let scout = machine(&json!({"ok": true}));
+    let hosts = json!({"box":{"checksHostId":true,"agentUrl":scout.address(),"llamaNodes":[{"id":"c1","running":true,"modelPath":"M/rose/a.gguf"}]}});
+    topology(&app, &[("box", 1, json!({"MODEL_FILE":"M/rose/b.gguf","MODEL_NAME":"rose"}))], hosts);
+    let output = MachineOutputs::output_id("box", "rose");
+    let data = json!({"pools":[{"id":"p","steps":[{"id":"r","output":output}]}]});
+    crate::tests::put_down(&app.paths.cloud_providers_file, &data);
+    let desk = Replacements::of(&app);
+    let preview = |file: &str| desk.preview(&json!({"cellIds":["c1"],"files":[file]})).unwrap();
+    assert_eq!(preview("M/rose/b.gguf")["models"].as_array().unwrap().len(), 1);
+    assert_eq!(preview("M/rose/a.gguf")["models"], json!([]));
+    let request = json!({"files":["M/rose/a.gguf"],"withCells":["box:c1"],"poolChoices":[{"action":"remove","output":output}]});
+    assert_eq!(ModelGc::of(&app).delete(&request).unwrap_err().status, 409);
+    assert_eq!(ask(&app, &["M/rose/a.gguf"], json!([])).unwrap_err().status, 409);
+    assert!(first.exists());
+    assert_eq!(stops(&scout), 0);
+    ask(&app, &["M/rose/a.gguf"], json!(["box:c1"])).unwrap();
+    assert_eq!((stops(&scout), first.exists(), saved(&app)), (1, false, vec!["c1".to_string()]));
 }

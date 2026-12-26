@@ -7,7 +7,16 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-/// Which copy of a model takes a request: the running copy with the fewest requests in work, by its server's own count; a count it does not say is taken as none. A tie goes to the next copy in turn, so equal copies share the work. One copy is not asked about at all.
+/// What a copy says of its work, the least busy first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Work {
+    /// So many requests in work, by its server's own count. One that answers and says no count is taken as idle.
+    Of(i64),
+    /// It did not say: it hangs, it loads, or it answers later than it is waited for.
+    Silent,
+}
+
+/// Which copy of a model takes a request: the running copy with the fewest requests in work; one that does not say goes after every one that does (#772). A tie goes to the next copy in turn, so equal copies share the work. One copy is not asked about at all.
 #[derive(Debug, Default)]
 pub struct CopyTurns {
     turn: Mutex<usize>,
@@ -15,7 +24,7 @@ pub struct CopyTurns {
 
 impl CopyTurns {
     /// The port to hand the request to.
-    pub fn pick(&self, ports: &[i64], busy: impl Fn(i64) -> i64) -> Option<i64> {
+    pub fn pick(&self, ports: &[i64], work: impl Fn(i64) -> Work) -> Option<i64> {
         if ports.len() < 2 {
             return ports.first().copied();
         }
@@ -26,7 +35,7 @@ impl CopyTurns {
             start
         };
         let (head, tail) = ports.split_at(start);
-        tail.iter().chain(head).copied().min_by_key(|port| busy(*port))
+        tail.iter().chain(head).copied().min_by_key(|port| work(*port))
     }
 }
 
@@ -99,12 +108,19 @@ mod tests {
     #[test]
     fn the_least_busy_copy_takes_it_and_a_tie_goes_in_turn() {
         let turns = CopyTurns::default();
-        assert_eq!(turns.pick(&[], |_| 0), None);
-        assert_eq!(turns.pick(&[7], |_| 9), Some(7));
-        assert_eq!(turns.pick(&[1, 2], |port| if port == 1 { 5 } else { 0 }), Some(2));
-        assert_eq!(turns.pick(&[1, 2], |port| if port == 1 { 0 } else { 5 }), Some(1));
-        let first = turns.pick(&[1, 2], |_| 0);
-        let second = turns.pick(&[1, 2], |_| 0);
-        assert_ne!(first, second);
+        assert_eq!(turns.pick(&[], |_| Work::Of(0)), None);
+        assert_eq!(turns.pick(&[7], |_| Work::Silent), Some(7));
+        for (one, other, taken) in [
+            (Work::Of(5), Work::Of(0), 2),
+            (Work::Of(0), Work::Of(5), 1),
+            (Work::Silent, Work::Of(5), 2),
+            (Work::Of(5), Work::Silent, 1),
+        ] {
+            let picked = || turns.pick(&[1, 2], |port| if port == 1 { one } else { other });
+            assert_eq!([picked(), picked()], [Some(taken); 2], "{one:?} against {other:?}");
+        }
+        for alike in [Work::Of(0), Work::Silent] {
+            assert_ne!(turns.pick(&[1, 2], |_| alike), turns.pick(&[1, 2], |_| alike), "{alike:?}");
+        }
     }
 }

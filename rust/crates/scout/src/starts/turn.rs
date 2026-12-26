@@ -15,7 +15,7 @@ use std::sync::{Arc, MutexGuard};
 pub(crate) struct StartTurn<'cell> {
     cells: &'cell Cells,
     cell: &'cell Cell,
-    _one: MutexGuard<'cell, ()>,
+    _one: MutexGuard<'cell, usize>,
 }
 
 impl StartTurn<'_> {
@@ -34,7 +34,7 @@ impl Cells {
     /// The turn of a start of `cell`, once the start before it said what came of it; the refusal when the cell is busy.
     pub(crate) fn turn<'cell>(&'cell self, cell: &'cell Arc<Cell>) -> Result<StartTurn<'cell>, Value> {
         let one = cell.one_start();
-        match self.busy(cell) {
+        match self.busy(cell, *one) {
             Some(busy) => Err(busy),
             None => Ok(StartTurn { cells: self, cell, _one: one }),
         }
@@ -65,11 +65,14 @@ impl Cells {
 
     /// The refusal when `cell` already runs or its start is under way: `underWay`, for whoever wanted the cell up, and how far it came
     /// (`phase`). A run being stopped is no such run. `None` when a start may go on.
-    fn busy(&self, cell: &Arc<Cell>) -> Option<Value> {
+    fn busy(&self, cell: &Arc<Cell>, stops: usize) -> Option<Value> {
         let id = &cell.id;
         // Its stop came while this start waited: whatever the cell says of itself, it is another one now.
         if !self.table.holds(id, cell) {
             return Some(json!({"ok": false, "error": format!("the cell {id} was stopped before this start began")}));
+        }
+        if stops > 0 {
+            return Some(json!({"ok": false, "error": format!("the cell {id} is being stopped")}));
         }
         let on_its_way =
             |phase: &str, error: String| Some(json!({"ok": false, "error": error, "underWay": true, "phase": phase}));

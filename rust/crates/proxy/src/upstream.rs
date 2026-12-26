@@ -23,14 +23,19 @@ pub struct Answer {
     pub head: AnswerHead,
     /// The body that follows.
     pub body: AnswerBody<Stream>,
-    /// The first bytes of an error's body: what the journal keeps of it, and the client's words come from.
+    /// The first bytes of an error's body: what its reason is read from.
     pub error_raw: Vec<u8>,
 }
 
 impl Answer {
     /// Whether it is an event stream.
     pub fn is_event_stream(&self) -> bool {
-        self.head.headers.get("Content-Type").is_some_and(|value| value.to_lowercase().starts_with("text/event-stream"))
+        self.head.headers.is_event_stream()
+    }
+
+    /// Whether it says that it is JSON.
+    pub fn is_json(&self) -> bool {
+        self.head.headers.get("Content-Type").is_some_and(|kind| kind.to_lowercase().starts_with("application/json"))
     }
 
     /// An error's first bytes as text.
@@ -83,8 +88,8 @@ pub struct UpstreamCall<'a> {
 }
 
 impl<'a> UpstreamCall<'a> {
-    /// How many bytes of an error are read for the journal.
-    const ERROR_KEPT: u64 = 4096;
+    /// How many bytes of an error are kept for the journal.
+    pub const ERROR_KEPT: usize = 4096;
     /// How a connection is opened, to a machine and to a provider alike (`ProviderCall`): ten seconds for every address of the name and for a provider's
     /// handshake, the client looked at every two. Apart from how long an answer may be silent (issue #761): a machine switched off takes no
     /// connection and refuses none, and held its request for those ten minutes.
@@ -310,7 +315,7 @@ impl<'a> UpstreamCall<'a> {
         let mut kept = Vec::new();
         let mut piece = [0u8; 4096];
         loop {
-            let room = (Self::ERROR_KEPT as usize).saturating_sub(kept.len()).min(piece.len());
+            let room = Self::ERROR_KEPT.saturating_sub(kept.len()).min(piece.len());
             if room == 0 {
                 return Ok(kept);
             }

@@ -207,13 +207,15 @@ impl<'app> RemoteCells<'app> {
         shown.iter().any(measured).then_some(shown)
     }
 
-    /// The cell's own answer to a GET of `path`, through its machine's scout. A refusal of the scout's (no such cell, one that does
-    /// not take the connection) is an answer of a status too: the cell is not reached, as when it did not answer at all.
+    /// The cell's own answer through the scout. A different machine's refusal says nothing about the requested cell.
     fn get(&self, way: &CellDoorway, path: &str, timeout_ms: u64) -> Result<(u16, Vec<u8>), plumbing::http_client::HttpError> {
         let answer = self.app.http.answer("GET", &way.url(path), way.fields(), &[], Duration::from_millis(timeout_ms))?;
         let status = answer.head.status;
         let raw = answer.text(65536)?;
-        Ok((status, raw))
+        match way.refusal(self.app, status, &raw) {
+            Some(error) => Err(plumbing::http_client::HttpError::Status(status, error.message)),
+            None => Ok((status, raw)),
+        }
     }
 
     /// What a server answers at `path`, by its status as llama-server's `/health` says it, remembered a moment: ok, loading or down.
@@ -308,8 +310,7 @@ impl<'app> RemoteCells<'app> {
             Coerce::put(&mut out, "downloadedBytes", json!(count("downloadedBytes")));
             Coerce::put(&mut out, "totalBytes", json!(count("totalBytes")));
         } else if LoadingModel::said(code, raw) {
-            // A server of llama.cpp's listens before it loads its model and answers 503 «Loading model» meanwhile: a start under way, not
-            // a server that does not answer (issue #141: every start of InferSSD's, a fork of it, read «не отвечает» while it loaded).
+            // llama.cpp and its forks listen early and report 503 «Loading model» during a normal start (#141).
             Coerce::put(&mut out, "status", json!("loading"));
         } else if state == "error" || matches!(code, 404 | 409) || code >= 500 {
             Coerce::put(&mut out, "status", json!("broken"));
@@ -326,8 +327,7 @@ impl<'app> RemoteCells<'app> {
         out
     }
 
-    /// Health and startup progress of a generic command cell. One with no health path is as well as its port: whether it listens, as
-    /// its machine's scout sees it on the loopback (`listening`); `unknown` when the scout could not read its listeners.
+    /// Command cell health and startup progress. Without a health path, use the scout's loopback listener check, or `unknown` if unavailable.
     pub fn command_cell_health(&self, way: &CellDoorway, health_path: &str, listening: Option<bool>, loading: bool) -> Value {
         let Some(path) = Self::health_at(health_path) else {
             let state = match listening {
@@ -345,9 +345,8 @@ impl<'app> RemoteCells<'app> {
         }
     }
 
-    /// Whether its server got ready, by the word its machine's scout takes for that (`ReadyWatch`): an answer of 2xx at its health path; one with no
-    /// such path is ready unless it is known not to listen. Any other answer is no such word, and one of 404 or 409 may be the scout's own: it has no
-    /// run of the cell any more (#755).
+    /// As in `ReadyWatch`, require a 2xx at the health path. A 404 or 409 can come from a scout that lost the run (#755).
+    /// Without a health path, treat the cell as ready unless the scout knows its port is closed.
     pub fn command_cell_ready(&self, way: &CellDoorway, health_path: &str, listening: Option<bool>) -> bool {
         let Some(path) = Self::health_at(health_path) else { return listening != Some(false) };
         self.get(way, &path, 1000).is_ok_and(|(code, _)| (200..300).contains(&code))
@@ -401,7 +400,7 @@ impl<'app> RemoteCells<'app> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::{HandClock, TestApp, TestFolder};
+    use crate::tests::{HandClock, StandIn, TestApp, TestFolder};
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
 
@@ -529,6 +528,23 @@ mod tests {
         let way = CellDoorway::of(&app, &json!({"agentUrl": format!("http://127.0.0.1:{port}")}), "c22035").unwrap();
         assert_eq!(RemoteCells::of(&app).llama_health(&way, "/health"), "ok");
         assert_eq!(asked.join().unwrap(), "GET /api/cell/c22035/health HTTP/1.1\r\n", "the door's path, not the cell's port");
+    }
+
+    /// Issue #771: another machine has the address by now, and its scout refuses the question. An unknown 4xx of a cell's own server says that the server
+    /// lives; this one says that nobody asked the cell.
+    #[test]
+    fn a_refusal_of_another_machine_is_no_word_of_a_cell_s_health() {
+        let folder = TestFolder::new("health-other-machine");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        let health = |status: &'static str, body: &'static [u8]| {
+            let scout = StandIn::serving_at_once(move |_| StandIn::answer(status, "", body));
+            let way = CellDoorway::of(&app, &json!({"id": "hotel", "agentUrl": scout.address()}), "c1").unwrap();
+            RemoteCells::of(&app).command_cell_health(&way, "/health", Some(true), false)["status"].clone()
+        };
+        let refused = br#"{"error": "another machine answers at this address", "scoutHostId": "india"}"#;
+        assert_eq!(health("421 Misdirected Request", refused), "down");
+        assert_eq!(health("421 Misdirected Request", b"{}"), "ok", "negative: the code alone names no other machine");
+        assert_eq!(health("404 Not Found", b"{}"), "broken", "a missing health path is distinct from another machine's refusal");
     }
 
     #[test]

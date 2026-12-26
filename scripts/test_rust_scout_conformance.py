@@ -1018,7 +1018,7 @@ class Scenario:
                                    ("open health", "/api/health", None), ("open list", "/v1/models", None), ("open spec", "/openapi.json", None)):
             self.step(f"gate: {name}", "GET", path, fields=fields, shape=path in ("/openapi.json",))
         other = {"X-Caravan-Host": "other"}
-        for method, path in (("GET", "/api/state"), ("POST", "/api/unpair"), ("POST", "/api/unpair?addressed")):
+        for method, path in (("GET", "/api/state"), ("GET", "/api/cell/c22035/health"), ("POST", "/api/unpair"), ("POST", "/api/unpair?addressed")):
             self.step(f"token first: {method} {path}", method, path, fields=other)
             self.step(f"wrong machine: {method} {path}", method, path, fields={**other, "X-Caravan-Token": "fleet-one"})
         checked = self.step("the named machine", "GET", "/api/llama-node/status", fields={"X-Caravan-Token": "fleet-one", "X-Caravan-Host": "stand-host"})

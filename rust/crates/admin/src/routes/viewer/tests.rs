@@ -179,7 +179,10 @@ fn an_administrator_reads_every_secret_where_it_stands() {
         ("/api/engines/installed", "install-words source-password"),
         ("/api/launch-sets", "set-value"),
         ("/api/model-notes", "engine-note model-comment model-note model-params"),
-        ("/api/nominations", "folder kept-answer nickname purpose question reference title"),
+        (
+            "/api/nominations",
+            "folder judge judge-model kept-answer nickname purpose question reference rule seat seat-model title",
+        ),
         ("/api/on-demand/groups", "group-failure group-history"),
         (
             "/api/settings/export",
@@ -232,7 +235,7 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
     // What the computer the test runs on does now moves by itself.
     let own = |place: &String| ["cpu.", "gpu.", "memory."].iter().any(|part| place.starts_with(part));
     lost.get_mut("/api/state").unwrap().retain(|place| !own(place));
-    let told: [(&str, &[&str]); 22] = [
+    let told: [(&str, &[&str]); 21] = [
         (
             "/api/agent-proxy-logs",
             &[
@@ -284,8 +287,17 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
                 "tasks.t1-1.title",
                 "tasks.t1-1.text",
                 "tasks.t1-1.answer",
+                "tasks.t1-2.rule",
+                "tasks.t1-3.rule",
                 "participants.test-run.name",
                 "participants.test-run.file",
+                "results.test-run.t1-2.said.agent",
+                "results.test-run.t1-2.said.model",
+                // How each kind of round would go, and who the judges are, is the owner's.
+                "judging.of.logic.round.judges",
+                "judging.of.logic.round.of",
+                "judging.of.logic.round.until",
+                "judging.closed",
             ],
         ),
         ("/api/model-notes", &["comments.maker", "notes.maker", "params.maker", "runners.note"]),
@@ -362,7 +374,6 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
                 "stateVersion",
             ],
         ),
-        ("/api/topology/client-llama/configs", &["configs.config.API_KEY", "configs.config.ENV"]),
     ];
     let told = told.map(|(path, places)| (path.to_string(), places.iter().map(ToString::to_string).collect()));
     assert_eq!(lost, BTreeMap::from(told));

@@ -214,7 +214,12 @@ fn a_legacy_probe_that_got_no_answer_does_not_end_the_release_round() {
     let (_folder, app, scout) = menu_rig("probe", "200 OK", br#"{"ok":true}"#);
     app.admin.change(|doc| doc["topology"]["hosts"][HOST]["checksHostId"] = json!(false));
     let first = ScoutFollow::by_hand(&app, HOST).unwrap();
-    assert!(first["waiting"].is_object());
+    let waiting = &first["waiting"];
+    assert_eq!(
+        (&waiting["key"], &waiting["params"]),
+        (&json!("engineMachineSilent"), &json!({"host": "box"})),
+        "silent, not busy"
+    );
     assert_eq!(scout.targets(), ["/api/pairing"]);
     let ready =
         crate::tests::StandIn::serving_at_once(|_| crate::tests::StandIn::answer("200 OK", "", br#"{"hostId":"box","ok":true}"#));
@@ -237,6 +242,7 @@ fn the_menu_hands_a_busy_scout_to_the_cycle_and_says_its_other_refusals_as_befor
     assert_eq!(said["commit"], NEW);
     assert_eq!(said["restarting"], false, "nothing restarts now");
     assert!(said["waiting"]["words"].as_str().unwrap().contains("not now: :22001 is loading"), "{said}");
+    assert!(said["waiting"].get("key").is_none(), "negative: a scout that said «not now» answered, in its own words: {said}");
     assert_eq!(
         (said["waiting"]["retrySec"].as_f64(), said["waiting"]["tries"].as_u64()),
         (Some(ScoutFollow::RETRY_SEC), Some(15))

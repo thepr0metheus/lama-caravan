@@ -281,6 +281,23 @@ PINS = [
      '["read",1,1,8,true,"silent",true,true,"failed","No machine is named: open this page from a machine\'s page."]',
      "страница рисует доску, панель и восемь путей; скаут, который не рассказывает, — его словами без доски; без машины в адресе — отказ словами"),
 
+    ("a_refusal_inside_an_answer_is_said_in_the_page_s_language", "",
+     r"""await (async () => { const refused = { ok: false, error: "wire", key: "driverOtherMachine", params: { host: "Studio", other: "Lab" } };
+        const silent = pageOf(); silent.page.take({ ok: true, hostId: "sierra", hardware: refused, notes: {} });
+        const text = (root) => root.innerHTML.replace(/<[^>]*>/g, " ");
+        const said = [];
+        for (const lang of ["ru", "en"]) {
+          await I18N.setLang(lang);
+          silent.page.relabel();
+          const { page, root } = measuringPage(async (path, options) => (options?.method === "POST" ? { measure: { steps: [] } } : { measure: refused }));
+          await page.measure();
+          said.push([text(silent.root).match(/(По адресу|Another machine)[^.]*\./)?.[0], page.run.state, page.run.words, /wire/.test(silent.root.innerHTML + root.innerHTML)]);
+        }
+        return said; })()""",
+     '[["По адресу машины «Studio» отвечает другая машина «Lab».","refused","По адресу машины «Studio» отвечает другая машина «Lab».",false],'
+     '["Another machine, Lab, answers at the address of Studio.","refused","Another machine, Lab, answers at the address of Studio.",false]]',
+     "отказ другой машины (#771) внутри удачного ответа — словами страницы на её языке: и вместо железа, и вместо замера; английские слова контроллера на экран не идут"),
+
     ("an_admin_writes_a_note_and_the_figures_take_it", "",
      r"""await (async () => { const { page, root, asked } = pageOf({ "/api/fleet/hardware/note": { ok: true, notes: { "disk:WDC WD5000BPVT-75HXZT3": { readGBs: 0.1 } } } });
         page.take(answer()); page.role = "admin"; page.chosen = "disk:sdc"; page.paint();

@@ -1,4 +1,4 @@
-//! What else is on the models disk: safetensors checkpoints, the folders of the packages' tables of models (#437), chat templates.
+//! What else is on the models disk: safetensors checkpoints and the folders of the packages' tables of models (#437).
 
 use super::model_code::ModelCode;
 use super::model_tables::ModelTables;
@@ -298,31 +298,6 @@ impl<'app> ModelCheckpoints<'app> {
         }
         let upper = rel.to_uppercase();
         Self::FORMAT_HINTS.iter().find(|hint| upper.contains(**hint)).map_or_else(|| "ST".to_string(), |hint| (*hint).to_string())
-    }
-
-    /// The chat templates of `llama.cpp`'s folder and of the models folder.
-    pub fn chat_templates(&self, config: &BuildFields) -> Vec<Value> {
-        let roots = [self.app.paths.llama_home.join("templates"), self.app.models_dir_of(config).join("templates")];
-        let mut rows: Vec<Value> = Vec::new();
-        for root in roots {
-            for suffix in [".jinja", ".jinja2"] {
-                let mut names: Vec<PathBuf> = std::fs::read_dir(&root)
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .map(|entry| entry.path())
-                    .filter(|path| path.is_file() && path.to_string_lossy().ends_with(suffix))
-                    .collect();
-                names.sort();
-                for path in names {
-                    let value = path.to_string_lossy().into_owned();
-                    if !rows.iter().any(|row| row.get("path").and_then(Value::as_str) == Some(&value)) {
-                        rows.push(json!({"path": value, "name": RelPath::name(&value)}));
-                    }
-                }
-            }
-        }
-        rows
     }
 
     /// GGUF model files of the configured models folder.

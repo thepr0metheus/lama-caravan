@@ -1903,7 +1903,7 @@ impl Page {
         page.machine.runs(&[LONE]);
         page.heard();
         page.second();
-        let state = if case == "stop" { "stopping" } else { "running" };
+        let state = if case.starts_with("stop") { "stopping" } else { "running" };
         Book::edit(&app.nominations, |b| {
             b["check"] = json!({"state":state,"queue":[], "cards":{group.as_str():{"before":[LONE],"checked":NEXT}}});
             Ok(Value::Null)
@@ -1968,7 +1968,7 @@ fn nomination_checks_restore_the_nonfirst_resident_after_the_checked_cell_left()
 
 #[test]
 fn nomination_checks_ask_back_a_resident_still_named_while_leaving() {
-    let page = Page::empty_during_check("stop");
+    let page = Page::empty_during_check("stop-while-leaving");
     let app = &page.stand.app;
     page.machine.runs(&[LONE]);
     page.heard();
@@ -2246,4 +2246,110 @@ fn nomination_checks_a_daily_run_finishes_when_all_tasks_already_have_marks() {
     Checks::tick(app);
     Page::soon("nothing left", || page.progress()["state"] == "done");
     assert!(page.machine.asked().is_empty());
+}
+
+impl Page {
+    /// A person found a loop of three passes inside the file of `cell`: neither its name nor the line of the build tells of one. The other build was
+    /// asked the only task; so was this one, on a former version of its engine, where `asked`.
+    fn names_a_loop_inside(&self, cell: &str, asked: bool) -> String {
+        use crate::domain::author::Author;
+        use crate::nominations::{Book, Builds, Change};
+        let app = &self.stand.app;
+        crate::tests::PinsHeld::on(app, "hotel");
+        let builds = Builds::snapshot(app);
+        let body = json!({"revision":0,"cell":cell,"passes":3,"builtIn":true});
+        let named = Book::edit(&app.nominations, |book| {
+            book["tasks"]["t"] = json!({"id":"t","nomination":"code","text":"Print a tree","answer":"cedar"});
+            for other in [ON, NEXT].into_iter().filter(|other| *other != cell) {
+                book["results"][builds[other]["id"].as_str().unwrap()]["t"] = json!({"mark":"yes"});
+            }
+            let said = Change::apply(book, &builds, "participants", &body, Author::Operator("guest"), 1000)?;
+            if asked {
+                book["results"][said["participant"].as_str().unwrap()]["t"] = json!({"mark":"no","version":"former"});
+            }
+            Ok(said)
+        });
+        named.unwrap()["participant"].as_str().unwrap().to_owned()
+    }
+
+    /// The participants of the page, each with whether its marks are of a former version of the engine.
+    fn participants(&self) -> Vec<(String, bool)> {
+        use crate::nominations::{Book, Builds};
+        let app = &self.stand.app;
+        let page = Book::page(&Book::read(&app.nominations).unwrap(), &Builds::snapshot(app), false);
+        let scores = page["scores"]["code"]["scores"].as_array().unwrap();
+        let old = |id: &String| scores.iter().find(|s| s["participant"] == **id).unwrap()["stale"] == true;
+        page["participants"].as_object().unwrap().keys().map(|id| (id.clone(), old(id))).collect()
+    }
+
+    /// The card is given to `cells` one after another, each by its saved line, and the check is done. Nobody joins the participants or leaves them.
+    fn checks_by_the_saved_lines(&self, cells: &[&str]) {
+        let app = &self.stand.app;
+        let listed = || self.participants().into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        let before = listed();
+        for cell in cells {
+            Self::soon("the next one is wanted", || {
+                app.on_demand.wishes.as_saved().contains(*cell) || self.progress()["state"] != "running"
+            });
+            assert!(app.on_demand.wishes.as_saved().contains(*cell), "{cell}: {}", self.progress());
+            assert_eq!(listed(), before, "{cell} is wanted");
+            let stands = self.machine.nodes.lock().unwrap().iter().any(|node| node["id"] == *cell);
+            if !stands {
+                self.swapped_to(cell);
+            }
+            self.heard();
+            self.until("it may be asked", |page| app.on_demand.wishes.ready(cell, page.now()) != Ok(false));
+        }
+        Self::soon("the check is over", || self.progress()["state"] != "running");
+        let run = self.progress();
+        assert_eq!((&run["state"], &run["done"], &run["missed"]), (&json!("done"), &json!(1), &json!({})), "{run}");
+        assert_eq!(listed(), before, "the check is over");
+    }
+
+    /// What the check wrote of `who`: a mark, its time and the version that answered.
+    fn marked(&self, who: &str, cell: &str) {
+        let app = &self.stand.app;
+        let mark = crate::nominations::Book::read(&app.nominations).unwrap()["results"][who]["t"].clone();
+        assert!(matches!(mark["mark"].as_str(), Some("yes" | "format")), "{mark}");
+        assert!(mark["seconds"].is_number(), "{mark}");
+        let version = crate::nominations::Builds::snapshot(app)[cell]["version"].clone();
+        assert!(version.is_string());
+        assert_eq!(mark["version"], version, "{mark}");
+        assert_eq!(self.machine.asked().iter().map(|(cell, _)| cell.as_str()).collect::<Vec<_>>(), [cell]);
+    }
+}
+
+#[test]
+fn nomination_checks_run_a_loop_inside_the_file_by_the_saved_line_of_its_build() {
+    use crate::nominations::checks::Checks;
+    for (cell, taken, moves) in [
+        (ON, &[ON][..], vec![]),
+        (NEXT, &[NEXT, ON], vec![format!("stop {ON}"), format!("start {NEXT}"), format!("stop {NEXT}"), format!("start {ON}")]),
+    ] {
+        let page = Page::new(&format!("loop-inside-{cell}"));
+        let who = page.names_a_loop_inside(cell, true);
+        let rows = page.participants();
+        let [(first, true), (other, false)] = &rows[..] else { panic!("{rows:?}") };
+        assert_eq!(*first, who, "its build has no row of its own");
+        let start = json!({"revision":1,"action":"start","participants":[who],"task":"t","when":"now"});
+        Checks::command(&page.stand.app, &start, "guest").unwrap();
+        Checks::tick(&page.stand.app);
+        page.checks_by_the_saved_lines(taken);
+        page.marked(&who, cell);
+        assert_eq!(page.participants(), [(who, false), (other.clone(), false)], "the new mark is not old");
+        assert_eq!(page.hands(), moves, "the one that was on the card is back");
+    }
+}
+
+#[test]
+fn nomination_checks_ask_a_loop_inside_the_file_its_new_tasks_at_night() {
+    use crate::nominations::checks::Checks;
+    let page = Page::new("loop-inside-night");
+    let who = page.names_a_loop_inside(ON, false);
+    Checks::command(&page.stand.app, &json!({"action":"night","enabled":true}), "guest").unwrap();
+    page.next_hour(2);
+    Checks::tick(&page.stand.app);
+    Page::soon("the night begins", || page.progress()["state"] == "running");
+    page.checks_by_the_saved_lines(&[ON]);
+    page.marked(&who, ON);
 }

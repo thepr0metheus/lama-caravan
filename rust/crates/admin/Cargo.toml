@@ -27,7 +27,8 @@ miniz_oxide.workspace = true
 net.workspace = true
 os.workspace = true
 plumbing.workspace = true
-regex.workspace = true
+# The names of models are cut out of every answer before a judge reads it. Without its accelerators the library takes seconds for that.
+regex = { workspace = true, features = ["perf"] }
 rules.workspace = true
 serde_core.workspace = true
 serde_json.workspace = true

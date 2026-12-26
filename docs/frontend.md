@@ -138,7 +138,9 @@ phase, what is being done to it, its status line), `CellMake` (its settings, run
 computes, its memory badges), `CellLabel` (its names and library path), `CellBody` (the block of its model), `CellControls` (▶ ⏹ ↥ ✕ and the
 lifecycle bar), `CellError` (the words of a start's death and the error blocks) and `ServerLine` (its folded line, its window and its entry
 on the machine's page). `CellName`, `CellWay`, `LaidRow` and `LaunchFacts` are in cell-name.js, what «Build details» say of a cell (`ServerDetail.rows`) in
-server-detail.js. `scripts/test_js_board_html.py` holds the whole HTML of the board's functions, byte for byte, to
+server-detail.js. An assembly at work is stopped before it is deleted, so its ✕ waits. On a machine that says nothing (`node.online` is `false`, its first
+report since the controller's start awaited too) ✕ waits for nothing but this page's own press: a deletion asks nothing of the machine (`canDelete`, #772).
+`scripts/test_js_board_html.py` holds the whole HTML of the board's functions, byte for byte, to
 `tests/golden-board/topology-nodes.json`: a change of the board that is meant is written again with `--write`.
 
 Poll cadences:
@@ -490,7 +492,8 @@ Enter weighs a typed number in the lane its part lies in. With no lane yet, or o
 own language. A press changes the number by 1 and has the plan weighed at once. At the alias's `min` or `max` the button of that side says so in
 its name and its tip; it is off by `aria-disabled`, so the keyboard stays on it. The answer to a press draws the button under the next one
 anew: a press begun on the old button and let go on the new one counts, so five quick presses change the number by 5.
-While the assembly starts or has a process (`SavedRun.launched`), a line above the buttons says that the change waits for a restart.
+While a start or restart request is pending (`pendingCellActions`), or the assembly is starting or running (`SavedRun.launched`), a line above the buttons says that the change waits for a restart.
+A request is pending until the first reading of the board that sets out after its answer (`cellServiceAction`, #772). A reading already on its way may have left before the start and say that nothing runs.
 A start reads the saved settings before its first phase, so a save made while the model is copied or read waits for the next start too.
 A number brought back to what the process runs waits for nothing, and there is no line.
 The page never restarts the model. Discard returns what was saved last.
@@ -1279,7 +1282,9 @@ controller cell's start reads its model from — and went with it in step 6.9.)
 `appConfirmChoice` is a confirm that also asks one of several choices (`opts.choices`, pressed
 first `opts.choice`, `opts.list` for a long list shown as a scrolling column) and resolves the
 pressed value as a string, or null on cancel — where a new cell runs, an engine cell's model, and
-the "new model" window. `opts.cancelLabel` names what not answering means ("Not now"); every
+the "new model" window. The confirm button says what it will do: a choice that does something else than
+`opts.confirmLabel` says names it itself (`confirmLabel` of that choice), and the button says that while the choice is
+pressed. `opts.cancelLabel` names what not answering means ("Not now"); every
 settle puts "Cancel" back, because legacy openers write the other fields but not that one.
 
 `appConfirmChecks` is a confirm that asks which of several things are meant, any number ticked —
@@ -1990,12 +1995,15 @@ how long an install goes, until when a new token holds. The computer the page is
 ## form.js
 
 The launch-config form: renders field groups from the constants definitions, model comboboxes
-(`makeModelCombobox` + `mc*` helpers), chat-template options and hints, model insight with family
-recommendations, Qwen template autofill. `readConfigForm(pfx)` reads the DOM back into a config
+(`makeModelCombobox` + `mc*` helpers), model insight with family
+recommendations. `readConfigForm(pfx)` reads the DOM back into a config
 object — the read path of the cell editor (`tr-`). The prefix stays a parameter, so tests drive the
 same code with any prefix; the classic form's Gemma modes, raw view and static fields went in 6.9.
 A model combobox hides its `<select>` and follows it: whoever writes the select sends `change`, and the
 button and the marked row say the new word (#750).
+
+The file of a chat template (`CHAT_TEMPLATE_FILE`) is typed by hand: a path on the disk of the machine where the model runs, and the field says so (`chatTemplateNote`). It
+offers no files. Its list and its hint named those of the controller's disk until issue #772, a machine does not have them, and the start died of the one that was picked.
 
 `ModelChoices.items(pfx)` (1.3.638) is the list the model picker offers — the library's GGUF files, the safetensors folders and
 the rows of every package's table of models (whisper's sizes, Moonshine's languages, NLLB's checkpoints) — each with its `window`
@@ -2010,7 +2018,7 @@ as the runner does — a repository no row lists in the folder of the table's `u
 it is —, held to the program's line by `contract/runner_lines.json`.
 
 - Owns: no cross-module state (form state lives in the DOM).
-- Key exports: `readConfigForm`, `renderFields`, `renderModelSelects`, `makeModelCombobox`, `modelsByPath`, `renderChatTemplateOptions`, `syncToggleLabel`, `ModelAlias`.
+- Key exports: `readConfigForm`, `renderFields`, `renderModelSelects`, `makeModelCombobox`, `modelsByPath`, `syncToggleLabel`, `ModelAlias`.
 - `ModelAlias.of(path, artifact)` is the alias a model gets while the operator gives none — what its server answers
   with and, unless the operator names the model (`MODEL_NAME`), what the machine's entry lists it by: a GGUF file
   without `.gguf` and the part a split adds, a safetensors artifact and a folder of a package's table of models by its model folder
@@ -2043,7 +2051,7 @@ it is —, held to the program's line by `contract/runner_lines.json`.
   HOLDS: a `<select>` drops a value it has no option for, and a type set from the wish alone left a cell asking
   llama.cpp for MTP layers its model does not have (gemma-4-12B Q5_K_M, 2026-10-17). The empty draft option says
   "No draft model" (`noDraftOption`), not the projector's "Text only".
-  The same function runs on a form opening and on a backup load, and it ends with
+  The same function runs on a form opening, and it ends with
   `renderCellPreviews` (llama-edit.js), after every write — so a command preview is never drawn
   from the values the pick replaces. It was: on the live board (v1.3.515) GR00T's "New command" named
   the alias of the model the list showed first until another field was edited.
@@ -3587,8 +3595,9 @@ guessed at. `MachinePanes.replace` and `MachineModels.patchBuild` ask for it bef
 a field with its caret, a node of the path — has the keyboard already, and keeps it. A list is shut by the press on what was chosen in it, and no drawing does that for it:
 the note's button (`CellNote.bind`) used to keep its press to itself, and the «⋯» it was chosen in stayed open.
 
-Known limits: a field typed for an engine somebody else has replaced meanwhile goes with that engine's fields. A backup loaded into the fields tells
-the tab nothing: the bar under the settings comes with the next change, and «Apply» then writes the backup's words too.
+If the controller saves the settings but the scout does not confirm the autostart change, `BuildEdit.saySaved` warns the operator.
+
+One limitation remains. If someone replaces the engine during editing, a field typed for the previous engine goes with that engine's fields.
 
 Pinned in `scripts/test_js_build_edit.py` (the three records, on hand-made ones), `scripts/test_js_settings_merge.py` (the real tab, form and save over a
 page double: the whole request, somebody else's change, the keyboard) and `scripts/test_js_remote_cells.py`.
@@ -3806,7 +3815,9 @@ come from a directory as well as from a program, and guessing at them is the def
 model`: llama.cpp ends EVERY load that failed with that line, so it sat in the not-found rule and turned an unknown architecture,
 a bad tensor table and a model that did not fit into one sentence — "model file missing or unreadable — re-download it", and the
 operator went to re-download a whole file. A missing file still says itself (`No such file or directory`, `failed to open`), and
-now has a hint of its own, naming the path; what says nothing of itself stays the general "Model loading failed". The cousin
+now has a hint of its own, naming the path; what says nothing of itself stays the general "Model loading failed". A chat template the
+machine does not have says itself by the same words and is no missing model: "Chat template file not found on the machine: {path}" (issue
+#772), where the line names the build's `CHAT_TEMPLATE_FILE` or the option `--chat-template-file`, as llama.cpp's own line does. The cousin
 causes llama.cpp words beside the architecture (`unknown tokenizer`, `unknown pre-tokenizer type`) are left unnamed on purpose:
 the controller's `LoadErrors` table names them where a table of known causes belongs, and a page that guesses where it does not
 know has paid for #161 once.
@@ -4947,7 +4958,7 @@ page just loaded, and a toggle touched for one cell came stated into the next on
   An engine that ignores the shared picker is not judged by the picker's model.
 - `renderCellPreviews(pfx)` draws the controller's launch preview for the selected runner, the Strata draft note and the Loop
   switch of a Qwen4 build (`syncLoopSwitch`). Call it after writing fields the preview reads. `scripts/test_js_cell_previews.py` pins a
-  pick, a pick that keeps the runner, a form opening, a backup load and a typed edit on the page's real
+  pick, a pick that keeps the runner, a form opening and a typed edit on the page's real
   listeners. A typed or chosen edit of ANY field reaches it through the form's own `input` and `change`
   listeners (remote-cells.js): nothing keeps a list of the fields a runner's command reads. A list
   of that kind, in `wireCellKindToggle`, had no `ALIAS`, no draft file, no language field and no port,
@@ -4974,8 +4985,8 @@ page just loaded, and a toggle touched for one cell came stated into the next on
 Remote cell lifecycle on client hosts: reserve cells, start/stop via `/api/topology/client-llama/*`,
 the `tr-` remote edit form (per-host model caches, GPU pickers, nvidia-smi source buttons — `nvidiaSmiSources`
 lists the controller's machine only while it can read its GPU, and with no source the monitor drawer
-on the board's edge hides, 2026-10-08), remote
-backups and snapshots, model-cache purge, and client/agent/slot deletion. Optimistic
+on the board's edge hides, 2026-10-08),
+model-cache purge, and client/agent/slot deletion. Optimistic
 pending-start placeholders drive `startRemoteStartWatch()` — a 2 s `refreshTopology()` loop that
 stops itself when nothing is starting, with a 240 s timeout turning placeholders terminal.
 `formOnControllerMachine(pfx)` says whether the cell form's machine is the controller's own (its
@@ -6362,11 +6373,12 @@ before. Pinned by `test_js_river_frogs.py`: only what can break unseen; how they
 
 `nominations-page.js` reads `/api/nominations` and keeps the current filter, expanded row, scroll position and focus.
 While any source reports `loading` or a check runs, the page retries every 2.5 seconds even after an unsuccessful request,
-and every 30 seconds while a check is still to come (#778).
+every 15 seconds while judges are at work (#779), and every 30 seconds while a check is still to come (#778).
 It also reads itself once at the time the controller asks again for a model nobody knows yet (`unidentified.again`, #783).
 While a source has the error `read_failed`, the page reads itself ten minutes and a second after it first heard of that failure:
 the controller leaves such a source alone for ten minutes. Each source has a time of its own. A reading for another reason does not put it off.
 The page has one timer, `later()`, set for whichever comes first. A hidden tab has none, and reads at once when it is looked at again.
+All but the first wait while a window stands over the page, and none of them draws where nothing has changed.
 `nomination-list.js` filters the ranked participants and keeps one external score per model.
 `nomination-rows.js` shows solved tasks out of those asked. The threshold and strip cover all scored tasks.
 A narrow collapsed row shows the fraction solved. The expanded strip wraps. Each external score has its own
@@ -6381,7 +6393,7 @@ says «scores still being read» in place of «no data yet» where the site's ta
 the page and waits for the user to retry. `nomination-people.js` manages launch variants.
 `nomination-brief.js` asks the server for instructions and enables copying only the latest response.
 `nomination-check.js` lets administrators select builds, categories or one task, and the start time (#778).
-It estimates the duration from each participant’s past timings, with 45 seconds for a new participant.
+It estimates the duration from each participant’s past timings, with 45 seconds where there is none. The time of an answer that waits for judges is not counted.
 The switch controls daily checks. The progress strip is visible to viewers. A stop names the current run
 so a stale page cannot interrupt its successor. Refreshes preserve the dialog and its selection.
 Tests live in `scripts/test_js_nominations.py`, `scripts/test_js_nomination_unidentified.py`, `scripts/test_js_nominations_chrome.py` and
@@ -6400,6 +6412,33 @@ password up, type it, change it, forget it. Two of its functions are for the res
 
 `password-memory.js` remembers the password for 15 minutes by the clock, for a timer stands still while the computer sleeps. The password is in that object
 alone, and «Log out» in the header takes it away with every open answer. The field asks for a one-time code (`autocomplete="one-time-code"`): Chrome offers to save what is typed into any other password field, `off` or not.
+
+**The judges (#779).** A nomination says how its answers are checked: with the correct answer, or by judges. The form asks for the first or for
+«What is worth a 10» (`NominationWindow.checks`, `key`). An answer that waits for judges is neither solved nor failed: it stands in no list of
+results, and its mark is `pending`.
+
+| File | What it does |
+|---|---|
+| `nomination-judges.js` | What the page says of a nomination's judges: how many answers wait, how far each judge is, what each gave once the names are open. It decides which press the owner is offered next |
+| `nomination-jury.js` | The window «Choose judges…»: names, the owner's own seat, then a text with a key for each agent. A text is shown once, so the window asks before it goes with one that was not copied |
+| `nomination-seat.js` | The owner's own scores: one answer at a time, from 0 to 10 |
+| `nomination-verdicts.js` | The names after the round: the mean of each answer, every judge's score and reason, and the answers spoiled on purpose. Where the models have answered again meanwhile and no score has come to any answer, it says that |
+
+Before «Revoke the keys» and «Finish without the rest» the window reads the page once more and asks by what it says then (`NominationWindow.over`). The request
+to revoke carries the number the owner was told of. A refusal brings the new number, and the question is asked again.
+
+A key is told once, so a window with a text nobody copied does not go by itself (`NominationJury.holds`). Chrome shuts a dialog at the second Esc in a
+row without asking the page, so the key itself is caught (`keydown`). Reading the page anew asks first (`beforeunload`).
+
+Until the names are open the texts of a round are closed whatever the mark. The controller names their tasks (`judging.closed`), and the words «Locked until
+the judges are done» stand in the place of the button and of a text that was open, for every participant alike (`NominationAnswers.shut`). An undo may wait for
+judges too. The refusal brings the ID of the nomination that is judged, and the window says it by its title in the reader's language (`NominationWindow.attempt`).
+
+The controller sends no score and no name before the round is over, so the page has nothing to hide. `NominationPassword.open` asks for the password
+in every window that needs it. What the windows hold leaves the page with them (`NominationWindow.part`). The four windows are parts of one dialog:
+`NominationWindow.turn` puts one in the place of another. So is the window of the check (`NominationCheck.show`). A window whose request is still on its way holds no text yet, and a second Esc shuts it. The keys of a
+round are told in that answer alone, so the texts come all the same (`NominationJury.deal`); a score is kept, and no window comes back for it (`NominationSeat.press`).
+The test in a browser is `scripts/test_js_nomination_judges_chrome.py`.
 
 ## hf-page.js / hf-dialog.js / hf-catalog.js / hf-stars.js / hf-copies.js / hf-bench.js / hf-repo-view.js / hf-rows.js / hf-standing.js / hf-deletion.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js / hf-format.js / hf-tour.js
 

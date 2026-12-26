@@ -9,7 +9,6 @@ use crate::errors::AppError;
 use crate::log::Log;
 use crate::models::cache_off::LibraryFinder;
 use crate::models::{CacheKeeper, Caller, ModelFetcher};
-use crate::process::RunLog;
 use crate::starts::StartRequest;
 use crate::starts::assets::{AdapterAssetsSpec, CellAssets};
 use crate::starts::models_root::ModelsRoot;
@@ -285,7 +284,7 @@ impl CommandLaunch {
         let result = self.cell.process.start_command(
             &self.shell_line,
             runtime.clone(),
-            Some(RunLog::new(&log_path, caller.told.lines()).for_check(self.quiet_check)),
+            Some(caller.told.run_log(&log_path, &self.models).for_check(self.quiet_check)),
             &environment,
             &self.sizing,
             self.cells.promises_of_others(&self.id),

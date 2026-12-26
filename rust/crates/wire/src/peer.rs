@@ -3,6 +3,18 @@
 use std::io;
 use std::net::{IpAddr, TcpStream};
 
+/// What a look at a connection says of its other end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Presence {
+    /// Its half of the connection is open.
+    Here,
+    /// It says nothing more. It has left, or it has closed only its own half and waits for what it is told: a socket says the same of both, until something
+    /// is sent to it.
+    Ended,
+    /// Nobody is there.
+    Gone,
+}
+
 /// A connected socket, asked what only a socket can say.
 #[derive(Debug)]
 pub struct Peer {
@@ -15,21 +27,29 @@ impl Peer {
         Self { stream }
     }
 
-    /// Whether the other end has left, asked without taking a byte of what it sent. After a request's
+    /// Whether the other end is there.
+    pub fn presence(&self) -> Presence {
+        Self::presence_at(&self.stream)
+    }
+
+    /// Whether the other end of `stream` is there, asked without taking a byte of what it sent. After a request's
     /// body the socket reads again only on its closing, because no client of the caravan pipelines.
     /// A socket that cannot be asked counts as gone: nothing can be told to it either.
-    pub fn has_left(&self) -> bool {
-        if self.stream.set_nonblocking(true).is_err() {
-            return true;
+    pub fn presence_at(stream: &TcpStream) -> Presence {
+        if stream.set_nonblocking(true).is_err() {
+            return Presence::Gone;
         }
         let mut probe = [0u8; 1];
-        let answer = self.stream.peek(&mut probe);
-        let restored = self.stream.set_nonblocking(false).is_ok();
+        let answer = stream.peek(&mut probe);
+        let restored = stream.set_nonblocking(false).is_ok();
         match answer {
-            Ok(0) => true,
-            Ok(_) => !restored,
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => !restored,
-            Err(_) => true,
+            _ if !restored => Presence::Gone,
+            // On Linux an end that was read stays an end: that what was sent since was refused is the socket's own error there, and it is said once.
+            Ok(0) if matches!(stream.take_error(), Ok(None)) => Presence::Ended,
+            Ok(0) => Presence::Gone,
+            Ok(_) => Presence::Here,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Presence::Here,
+            Err(_) => Presence::Gone,
         }
     }
 
@@ -60,7 +80,7 @@ mod tests {
     #[test]
     fn a_silent_client_is_still_there() {
         let (_near, peer) = pair();
-        assert!(!peer.has_left());
+        assert_eq!(peer.presence(), Presence::Here);
         assert_eq!(peer.address().unwrap().to_string(), "127.0.0.1");
     }
 
@@ -69,17 +89,24 @@ mod tests {
         let (mut near, peer) = pair();
         near.write_all(b"x").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert!(!peer.has_left());
+        assert_eq!(peer.presence(), Presence::Here);
         let mut kept = [0u8; 1];
         assert_eq!(peer.stream().peek(&mut kept).unwrap(), 1);
     }
 
+    /// A client that closed only its own half and one that left look the same, and what is sent to them tells them apart (issue #772).
     #[test]
-    fn a_closed_client_has_left() {
-        let (near, peer) = pair();
-        near.shutdown(Shutdown::Both).unwrap();
-        drop(near);
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        assert!(peer.has_left());
+    fn an_end_is_told_from_a_leave_by_what_is_sent() {
+        for (leaves, said) in [(false, Presence::Ended), (true, Presence::Gone)] {
+            let (near, peer) = pair();
+            near.shutdown(Shutdown::Write).unwrap();
+            let near = (!leaves).then_some(near);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            assert_eq!([peer.presence(), peer.presence()], [Presence::Ended; 2], "leaves: {leaves}");
+            peer.stream().write_all(b"x").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            assert_eq!(peer.presence(), said, "leaves: {leaves}");
+            drop(near);
+        }
     }
 }

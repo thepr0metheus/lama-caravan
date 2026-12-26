@@ -6,9 +6,8 @@
 //! `Exchange` of its own, so its queue, its place on a machine, its account, its limits, its spend and its record are the ones
 //! every request has, and the board sees it as the reader's (`readerFor`). Its answer comes back over a socket pair on this
 //! machine's loopback and is read the way an upstream's answer is read. The request it reads for waits, and is watched while
-//! it waits: a stop from the board, or a streaming client gone, ends the wait at once and shuts the loopback. The reader's
-//! request sees that while it waits in its model's queue and leaves it; a description its model is already writing is
-//! finished and dropped, because a request that is not a stream is not watched for its client while its answer comes.
+//! it waits: a stop from the board, or a client gone, ends the wait at once and closes the loopback. The reader's request sees
+//! that as any request sees its client leave, in its model's queue and while the description is written, and ends there.
 //!
 //! A reading is whole or it is not: a picture the reader did not read ends the request with the reader's own words, and
 //! nothing is sent to the row — a row that cannot read pictures is never sent one, and never sent a caption of nothing.
@@ -22,7 +21,7 @@ use files::Settings;
 use net::Sha256;
 use rules::{Pick, Picture, Pool, Reading, RequestJson, RequestSummary, Source};
 use std::io::{self, BufReader, Read};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 use wire::{AnswerBody, AnswerHeadReader, Headers};
@@ -141,8 +140,7 @@ impl ReaderCall<'_> {
     const ANSWER_MAX: usize = 4 * 1024 * 1024;
 
     /// The reader's status and body. `look` is the waiting request's look-out, asked between reads: what it says ends the
-    /// reading, and the socket is shut, so that the reader's own request — while it still waits in its model's queue — sees
-    /// its client gone and leaves.
+    /// reading, and the socket is closed, so that the reader's own request sees its client gone and ends too.
     fn ask(self, look: &mut dyn FnMut() -> Result<(), Ending>) -> Result<(u16, Vec<u8>), Ending> {
         let (near, far) = Self::pair().map_err(|error| Ending::Inside(format!("the reader's socket pair: {error}")))?;
         let Self { proxy, settings, record, pool, body } = self;
@@ -155,10 +153,8 @@ impl ReaderCall<'_> {
             let served =
                 scope.spawn(move || Exchange::new(proxy, settings, record, pool, asked, ClientSide::new(far, clock)).run());
             let answer = Self::answer_of(&near, look);
-            if answer.is_err() {
-                // A close changes nothing for a socket already shut; what matters is that the reader's request sees it.
-                drop(near.shutdown(Shutdown::Both));
-            }
+            // The whole connection: an end of one half is what a client that still waits says too.
+            drop(near);
             // `Exchange::run` keeps its own panics, so the thread ends with its request's record either way.
             drop(served.join());
             answer
@@ -208,6 +204,7 @@ impl ReaderCall<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::exchange::tests::{WHOLE, over_a_provider, thinking};
     use std::io::Write;
 
     #[test]
@@ -236,5 +233,39 @@ mod tests {
         assert!(matches!(ended, Err(Ending::ClientGone)), "{ended:?}");
         assert_eq!(looked, 1, "the first wait looked once, and what it saw ended the reading");
         drop(far);
+    }
+
+    /// A description nobody waits for any more is written by nobody (issue #772): the reader's request ends with the one it reads for, as that one does with
+    /// its client.
+    #[test]
+    fn a_reading_that_ended_ends_the_request_of_its_reader() {
+        let (port, asker_left) = thinking(Duration::from_secs(20), WHOLE);
+        let (proxy, folder) = over_a_provider("reader", port);
+        let settings = proxy.settings.current();
+        let route = settings.routes.first().cloned().unwrap();
+        let Pick::Pool(pool) = settings.models.for_request(&route.deny, "words", Exchange::READER_PATH) else {
+            panic!("the reader's pool is there");
+        };
+        let body = br#"{"model": "words", "messages": [{"role": "user", "content": "hi"}]}"#.to_vec();
+        let record = RequestRecord {
+            id: "r1".to_string(),
+            method: "POST".to_string(),
+            path: Exchange::READER_PATH.to_string(),
+            client: "10.0.0.2".to_string(),
+            started: proxy.clock.epoch(),
+            route,
+            pool_id: pool.id.clone(),
+            pool_name: pool.name.clone(),
+            summary: RequestSummary::of(&body, "application/json"),
+            client_deadline: 0.0,
+            reader_for: Some("r0".to_string()),
+        };
+        let call = ReaderCall { proxy: &proxy, settings, record, pool: *pool, body };
+        let began = std::time::Instant::now();
+        let ended = call.ask(&mut || Err(Ending::ClientGone));
+        assert!(matches!(ended, Err(Ending::ClientGone)), "{ended:?}");
+        assert!(began.elapsed() < Duration::from_secs(10), "the model is not waited for: {:?}", began.elapsed());
+        assert!(asker_left.recv().unwrap(), "and it hears that nobody waits for it");
+        drop(std::fs::remove_dir_all(&folder));
     }
 }

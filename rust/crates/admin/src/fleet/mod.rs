@@ -2,7 +2,6 @@
 
 pub mod adapter_assets;
 pub mod agent_run;
-pub mod backups;
 pub mod both_ways;
 pub mod build_line;
 pub mod cell_answer;
@@ -17,6 +16,7 @@ pub mod cell_words;
 pub mod clients;
 pub mod controller_machine;
 pub mod default_cells_retired;
+pub mod deleted_runs;
 pub mod draft_memory;
 pub mod engine_actions;
 pub mod engine_cells;

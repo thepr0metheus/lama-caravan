@@ -197,7 +197,7 @@
   gap: 3px;
 }
 
-/* field-note (hints like "Optional OpenClaw...") — compact */
+/* field-note (a short note under a field) — compact */
 .topo-edit-form .field-note {
   font-size: 10px;
   line-height: 1.3;

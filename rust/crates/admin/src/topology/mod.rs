@@ -87,7 +87,7 @@ impl RouterOutputs {
     }
 
     /// `proxy_config`'s routers with their outputs as they follow the board now, for a read: nothing is written (issue #85). A write,
-    /// a report and the tick of a watched board save them so (`follow`).
+    /// a report and the tick save them so (`follow`).
     ///
     /// Pools nobody has read are shown as the routers hold them, and there are none with the clients' file not read either: what the machines run is
     /// known from their scouts, and is shown all the same (issue #769).

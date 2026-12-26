@@ -288,6 +288,11 @@ PINS = [
      ' return [before, LIMIT(page)]; })()',
      json.dumps([[OLD_SCOUT] * 2, [NOT_KNOWN] * 2], ensure_ascii=False),
      "the machine took a new scout while the page stood: the next report writes the chip's tip and the fact's words again"),
+    ("an_engine_card_names_its_run_after_a_save",
+     'st.setState({ ...st.state, runners: [{ id: "ollama", engineCell: true, labelKey: "engineOllama" }] });',
+     '(() => { const line = draw(CELL({ phase: "running", model: "iris:v1", modelPath: "iris:v1", cellMeta: { model: "iris:v1" },'
+     ' slotConfig: { RUNNER: "ollama", ENGINE_MODEL: "iris:v2" } }), false).line; return line.includes(">iris:v1<"); })()',
+     'true', '#772: the engine block names the running model when the next one has been saved'),
     ("an_engine_cell_says_why_too",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }, { id: "ollama", engineCell: true, labelKey: "engineOllama" }] });',
      '(() => { const node = { ...NODE, platform: "darwin", scoutVersion: "2.80.0", engines: [{ kind: "ollama", label: "Ollama", port: 11434, listen: "network",'

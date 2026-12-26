@@ -14,6 +14,13 @@ pub(crate) struct Change<'a> {
 }
 
 impl<'a> Change<'a> {
+    /// How a category checks its answers, `check` of it: the caravan compares them with the right one, which is what a category without the word does.
+    pub(super) const ANSWER: &'static str = "answer";
+    /// The same: judges score them, and the caravan alone knows whose they are (`Judging`).
+    pub(super) const JUDGES: &'static str = "judges";
+    /// The answers to a task somebody spoiled on purpose, each shut: a judge reads them among the models' own. The page tells nobody they are there.
+    pub(super) const SPOILED: &'static str = "spoiled";
+
     pub(crate) fn apply(
         book: &'a mut Value,
         builds: &'a Value,
@@ -28,9 +35,9 @@ impl<'a> Change<'a> {
                 AppError::with_status("Read the current revision first", 409).said("nominationStale", [] as [(&str, &str); 0])
             );
         }
-        let revision = revision.checked_add(1).ok_or_else(Book::unavailable)?;
-        let entry = json!({"id":revision,"by":who.json(),"at":at,"action":op,"added":0,"removed":0,"before":{},"categories":[]});
-        let mut c = Self { book, builds, revision, entry, agent: matches!(who, Author::Agent { .. }) };
+        let mut c = Self::own(book, op, who, at)?;
+        c.builds = builds;
+        c.agent = matches!(who, Author::Agent { .. });
         match op {
             "save" => c.save(b)?,
             "tasks" => c.tasks(b)?,
@@ -51,6 +58,13 @@ impl<'a> Change<'a> {
             return Err(Self::limit("nominations", 60));
         }
         c.finish(op == "checked")
+    }
+
+    /// A change of the book as it stands: the caravan makes it of what it knows itself, and nobody read a revision to begin from.
+    pub(super) fn own(book: &'a mut Value, op: &str, who: Author<'_>, at: i64) -> Result<Self, AppError> {
+        let revision = book["revision"].as_u64().and_then(|last| last.checked_add(1)).ok_or_else(Book::unavailable)?;
+        let entry = json!({"id":revision,"by":who.json(),"at":at,"action":op,"added":0,"removed":0,"before":{},"categories":[]});
+        Ok(Self { book, builds: &Value::Null, revision, entry, agent: false })
     }
 
     pub(crate) fn bad(field: &str) -> AppError {
@@ -91,7 +105,7 @@ impl<'a> Change<'a> {
     }
 
     fn save(&mut self, b: &Value) -> Result<(), AppError> {
-        Self::fields(b, &["revision", "id", "name", "meaning", "hidden", "threshold", "order"])?;
+        Self::fields(b, &["revision", "id", "name", "meaning", "hidden", "threshold", "order", "check"])?;
         let new = b.get("id").is_none();
         let id = if new { format!("n{}", self.revision) } else { Self::word(b, "id", 120)?.to_owned() };
         let mut row = self.book["nominations"][&id].clone();
@@ -112,9 +126,10 @@ impl<'a> Change<'a> {
                 row[k] = b[k].clone();
             }
         }
-        for k in ["hidden", "threshold", "order"] {
+        for k in ["hidden", "threshold", "order", "check"] {
             if let Some(v) = b.get(k) {
                 let ok = match k {
+                    "check" => id != "all" && !v.is_null() && Self::judged_by(v).is_ok(),
                     "hidden" => v.is_boolean(),
                     "threshold" => v.is_null() || v.as_u64().is_some_and(|n| (1..=2000).contains(&n)),
                     _ => v.is_u64(),
@@ -176,16 +191,50 @@ impl<'a> Change<'a> {
     }
 
     fn task(&self, v: &Value, id: &str, nom: &str, replace: bool) -> Result<Value, AppError> {
-        let fields = ["text", "title", "answer", "task"];
-        Self::fields(v, if replace { &fields } else { &fields[..3] })?;
+        let fields = ["text", "title", "answer", "rule", Self::SPOILED, "task"];
+        Self::fields(v, if replace { &fields } else { &fields[..5] })?;
         let text = Self::word(v, "text", 8000)?;
         let mut t = json!({"id":id,"nomination":nom,"text":text,"by":self.entry["by"],"at":self.entry["at"]});
-        for (k, max) in [("title", 120), ("answer", 2000)] {
+        for (k, max) in [("title", 120), ("answer", 2000), ("rule", 2000)] {
             if v.get(k).is_some() {
                 t[k] = json!(Self::word(v, k, max)?)
             }
         }
+        self.checked(v, nom)?;
+        if let Some(boxes) = v.get(Self::SPOILED) {
+            t[Self::SPOILED] = boxes.clone();
+        }
         Ok(t)
+    }
+
+    /// Whether judges check a category, `check` being its word for it; a category without one compares.
+    pub(super) fn judged_by(check: &Value) -> Result<bool, AppError> {
+        match check.as_str() {
+            Some(Self::JUDGES) => Ok(true),
+            Some(Self::ANSWER) => Ok(false),
+            None if check.is_null() => Ok(false),
+            _ => Err(Self::bad("check")),
+        }
+    }
+
+    /// Whether a task can be checked the way its category is. The caravan compares an answer with `answer`; judges score it by `rule`, which says what is
+    /// worth a 10. One task has one of the two. An agent brings answers spoiled on purpose along with a rule: without them nobody sees which judge sleeps.
+    fn checked(&self, v: &Value, nom: &str) -> Result<(), AppError> {
+        let (judged, has) = (Self::judged_by(&self.book["nominations"][nom]["check"])?, |k: &str| v.get(k).is_some());
+        if judged {
+            if has("answer") {
+                return Err(Self::bad("answer"));
+            }
+            if !has("rule") {
+                return Err(Self::bad("rule"));
+            }
+            if self.agent && !has(Self::SPOILED) {
+                return Err(Self::bad(Self::SPOILED));
+            }
+        } else if let Some(k) = ["rule", Self::SPOILED].into_iter().find(|k| has(k)) {
+            return Err(Self::bad(k));
+        }
+        Ok(())
     }
 
     fn participant(&mut self, b: &Value) -> Result<(), AppError> {
@@ -291,6 +340,9 @@ impl<'a> Change<'a> {
                 let mark = Self::word(m, "mark", 8)?;
                 if !(matches!(mark, "yes" | "no" | "timeout" | "skip") || checked && matches!(mark, "format" | "pending")) {
                     return Err(Self::bad("mark"));
+                }
+                if matches!(mark, "yes" | "no") && t["rule"].is_string() {
+                    return Err(AppError::new("judges mark the answers to this task, by its rule"));
                 }
                 if !m["seconds"].is_null() && (mark == "skip" || !m["seconds"].as_f64().is_some_and(|n| n >= 0.0)) {
                     return Err(Self::bad("seconds"));

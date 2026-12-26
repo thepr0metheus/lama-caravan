@@ -7,6 +7,7 @@ use super::folder::Built;
 use super::leaving::Aside;
 use crate::errors::AppError;
 use crate::log::Log;
+use rules::GroupCopies;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -36,13 +37,14 @@ impl ModelFetcher {
 
     /// A folder listing cannot vouch for a file of the same name, nor a file for a folder's contents.
     pub(super) fn different_kind(local: &Path) -> AppError {
-        let at = local.display();
+        let at = local.display().to_string();
         AppError::with_status(
             format!(
                 "{at}: a file and a folder have the same name. This may be the last copy. To use the library's model, move the copy here to a safe place and start again"
             ),
             409,
         )
+        .said(GroupCopies::OTHER_KIND, [("file", at)])
     }
 
     /// Checked before a download and again when the folder takes its name.

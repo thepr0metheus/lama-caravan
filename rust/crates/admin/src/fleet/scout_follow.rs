@@ -15,7 +15,7 @@ use super::scout::ScoutCall;
 use super::scout_bundle::{BundleFacts, NotTaken, RunningScout, ScoutBundle};
 use crate::app::App;
 use plumbing::log::Log;
-use rules::AppError;
+use rules::{AppError, Coerce};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -253,7 +253,11 @@ impl ScoutFollow {
         match said {
             Ok(said) => Ok(said),
             Err(refusal) if refusal.retryable() => {
-                let waiting = json!({"words": refusal.words(), "retrySec": Self::RETRY_SEC, "tries": Self::TRIES});
+                let mut waiting = json!({"words": refusal.words(), "retrySec": Self::RETRY_SEC, "tries": Self::TRIES});
+                if let Some(said) = refusal.answered().said {
+                    Coerce::put(&mut waiting, "key", json!(said.key));
+                    Coerce::put(&mut waiting, "params", json!(said.params));
+                }
                 Ok(json!({"ok": true, "commit": release, "restarting": false, "waiting": waiting}))
             }
             Err(refusal) => Err(refusal.answered()),

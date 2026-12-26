@@ -6,6 +6,8 @@ import { NewCellDefaults } from "./cell-defaults.js";
 // The memory ceiling of a build, GiB: kept by a build of every engine (the controller reads it from any), shown by field-slots.js. The two lists
 // below name it as a literal, as scripts/check_field_homes.py reads them; test_js_form.py holds that the three agree.
 export const MEMORY_CEILING_FIELD = "MEMORY_CEILING_GB";
+// The file of the chat template a build names, on the disk of its machine.
+export const CHAT_TEMPLATE_FIELD = "CHAT_TEMPLATE_FILE";
 export const numericFields = [
   "CTX_SIZE", "THREADS", "THREADS_BATCH", "PLACE_THREADS", "BATCH_SIZE",
   "UBATCH_SIZE", "PARALLEL", "N_GPU_LAYERS", "CACHE_TYPE_K", "CACHE_TYPE_V",
@@ -120,7 +122,7 @@ export const fieldChoices = {
   PRIO: ["-1", "0", "1", "2", "3"],
 };
 
-export const modelFields = ["LLAMA_MODELS_DIR", "MODEL_FILE", "MMPROJ_FILE", "CHAT_TEMPLATE_FILE"];
+export const modelFields = ["LLAMA_MODELS_DIR", "MODEL_FILE", "MMPROJ_FILE", CHAT_TEMPLATE_FIELD];
 // The fields of the runner panels, keyed by the field's own id (the ids exist for every runner, hidden panel included): vLLM's sizes, the
 // voice runners' languages, Strata's and GR00T's and a voice clone's own. One list for the form that fills them, the config that keeps them
 // (cell-config.js), and the cell's values read back by the editor (llama-edit.js applyConfigToForm) — it was written out twice there and

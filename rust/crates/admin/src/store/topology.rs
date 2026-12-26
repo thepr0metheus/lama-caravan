@@ -83,6 +83,12 @@ impl<'doc> Topology<'doc> {
         self.section.get(Self::DELETED).is_some_and(|ids| ids.get(id).is_some())
     }
 
+    /// Whether cell `id` was deleted here and has no slot, as a reader sees it: a cell brought back from a file of settings has one again.
+    pub fn deleted_and_gone(doc: &Document, id: &str) -> bool {
+        let holds = |name: &str| Self::named_in(doc, name).is_some_and(|cells| cells.contains_key(id));
+        holds(Self::DELETED) && !holds(Self::SLOTS)
+    }
+
     const DELETED: &'static str = "deletedCellIds";
 
     /// The section `name` gone whole.

@@ -244,8 +244,8 @@ fn a_model_well_but_silent_to_one_question_is_asked_that_again_by_the_next_tick(
     assert_eq!(served.filed()[2], json!(["en", "de"]));
 }
 
-/// A model that hangs holds each question open at its machine's scout, five files of it, until it answers. Asked by every pass of the tick it took all the
-/// files the scout may open in 20 minutes, and the whole machine went silent.
+/// A model that hangs holds each question open at a scout older than 2.83.0, five files of it, until it answers. Asked by every pass of the tick it took all
+/// the files the scout may open in 20 minutes, and the whole machine went silent.
 #[test]
 fn a_model_that_hangs_for_an_hour_is_asked_a_dozen_times() {
     let served = Served::llama("watch-hour", sees());

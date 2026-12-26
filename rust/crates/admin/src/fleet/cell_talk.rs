@@ -159,6 +159,9 @@ impl<'app> CellTalk<'app> {
         let status = answer.head.status;
         let kind = answer.head.headers.text_of("Content-Type");
         let raw = answer.text(Self::LIMIT).map_err(|error| failed(error.to_string()))?;
+        if let Some(refusal) = way.refusal(self.app, status, &raw) {
+            return Err(refusal);
+        }
         let done = self.app.clock.monotonic();
         let ms = |moment: f64| ((moment - started) * 1000.0).round() as i64;
         Ok(CellAnswer { status, kind, raw, ms: json!({"first": ms(began), "total": ms(done)}) })
@@ -265,6 +268,28 @@ impl<'app> CellTalk<'app> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::{StandIn, TestApp, TestFolder};
+
+    /// Issue #771: another machine has the address by now, and its scout refuses the question. The refusal is the board's, with both names and the key
+    /// the pages say it by, and no answer of the cell's.
+    #[test]
+    fn a_question_another_machine_refused_is_said_with_both_names() {
+        let folder = TestFolder::new("talk-other-machine");
+        let app = TestApp::over(&folder.path, &[]);
+        let asked = |body: &'static [u8]| {
+            let scout = StandIn::serving_at_once(move |_| StandIn::answer("421 Misdirected Request", "", body));
+            let host = json!({"id": "hotel", "agentUrl": scout.address(), "scoutVersion": "2.89.0"});
+            app.admin.change(|doc| {
+                doc["topology"] = json!({"hosts": {"hotel": host, "india": {"id": "india"}}, "clientAliases": {"hotel": "Studio", "india": "Lab"}});
+            });
+            let way = CellDoorway::of(&app, &host, "c1").unwrap();
+            CellTalk::of(&app).ask(&way, "/v1/chat/completions", Some((b"{}".to_vec(), "application/json")))
+        };
+        let refused = asked(br#"{"error": "another machine answers at this address", "scoutHostId": "india"}"#).err().unwrap();
+        assert_eq!((refused.status, &refused.answer()["key"]), (502, &json!("driverOtherMachine")), "{}", refused.message);
+        assert_eq!(refused.answer()["params"], json!({"host": "Studio", "other": "Lab"}));
+        assert_eq!(asked(b"{}").unwrap().status, 421, "negative: a cell's own answer goes on as it came");
+    }
 
     #[test]
     fn a_picture_checks_the_running_servers_own_answer() {

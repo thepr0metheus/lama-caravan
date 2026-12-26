@@ -229,6 +229,24 @@ fn a_group_refused_an_assembly_takes_no_word_back_from_the_group_that_got_it() {
     assert_eq!(scout.words(), [format!("hold {LLAMA}")], "asked once, and not a word taken back");
 }
 
+/// Issue #771: the address of the group's machine is another machine's by now. That one refuses the ask, and its refusal is no silence of the group's
+/// machine: nobody there answers for the files, so the assembly stays out, and the operator reads both names.
+#[test]
+fn an_assembly_joins_no_group_whose_machine_s_address_is_another_one_s() {
+    let (_folder, app) = controller("address-taken");
+    let scout = SlowScout::of(&app, "hotel");
+    let id = id_of(&made(&app, json!([1]), &[]));
+    let add = || desk(&app).add(&json!({"groupId": id, "cellId": LLAMA}));
+    let other = json!({"error": "another machine answers at this address", "scoutHostId": "india"});
+    scout.shelf(Shelf::Answers("421 Misdirected Request", other));
+    let refused = add().unwrap_err();
+    assert_eq!(said(&refused), ("driverOtherMachine".to_string(), json!({"host": "hotel", "other": "india"})));
+    assert_eq!(desk(&app).held_on(LLAMA), None, "the group is as it was");
+    assert_eq!(scout.words(), [format!("hold {LLAMA}")], "and nothing more is asked of the other machine");
+    scout.shelf(Shelf::Takes);
+    assert_eq!(cell_ids(&add().unwrap()), [LLAMA], "negative: once its own machine answers, it joins");
+}
+
 /// A word is taken back only where no group of that machine holds the assembly: whoever was late to take it back finds it taken in again.
 #[test]
 fn a_word_is_not_taken_back_from_under_a_group_that_holds_the_assembly() {

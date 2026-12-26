@@ -276,10 +276,11 @@ impl<'a> Exchange<'a> {
         self.note("upstream_started", active.as_ref(), json!({"queue": queue, "cloudMeta": meta, "cloudHeaders": headers}));
     }
 
-    fn note_answer(&mut self, answer: &Answer, meta: Option<Value>) {
+    /// The answer's head, for the record; `refused`, an error's first words as the journal keeps them.
+    fn note_answer(&mut self, answer: &Answer, refused: String, meta: Option<Value>) {
         let content_type = answer.head.headers.text_of("Content-Type");
         self.facts.status = answer.head.status;
-        self.upstream_error_text = answer.error_text();
+        self.upstream_error_text = refused;
         self.update(json!({
             "phase": if answer.is_event_stream() { "streaming" } else { "reading" },
             "status": answer.head.status,

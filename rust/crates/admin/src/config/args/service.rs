@@ -71,8 +71,8 @@ impl<'build> LlamaServicePart<'build> {
     ];
     /// Of `VALUES`, the caravan's own: the layers on the cards, the cards, the fit's words, the name at the entry.
     const SERVICE_VALUES: [&'static str; 5] = ["N_GPU_LAYERS", "DEVICE", "FIT_TARGET", "FIT_CTX", "ALIAS"];
-    /// The files only this machine's line names, with their flags: the chat template is the caravan's, the keys of TLS the build's.
-    const LOCAL_FILES: [(&'static str, &'static str, Part); 3] = [
+    /// The template belongs to the model's machine. Only a local line can name the board's TLS files.
+    const FILES: [(&'static str, &'static str, Part); 3] = [
         ("CHAT_TEMPLATE_FILE", "--chat-template-file", Part::Service),
         ("SSL_CERT_FILE", "--ssl-cert-file", Part::Build),
         ("SSL_KEY_FILE", "--ssl-key-file", Part::Build),
@@ -99,7 +99,7 @@ impl<'build> LlamaServicePart<'build> {
     /// name are the model's files of its engine's row (`ArgPaths`, `RunnerRow::model_files`).
     pub fn fields() -> Vec<&'static str> {
         let values = Self::VALUES.into_iter().map(|(_, key)| key);
-        let files = Self::LOCAL_FILES.into_iter().map(|(key, _, _)| key);
+        let files = Self::FILES.into_iter().map(|(key, _, _)| key);
         let pairs = Self::BUILD_PAIRS.into_iter().map(|(key, _, _)| key);
         let ons = Self::BUILD_ONS.into_iter().map(|(key, _)| key);
         values.chain(files).chain(pairs).chain(ons).chain(Self::READ_BY_NAME).collect()
@@ -140,9 +140,7 @@ impl<'build> LlamaServicePart<'build> {
         self.push(Part::Service, &["--port", &port]);
         self.push(Part::Service, &["--model", paths.model]);
         self.values();
-        if paths.local_paths {
-            self.local_files();
-        }
+        self.files(paths.local_paths);
         self.switches();
         self.companions(paths);
         self.last_switches();
@@ -164,9 +162,9 @@ impl<'build> LlamaServicePart<'build> {
         }
     }
 
-    fn local_files(&mut self) {
-        for (key, flag, part) in Self::LOCAL_FILES {
-            if self.has(key) {
+    fn files(&mut self, local: bool) {
+        for (key, flag, part) in Self::FILES {
+            if (local || key == Field::CHAT_TEMPLATE_FILE.name()) && self.has(key) {
                 let said = self.word(key);
                 self.push(part, &[flag, &said]);
             }

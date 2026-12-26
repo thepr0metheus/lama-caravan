@@ -6,12 +6,13 @@ pub mod atomic;
 pub mod credential_vault;
 pub mod followed;
 pub mod journal;
+pub mod one_look;
 pub mod reading;
 pub mod settings;
 pub mod unreadable;
 
 pub use atomic::AtomicFile;
-pub use credential_vault::{AuthField, CredentialVault, TokenRequest, VaultError};
+pub use credential_vault::{AuthField, CredentialVault, Obstacle, TokenRequest, VaultError};
 pub use followed::{FollowedFile, Look};
 pub use journal::Journal;
 pub use reading::{Reading, Unread};

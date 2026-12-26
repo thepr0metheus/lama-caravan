@@ -210,6 +210,11 @@ fn an_engine_s_new_port_is_in_the_clients_file_with_no_board_open() {
         router(&file, "r0")["outputs"][0]["upstreamPort"].clone()
     };
     assert_eq!(port(), 11434);
+    // The write of the tick before is a change of the clients' file itself: seen, it is over, and what comes next is the port's alone.
+    ticks();
+    let before = look(&app);
+    ticks();
+    assert!(look(&app) == before, "the condition: at rest a tick writes nothing");
     says(11435);
     assert_eq!(port(), 11435, "with no board open");
     let before = look(&app);

@@ -1098,18 +1098,6 @@ input[type="checkbox"] {
   font-weight: 650;
 }
 
-.link-button {
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  font-weight: 700;
-  text-align: left;
-  text-decoration: underline;
-}
-
 button {
   border: 1px solid #b7c4ca;
   background: var(--button-bg);

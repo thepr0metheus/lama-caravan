@@ -39,7 +39,7 @@ impl Exchange<'_> {
         if row.provider.subscription {
             self.proxy.pools.usage.keep(&row.provider.usage_account_id, AnswerWindows::of(&answer.head.headers), now);
         }
-        self.note_answer(&answer, request.meta());
+        self.note_answer(&answer, request.words_for_journal(&answer.error_text()), request.meta());
         let status = answer.head.status;
         self.proxy.pools.health.note_status(&output, status, &self.upstream_error_text, now);
         if !walk.effort_asked_again && self.facts.bytes == 0 {

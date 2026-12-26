@@ -157,7 +157,7 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .cws-engine { min-width: 0; }
 .cws-engine:empty { display: none; }
 /* «Service fields» in the place of the table (#650, #752). The editor's node stands in one column: the service fields — with the caravan's tools of the
-   build after them: backups, the model cache —, the assembly's fields, its own words. The node's own box, its header, its tabs and its two
+   build after them: the model cache —, the assembly's fields, its own words. The node's own box, its header, its tabs and its two
    old command panels are not drawn here: the line under the node says the command. Rules of the host only: the node keeps its markup; its parts become the
    column's items (display: contents), ordered. */
 .cws-engine #cellEditor {

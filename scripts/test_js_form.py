@@ -37,6 +37,7 @@ Run: python3 scripts/test_js_form.py
 import html as html_lib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -72,7 +73,7 @@ IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 const cst = await import(pathToFileURL(process.env.JS_ROOT + "/constants.js").href);
-st.setState({ config: { KV_OFFLOAD: "0" }, paths: { modelsDir: "/srv/models/", llamaHome: "/opt/llama" }, chatTemplates: [], models: [] });
+st.setState({ config: { KV_OFFLOAD: "0" }, paths: { modelsDir: "/srv/models/", llamaHome: "/opt/llama" }, models: [] });
 // remote-cells is a stub here; the form's state object is given before the import: the
 // cached-models set, and the machine the cell form targets — no cards, no RAM reported until a pin adds them.
 const TR_GPUS = [];
@@ -133,13 +134,13 @@ const out = {
   tc: { undef: m.toggleChecked("KV_OFFLOAD", {}), blank: m.toggleChecked("KV_OFFLOAD", { KV_OFFLOAD: " " }),
         off: m.toggleChecked("KV_OFFLOAD", { KV_OFFLOAD: "0" }), yes: m.toggleChecked("MMAP", { MMAP: "YES" }),
         nonDefault: m.toggleChecked("ENABLE_MLOCK", {}), stateDefault: m.toggleChecked("KV_OFFLOAD") },
-  paths: { qwen: [m.isQwenModelPath("Qwen3-8B.gguf"), m.isQwenModelPath("gemma"), m.isQwenModelPath(null)] },
   classicGone: ["isGemma4ModelPath", "selectedGemma4Mmproj", "setGemma4Mode", "ensureGemma4MtpFields", "setInputValue",
                 "maybeAutofillModelHelpers", "maybeAutofillChatTemplate", "renderStaticConfigFields", "renderRaw"]
     .filter((n) => n in m),
+  // The list and the hint of the chat template offered the files of the controller's disk, and the path is one of the model's machine (#772).
+  templateGone: ["isQwenModelPath", "openClawQwenTemplatePath", "openClawQwenTemplateExists", "renderChatTemplateOptions", "renderChatTemplateHint"].filter((n) => n in m),
   // The family's recommendations left the form with the family's fields (#651): its advice is in flags, placed by alias.
   familyGone: ["getFamilyRecommendations", "familyRecChipHtml"].filter((n) => n in m),
-  oc: { noTpl: m.openClawQwenTemplatePath(), exists0: m.openClawQwenTemplateExists() },
   fmt: { badge: m.badge("<b>", "warn"), badgeNoKind: m.badge("x"),
          mbadge: m.mbadge("fault", "T", 'a"<b', "id<1"), mbadgePlain: m.mbadge("ok", "T"),
          label: m.modelOptionLabel({ path: "p.gguf", sizeGb: "4.1", capability: "vision_likely", suggestedMmproj: "mm" }),
@@ -319,23 +320,12 @@ m.mcFilterList({ children: items }, ""); out.filter.blank = items.map((i) => i.h
     out.choice.empty = [saved, m.modelChoiceOf("tr-"), m.modelChoiceOf("no-")].map((one) => Object.values(one).join("|"));
     globalThis.__fields = form;
   }
-  {
-    // The list of chat templates marks the one the field holds, not the controller's default.
-    const form = globalThis.__fields, was = st.state, list = { innerHTML: "" }, field = { value: "" };
-    st.setState({ ...st.state, chatTemplates: [{ path: "/t/a.jinja" }], config: { CHAT_TEMPLATE_FILE: "/t/a.jinja" } });
-    globalThis.__fields = { "tr-chatTemplateFileOptions": list, "tr-CHAT_TEMPLATE_FILE": field };
-    const marked = () => { m.renderChatTemplateOptions("tr-"); return />([^<]*a\.jinja[^<]*)</.exec(list.innerHTML)[1] !== "/t/a.jinja"; };
-    const empty = marked(); field.value = "/t/a.jinja";
-    out.choice.template = [empty, marked()];
-    globalThis.__fields = form; st.setState(was);
-  }
   globalThis.__fields = keep;
   st.setState(saved);
 }
 cst.dirtyOptionalToggles.add("FIT"); out.dirtyFit = pick(F(base)).FIT; cst.dirtyOptionalToggles.delete("FIT");
-st.setState({ ...st.state, chatTemplates: [{ name: "OpenClaw Qwen", path: "/t/oq.jinja" }],
+st.setState({ ...st.state,
   models: [{ path: "a.gguf", suggestedMmproj: "mm-a.gguf" }], config: { ...st.state.config, MODEL_FILE: "a.gguf" } });
-out.oc.withTpl = m.openClawQwenTemplatePath(); out.oc.exists1 = m.openClawQwenTemplateExists();
 out.byPath = [...m.modelsByPath().keys()];
 // 🎓 beside CTX_SIZE — the trained window in one press.
 st.setState({ ...st.state, models: [{ path: "a.gguf", ggufMeta: { contextLength: 262144 } }] });
@@ -1273,7 +1263,7 @@ check(got["ratedChoices"] == [["rated/a/Q4/m.gguf", 5], ["plain/a/Q4/m.gguf", 0]
       f"выбор модели знает оценку папки, в которой она лежит — число нажатий (issue #180) (владелец, 2026-10-31: «в месте, где выбираем»); negative: у другой модели и у файла прямо в библиотеке её нет (got {got['ratedChoices']})")
 _form_js = (ROOT / "static" / "js" / "form.js").read_text(encoding="utf-8")
 check('<span class="mc-item-name">${escapeHtml(fname)}</span>${ModelRating.markHtml(item.rating, t)}' in _form_js, "строка выбора рисует оценку сразу за именем файла")
-check(got["exports"] == 41, "form.js экспортирует 41 имя (−mcOpen, −mcAwaitPick, #193; −getFamilyRecommendations, −familyRecChipHtml, "
+check(got["exports"] == 36, "form.js экспортирует 36 имён (−mcOpen, −mcAwaitPick, #193; −подсказка и список шаблонов чата, #772; −getFamilyRecommendations, −familyRecChipHtml, "
       "+FormSpeculation, #651)")
 _secret = got.get("secretField", {})
 check('type="password"' in _secret.get("key", "") and 'autocomplete="off"' in _secret.get("key", "")
@@ -1322,6 +1312,9 @@ check(got["familyGone"] == [],
 check(got["classicGone"] == [],
       f"negative: помощников классической формы одиночного сервера больше нет — Gemma-режимы, автошаблон, "
       f"сырой вывод; она ушла с ячейками контроллера в шаге 6.9 (got {got['classicGone']})")
+_panel = re.search(r'<div class="chat-template-panel" id="tr-chatTemplatePanel">.*?</div>\s*<div id="tr-modelInsight"', (ROOT / "static/index.html").read_text(encoding="utf-8"), re.S)[0]
+check(got["templateGone"] == [] and "list=" not in _panel and "<datalist" not in _panel and 'data-i18n="chatTemplateNote"' in _panel,
+      f"#772: шаблон чата читает машина модели, поэтому поле не предлагает файлов с диска Каравана — ни списка, ни подсказки — и говорит, на чьём диске путь (got {got['templateGone']})")
 
 print("readConfigForm — поля:")
 rc = got["rc"]
@@ -1414,13 +1407,7 @@ check(tc["off"] is False and tc["yes"] is True, "\"0\" → выкл, \"YES\" →
 check(tc["nonDefault"] is False, "ENABLE_MLOCK без значения → выкл (не в списке default-on)")
 check(tc["stateDefault"] is False, "без второго аргумента читает state.config (KV_OFFLOAD=\"0\")")
 
-print("пути и шаблоны:")
-check(got["paths"]["qwen"] == [True, False, False],
-      "isQwenModelPath: регистронезависимо, null/undefined → false")
-oc = got["oc"]
-check(oc["noTpl"] == "/opt/llama/models/templates/openclaw-qwen.jinja" and oc["exists0"] is False,
-      "без шаблонов — путь из state.paths.llamaHome, exists=false")
-check(oc["withTpl"] == "/t/oq.jinja" and oc["exists1"] is True, "шаблон с openclaw+qwen в имени найден по регэкспу, exists=true")
+print("пути:")
 check(got["byPath"] == ["a.gguf"], "modelsByPath — Map по path из state.models")
 
 print("форматтеры:")
@@ -1454,8 +1441,6 @@ check(got["choice"]["normal"] == {"model": "", "mmproj": "", "draft": "x-d.gguf"
       f"перерисовка держит то, что стоит в списках, а модель контроллера в пустой список не приходит (2026-11-01) (got {got['choice']['normal']})")
 check(got["choice"]["empty"] == ["||"] * 3,
       f"defect-history #750: пустой список — это выбор «нет»: проектор, черновик и модель из записи, с которой открыли форму, в него не возвращаются (got {got['choice']['empty']})")
-check(got["choice"]["template"] == [False, True],
-      f"#750, тот же приём: в списке шаблонов чата «текущим» назван тот, что стоит в поле; пустое поле не берёт шаблон контроллера (got {got['choice']['template']})")
 check(got.get("redraw") == [True, ["gone/q/absent.gguf", True]] and "redrawError" not in got,
       "перерисовка списка сохраняет выбранной модель ячейки, даже если файла нет на диске "
       f"(got {got.get('redraw')}, {got.get('redrawError', '')})")

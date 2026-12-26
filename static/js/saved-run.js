@@ -3,6 +3,10 @@
 // that. The controller has no such fact: the page knows what a process runs only since it first saw that process, so a reload ends the line.
 import { CellMemory } from "./cell-memory.js";
 
+// A start reads its settings before the first report reaches the page. Share a live binding with the busy button,
+// so either module can load first without reading the other one during initialization.
+export const pendingCellActions = new Map();
+
 /** One saved assembly and the launch it was last seen in: what that launch runs, what is saved now, and where «Apply» was pressed. */
 export class SavedRun {
   static seen = new Map();
@@ -13,7 +17,7 @@ export class SavedRun {
   /** The memory of assembly `cell` on machine `host`: the same one for every place that asks. */
   static of(host, cell) {
     const key = JSON.stringify([host, cell]);
-    if (!SavedRun.seen.has(key)) SavedRun.seen.set(key, new SavedRun());
+    if (!SavedRun.seen.has(key)) SavedRun.seen.set(key, new SavedRun(cell));
     return SavedRun.seen.get(key);
   }
 
@@ -23,8 +27,13 @@ export class SavedRun {
     return pid != null || CellMemory.onItsWay(phase);
   }
 
-  constructor() {
+  constructor(cell) {
+    this.cell = cell;
     this.begin(null);
+  }
+
+  get starting() {
+    return ["start", "restart"].includes(pendingCellActions.get(this.cell));
   }
 
   /** A launch nothing was saved over yet. Null: there is none. */
@@ -38,7 +47,7 @@ export class SavedRun {
   /** The board's record of the assembly. With another launch the line is over: it runs what was saved. With none the line only hides: the
    *  machine may be silent. A start has no process at first, and one that did not come to a process is over once a record shows neither. */
   see(server) {
-    const { pid, startedAt } = server, old = this.process, on = SavedRun.launched(server);
+    const { pid, startedAt } = server, old = this.process, on = this.starting || SavedRun.launched(server);
     const apart = (was, is, by) => was != null && is != null && Math.abs(was - is) > by;
     const other = old && (old.pid == null ? !this.here : pid == null || apart(old.pid, pid, 0) || apart(old.startedAt, startedAt, SavedRun.LATE));
     if (on && (!old || other)) return this.begin({ pid, startedAt });
@@ -56,6 +65,7 @@ export class SavedRun {
 
   /** The controller took «Apply» of `place`. The line is said there from now on, and nowhere else. */
   save(place) {
+    if (this.starting && (!this.here || !this.process)) this.begin({ pid: null });
     if (!this.here) this.begin(null);
     this.place = place;
   }

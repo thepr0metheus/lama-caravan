@@ -1,6 +1,8 @@
 import { AliasRoles } from "./alias-roles.js";
 import { BuildAliasValues } from "./build-values.js";
 import { runnerRegistry } from "./llama-edit.js";
+import { t } from "./i18n.js";
+import { toast } from "./utils.js";
 import { TrainPlaces } from "./train-places.js";
 
 // What a person changed in the settings of a saved assembly, and the record «Apply» writes of it (issue #750).
@@ -11,6 +13,13 @@ import { TrainPlaces } from "./train-places.js";
 // read of it, and what stands in the form now. The person's change is the difference of the last two; a save is the record saved now with that
 // change over it.
 export class BuildEdit {
+  /** The controller kept the change. The machine may still have its previous autostart request (#772). */
+  static saySaved(answer, announce = false) {
+    const boot = answer?.autostart;
+    if (boot?.ok === false) toast([t("savedAutostartUnconfirmed"), boot.error].filter(Boolean).join(" "), "warn");
+    else if (announce) toast(t("saved"));
+  }
+
   /** What a form that holds no assembly reads. */
   static NOTHING = Object.freeze({ config: {}, values: null, engineId: "", cacheModels: false });
 
@@ -135,7 +144,7 @@ export class BuildEdit {
    *  changed stays. One number is written into its field alone — the caret and the list stay where they are. A record the fields cannot be told word by
    *  word (`wrote`) fills the form again, and the person's words are laid over it. `engine`: of the record's engine ID. Whether anything came into the form. */
   tell(form, key, saved, { own = false, engine = "" } = {}) {
-    const before = this.now = BuildEdit.readBy(form);   // a backup loaded into the fields sends no word of it
+    const before = this.now = BuildEdit.readBy(form);   // read anew: a field the page writes itself sends no word of it
     if (this.wrote(form, saved, engine)) this.stand(saved, BuildEdit.readBy(form), { own });
     else {
       const { config, ...rest } = this.over(saved);

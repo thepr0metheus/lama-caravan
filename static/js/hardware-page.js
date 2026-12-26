@@ -17,7 +17,7 @@ import { HeaderMachines } from "./header-machines.js";
 import { HeaderFit } from "./header-fit.js";
 import { applyLanguage, applyTheme, initLanguage, lang, onLangChange, setupLangSelect, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
-import { api, escapeHtml, fillVersionChipFromHealth, markPageState } from "./utils.js";
+import { api, escapeHtml, fillVersionChipFromHealth, markPageState, refusalSaid } from "./utils.js";
 
 export class HardwarePage {
   /** Where a figure comes from: the key of its words. */
@@ -193,7 +193,7 @@ export class HardwarePage {
       await this.wait(HardwarePage.FOLLOW_MS);
       const now = await this.followed();
       if (!now?.measure || now.measure.ok === false) {
-        this.run = { state: "refused", steps: this.run.steps, words: now?.measure?.error || t("hardwareMeasureLost") };
+        this.run = { state: "refused", steps: this.run.steps, words: refusalSaid(now?.measure) || t("hardwareMeasureLost") };
       } else if (now.measure.state === "done") {
         this.run = { state: "done", steps: now.measure.steps || [], words: "" };
         this.take({ ...this.answer, measures: now.kept || {} });

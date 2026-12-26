@@ -65,12 +65,13 @@ THIRD_PARTY = {
     "serde_core": "serde_json's own traits",
     "itoa": "serde_json's integers",
     "zmij": "serde_json's floats",
-    "memchr": "serde_json's search for a string's end",
+    "memchr": "serde_json's search for a string's end, and one of regex's accelerators",
     "indexmap": "serde_json's preserve_order: a body the caravan rewrites keeps its fields' order",
     "equivalent": "indexmap's own",
     "hashbrown": "indexmap's own",
     "foldhash": "hashbrown's own",
     "regex": "the scout's reading of a dead process's log and the scrubbing of keys out of it: patterns ported whole, with no engine of our own to get wrong",
+    "aho-corasick": "one of regex's accelerators, which the controller alone takes: it cuts the names of models out of every answer a judge reads",
     "regex-automata": "regex's own",
     "regex-syntax": "regex's own",
     "miniz_oxide": "the controller's answers in gzip: deflate written by nobody here, in memory-safe code, with no C to build",
@@ -169,7 +170,7 @@ THIRD_PARTY = {
 #: reads packages and writes none. SVG and PNG dependencies also name optional geometry and compression backends, and curve25519-dalek another arithmetic
 #: (fiat-crypto). `cargo tree` does not show them, and GET /api/packages names what is built. One name stands for two: syn 3 is serde_derive's and never
 #: built, syn 2 is curve25519-dalek-derive's and is, on the build machine.
-LOCKED_NOT_BUILT = {"aho-corasick", "serde", "serde_derive", "fiat-crypto", "syn", "wasi", "windows-sys", "windows-targets",
+LOCKED_NOT_BUILT = {"serde", "serde_derive", "fiat-crypto", "syn", "wasi", "windows-sys", "windows-targets",
                     "windows_aarch64_gnullvm", "windows_aarch64_msvc", "windows_i686_gnu", "windows_i686_gnullvm", "windows_i686_msvc",
                     "windows_x86_64_gnu", "windows_x86_64_gnullvm", "windows_x86_64_msvc", "openssl-probe", "schannel", "windows-link",
                     "toml_writer", "autocfg", "euclid", "num-traits", "zlib-rs"}

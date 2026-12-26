@@ -93,6 +93,7 @@ impl ProviderRequest {
         let auth = proxy
             .access
             .field_for(&row.provider)
+            .map_err(|error| Self::failure(&format!("cloud account sign-in not renewed: {error}")))?
             .ok_or_else(|| Self::failure("cloud account missing credential (API key or OAuth)"))?;
         let place = BaseUrl::read(&row.provider.base_url).ok_or_else(|| Self::failure("cloud account baseUrl invalid"))?;
         let mut draft = Draft::new(settings, row, &place, asked, path, auth);
@@ -149,15 +150,55 @@ impl ProviderRequest {
         let mut out = serde_json::Map::new();
         for (name, value) in self.fields.iter().filter(|(name, _)| !name.eq_ignore_ascii_case("accept-encoding")) {
             let text = String::from_utf8_lossy(value);
-            let said = if name.eq_ignore_ascii_case("authorization") || name.eq_ignore_ascii_case("x-api-key") {
-                let shown: String = text.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
-                format!("...{shown}")
-            } else {
-                text.into_owned()
-            };
+            let said = if Self::is_key(name) { Self::shown(&text) } else { text.into_owned() };
             out.insert(name.clone(), json!(said));
         }
         Value::Object(out)
+    }
+
+    /// The provider's `words` as the journal and the board keep them, and as a client is told them: what is shown of a field by its last letters is shown so in
+    /// them too.
+    pub fn words_for_journal(&self, words: &str) -> String {
+        let mut out = words.to_string();
+        for (_, value) in self.fields.iter().filter(|(name, _)| Self::is_key(name)) {
+            let text = String::from_utf8_lossy(value);
+            let key = text.strip_prefix("Bearer ").unwrap_or(&text).trim();
+            let shown = Self::shown(key);
+            if key.len() < shown.len() {
+                continue;
+            }
+            // JSON may write its slashes either way.
+            for form in [key.to_string(), key.replace('/', "\\/")] {
+                out = Self::without_beginning(&out.replace(&form, &shown), &form);
+            }
+        }
+        out
+    }
+
+    /// `words` without the beginning of `key` wherever it stands, for as long as they go on like it.
+    fn without_beginning(words: &str, key: &str) -> String {
+        /// The words may break off inside such a field, or give its beginning: from this many letters on, it is told from another word.
+        const BEGINNING: usize = 8;
+        let Some(beginning) = key.get(..BEGINNING) else { return words.to_string() };
+        let (mut out, mut rest) = (String::new(), words);
+        while let Some((before, ahead)) = rest.find(beginning).map(|at| rest.split_at(at)) {
+            let same = ahead.chars().zip(key.chars()).take_while(|(said, key)| said == key);
+            let as_long: usize = same.map(|(said, _)| said.len_utf8()).sum();
+            out.push_str(before);
+            out.push_str("...");
+            rest = ahead.get(as_long..).unwrap_or_default();
+        }
+        out + rest
+    }
+
+    fn is_key(name: &str) -> bool {
+        name.eq_ignore_ascii_case("authorization") || name.eq_ignore_ascii_case("x-api-key")
+    }
+
+    /// A key by its last four letters.
+    fn shown(key: &str) -> String {
+        let last: String = key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+        format!("...{last}")
     }
 
     /// The request as it goes on the wire.
@@ -299,26 +340,57 @@ impl<'a> Draft<'a> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_journal_keeps_no_key_of_any_field() {
-        let request = ProviderRequest {
+    fn asking(fields: Vec<(String, Vec<u8>)>) -> ProviderRequest {
+        ProviderRequest {
             target: Target { tls: true, host: "x".to_string(), port: 443 },
             path: "/p".to_string(),
-            fields: vec![
-                ("Authorization".to_string(), b"Bearer secret-token-WXYZ".to_vec()),
-                ("x-api-key".to_string(), b"secret-key-ABCD".to_vec()),
-                ("Host".to_string(), b"x".to_vec()),
-            ],
+            fields,
             body: br#"{"model":"m","tools":[1,2],"messages":[1]}"#.to_vec(),
             flavor: Flavor::Plain,
             swap: None,
             host: "x".to_string(),
-        };
+        }
+    }
+
+    #[test]
+    fn a_journal_keeps_no_key_of_any_field() {
+        let request = asking(vec![
+            ("Authorization".to_string(), b"Bearer secret-token-WXYZ".to_vec()),
+            ("x-api-key".to_string(), b"secret-key-ABCD".to_vec()),
+            ("Host".to_string(), b"x".to_vec()),
+        ]);
         let said = request.fields_for_journal().to_string();
         assert!(!said.contains("secret"), "{said}");
         assert_eq!(request.fields_for_journal(), json!({"Authorization": "...WXYZ", "x-api-key": "...ABCD", "Host": "x"}));
         assert_eq!(request.meta(), Some(json!({"model": "m", "toolCount": 2, "inputCount": 1})));
         let host = request.fields.iter().find(|(said, _)| said.eq_ignore_ascii_case("host"));
         assert_eq!(host.map(|(_, value)| value.as_slice()), Some(b"x".as_slice()));
+        for (words, kept) in [
+            ("secret-token-WXYZ and secret-key-ABCD at x", "...WXYZ and ...ABCD at x"),
+            ("\"secret-token-WXYZ\", secret-token-WXYZ", "\"...WXYZ\", ...WXYZ"),
+            // Cut off at the length the words are kept to.
+            ("it was secret-token-W", "it was ..."),
+            ("it was secret-t", "it was ..."),
+            ("it was secret-", "it was secret-"),
+            // Or by the provider itself.
+            ("the key secret-token... and \"secret-k\" are none", "the key ...... and \"...\" are none"),
+            ("secret-t, secret-tokens and secret-k", "..., ...s and ..."),
+            ("a secret tokenizer of WXYZ", "a secret tokenizer of WXYZ"),
+        ] {
+            assert_eq!(request.words_for_journal(words), kept, "{words}");
+        }
+        // A line of a stream may be a megabyte long, and is gone through once: what was written in the place of a key is not read again, whatever it looks like.
+        let of_dots = asking(vec![("x-api-key".to_string(), b"..../...-ABCD".to_vec())]);
+        assert_eq!(of_dots.words_for_journal("..../..../..."), "..../...");
+    }
+
+    #[test]
+    fn a_field_is_shown_so_however_json_writes_its_slashes_and_one_too_short_to_be_told_from_a_word_changes_none() {
+        let mut request = asking(vec![("Authorization".to_string(), b"Bearer ab/cd/efgh/WXYZ".to_vec())]);
+        assert_eq!(request.words_for_journal(r"ab/cd/efgh/WXYZ ab\/cd\/efgh\/WXYZ ab\/cd\/efg"), "...WXYZ ...WXYZ ...");
+        for short in ["Bearer ", "Bearer the", "Bearer them"] {
+            request.fields = vec![("Authorization".to_string(), short.as_bytes().to_vec())];
+            assert_eq!(request.words_for_journal("the model answers them"), "the model answers them", "{short}");
+        }
     }
 }

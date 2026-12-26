@@ -1,6 +1,23 @@
-//! The running release.
+//! The running release: its commit and its version.
 use super::App;
+use crate::common::checkout::CheckoutCommit;
+
 impl App {
+    /// The commit this controller runs, in its short form; "" when nothing says it. Read once: it cannot change under a running program.
+    pub fn running_commit(&self) -> String {
+        self.commit
+            .get_or_init(|| {
+                CheckoutCommit::of(
+                    &self.paths.project_root,
+                    true,
+                    self.env.get(CheckoutCommit::BAKED_ENV),
+                    self.commands.as_ref(),
+                )
+                .commit
+            })
+            .clone()
+    }
+
     /// The release's own version (issue #44): the SEMVER file the delivery writes beside the code, bumped each release. Read once; a checkout with no SEMVER (a dev build) keeps the compiled base version, never a guessed number.
     pub fn running_version(&self) -> String {
         self.version

@@ -122,7 +122,8 @@ PINS = [
        for (const lang of ["ru", "ar"]) {
          await m.setLang(lang);
          for (const [status, key, params] of [[409, "settingsUnread", {file:"admin.json", why:"EOF"}],
-                                               [502, "driverOtherMachine", {host:"Studio", other:"Lab"}]]) {
+                                               [502, "driverOtherMachine", {host:"Studio", other:"Lab"}],
+                                               [502, "scoutRolledBack", {host:"Studio"}]]) {
            const answer = {error:"wire", key, params};
            globalThis.__fetchReply["/api/start"] = {__status: status, ...answer};
            const words = u.refusalSaid(answer);
@@ -140,7 +141,8 @@ PINS = [
      json.dumps([[_said(_table(lang), key, params), True, status, "wire", key, True]
                  for lang in ("ru", "ar") for status, key, params in (
                      (409, "settingsUnread", {"file": "admin.json", "why": "EOF"}),
-                     (502, "driverOtherMachine", {"host": "Studio", "other": "Lab"}))], ensure_ascii=False),
+                     (502, "driverOtherMachine", {"host": "Studio", "other": "Lab"}),
+                     (502, "scoutRolledBack", {"host": "Studio"}))], ensure_ascii=False),
      "Отказы #769 и #771 видны на языке страницы через api, answerSaid и agreed. Исходный ответ остаётся в ошибке."),
     # Issue #772: a start refused because its machine has no whole version of the engine (rust EngineUse::refusal) was an English sentence on every page.
     ("a_start_refused_for_its_version_is_said_in_every_language", "",
@@ -227,6 +229,40 @@ PINS = [
      '[true,"",true,true]',
      "#447 negative: пакеты без слов полей (или без `words` совсем) ничего не меняют — словарная подсказка, неизвестное поле — пусто; "
      "когда ответ контроллера сменился и слов поля там больше нет, их нет и на странице (реестр заменяется целиком, не копится)"),
+    ("readiness_help_warns_about_the_first_request", "",
+     r"""await (async () => {
+       const { readFileSync } = await import("node:fs");
+       const html = readFileSync(process.env.JS_ROOT + "/../index.html", "utf8");
+       const missed = [];
+       if (!html.includes('data-i18n="cmdHealthOffNote">' + m.t("cmdHealthOffNote") + '<')) missed.push("initial note");
+       for (const [lang, early, wait] of [
+         ["ru", "до загрузки модели", "дождаться"], ["en", "before the model loads", "wait"],
+         ["de", "bevor das Modell geladen ist", "warten"], ["es", "antes de que se cargue el modelo", "esperar"],
+         ["zh", "模型加载完成前", "等待"], ["ar", "قبل تحميل النموذج", "لانتظار"]
+       ]) {
+         const {default: words} = await import(pathToFileURL(process.env.JS_ROOT + "/i18n/" + lang + ".js").href);
+         const tip = words.cmdHealthOffNote;
+         if (![early, wait, "HTTP"].every(word => tip.includes(word))) missed.push(lang);
+       }
+       return missed;
+     })()""", "[]", "#772: a readiness path lets a custom command wait for the model instead of serving early"),
+    ("engine_notes_name_the_installation_page", "",
+     r"""await (async () => {
+       const { readFileSync } = await import("node:fs");
+       const html = readFileSync(process.env.JS_ROOT + "/../index.html", "utf8");
+       const missing = [];
+       for (const lang of ["ru", "en", "de", "es", "zh", "ar"]) {
+         const {default: words} = await import(pathToFileURL(process.env.JS_ROOT + "/i18n/" + lang + ".js").href);
+         for (const key of ["runnerPrismBenefits", "runnerVllmMinus", "runnerInferssdMinus", "runnerPersonaplexMinus", "runnerLfmAudioMinus",
+                            "runnerStepAudio2Minus", "runnerQwen3OmniMinus", "runnerQwen3TtsMinus", "runnerMinicpmOmniMinus",
+                            "vllmPanelNote", "voiceClonePanelNote", "TTS_ENGINE"]) {
+           const note = key === "TTS_ENGINE" ? words.fieldHelp[key] : words[key];
+           if (lang === "en" && key.endsWith("PanelNote") && !html.includes(">" + note + "<")) missing.push(["initial", key]);
+           if (!note?.includes(words.engineCatalogTitle) || note.includes("venv")) missing.push([lang, key]);
+         }
+       }
+       return missing;
+     })()""", "[]", "#772: all twelve notes in each language direct the reader to Engines before starting the build"),
     ("apply_language_note_takes_the_package_words_by_field", '',
      'await (async () => { const note = () => mkEl({ dataset: { i18n: "saved", wordsField: "NEW_FIELD" } }); const plain = mkEl({ dataset: { i18n: "saved" } });'
      ' const run = (els) => { globalThis.__q = { "[data-i18n]": els }; m.applyLanguage(); return els.map((e) => e.textContent); };'

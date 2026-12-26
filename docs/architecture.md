@@ -161,7 +161,7 @@ for any of them.
 | `logs/proxy-events/<date>.jsonl` | proxy (`files::Journal`, append) | controller | Per-request telemetry events (received/queued/admitted/finished/blocked …); days past `AGENT_PROXY_LOG_RETENTION_DAYS` (30) are taken away by the proxy. |
 | `logs/rust-proxy.log` | the proxy's own output | a person | What the proxy says of itself. `docker logs` carries the controller's. |
 | `config/cloud-providers.json` | controller (`CloudData::change`: read, changed and written in one turn of its writers, `CloudStore::change`) | proxy, controller | Cloud accounts and pools of rows. A change that touches the clients' file too takes this turn first and the clients' inside it. |
-| `secrets/provider-secrets.json` | controller and proxy, both through `files::CredentialVault` | both | API keys / OAuth tokens, mode 0600. The proxy writes when it renews a token, under the same per-account lock. |
+| `secrets/provider-secrets.json` | controller and proxy, both through `files::CredentialVault` | both | API keys / OAuth tokens, mode 0600. Either of the two renews a token and writes it, under one lock an account; a new one the disk did not take is held in its memory and written again every 10 s. |
 | `state/model-catalog.json` | controller | proxy, controller | Provider model lists (10 min TTL), endpoint circuit-breaker state, cached codex client version. |
 | `state/subscription-resets.json` | controller | proxy, controller | When each account's limits were last reset by hand. |
 | `state/admin.json` | controller | controller | Persistent admin state: topology store, pricing, HF token/favorites, starred fields. Sections nobody reads any more stay in it as they were (`comments`, `engineTrials`: docs/engine-packages.md, «Что ушло с #760»). |
@@ -169,7 +169,6 @@ for any of them.
 | `state/token-history.json` | controller | controller | Token-rate history (14 d). |
 | `state/monitor-history.json`, `state/incident-log.jsonl` | controller | controller | The monitor's samples and the incidents. |
 | `state/gguf-headers.json`, `state/library-meta.json`, `state/store-moves/` | controller | controller | What the models' headers said, the same for a library's files, one manifest per model move. |
-| `server-backups/<host>/<gpu-or-CPU>/…` | controller | controller | Named launch-config snapshots for every node, kept on the controller so they survive the machine. |
 | `settings-backups/<YYYYMMDD-HHMMSS-micros>-before-import.json` | controller | controller | The settings as they were before a settings import, secrets included, so the import can be undone. One file per import, named to the microsecond and never written over: two imports in one second keep both. |
 | `state/bench-cache/`, `logs/model-pricing-cache.json`, `logs/aa-scores-cache.json` | controller | controller | HF benchmark, LiteLLM pricing and Artificial Analysis score caches. |
 | `logs/outside-marks-cache.json` | controller | controller | What /benchmarks read outside besides Artificial Analysis: the cards of the models and the last tables of LiveBench, WebDev Arena and Kodus, each with its time. A controller that starts shows them at once. It may be deleted: everything is read anew. |

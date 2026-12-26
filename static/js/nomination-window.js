@@ -3,7 +3,13 @@ import { Dating } from "./i18n-data.js";
 import { api, escapeHtml as esc, toast } from "./utils.js";
 import { NominationEdit } from "./nomination-edit.js";
 import { NominationBrief } from "./nomination-brief.js";
+import { NominationJury } from "./nomination-jury.js";
 import { NominationPeople } from "./nomination-people.js";
+import { NominationSeat } from "./nomination-seat.js";
+import { NominationVerdicts } from "./nomination-verdicts.js";
+
+/** What draws a window of its own, by the button that opens it. */
+const parts = { people:NominationPeople, judge:NominationJury, rejudge:NominationJury, addjudge:NominationJury, seat:NominationSeat, names:NominationVerdicts };
 
 export class NominationWindow {
   constructor(page) {
@@ -11,10 +17,19 @@ export class NominationWindow {
     this.box = page.doc.getElementById("nomWindow");
     this.box.addEventListener("close", () => {
       if (this.box.open) return;
+      // A browser may shut a window with no question, as a phone does at a second gesture back: what nobody gets a second time is shown again.
+      if (this.holds) {
+        this.box.showModal();
+        return void this.leaves();
+      }
+      this.part = null;
       this.box.replaceChildren();
       this.page.focus(this.action,this.id);
     });
-    this.box.addEventListener("cancel", e => { if (this.busy) e.preventDefault(); });
+    this.box.addEventListener("cancel", e => { if (this.busy || !this.leaves()) e.preventDefault(); });
+    // A second Esc in a row shuts a window without asking the page. So the key itself is caught, wherever in the page it is pressed.
+    page.doc.addEventListener("keydown", e => { if (e.key === "Escape" && this.box.open && !this.leaves()) e.preventDefault(); });
+    page.doc.defaultView.addEventListener("beforeunload", e => { if (this.holds) e.preventDefault(); });
     this.box.addEventListener("click", e => {
       const button = e.target.closest("[data-do]");
       if (button && !this.busy) this.attempt(() => this.press(button.dataset.do, button.dataset.value));
@@ -26,6 +41,13 @@ export class NominationWindow {
   field(name) { return this.box.querySelector(`[name="${name}"]`); }
   button(...args) { return this.rows.button(...args); }
   post(op,body) { return api("/api/nominations/" + op,{method:"POST",body}); }
+  /** Whether the window has something nobody gets a second time, as a part of it may. */
+  get holds() { return this.part?.holds ?? false; }
+  /** Whether the window may go. Where it holds something the part asks the person first. */
+  leaves() {
+    if (this.holds) this.part.ask();
+    return !this.holds;
+  }
 
   async attempt(run) {
     if (this.busy) return;
@@ -38,13 +60,21 @@ export class NominationWindow {
       if (e.data?.key === "nominationConflict") {
         const {who,at} = e.data.params;
         message = t("nominationConflict",{who,at:Dating.of(lang).dateTime(at)});
-      } else if (e.status === 409 && changes.length) {
+      } else if (["judgesWorking","judgesDone"].includes(e.data?.key)) {
+        // An undo may wait for the judges of another category than the one on the screen: a check writes one row for all of its.
+        message = t(e.data.key,{name:this.words.title(this.page.data.nominations[e.data.params.nomination])});
+      } else if (e.status === 409 && [undefined,"nominationStale"].includes(e.data?.key) && changes.length) {
         message = t("nomChanged",{who:this.words.author(changes.at(-1))});
       }
       if (e.status === 409 && ["confirm","forget"].includes(this.action)) {
         const {tasks,nominations} = this.page.data;
         const task = this.action === "forget" ? tasks[this.id] : null;
         if (this.action === "forget" ? task?.removed : nominations[this.id]) this.confirm(task);
+        else this.box.close();
+      }
+      if (e.status === 409 && ["finish","revoke"].includes(this.action)) {
+        await this.page.load();
+        if (this.action === "revoke" && this.rows.judges.done(this.id)) this.revoke();
         else this.box.close();
       }
       if (this.edit.saved) message = t("nomPartial") + " " + message;
@@ -64,29 +94,42 @@ export class NominationWindow {
     this.id = id;
     const data = this.page.data;
     const n = data.nominations[id];
-    const original = n ? {id, name:this.words.title(n), meaning:this.words.meaning(n) || null, threshold:n.threshold} : {};
+    const original = n ? {id, name:this.words.title(n), meaning:this.words.meaning(n) || null, threshold:n.threshold, check:n.check ?? "answer"} : {check:"answer"};
     this.edit = new NominationEdit(data.revision,original,(op,b) => this.post(op,b),() => this.page.load());
     this.brief = ["create","ask"].includes(action) ? new NominationBrief(this,n) : null;
-    if (action === "night" || action === "halt") {
+    this.part = null;
+    if (["night","halt"].includes(action)) {
       const body = action === "night" ? {action,enabled:!data.check.enabled} : {action:"stop",number:Number(id)};
       return this.attempt(() => this.checkCommand(body));
     }
     if (action === "check") {
-      this.check = this.rows.check;
-      return this.check.show(this,id);
+      this.part = this.rows.check;
+      return this.part.show(this,id);
     }
-    if (action === "ask") {
-      this.show(t("nomAskTitle",{name:this.words.title(n)}),this.brief.body());
-      this.brief.bind();
-      return;
-    }
-    if (action === "people") {
-      this.people = new NominationPeople(this);
-      return this.people.show();
-    }
+    // The participants are drawn at once, of what the page has already. The parts of the judges ask for something first.
+    if (action === "people") return this.turn(action);
+    if (action in parts) return this.attempt(() => this.turn(action));
+    if (action === "ask") return this.attempt(() => this.ask(n));
+    if (["finish","revoke"].includes(action)) return this.attempt(() => this.over());
     if (["confirm","forget"].includes(action)) return this.confirm(action === "forget" ? data.tasks[id] : null);
     if (["edit","addTask","create"].includes(action)) return this.form(n);
     this.attempt(() => this.write(action,id));
+  }
+
+  /** The part `action` in the place of whatever stood here. */
+  turn(action) {
+    this.action = action;
+    this.part = new parts[action](this);
+    return this.part.show();
+  }
+
+  /** Ends the round by what the caravan says at this minute. The page may be older, and a judge may be done since: taking the keys back is asked about then, for
+   *  the scores of whoever is done go with them. */
+  async over() {
+    if (await this.page.load() === undefined) return;
+    if (this.action === "revoke" && this.rows.judges.done(this.id)) return this.revoke();
+    this.told = 0;
+    return this.write(this.action,this.id);
   }
 
   async checkCommand(body) {
@@ -99,9 +142,9 @@ export class NominationWindow {
         const state = this.page.data.check?.state;
         if (body.action === "stop" && ["done","failed","stopped","restarted"].includes(state)) return;
         if (body.action === "start") {
-          this.check = this.rows.check;
-          if (this.check.active || (this.id && !this.check.eligible(this.page.data.tasks[this.id]))) this.box.close();
-          else this.check.show(this,this.id,body);
+          this.part = this.rows.check;
+          if (this.part.active || (this.id && !this.part.eligible(this.page.data.tasks[this.id]))) this.box.close();
+          else this.part.show(this,this.id,body);
         }
       }
       throw e;
@@ -116,6 +159,8 @@ export class NominationWindow {
       await this.edit.send("tasks",{nomination:this.page.data.tasks[id].nomination,[action]:[id]});
     }
     if (action === "undo") await this.edit.send("undo",{change:Number(id)});
+    if (action === "finish") await this.post("judges/finish",{nomination:id});
+    if (action === "revoke") await this.post("judges/revoke",{nomination:id,done:this.told});
     if (action === "show") this.page.open = id;
     if (["erase","hide"].includes(action) && this.page.open === id) this.page.open = "";
     await this.page.load();
@@ -127,6 +172,21 @@ export class NominationWindow {
       ${this.button("close","×","",`aria-label="${t("close")}"`)}</div>${body}<p role="alert"></p>`;
     if (!this.box.open) this.box.showModal();
     this.box.scrollTop = 0;
+  }
+
+  /** Judges are shown an answer spoiled on purpose besides, and it is shut with the password: without one there is nothing to ask an agent for. */
+  async ask(n) {
+    if (n.check === "judges" && !await this.page.answers.password.ready()) return;
+    this.show(t("nomAskTitle",{name:this.words.title(n)}),this.brief.body());
+    this.brief.bind();
+  }
+
+  /** Asks about the scores that go with the keys. The request says how many judges the question spoke of (`told`): with more of them by then the caravan takes nothing
+   *  back, and the question is asked anew. */
+  revoke() {
+    this.told = this.rows.judges.done(this.id);
+    this.show(t("nomRevokeSure"),`<p dir="auto">${esc(t("nomRevokeLoss",{n:this.told}))}</p><div class="nm-flex">
+      ${this.button("revoke",t("nomJudgesRevoke"),this.id,'class="nm-danger"')}${this.button("close",t("cancel"))}</div>`);
   }
 
   confirm(task) {
@@ -151,16 +211,17 @@ export class NominationWindow {
 
   form(n) {
     const {name,meaning,threshold} = this.edit.original;
+    this.check = n?.check ?? "answer";
     this.tasks = n ? this.rows.list.tasks(n.id).filter(q => !q.removed) : [];
     this.removed = new Set();
     this.added = [];
     this.show(n ? name + " · " + t("nomEdit") : t("nomNew"),`${n ? "" : this.ready()}
       <div class="nm-two"><label>${t("nomName")}<input name="name" value="${esc(name || "")}" required maxlength="120"></label>
       <label>${t("nomAbout")}<input name="meaning" value="${esc(meaning || "")}" maxlength="2000"></label></div>
-      ${this.brief?.body() || ""}<div class="nm-manual">
+      ${n?.id === "all" ? "" : this.checks()}${this.brief?.body() || ""}<div class="nm-manual">
       ${n?.id === "all" ? "" : `<h3>${t("nomTasks")}</h3><div class="nm-queue"></div>
       <div class="nm-inputs"><textarea name="text" rows="2" maxlength="8000" placeholder="${t("nomText")}" aria-label="${t("nomText")}"></textarea>
-      <input name="answer" maxlength="2000" placeholder="${t("nomExpected")}" aria-label="${t("nomExpected")}">
+      <input name="answer" maxlength="2000">
       ${this.button("queue",t("nomAdd"))}</div>`}
       <label class="nm-flex">${t("nomNeed")}<input name="threshold" type="number" min="1" max="2000" placeholder="80 %" value="${threshold ?? ""}"></label>
       <div class="nm-flex">${this.button("save",t("save"),"",'class="nm-main"')}${this.button("close",t("cancel"))}</div></div>`);
@@ -171,7 +232,34 @@ export class NominationWindow {
       }
     });
     this.queue();
+    this.checked();
     this.field(this.action === "addTask" ? "text" : "name").focus();
+  }
+
+  /* ---- who checks the answers ---- */
+  checks() {
+    return `<div class="nm-options">${t("nomCheckBy")}<div><div class="nm-flex">${[["answer","nomCheckAnswer"],["judges","nomCheckJudges"]].map(([check,label]) =>
+      this.button("check",t(label),check)).join("")}</div><small class="nm-why"></small></div></div>`;
+  }
+
+  /** What goes with a task: the answer the caravan compares with, or the rule the judges score by. */
+  get key() { return this.check === "judges" ? "rule" : "answer"; }
+
+  checked() {
+    const input = this.field("answer"), judged = this.check === "judges";
+    if (!input) return;
+    for (const chip of this.box.querySelectorAll("[data-do=check]")) chip.setAttribute("aria-pressed",String(chip.dataset.value === this.check));
+    this.box.querySelector(".nm-why").textContent = t(judged ? "nomCheckJudgesWhy" : "nomCheckAnswerWhy");
+    input.placeholder = t(judged ? "nomRule" : "nomExpected");
+    input.setAttribute("aria-label",input.placeholder);
+    this.brief?.refresh();
+  }
+
+  /** The answers judges score are kept, and so shut with a password: a category of theirs needs one from the start. */
+  async choose(check) {
+    if (check === "judges" && !await this.page.answers.password.ready()) return;
+    this.check = check;
+    this.checked();
   }
 
   queue() {
@@ -179,7 +267,7 @@ export class NominationWindow {
     if (!list) return;
     const tasks = this.tasks.filter(q => !this.removed.has(q.id)).concat(this.added);
     list.innerHTML = tasks.map((q,i) => `<div class="nm-between"><span>${i+1}. ${esc(this.rows.question(q))}
-      <small>${esc(q.answer || "")}</small></span>${this.button("drop",t("nomRemove"),q.id || this.added.indexOf(q))}</div>`).join("");
+      <small>${esc(q.answer || q.rule || "")}</small></span>${this.button("drop",t("nomRemove"),q.id || this.added.indexOf(q))}</div>`).join("");
   }
 
   require(input) {
@@ -191,7 +279,7 @@ export class NominationWindow {
   add() {
     const text = this.field("text"), answer = this.field("answer");
     if (!this.require(text) || !this.require(answer)) return false;
-    this.added.push({text:text.value.trim(),answer:answer.value.trim()});
+    this.added.push({text:text.value.trim(),[this.key]:answer.value.trim()});
     text.value = answer.value = "";
     this.queue();
     text.focus();
@@ -203,6 +291,7 @@ export class NominationWindow {
     if ((this.field("text")?.value || this.field("answer")?.value) && !this.add()) return;
     const values = {name:this.field("name").value.trim(), meaning:this.field("meaning").value.trim() || null,
       threshold:Number(this.field("threshold").value) || null};
+    if (this.id !== "all") values.check = this.check;
     const tasks = {};
     if (this.added.length) tasks.add = this.added;
     if (this.removed.size) tasks.remove = [...this.removed];
@@ -213,9 +302,9 @@ export class NominationWindow {
   }
 
   press(action,value) {
-    if (action === "close") return this.box.close();
-    if (this.action === "check") return this.check.press(action,value);
-    if (this.action === "people") return this.people.press(action,value);
+    if (action === "close") return this.leaves() && this.box.close();
+    if (this.part) return this.part.press(action,value);
+    if (action === "check") return this.choose(value);
     if (["purpose","count","author","copy"].includes(action)) return this.brief.press(action,value);
     if (action === "ready") {
       this.field("name").value = this.words.title({id:value});
@@ -229,6 +318,6 @@ export class NominationWindow {
     }
     if (action === "queue") this.add();
     if (action === "save") return this.save();
-    if (action === "erase" || action === "hide") return this.write(action,value);
+    if (["erase","hide","revoke"].includes(action)) return this.write(action,value);
   }
 }

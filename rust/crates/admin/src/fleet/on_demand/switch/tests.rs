@@ -290,10 +290,9 @@ impl Stand {
         self.proxy_state(&state);
     }
 
+    /// Replaces the file whole, as the proxy does. A check reads it on a thread of its own, and half a file is a proxy that says nothing.
     fn proxy_state(&self, state: &Value) {
-        let path = &self.app.paths.agent_proxy_state_file;
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, state.to_string()).unwrap();
+        files::AtomicFile::write(&self.app.paths.agent_proxy_state_file, state.to_string().as_bytes()).unwrap();
         // The file's stamp is what tells a new reading: two writes in one tick of the file system's clock would read as one.
         self.app.on_demand.demand.forget();
     }

@@ -3,70 +3,28 @@
 //! A mark says whether a model solved a task and stands in the book for all to read. The text of its answer stands here, in a file of its own, so that no
 //! page, agent, log or copy of the settings holds it in words. The caravan has no key that opens it: the password makes one, for as long as a request lasts.
 
-use super::Book;
+use super::{Book, Judging, Verdicts};
 use crate::app::App;
 use crate::store::auth::AuthStore;
 use crate::store::base::{CommitError, Document, Store};
 use files::Unread;
 use lock::Lock;
-use os::clock::Clock;
 use plumbing::Log;
 use rules::AppError;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 
+mod file;
 mod lock;
 mod refusal;
 mod unlocked;
+pub(crate) use file::AnswerFile;
+use file::Counting;
 pub(crate) use refusal::Refusal;
-use unlocked::Unlocked;
+pub(super) use unlocked::Unlocked;
 #[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
-
-/// The file of the shut answers, beside the book, and whether a password is being counted.
-pub(crate) struct AnswerFile {
-    store: Store,
-    counting: AtomicBool,
-}
-
-impl AnswerFile {
-    const NAME: &'static str = "nomination-answers.json";
-
-    /// The file beside `book`, the nominations' own.
-    pub(crate) fn beside(book: &Path, clock: &dyn Clock) -> Self {
-        Self { store: Store::private(book.with_file_name(Self::NAME), clock), counting: AtomicBool::new(false) }
-    }
-}
-
-#[cfg(test)]
-impl AnswerFile {
-    /// A lock made up and one shut answer of `person` to `question`, with no password counted: what a test plants that only looks at who is told.
-    pub(crate) fn plant(&self, person: &str, question: &str) {
-        let lock = json!({"open": net::Base64Std::encode(&[1; 32]), "shut": {"enc": "aes-256-gcm/scrypt"}});
-        self.store.change(|doc| {
-            *doc = Map::from_iter([("lock".to_string(), lock), ("texts".to_string(), json!({person: {question: "box"}}))])
-        });
-    }
-}
-
-/// The one password being counted. A count takes 32 MiB and up to a second, so a second one beside it is refused at once and waits for nothing. It is
-/// over when this goes, whichever way out the request takes.
-struct Counting<'file>(&'file AtomicBool);
-
-impl<'file> Counting<'file> {
-    fn begun(file: &'file AnswerFile) -> Result<Self, Refusal> {
-        if file.counting.swap(true, Ordering::AcqRel) { Err(Refusal::Busy) } else { Ok(Self(&file.counting)) }
-    }
-}
-
-impl Drop for Counting<'_> {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
-}
 
 /// The answers of the models, over their file. A text goes with its task, when the owner deletes that for good, or with the password. Nothing else takes
 /// one: not a task put away, which comes back with its marks, and not a new mark. A line of the file names the question and not the number alone
@@ -77,8 +35,6 @@ pub(crate) struct Answers<'app> {
 
 /// What the check of the models calls: the next work of #778.
 impl Answers<'_> {
-    /// How much of one answer is kept, in bytes: half from its beginning and half from its end, where a model says what it came to.
-    const MOST: usize = 32 * 1024;
     /// The room for all of them, in letters of the file. The file is written whole with each answer, and the program has it in memory.
     const ROOM: usize = 32 * 1024 * 1024;
 
@@ -111,18 +67,31 @@ impl Answers<'_> {
 
     /// What goes into a box: the answer, with whose it is and to what. A line of the file moved to another name does not pass for that one's.
     fn words(person: &str, question: &str, text: &str) -> Value {
-        if text.len() <= Self::MOST {
-            return json!({"person": person, "question": question, "text": text});
-        }
-        let (head, rest) = text.split_at(text.floor_char_boundary(Self::MOST / 2));
-        let (missing, tail) = rest.split_at(rest.ceil_char_boundary(rest.len() - Self::MOST / 2));
-        json!({"person": person, "question": question, "text": head, "tail": tail, "cut": missing.chars().count()})
+        let mut said = Self::kept_of(text);
+        said["person"] = json!(person);
+        said["question"] = json!(question);
+        said
     }
 }
 
 /// What the judges' work calls: #779.
-#[cfg(test)]
 impl Answers<'_> {
+    /// How much of one answer is kept, in bytes: half from its beginning and half from its end, where a model says what it came to.
+    const MOST: usize = 32 * 1024;
+    /// The longest answer somebody may hand over to be kept, in bytes. Twice what is kept: enough to look like a model's that went on for too long.
+    pub(super) const LONGEST: usize = 2 * Self::MOST;
+
+    /// What is kept of `text`: `{text}`, or `{text, tail, cut}` where its middle is left out. An answer spoiled on purpose is cut by the same rule, for a judge
+    /// is not to tell the two apart by their length.
+    pub(super) fn kept_of(text: &str) -> Value {
+        if text.len() <= Self::MOST {
+            return json!({"text": text});
+        }
+        let (head, rest) = text.split_at(text.floor_char_boundary(Self::MOST / 2));
+        let (missing, tail) = rest.split_at(rest.ceil_char_boundary(rest.len() - Self::MOST / 2));
+        json!({"text": head, "tail": tail, "cut": missing.chars().count()})
+    }
+
     /// The name of the lock there is now, and none while an answer cannot be kept. It is another one after a password was forgotten and a new one made up,
     /// and the same one after a change of the password.
     pub(crate) fn name(&self) -> Option<String> {
@@ -215,15 +184,18 @@ impl<'app> Answers<'app> {
     }
 
     /// What a person is shown of the answers to `task`: `Unlocked::answers`, without those that wait for their judges. Until the judges are done nobody is told
-    /// whose answer they read, the owner no more than anyone. The book is read last: a mark put since the page was drawn counts too.
+    /// whose answer they read, the owner no more than anyone. The book is read last: a mark put since the page was drawn counts too, and so does a round that has
+    /// closed the names again (`Judging::seen`). The texts of a round are closed whatever the mark (`Judging::closed`).
     pub(crate) fn shown(&self, password: &str, task: &str, person: Option<&str>) -> Result<Value, AppError> {
         let opened = self.unlock(password).and_then(|unlocked| unlocked.answers(task, person));
         let mut answers = opened.map_err(|refusal| refusal.told())?;
         #[cfg(test)]
         crate::tests::Meanwhile::comes();
-        let book = Book::read(&self.app.nominations)?;
+        let (judging, now) = (Judging::of(self.app), self.app.now_whole());
+        let book = judging.seen(Book::read(&self.app.nominations)?, false, now);
+        let closed = judging.closed(now).texts(&book).contains(&task);
         for (whose, said) in answers.as_object_mut().into_iter().flatten() {
-            if book["results"][whose][task]["mark"] == "pending" {
+            if closed || Verdicts::waits(&book["results"][whose][task]) {
                 if person.is_some() {
                     return Err(Refusal::Pending.told());
                 }
@@ -328,8 +300,12 @@ impl<'app> Answers<'app> {
 
     /// Brings the texts after a change of the book; `said` is what the change answered. Those of a task the book says it deleted for good go. Those whose mark
     /// the change put anew or took back stay, and say so when they are opened: they do not stand behind the mark there is now. Where the disk does not take
-    /// the file the log says it, and the next write brings it all.
+    /// the file the log says it, and the next write brings it all. A file that is not what this program writes stays to a byte as it is, as every other change
+    /// leaves it: what a line of another shape was for nobody here can say, and there may be an answer in it.
     pub(crate) fn follow(&self, said: &Value) {
+        if self.lock().is_err() {
+            return;
+        }
         let change = said["change"].get("id").unwrap_or(&said["revision"]);
         let Ok(book) = Book::read(&self.app.nominations) else { return };
         let gone = Book::erased(&book);

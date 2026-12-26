@@ -255,8 +255,9 @@ impl Checks {
         }
         if !seats.asked(cell, person) {
             let (builds, book) = Self::validated(app, person, cell)?;
-            let people = Book::people(&book, &builds);
-            seats.start(cell, person, people[person]["passes"].as_u64())?;
+            let p = &Book::people(&book, &builds)[person];
+            let passes = if Plan::as_saved(p, &builds[cell]) { None } else { p["passes"].as_u64() };
+            seats.start(cell, person, passes)?;
         }
         seats.await_turn(cell, &|| Self::continuing(app))?;
         let (builds, book) = Self::validated(app, person, cell)?;

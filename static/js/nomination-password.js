@@ -112,8 +112,8 @@ export class NominationPassword {
   }
 
   forgot() {
-    const n = this.page.data.answers.texts;
-    this.show("nomPasswordForget",buttons => `<p>${esc(t("nomPasswordForgetLoss",{n}))}</p><div class="nm-flex">${buttons}</div>`,
+    const lost = [t("nomPasswordForgetLoss",{n:this.page.data.answers.texts}),...this.page.rows.judges.lost()].join(" ");
+    this.show("nomPasswordForget",buttons => `<p dir="auto">${esc(lost)}</p><div class="nm-flex">${buttons}</div>`,
       "erase","nomPasswordForgetDo","nm-danger");
   }
 

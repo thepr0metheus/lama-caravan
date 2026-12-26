@@ -5,7 +5,7 @@ use crate::clock::Clock;
 use crate::log::Log;
 use crate::pool_steps::{PageMiss, UsagePages};
 use crate::upstream::UpstreamCall;
-use files::{AuthField, CredentialVault, FollowedFile, Settings};
+use files::{AuthField, CredentialVault, FollowedFile, Settings, VaultError};
 use net::{Dial, Stream, Target, TlsError, TrustedRoots};
 use rules::{BaseUrl, CloudProvider, Credentials};
 use serde_json::Value;
@@ -56,9 +56,30 @@ impl ProviderAccess {
         self.roots.as_ref().map_err(|error| io::Error::new(io::ErrorKind::NotFound, error.0.clone()))
     }
 
-    /// The field a request to `provider` goes with, a token near its end renewed first; `None`: no usable credential.
-    pub fn field_for(&self, provider: &CloudProvider) -> Option<AuthField> {
+    /// The field a request to `provider` goes with, a token near its end renewed first; `None`: no usable credential. The error is why a sign-in that ended
+    /// has no new one.
+    pub fn field_for(&self, provider: &CloudProvider) -> Result<Option<AuthField>, VaultError> {
         self.vault.field_for(provider, self.clock.epoch() as i64, &|url, form| self.renew(url, form))
+    }
+
+    /// Writes the new sign-ins that could not be written when they were given, again and again until the process ends: a proxy on its way out finishes its
+    /// requests by them, and no other one asks for another meanwhile.
+    pub fn keep_sign_ins(self: &Arc<Self>) {
+        let access = Arc::clone(self);
+        let keeper = std::thread::Builder::new().name("sign-ins".into()).spawn(move || {
+            loop {
+                std::thread::sleep(CredentialVault::SAVE_EVERY);
+                access.save_sign_ins();
+            }
+        });
+        if let Err(error) = keeper {
+            Log::line(&format!("caravan-proxy: no thread to write a new sign-in again: {error}"));
+        }
+    }
+
+    /// One more attempt at every new sign-in that is not written.
+    pub fn save_sign_ins(&self) {
+        self.vault.save_unsaved();
     }
 
     fn renew(&self, url: &str, form: &[(&str, &str)]) -> io::Result<Value> {
@@ -119,7 +140,7 @@ impl ProviderAccess {
 
 impl UsagePages for ProviderAccess {
     fn page(&self, settings: &Settings, provider: &CloudProvider) -> Result<Value, PageMiss> {
-        let (_, auth) = self.field_for(provider).ok_or(PageMiss::Unread)?;
+        let (_, auth) = self.field_for(provider).ok().flatten().ok_or(PageMiss::Unread)?;
         let place = BaseUrl::read(&provider.base_url).ok_or(PageMiss::Unread)?;
         // absent-ok: a token that names no account goes with an empty field.
         let account = auth.strip_prefix("Bearer ").and_then(Credentials::account_claim).unwrap_or_default();

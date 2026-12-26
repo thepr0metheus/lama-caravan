@@ -33,8 +33,8 @@ struct Written {
 
 /// The models that were silent as the outputs were assembled, and when they are asked again.
 ///
-/// A model that hangs takes a question and answers none, and its machine's scout holds each of them open until it does: asked by every pass of the tick
-/// it took all the files the scout may open in 20 minutes, and the whole machine went silent. So the pause grows with the silence.
+/// A model that hangs takes a question and answers none, and a scout older than 2.83.0 holds each of them open until it does: asked by every pass of the
+/// tick it took all the files the scout may open in 20 minutes, and the whole machine went silent. So the pause grows with the silence.
 #[derive(Default)]
 struct Silences {
     /// Each by its run (`FleetCells::unsaid`), with the moment of the first assembly it was silent in.
@@ -53,14 +53,16 @@ impl Silences {
     /// assemblies, of which a person may cause ten in a minute. The pass nearest to its end asks, half a pass before it or after: the first one after it
     /// left a model that had been silent for 12 s without its words for 14 s more.
     fn heard(&mut self, unsaid: &[String], now: f64) {
-        self.since = unsaid.iter().map(|run| (run.clone(), self.since.get(run).copied().unwrap_or(now))).collect();
+        // By a clock set back a silence began later than now: every pause was the least until the clock had caught up.
+        self.since = unsaid.iter().map(|run| (run.clone(), self.since.get(run).map_or(now, |since| since.min(now)))).collect();
         let last = self.since.values().copied().fold(f64::NEG_INFINITY, f64::max);
         self.again = now + (now - last).clamp(Self::PASS, Self::MOST) - Self::PASS / 2.0;
     }
 
-    /// Whether one is silent, and the pause is over at `now`.
+    /// Whether one is silent, and the pause is over at `now`. None is longer than `MOST`: one that seems so is of before the clock was set back.
     fn over(&self, now: f64) -> bool {
-        !self.since.is_empty() && now >= self.again
+        let left = self.again - now;
+        !self.since.is_empty() && (left <= 0.0 || left > Self::MOST)
     }
 }
 
@@ -241,6 +243,22 @@ mod tests {
         assert_eq!(asked([10_805.0, f64::MAX]), [false, false], "negative: all have said");
         written(&["a"], 20_000.0);
         assert_eq!(asked([20_000.0, 20_005.0]), [false, true], "silent anew: the pauses begin anew");
+    }
+
+    #[test]
+    fn a_clock_set_back_leaves_no_pause_too_long_and_none_too_short() {
+        let outputs = WrittenOutputs::default();
+        let written = |now: f64| outputs.wrote(BTreeMap::new(), &["a".to_string()], now);
+        let asked = |passes: [f64; 2]| passes.map(|now| outputs.unsaid(now));
+        written(10_000.0);
+        written(10_600.0);
+        assert_eq!(asked([11_195.0, 11_200.0]), [false, true], "negative: silent for ten minutes, asked in ten");
+        assert!(outputs.unsaid(9_000.0), "set back by more than the longest pause: asked at once");
+        written(9_000.0);
+        assert_eq!(asked([9_000.0, 9_005.0]), [false, true], "its silence begins at the clock's new time");
+        written(9_005.0);
+        written(9_040.0);
+        assert_eq!(asked([9_075.0, 9_080.0]), [false, true], "and the pauses grow from there");
     }
 
     #[test]

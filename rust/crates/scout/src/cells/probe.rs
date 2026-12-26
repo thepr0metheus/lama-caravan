@@ -4,6 +4,7 @@
 //! Servers tell their figures in Prometheus text or JSON. A server that does not answer says nothing, and that silence is kept as long as an answer would be.
 //! A server that answers it keeps none (404, 501) says that: `noMetrics`.
 
+use crate::entry::served::Work;
 use crate::http_client::{HttpClient, HttpError};
 use crate::machine::Rounded;
 use os::clock::Clock;
@@ -159,7 +160,8 @@ impl Scrape {
 /// What the probe remembers between readings.
 #[derive(Debug, Default)]
 struct Memory {
-    metrics: BTreeMap<i64, (f64, Map<String, Value>)>,
+    /// When a server was read, what it said, and whether it answered at all.
+    metrics: BTreeMap<i64, (f64, Map<String, Value>, bool)>,
     props: BTreeMap<i64, (f64, Map<String, Value>)>,
     counted: BTreeMap<i64, (f64, Figures)>,
     timed: BTreeMap<i64, (String, Figures, Figures)>,
@@ -232,16 +234,28 @@ impl ServerProbe {
 
     /// The cell's live token rates and its queue: each only when the server says it, or `noMetrics` when it answers that it keeps none.
     pub fn metrics(&self, port: i64) -> Map<String, Value> {
+        self.read(port).0
+    }
+
+    /// How much work the server says it has: what a request is handed to a copy of its model by.
+    pub fn work(&self, port: i64) -> Work {
+        let (said, answered) = self.read(port);
+        // absent-ok: a server that answers and says no count is taken as idle (`Work::Of`).
+        let count = said.get("requestsProcessing").and_then(Value::as_i64).unwrap_or(0);
+        if answered { Work::Of(count.max(0)) } else { Work::Silent }
+    }
+
+    /// What the server at `port` says, and whether it answered at all: a refusal of a server that works is an answer too.
+    fn read(&self, port: i64) -> (Map<String, Value>, bool) {
         let now = self.clock.epoch();
-        if let Some((at, kept)) = self.memory().metrics.get(&port).filter(|(at, _)| now - *at < Self::METRICS_KEPT) {
-            let _read_at = at;
-            return kept.clone();
+        if let Some((_, kept, answered)) = self.memory().metrics.get(&port).filter(|(at, ..)| now - *at < Self::METRICS_KEPT) {
+            return (kept.clone(), *answered);
         }
-        let (scrape, start, refused) = match self.ask.metrics(port) {
-            Ok((text, start)) => (Scrape::of(&text), start, false),
+        let (scrape, start, refused, answered) = match self.ask.metrics(port) {
+            Ok((text, start)) => (Scrape::of(&text), start, false, true),
             // The server answered and keeps no metrics: said out loud, so the board says the speed is not measured, not that no request came (2026-10-26). Any other refusal says nothing.
-            Err(HttpError::Status(404 | 501, _)) => (Scrape::default(), String::new(), true),
-            Err(_) => (Scrape::default(), String::new(), false),
+            Err(HttpError::Status(404 | 501, _)) => (Scrape::default(), String::new(), true, true),
+            Err(error) => (Scrape::default(), String::new(), false, matches!(error, HttpError::Status(..500, _))),
         };
         let mut figures = scrape.gauges.clone();
         let mut counted = scrape.counted.clone();
@@ -259,8 +273,8 @@ impl ServerProbe {
             }
         }
         let out = self.view_of(port, &figures, &counted, refused, now);
-        self.memory().metrics.insert(port, (now, out.clone()));
-        out
+        self.memory().metrics.insert(port, (now, out.clone(), answered));
+        (out, answered)
     }
 
     fn view_of(&self, port: i64, figures: &Figures, counted: &Figures, refused: bool, now: f64) -> Map<String, Value> {

@@ -2,8 +2,10 @@
 //! journal's readers know from `proxy()`.
 
 use crate::pool_steps::{CloudRow, MachineRow};
+use crate::provider_request::ProviderRequest;
 use crate::recorder::Recorder;
-use rules::{EffortSwap, ResponseSummary, Route, StreamFold, UsageWords};
+use crate::upstream::UpstreamCall;
+use rules::{EffortSwap, ProviderStream, ResponseSummary, Route, StreamFold, UsageWords};
 use serde_json::{Map, Value, json};
 
 /// Who asked what, fixed when the request came.
@@ -67,6 +69,8 @@ pub struct Facts {
     pub error: String,
     /// The kind of its failure.
     pub error_kind: String,
+    /// What a provider said of a failure in its stream, whose client was told the caravan's words; the journal keeps it.
+    pub said_in_stream: String,
     /// What an Anthropic stream said it used, for a stream cut before its last chunk, where the usage rides.
     pub usage_said_so_far: Option<Value>,
     /// What the board's reader read for this request: its name, the pictures, and how many of them it had read before.
@@ -90,11 +94,24 @@ impl Default for Facts {
             stream: StreamFold::default(),
             error: String::new(),
             error_kind: String::new(),
+            said_in_stream: String::new(),
             usage_said_so_far: None,
             effort: None,
             reasoning_sent: None,
             reading: None,
         }
+    }
+}
+
+impl Facts {
+    /// What goes to the client in the place of a `line` of the provider's stream; `None` for the line itself. The first that does not go is kept.
+    pub fn retold(&mut self, (provider, request): &mut (ProviderStream, &ProviderRequest), line: &[u8]) -> Option<Vec<u8>> {
+        let told = provider.retold(line, |said| request.words_for_journal(said))?;
+        if self.said_in_stream.is_empty() {
+            let said = line.strip_prefix(b"data:").unwrap_or(line).trim_ascii();
+            self.said_in_stream = String::from_utf8_lossy(said.get(..UpstreamCall::ERROR_KEPT).unwrap_or(said)).into_owned();
+        }
+        Some(told)
     }
 }
 

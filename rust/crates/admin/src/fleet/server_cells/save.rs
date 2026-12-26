@@ -6,6 +6,10 @@ use crate::domain::build_fields::Field;
 use crate::domain::engine_ids::{EngineIdRow, OwnLine};
 use crate::store::base::Document;
 
+#[cfg(not(feature = "half_one"))]
+#[cfg(test)]
+mod tests;
+
 /// What one save of a build sends, each part where the request sends it: its fields, its values by alias ID, its model, its name on
 /// the board and its engine ID.
 ///
@@ -18,8 +22,8 @@ pub struct BuildSave<'req> {
     pub config: Option<&'req Value>,
     /// Its values by alias ID (`values`).
     pub values: Option<&'req Value>,
-    /// The model the board names it by.
-    pub model: Option<&'req Value>,
+    /// The model its record names.
+    pub model: RecordModel<'req>,
     /// Its name on the board.
     pub label: Option<&'req Value>,
     /// The engine ID it is put on (`engineId`).

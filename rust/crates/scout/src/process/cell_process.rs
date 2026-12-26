@@ -180,13 +180,13 @@ impl CellProcess {
         inner: &mut Inner,
         argv: Vec<String>,
         mut config: Map<String, Value>,
-        log: Option<RunLog>,
+        mut log: Option<RunLog>,
         extra: &Map<String, Value>,
         sizing: &ScopeSizing,
         others: Promises,
     ) -> Value {
         let bound = self.bound(others);
-        match Launcher::new(&self.parts).spawned(&argv, (&self.cell, config.get("port")), extra, log.as_ref(), sizing, &bound) {
+        match Launcher::new(&self.parts).spawned(&argv, (&self.cell, config.get("port")), extra, log.as_mut(), sizing, &bound) {
             Ok(child) => {
                 let spec = Launcher::spec_of(&argv, extra, log.as_ref(), sizing);
                 let log_path = log.map(|log| log.path);
@@ -228,7 +228,7 @@ impl CellProcess {
         if argv.is_empty() {
             return json!({"ok": false, "error": "no launch to repeat — it was started before this scout kept one"});
         }
-        let log = Some(Coerce::text(spec.get("log")))
+        let mut log = Some(Coerce::text(spec.get("log")))
             .filter(|path| !path.is_empty())
             .map(|path| RunLog::new(Path::new(&path), vec![]).for_check(spec.get(RunLog::QUIET) == Some(&Value::Bool(true))));
         // absent-ok: a launch of no extra environment has the scout's own.
@@ -250,7 +250,7 @@ impl CellProcess {
             inner.last_error.clone_from(&words);
             return json!({"ok": false, "error": words});
         }
-        match Launcher::new(&self.parts).spawned(&argv, (&self.cell, port.as_ref()), &extra, log.as_ref(), &sizing, &bound) {
+        match Launcher::new(&self.parts).spawned(&argv, (&self.cell, port.as_ref()), &extra, log.as_mut(), &sizing, &bound) {
             Ok(child) => {
                 let pid = child.id();
                 inner.held = Held::Child(child);

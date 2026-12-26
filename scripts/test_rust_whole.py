@@ -78,6 +78,10 @@ class Scout:
         server = server.replace('print(f"cell on {port}', 'print("started with " + " ".join(argv), flush=True)\nprint(f"cell on {port}')
         # Asked to, it leaves a child with no environment: the mark gone, as vLLM's engine has it when it renames itself.
         server = server.replace('print("started with "', 'import os, subprocess\nif os.environ.get("STAND_IN_CHILD"): print("a child " + str(subprocess.Popen(["env", "-i", "sleep", "300"]).pid), flush=True)\nprint("started with "')
+        # Asked to, it takes 3 s to refuse its version. The scout asks it with every report, and the controller waits 2 s for a machine's state
+        # (`FleetReads::STATE_TIMEOUT`): what it asks a machine for after a stop does not come then, and the machine's next report is its first word.
+        self.slow_version = base / "slow-version"
+        server = server.replace('if "--version" in argv:', f'if "--version" in argv and os.path.exists({str(self.slow_version)!r}):\n    time.sleep(3)\nif "--version" in argv:', 1)
         # Only the named copy refuses, so the next row gets the same request and can answer it.
         server = server.replace("        seen = {", '        if body.get("failPort") == port: return self.reply(502, {"error": "unavailable"})\n        seen = {')
         # Asked to, it pauses after each piece of a stream.
@@ -1187,14 +1191,15 @@ def told(base, found, beside_at_once):
     def on_two_cards(name, story):
         return Story(name, base / name, lambda folder, check: own_stand(folder, found, check, lambda whole: whole.on_two_cards(story), two_cards=True))
 
-    def late(enabled):
-        return on_two_cards(f"late-{enabled}", lambda whole: LateReport(whole, MODEL, MODEL_BYTES, NAME).run(enabled))
+    def late(enabled, answers=False):
+        name = f"late-{enabled}-answered" if answers else f"late-{enabled}"
+        return on_two_cards(name, lambda whole: LateReport(whole, MODEL, MODEL_BYTES, NAME).run(enabled, answers))
 
     hung = Story("hung-model", base / "hung-model", lambda folder, check: own_stand(folder, found, check, lambda whole: HungModel(whole, MODEL).run(), files=HungModel.FILES))
     stories = Stories(
         Story("main", base / "main", lambda folder, check: one_machine(folder, found, check, stories.begin)),
         beside=[on_two_cards("own-line", lambda whole: OwnLineInAGroup(whole).run())],
-        later=[on_two_cards("transfer", lambda whole: GroupTransfer(whole, MODEL, MODEL_BYTES, NAME).run()), late(False), late(True), hung],
+        later=[on_two_cards("transfer", lambda whole: GroupTransfer(whole, MODEL, MODEL_BYTES, NAME).run()), late(False), late(True), late(True, answers=True), hung],
         beside_at_once=beside_at_once)
     return stories
 

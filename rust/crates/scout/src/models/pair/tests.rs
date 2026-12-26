@@ -288,18 +288,23 @@ impl Machine {
 
     /// A machine with one copy that is a folder of two files, as the library has it.
     fn with_folder(name: &str) -> Self {
+        Self::with_folder_of(name, &[("config.json", b"conf"), ("weights.bin", b"data")])
+    }
+
+    /// The same of these files.
+    fn with_folder_of(name: &str, files: &[(&str, &[u8])]) -> Self {
         let machine = Self::new(name);
-        let files: [(&str, &[u8]); 2] = [("config.json", b"conf"), ("weights.bin", b"data")];
         for (rel, bytes) in files {
             machine.library.has(&format!("{FOLDER}/{rel}"), bytes, "one");
             machine.rig.put(&format!("{FOLDER}/{rel}"), bytes);
         }
         let listed: Vec<Value> = files.iter().map(|(rel, bytes)| json!({"path": rel, "size": bytes.len()})).collect();
-        let listing = json!({"path": FOLDER, "files": listed, "links": [], "size": 8});
+        let size: usize = files.iter().map(|(_, bytes)| bytes.len()).sum();
+        let listing = json!({"path": FOLDER, "files": listed, "links": [], "size": size});
         machine.rig.put(&format!("{FOLDER}/{}", ModelFetcher::FOLDER_MARK), OneSpaceJson::text(&listing).unwrap().as_bytes());
         let folder = machine.rig.cache.join(FOLDER);
         machine.rig.models.downloaded.add(&folder);
-        machine.rig.disks.gives_back(&folder, 8);
+        machine.rig.disks.gives_back(&folder, size as u64);
         machine
     }
 

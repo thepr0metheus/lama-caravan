@@ -15,7 +15,7 @@ class Waiting(Person):
     """A fleet with one more category, whose site has no number for anybody: three of its models are not identified yet."""
 
     LINE = "[data-t=nom-unidentified]"
-    NAMES = f"{LINE} [data-do=names]"
+    NAMES = f"{LINE} [data-do=whichModels]"
     LEAD = "[data-t-id=logic] .nm-head > span:nth-child(2)"
     PATH = "/api/nominations"
     # In how many seconds the caravan asks again: a page opens sooner, on a busy machine too.
@@ -71,10 +71,10 @@ class Waiting(Person):
         self.click(self.NAMES)
         self.wait(f"document.querySelector('{self.LINE}').innerText.includes('Crane-1B')")
         assert self.chrome.eval(place) == before, "the button moved from under the mouse"
-        assert self.chrome.eval("document.activeElement.dataset.do") == "names"
+        assert self.chrome.eval("document.activeElement.dataset.do") == "whichModels"
         self.chrome.key(" ", 32)
         self.wait(f"!document.querySelector('{self.LINE}').innerText.includes('Crane-1B')")
-        assert self.chrome.eval("document.activeElement.dataset.do") == "names"
+        assert self.chrome.eval("document.activeElement.dataset.do") == "whichModels"
         print("the names by the mouse and by the keys OK")
 
     def itself(self):

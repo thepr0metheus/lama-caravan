@@ -163,12 +163,7 @@ impl MachineEntry {
         let answers = running.iter().any(|copy| !copy.loading);
         // A running copy holds the port its start leased: what the request is sent to.
         let ports: Vec<i64> = running.iter().filter(|copy| !(answers && copy.loading)).filter_map(|copy| copy.port).collect();
-        let busy = |port: i64| {
-            let said = self.cells.probe.metrics(port).get("requestsProcessing").and_then(Value::as_i64);
-            // absent-ok: a count a server does not say is taken as none.
-            said.filter(|busy| *busy > 0).unwrap_or_default()
-        };
-        let Some(port) = self.turns.pick(&ports, busy) else {
+        let Some(port) = self.turns.pick(&ports, |port| self.cells.probe.work(port)) else {
             let states: Vec<&str> = copies.iter().map(|copy| copy.state).collect();
             return Err((
                 Self::refusal(
@@ -233,7 +228,7 @@ impl MachineEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::Soon;
+    use crate::tests::{Soon, StoppedCell};
     use std::net::TcpListener;
 
     #[test]
@@ -290,6 +285,16 @@ mod tests {
             assert_eq!(asking.join().unwrap(), "the client left");
             Soon::until("the cell's side is closed too", || at_cell.write_all(b"HTTP/1.1 200 OK\r\n\r\n").is_err());
         }
+    }
+
+    /// The same before the cell has taken the connection: a model stopped in its tracks takes none (#772).
+    #[test]
+    fn a_client_that_leaves_a_cell_that_takes_no_connection_is_not_waited_for() {
+        let cell = StoppedCell::new();
+        let (near, far) = client();
+        drop(far);
+        let said = MachineEntry::asked(i64::from(cell.port()), &question(), b"{}", &near).map(|_| ()).unwrap_err();
+        assert_eq!(said.to_string(), "the client left", "and not that the cell took too long");
     }
 
     #[test]

@@ -4,8 +4,8 @@ import { t } from "./i18n.js";
 import { api, escapeHtml } from "./utils.js";
 
 export class PoolQuestion {
-  static read(cellIds) {
-    return api("/api/pools/replacements", { method: "POST", body: { cellIds } });
+  static read(cellIds, files) {
+    return api("/api/pools/replacements", { method: "POST", body: { cellIds, files } });
   }
 
   static async assembly(cell, from) {

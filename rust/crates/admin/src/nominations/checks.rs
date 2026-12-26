@@ -137,8 +137,9 @@ impl Checks {
         *count = json!(count.as_u64().unwrap_or_default() + n as u64);
     }
 
-    pub(crate) fn page(app: &App, book: &Value, builds: &Value) -> Value {
-        let mut plan = Plan::page(app, book, builds);
+    /// What the page says of the checks, by the `book` of the file. `seen` is that book as the readers of the page have it (`Judging::seen`).
+    pub(crate) fn page(app: &App, book: &Value, seen: &Value, builds: &Value) -> Value {
+        let mut plan = Plan::page(app, book, seen, builds);
         let run = &book["check"];
         // absent-ok: no check yet has no completed tasks.
         let done = run["done"].as_u64().unwrap_or_default();

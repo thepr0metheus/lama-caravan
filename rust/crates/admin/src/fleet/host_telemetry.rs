@@ -74,23 +74,25 @@ impl HostTelemetry {
         if let Ok(scout) = ScoutCall::of_host(app, host_id) {
             let since = Self::newest(app, host_id);
             let shown = if since.fract() == 0.0 { format!("{}", since as i64) } else { since.to_string() };
-            let answer = scout.read(&format!("/api/telemetry?since={shown}"), 2);
+            let (answer, checked) = scout.reading(&format!("/api/telemetry?since={shown}"), 2);
             if Coerce::truthy(answer.get("ok")) {
                 let fresh = answer.get("samples").and_then(Value::as_array).into_iter().flatten();
                 let fresh: Vec<&Value> =
                     fresh.filter(|row| row.is_object() && row.get("t").is_some_and(Value::is_number)).collect();
-                let mut book = app.telemetry.held.lock().unwrap_or_else(PoisonError::into_inner);
-                let rows = book.rows.entry(host_id.to_string()).or_default();
-                for row in fresh {
-                    if rows.back().is_none_or(|last| Self::moment(row) > Self::moment(last)) {
-                        rows.push_back(row.clone());
+                if !fresh.is_empty() && scout.check_legacy(checked).is_ok() {
+                    let mut book = app.telemetry.held.lock().unwrap_or_else(PoisonError::into_inner);
+                    let rows = book.rows.entry(host_id.to_string()).or_default();
+                    for row in fresh {
+                        if rows.back().is_none_or(|last| Self::moment(row) > Self::moment(last)) {
+                            rows.push_back(row.clone());
+                        }
                     }
-                }
-                while let (Some(first), Some(last)) = (rows.front(), rows.back()) {
-                    if Self::moment(first) >= Self::moment(last) - Self::RETENTION {
-                        break;
+                    while let (Some(first), Some(last)) = (rows.front(), rows.back()) {
+                        if Self::moment(first) >= Self::moment(last) - Self::RETENTION {
+                            break;
+                        }
+                        rows.pop_front();
                     }
-                    rows.pop_front();
                 }
             }
         }
@@ -137,6 +139,8 @@ impl HostTelemetry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::{StandIn, TestApp, TestFolder};
+    use serde_json::json;
 
     #[test]
     fn what_the_board_holds_reads_from_its_word() {
@@ -144,5 +148,42 @@ mod tests {
         assert_eq!(held.get("a"), Some(&5));
         assert_eq!(held.get("b:c"), Some(&7));
         assert_eq!(held.len(), 2);
+    }
+
+    /// One pull of `hotel`, whose record says whether its scout `checks` the addressee: what its chart has after it, and what its address was asked.
+    /// The one that answers there calls itself `who`, and sends `samples` with `fields` in the head.
+    fn pulled(name: &str, checks: bool, who: &Value, fields: &str, samples: &Value) -> (Value, Vec<String>) {
+        let folder = TestFolder::new(name);
+        let app = TestApp::over(&folder.path, &[]);
+        let row = |path: &str, fields: &str, body: &Value| {
+            (path.to_string(), "200 OK".to_string(), fields.to_string(), body.to_string().into_bytes())
+        };
+        let scout = StandIn::table_whole(vec![
+            row("/api/pairing", "", who),
+            row("/api/telemetry", fields, &json!({"ok": true, "samples": samples})),
+        ]);
+        let record = json!({"id": "hotel", "agentUrl": scout.address(), "checksHostId": checks});
+        app.admin.change(|doc| doc["topology"] = json!({"hosts": {"hotel": record}}));
+        app.telemetry.held.lock().unwrap().busy.insert("hotel".to_string());
+        HostTelemetry::pull(&app, "hotel");
+        assert!(app.telemetry.held.lock().unwrap().busy.is_empty(), "{name}: the next pull may start");
+        (HostTelemetry::since(&app, &BTreeMap::new()), scout.targets())
+    }
+
+    /// Issue #771: a machine is off and another one has its address. A scout of before does not check whom it was asked as, so its samples are in no
+    /// chart until it says who it is. The record is no word on that: it describes the scout that stood there at the last report.
+    #[test]
+    fn a_chart_keeps_no_sample_of_a_machine_that_did_not_name_itself() {
+        let two = json!([{"t": 5, "cpuPct": 1.0}, {"t": 6, "cpuPct": 2.0}]);
+        let (kept, nothing) = (json!({"hotel": two}), json!({}));
+        let (own, other, nobody) = (json!({"hostId": "hotel"}), json!({"hostId": "india"}), json!({}));
+        let (read, asked) = ("/api/telemetry?since=0", "/api/pairing");
+        let echo = "X-Caravan-Host: hotel\r\n";
+        assert_eq!(pulled("samples-own", false, &own, "", &two), (kept.clone(), vec![read.into(), asked.into()]));
+        assert_eq!(pulled("samples-other", false, &other, "", &two), (nothing.clone(), vec![read.into(), asked.into()]));
+        assert_eq!(pulled("samples-nobody", false, &nobody, "", &two), (nothing.clone(), vec![read.into(), asked.into()]));
+        assert_eq!(pulled("samples-taken-over", true, &other, "", &two), (nothing.clone(), vec![read.into(), asked.into()]));
+        assert_eq!(pulled("samples-echo", true, &nobody, echo, &two), (kept, vec![read.into()]), "its answer says it");
+        assert_eq!(pulled("samples-none", false, &own, "", &json!([])), (nothing, vec![read.into()]), "nothing to keep");
     }
 }

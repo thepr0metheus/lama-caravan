@@ -24,8 +24,10 @@ pub struct Listener {
 }
 
 impl Listener {
-    /// Room for one connection's thread: the deepest it goes is `serde_json`, which stops at 128 levels on its own.
-    const STACK: usize = 1024 * 1024;
+    /// Room for one connection's thread. The deepest it goes is through a provider's refusal, where one answer is told within another: five are read
+    /// (`OwnWords::WITHIN` of the rules), and `serde_json` stops at 128 levels in each. That takes less than a third of the room, and less than two thirds of it
+    /// in a build for tests.
+    pub(crate) const STACK: usize = 1024 * 1024;
     /// How long it rests after `accept` fails, usually for want of file descriptors, before it tries again.
     const REST: Duration = Duration::from_millis(100);
     /// How long a proxy that binds by itself waits for another to let the port go, and how often it asks.

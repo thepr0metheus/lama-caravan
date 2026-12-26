@@ -87,39 +87,60 @@ impl PoolDesk<'_> {
         Ok((Coerce::text(row.get("accountId")), Coerce::text(row.get("model"))))
     }
 
-    /// One account and every step that names it deleted, in every pool; what opened it. The two files change together: while the keys do not read, the
-    /// account stays as well.
+    /// Whether the account may go: a test alias is opened by its original's key.
+    fn may_go(data: &Value, account_id: &str) -> Result<(), AppError> {
+        let accounts = Coerce::list(data.get("accounts"));
+        if accounts.iter().any(|account| account.get("testAliasOf").and_then(Value::as_str) == Some(account_id)) {
+            return Err(AppError::with_status("delete this account's legacy test aliases first", 409));
+        }
+        Ok(())
+    }
+
+    /// One account deleted, with what opened it, which is the answer. It goes whole or stays whole (#772): its key first, for a key left in the file is seen by
+    /// nobody, and back again when the list does not take the change.
     pub fn remove_account(&self, account_id: &str) -> Result<Option<Value>, AppError> {
-        let account_id = Coerce::strip(account_id).to_string();
+        let account_id = Coerce::strip(account_id);
+        // An edit that changes nothing: what would refuse the second step is told before the first one.
+        self.cloud().change(|data| Self::may_go(data, account_id))?;
         let vault = self.cloud().vault();
-        vault.takes_changes()?;
+        let removed = vault.delete(account_id).map_err(|error| {
+            let refused = AppError::from(error);
+            let words = format!("the key of {account_id} was not deleted, and the account stays: {}", refused.message);
+            AppError { message: words, ..refused }
+        })?;
+        self.unlist_account(account_id).map_err(|refused| {
+            let back = removed.as_ref().map_or(Ok(()), |entry| vault.put_back(account_id, entry));
+            let Err(lost) = back.map_err(AppError::from) else { return refused };
+            AppError { message: format!("{}. The account stays with no key: {}", refused.message, lost.message), ..refused }
+        })?;
+        Ok(removed)
+    }
+
+    /// The account off the list, and every step that names it off every pool.
+    fn unlist_account(&self, account_id: &str) -> Result<(), AppError> {
         self.cloud().change(|data| {
-            let accounts = Coerce::list(data.get("accounts"));
-            if accounts.iter().any(|account| account.get("testAliasOf").and_then(Value::as_str) == Some(account_id.as_str())) {
-                return Err(AppError::with_status("delete this account's legacy test aliases first", 409));
-            }
+            Self::may_go(data, account_id)?;
             for mut pool in CloudPools::new(data, None).all() {
-                let names_it = |row: &Value| row.get("accountId").and_then(Value::as_str) == Some(account_id.as_str());
+                let names_it = |row: &Value| row.get("accountId").and_then(Value::as_str) == Some(account_id);
                 if pool.get("steps").and_then(Value::as_array).into_iter().flatten().any(names_it) {
                     Self::keep_rows(&mut pool, |row| !names_it(row));
                     Self::put(data, &pool)?;
                 }
             }
             let mut levels = ModelLevels::new(data);
-            levels.forget_account(&account_id);
+            levels.forget_account(account_id);
             Coerce::put(data, "levels", levels.stored());
             let mut added = AddedModels::new(data);
-            added.forget_account(&account_id);
+            added.forget_account(account_id);
             Coerce::put(data, "addedModels", added.stored());
             let mut said = AccountModelJobs::new(data);
-            said.forget_account(&account_id);
+            said.forget_account(account_id);
             Coerce::put(data, "modelJobs", said.stored());
             if let Some(rows) = data.get_mut("accounts").and_then(Value::as_array_mut) {
-                rows.retain(|row| row.get("id").and_then(Value::as_str) != Some(account_id.as_str()));
+                rows.retain(|row| row.get("id").and_then(Value::as_str) != Some(account_id));
             }
             Ok(())
-        })?;
-        Ok(vault.delete(&account_id)?)
+        })
     }
 
     /// A labelled routing-test alias of a subscription.

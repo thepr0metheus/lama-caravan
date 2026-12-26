@@ -48,6 +48,9 @@ use save::BuildBefore;
 pub use save::BuildSave;
 pub(crate) use save::HeldValues;
 
+mod record_model;
+pub use record_model::RecordModel;
+
 mod marks;
 
 /// The slots of this controller.
@@ -200,8 +203,8 @@ impl<'app> ServerCells<'app> {
         if let Some(row) = &resolved {
             Coerce::put(&mut slot, "engineId", json!(row.number));
         }
-        if let Some(model) = model.filter(|model| !model.is_null()) {
-            Coerce::put(&mut slot, "model", json!(Coerce::str_of(Some(model)).chars().take(300).collect::<String>()));
+        if let RecordModel::Said(said) = model {
+            RecordModel::put(&mut slot, &Coerce::str_of(Some(said)));
         }
         if let Some(label) = label.filter(|label| !label.is_null()) {
             Coerce::put(&mut slot, "label", json!(Coerce::str_of(Some(label)).chars().take(120).collect::<String>()));
@@ -214,6 +217,9 @@ impl<'app> ServerCells<'app> {
             }
             let engine = resolved.as_ref().and_then(|row| row.engine.as_deref());
             let kept = Self::kept_config(&self.app.runners, &config, engine);
+            if matches!(model, RecordModel::OfSettings) {
+                RecordModel::follow(&mut slot, &self.app.runners, &config, &kept);
+            }
             Coerce::put(&mut slot, "config", Value::Object(kept.into_map()));
         }
         // The values sent go in with the fields, in one change: a save whose values are refused writes nothing of the build.

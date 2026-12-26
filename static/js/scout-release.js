@@ -22,6 +22,8 @@ export class ScoutRelease {
   /** How long a restarted scout has to report its new release: it beats at start, the rest is margin. */
   static WATCH_TRIES = 30;
   static WATCH_PAUSE_MS = 2000;
+  /** The key of a machine that did not say in time who it is (issue #771): its scout is silent, not busy. */
+  static SILENT = "engineMachineSilent";
 
   constructor(hostId, { call = api, confirm = appConfirm, notify = toast,
                         pause = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {
@@ -64,13 +66,14 @@ export class ScoutRelease {
     return Number.isFinite(Number(seconds)) && seconds !== null ? String(Math.round(Number(seconds) / 60)) : "—";
   }
 
-  /** A scout busy for now: the controller asks it again by itself, every so many minutes for so long (its answer says how), and it takes the
-   *  release once it is free. A figure the answer does not give is a dash, not a guess. */
+  /** A scout busy for now, or silent when asked who it is: the controller asks it again by itself, every so many minutes for so long (its answer
+   *  says how), and it takes the release once it is free or answers. A figure the answer does not give is a dash, not a guess. */
   waitingWords(waiting, commit) {
     const total = Number(waiting?.retrySec) * Number(waiting?.tries);
-    return t("scoutUpdateWaiting", { host: this.hostId, commit, why: String(waiting?.words || "—"),
-                                     minutes: ScoutRelease.minutes(waiting?.retrySec),
-                                     total: ScoutRelease.minutes(Number.isFinite(total) ? total : null) });
+    const said = { host: this.hostId, commit, minutes: ScoutRelease.minutes(waiting?.retrySec),
+                   total: ScoutRelease.minutes(Number.isFinite(total) ? total : null) };
+    if (waiting?.key === ScoutRelease.SILENT) return t("scoutUpdateWaitingSilent", said);
+    return t("scoutUpdateWaiting", { ...said, why: String(waiting?.words || "—") });
   }
 
   /** A scout that took the release and restarts once what passes through it is done: what, and the most it waits for the requests. */

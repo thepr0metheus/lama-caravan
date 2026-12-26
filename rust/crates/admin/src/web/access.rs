@@ -15,6 +15,8 @@ pub enum Access {
     Admin,
     /// With a token issued to an agent account.
     Agent,
+    /// With the key of a judge, which stands in the text its owner gave it and is good for one round (`nominations::Desk`).
+    Judge,
 }
 
 /// The tables.
@@ -142,6 +144,8 @@ impl RouteAccess {
         "/api/topology/scout/scan",
         "/api/topology/server-cell/same-assembly",
     ];
+    /// The addresses of the judges. Nobody else is let in here: a session and an agent's token open none of them.
+    const JUDGE: &'static str = "/api/judge/";
     /// The addresses of the accounts and their passwords.
     const ACCOUNTS: &'static str = "/api/auth/";
     /// The read-only role (`store::auth`): the one this table holds back.
@@ -166,6 +170,9 @@ impl RouteAccess {
         if Self::AGENT.contains(&(method, path)) {
             return Access::Agent;
         }
+        if path.starts_with(Self::JUDGE) {
+            return Access::Judge;
+        }
         Access::Session
     }
 
@@ -173,7 +180,7 @@ impl RouteAccess {
     /// the clients', `/api/settings/export` all of them, the accounts too, the pairing of an account its code — and some a text that may hold one: a
     /// build's log, an adapter's file, a file the caller names (`/api/script-preview`). What a viewer may read has its keys hidden (`ViewerSight`).
     pub fn viewer_may(method: &str, path: &str) -> bool {
-        if matches!(Self::kind(method, path), Access::Admin | Access::Agent) {
+        if matches!(Self::kind(method, path), Access::Admin | Access::Agent | Access::Judge) {
             return false;
         }
         (method == "GET" && !Self::ADMIN_GET.contains(&path)) || (method == "POST" && Self::VIEWER_POST.contains(&path))
@@ -185,9 +192,9 @@ impl RouteAccess {
     }
 
     /// Whether `method path` is a person's or an agent's edit: any request of theirs that is no GET, unless the table names it. A route the table
-    /// does not know yet is an edit. A machine's report and what a caller without an account sends are none.
+    /// does not know yet is an edit. A machine's report, a judge's scores and what a caller without an account sends are none.
     pub fn edits(method: &str, path: &str) -> bool {
-        let theirs = !matches!(Self::kind(method, path), Access::Public | Access::Machine);
+        let theirs = !matches!(Self::kind(method, path), Access::Public | Access::Machine | Access::Judge);
         theirs && method != "GET" && !(method == "POST" && Self::NO_EDIT_POST.contains(&path))
     }
 
@@ -202,7 +209,7 @@ impl RouteAccess {
     pub fn role_may(role: &str, method: &str, path: &str) -> bool {
         match Self::kind(method, path) {
             Access::Admin => role == "admin",
-            Access::Agent => false,
+            Access::Agent | Access::Judge => false,
             _ => role != Self::VIEWER || Self::viewer_may(method, path),
         }
     }
@@ -239,6 +246,29 @@ mod tests {
         assert!(RouteAccess::viewer_may("POST", "/api/auth/logout"));
         assert_eq!(RouteAccess::kind("POST", "/api/model-runner-warning"), Access::Session);
         assert!(!RouteAccess::viewer_may("POST", "/api/model-runner-warning"));
+    }
+
+    /// A judge's key opens the judges' addresses and nothing else, and nobody else's way in opens those. What the owner does with the judges is an edit.
+    #[test]
+    fn a_judge_is_let_in_by_its_key_alone() {
+        for (method, path) in [
+            ("POST", "/api/judge/start"),
+            ("GET", "/api/judge/answers"),
+            ("POST", "/api/judge/scores"),
+            ("GET", "/api/judge/of-tomorrow"),
+        ] {
+            assert_eq!(RouteAccess::kind(method, path), Access::Judge, "{method} {path}");
+            assert!(!RouteAccess::edits(method, path), "a score is no edit of a person's, {path}");
+            assert!(!RouteAccess::saves(method, path), "{path}");
+            for role in ["admin", "viewer", ""] {
+                assert!(!RouteAccess::role_may(role, method, path), "negative: {role} scores nothing here, {path}");
+            }
+            assert!(!RouteAccess::viewer_may(method, path), "{path}");
+        }
+        for path in ["/api/judges", "/api/nominations/judges/give", "/api/nominations/judges/names", "/api/agent/judge/start"] {
+            assert_eq!(RouteAccess::kind("POST", path), Access::Session, "negative: {path}");
+            assert!(RouteAccess::edits("POST", path) && !RouteAccess::viewer_may("POST", path), "{path}");
+        }
     }
 
     #[test]

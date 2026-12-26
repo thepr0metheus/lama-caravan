@@ -1453,18 +1453,25 @@ themselves.
 - `nom-answers-refused`
 - `nom-best`
 - `nom-detail`
+- `nom-judges`
+- `nom-judges-refused`
+- `nom-judges-said`
+- `nom-judges-summary`
 - `nom-mark-detail`
 - `nom-more`
 - `nom-open`
 - `nom-passed`
 - `nom-password-hint`
+- `nom-peek`
 - `nom-rename`
 - `nom-row`
 - `nom-score`
+- `nom-seat-at`
 - `nom-site`
 - `nom-summary`
 - `nom-task`
 - `nom-unidentified`
+- `nom-waits`
 
 **nomination**
 - `nomination-dialog`

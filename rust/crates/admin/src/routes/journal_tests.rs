@@ -513,6 +513,14 @@ mod cases {
         }
     }
 
+    /// No build keeps copies of its settings since #772: a page of before finds no address to list, save or delete one by.
+    #[test]
+    fn the_routes_of_a_builds_copies_are_absent() {
+        for (_, path) in AllRoutes::table().unwrap().paths() {
+            assert!(!path.starts_with("/api/topology/client-llama/configs"), "{path}");
+        }
+    }
+
     /// The caravan installs no engine since #715: the routes of the install (step 2) and of the copies on the NAS the install took its
     /// pieces from (step 3) are no routes of the server, and no scout is let in to ask a piece. The pictures of the install's guides
     /// went with their windows (step 2), and their folder `img/` is served no more (step 5): no page has a picture there.

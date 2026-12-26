@@ -41,7 +41,7 @@ export class NominationUnidentified {
     const names = [...new Set(people.map(p => p.name))];
     const text = people.some(p => participants[p.id] === "reading") ? t("nomIdentifying")
       : t("nomUnidentified", { n: names.length, time: Dating.of(lang).time(again) });
-    const more = this.page.rows.button("names", t("nomWhichModels"), "", `class="nm-link" aria-expanded="${this.shown}"`);
+    const more = this.page.rows.button("whichModels", t("nomWhichModels"), "", `class="nm-link" aria-expanded="${this.shown}"`);
     return `<div data-t="nom-unidentified"><p class="nm-muted">${esc(text)} ${more}</p>
       ${this.shown ? `<p>${esc(names.join(", "))}</p>` : ""}</div>`;
   }

@@ -206,16 +206,58 @@ impl Proxy {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+    use std::path::Path;
 
-    #[test]
-    fn the_state_file_says_where_the_entry_listens() {
-        let root = std::env::temp_dir().join(format!("caravan-state-door-{}", std::process::id()));
+    /// The entry over the data folder `root`.
+    fn over(root: &Path) -> Proxy {
         let config = ProxyConfig::from_lookup(|name| match name {
             "CARAVAN_RUST_ENTRY_PORT" => Some("23998".to_string()),
             "CARAVAN_DATA_DIR" => Some(root.display().to_string()),
             _ => None,
         });
-        let proxy = Proxy::new(config.unwrap());
+        Proxy::new(config.unwrap())
+    }
+
+    /// Issue #769: the operator reads in the log of the entry which file does not read, and that it reads again; each once. The log is what a process
+    /// prints: this test runs itself once more, in one of its own, and reads that.
+    #[test]
+    fn a_file_that_stops_reading_is_said_in_the_log_and_so_is_its_repair() {
+        const ROOT: &str = "CARAVAN_TEST_LOG_OF_THE_ENTRY";
+        if let Some(root) = std::env::var_os(ROOT) {
+            let proxy = over(Path::new(&root));
+            let files = [&proxy.config.proxies_file, &proxy.config.cloud_file, &proxy.config.secrets_file];
+            for text in ["{}", "", "", "{ }"] {
+                for file in files {
+                    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                    std::fs::write(file, text).unwrap();
+                }
+                drop(proxy.settings.current());
+            }
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("caravan-entry-log-{}", std::process::id()));
+        let (_, tests) = module_path!().split_once("::").unwrap();
+        let test = format!("{tests}::a_file_that_stops_reading_is_said_in_the_log_and_so_is_its_repair");
+        let mut again = std::process::Command::new(std::env::current_exe().unwrap());
+        let ran = again.args([&test, "--exact", "--nocapture"]).env(ROOT, &root).output().unwrap();
+        drop(std::fs::remove_dir_all(&root));
+        let log = String::from_utf8_lossy(&ran.stderr);
+        let mut said: Vec<&str> = log.lines().filter(|line| line.starts_with("settings: ")).collect();
+        said.sort_unstable();
+        let names = ["agent-proxies.json", "cloud-providers.json", "provider-secrets.json"];
+        let expected = names.map(|name| {
+            [
+                format!("settings: {name} does not read (the file is empty): what it said last stays in force"),
+                format!("settings: {name} reads again"),
+            ]
+        });
+        assert_eq!(said, expected.concat(), "{log}");
+    }
+
+    #[test]
+    fn the_state_file_says_where_the_entry_listens() {
+        let root = std::env::temp_dir().join(format!("caravan-state-door-{}", std::process::id()));
+        let proxy = over(&root);
         let path = &proxy.config.state_file;
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         proxy.write_state(&mut Draining::before(&proxy.config, || 100.0), &NextRows::default());

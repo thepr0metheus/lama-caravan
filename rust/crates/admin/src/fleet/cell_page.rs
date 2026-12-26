@@ -191,7 +191,7 @@ impl PageAsk<'_> {
     /// How long the scout gets to take the connection.
     const CONNECT: Duration = Duration::from_secs(10);
     /// The fields that stay here: the page's name is this controller's to read, and the door opens to its token alone.
-    const KEPT_HERE: [&'static str; 2] = ["host", "x-caravan-token"];
+    const KEPT_HERE: [&'static str; 3] = ["host", "x-caravan-token", "x-caravan-host"];
 
     /// Answers the request: passed on to the cell whole — its body, then the cell's answer, or a WebSocket's talk both ways — or
     /// refused in words. The connection ends with it, as the scout's door ends its own.

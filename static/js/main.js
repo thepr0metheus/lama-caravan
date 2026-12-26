@@ -20,6 +20,7 @@ import { ModelDisk } from "./model-disk.js";
 import { MachineDrawer } from "./machine-drawer.js";
 import { CellFit, MACHINE_PICK, MachineMap } from "./machine-head.js";
 import { PeakMark } from "./peak-mark.js";
+import { BuildEdit } from "./build-edit.js";
 import { BuildLimit } from "./build-limit.js";
 import { QUANT_CARD } from "./quant-card.js";
 import { PATH_LINE } from "./launch-path-line.js";
@@ -401,7 +402,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     parts: (cellId, kind) => MACHINE_BUILD.carryOf(cellId, kind),
   });
   new MachinePlanStart({
-    save: (body) => api("/api/topology/server-cell/save-config", { method: "POST", body: JSON.stringify(body) }),
+    save: async (body) => {
+      const answer = await api("/api/topology/server-cell/save-config", { method: "POST", body: JSON.stringify(body) });
+      BuildEdit.saySaved(answer);
+      return answer;
+    },
     act: (cellId, action) => cellServiceAction(cellId, action),
     phase: async (cellId) => { await refreshTopology().catch(() => {}); return phaseOf(cellId); },
     name: (cellId) => MACHINE_PICK.shownOf(cellId),

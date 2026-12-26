@@ -10,6 +10,7 @@ use crate::app::App;
 use crate::config::shown::sent_back::SentBack;
 use crate::config::shown::viewer::ViewerSight;
 use crate::fleet::cell_page::CellPages;
+use crate::nominations::Desk;
 use crate::store::auth::SessionInfo;
 use net::Closing;
 use plumbing::Log;
@@ -311,6 +312,14 @@ impl Guard {
             exchange.agent_unauthenticated();
             return Ok(false);
         }
+        if kind == Access::Judge {
+            // Before the body is read: whoever has no key of a judge who is at work hears one and the same answer.
+            exchange.reads_by(None);
+            exchange.close = true;
+            Desk::of(app, &exchange.field_or_empty("Authorization")).admits(app.now_whole())?;
+            exchange.close = false;
+            return Ok(true);
+        }
         if let Some(session) = app.session_of(exchange)? {
             return Ok(Self::account_may(app, exchange, &session, path, method));
         }
@@ -338,11 +347,13 @@ pub struct ServedOnce;
 impl ServedOnce {
     /// What the client reads back for `raw`, its request whole, served by `routes` over `app`. The connection ends when the request or
     /// its answer ends it (`Connection: close`); the client reads while the server writes, so a long answer cannot wait on a full socket.
+    /// It waits a minute: a request that takes 2 s of a free machine takes many times that beside other builds, and what hangs for good is
+    /// stopped by the runner of the tests.
     pub fn answer(app: &App, routes: &RouteTable, raw: &str) -> std::io::Result<String> {
         use std::io::{Read, Write};
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let mut client = TcpStream::connect(listener.local_addr()?)?;
-        client.set_read_timeout(Some(Duration::from_secs(10)))?;
+        client.set_read_timeout(Some(Duration::from_secs(60)))?;
         client.write_all(raw.as_bytes())?;
         let (served, _) = listener.accept()?;
         let reader = std::thread::spawn(move || {

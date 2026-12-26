@@ -56,7 +56,9 @@ export class CellMake {
     // report on that engine says the rest — the model's job, the memory it
     // holds, its size. The cell's own process holds no model: it is no CPU cell.
     const engineRunner = named.engine;
-    const engineModelName = named.engineModel;
+    // The engine lists the model of this run by its exact name. The form may already name the next one.
+    const liveName = engineRunner && s.phase === "running" ? String(s.cellMeta?.model || "").trim() : "";
+    const engineModelName = liveName || named.engineModel;
     const engineRep = engineRunner
       ? (Array.isArray(node.engines) ? node.engines : []).find((e) => String(e.kind || "") === engineRunner.id) || null
       : null;

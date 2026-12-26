@@ -48,6 +48,7 @@ import { pathToFileURL } from "node:url";
 const root = process.env.JS_ROOT;
 const { CellLog } = await import(pathToFileURL(root + "/cell-log.js").href);
 const en = (await import(pathToFileURL(root + "/i18n/en.js").href)).default;
+const { setLang } = await import(pathToFileURL(root + "/i18n.js").href);
 const { ApiRefusal } = await import(pathToFileURL(root + "/utils.js").href);
 const out = { en: Object.fromEntries(Object.entries(en).filter(([k]) => k.startsWith("cwLogTail") || k === "onlyAdminSees")) };
 
@@ -99,6 +100,13 @@ answers.push({ ok: false, error: "box: its scout 2.35.4 is older than 2.36.0" })
 out.refused = await log.load("c22001");
 answers.push({ ok: false });
 out.refusedBare = await log.load("c22001");
+// The machine's address is another one's by now (issue #771): the answer comes with a key, and the page has the words.
+out.refusedKeyed = [];
+for (const lang of ["ru", "en"]) {
+  await setLang(lang);
+  answers.push({ ok: false, error: "Studio: another machine answers at its address: Lab", key: "driverOtherMachine", params: { host: "Studio", other: "Lab" } });
+  out.refusedKeyed.push((await log.load("c22001")).error);
+}
 answers.push(new Error("Network down"));
 out.thrown = await log.load("c22001");
 // A viewer's page (issue #772): the controller says who reads a log, and another refusal of the same status is still a refusal.
@@ -369,6 +377,9 @@ def main():
           and got["refused"]["lines"] == ["the crash"],
           "отказ — его слова; negative: прочитанное раньше не стирается молча, состояние говорит «ошибка»")
     check(got["refusedBare"]["error"] == en["cwLogTailNone"], "отказ без слов — «The log could not be read», а не пусто")
+    check(got["refusedKeyed"] == ["По адресу машины «Studio» отвечает другая машина «Lab».",
+                                  "Another machine, Lab, answers at the address of Studio."],
+          "отказ с ключом внутри ответа (#771) — словами страницы, на языке читателя")
     check(got["thrown"]["state"] == "error" and got["thrown"]["error"] == "Network down", "исключение — его текст, тоже ошибкой")
     state, closed = got["closed"]
     check(state == "closed" and 'data-t-state="closed"' in closed and f'<p class="cw-empty">{esc(en["onlyAdminSees"])}</p></section>' in closed

@@ -110,6 +110,7 @@ export class TrainCommit {
       const body = { ...editor.request(draft), cacheModels: editor.inspection.server.cacheModels === true };
       const result = await editor.write("/api/topology/server-cell/save-config", body);
       if (result?.ok === false) throw result;
+      BuildEdit.saySaved(result);
       // The person may look at another assembly by now. The save is remembered all the same.
       run.save("train");
       run.note("train", TrainView.launch(draft));

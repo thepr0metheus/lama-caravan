@@ -10,6 +10,7 @@ use os::clock::Clock;
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::Duration;
 
@@ -62,6 +63,22 @@ impl Commands for SlowTool {
             drop(self.moved.wait_while(now, |now| *now == Asked::Waited).unwrap());
         }
         Err(NoAnswer::NotFound)
+    }
+}
+
+/// The cell's port is listened on by the process with this number, once there is one. It is no server of the scout's.
+#[derive(Default)]
+struct Taken(AtomicU32);
+
+impl Commands for Taken {
+    fn run(&self, argv: &[&str], _timeout: Duration) -> Result<Ran, NoAnswer> {
+        let said = match (argv.first(), self.0.load(Ordering::SeqCst)) {
+            (_, 0) => return Err(NoAnswer::NotFound),
+            (Some(&"ss"), pid) => format!("LISTEN 0 128 127.0.0.1:{PORT} *:* users:((\"other\",pid={pid},fd=3))\n"),
+            (Some(&"ps"), pid) if argv.get(2) == Some(&pid.to_string().as_str()) => "other-server --listen\n".to_string(),
+            _ => return Err(NoAnswer::NotFound),
+        };
+        Ok(Ran { code: Some(0), stdout: said, stderr: String::new() })
     }
 }
 
@@ -158,6 +175,56 @@ fn a_cell_stopped_while_its_files_come_leaves_nothing_however_it_starts() {
     }
 }
 
+/// The port is leased as the files begin to come, and for minutes nothing of the cell listens there. Another program that took it meanwhile is none of the cell's: the stop ends the start and leaves
+/// that program alone. It was refused, and the copying went on with nobody to end it.
+#[test]
+fn a_stop_ends_a_start_whose_port_another_program_took() {
+    for kind in [Kind::Own, Kind::Llama] {
+        let mut other = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        let port = Arc::new(Taken::default());
+        let rig = StopRig::with_tools("port-taken", kind, port.clone());
+        rig.starts(kind, MODEL, true);
+        let start = rig.start_under_way();
+        let mut marked = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        let process = rig.folder.path.join("proc").join(marked.id().to_string());
+        std::fs::create_dir_all(&process).unwrap();
+        std::fs::write(process.join("environ"), format!("{}={CELL}\0", HostProcesses::CELL_ENV)).unwrap();
+        port.0.store(other.id(), Ordering::SeqCst);
+        let stopped = rig.cells().stop(Some(CELL));
+        let ends = rig.ends(&start);
+        std::fs::remove_dir_all(&process).unwrap();
+        let lives = other.try_wait().unwrap().is_none();
+        other.kill().unwrap();
+        other.wait().unwrap();
+        let stopped_marked = Soon::comes(|| marked.try_wait().unwrap().is_some());
+        if !stopped_marked {
+            marked.kill().unwrap();
+            marked.wait().unwrap();
+        }
+        assert!(stopped_marked, "{kind:?}: the cell's marked process survived the stop");
+        assert_eq!((&stopped["ok"], &stopped["detail"]), (&json!(true), &json!("not running")), "{kind:?}: {stopped}");
+        assert!(ends && lives, "{kind:?}: the start ends: {ends}, the other program runs on: {lives}");
+        assert_eq!((rig.phase(), rig.cells().table.ports().len()), (None, 0), "{kind:?}: no cell, and no port of it");
+    }
+}
+
+/// With no start under way the port of the cell is its run's, one this scout lost track of: the stop cannot tell that whoever listens there is not it, and refuses.
+#[test]
+fn a_stop_of_no_start_does_not_say_stopped_while_its_port_is_listened_on() {
+    let other = std::process::id();
+    let port = Arc::new(Taken::default());
+    let rig = StopRig::with_tools("port-of-lost", Kind::Own, port.clone());
+    rig.starts(Kind::Own, MODEL, true);
+    let start = rig.start_under_way();
+    rig.cells().table.say(CELL, &json!({"phase": "error", "error": "it broke off"}));
+    port.0.store(other, Ordering::SeqCst);
+    let refused = rig.cells().stop(Some(CELL));
+    port.0.store(0, Ordering::SeqCst);
+    assert_eq!((&refused["ok"], &refused["listenerPid"]), (&json!(false), &json!(other)), "{refused}");
+    rig.cells().stop(Some(CELL));
+    assert!(rig.ends(&start));
+}
+
 #[test]
 fn a_cell_saved_and_started_again_while_its_files_come_goes_on_with_them() {
     for (kind, keeps) in [(Kind::Own, true), (Kind::Own, false), (Kind::Llama, true), (Kind::Llama, false)] {
@@ -215,9 +282,10 @@ fn a_process_made_while_a_stop_looked_for_one_is_stopped_too() {
         let cell = rig.cells().table.find(CELL).unwrap();
         tool.is(Asked::Stands);
         let (stopped, pid) = std::thread::scope(|scope| {
-            let turn = cell.one_start();
             let stop = scope.spawn(|| rig.cells().stop(Some(CELL)));
             tool.is_waited_for();
+            // The stop took its turn and paused while checking the port. Hold its last step until the process exists.
+            let turn = cell.one_start();
             tool.is(Asked::Answers);
             rig.controller.lets_all_go();
             let begun = Soon::comes(|| !rig.cells().records.get(CELL).is_empty());

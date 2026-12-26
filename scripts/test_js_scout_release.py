@@ -72,6 +72,8 @@ ONE_PROGRAM = {**OLD, "sameScout": True}
 #: A Mac whose kind the release carries no scout for: the delivery could not build it.
 NOT_FOR_A_MAC = {"release": None, "running": "old1", "platform": "darwin-arm64", "platforms": ["linux-x86_64"]}
 WAITING = {"ok": True, "commit": "new1", "restarting": False, "waiting": {"words": "box 1: not now: :22001 is loading", "retrySec": 120, "tries": 15}}
+#: The scout did not say who it is in time (issue #771): it is not busy, and the reason comes with the key of silence.
+SILENT = {**WAITING, "waiting": {**WAITING["waiting"], "words": "Studio does not answer: timed out", "key": "engineMachineSilent", "params": {"host": "Studio"}}}
 WAITS = {"ok": True, "commit": "new1", "restarting": True, "waitsFor": {"words": ["2 requests through the machine's entry"], "requests": 2, "mostSec": 600}}
 TRIES = 30
 #: The looks a watch adds for a scout that waits up to ten minutes for its requests: one every 2 s.
@@ -134,6 +136,14 @@ PINS = [
                  "said": [en("scoutUpdateWaiting", host="box 1", commit="new1", why="box 1: not now: :22001 is loading", minutes=2, total=30)],
                  "asked": [[en("scoutUpdateAsk", host="box 1", running="old1", commit="new1"), en("scoutUpdateOk")]], "pauses": 0}, ensure_ascii=False),
      "занятый скаут: контроллер спрашивает снова сам, сказано как часто и как долго; negative: «взял» не сказано, за отчётом не следим"),
+    ("a_silent_scout_is_said_to_be_silent_not_busy",
+     "",
+     f"await (async () => {{ const {{ setLang }} = await import(pathToFileURL(process.env.JS_ROOT + '/i18n.js').href); const said = [];"
+     f" for (const lang of ['ru', 'en']) {{ await setLang(lang); const seen = await pressed({{ answers: [{json.dumps(OLD)}], update: {json.dumps(SILENT)} }});"
+     " said.push([seen.outcome, seen.said, seen.pauses]); } return said; })()",
+     json.dumps([["waiting", ["Скаут на box 1 не ответил и new1 пока не взял. Контроллер спрашивает снова каждые 2 мин в течение 30 мин, пока от машины приходят отчёты."], 0],
+                 ["waiting", [en("scoutUpdateWaitingSilent", host="box 1", commit="new1", minutes=2, total=30)], 0]], ensure_ascii=False),
+     "скаут промолчал на вопрос, кто он (#771): сказано молчание, на языке читателя и без английской причины; negative: «занят» не сказано"),
     ("a_waiting_answer_without_figures_says_dashes",
      "",
      f"await (async () => {{ const seen = await pressed({{ answers: [{json.dumps(OLD)}], update: {{ ok: true, waiting: {{ words: 'not now' }} }} }}); return [seen.outcome, seen.said]; }})()",

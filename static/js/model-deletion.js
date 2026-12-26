@@ -115,7 +115,7 @@ export class ModelDeletion {
     if (!plan.files.length) return void this.page.tell(plan.notice());
     let preview = {};
     if (plan.cells.length) {
-      try { preview = await PoolQuestion.read(plan.cells.map(owner => owner.split(":").at(-1))); }
+      try { preview = await PoolQuestion.read(plan.cells.map(owner => owner.split(":").at(-1)), plan.files); }
       catch (error) { this.page.failed(error); return false; }
     }
     const question = plan.question(head, preview);

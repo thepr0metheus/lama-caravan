@@ -16,6 +16,7 @@ use crate::fleet::cell_doorway::CellDoorway;
 use crate::fleet::cell_talk::SavedLine;
 use crate::fleet::cell_words::CellWords;
 use crate::fleet::controller_machine::ControllerMachine;
+use crate::fleet::deleted_runs::DeletedRuns;
 use crate::fleet::launch_files::LaunchFiles;
 use crate::fleet::machine_cells::SlotModel;
 use crate::fleet::machine_runs::LastStops;
@@ -40,6 +41,7 @@ use std::sync::{Mutex, PoisonError};
 mod slot_facts;
 
 mod live;
+mod run_model;
 use live::LiveRow;
 
 /// What a parked cell's weights weigh on disk, for a while, and the memory the plan of its build calculates (`calc`, #712).
@@ -207,7 +209,7 @@ impl<'app> TopologyServer<'app> {
     /// board withholds such a start and says why (the review of !1202, finding 4). The last refused start stays `startRefusal`, history.
     /// With them, those at work that have still to say what they are (`FleetCells::unsaid`).
     fn fleet_servers(&self, config: &BuildFields) -> (Vec<Value>, Vec<String>) {
-        let (hosts, slots, lines, starts) = self.app.admin.change(|doc| {
+        let (hosts, slots, lines, starts, gone) = self.app.admin.change(|doc| {
             let (hosts, mut slots) = {
                 let mut topology = Topology::of(doc);
                 (topology.hosts().clone(), topology.slots().clone())
@@ -221,7 +223,7 @@ impl<'app> TopologyServer<'app> {
                     Coerce::put(slot, "config", Value::Object(EngineIds::slot_config(doc, &self.app.runners, slot).into_map()));
                 }
             }
-            (hosts, slots, lines, StartCards::read(self.app, doc))
+            (hosts, slots, lines, StartCards::read(self.app, doc), DeletedRuns::without_a_row(self.app, doc))
         });
         let models_dir = self.app.models_dir_of(config);
         let locations = ModelList::locations(self.app, false);
@@ -241,7 +243,7 @@ impl<'app> TopologyServer<'app> {
         let mut live_cells: Vec<String> = Vec::new();
         for client in hosts.values() {
             for node in &Self::nodes_of(client) {
-                if let Some(row) = Self::live_row_of(client, node, &slots) {
+                if let Some(row) = Self::live_row_of(client, node, &slots).filter(|row| !gone.contains(&row.cell)) {
                     live_cells.push(row.cell.clone());
                     let (said, silent) = self.live_row(&row, &reading);
                     servers.push(said);
@@ -426,6 +428,38 @@ mod tests {
             assert_eq!(said("c22007", word), said("c22008", word), "{word}: {rows}");
         }
         assert_eq!(said("c22007", "modelPath"), json!("maker/Second"), "not the file of the engine before: {rows}");
+    }
+
+    /// Issue #772: the settings name no model and the record still names one, as a release of before left it. The form of the build shows no model and
+    /// its start is refused: its row says the same, whether the build stands or its start failed. A typed command has no field of a model, and its record's
+    /// word is its model.
+    #[test]
+    fn a_build_whose_settings_name_no_model_has_none_in_its_row() {
+        let folder = TestFolder::new("row-no-model");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        let typed = json!({"RUNNER": "custom", "CELL_KIND": "command", "COMMAND": "/srv/run --threads 8"});
+        for (config, model, phase) in [
+            (json!({"RUNNER": "vllm", "VLLM_MODEL": ""}), "", "reserved"),
+            (json!({"RUNNER": "llama-server", "MODEL_FILE": ""}), "", "reserved"),
+            (json!({"RUNNER": "llama-server", "CTX_SIZE": "8192"}), "", "reserved"),
+            (typed, "first.gguf", "stopped"),
+        ] {
+            app.admin.saving(|doc| {
+                let mut topology = Topology::of(doc);
+                let node = json!({"id": "c22007", "port": 22007, "phase": "error", "running": false});
+                topology.hosts().insert("box".to_string(), json!({"id": "box", "ip": "127.0.0.1", "llamaNodes": [node]}));
+                for id in ["c22007", "c22008"] {
+                    topology.put_slot(id, json!({"hostId": "box", "model": "maker/first.gguf", "config": config}));
+                }
+            });
+            let rows = TopologyServer::of(&app).state()["llamaServers"].clone();
+            let row = |id: &str| rows.as_array().unwrap().iter().find(|row| row["id"] == id).unwrap().clone();
+            let path = if model.is_empty() { "" } else { "maker/first.gguf" };
+            for id in ["slot:c22008", "remote:c22007"] {
+                assert_eq!((&row(id)["model"], &row(id)["modelPath"]), (&json!(model), &json!(path)), "{id}: {config}");
+            }
+            assert_eq!(row("slot:c22008")["phase"], json!(phase), "{config}");
+        }
     }
 
     /// Issue #772: of a start a machine names what was asked for, and of a command the first letters of its line. The row of a cell with a record names

@@ -114,3 +114,38 @@ fn checks_nightly_queue_drops_a_mark_added_after_planning_before_asking_the_mach
     }
     panic!("the already answered item is still in the queue");
 }
+
+#[test]
+fn checks_take_a_loop_inside_the_file_for_the_build_whose_line_names_no_count() {
+    let person = json!({"file":"Blue","engine":"toy","thinking":true,"passes":3,"builtIn":true});
+    let build =
+        json!({"cell":"a","auto":true,"file":"Blue","engine":"toy","thinking":true,"passes":0,"builtIn":false,"passChoices":[]});
+    let with = |row: &Value, said: &Value| {
+        let mut row = row.clone();
+        said.as_object().unwrap().iter().for_each(|(k, v)| row[k] = v.clone());
+        row
+    };
+    let (taken, variant, group) = (json!({"cell":"a"}), json!({"reason":"variant"}), json!({"reason":"group"}));
+    for (of_person, of_build, expected) in [
+        (json!({}), json!({}), &taken),
+        (json!({}), json!({"passes":null}), &taken),
+        // The number is said by the line, or by a switch of the engine.
+        (json!({}), json!({"explicitPasses":true}), &variant),
+        (json!({}), json!({"passes":2}), &variant),
+        (json!({}), json!({"engine":"other"}), &group),
+        (json!({}), json!({"file":"Green"}), &group),
+        (json!({}), json!({"thinking":false}), &group),
+        // An engine with a choice is told the number, as before.
+        (json!({"passes":5}), json!({"passChoices":[2,3,4]}), &variant),
+        (json!({"builtIn":false}), json!({}), &variant),
+        // Nobody named the count.
+        (json!({"passes":null}), json!({}), &variant),
+        (json!({"reasoning":"long"}), json!({}), &variant),
+        // The file's name tells of the loop: whatever the line says, as before.
+        (json!({}), json!({"builtIn":true,"passes":null}), &taken),
+        (json!({}), json!({"builtIn":true,"passes":null,"explicitPasses":true}), &taken),
+    ] {
+        let (person, build) = (with(&person, &of_person), with(&build, &of_build));
+        assert_eq!(Plan::offer(&person, &json!({"a":build}), &|_, _| true), *expected, "{person} {build}");
+    }
+}

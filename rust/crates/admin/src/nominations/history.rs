@@ -186,7 +186,9 @@ impl Change<'_> {
             return Err(Self::bad("change"));
         }
         let mut since = changes.iter().skip(start);
-        let c = since.next().filter(|c| c["action"] != "delete").ok_or_else(|| Self::bad("change"))?;
+        // What was deleted for good is not in the book any more, and what the caravan wrote of the judges stands beside its answers.
+        let lasting = |c: &Value| ["delete", "judged", "unanswered"].iter().any(|op| c["action"] == *op);
+        let c = since.next().filter(|c| !lasting(c)).ok_or_else(|| Self::bad("change"))?;
         if let Some(later) = since.rev().find(|later| Self::conflicts(c, later)) {
             let who = later["by"]["name"].as_str().or_else(|| later["by"]["user"].as_str()).ok_or_else(Book::unavailable)?;
             let at = later["at"].to_string();

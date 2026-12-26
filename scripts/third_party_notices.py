@@ -11,8 +11,8 @@ build tools, the packages for other systems), so that the file covers the lock w
 What is compiled is asked of cargo, never guessed, and offline:
 - `cargo tree --locked --offline --target <machine> -p <program> -e normal` names the crates a program links, its features resolved as
   `cargo build` resolves them; `-e normal,build` adds the build tools. `cargo metadata`'s own graph does not do: it draws an optional
-  dependency that a feature names weakly (`aho-corasick?/std` in regex) as an edge though nothing turns it on, and would list a crate
-  no program builds.
+  dependency that a feature names weakly (`aho-corasick?/std` in regex) as an edge for the scout too, which does not turn it on, and would
+  list a crate that program does not have.
 - `cargo metadata --format-version 1 --locked --offline --filter-platform <machine>` says each crate's licence, repository and folder;
   the texts are read from the crate's own files in cargo's registry (LICENSE*, LICENCE*, COPYING*, NOTICE*, UNLICENSE*, COPYRIGHT*,
   and the file `license-file` names). A crate the cache lacks stops the run: `cargo fetch --locked` brings every machine's crates.

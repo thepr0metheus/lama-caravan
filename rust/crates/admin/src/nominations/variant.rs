@@ -3,9 +3,10 @@
 //!
 //! What a check does, for every participant whose build is known, with a loop or without:
 //!
-//! 1. `start(cell, passes)`, or `start_saved(cell)` for a participant whose number nobody knows (`passes` is null): the check asks for the build. It
-//!    answers at once and waits for no load. The number the build is saved with starts it as it is saved, and so does any number of a build whose file
-//!    loops by itself and whose engine reads no count (`builtIn` with no `passChoices`): there is one participant of it.
+//! 1. `start(cell, passes)`, or `start_saved(cell)` for a participant whose number nobody knows (`passes` is null), or whose number is that of the loop
+//!    inside the file (`Plan::as_saved`): the check asks for the build. It answers at once and waits for no load. The number the build is saved with starts
+//!    it as it is saved, and so does any number of a build whose file loops by itself and whose engine reads no count (`builtIn` with no `passChoices`):
+//!    there is one participant of it.
 //! 2. `ready(cell)` before a question, once a second while the model answers it, and once more 3 s after the end of the answer, before it is kept. The
 //!    group looks once a second, and of a short request it knows only that it was answered: it says so for 5 s from then on. A look more than 3 s ago is no
 //!    word on who waits, and it says `false` then: the groups stand still while a machine takes the start of a model for one of them. Of a model that
@@ -323,7 +324,7 @@ mod tests {
         let offer = |cell: &str| {
             let builds = Builds::snapshot(app);
             let id = builds[cell]["id"].as_str().unwrap();
-            Checks::page(app, &json!({}), &builds)["offers"][id].clone()
+            Checks::page(app, &json!({}), &json!({}), &builds)["offers"][id].clone()
         };
         for version in ["", "2.87.0"] {
             app.admin.saving(|doc| doc["topology"]["hosts"]["hotel"]["scoutVersion"] = json!(version));

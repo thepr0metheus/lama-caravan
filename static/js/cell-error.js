@@ -1,4 +1,5 @@
 import { CaravanIcon } from "./caravan-icons.js";
+import { CHAT_TEMPLATE_FIELD } from "./constants.js";
 import { HiddenWords } from "./hidden-words.js";
 import { errorWords, t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
@@ -10,13 +11,25 @@ export class CellError {
   // a death with no reason in the log — "Model loading failed" said of a cell
   // that had served for hours.
   static EXIT_WORDS = /^(died of SIG[A-Z0-9]+|exited \(code -?\d+\)|ended with an unknown exit code)/;
+  // llama.cpp names the option whose file it could not open, so the line says it of the path of that start, whatever the settings say now.
+  static TEMPLATE_WORDS = /--chat-template-file.*failed to open file '(.+)'/i;
+
+  /** The file of the chat template the build of `config` names; "" where it names none. */
+  static templateOf(config) { return String(config?.[CHAT_TEMPLATE_FIELD] || "").trim(); }
+
+  /** The chat template the log's line `raw` says could not be opened: the one the build names, or the one of the engine's own words. "" — another file. */
+  static lostTemplate(raw, config) {
+    const path = CellError.templateOf(config);
+    return path && raw.includes(path) ? path : CellError.TEMPLATE_WORDS.exec(raw)?.[1] || "";
+  }
 
   // What a start died of, in words — the one place that says it: the card's error block, the ⚠ of the attempt the watchdog is bringing back,
   // and the cell's log line all ask this and nothing else. `raw` is the reason the scout read off the log, `tail` the last lines of the run
   // that died. Returns { friendly, hint, raw }, friendly the short reason in the reader's language. A table of the kinds a start dies of used
   // to sit beside this and word them for the ⚠ — one sentence for "model", whatever the log said; issue #161 is what that cost.
+  // `config` is the build's: the chat template it names, which its machine does not have, is no missing model (issue #772).
   // `hidden`: what the process wrote is an administrator's to read (issue #772). No cause is guessed from a mark, and `friendly` says who sees it.
-  static classify(raw, tail = "") {
+  static classify(raw, tail = "", config = null) {
     if (HiddenWords.is(raw) || HiddenWords.is(tail)) return { friendly: t("onlyAdminSees"), hint: "", raw: "", hidden: true };
     // The cause is often NOT the line the scout picked: llama.cpp says it, then ends with "exiting due
     // to model loading error", and that last line is what a card showed. The crashed run's last lines
@@ -87,6 +100,8 @@ export class CellError {
     // model that did not fit all read «file missing — re-download it». A missing file says itself: «No such file or directory», «failed to
     // open». What says nothing of itself stays the general «Model loading failed».
     if (r.includes("no such file") || r.includes("failed to open")) {
+      const lost = CellError.lostTemplate(raw, config);
+      if (lost) return { friendly: t("llamaErrTemplate", { path: lost }), hint: "", raw };
       return { friendly: t("llamaErrNotFound"), hint: t("llamaErrNotFoundHint"), raw };
     }
     // Generic
@@ -95,9 +110,9 @@ export class CellError {
 
   /** What the cell died of, in the words of `classify`: of the cause alone. The scout writes behind it why it raises the cell no more, or why the start after
    *  the fall made no process, and words of a cause read off either would name another one (#755, #772). */
-  static fell({ lastError, crash }) {
+  static fell({ lastError, crash, slotConfig }) {
     const cause = ((crash?.refused || crash?.startFailed) && crash.reason) || lastError;
-    const result = CellError.classify(cause, crash?.tail);
+    const result = CellError.classify(cause, crash?.tail, slotConfig);
     return result.hidden || crash?.startFailed || HiddenWords.is(lastError) ? result : { ...result, raw: lastError };
   }
 
@@ -124,9 +139,9 @@ export class CellError {
   /** Every word the pages say of a failure of the cell `s`, as one key: what it died of and the last lines of that run, how many times it fell and when, why its machine
    *  does not start it again, why its last start made no process and which start it owes, what the attempt before died of, a broken cell's own words. A page drawn once draws the cell anew when the key moves
    *  (topology-render.js `topologyStructureParts`, issue #764), so a figure that moves with every reading of a machine has no place in it. */
-  static fingerprint({ lastError, crash, status }) {
+  static fingerprint({ lastError, crash, status, slotConfig }) {
     const { count, at, reason, tail, refused, startFailed, retryTry } = crash || {};
-    return JSON.stringify([lastError || "", count, at, reason, tail, refused, startFailed, retryTry, status?.lastError, status?.error]);
+    return JSON.stringify([lastError || "", count, at, reason, tail, refused, startFailed, retryTry, status?.lastError, status?.error, CellError.templateOf(slotConfig)]);
   }
 
   constructor(card) {

@@ -67,8 +67,8 @@ export class NominationWords {
     const count = Counting.of(lang);
     return t("nomSeconds", { n: Number.isInteger(seconds) ? count.figure(seconds) : count.tenth(seconds) });
   }
-  mark(key) { return t(({ yes:"nomRight", no:"nomWrong", timeout:"nomLate", format:"nomFormat", pending:"nomJudge" })[key] || "nomSkip"); }
-  state(key) { return t(({ yes:"nomPass", no:"nomFail", part:"nomSome", none:"nomUntested" })[key]); }
+  mark(key) { return t(({ yes:"nomRight", no:"nomWrong", timeout:"nomLate", format:"nomFormat", pending:"nomWaits" })[key] || "nomSkip"); }
+  state(key) { return t(({ yes:"nomPass", no:"nomFail", part:"nomSome", none:"nomUntested", wait:"nomWaits" })[key]); }
   symbol(key) {
     const icon = { yes:"done", no:"close", part:"more" }[key];
     return icon ? `<strong class="nm-${key}" aria-label="${esc(this.state(key))}">${CaravanIcon.html(icon, 14)}</strong>` : "";

@@ -252,6 +252,14 @@ impl Locations {
         Some(Located { rel: rel.to_string(), place: Place::Missing, path: local, store: None, size: 0 })
     }
 
+    /// A file or a whole checkpoint folder. The slash keeps a sibling with a longer name out.
+    pub(crate) fn holds(&self, place: &str, root: &Path) -> bool {
+        let folder = format!("{place}/");
+        self.index.contains_key(place)
+            || self.index.range(folder.clone()..).next().is_some_and(|(name, _)| name.starts_with(&folder))
+            || root.join(place).exists()
+    }
+
     /// (rel, store, file) for every file a usable library holds, by path.
     pub fn library_entries(&self) -> impl Iterator<Item = (&String, &LibraryStore, &LibraryFile)> {
         self.index.iter().map(|(rel, (store, file))| (rel, store, file))

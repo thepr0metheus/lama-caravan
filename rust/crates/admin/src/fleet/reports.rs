@@ -1,5 +1,6 @@
 //! What a scout says about its machine, and the machines as the board reads them: the reports.
 
+use super::deleted_runs::DeletedRuns;
 use super::launch_files::LaunchFiles;
 use super::load_failures::LoadFailures;
 use super::machine_models::MachineModels;
@@ -113,6 +114,30 @@ impl<'app> FleetReads<'app> {
         Self { app }
     }
 
+    /// A heartbeat can be in flight for five seconds (scout Heartbeat::TIMEOUT) when a stop pulls a newer state (#772).
+    /// Compare only times from that machine. After the flight window accept a clock set back, and never guess at equal or absent times.
+    /// A record kept in the time ahead (an age below zero) says that the controller's own clock was set back: nothing is late by it.
+    fn late(before: &Value, report: &Value, now: i64) -> bool {
+        const FLIGHT: i64 = 5;
+        let older = CardsRead::said_at(before).zip(CardsRead::said_at(report)).is_some_and(|(last, said)| said < last);
+        older && HostRecord::liveness(before, now, FLIGHT).1.is_some_and(|age| (0..=FLIGHT).contains(&age))
+    }
+
+    /// Whether the controller holds this machine and, if its report is late, the newer answer to keep.
+    fn prepare(&self, id: &str, report: &mut Value, now: i64) -> (bool, Option<Value>) {
+        self.app.admin.read(|doc| {
+            let Some(before) = doc.get("topology").and_then(|topology| topology.get("hosts")?.get(id)) else {
+                return (false, None);
+            };
+            if Self::late(before, report, now) {
+                return (true, Some(before.clone()));
+            }
+            // Say the same start before the journal reads it. A late report of a young run could name another run (#781).
+            HostReport::steady(before, report);
+            (true, None)
+        })
+    }
+
     /// Stores what a scout says about its machine; `None` for a machine this controller does not hold when `only_known`. In memory: the
     /// file takes the report with the writer's next pass only when it changed what the machine is — a machine first heard of, a cell
     /// that started, a setting — and never for its figures alone (`HostFigures`), which the next report brings again within seconds. A run
@@ -124,17 +149,12 @@ impl<'app> FleetReads<'app> {
         let now = self.app.now_whole();
         let mut report = HostReport::of(payload, now)?;
         let id = Coerce::text(report.get("id"));
+        let (known, late) = self.prepare(&id, &mut report, now);
+        if late.is_some() || (only_known && !known) {
+            return Ok(late);
+        }
         let rows = ModelList::of(self.app).last();
         let loads = LoadFailures::new(&self.app.runners, rows.as_deref().map(Vec::as_slice), now);
-        // A start the report says again is as the record before has it, before anybody reads it: to the record of runs the late report of a
-        // young run would name another run (#781).
-        let known = self.app.admin.read(|doc| {
-            let before = doc.get("topology").and_then(|topology| topology.get("hosts")?.get(&id));
-            before.inspect(|before| HostReport::steady(before, &mut report)).is_some()
-        });
-        if only_known && !known {
-            return Ok(None);
-        }
         // Before the document takes the report, and not under its lock: the record of runs has one of its own.
         let followed = MachineRuns::of(self.app, now).follow(&id, &report)?;
         // The table is the program's own text: one that does not read is its defect, said with every report it costs a measurement.
@@ -142,11 +162,15 @@ impl<'app> FleetReads<'app> {
             .inspect_err(|error| Log::line(&format!("[runs] {id}: no run measured: {}", error.message)))
             .ok();
         let held = self.app.admin.change(|doc| {
+            // The pull may have landed while the journal was being written. Check again before replacing the board.
+            if let Some(newer) = Topology::of(doc).hosts().get(&id).filter(|old| Self::late(old, &report, now)) {
+                return Err(Some(newer.clone()));
+            }
             super::cell_outputs::CellOutputs::discard_late_copies(doc, &id, &mut report);
             let mut topology = Topology::of(doc);
             let hosts = topology.hosts();
             if only_known && !hosts.contains_key(&id) {
-                return None;
+                return Err(None);
             }
             let previous = hosts.get(&id).cloned().unwrap_or_else(|| json!({}));
             if let Some(first) = previous.get("firstSeen").filter(|first| Coerce::truthy(Some(*first))) {
@@ -172,10 +196,11 @@ impl<'app> FleetReads<'app> {
             // The memory of the loads reads the versions chosen for the machine and the engines added by link beside the topology.
             loads.follow(doc, &id, &before, &own);
             ModelFits::followed(doc, &self.app.runners, &fresh);
-            Some(previous)
+            Ok(previous)
         });
-        let Some(previous) = held else {
-            return Ok(None);
+        let previous = match held {
+            Ok(previous) => previous,
+            Err(kept) => return Ok(kept),
         };
         self.told(&id, payload, &previous, &report);
         Ok(Some(report))
@@ -195,6 +220,7 @@ impl<'app> FleetReads<'app> {
             Log::line(&format!("[cells] {id}: the cells its scout keeps were not read: {}", error.message));
         }
         ScoutFollow::heard(self.app, id, report);
+        DeletedRuns::heard(self.app, id, report);
     }
 
     /// Fresh state pulled from each machine's scout between its heartbeats.
@@ -327,6 +353,65 @@ mod tests {
             "llamaNodes": [{"id": "c22004", "running": phase == "running", "phase": phase, "genTps": load}],
             "modelCache": {"keep": 1, "dir": dir, "dirChosen": true},
         })
+    }
+
+    /// #772: a heartbeat sent before the stop arrives after the state requested at its confirmation.
+    #[test]
+    fn a_late_heartbeat_cannot_restart_a_stopped_cell() {
+        let folder = crate::tests::TestFolder::new("reports-stop");
+        let clock = crate::tests::HandClock::at(1_000);
+        let app = crate::tests::TestApp::with_clock(&folder.path, &[], clock.clone());
+        let reads = FleetReads::of(&app);
+        let at = |phase: &str, when: i64| {
+            let mut said = report(1.0, "/a", phase);
+            said["time"] = json!(when);
+            said["gpusReadAt"] = json!(when);
+            said
+        };
+        let running = at("running", 500);
+        reads.record(&running, false).unwrap();
+        let stopped = HostReport::of_state(&at("idle", 503), "http://a:1", 1_000);
+        let kept = reads.record(&stopped, true).unwrap().unwrap();
+        clock.pass(3);
+        assert_eq!(reads.record(&running, false).unwrap().unwrap(), kept);
+        assert_eq!(app.admin.read(|doc| doc["topology"]["hosts"]["box"].clone()), kept);
+        let phase = |said: Value| reads.record(&said, true).unwrap().unwrap()["llamaNodes"][0]["phase"].clone();
+        assert_eq!(phase(at("running", 503)), "running", "a real start within the same second");
+        assert_eq!(phase(at("idle", 504)), "idle");
+        clock.pass(6);
+        assert_eq!(phase(at("running", 100)), "running", "the scout clock moved back");
+        assert_eq!(phase(report(1.0, "/a", "idle")), "idle", "an old scout reports no clock");
+        assert_eq!(phase(at("running", 110)), "running");
+        clock.put(-3_600);
+        assert_eq!(
+            phase(at("idle", 110 - 3_600 + 1)),
+            "idle",
+            "the clocks of the machine and of the controller moved back an hour"
+        );
+    }
+
+    /// #772: a report is late only while it may have been on its way when the newer one was kept, five seconds at the most. A record kept in the time ahead says
+    /// that the controller's clock was set back: with the machine's set back too each of its reports looks older, and the board stood still for that long.
+    #[test]
+    fn a_report_is_late_only_while_it_may_have_been_on_its_way() {
+        for (age, last, said, late, why) in [
+            (0, Some(503), Some(500), true, "the newer one was kept in this very second"),
+            (5, Some(503), Some(500), true, "a heartbeat waits as long"),
+            (6, Some(503), Some(500), false, "none waits longer: the machine's clock was set back"),
+            (-1, Some(503), Some(500), false, "kept a second ahead: the controller's clock was set back"),
+            (-3600, Some(4_100), Some(500), false, "both clocks were set back an hour"),
+            (0, Some(500), Some(500), false, "the same second is no order"),
+            (0, Some(500), Some(503), false, "a newer one"),
+            (0, None, Some(500), false, "a scout of before, which said no moment"),
+            (0, Some(503), None, false, "and one that says none now"),
+        ] {
+            let record = json!({"lastSeen": 10_000 - age, "time": last});
+            assert_eq!(FleetReads::late(&record, &json!({"time": said}), 10_000), late, "{why}");
+        }
+        assert!(
+            !FleetReads::late(&json!({"time": 503}), &json!({"time": 500}), 10_000),
+            "a record of the file, not heard since the start"
+        );
     }
 
     /// Issue #735: the board's read of the machines took the document as a change. Every reading then marked it changed, and its writer

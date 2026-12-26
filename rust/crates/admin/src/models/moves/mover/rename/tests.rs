@@ -162,7 +162,7 @@ fn a_new_path_taken_after_the_plan_keeps_the_old_one_and_names_nothing_new() {
 /// changes, and says the build.
 #[test]
 fn a_path_named_in_a_text_after_the_plan_keeps_its_place() {
-    let rig = library("rename-own-words");
+    let rig = library("rename-late-own-words");
     let job = planned(&rig, LIBRARY, FROM, TO);
     rig.a_stopped_cell_with(json!({"EXTRA_ARGS": format!("--model-draft /mnt/models/{FIRST}")}));
     let done = rig.run(job);

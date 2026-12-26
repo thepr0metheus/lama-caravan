@@ -80,7 +80,7 @@ export class NominationCheck {
     const free = this.people.filter(p => !this.offers[p.id].reason);
     const ids = group => group.map(p => p.id);
     this.who = new Set(ids(free).filter(id => previous.participants?.includes(id)));
-    this.picks = { new:ids(free.filter(p => !scores.some(s => s.participant === p.id && s.asked))),
+    this.picks = { new:ids(free.filter(p => !scores.some(s => s.participant === p.id && (s.asked || s.waiting)))),
       stale:ids(free.filter(p => scores.some(s => s.participant === p.id && s.stale))), all:ids(free) };
     const quick = [["new","nomUntested"],["stale","nomOutdated"],["all","nomEveryone"]].map(([key,label]) =>
       this.picks[key].length ? this.button("select",t(label)+" · "+this.picks[key].length,key) : "").join("");

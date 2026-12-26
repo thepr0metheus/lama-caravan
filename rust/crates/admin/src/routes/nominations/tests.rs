@@ -588,3 +588,52 @@ fn checks_reject_a_second_run_and_explain_a_restart() {
     assert_eq!(status["done"], 0);
     assert!(status.get("queue").is_none());
 }
+
+impl Stand {
+    /// The offer of a check to a participant whose loop of `passes` a person found inside the file of the first build.
+    fn offer_of_a_loop_inside(&self, passes: u64, then: impl FnOnce()) -> (Value, Value) {
+        self.edit_book("tasks", json!({"nomination":"code","add":[{"text":"Add two ones","answer":"2"}]}));
+        let named = self.edit_book("participants", json!({"cell":"c00000000","passes":passes,"builtIn":true}));
+        then();
+        let check = self.page()["check"].clone();
+        (named["participant"].clone(), check)
+    }
+}
+
+#[test]
+fn checks_offer_a_model_whose_name_does_not_tell_of_the_loop_inside() {
+    let s = Stand::new("loop-inside");
+    s.launches("Lake/default/sky.gguf", "llama-server", &[""]);
+    let (id, check) = s.offer_of_a_loop_inside(3, || {});
+    let offer = &check["offers"][id.as_str().unwrap()];
+    assert_eq!((&offer["reason"], &offer["cell"]), (&Value::Null, &json!("c00000000")), "{offer}");
+    assert_eq!((&offer["newCount"], &check["newCount"]), (&json!(1), &json!(1)), "the night has its task to ask");
+    let listed = s.page()["participants"].clone();
+    assert!(listed.as_object().unwrap().keys().eq([id.as_str().unwrap()]), "one row of both: {listed}");
+    let start = json!({"action":"start","participants":[id],"nominations":["code"],"when":"now","revision":2});
+    assert_eq!(s.as_admin("POST", "/api/nominations/check", Some(start)).0, 200);
+}
+
+#[test]
+fn checks_do_not_take_a_loop_inside_the_file_for_a_build_that_names_its_own() {
+    for (runner, line) in [("llama-server", "--loop-passes 3"), ("strata", "")] {
+        let s = Stand::new("loop-named");
+        s.launches("Lake/default/sky.gguf", runner, &["", line]);
+        let leaves = || {
+            s.app.admin.change(|doc| doc["topology"]["onDemandGroups"]["g"]["cellIds"] = json!(["c00000001"]));
+        };
+        let (id, check) = s.offer_of_a_loop_inside(5, leaves);
+        assert_eq!(check["offers"][id.as_str().unwrap()]["reason"], "variant", "{runner}: {check}");
+        assert_eq!(check["newCount"], 1, "{runner}: of the build itself");
+    }
+}
+
+#[test]
+fn checks_do_not_take_a_loop_inside_the_file_for_the_same_file_on_another_engine() {
+    let s = Stand::new("loop-elsewhere");
+    let file = "Lake/default/sky.gguf";
+    s.launches(file, "llama-server", &[""]);
+    let (id, check) = s.offer_of_a_loop_inside(3, || s.launches(file, "strata", &[""]));
+    assert_eq!(check["offers"][id.as_str().unwrap()]["reason"], "group", "{check}");
+    assert_eq!(check["newCount"], 1, "of the build itself");
+}

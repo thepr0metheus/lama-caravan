@@ -452,7 +452,7 @@ fn a_start_beside_the_run_just_opened_goes_by_the_word_asked_for_it() {
 /// report names a run on the card, and the rule gave it to NEXT. ON keeps its card, and its turn begins anew.
 #[test]
 fn a_run_started_again_by_hand_keeps_its_card_and_the_waiting_one_waits() {
-    let stand = Stand::measured_pair("again-by-hand", 1_000.0);
+    let stand = Stand::measured_pair("again-by-hand-waited-for", 1_000.0);
     stand.says(&[Run(ON, 70, 40, Some(10))], 1_000, 0);
     stand.seconds(1, &WAITS);
     let hand = stand.by_hand(ON);

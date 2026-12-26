@@ -268,6 +268,79 @@ fn a_cell_that_takes_no_more_is_heard_to_the_end_of_its_answer() {
     way.ends("the end of an answered passage");
 }
 
+/// It refuses a request it takes none of, and its connection stays open.
+#[test]
+fn a_cell_that_answers_over_a_request_it_does_not_take_is_heard_while_it_stays() {
+    const REFUSAL: &[u8] = b"HTTP/1.1 413 Payload Too Large\r\n\r\n";
+    let mut way = Way::of(Patience { grace: NEVER, unheard: NEVER, ..Patience::USUAL });
+    way.asker.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+    way.asker.write_all(&vec![7u8; 48 * MIB]).unwrap();
+    way.cell.write_all(REFUSAL).unwrap();
+    let mut answer = vec![0u8; REFUSAL.len()];
+    way.asker.read_exact(&mut answer).unwrap();
+    assert_eq!(answer, REFUSAL);
+    assert!(!way.passing.is_finished(), "it may say more");
+}
+
+#[test]
+fn the_end_of_a_request_is_said_after_its_last_bytes_however_late_they_are_taken() {
+    let mut way = Way::of(Patience { grace: NEVER, ..Patience::USUAL });
+    way.asker.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+    way.asker.write_all(&vec![7u8; 24 * MIB]).unwrap();
+    way.asker.shutdown(Shutdown::Write).unwrap();
+    // The end is seen here long before the cell takes the first byte.
+    Way::rests(0.3);
+    let mut taken = Vec::new();
+    way.cell.read_to_end(&mut taken).unwrap();
+    assert_eq!(taken.len(), 24 * MIB, "and then the end");
+    way.cell.write_all(b"done").unwrap();
+    way.cell.shutdown(Shutdown::Write).unwrap();
+    let mut answer = String::new();
+    way.asker.read_to_string(&mut answer).unwrap();
+    assert_eq!(answer, "done");
+}
+
+/// The grace is for what the asker takes. What the cell takes of the request says nothing of whether anybody waits for the answer.
+#[test]
+fn a_cell_that_takes_the_rest_of_a_request_does_not_keep_an_asker_that_left() {
+    const LONG: usize = 48 * MIB;
+    let clock = HandClock::at(1_000);
+    let mut way = Way::by(Arc::clone(&clock) as Arc<dyn Clock>, Patience { grace: 0.5, ..Patience::USUAL });
+    way.asker.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+    way.asker.write_all(&vec![7u8; LONG]).unwrap();
+    drop(std::mem::replace(&mut way.asker, pair().0));
+    // Its end is seen here while the cell takes nothing yet.
+    Way::rests(0.3);
+    let (mut taken, mut chunk) = (0, vec![0u8; MIB]);
+    // A tenth of a second for each piece: the grace is over after some of them, and the whole would take ten graces. What a cell takes in one go is handed
+    // on in one go, so between two pieces the way has a moment to fill up.
+    while let Ok(count @ 1..) = way.cell.read(&mut chunk) {
+        taken += count;
+        clock.sleep(Duration::from_millis(100 * count as u64 / MIB as u64));
+        Way::rests(0.005);
+    }
+    assert!(taken < LONG, "the cell was let take all of it, for nobody");
+    way.ends("the end of a passage nobody waits for");
+}
+
+/// Nothing moves, so nothing is done: the wait is the system's.
+#[test]
+fn a_silent_passage_spends_no_processor() {
+    let ((asker, near_asker), (near_cell, cell)) = (pair(), pair());
+    let clock = SystemClock::new();
+    let passage = Passage::between(&near_asker, &near_cell, Vec::new(), &clock, Patience { grace: 0.05, ..Patience::USUAL });
+    let leaving = std::thread::spawn(move || {
+        Way::rests(1.0);
+        drop(asker);
+    });
+    let before = clock.thread_cpu().unwrap();
+    passage.run();
+    let spent = clock.thread_cpu().unwrap() - before;
+    assert!(spent < 0.02, "a second of silence took {spent} s of the processor");
+    leaving.join().unwrap();
+    drop(cell);
+}
+
 /// A request past what is held here: the asker cannot be read on, so its end cannot be seen.
 #[test]
 fn an_asker_past_the_hold_is_let_go_once_nothing_moved_for_long_enough() {

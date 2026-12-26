@@ -14,6 +14,22 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// Keep starts from adopting a process that a stop is still ending, including during its final sweep.
+struct StopTurn<'a>(&'a Cell);
+
+impl<'a> StopTurn<'a> {
+    fn begins(cell: &'a Cell) -> Self {
+        *cell.one_start() += 1;
+        Self(cell)
+    }
+}
+
+impl Drop for StopTurn<'_> {
+    fn drop(&mut self) {
+        *self.0.one_start() -= 1;
+    }
+}
+
 impl Cells {
     /// Stops one cell (`id`) or every cell, and says how each went.
     pub fn stop(&self, id: Option<&str>) -> Value {
@@ -25,6 +41,7 @@ impl Cells {
         let mut own: BTreeSet<PathBuf> = BTreeSet::new();
         for id in &ids {
             let cell = self.table.at(id);
+            let _stop = StopTurn::begins(&cell);
             // The port its run holds, or, for a cell this scout holds no run of, the one its record says: what a process it lost track of may still serve.
             let port = cell.port().or_else(|| CellRecords::port_of(&self.records.get(id)));
             let mut result = self.end_run(id, &cell, port);
@@ -86,7 +103,7 @@ impl Cells {
         let scope = cell.process.status().get("pid").and_then(Value::as_i64).and_then(|pid| self.processes.scope_of(pid));
         let result = cell.process.stop();
         if Self::ran_nothing(&result) {
-            return self.reclaim(id, port, result);
+            return self.reclaim(cell, port, result);
         }
         if Self::went(&result) {
             self.sweep(id, scope.as_ref());
@@ -107,7 +124,8 @@ impl Cells {
     /// "not running" from a process with no handles means it consulted NOTHING: the cell's port may still be served by a process this scout lost track of (that is how a stop once reported success while
     /// 10.7 GB stayed occupied). Verifies the port; kills only what can be recognized as ours: first of all what carries this scout's mark for the cell, then what the record's marker or the `llama`
     /// binary says it is.
-    fn reclaim(&self, id: &str, port: Option<i64>, result: Value) -> Value {
+    fn reclaim(&self, cell: &Cell, port: Option<i64>, result: Value) -> Value {
+        let id = cell.id.as_str();
         // absent-ok: a cell with no port has nothing listening for it; 0 is how `listener` says none.
         let listener = port.map_or(0, |port| self.processes.listener(port));
         // absent-ok: a cell no process carries the mark of has none to stop.
@@ -118,6 +136,11 @@ impl Cells {
         let mut targets = marked;
         if listener != 0 && !targets.contains(&listener) {
             if self.processes.cell_of(listener).as_deref() != Some(id) && !self.recognized(id, listener) {
+                if cell.starting_up() {
+                    Log::line(&format!("[llama-node] {id}: stopping the start, leaving the unrelated listener {listener} alone"));
+                    self.terminate(&self.with_descendants(&targets));
+                    return result;
+                }
                 return json!({
                     "ok": false,
                     "listenerPid": listener,

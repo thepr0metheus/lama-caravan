@@ -19,7 +19,7 @@ pub use answer::{AnswerBody, AnswerHead, AnswerHeadReader};
 pub use body::{BodyError, RequestBody};
 pub use headers::Headers;
 pub use lines::{Lines, Next};
-pub use peer::Peer;
+pub use peer::{Peer, Presence};
 pub use percent::Percent;
 pub use reply::{HttpDate, Reply};
 pub use request::{HeadError, RequestHead};

@@ -728,6 +728,7 @@ fn an_ask_for_other_files_that_are_here_does_not_wait() {
 /// where somebody has to look at it. It is said at once: nothing of it passes by itself.
 #[test]
 fn a_refusal_of_the_look_names_itself_and_its_file() {
+    let inside = format!("{B}/mine.bin");
     const GONE: &str = "org/gone";
     let folder = |name: &str| json!({ name: {"dir": true} });
     let refused = |status: &'static str| Some(StandIn::serving(move |_| StandIn::answer(status, b"{}")));
@@ -740,6 +741,8 @@ fn a_refusal_of_the_look_names_itself_and_its_file() {
         (FOLDER, folder(FOLDER), None, refused("403 Forbidden"), "modelFolderNotListed", "org/whole: HTTP 403"),
         (B, json!({ B: {"size": 5000} }), Some(B), None, "modelFileNotOurs", "b-Q4.gguf is there and was not downloaded"),
         (FOLDER, folder(FOLDER), Some("org/whole/mine.bin"), None, "modelFileNotOurs", "org/whole is there and was not"),
+        (B, json!({ B: {"size": 5000} }), Some(inside.as_str()), None, "modelFileAndFolder", "b-Q4.gguf: a file and a folder"),
+        (FOLDER, folder(FOLDER), Some(FOLDER), None, "modelFileAndFolder", "org/whole: a file and a folder"),
     ];
     for (file, hints, lies, library, key, words) in cases {
         let full = FullDisk::new("search-said");

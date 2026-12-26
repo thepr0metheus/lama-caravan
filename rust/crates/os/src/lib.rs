@@ -723,13 +723,25 @@ pub struct FileLock {
 impl FileLock {
     /// Waits for the lock on `path`, making the file when there is none.
     pub fn exclusive(path: &std::path::Path) -> std::io::Result<Self> {
+        Self::asked(path, libc::LOCK_EX)
+    }
+
+    /// The same without the wait: `None` while somebody has the lock, another holder in this process too.
+    pub fn try_exclusive(path: &std::path::Path) -> std::io::Result<Option<Self>> {
+        match Self::asked(path, libc::LOCK_EX | libc::LOCK_NB) {
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
+            answer => answer.map(Some),
+        }
+    }
+
+    fn asked(path: &std::path::Path, how: libc::c_int) -> std::io::Result<Self> {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
         let file = std::fs::OpenOptions::new().append(true).create(true).open(path)?;
         loop {
             // SAFETY: the descriptor belongs to `file`, alive for the call; flock touches no memory of this process.
-            let answer = unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&file), libc::LOCK_EX) };
+            let answer = unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&file), how) };
             if answer == 0 {
                 return Ok(Self { file });
             }
@@ -798,6 +810,22 @@ impl LocalTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lock_that_somebody_has_is_given_to_nobody_else_and_is_not_waited_for() {
+        let folder = std::env::temp_dir().join(format!("caravan-lock-taken-{}", std::process::id()));
+        let path = folder.join("deep").join("document.lock");
+        let first = FileLock::try_exclusive(&path).unwrap().expect("nobody has it, and its folder is made");
+        assert!(FileLock::try_exclusive(&path).unwrap().is_none(), "another holder in one process is another holder");
+        assert!(FileLock::try_exclusive(&folder.join("another.lock")).unwrap().is_some(), "negative: another file");
+        drop(first);
+        let second = FileLock::exclusive(&path).unwrap();
+        assert!(FileLock::try_exclusive(&path).unwrap().is_none());
+        drop(second);
+        assert!(FileLock::try_exclusive(&path).unwrap().is_some());
+        assert!(FileLock::try_exclusive(&folder).is_err(), "a folder is no file to lock");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn a_device_number_splits_as_the_system_makes_it() {

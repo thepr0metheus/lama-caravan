@@ -152,9 +152,13 @@ impl AuthStore {
         Self::from_file(&file).map_err(AppError::new)
     }
 
+    fn has_users(doc: &Map<String, Value>) -> bool {
+        Self::rows(doc, "users").next().is_some()
+    }
+
     /// Whether any account exists: what "sign-in is on" means.
     pub fn enabled(&self) -> Result<bool, AppError> {
-        self.with(|doc| Ok(Self::rows(doc, "users").next().is_some()))
+        self.with(|doc| Ok(Self::has_users(doc)))
     }
 
     fn salted(password: &str) -> Result<(String, String), AppError> {
@@ -180,6 +184,28 @@ impl AuthStore {
 
     /// Makes an account.
     pub fn create_user(&self, username: &str, password: &str, role: &str, now: i64) -> Result<Value, AppError> {
+        self.create(username, password, role, now, |_| Ok(()))
+    }
+
+    fn nobody_yet(doc: &Map<String, Value>) -> Result<(), AppError> {
+        if Self::has_users(doc) { Err(AppError::with_status("auth is already enabled", 409)) } else { Ok(()) }
+    }
+
+    /// Makes the first account, an admin's, in one step: whether there is none yet is asked where the account is written (#772).
+    pub fn create_first_user(&self, username: &str, password: &str, now: i64) -> Result<Value, AppError> {
+        self.with(|doc| Self::nobody_yet(doc))?;
+        self.create(username, password, "admin", now, Self::nobody_yet)
+    }
+
+    /// Makes an account while `may` says yes of the accounts it is written among.
+    fn create(
+        &self,
+        username: &str,
+        password: &str,
+        role: &str,
+        now: i64,
+        may: impl FnOnce(&Map<String, Value>) -> Result<(), AppError>,
+    ) -> Result<Value, AppError> {
         let username = Coerce::strip(username).to_string();
         let role = Self::word_role(if role.is_empty() { "admin" } else { role })?;
         if username.is_empty() || username.chars().count() > 64 {
@@ -188,6 +214,7 @@ impl AuthStore {
         Self::long_enough(password)?;
         let (salt, digest) = Self::salted(password)?;
         self.changing(|doc| {
+            may(doc)?;
             if Self::rows(doc, "users").any(|row| row.get("username").and_then(Value::as_str) == Some(&username)) {
                 return Err(AppError::with_status(format!("user {username} already exists"), 409));
             }
@@ -342,6 +369,33 @@ mod tests {
         assert_eq!(listed.first().and_then(|row| row.get("id")).and_then(Value::as_str).map(str::len), Some(12));
         store.delete_session(&token).unwrap();
         assert_eq!(store.validate_session(&token, 100.0).unwrap(), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The first account is created in one step (#772).
+    #[test]
+    fn of_several_first_accounts_asked_for_at_once_one_is_made() {
+        let root = folder("first");
+        let store = AuthStore::open(&root.join("auth.db"), "s");
+        let asked: Vec<Result<Value, AppError>> = std::thread::scope(|scope| {
+            let store = &store;
+            let asked = ["one", "two", "three", "four"].map(|name| scope.spawn(|| store.create_first_user(name, "password1", 1)));
+            asked.into_iter().map(|asked| asked.join().unwrap()).collect()
+        });
+        let made: Vec<&Value> = asked.iter().filter_map(|asked| asked.as_ref().ok()).collect();
+        assert_eq!(made.len(), 1, "{asked:?}");
+        for refused in asked.iter().filter_map(|asked| asked.as_ref().err()) {
+            assert_eq!((refused.status, refused.message.as_str()), (409, "auth is already enabled"));
+        }
+        let kept: Vec<Value> = store.list_users().unwrap().into_iter().map(|row| row["username"].clone()).collect();
+        assert_eq!(kept, [made[0]["username"].clone()], "and it is the one that was told so");
+        assert_eq!(
+            store.create_first_user("", "short", 1).unwrap_err().status,
+            409,
+            "one that comes later is told no more than that"
+        );
+        store.create_user("five", "password1", "viewer", 1).unwrap();
+        assert_eq!(store.list_users().unwrap().len(), 2, "negative: an admin makes the others as before");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

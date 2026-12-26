@@ -30,12 +30,13 @@ export class NominationList {
   row(id) {
     const n = this.data.nominations[id], scores = this.data.scores[id];
     const people = scores.scores.filter(s => this.ids.has(s.participant));
-    const tested = people.filter(s => s.state !== "none"), best = tested[0];
+    // Whose answers all wait for judges has neither solved nor failed: it is counted there (`NominationJudges`), and stands in no list here.
+    const tested = people.filter(s => !["none", "wait"].includes(s.state)), best = tested[0];
     const same = tested.slice(1).filter(s => s.solved === best.solved).length;
     const passed = tested.filter(s => s.state === "yes").length;
-    const untested = people.filter(s => s.state === "none");
+    const untested = people.filter(s => s.state === "none"), waits = people.some(s => s.state === "wait");
     const source = this.data.sources[n.source];
-    return { ...n, ...scores, tested, best, passed, same, untested, site: source, external: this.external(source) };
+    return { ...n, ...scores, tested, best, passed, same, untested, waits, site: source, external: this.external(source) };
   }
 
   external(site) {

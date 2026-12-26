@@ -511,7 +511,7 @@ PINS = [
      ' const node = { id: "box", cpu: { ram: { totalGb: 60, usedGb: 10 } }, gpus: [{ index: 0, memoryTotalMiB: 24576, memoryUsedMiB: 0 }],'
      '   servers: [{ cellId: "c3f9a02b1", phase: "stopped", slotConfig: { MODEL_FILE: "Zeta/Q4/z.gguf", RUNNER: "llama-server" }, cacheModels: true }] };'
      ' const plan = pl.MACHINE_PLAN; const b = mb.MACHINE_BUILD; const out = {};'
-     ' const press = async (view) => { await bootBoard(); plan.clear(); b.reset();'
+     ' const press = async (view, answer) => { await bootBoard(); plan.clear(); b.reset(); if (answer) globalThis.__fetchReply["/api/topology/server-cell/save-config"] = answer;'
      '   onE1(); Object.assign(b, { warnings: {}, host: "box", model: "Zeta", picked: { engine: "E1", quant: "Zeta/Q4/z.gguf", params: "" }, held: { engine: { key: "E1", runner: "llama-server", name: "llama.cpp" }, quant: { name: "Q4", sizeGb: 1 }, params: null } });'
      '   b.drawn.runners = { rows: [{id: "llama-server", modelField: "MODEL_FILE"}], gate: () => ({ok:true}) }; b.fix();'
      '   mh.MACHINE_PICK.cellId = "new"; mh.MACHINE_PICK.cells = new Map([["new", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }],'
@@ -525,15 +525,18 @@ PINS = [
      '   globalThis.__stubReturns["remote-cells.cellServiceAction"] = async (id, a) => { globalThis.__calls.push(["act", id, a]); return true; };'
      '   await mountDraft(b,node);'
      '   docFire("click", { target: { closest: (sel) => (sel === "[data-machine-plan-start]" ? {} : null) }, preventDefault() {} }); await settle(); await settle();'
-     '   const r = { toast: E("toast").textContent, acted: globalThis.__calls.filter((c) => c[0] === "act").map((c) => c.slice(1)),'
+     '   const r = { toast: E("toast").textContent, warned: E("toast").innerHTML.split("</svg> ")[1] || "", acted: globalThis.__calls.filter((c) => c[0] === "act").map((c) => c.slice(1)),'
      '               saved: globalThis.__fetchCalls.filter((c) => c.path.endsWith("/save-config")).map((c) => JSON.parse(c.body).cellId ?? null) };'
      '   reset(); return r; };'
      ' out.stopping = await press((n) => ({ ...n, servers: n.servers.map((s) => ({ ...s, phase: "stopping" })) }));'
-     ' out.stopped = await press((n) => n); plan.clear(); b.reset(); mh.MACHINE_PICK.cellId = ""; return out; })()',
-     '{"stopping":{"toast":"This assembly already runs on this machine: assembly c3f9a02b1 (Zeta · Q4) — the same engine ID, model file and settings. No second copy is made.","acted":[],"saved":[]},'
-     '"stopped":{"toast":"","acted":[["c3f9a02b1","start"]],"saved":["c3f9a02b1"]}}',
+     ' out.stopped = await press((n) => n); out.unsure = await press((n) => n, { ok: true, cellId: "c3f9a02b1", autostart: { ok: false, error: "no answer" } });'
+     ' plan.clear(); b.reset(); mh.MACHINE_PICK.cellId = ""; return out; })()',
+     '{"stopping":{"toast":"This assembly already runs on this machine: assembly c3f9a02b1 (Zeta · Q4) — the same engine ID, model file and settings. No second copy is made.","warned":"","acted":[],"saved":[]},'
+     '"stopped":{"toast":"","warned":"","acted":[["c3f9a02b1","start"]],"saved":["c3f9a02b1"]},'
+     '"unsure":{"toast":"","warned":"Saved. The machine did not confirm the new autostart settings. no answer","acted":[["c3f9a02b1","start"]],"saved":["c3f9a02b1"]}}',
      "issue #124: копия той же сборки, которая ещё останавливается (так её читает страница), — работающая: «уже работает», ничего не "
-     "сохранено и не запущено поверх её неосвобождённой памяти; negative: остановленная до конца — запускается она же, второй не делают (issue #110)"),
+     "сохранено и не запущено поверх её неосвобождённой памяти; negative: остановленная до конца — запускается она же, второй не делают (issue #110). "
+     "#772: машина не подтвердила автозапуск сохранённой сборки — пуск по плану говорит об этом"),
     # Issue #124: a plan that lays a cell where another stands stops that one and waits for it — by the page's phase, until its memory is free,
     # not by the topology's first "stopped": the start would have gone onto a card that still held the other's 31 GB.
     ("board_plan_waits_until_the_page_says_freed", '',

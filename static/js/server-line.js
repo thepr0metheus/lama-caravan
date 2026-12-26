@@ -203,7 +203,7 @@ export class ServerLine {
     // scout's watchdog retried, the crashes since the last start by hand. Nothing reported is said so, not drawn as calm.
     const prevErr = s.status?.lastError || null;
     // Said by the same reading as the ⚠ and the error block: the log's lines, not the kind a table of needles guessed from them (issue #161).
-    const prevSaid = prevErr ? CellError.classify(prevErr.detail, prevErr.tail) : null;
+    const prevSaid = prevErr ? CellError.classify(prevErr.detail, prevErr.tail, _scfg) : null;
     const winLog = [
       failure ? { tone: "bad", title: t("cwLogFailed"), detail: failure.friendly, hint: failure.hint || "", raw: failure.raw } : null,
       isBroken ? { tone: "bad", title: t("cwStateBroken"), detail: "", raw: brokenText } : null,

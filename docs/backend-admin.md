@@ -23,15 +23,15 @@ holds the clock, the machine's tools and the environment, and a test says each.
 
 | Where | What it holds |
 |---|---|
-| `main.rs`, `startup.rs` | The program's start: what it refuses to start without, then what it does before it listens. |
-| `app.rs` | `App`: the controller's parts, made once and handed to every route. |
+| `main.rs`, `startup.rs` | The program's start: what it refuses to start without, then what it does before it listens. `startup/background.rs` holds what it leaves running. |
+| `app.rs` | `App`: the controller's parts, made once and handed to every route. `app/version.rs` says which release runs. |
 | `paths.rs` | Every path and port, read from the environment once. |
 | `routes/` | What the controller answers, by topic: `auth`, `cells`, `cloud`, `fleet`, `health`, `hf`, `models`, `pages`, `pools`, `proxies`, `system`, `topology`. `openapi.json` describes it. |
 | `web/` | The board's server: `server.rs` (listener, sign-in guard), `table.rs` (route tables), `exchange.rs` (one request and its answer), `access.rs` (who may call what), `parsed.rs`, `gzip.rs`, the two pages of the sign-in. |
 | `store/` | The documents on disk: `admin.rs`, `topology.rs`, `cell_ids.rs` (the slots keyed by their cells' ids, moved once by content), `auth.rs` and `auth/`, `proxies.rs`, `cloud.rs` (the pools' file), `turn.rs` (the writers' turn of a file: the clients', the pools'), `reading.rs` (the settings read at a start), `base.rs`, `sqlite.rs`. |
 | `domain/` | What the records are: `runner/` (a runner as an object, one file per family), `client.rs`, `client_proxy.rs`, `host.rs`, `engine.rs`, `driver_outlook.rs`. |
 | `config/` | A cell's launch config: `fields.rs`, `text.rs`, `builder.rs`, `args.rs` and `args/`, `extra.rs`, `shell.rs`, `draft_file.rs`. |
-| `fleet/` | The machines with a scout and their cells: `scout.rs`, `scout_pairing.rs`, `scout_poll.rs`, `scout_scan.rs`, `scout_bundle.rs`, `reports.rs` and `reports/`, `clients.rs`, `server_cells.rs` and `server_cells/`, `start.rs`, `launch.rs`, `launch_files.rs`, `cell_ops.rs`, `cell_outputs.rs`, `cell_answer.rs`, `cell_assets.rs`, `cell_talk.rs` and `cell_talk/`, `cell_doorway.rs`, `cell_live.rs`, `cell_page.rs`, `both_ways.rs`, `cell_words.rs`, `remote_cells.rs`, `llama_metrics.rs`, `llama_node.rs`, `machine_cells.rs`, `machine_models.rs`, `machine_rows.rs`, `machine_runs.rs`, `machine_scout.rs`, `controller_machine.rs`, `model_cache.rs` and `model_cache/`, `model_card.rs`, `on_demand.rs` and `on_demand/`, `engine_actions.rs`, `engine_cells.rs`, `engine_outputs.rs`, `gpu_driver.rs`, `host_power.rs`, `host_telemetry.rs`, `default_cells_retired.rs`, `listen_address_retired.rs`, `listening.rs`, `backups.rs`, `terminal.rs`. |
+| `fleet/` | The machines with a scout and their cells: `scout.rs`, `scout_pairing.rs`, `scout_poll.rs`, `scout_scan.rs`, `scout_bundle.rs`, `reports.rs` and `reports/`, `clients.rs`, `server_cells.rs` and `server_cells/`, `start.rs`, `launch.rs`, `launch_files.rs`, `cell_ops.rs` and `cell_ops/`, `deleted_runs.rs`, `cell_outputs.rs`, `cell_answer.rs`, `cell_assets.rs`, `cell_talk.rs` and `cell_talk/`, `cell_doorway.rs`, `cell_live.rs`, `cell_page.rs`, `both_ways.rs`, `cell_words.rs`, `remote_cells.rs`, `llama_metrics.rs`, `llama_node.rs`, `machine_cells.rs`, `machine_models.rs`, `machine_rows.rs`, `machine_runs.rs`, `machine_scout.rs`, `controller_machine.rs`, `model_cache.rs` and `model_cache/`, `model_card.rs`, `on_demand.rs` and `on_demand/`, `engine_actions.rs`, `engine_cells.rs`, `engine_outputs.rs`, `gpu_driver.rs`, `host_power.rs`, `host_telemetry.rs`, `default_cells_retired.rs`, `listen_address_retired.rs`, `listening.rs`, `terminal.rs`. |
 | `models/` | What is on the disk and in the libraries, what the headers say, where models come from: `listing.rs`, `model_list.rs`, `headers.rs`, `gguf_header.rs`, `memory.rs`, `library_headers.rs`, `locator.rs`, `stores.rs` and `stores/`, `store_probe.rs` and `store_probe/`, `moves/`, `gc.rs`, `model_code.rs`, `folder.rs`, `checkpoints.rs`, `model_tables.rs` and `model_tables/`, `walk.rs`, `hf.rs` and `hf/`, `hub.rs`, `downloads.rs` and `downloads/`, `verify.rs` and `verify/`, `staging.rs`, `watch.rs`, `notes.rs`. |
 | `cloud/` | The cloud accounts, their pools and clients: `data.rs`, `presets.rs`, `oauth.rs` and `oauth/`, `api.rs`, `call.rs`, `catalog.rs`, `subscription.rs`, `reports.rs`, `pricing.rs`, `spend.rs`, `usage_stats.rs`, `upstream_errors.rs`, `resets.rs`, `pools.rs`, `pool_edits.rs` and `pool_edits/`, `pool_state.rs`, `pool_ports.rs`, `refs.rs`, `consumers.rs`, `entry_move.rs`, `misses.rs`, `board_providers.rs`. |
 | `proxies/` | The proxy's document and the proxy itself: `config.rs` and `config/`, `dsl.rs`, `routing_retired.rs`, `queue_thresholds.rs`, `entry_settings.rs`, `as_consumer.rs`, `ops.rs`, `stats.rs` and `stats/`, `latency.rs`, `token_history.rs`, `service.rs` and `service/`. |
@@ -69,7 +69,7 @@ every other module as a parameter (`app.paths`). `project_root` is the release (
 (`CARAVAN_DATA_DIR`): every mutable default goes under it, and a variable of its own still wins for
 one file. Covers the llama.cpp install (`LLAMA_HOME`, `start_script` — the controller's config
 script, `config/start-server.sh` under the data folder — `default_models_dir`), the AA scores cache
-(`aa_scores_cache`), the rest of what /benchmarks read outside (`outside_marks_cache`), the two service names, the config-backup dir (`server-backups`), the
+(`aa_scores_cache`), the rest of what /benchmarks read outside (`outside_marks_cache`), the two service names, the
 settings-backup dir (`settings-backups` — the copy taken before each settings import), the shared
 JSON files (`config/agent-proxies.json`, `state/agent-proxy-state.json`,
 `config/cloud-providers.json`, `state/token-history.json`), the state (`state/admin.json`, monitor
@@ -170,8 +170,9 @@ line when a file stops reading and one when it reads again.
 
 - **Nobody writes over it.** The clients and the pools are changed through `TurnedFile::change`: it reads the disk in the writers' turn and refuses before the
   edit is asked. The keys are changed through `CredentialVault`, which does the same under the document's lock. The refusal is that of an unread
-  `admin.json` with this file's name: 409 `settingsUnread`. A change of two files asks both before its first step: an account stays while its key cannot be taken
-  away (`PoolDesk::remove_account`), and a provider is asked neither for a sign-in nor about a new key there is nowhere to keep (`CredentialVault::takes_changes`).
+  `admin.json` with this file's name: 409 `settingsUnread`. An account goes whole or stays whole (`PoolDesk::remove_account`, #772): first its key, then its row
+  and the steps that name it. The key is put back when the list does not take the change, and the refusal names the cause. A provider is asked neither for a
+  sign-in nor about a new key there is nowhere to keep (`CredentialVault::takes_changes`).
 - **A file that was there and is gone does not read either** (`FollowedFile::look`, `Unread::gone`): renamed, or on a disk that went away. "There is no file" is a
   first start only until the program has seen the file, one it wrote itself among them. Taken for a first start, a pools' file renamed for a minute was written
   anew with the one pool of the next edit, and the clients' file with nobody by a look at the board. Everything below holds for it too, and nothing is
@@ -179,7 +180,8 @@ line when a file stops reading and one when it reads again.
   repaired, one that is gone is put back, and a caravan started again without it is a first start, whose list is empty. The caravan itself takes none of the three away: the last
   key taken out leaves the document `{}`. A file that has not read once and is gone stays unknown until it is back or a settings file brings another.
 - **What it said last is in force.** The board draws it and requests go with its keys. A token is not renewed meanwhile: the provider spends the old refresh
-  token when it gives a new one. The access token goes on until its end.
+  token when it gives a new one. The access token goes on until its end. The same with a disk that has no room for a new one; the rest of what a renewal does
+  then is in `docs/backend-proxy.md`, «A renewal and a full disk» (#772).
 - **Of a file that has not read once since the start nothing is known** (`Look::unknown`). What would be worked out of it is refused, for "no such client", "no
   such account" and "the key is revoked" would be guesses: `ProxiesConfig::load`, `CloudData::known`, `CloudData::opening` (a provider is not asked without
   the key nobody read). The board is drawn and says what it lacks, `unreadLists` of `/api/topology`: by the list's name — `clients`, `pools`, `keys` — the refusal and
@@ -192,6 +194,8 @@ line when a file stops reading and one when it reads again.
 - **The entry opens all the same** (`Services::proxy_port`), and tells every client that the settings do not read: a client refused a connection hears nothing. Which
   port it had is in the file nobody read, so it opens where it was — on the port of the proxy that runs, of the socket handed over, of the state written last
   (`PortDoor::last_port`) — and on `EntryDoor::DEFAULT_PORT` when none of them says. An entry the operator had closed opens too, for as long as the file does not read.
+  It serves nobody even then: once the file says that the entry is closed, its proxy refuses every request, though the port is open until the next look of the
+  controller, half a second at the most (`Settings::closed`, #772). Which port an entry stands at, and that it is closed, the two read by one rule (`EntrySocket::port_said`).
 - **A machine's report writes nothing.** A model renamed on a machine is said in the log, with the pools its former name stays in
   (`MachineRows::left_behind`), and is not kept for later: those rows are the operator's to change.
 - **The outputs of the routers are written as soon as the file reads**, with no board open and no new report (`RouterOutputs::watch`, `WrittenOutputs`). A write that did
@@ -383,7 +387,7 @@ Key names: `ShownLine` (`MASK`), `SecretSigns`, `ViewerSight` (`MARK`, `ANSWERS`
 Runner registry: which inference engines a cell can launch and which model formats each accepts.
 The cell config carries the flavour in `RUNNER` (`llama-server` 🦙 / `vllm` ⚡ / `whisper` 🎙 /
 `custom` 🛠); legacy configs predate the field and map from `CELL_KIND` (`command` → custom, else
-llama-server) so every saved config/snapshot/backup keeps working. Non-llama runners resolve to the
+llama-server) so every saved config keeps working. Non-llama runners resolve to the
 command path: `build_vllm_command` (the venv of the version in use, else `~/vllm-venv` — a start provisions none since #229; format gates like
 nvfp4 ≥ CC 10.0 / fp8 ≥ 8.9 against the host GPU) and `build_whisper_command` render the managed
 command a cell runs; `effective_command`/`effective_health_path` are what launch/probing consume.
@@ -473,7 +477,7 @@ went with the controller's own cells in step 6.9: a cell runs through the scout 
 which gets its line from the controller at every start.) `save_config` rewrites the whole
 start-server.sh — the controller's own config: its models directory and the defaults a new cell
 starts from. (Its named `.bak` snapshots, their list and the revert went with the controller's own
-cells in step 6.9; a cell's snapshots live with its slot.)
+cells in step 6.9, and the copies of a cell's settings with #772.)
 Owns: the `# BEGIN/END LLAMA COMMAND` markers.
 Key functions: `render_launch_script`, `render_command_cell_script`,
 `render_command_cell_shell_line`, `command_cell_env_exports`, `save_config`.
@@ -518,7 +522,7 @@ lists), so that every row offered can be downloaded; they once read `LLAMA_HOME/
 container does not fill. `scripts/check_models_dir_source.py` keeps the directory derived in one place.
 Owns: the family's advice (`FamilyAdvice`).
 Key functions: `read_gguf_metadata`, `extract_runtime_meta`, `detect_family`,
-`FamilyAdvice::embedding`, `list_models`, `list_chat_templates`, `serve_model_file` (GET
+`FamilyAdvice::embedding`, `list_models`, `serve_model_file` (GET
 `/api/models/download`), `list_gguf_models` (grouped listing for remote start).
 `list_models` also lists the files only a usable library holds (`models/locator.rs`), in their places
 and marked `libraryOnly` with their `store`; their header facts come from `LibraryMeta` (`models/memory.rs`), never
@@ -555,7 +559,7 @@ engine reads (its package's `models.model_files`) — so a file a config keeps i
 the sorted path, kind, size, mtime and `libraryOnly` of each row.
 One walk at a time (1.3.544): everyone who asks before the first list exists waits for the one walk, and
 a list gone stale is made anew by one caller while the others are given the old rows. The controller
-makes that first walk itself, in a background thread, when it starts (`startup.rs`), and `list_models`
+makes that first walk itself, in a background thread, when it starts (`startup/background.rs`), and `list_models`
 writes the header memory out at its end. Before 1.3.544 the first `/api/state` after each start read
 every header and waited 51 s for the 56 models of the NAS — the board's red "did not finish loading".
 
@@ -738,6 +742,9 @@ that lies here (`Shelf::know_by_ends`). The links of a library on another disk a
 A build whose settings the controller could not take waits on the board (`KeptCells`), and its slot says no word of its files. They are read in the
 request its machine keeps (`KeptCells::as_saved`, #768): its fields, its model, its values and its engine ID. A rename writes into no such request,
 and is refused with the build's name (`left_behind`).
+What a machine runs may be another model than the one saved for the next start. The files its last report names in a run are named too, until the stop
+(`models/gc/reported.rs`, #772). A deletion stops such a build and leaves its record. The run of a deleted build on a machine that is silent names
+nothing (`fleet/deleted_runs.rs`).
 A cell also names what its start reads and no word of its own says: the start line of an engine's package may hold a file or a
 folder for a field left empty (`{GR00T_BACKBONE=Cosmos-Reason2-2B/nvidia/BF16}` of `gr00t`). The clean-up asks the runner what the
 start asks it (`Runner::model_file_values`, by `ModelGc::read_by_start`); until #762 it read the filled fields alone, and offered to
@@ -868,7 +875,7 @@ for nothing since #436. The same module checks the folders before a start hands 
 repository's files by the same rule (`models/hf/bundles.rs`). Until #437 whisper and NLLB had a module each
 (`models/whisper.rs`, `models/translate.rs`) with a copy of that rule.
 Owns: —.
-Key functions: `st_artifacts`, `checkpoint`, `facts`, `chat_templates`, `gguf_models`.
+Key functions: `st_artifacts`, `checkpoint`, `facts`, `gguf_models`.
 
 ## `models/model_code.rs`
 
@@ -1369,8 +1376,8 @@ See [agent access](agent-access.md) for rights, operations and limits.
 `revision`, a list of `participants`, either a list of `nominations` or a single `task`, and `when` set to `now` or
 `night`. Use `action: stop` with the current check `number`, or `action: night` with a boolean `enabled`.
 The human GET includes `check`. The agent API has no check controls. The book stores the queue by ID and commits
-each mark with its progress. Consecutive marks share a history entry until a person or agent edits the book.
-The next mark begins another entry so undo respects the order of edits. While a run is active, the category
+each mark with its progress. Consecutive marks share a history entry until a person or agent edits the book
+or the judges’ scores go into it. The next mark begins another entry so undo respects the order of edits. While a run is active, the category
 shows the last change other than the run's current entry. Automatic marks advance `check.done` without changing
 the edit `revision`. Use the history entry's `id` for undo. A failed question leaves the previous mark alone.
 The check moves on to the next participant after three consecutive failures to answer. The page reports
@@ -1466,6 +1473,10 @@ shown whatever the age of that file. The scores and the misses in it still stand
 Raise `KeptReadings::KIND` when a record means something else, and when a reader takes one more column of its site: a table kept without the
 column would say for 12 hours that the site has none.
 
+The former `/api/benchmarks/page`, `/api/benchmarks/page/status` and `/api/benchmarks/page/refresh` routes are gone.
+The HF browser still uses `/api/hf/benchmarks` and `/api/hf/reference-models`. Its text Elo comes from the separate
+chatbot arena dataset via `Benchmarks::arena_elo`.
+
 ### What the models answered, shut under a password (#778)
 
 `nominations/answers.rs` keeps the texts of the answers in `state/nomination-answers.json`, a file of its own with the rights 0600. The program shuts
@@ -1496,12 +1507,97 @@ them, since each answer writes the file whole. With no room left `keep` refuses,
 32 MiB of memory, so a second one is refused at once with 429. No lock is held meanwhile.
 
 **Refusals.** `keep` says one word: `password` (none is made up), `unread` (the file does not read), `task` (the book has no such task), `full`, `write`. A
-person gets a sentence with a key (`answers/refusal.rs`). An answer whose mark is `pending` waits for its judges and opens to nobody. A file that does not
-read stays as it is: every change of it gets 409 with the reason, and the marks go on.
+person gets a sentence with a key (`answers/refusal.rs`). An answer whose mark is `pending` waits for its judges and opens to nobody, and so do the
+texts of a round whose names are closed (#779). A file that does not read stays as it is: every change of it gets 409 with the reason, and the marks go on.
 
-The former `/api/benchmarks/page`, `/api/benchmarks/page/status` and `/api/benchmarks/page/refresh` routes are gone.
-The HF browser still uses `/api/hf/benchmarks` and `/api/hf/reference-models`. Its text Elo comes from the separate
-chatbot arena dataset via `Benchmarks::arena_elo`.
+### Blind judges (#779)
+
+Some tasks have no answer to compare with: a tale, a review of code, the look of a page. Their nomination says `check: judges`, each task has
+`rule` (what is worth a 10) in the place of `answer`, and several agents score the answers from 0 to 10. None of them knows whose an answer is, and
+nobody reads a score before all of them are done. `nominations/judging.rs` is the entry, and the parts stand beside it.
+
+| File | What it does |
+|---|---|
+| `dealing.rs` | `give`: collects the answers that wait, mixes the spoiled ones in, gives each judge its own order and key |
+| `unnamed.rs`, `names.rs` | Cuts the names of participants, their files and the known families out of an answer; takes the model's thoughts away. `names.rs` reads a name in parts and says where each part is looked for |
+| `desk.rs` | What a judge does with its key: `start`, `answers`, `scores`. The administrator who judges sits at the same desk with a session |
+| `opening.rs` | `names`: opens the scores with the password and writes them into the book. `finish` and `revoke` end a round early |
+| `closed.rs` | What waits until the names of a round are open: an undo of a mark its judges score, and the texts of its answers |
+| `verdicts.rs` | Works out the mean, the mark and whether the judges parted, at every reading |
+| `round.rs`, `key.rs`, `deck.rs`, `chance.rs`, `brief.rs`, `refused.rs` | A round of the file, a judge's key, the file of the answers, the order by chance, the text for an agent, the refusals |
+
+**What lies on the disk.** Two things stand beside `state/nominations.json`, and neither goes with the transfer of the settings.
+
+- `nomination-judging.json` holds the rounds. In the open stand the judges' names, their models, how many answers each has scored and when the keys
+  go out. The scores, the reasons, which number is whose and which answers are spoiled are shut with the lock of the answers (#778), each line with
+  a purpose, the round's own word, the judge and the number in it. All lines of scores are of one length.
+- `nomination-judging/<round>.deck` holds the answers without names. It is shut with a key made for this file alone. That key stands under each
+  judge's own key and under the owner's password.
+
+A judge's key is 256 random bits and is told once, in the text for the agent. The file holds its fingerprint, and what the key opens is derived
+from it in another way: the fingerprint opens nothing. The key goes with the last score, with the end of the round, after 24 hours by the
+caravan's clock, or when the owner takes it back. Then the fingerprint and the line it opened are erased, and with the last judge the deck is.
+A restart does not prolong the day. `Judging::watch` looks once a minute.
+
+**A round.** One nomination has one round at a time whose names are closed.
+
+| `kind` | Which answers | What the names do |
+|---|---|---|
+| `waiting` | Those nobody scored | Closed until the end |
+| `again` | All of them, by judges who begin anew | Close again. The old scores go when the new judges are done, and come back if the round is taken back |
+| `more` | Those that are scored, for one more judge | Stay open |
+
+**What waits until the names are open.** `Judging::closed` tells the questions of every round whose judges are at work, or are done while nobody has
+opened the names. An undo, or a redo, that puts back a mark of such a task gets 409 and changes nothing: `judgesWorking` while judges are at work,
+`judgesDone` after that. Both bring the `nomination` that is judged, for one row of a check may hold marks of several; where two of them are judged, it is the
+one whose judges are at work. It goes by the task, for whose answers were dealt stands under the password. Every other change is undone as ever, and a round
+nobody finished in its day holds nothing. The texts of a round are closed whatever the mark, for one participant and for all (`Answers::shown`), and the
+owner's page is told of which tasks (`judging.closed`); one more judge (`more`) closes none. While the file of the rounds does not read, every task with a
+`rule` is taken for one of a round.
+
+The door (`Access::Judge`) lets a key in to `/api/judge/` alone. An unknown key, a dead one and somebody else's get the same 401. While the file of
+the rounds does not read, every key gets the same 503, which names neither the file nor the reason: the owner reads both on the page. A judge names
+itself and its model once, before it reads. A second model is refused, and so is a model that wrote some of the answers, by its name. A judge
+names its model up to 5 times: with the fifth refusal its key is over, as it is after a day, and the others go on without it. A judge
+that does not know its model says `null`. `answers` gives one task at a time, with every answer to it. `scores` takes the whole list or none of it.
+A score sent again replaces the one before, so a request whose answer was lost is sent once more.
+
+**What is cut out of an answer.** A word that is no other word tells the model wherever it stands ("Zorblax"). A short one, or a word of the
+language ("Step", "North"), is cut with the version that follows it in the participant's name, and after "I am". Everything of the name that stands
+behind it goes too: figures, sizes, packings, the words after them, whatever dash or colon joins them. A spoiled answer is read by the same rules as
+a model's: up to 64 KiB, of which a long one loses its middle (`Answers::kept_of`), so that neither its length nor its fields tell which it is.
+
+**The scores in the book.** An answer that waits for judges has the mark `pending`. The opening writes `said` beside it, a line for each judge:
+agent, model, score and round, without the reason. `pending` stays: the mean and the mark hang on who else was judged and are worked out at
+every reading (`Verdicts::applied`). An answer is solved from a mean of 7. The judges parted when the highest score is 4 or more above the
+lowest. The judges of the task's first round are the measure: an answer that lacks one of them waits. Of the judges added later only those who scored
+every compared answer count. An agent sees the mark alone, a viewer the scores without the reasons.
+
+Whoever knows how long an answer took knows whose it is, so its time is told with the names. The plan of a check keeps to that too:
+`check.offers[participant].seconds` is the mean of the times the page tells (`Plan::of`). The scores are an entry of the history that nobody undoes, and an
+earlier entry with one of the scored answers is not undone either (409): the scores would go with the answer.
+
+**Another book.** A round names its questions and not the numbers of its tasks (`Book::asked`). A lost book is begun anew and counts from one
+again. A round of the former book is on no page then, its judges' keys open nothing, and a new round of the same nomination may be given.
+Nothing but its forgotten password takes it out of the file: with a copy of its book it goes on where it was.
+
+**Two hands at once.** Whatever a request has read may be older than what it writes over, so every change looks again inside its own turn. A round puts
+its scores into the book once, however many windows open it: an answer that has a line of this round, or of a later one, stays as it is
+(`Change::together`). The number of a new round is above every number the book speaks of. `revoke` says how many judges were done when the owner was
+asked (`done`): with more of them by now nothing is taken back, and the refusal (`judgesSince`) tells the new number. `finish` needs no such word, for a
+judge that is done since takes nothing from anybody.
+
+**What a round takes away.** `again` puts new scores in the place of the old ones. An answer it does not deal, for its text is gone or its participant is
+hidden, loses the old scores and gets none. The page tells the owner how many there are before the round is given (`deals.again.stripped`).
+
+**What may happen meanwhile.** A task put away or a participant hidden in the middle of a round is judged to the end, and its scores come back with
+it. A task deleted for good takes its scores along. A model asked again has given another text: the old score is not its, and it waits again. Where
+the new text found no room in the file, the one that stands there is of the mark before (`remarked`). No judge gets it, a score of it goes nowhere,
+and the page counts the answer among those whose model has to be asked again (`Answers::current`). A changed password changes nothing for the
+judges. A forgotten one ends every round, and the answers that waited are to be asked anew. The spoiled answers go with it: their lock stands beside
+them in the book, and those of another lock are promised to nobody. While the rounds or the book do not read, no password is forgotten
+(`Judging::hears`): the texts would be gone, and the rest could not hear of it. A file that does not read closes every score and is left
+as it is. A round that is over and none of whose judges reads is refused: put into the book it would only take the scores that stood there before.
 
 ## `fleet/terminal.rs`
 
@@ -1676,8 +1772,8 @@ cells by their ids (by port until 2026-11-07: a cell holds a port only while it 
 ALIAS, RUNNER, WHISPER_MODEL, MOONSHINE_MODEL, MODEL_FILE); a cell's key or any other setting never leaves the
 controller. The scout names the models itself (its `entry.ModelName`), so the rule has one copy.
 
-`SlotModel` is what a kept cell has to serve: its model as its runner names it (`cell_model_ref`), else the saved
-`model`; a command cell's launch line (`effective_command`, "" when the builder fails). A cell with neither is
+`SlotModel` is what a kept cell has to serve: its model as its runner names it (`cell_model_ref`). Only a command cell can fall
+back to the saved `model`. Its launch line `effective_command` is empty when the builder fails. A cell with neither is
 reserved. The board draws `stopped` vs `reserved` by the same rule (`topology/server.rs`), so a cell is configured in one place.
 Key functions: `SlotModel.path`, `command`, `configured`; `MachineCells.of`.
 
@@ -1865,6 +1961,7 @@ A refusal that a person meets has a key beside its words (`rules::GroupCopies`),
 | `modelFileNotInLibrary` | The library has no such file or folder (404), or the file is empty there. `file`: its name in the library. |
 | `modelFolderNotListed` | The library has the folder and hands it to no machine: too many files, or a link that leads out (403, 409, 413). `file`: as above. |
 | `modelFileNotOurs` | In the place of a copy lies a file or a folder the scout did not bring. `file`: its whole path on the machine. |
+| `modelFileAndFolder` | The copy is a folder and the library has a file of that name, or the other way round. It may be the last copy, so a person moves it. `file`: as above. |
 | `modelFolderMoving` | The folder of the models is being moved. |
 
 The others are said in English as before: a disk that is gone or changed under the look, and a request no controller makes. A start keeps its words.
@@ -1953,8 +2050,13 @@ name when it is free.
 **A start and a copy that is not the library's file** (`models/own_copy.rs`). The file in the library may be cut short or still be on its way there,
 and then the copy on the machine is the last whole one. A start that finds a whole copy decides once, before it looks for room:
 
-- the copy has the size the start names, and the assembly keeps its copies: it is read, and nobody is asked. Of a folder the list is asked, and
-  the same list ends it;
+- the copy has the size the start names, and the assembly keeps its copies: the process starts with it. When the run opens its log, a background
+  check compares up to eight pieces of 64 KiB per file (`Pieces`, ten seconds for the whole set). A difference is reported to that same open log,
+  even if it has since rotated. Silence proves nothing. Matching pieces leave no record of equality. Asking for space or holding files for a group
+  opens no run log and makes no such check;
+- a file listed in a downloaded folder stays with the folder. All parts must be listed and present. A start can read them without keeping its own
+  copies. Stopping it leaves the folder intact. An unlisted file belongs to whoever put it there;
+- for a folder requested as a whole, the same list ends the comparison;
 - the library's file stands for the copy by the table above, and so does every file of the model: the new files come beside the copy, the controller is
   asked once more, and they take its place together, the first part last. A start that is stopped on the way leaves the copy;
 - else the start reads the copy that is here. The first line of the run's log says why. Only where the library has another file that has lain there for ten minutes does it say how to have that one: delete the copy. A person who followed that while the library is silent, or while its file is being written, could lose the last copy, and in a folder of the library its own file.
@@ -2156,8 +2258,9 @@ change who takes the pool's next request, and no row of the pool: an edit made f
 its model's name changes the version: the pools' rows follow it (`fleet/machine_rows.rs`).
 
 Owns: `cloud-providers.json`, `provider-secrets.json`, `CLOUD_PROVIDER_PRESETS`.
-Key functions: `CloudData::load`, `CloudData::change`, `load_provider_secrets` (read-only: the secrets
-file is written only through `CredentialVault`, rust/crates/files/src/credential_vault.rs),
+Key functions: `CloudData::load`, `CloudData::change`, `CloudData::secrets` (read-only: the secrets
+file is written only through `CredentialVault`, rust/crates/files/src/credential_vault.rs; the controller's one is `App::vault`, and a sign-in it could not
+write yet is among what is read),
 `account_secret_entry`, `upsert_cloud_account` + `delete_cloud_account`, `account_auth_headers`,
 `account_credential_summary`, `cloud_accounts_state` (a secret-free view for the UI).
 
@@ -2304,8 +2407,9 @@ It does so too while a model at work has not said what it is (`WrittenOutputs::u
 nothing, and the outputs are written without it. Its later answer changes nothing the tick looks at, so whoever assembles the outputs — the tick, a person's
 change, a group — leaves the mark, and the assembly after its answer takes the mark off. The file is whole meanwhile and nothing is owed: the groups and the
 engines' moves go on. Once each model has said what it is the tick asks nobody. The pause before a silent model is asked again is as long as it has been
-silent, 5 s at the least and 15 min at the most (`written::Silences`), and a change is followed at once, whatever the pause: its machine's scout holds each
-question open until the model answers, five files of it, and asked by every tick a model that hangs took all the files the scout may open.
+silent, 5 s at the least and 15 min at the most (`written::Silences`), and a change is followed at once, whatever the pause. A scout older than 2.83.0 holds each
+question open until the model answers, five files of it: asked by every tick a model that hangs took all the files the scout may open. A newer one ends a question
+with its asker. A clock set back leaves no pause longer than the 15 min, and a silence that then seems to begin later than now begins now.
 Owns: the moment of the last read (`App.board_watch`).
 Key functions: `BoardWatch.seen`, `watched`, `pass`.
 
@@ -2363,7 +2467,7 @@ Key names: `DeviceLogin`, `SignOut`, `EndedLogins`, `start_device_login`, `oauth
 
 Live calls against the provider APIs. `test_account_key` probes the preset test path (401/403 =
 rejected; 404/405 counts as validated); `set_account_key` stores a key only after it passes, through
-`CredentialVault.put_api_key` under the lock a token renewal takes (a read and a write-back of the
+`CredentialVault.put_api_key` under the lock a renewed token is written under (a read and a write-back of the
 whole file here put a spent refresh token back when the proxy renewed in between — until 2026-10-07).
 `fetch_account_models` handles OpenAI- and Ollama-shaped listings with an OAuth pre-refresh;
 `fetch_subscription_models`/`fetch_subscription_usage` talk to the ChatGPT backend for subscription
@@ -2676,8 +2780,11 @@ The controller keeps the first cause for the group and hides both messages from 
 Which assembly ran when and on which card (issue #737): the strip of the last day under the cards of an on-demand group, the last run in the row of an
 assembly, and the start a running one counts from. All three read one record, so they cannot say two things of one run.
 
-- **The memory is the owner** (`domain/run_record.rs` `RunRecord`, held by `App.journal.runs`). `FleetReads::record` hands every report to `MachineRuns::follow`, and the
-  report goes on: a stop and a change of models wait for it, so nothing there waits for a disk.
+- **The memory is the owner** (`domain/run_record.rs` `RunRecord`, held by `App.journal.runs`). `FleetReads::record` hands each current report to `MachineRuns::follow`. For five seconds after a report arrives, the controller ignores
+  older reports from that machine (#772). This covers a heartbeat still in flight after a stop. The comparison uses the scout's own timestamps.
+  Equal or missing timestamps preserve arrival order. After five seconds the controller accepts a machine's clock set back. A report kept in the time ahead
+  says that the controller's own clock was set back, and then nothing is late.
+  Stops and model changes wait for the report, so the controller processes it without waiting for a disk write.
 - **Two locks, never one under the other.** What the document says beside a report — the names and the cards of its cells, the deaths noted at the machine's last
   report — is copied out of it first and it is let go; the record takes the report under its own lock; then the document takes the report with what the record
   made of it (`Followed`). Whatever reads both reads them one after the other too.
@@ -2771,7 +2878,7 @@ the rows or replace them in place, keeping the upper row of a duplicate. Only a 
 last copy changes the rows. `POST /api/pools/replace` checks the missing row and target again before
 applying a later choice to one or all pools. See [Pools](pools.md#when-the-last-assembly-goes).
 
-## `fleet/clients.rs`, `fleet/reports.rs`, `fleet/reports/`, `fleet/scout.rs`, `fleet/start.rs`, `fleet/llama_node.rs`, `fleet/backups.rs`
+## `fleet/clients.rs`, `fleet/reports.rs`, `fleet/reports/`, `fleet/scout.rs`, `fleet/start.rs`, `fleet/llama_node.rs`
 
 Client fleet management over the route-agent HTTP API. `client_llama_start` implements Variant 2 —
 the controller is the single command builder: it ships the resolved `build_remote_llama_args` list
@@ -2812,13 +2919,10 @@ anyone, kept the machine "online" through every next pull (2026-10-11). Which fi
 `rust/crates/scout/src/report.rs`, read here by `fleet/reports/record.rs`; `scripts/test_rust_whole.py` runs the
 three programs together and holds that joint. Agents and their ports are made by hand; removing an agent takes its
 assignment row and leaves its ports free. Deleting a client leaves the host record alone. A machine
-joins and leaves through `ScoutPairing` (`fleet/scout_pairing.rs`, below). The controller also hosts every node's
-named launch-config backups under `var/server-backups/<host>/<gpu-model-or-CPU>/<stamp>-<name>.json`
-(path-safety enforced) so a client's backups survive the client.
-Owns: the `clients`/`hosts`/`assignments` sections of admin state; the `var/server-backups/`
-store.
+joins and leaves through `ScoutPairing` (`fleet/scout_pairing.rs`, below).
+Owns: the `clients`/`hosts`/`assignments` sections of admin state.
 Key functions: `client_llama_start`, `client_llama_stop`, `client_monitor`,
-`client_llama_configs`/`_save`/`_delete`, `client_llama_list_cache`/`client_llama_purge_cache`,
+`client_llama_list_cache`/`client_llama_purge_cache`,
 `record_host_report`, `topology_hosts`, `topology_clients`, `refresh_hosts_from_scouts`,
 `topology_client_delete`/`topology_client_agent_delete`, `set_topology_client_alias`; `SCOUT_PAIRING`.
 
@@ -2829,7 +2933,13 @@ The fleet token is common to every scout. Each request also carries `X-Caravan-H
 record id from the scout's report. A board alias, the display name and the network name never decide identity.
 A scout checks the token first where required. It answers a wrong addressee with HTTP 421 and `scoutHostId`
 before reading the requested data or acting. The controller names both machines by their board names and logs
-a change of answering machine once. A pulled state must also identify its machine before the controller keeps it.
+a change of answering machine once. A confirmed answer, including a refusal, clears the warning for that
+address. Each failed scheduled shutdown also goes to the journal. A pulled state must identify its machine
+before the controller keeps it. The same rule applies to the samples in the ten-minute chart.
+
+Starting with scout 2.89.0, the controller names the machine at its cell door too, including for the page
+and the WebSocket handshake. The door checks and removes that header. Earlier scouts and scouts with no
+reported version receive no such header at the cell door, since they could pass it on to the engine.
 
 A scout that reports this check needs no preliminary question. Its POST paths carry `?addressed` so an older
 scout that has since taken its address sees an unknown path. On that refusal the controller asks who answered
@@ -3272,7 +3382,8 @@ A participant of a nomination may be a build with another number of passes throu
 number (#778): the settings saved stay, no second build is made, and once the check is over the next start goes by the saved line.
 
 **The door of a check** is `Variant`: `start`, `start_saved`, `ready`, `end`, `restore`. Its module's comment is the contract, with every word a refusal has. A build
-whose file loops by itself, on an engine that reads no count, is one participant whatever number is asked.
+whose file loops by itself, on an engine that reads no count, is one participant whatever number is asked. The file's name tells of such a loop; else a person
+does, who names its count while the build's line names none (`Book::same_loop`). A check starts either as it is saved (`Plan::as_saved`).
 
 **The number on the line.** `domain/runner/passes.rs` writes it where it reads it: in place of the count the saved line holds, by the switch of the engine
 (`Runner::passes_role`), by the word of the model's file (`Runner::pass_words`), else `--loop-passes`. A start with a number is `CellOps::start_passes`. The
@@ -3347,7 +3458,9 @@ port of the caravan, its scout's. `CellDoorway::of(app, host, cell)` is the scou
 (`agentUrl`), the fleet token's field, and the cell's name; `url(path)` is `<agentUrl>/api/cell/<cell><path>`, the scout's
 door, which hands the request to the cell on the loopback as it came and every byte after it both ways (the scout's
 `cells/door.rs`). A question ends with its asker: the door sees that whoever asked has left whatever the cell does, over a long
-request the cell does not read too, and closes the cell's side half a second later (`cells/passage.rs`, issue #781). So nothing
+request the cell does not read too, and closes the cell's side half a second later (`cells/passage.rs`, issue #781). A cell stopped
+in its tracks does not even take the connection: while the door waits for it, 5 s at the most, it looks at the asker once a second
+(`Door::reached`, issue #772). Only an end that stands behind a body nobody has read yet is not seen there. So nothing
 of the controller's may end its half of such a connection and go on waiting: it is answered only while it takes the answer.
 Everything the controller asks a cell goes this way: the health and the `/props` the board's cell rows
 read (`RemoteCells`), the voice and text questions of the Talk tab (`CellTalk`), and a live talk's WebSocket
@@ -3458,7 +3571,7 @@ had put over that machine's cells.
 ## `status.rs`
 
 The composite dashboard state. `state()` is the `/api/state` payload: parsed config + field
-metadata, paths, model catalog, chat templates, the legacy single server's service status and
+metadata, paths, model catalog, the legacy single server's service status and
 diagnostics (`legacy_port_props` is the probe of its port, asked only while its unit is active; a config that names no PORT is
 answered "unknown", not asked on 8080),
 CPU/GPU/memory and the project's own git info. That server's journal tail and
@@ -3479,8 +3592,12 @@ Key functions: `state`, `legacy_port_props`, `project_git_info`.
 
 Server-cell lifecycle actions, each through the scout of the cell's machine; sits above `status`
 because its handlers return the composite `state()`. `client_server_slot_add` declares a persistent
-slot (reserving the next free port when none is given); `client_server_slot_delete` removes the slot
-and asks the scout to stop the node. The same document write records the deleted id in
+slot and reserves the next free port if none was given. `CellOps::slot_delete` (`cell_ops/deletion.rs`) deletes a cell, whatever its machine says (#772): a machine
+switched off for good would keep the cell, its engine ID and its model file for ever. `CellOps::delete_answered` lets the autostart go, then
+drops the record, then writes the answers about the pools, and only then asks the scout to stop the cell: while the record stands, a start of
+the cell is let through, and it would reach the machine after the stop. The answer says what came of the stop (`stop`, `fleet/deleted_runs.rs`).
+Deleting a model file goes the same way: its assemblies stop first (`models/gc/deletion.rs`, `stopped_for`), the file goes, and
+each record after it by `delete_answered`, with one more stop. The same document write records the deleted id in
 `topology.deletedCellIds` (#680). Both adoption and the write of a waiting record check this marker under the document lock.
 A missing slot without a marker is recovered automatically, including historical deletions or lost markers after a rollback.
 
@@ -3513,6 +3630,26 @@ autostart) to the scout; the controller's own host id is refused — it runs no 
 Owns: —.
 Key functions: `client_server_slot_add`, `client_server_slot_delete`, `server_cell_save_config`,
 `server_cell_action`, `script_preview`; `CellAutostart` (`CELL_AUTOSTART`: `forget`, `moved`).
+
+## `fleet/deleted_runs.rs`
+
+The model of a deleted cell (#772). It may outlive the record: the machine was silent, or a start was on its way when the record went. No page can
+stop a model that has no record, so the controller does. `DeletedRuns::stop` asks the machine as the record goes and says in the words of a page
+what it could not confirm: the machine is silent (`cellDeletedSilent`), is not on the board (`cellDeletedOffBoard`), or did not confirm the stop
+(`cellDeletedRefused`). `DeletedRuns::heard` reads every report that was kept, a heartbeat's and a pull's (`FleetReads::told`). A cell it stops
+is named by the report with a run (`AssemblyRuns::up`), stands in `topology.deletedCellIds` and has no slot (`Topology::deleted_and_gone`): a cell
+brought back from a file of settings has its slot again, and a cell nobody deleted here is another caravan's. Ids are never given out twice
+(`ServerCells::fresh_id`). The first such report leads to a stop at once, and the next one to another only after a minute (`AGAIN_SEC`). Each stop
+runs on a thread of its own, after the document's lock is gone: the machine gets the answer to its report first. A report gathered
+before the deletion does no harm: the machine answers that nothing runs. What is kept of a run with a check's passes (`VariantRun`, #778) goes with
+the slot: neither its group nor its check knows of that run any more, and it is stopped here as any other.
+The board has a row of a deleted cell only while a machine that is heard (`HostRecord::liveness`) names it with a run (`without_a_row`): what holds a card
+is shown until it is stopped. The last report of a silent machine is older than the deletion, and a heard machine may go on naming a start that failed:
+nothing on a page could take such a row away.
+The library goes by the same: the file of its model waits for the stop on a machine that is heard, and is free on a silent one (`is_past`, asked by
+`models/gc/reported.rs`). A machine switched off for good would hold that file for ever, for no page has the cell to stop.
+Owns: when each machine was asked, in memory.
+Key names: `DeletedRuns` (`stop`, `heard`, `due`, `without_a_row`, `is_past`).
 
 ## `fleet/set_provenance.rs`
 
@@ -3642,7 +3779,7 @@ the socket's queue. Two flags are their own programs: `--health`, the container'
 tool to ask with), and `StoreProbe::CHILD_FLAG`, a look inside a store as a child process.
 `Startup::run`: a data folder this process cannot write stops the start; then the proxy and its watchdog, the
 one-shot migrations (a step that fails says so and the rest go on; the last retires the models' default cells,
-`fleet/default_cells_retired.rs`), the built-in clients, the pools' rows of the machines, and the background threads: the first walk of the models folder, the board's first read over the
+`fleet/default_cells_retired.rs`), the built-in clients, the pools' rows of the machines, and the background threads (`startup/background.rs`): the first walk of the models folder, the board's first read over the
 journal, the monitor sampler loop (1s cadence), a one-shot refresh of the clients' cloud fallback marks
 (writing `agent-proxies.json` only when something changed), the 6-hour threshold
 refresh loop, a minute's giving back of freed memory, the GPU driver's watch and the machines'

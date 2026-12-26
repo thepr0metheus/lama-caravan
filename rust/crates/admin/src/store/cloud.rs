@@ -75,6 +75,35 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"pools\": [", "the file is as the hand left it");
     }
 
+    /// `text` without what is there for tests alone: every item under the mark, down to the line of its own column that closes it.
+    fn program_of(text: &str) -> String {
+        let (mut program, mut lines) = (Vec::new(), text.lines());
+        while let Some(line) = lines.next() {
+            if line.trim_start() != "#[cfg(test)]" {
+                program.push(line);
+                continue;
+            }
+            let margin = &line[..line.len() - line.trim_start().len()];
+            for item in lines.by_ref() {
+                let own = item.strip_prefix(margin).unwrap_or_default();
+                if !own.is_empty() && !own.starts_with([' ', '#', '/']) && !own.ends_with(['{', '(', '[']) {
+                    break;
+                }
+            }
+        }
+        program.join("\n")
+    }
+
+    #[test]
+    fn a_program_goes_on_below_its_tests_and_among_them() {
+        let text = "#[cfg(test)]\nmod tests;\n\nfn one() {\n    word();\n}\n\n#[cfg(test)]\n#[path = \"word.rs\"]\nmod cases {\n    fn own() {\n        word();\n    }\n}\n\n\
+                    impl A {\n    #[cfg(test)]\n    fn own(\n        word: B,\n    ) {\n        word();\n    }\n\n    fn two() {\n        #[cfg(test)]\n        word();\n        \
+                    word();\n    }\n}\n";
+        assert_eq!(text.matches("word").count(), 7);
+        let program = "\nfn one() {\n    word();\n}\n\n\nimpl A {\n\n    fn two() {\n        word();\n    }\n}";
+        assert_eq!(program_of(text), program);
+    }
+
     /// The crate's files under `folder`, tests aside, that say `word`, and how many times each does.
     fn who_says(word: &str, folder: &Path, found: &mut std::collections::BTreeMap<String, usize>) {
         for entry in std::fs::read_dir(folder).unwrap().flatten().map(|entry| entry.path()) {
@@ -84,8 +113,7 @@ mod tests {
             }
             let name = entry.strip_prefix(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap().to_string_lossy().into_owned();
             let text = if name.ends_with(".rs") { std::fs::read_to_string(&entry).unwrap() } else { String::new() };
-            let program = text.split("#[cfg(test)]").next().unwrap_or(&text);
-            let times = program.matches(word).count();
+            let times = program_of(&text).matches(word).count();
             if times > 0 && !name.ends_with("tests.rs") {
                 found.insert(name, times);
             }

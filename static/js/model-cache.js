@@ -480,7 +480,7 @@ export class ModelCacheLine {
     if (!(size > 0)) return "delete";
     return appConfirmChoice(t("modelDiskCarryQuestion", { size: line ? line.size(size) : MachineSize.pageBytes(size), last: LastCopy.before(facts, "modelLastCopiesKeepOld") }), {
       title, detail, confirmLabel, choice: "move", choiceLabel: t("modelDiskCarryWhat"),
-      choices: [{ value: "move", label: t("modelDiskCarryMove") }, { value: "delete", label: t("modelDiskCarryDelete") }],
+      choices: [{ value: "move", label: t("modelDiskCarryMove") }, { value: "delete", label: t("modelDiskCarryDelete"), confirmLabel: t("deleteAction") }],
     });
   }
 

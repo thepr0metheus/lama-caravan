@@ -35,7 +35,7 @@ impl AtomicFile {
             fs::create_dir_all(folder)?;
         }
         let temporary = Self::temporary(path);
-        let written = Self::fresh(&temporary, body, mode).and_then(|()| fs::rename(&temporary, path));
+        let written = Self::fresh(&temporary, body, mode).and_then(|_| fs::rename(&temporary, path));
         if written.is_err() {
             // The write's own failure is what the caller hears; a temporary file that was never made cannot be removed.
             drop(fs::remove_file(&temporary));
@@ -43,16 +43,27 @@ impl AtomicFile {
         written
     }
 
-    fn fresh(path: &Path, body: &[u8], mode: u32) -> io::Result<()> {
+    fn fresh(path: &Path, body: &[u8], mode: u32) -> io::Result<fs::File> {
         let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(path)?;
-        file.write_all(body)
+        file.write_all(body)?;
+        Ok(file)
+    }
+
+    /// Whether `body` could be written to `path` now; the error is the disk's own. It is asked in earnest: the temporary file of such a write is made, given
+    /// to the disk itself, and taken away. For whoever is to do a thing that cannot be undone, and has to write down what came of it.
+    pub fn room_for(path: &Path, body: &[u8]) -> io::Result<()> {
+        let temporary = Self::temporary(path);
+        let written = Self::fresh(&temporary, body, 0o600).and_then(|file| file.sync_data());
+        // One that was never made cannot be taken away.
+        drop(fs::remove_file(&temporary));
+        written
     }
 
     /// The temporary file of a write: the process's and the writing thread's own. Two threads that replace one file at once each write a
     /// file of their own, and the last rename wins whole. With one name a process, one thread truncated the file another had written and
     /// was renaming, and the other's rename found nothing (issue #85, 2026-11-15: a board read's save of the routers' outputs and the save
     /// a report started, at once — the read showed the routers as stored, the next one as rewritten, and the board's version moved).
-    fn temporary(path: &Path) -> PathBuf {
+    pub(crate) fn temporary(path: &Path) -> PathBuf {
         let name = path.file_name().map_or_else(|| "file".into(), |name| name.to_string_lossy().into_owned());
         // The thread's number, as its id says it (`ThreadId(7)`): no other thread of the process has it.
         let thread: String = format!("{:?}", std::thread::current().id()).chars().filter(char::is_ascii_digit).collect();
@@ -120,6 +131,23 @@ mod tests {
         assert_eq!(failed, 0, "every write lands: none finds its temporary file gone under it");
         assert!(bodies.contains(&now), "the file is one whole body, not a mix of two");
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 1, "nothing is left beside it");
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_room_for_a_write_is_tried_and_nothing_is_left_of_it() {
+        let folder = std::env::temp_dir().join(format!("caravan-atomic-room-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("state.json");
+        AtomicFile::write(&path, b"one").unwrap();
+        AtomicFile::room_for(&path, &[7; 100_000]).unwrap();
+        let in_the_way = AtomicFile::temporary(&path);
+        fs::create_dir(&in_the_way).unwrap();
+        let refused = AtomicFile::room_for(&path, b"two").unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::IsADirectory, "the cause is the disk's: {refused}");
+        fs::remove_dir(&in_the_way).unwrap();
+        assert!(AtomicFile::room_for(&folder.join("gone").join("state.json"), b"two").is_err(), "and no folder is made for it");
+        assert_eq!((fs::read(&path).unwrap(), fs::read_dir(&folder).unwrap().count()), (b"one".to_vec(), 1));
         fs::remove_dir_all(&folder).unwrap();
     }
 

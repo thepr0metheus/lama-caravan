@@ -14,6 +14,7 @@ use std::sync::Arc;
 const OVERVIEW: &str = "/api/auth/overview";
 const CLOSE: &str = "/api/auth/sessions/revoke";
 const LOGIN: &str = "/api/auth/login";
+const SETUP: &str = "/api/auth/setup";
 const DAY: u64 = 24 * 3600;
 const MAC: &str =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Safari/605.1.15";
@@ -32,11 +33,17 @@ impl SignIns {
     const OBSERVER: i64 = 2;
 
     fn new(name: &str) -> Self {
+        let stand = Self::with_nobody(name);
+        stand.app.auth.create_user("operator", "a test password", "admin", 1_000).unwrap();
+        stand.app.auth.create_user("observer", "a test password", "viewer", 1_000).unwrap();
+        stand
+    }
+
+    /// The same controller with no account yet.
+    fn with_nobody(name: &str) -> Self {
         let folder = TestFolder::new(name);
         let clock = HandClock::at(1_000_000);
         let app = TestApp::with_clock(&folder.path, &[], clock.clone());
-        app.auth.create_user("operator", "a test password", "admin", 1_000).unwrap();
-        app.auth.create_user("observer", "a test password", "viewer", 1_000).unwrap();
         Self { folder, clock, app, routes: AllRoutes::table().unwrap() }
     }
 
@@ -277,4 +284,29 @@ fn a_sign_in_that_an_import_overtook_is_answered_as_a_wrong_password() {
     assert!(overtaken.starts_with("HTTP/1.1 401 "), "{overtaken}");
     assert_eq!((told, cookie_of(&overtaken)), (told_wrong, None));
     assert_eq!(stand.app.auth.document().unwrap()["sessions"], json!([]), "nobody is signed in to the accounts that came");
+}
+
+/// The first account is created in one step (#772).
+#[test]
+fn the_first_account_is_created_in_one_step() {
+    let stand = SignIns::with_nobody("first-account");
+    let ask = |name: &str| stand.call("POST", SETUP, "", Some(&json!({"username": name, "password": "a test password"})));
+    // The other's account is made ready beforehand: a password takes its time to work out, and a question has 10 s.
+    let accounts = || stand.app.auth.document().unwrap().as_object().unwrap().clone();
+    let nobody = accounts();
+    stand.app.auth.create_user("operator", "a test password", "", 1_000).unwrap();
+    let one = accounts();
+    stand.app.auth.replace_document(nobody).unwrap();
+    let app = Arc::clone(&stand.app);
+    let meanwhile = Meanwhile::before_a_change(move || {
+        app.auth.replace_document(one.clone()).unwrap();
+        true
+    });
+    let told = ask("another");
+    drop(meanwhile);
+    let there_is_one = (409, json!({"error": "auth is already enabled"}));
+    assert_eq!(told, there_is_one);
+    assert_eq!(ask("another"), there_is_one, "and so is one that comes later");
+    let names: Vec<Value> = stand.app.auth.list_users().unwrap().into_iter().map(|row| row["username"].clone()).collect();
+    assert_eq!(names, ["operator"]);
 }

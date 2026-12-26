@@ -161,8 +161,10 @@ afterwards if you still have to. The same goes for `config/agent-proxies.json`,
 | What | Where | Created |
 |---|---|---|
 | Router (Routing) config | `config/agent-proxies.json.bak-graph-<stamp>` | automatically before an admin write that changes `agent-proxies.json`, while the file still holds graph nodes (a save that changes nothing makes none); the newest 20 stay |
-| Launch configs per node | `server-backups/<hostId>/<gpu-model-or-CPU>/<stamp>-<name>.json` | UI snapshots (survive the machine) |
 | Every setting, before a settings import | `settings-backups/<YYYYMMDD-HHMMSS-micros>-before-import.json` | automatically before every `POST /api/settings/import`: the whole file, secrets and accounts included, so it is written 0600 — importing that copy undoes the import. One file per import, never written over: two imports in one second keep both |
+
+An older caravan also kept copies of an assembly's settings, in `server-backups/`. Since #772 nothing reads, writes or deletes that folder: its
+files stay until you remove them.
 
 Restore a broken router config:
 
@@ -209,7 +211,7 @@ CARAVAN_ROOT=<release> CARAVAN_DATA_DIR=/tmp/caravan-dev LLAMACPP_ADMIN_PORT=799
 ```
 
 `CARAVAN_DATA_DIR` rebases every mutable default (state/, config/, logs/, secrets/,
-models/, server-backups/, settings-backups/) under one directory, and the proxy does not
+models/, settings-backups/) under one directory, and the proxy does not
 start without it; a variable of its own (`AGENT_PROXY_CONFIG_FILE`, `LLAMA_ADMIN_STATE` …,
 `rust/crates/admin/src/paths.rs`) still wins for one file.
 
@@ -479,7 +481,7 @@ curl -s 'http://<controller-ip>:7990/api/agent-proxy-logs?summary=1&routeId=<cli
 
 Params: `date` (`YYYY-MM-DD`, default — the latest log), `limit` (≤2000,
 applied after the filters), `event`
-(`received | queued | admitted | upstream_started | upstream_response | finished | blocked`;
+(`received | queued | admitted | upstream_started | upstream_response | upstream_stream_failed | finished | blocked`;
 several, comma-separated: `finished,blocked` is every request that ended, refusals included),
 `routeId` (a client's record id; its rows written before 2026-11-07 under the number it had count as its own — a
 `port` in its place is refused with 400), `route` (case-insensitive substring of the route label), `client` (the sender's exact IP),
@@ -511,11 +513,13 @@ Reading a `finished` row:
   percentile per client; `GET /api/agent-proxy-latency?routeId=<client-id>&range=24h`
   answers the same as JSON.
 
-The proxy notices a vanished client at every phase and cancels the work: in
-the admission queue (keep-alive write fails), and after admission via a 2 s
-socket probe that tears the upstream connection down — llama.cpp then frees
-the slot instead of generating into the void (error reads
-`client disconnected (upstream generation aborted)`). Mid-prompt the slot is
+The proxy notices a vanished client at every phase and cancels the work, whether
+the client asked for a stream or for the whole answer: in the admission queue
+within a second, and after admission via a 2 s socket probe that tears the
+upstream connection down — llama.cpp then frees the slot instead of generating
+into the void (error reads `client disconnected (upstream generation aborted)`).
+A client that closed only its own half of the connection, as a request piped
+through `nc` does, still waits for its answer and gets it. Mid-prompt the slot is
 released as soon as llama.cpp's batch loop checks the connection (typically
 seconds, up to ~20 s on huge prompts).
 
@@ -542,7 +546,8 @@ seconds, up to ~20 s on huge prompts).
 - **A model hangs** — it takes requests and answers none. The other models of its machine
   go on, and **Stop** on the board ends it (scout 2.83.0, issue #781). A question to it ends
   with its asker: half a second after the asker left at the scout's door
-  (`/api/cell/<cell><path>`), a second after at the machine's entry (`/v1`), or three when the
+  (`/api/cell/<cell><path>`), or a second when the model does not even take connections (#772);
+  a second after at the machine's entry (`/v1`), or three when the
   model hung before the scout had asked it for its names. A long request the model does not read
   ends so too. While the asker waits, the scout ends nothing: a model
   may read a long request for more than ten minutes. An asker that is gone with no goodbye, its

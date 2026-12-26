@@ -62,6 +62,8 @@ export class NominationsPage {
   async own() {
     const { user } = await api("/api/auth/me");
     if (user === this.user) return true;
+    // No window keeps the page then, whatever stands in it.
+    this.editor.part = null;
     this.doc.defaultView.location.reload();
     return false;
   }
@@ -73,19 +75,27 @@ export class NominationsPage {
     this.load();
   }
 
-  async load() {
+  /** Reads the page anew and tells the revision it is of, none where the caravan did not answer. `itself` is a reading nobody asked for: where nothing has changed
+   *  it draws nothing, for a person may be in the middle of a press or of a selection. */
+  load(itself = false) {
     clearTimeout(this.timer);
-    const turn = ++this.serial;
+    this.latest = this.read(++this.serial,itself);
+    return this.latest;
+  }
+
+  async read(turn, itself) {
     try {
       const next = await api("/api/nominations");
-      if (turn !== this.serial) return;
+      // A later reading is on its way: whoever waits for this one gets that.
+      if (turn !== this.serial) return this.latest;
+      const same = itself && JSON.stringify(next) === JSON.stringify(this.data);
       this.data = next;
       this.unidentified.read(next);
       this.answers.read(next);
-      this.paint();
+      if (!same) this.paint();
       return next.revision;
     } catch (error) {
-      if (turn !== this.serial) return;
+      if (turn !== this.serial) return this.latest;
       if (!this.data) this.root.textContent = t("nominationUnavailable");
       toast(error.message);
     } finally {
@@ -94,18 +104,24 @@ export class NominationsPage {
     }
   }
 
-  /** The next reading by itself, for whichever reason comes first. The page has this one timer. */
+  /** The next reading by itself, for whichever reason comes first. The page has this one timer. The slow ones wait while nobody looks at the page or a window
+   *  stands over it. */
   later() {
     const { sources, check } = this.data;
+    const soon = Object.values(sources).some(s => s.loading) || ["running","stopping"].includes(check?.state);
     const paces = [
       // An outer source is being read, or a check runs.
-      Object.values(sources).some(s => s.loading) || ["running","stopping"].includes(check?.state) ? 2500 : 0,
+      soon ? 2500 : 0,
+      // Judges are at work: their scores come from elsewhere.
+      this.rows.judges.working ? 15000 : 0,
       // A check is still to come.
       check?.state === "scheduled" || check?.enabled ? 30000 : 0,
       // The caravan asks again for a model nobody knows yet, or for a site that did not answer.
       this.unidentified.wait(),
     ].filter(Boolean);
-    if (paces.length) this.timer = setTimeout(() => this.load(), Math.min(...paces));
+    if (!paces.length) return;
+    const looked = () => !this.doc.hidden && !this.doc.querySelector("dialog[open]");
+    this.timer = setTimeout(() => soon || looked() ? this.load(true) : this.later(),Math.min(...paces));
   }
 
   /** The person's menu in the header. Who logs out leaves no answer on the screen: the browser's Back may bring this very page again. */
@@ -121,7 +137,7 @@ export class NominationsPage {
 
   async press(action,value) {
     if (["answer","answers"].includes(action)) return this.answers.show(value);
-    if (action === "names") return this.unidentified.toggle();
+    if (action === "whichModels") return this.unidentified.toggle();
     if (!["filter","open","task","mark","dismiss"].includes(action)) {
       const menu = this.root.querySelector(".nm-menu[open]");
       if (menu) {

@@ -10,15 +10,16 @@ export class NominationAnswers {
     this.opened = new Map();
   }
 
-  /** Edits and a new lock close the answers. Another task finishing leaves this one open. */
-  read({ revision, answers, results }) {
+  /** Edits and a new lock close the answers, and so does a round of judging over their task. Another task finishing leaves this one open. */
+  read(data) {
+    const { revision, answers, results } = data;
     const book = JSON.stringify([revision, answers?.lock]);
     if (book !== this.book) this.opened.clear();
     this.book = book;
     for (const key of this.opened.keys()) {
       const [person,task] = key.split("/");
       const mark = results?.[person]?.[task];
-      if (!answers?.kept?.[person]?.includes(task) || mark?.mark === "pending" ||
+      if (!answers?.kept?.[person]?.includes(task) || mark?.mark === "pending" || this.closed(task,data) ||
           JSON.stringify(mark) !== JSON.stringify(this.results?.[person]?.[task])) this.opened.delete(key);
     }
     this.results = results;
@@ -26,6 +27,9 @@ export class NominationAnswers {
 
   /** Whether the text of `person`'s answer to `task` is kept. A viewer is told of none, and sees no button. */
   kept(person, task) { return Boolean(this.page.data.answers?.kept[person]?.includes(task)); }
+
+  /** Whether a round of judging holds the texts of `task` closed, whatever the marks are. */
+  closed(task, { judging } = this.page.data) { return Boolean(judging?.closed?.includes(task)); }
 
   /** Whether a text of an answer to one of `tasks` is kept. */
   any(tasks) { return Object.values(this.page.data.answers?.kept ?? {}).flat().some(id => tasks.some(task => task.id === id)); }
@@ -64,10 +68,14 @@ export class NominationAnswers {
     return this.page.rows.button(value.includes("/") ? "answer" : "answers",t(label),value,'class="nm-small"');
   }
 
+  /** What stands in the place of the texts of `task` and of their buttons while a round holds them closed. It is the same for every participant: whose answers the judges have is
+   *  told by nothing here. */
+  shut(task) { return this.closed(task) ? this.html({pending:true}) : ""; }
+
   /** Under one mark: the button, or the text once it is open. */
   one(person, task) {
     const answer = this.open(person,task);
-    return answer ? this.html(answer) : this.kept(person,task) ? this.button("nomShowAnswer",person + "/" + task) : "";
+    return this.shut(task) || (answer ? this.html(answer) : this.kept(person,task) ? this.button("nomShowAnswer",person + "/" + task) : "");
   }
 
   html({ text, tail, cut, broken, pending, remarked }) {

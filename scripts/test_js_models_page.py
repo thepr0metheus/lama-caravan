@@ -95,6 +95,7 @@ STUBS = ("dialogs,dialog-llamas,polling,topology-dnd,topology-render,charts,cabl
          "llama-edit,remote-cells,topology-nodes,topology-modals,routers,topology-activity,topology-proxies,model-meta,form,"
          "model-stores,model-moves")
 
+SELECTED_FILES = ["qwen/Qwen/Q4/qwen-q4.gguf", "parked/P/Q4/p.gguf", "gone/from/the/list.gguf"]
 PAGE_READS = ["/api/models/unused", "/api/models/freshness", "/api/hf/download/jobs", "/api/model-stores/files", "/api/model-notes",
               "/api/models/rows", "/api/engine-ids", "/api/engine-catalog", "/api/model-fits"]
 
@@ -652,7 +653,7 @@ PINS = [
        await boot(files, undefined, undefined, undefined, {assemblies: {"cell:22001":"Rose","cell:22002":"Lily"}}); const asked = []; globalThis.__stubReturns["dialogs.appConfirm"] = async (words) => { asked.push(words.split("\n")); return true; };
        globalThis.__boxes = [box("qwen/Qwen/Q4/qwen-q4.gguf", 4 * 2 ** 30, true), box("parked/P/Q4/p.gguf", 2 ** 30, true), box("gone/from/the/list.gguf", 2 ** 30, true)]; await F().mdlDelete.listeners.click[0](); await settle();
        return [calls()[0].body, calls()[1].body, asked, F().toast.textContent]; })()""",
-     json.dumps([{"cellIds":["22001","22002"]},{"files": ["qwen/Qwen/Q4/qwen-q4.gguf", "parked/P/Q4/p.gguf", "gone/from/the/list.gguf"], "withCells": ["cell:22001", "cell:22002"]},
+     json.dumps([{"cellIds": ["22001", "22002"], "files": SELECTED_FILES}, {"files": SELECTED_FILES, "withCells": ["cell:22001", "cell:22002"]},
                  [["Delete 3 model files from the disk? This cannot be undone. (6.00 GB)", f"{EN['gcConfirmCells'].replace('{names}', 'Rose and Lily')} {EN['gcConfirmCellsRunning']}"]],
                  f"{EN['gcFreed'].replace('{gb}', '9')} · {EN['gcCellsDeleted'].replace('{count}', '1')}"], ensure_ascii=False),
      "удаление используемых файлов (issue #271): вопрос и запрос называют сборки, которые указывает список страницы; строка, которой в списке уже нет, идёт путём и размером отметки; "

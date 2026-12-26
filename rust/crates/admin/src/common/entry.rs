@@ -1,6 +1,6 @@
 //! What the controller says of a client of the entry beside what the proxy's half reads: the entry's door, a key as it may be shown, the clients the caravan makes itself, and what a client is closed to, as a route keeps it.
 
-use rules::{AppError, ClientDeny, Coerce};
+use rules::{AppError, ClientDeny, Coerce, EntrySocket};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -10,8 +10,6 @@ pub struct EntryDoor;
 impl EntryDoor {
     /// Where it opens when nobody said.
     pub const DEFAULT_PORT: i64 = 23999;
-    const PORT_MIN: i64 = 1024;
-    const PORT_MAX: i64 = 65535;
     const URL_MOST: usize = 200;
 
     /// `^https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[\w\-./]*)?$`.
@@ -31,15 +29,10 @@ impl EntryDoor {
 
     /// The entry as the config keeps it; empty for one that is off.
     pub fn clean(raw: Option<&Value>) -> Value {
-        let Some(raw) = raw.filter(|raw| raw.is_object()) else {
+        let Some(port) = EntrySocket::port_said(raw) else {
             return json!({});
         };
-        // absent-ok: `int(raw.get("port") or 0)`: no port is out of the range below, and the entry is off.
-        let port = Coerce::whole(raw.get("port"));
-        if !(Self::PORT_MIN..=Self::PORT_MAX).contains(&port) {
-            return json!({});
-        }
-        let said = Coerce::stripped(raw.get("publicUrl"));
+        let said = Coerce::stripped(raw.and_then(|raw| raw.get("publicUrl")));
         let url = Coerce::first_letters(&said, Self::URL_MOST);
         if Self::is_public_url(url) { json!({"port": port, "publicUrl": url}) } else { json!({"port": port}) }
     }

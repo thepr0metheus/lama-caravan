@@ -3,10 +3,11 @@
 //! reading takes nothing from the clients: what it said last stays in force until it is repaired (`FollowedFile`, issue #769).
 
 use crate::followed::{FollowedFile, Look};
-use rules::{ClientName, Coerce, Credentials, EntryModels, ModelCatalogue, Policy, Route};
+use crate::one_look::OneLook;
+use rules::{ClientName, Coerce, Credentials, EntryModels, EntrySocket, ModelCatalogue, Policy, Route};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 /// The documents one reading is made of.
 #[derive(Debug, Default)]
@@ -30,6 +31,8 @@ pub struct Settings {
     pub unread: bool,
     /// The proxies' file does not read now. What it said last is in force, and no mark in it changes until it is repaired.
     pub stale: bool,
+    /// The entry is closed: a person closed it, and its port follows.
+    pub closed: bool,
     /// The routes that read, in the file's order; one that does not is no route.
     pub routes: Vec<Route>,
     /// The proxy's settings.
@@ -58,6 +61,7 @@ impl Settings {
         Self {
             unread: false,
             stale: false,
+            closed: EntrySocket::port_said(proxies.get("entry")).is_none(),
             routes: raw_routes.iter().filter_map(Route::normalize).collect(),
             policy: Policy::read(proxies.get("policy")),
             models: EntryModels::read(proxies.get("routers"), cloud, &credentials, catalogue),
@@ -84,7 +88,7 @@ impl Settings {
 }
 
 /// The reading in hand, and the looks at the files it was made of, by their numbers.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Kept {
     made_of: Option<[u64; 5]>,
     settings: Arc<Settings>,
@@ -109,21 +113,27 @@ pub struct SettingsSources {
 /// instead of a parse.
 pub struct SettingsFiles {
     sources: SettingsSources,
-    kept: Mutex<Kept>,
+    looks: OneLook<Kept>,
 }
 
 impl SettingsFiles {
     /// The settings in these files.
     pub fn new(sources: SettingsSources) -> Self {
-        Self { sources, kept: Mutex::default() }
+        Self { sources, looks: OneLook::default() }
     }
 
-    /// The settings as the files say them now.
+    /// The settings as the files say them now; as they said them last while a disk does not answer the one who looks (#772).
     pub fn current(&self) -> Arc<Settings> {
-        // The files are looked at in the turn: of two requests at once the later look is the one kept.
-        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        self.looks.soon(|last| self.seen(last)).settings
+    }
+
+    /// The files are looked at in turn: of two requests at once the later look is the one kept.
+    fn seen(&self, last: Option<Kept>) -> Kept {
+        // absent-ok: before the first look nothing is known of the settings.
+        let mut kept = last.unwrap_or_default();
         let of = &self.sources;
-        let looks = [of.proxies.look(), of.cloud.look(), of.secrets.look(), of.catalogue.look(), of.resets.look()];
+        // The vault looks at the file of the credentials too: its look is not waited for either.
+        let looks = [of.proxies.look(), of.cloud.look(), of.secrets.look_soon(), of.catalogue.look(), of.resets.look()];
         let made_of = looks.each_ref().map(|look| look.number);
         if kept.made_of != Some(made_of) {
             let [proxies, cloud, secrets, catalogue, resets] = &looks;
@@ -139,7 +149,7 @@ impl SettingsFiles {
             kept.settings = Arc::new(Settings { stale: proxies.unread.is_some(), ..settings });
             kept.made_of = Some(made_of);
         }
-        Arc::clone(&kept.settings)
+        kept
     }
 
     /// Who has a credential: no document yet is nobody, with nothing to doubt, and one that has not read since the start is a doubt.
@@ -154,10 +164,13 @@ impl SettingsFiles {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rules::{ClientDeny, Pick};
+    use crate::credential_vault::CredentialVault;
+    use rules::{ClientDeny, CloudAccounts, Pick};
     use serde_json::json;
     use std::fs;
+    use std::io::Write;
     use std::path::PathBuf;
+    use std::time::Duration;
 
     const CHAT: &str = "/v1/chat/completions";
 
@@ -220,7 +233,7 @@ mod tests {
         });
         let cloud = json!({});
         let settings = Settings::read(Documents { proxies: Some(&proxies), cloud: Some(&cloud), ..Documents::default() });
-        assert!(!settings.unread);
+        assert!(!settings.unread && !settings.closed);
         assert_eq!(settings.routes.len(), 1);
         assert_eq!(settings.policy.max_slots, 2);
         assert!(matches!(settings.models.for_request(&ClientDeny::default(), "m", CHAT), Pick::Pool(_)));
@@ -233,7 +246,10 @@ mod tests {
     fn a_file_that_does_not_read_has_no_route() {
         let settings = Settings::read(Documents::default());
         assert!(settings.routes.is_empty());
-        assert!(settings.unread);
+        assert!(settings.unread && !settings.closed, "nobody knows that it is closed");
+        for closed in [json!({}), json!({"entry": {}}), json!({"entry": {"port": 0}})] {
+            assert!(Settings::read(Documents { proxies: Some(&closed), ..Documents::default() }).closed, "{closed}");
+        }
     }
 
     const OUTPUT: &str = r#"{"routers": [{"outputs": [{"id": "mm:a", "upstreamType": "machine", "upstreamModel": "m", "upstreamHost": "h", "upstreamPort": 1, "copyPorts": [2]}]}]}"#;
@@ -297,6 +313,59 @@ mod tests {
         assert_eq!(window(&current()), None);
         place.put("model-catalog.json", r#"{"accounts": {"a": {"models": [{"id": "m", "contextLength": 7}]}}}"#);
         assert_eq!(window(&current()), Some(7));
+    }
+
+    /// Puts the file at `path` on a disk that takes `long` to give it: a pipe that another thread writes `text` into. A pipe is another file after each
+    /// reading, so every look reads it.
+    fn on_a_slow_disk(path: PathBuf, text: String, long: Duration) {
+        fs::remove_file(&path).unwrap();
+        assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
+        std::thread::spawn(move || {
+            // Opened as soon as somebody reads, and no more once the folder is gone.
+            while let Ok(mut pipe) = fs::OpenOptions::new().write(true).open(&path) {
+                std::thread::sleep(long);
+                drop(pipe.write_all(text.as_bytes()));
+                drop(pipe);
+                // One that reads sees the end of it before the pipe is opened for the next.
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+    }
+
+    /// The disk was silent for three seconds, and every request to the entry read the same file anew, one after another: the eighth waited for 24 (#772).
+    #[test]
+    fn one_waits_for_a_slow_disk_and_the_others_go_by_what_was_said_last() {
+        const TEXTS: [(&str, &str); 3] = [
+            ("agent-proxies.json", r#"{"routes": [{"id": "c1", "kind": "consumer"}]}"#),
+            ("cloud-providers.json", "{}"),
+            ("provider-secrets.json", r#"{"a": {"apiKey": "k"}}"#),
+        ];
+        let open =
+            CloudAccounts::read(Some(&json!([{"id": "a", "type": "openai"}]))).provider("a", &Credentials::default()).unwrap();
+        std::thread::scope(|scope| {
+            for (name, text) in [TEXTS[0], TEXTS[2]] {
+                let open = &open;
+                scope.spawn(move || {
+                    let place = Place::new(&format!("slow-{name}"), &TEXTS);
+                    let vault = CredentialVault::over(Arc::clone(&place.files.sources.secrets));
+                    let asks = || {
+                        let field = vault.field_for(open, 0, &|_, _| Err(std::io::Error::other("nothing to renew")));
+                        (place.clients(), field.unwrap().map(|(_, key)| key))
+                    };
+                    let known = (Some(1), Some("Bearer k".to_string()));
+                    assert_eq!(asks(), known);
+                    on_a_slow_disk(place.folder.join(name), text.to_string(), Duration::from_secs(3));
+                    std::thread::scope(|scope| {
+                        let first = scope.spawn(asks);
+                        std::thread::sleep(Duration::from_millis(300));
+                        let others: Vec<_> = (0..7).map(|_| scope.spawn(asks)).collect();
+                        others.into_iter().for_each(|other| assert_eq!(other.join().unwrap(), known, "{name}"));
+                        assert!(!first.is_finished(), "{name}: they did not wait for the disk");
+                        assert_eq!(first.join().unwrap(), known, "{name}");
+                    });
+                });
+            }
+        });
     }
 
     /// Renamed on the run, the clients' file was taken for one that never was: the entry knew no client and refused each of them.

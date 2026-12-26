@@ -47,6 +47,8 @@ class ApiReference:
             return "fleet token"
         if "agentToken" in names:
             return "agent token"
+        if "judgeKey" in names:
+            return "judge's key"
         roles = op.get("x-caravan-roles") or []
         return "any account" if "viewer" in roles else "admin"
 

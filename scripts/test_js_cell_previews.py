@@ -158,15 +158,6 @@ const openSaved = async (config) => {
   rc.fillCellForm("h1", "gpu0", [], "c__PORT__");
   for (let i = 0; i < 100 && !F()["tr-currentCmdline"].textContent; i++) await delay(10);
 };
-// The machine's list of saved configs holds one backup; the returned function loads it as a click on its row does.
-const backup = (config) => {
-  let click = null;
-  const row = { dataset: { remoteBackup: "b1.json" }, addEventListener(ev, fn) { if (ev === "click") click = fn; } };
-  F()["tr-backupInfo"] = el();
-  F()["tr-backups"] = el({ querySelectorAll: (sel) => (sel === "[data-remote-backup]" ? [row] : []) });
-  globalThis.__fetchReply["/api/topology/client-llama/configs?hostId=h1"] = { configs: [{ filename: "b1.json", savedAt: "2026-10-13", config }] };
-  return async () => { await rc.fetchAndRenderRemoteBackups("h1"); click(); };
-};
 // The controller's line for a Strata cell of a Qwen4 build, as it answers the request it is asked (StrataRunner, #546, #530): the build's
 // family, and Loop where the request's config says it. The program's own words are pinned by the program's tests (strata.rs,
 // param_dictionary_tests.rs); this reply follows the request, so a line that says Loop says the form asked for it.
@@ -375,20 +366,6 @@ PINS = [
           "request": _requested("gr00t", {"MODEL_FILE": GR00T_1, "ALIAS": "", "MODEL_NAME": "gr00t-n1.7-droid"})},
          "negative: a cell saved with a model name and no alias opens with that name and no alias, and the preview "
          "names the cell by its MODEL_NAME"),
-    # ── loading a backup: the same two calls as an opening ──
-    _request_pin("backup_without_names_fills_the_alias_and_shows_it",
-         "",
-         f'await (async () => {{ await backup({{ RUNNER: "gr00t", MODEL_FILE: "{GR00T_1}" }})(); await untilAsked(); return {CELL}; }})()',
-         {"runner": "gr00t", "alias": "gr00t-n1.7-3b",
-          "request": _requested("gr00t", {"MODEL_FILE": GR00T_1, "ALIAS": "gr00t-n1.7-3b"})},
-         "positive: a backup saved with neither name, loaded over a llama.cpp form — the alias is derived from its "
-         "model and the preview carries it"),
-    _request_pin("backup_keeps_a_saved_alias",
-         "",
-         f'await (async () => {{ await backup({{ RUNNER: "gr00t", MODEL_FILE: "{GR00T_1}", ALIAS: "robot-saved" }})(); await untilAsked(); return {CELL}; }})()',
-         {"runner": "gr00t", "alias": "robot-saved",
-          "request": _requested("gr00t", {"MODEL_FILE": GR00T_1, "ALIAS": "robot-saved"})},
-         "negative: a backup saved with its own alias keeps it, over the alias of the model the form held"),
     _request_pin("open_without_names_says_none",
          "",
          f'await (async () => {{ await openSaved({{ RUNNER: "gr00t", MODEL_FILE: "{GR00T_1}" }}); await untilAsked(); return {CELL}; }})()',

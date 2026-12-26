@@ -232,7 +232,6 @@ impl<'app> StatusDesk<'app> {
             "artifacts": checkpoints.st_artifacts(&config),
             "onDisk": ModelTables::new(&self.app.runners).on_disk(&self.app.models_dir_of(&config)),
             "settingsPassphrase": SettingsBundle::passphrase_available(),
-            "chatTemplates": checkpoints.chat_templates(&config),
             "service": service,
             "diagnostics": services.diagnostics(&service, &props),
             "cpu": machine.cpu_state(),

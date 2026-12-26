@@ -256,11 +256,11 @@ ASKED, NAMED = "Delete 3 model files from the disk? This cannot be undone. (25.0
 CHANGED = "The list has changed since this page read it, and nothing was deleted."
 # What the page reads right before the question of a deletion: what of the repository lies on the disk, and which downloads run.
 READ = [["GET", LOCAL_G, None], ["GET", "/api/hf/download/jobs", None]]
-CHECKED = [*READ, ["POST", "/api/pools/replacements", {"cellIds": ["c1"]}]]
 LANDING = "A download is writing into this folder: wait for it to end or cancel it"
 UNANSWERED = ("The caravan takes longer to delete a large folder than the connection waits. The deletion may have ended or may still be going: this page cannot see which. "
               "Wait a minute and close this window: the page then reads the list again.")
 COPIES = ["g/x/Q8_0/g-Q8_0.gguf", "g/y/Q8_0/g-Q8_0.gguf", "g/x/Q8_0/mmproj-g-bf16.gguf"]
+CHECKED = [*READ, ["POST", "/api/pools/replacements", {"cellIds": ["c1"], "files": COPIES}]]
 HEAD = ('<span class="hfp-listhead-count"><span>0 of 0</span></span><span class="hfp-legend" title="Claude Fable 5 64.9\nGPT-5.4 56.8\nGemini 2.5 Flash 20.6\nLlama 4 Scout 13.5">'
         'AA ticks: Claude Fable 5 · GPT-5.4 · Gemini 2.5 Flash · Llama 4 Scout</span><button type="button" class="hfp-link" data-act="frontier" data-t="hf-frontier-open">all 4 ⟦forward⟧</button>')
 SORT = ('<option value="downloads">Downloads</option><option value="likes">Likes</option><option value="params">Size</option>'

@@ -377,6 +377,183 @@ fn a_folder_that_changes_while_it_is_copied_does_not_take_the_one_here() {
     }
 }
 
+/// A model folder that this scout brought whole holds the two parts of a model: an assembly that reads the model alone runs from the folder, whether it keeps its copies or not. Nothing is brought,
+/// and the stop that lets its copies go leaves the folder whole.
+#[test]
+fn a_start_reads_a_model_out_of_a_folder_that_came_whole() {
+    const PARTS: [&str; 2] = ["m-00001-of-00002.gguf", "m-00002-of-00002.gguf"];
+    let files: [(&str, &[u8]); 3] = [("config.json", b"conf"), (PARTS[0], b"one"), (PARTS[1], b"two")];
+    let [first, second] = PARTS.map(|part| format!("{FOLDER}/{part}"));
+    let cases: [(&str, usize, Option<&[u8]>); 4] = [
+        ("the library has the same", 3, Some(b"one")),
+        ("the library has it no more", 3, None),
+        ("another one is there, and is whole", 5, Some(b"other")),
+        ("another one is there, cut short", 2, Some(b"on")),
+    ];
+    for (at, (why, size, there)) in cases.into_iter().enumerate() {
+        for keeps in [true, false] {
+            let machine = Machine::with_folder_of(&format!("start-in-folder-{at}-{keeps}"), &files);
+            machine.library.change(|said| said.files.remove(&first));
+            if let Some(bytes) = there {
+                machine.has_another(&first, bytes, Some(if why.contains("cut") { "unknown" } else { FIRST }), false);
+            }
+            let lies = machine.lies();
+            let caller = Caller::always("c1");
+            let read = machine.starts_as(&first, keeps, &hinted(&first, size), &caller).unwrap();
+            assert_eq!(read, machine.rig.cache.join(&first), "{why}, keeps copies: {keeps}");
+            let told = caller.told.lines();
+            assert_eq!(told.len(), usize::from(size != 3), "{why}, keeps copies: {keeps}: {told:?}");
+            let folder = machine.rig.cache.join(FOLDER).display().to_string();
+            assert!(told.iter().all(|line| line.contains(&folder) && !line.contains("delete")), "{why}: {told:?}");
+            machine.rig.keeper.released(&[&first, &second].map(|part| machine.rig.cache.join(part).display().to_string()));
+            assert_eq!(
+                (machine.lies(), machine.rig.written_down()),
+                (lies, vec![FOLDER.to_string()]),
+                "{why}, keeps copies: {keeps}"
+            );
+            assert_eq!(fs::read(&read).unwrap(), b"one", "{why}, keeps copies: {keeps}");
+            assert_eq!(machine.library.read_whole(), 0, "{why}, keeps copies: {keeps}");
+        }
+    }
+}
+
+/// A single file still starts when a stopped folder download left no listing. Only a separate download owns the file itself.
+#[test]
+fn a_file_in_a_folder_still_starts_after_an_interrupted_download() {
+    for separate in [true, false] {
+        let machine = Machine::new(&format!("interrupted-folder-{separate}"));
+        let name = format!("{FOLDER}/early.gguf");
+        machine.library.has(&name, b"whole", "one");
+        let local = if separate { machine.copy(&name, b"whole", None) } else { machine.rig.put(&name, b"whole") };
+        machine.rig.models.downloaded.add(&machine.rig.cache.join(FOLDER));
+        assert_eq!(machine.starts(&name, true, &hinted(&name, 5)).unwrap(), local);
+        assert_eq!(machine.library.read_whole(), 0);
+    }
+}
+
+#[test]
+fn a_file_in_a_folder_downloaded_later_is_copied_just_once() {
+    let machine = Machine::with_folder("folder-later").with_room();
+    let name = format!("{FOLDER}/later.gguf");
+    machine.library.has(&name, b"whole", "one");
+    for _ in 0..2 {
+        assert_eq!(machine.starts(&name, true, &hinted(&name, 5)).unwrap(), machine.rig.cache.join(&name));
+        assert_eq!(machine.library.read_whole(), 1);
+    }
+}
+
+#[test]
+fn a_file_in_a_folder_keeps_its_own_size_after_a_separate_download() {
+    let machine = Machine::with_folder_of("folder-old-size", &[("m.gguf", b"old")]);
+    let name = format!("{FOLDER}/m.gguf");
+    let local = machine.copy(&name, b"whole", None);
+    machine.library.has(&name, b"whole", "two");
+    assert_eq!(machine.starts(&name, true, &hinted(&name, 5)).unwrap(), local);
+    assert_eq!(machine.library.read_whole(), 0);
+}
+
+#[test]
+fn a_file_in_a_folder_needs_no_proof_from_a_listing_that_says_no_size() {
+    let name = format!("{FOLDER}/m.gguf");
+    let listings = [
+        "{",
+        r#"{"files":[{"path":"m.gguf"}],"links":[]}"#,
+        r#"{"files":[{"path":"m.gguf","size":"2"}],"links":[]}"#,
+        r#"{"files":[{"path":"m.gguf","size":5}]}"#,
+        r#"{"files":[],"links":[]}"#,
+    ];
+    for (index, listing) in listings.iter().enumerate() {
+        let machine = Machine::with_folder_of(&format!("folder-no-size-{index}"), &[("m.gguf", b"whole")]);
+        machine.rig.put(&format!("{FOLDER}/{}", ModelFetcher::FOLDER_MARK), listing.as_bytes());
+        assert_eq!(machine.starts(&name, true, &hinted(&name, 5)).unwrap(), machine.rig.cache.join(&name));
+        assert_eq!(machine.library.read_whole(), 0);
+    }
+}
+
+#[test]
+fn a_file_in_a_folder_can_be_a_link_in_its_listing() {
+    let machine = Machine::with_folder_of("folder-link", &[("target", b"whole")]);
+    let name = format!("{FOLDER}/m.gguf");
+    let local = machine.rig.cache.join(&name);
+    std::os::unix::fs::symlink("target", &local).unwrap();
+    let listing = json!({"files":[{"path":"target","size":5}],"links":[{"path":"m.gguf","target":"target"}]});
+    machine.rig.put(&format!("{FOLDER}/{}", ModelFetcher::FOLDER_MARK), listing.to_string().as_bytes());
+    machine.library.has(&name, b"whole", "one");
+    assert_eq!(machine.starts(&name, true, &hinted(&name, 5)).unwrap(), local);
+    assert_eq!(machine.library.read_whole(), 0);
+}
+
+/// A model in a downloaded folder needs every part, inside that folder and of its recorded size. A listed empty file is no model either.
+#[test]
+fn a_start_needs_every_whole_part_inside_the_downloaded_folder() {
+    let names = ["m-00001-of-00002.gguf", "m-00002-of-00002.gguf"];
+    let parts = names.map(|name| format!("{FOLDER}/{name}"));
+    let machine = Machine::with_folder_of("folder-parts", &[(names[0], b"one"), (names[1], b"two"), ("empty.gguf", b"")]);
+    let holds = || machine.rig.models.holding_folder(&parts).is_some();
+    assert!(holds());
+    let empty = machine.rig.models.holding_folder(&[format!("{FOLDER}/empty.gguf")]).is_some();
+    let second = machine.rig.cache.join(&parts[1]);
+    let outside = machine.rig.folder.path.join("outside");
+    fs::rename(&second, &outside).unwrap();
+    let missing = holds();
+    std::os::unix::fs::symlink(&outside, &second).unwrap();
+    let link = machine.rig.models.holding_folder(&parts[1..]).is_some();
+    assert_eq!((empty, missing, link), (false, false, false), "a listed empty file, a missing part, a link outside");
+    fs::remove_file(&second).unwrap();
+    for bytes in ["tw", "two!"] {
+        fs::write(&second, bytes).unwrap();
+        assert!(!holds(), "the second part has another length: {bytes}");
+    }
+}
+
+#[test]
+fn a_start_refuses_a_short_file_in_a_downloaded_folder() {
+    let machine = Machine::with_folder_of("folder-short", &[("m.gguf", b"whole")]).with_room();
+    let name = format!("{FOLDER}/m.gguf");
+    machine.rig.put(&name, b"cut");
+    let refused = machine.starts(&name, true, &hinted(&name, 5)).unwrap_err();
+    assert_eq!(refused.status, 409);
+    assert_eq!(fs::read(machine.rig.cache.join(&name)).unwrap(), b"cut");
+}
+
+/// The other parts of a split model have no size hint of their own. A cache hit still has to agree with the folder's listing.
+#[test]
+fn a_start_refuses_a_short_file_even_without_a_hint_for_the_second_part() {
+    let files: [(&str, &[u8]); 2] = [("m-00001-of-00002.gguf", b"one"), ("m-00002-of-00002.gguf", b"two")];
+    let machine = Machine::with_folder_of("folder-short-part", &files).with_room();
+    let [(first, _), (second, _)] = files;
+    let first = format!("{FOLDER}/{first}");
+    let second = machine.rig.put(&format!("{FOLDER}/{second}"), b"tw");
+    let refused = machine.starts(&first, true, &hinted(&first, 3)).unwrap_err();
+    assert_eq!(refused.status, 409);
+    assert_eq!(fs::read(second).unwrap(), b"tw");
+}
+
+/// The scout did download this file, but only as part of a folder. It cannot repair it separately.
+#[test]
+fn damage_to_a_folder_member_does_not_deny_the_folder_download() {
+    let machine = Machine::with_folder("folder-damage");
+    let copy = machine.rig.cache.join(FOLDER).join("weights.bin");
+    let error = machine.rig.keeper.remove_damaged_copies("c1", std::slice::from_ref(&copy)).unwrap_err();
+    assert_eq!(error.status, 409);
+    assert!(error.message.contains("no record of downloading this file separately"), "{}", error.message);
+    assert!(copy.exists());
+}
+
+/// What a person put into such a folder is none of the scout's: its listing does not name it. No start writes over it.
+#[test]
+fn a_file_put_into_a_folder_by_hand_is_no_copy_of_the_scout_s() {
+    let machine = Machine::with_folder("start-by-hand").with_room();
+    let name = format!("{FOLDER}/mine.gguf");
+    machine.rig.put(&name, b"mine");
+    machine.library.has(&name, b"the library's", "two");
+    for keeps in [true, false] {
+        let refused = machine.starts(&name, keeps, &hinted(&name, 13)).unwrap_err();
+        assert_eq!((refused.status, refused.said.map(|said| said.key)), (409, Some("modelFileNotOurs")), "keeps copies: {keeps}");
+    }
+    assert_eq!(fs::read(machine.rig.cache.join(&name)).unwrap(), b"mine");
+}
+
 /// The copies of an on-demand group are held to the same rule: one that stays is there, and nothing is to come for it.
 #[test]
 fn a_group_takes_the_copy_here_while_the_library_s_file_is_not_known_to_be_whole() {

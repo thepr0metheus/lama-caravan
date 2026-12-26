@@ -169,6 +169,16 @@ impl<'a> ModelTables<'a> {
         }
     }
 
+    /// Whether the model field of `row` holds a path in `config`, a place of the library or one on the machine: a word of a closed set
+    /// (`models.choices`) is none, nor a word of its package's table, whose folders the table names; a directory of the operator's own, where
+    /// the table takes one, is.
+    pub(crate) fn field_is_a_path(row: &RunnerRow, config: &BuildFields) -> bool {
+        if !row.model_choices.is_empty() {
+            return false;
+        }
+        row.table.is_none() || matches!(Self::choose(row, config), Ok(Some(TablePick::Directory(_))))
+    }
+
     /// The word the model field of `row` holds in `config`, as a cell is labelled by it: the table's word, the default's for an empty
     /// field, or the field's own where the table refuses it; none for a runner of no table.
     pub(crate) fn word(row: &RunnerRow, config: &BuildFields) -> Option<String> {

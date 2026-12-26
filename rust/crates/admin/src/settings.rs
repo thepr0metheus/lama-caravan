@@ -2,7 +2,7 @@
 
 use crate::app::App;
 use crate::common::under_password::UnderPassword;
-use files::{AtomicFile, CredentialVault, Look, Unread};
+use files::{AtomicFile, Look, Unread};
 use os::LocalTime;
 use rules::{AppError, Coerce, PythonJson};
 use serde_json::{Map, Value, json};
@@ -183,13 +183,14 @@ impl<'app> SettingsBundle<'app> {
             return Ok(Vec::new());
         }
         let mut carried = Vec::new();
-        let secrets = match self.app.secrets_file.look() {
-            Look { unread: Some(unread), .. } => Self::omitted(&unread),
-            Look { document: Some(content), .. } => {
+        // A sign-in that waits to be written goes with the bundle: the one in the file is spent.
+        let secrets = match (self.unread(Self::SECRETS), self.app.vault.in_force()) {
+            (Some(unread), _) => Self::omitted(&unread),
+            (None, Some(content)) => {
                 carried.push(Self::SECRETS.to_string());
                 json!({"kind": "json", "content": *content})
             }
-            _ => json!({"kind": "json", "content": null, "omitted": "not present on this host"}),
+            (None, None) => json!({"kind": "json", "content": null, "omitted": "not present on this host"}),
         };
         files.insert(Self::SECRETS.to_string(), secrets);
         files.insert(Self::ACCOUNTS.to_string(), json!({"kind": "json", "content": self.app.auth.document()?}));

@@ -4,6 +4,7 @@
 
 use rules::AppError;
 use serde_json::{Map, Value};
+use std::fmt;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -18,6 +19,13 @@ pub struct Unread {
     pub why: String,
     /// The file is not broken: it was there since the program started, and is not there now.
     gone: bool,
+}
+
+/// The cause alone, for a line of a log.
+impl fmt::Display for Unread {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(to, "{} does not read ({})", self.file, self.why)
+    }
 }
 
 impl Unread {

@@ -121,6 +121,7 @@ mod tests {
             json!({"event": OnDemandMark::FAILED, "error": "what the engine said"}),
             json!({"errorKind": "entry:media-reader-failed", "error": "it answered 401: x"}),
             json!({"event": "upstream_response", "status": 502, "upstreamErrorBody": "upstream connect failed: x"}),
+            json!({"event": "upstream_stream_failed", "upstreamErrorBody": "x"}),
             json!({"event": "pool_retry", "reason": "status", "upstreamErrorBody": "x"}),
             json!({"event": "pool_retry", "reason": "queue", "error": "what the engine said"}),
             json!({"error": "x"}),

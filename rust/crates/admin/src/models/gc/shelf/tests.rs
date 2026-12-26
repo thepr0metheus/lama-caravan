@@ -165,7 +165,7 @@ fn a_file_a_build_reads_through_a_link_is_its() {
         (&[("pine", "oak"), ("oak/more", "../birch/maker")], "pine/more/Q4/birch.gguf"),
         (&[("all", ".")], "all/birch/maker/Q4/birch.gguf"),
     ] {
-        let (_folder, app) = linked("links", &[REAL, NEAR], links);
+        let (_folder, app) = linked("read-through-links", &[REAL, NEAR], links);
         for config in [
             json!({"RUNNER": "llama-server", "MODEL_FILE": said}),
             json!({"RUNNER": "llama-server", "EXTRA_ARGS": format!("--model /mnt/models/{said} --top-k 40")}),

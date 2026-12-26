@@ -319,7 +319,7 @@ mod tests {
 
     #[test]
     fn after_its_start_an_assembly_carries_what_its_run_took() {
-        let folder = TestFolder::new("measure-kept");
+        let folder = TestFolder::new("measure-of-a-run");
         let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
         let config = json!({"MODEL_FILE": "m.gguf", "CTX_SIZE": "4096", "DEVICE": "CUDA1"});
         ServerCells::of(&app).fixture_slot("box", "c3f9a02b1", Some(&config), None, None).unwrap();

@@ -164,7 +164,7 @@ fn a_start_line_of_another_engine_id_that_names_the_folder_needs_the_version() {
 /// alias on the version's own engine ID are not: they go with it, or no version whose command names its folder could ever go.
 #[test]
 fn a_command_of_an_alias_that_names_the_folder_needs_the_version() {
-    let yard = Yard::new("named-command");
+    let yard = Yard::new("named-alias-command");
     yard.put_on(DAWN, "E2");
     let command = |number: &str, words: &str| {
         yard.app

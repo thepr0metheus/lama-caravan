@@ -8,12 +8,14 @@
 
 use crate::cells::Cells;
 use crate::cells::passage::{Passage, Patience};
+use crate::entry::watched::Watched;
+use net::Dial;
 use rules::CellDoor;
 use serde_json::{Value, json};
 use std::io::{self, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::TcpStream;
 use std::time::Duration;
-use wire::RequestHead;
+use wire::{Peer, Presence, RequestHead};
 
 /// The door of this machine's cells.
 pub struct Door<'cells> {
@@ -24,7 +26,7 @@ impl<'cells> Door<'cells> {
     /// How long a cell gets to take the connection.
     const CONNECT: Duration = Duration::from_secs(5);
     /// The fields that stay here: the token opens the scout and not the cell, and the cell is told its own address instead.
-    const KEPT_HERE: [&'static str; 2] = ["x-caravan-token", "host"];
+    const KEPT_HERE: [&'static str; 3] = ["x-caravan-token", "host", "x-caravan-host"];
 
     /// The door of `cells`.
     pub fn of(cells: &'cells Cells) -> Self {
@@ -42,12 +44,9 @@ impl<'cells> Door<'cells> {
             .port()
             .and_then(|port| u16::try_from(port).ok())
             .ok_or_else(|| Self::refusal(format!("cell {id} holds no port: it does not run"), 409))?;
-        let address: SocketAddr = format!("{}:{port}", CellDoor::LISTEN)
-            .parse()
-            .map_err(|error| Self::refusal(format!("the loopback is no address here: {error}"), 500))?;
         let unreached =
             |error: io::Error| Self::refusal(format!("cell {id} does not take connections on its port: {error}"), 502);
-        let mut upstream = TcpStream::connect_timeout(&address, Self::CONNECT).map_err(unreached)?;
+        let mut upstream = Self::reached(port, client).map_err(unreached)?;
         // What came past the head is the request's too: a body's first bytes.
         let mut request = Self::head_for_cell(head, &path, port);
         request.extend_from_slice(came);
@@ -56,6 +55,16 @@ impl<'cells> Door<'cells> {
         request.drain(..taken);
         Passage::between(client, &upstream, request, self.cells.clock.as_ref(), Patience::USUAL).run();
         Ok(())
+    }
+
+    /// The connection to the cell at `port`, waited for while its asker waits. The asker is looked at and not read: what it sent is the cell's (#772).
+    fn reached(port: u16, asker: &TcpStream) -> io::Result<TcpStream> {
+        let dial = Dial { turn: Watched::TURN, limit: Self::CONNECT };
+        dial.open(CellDoor::LISTEN, port, &mut || match Peer::presence_at(asker) {
+            Presence::Here => Ok(()),
+            // One that closed only its own half has had a whole turn: more than the passage gives it (`Patience::USUAL`).
+            Presence::Ended | Presence::Gone => Err(io::Error::new(io::ErrorKind::ConnectionAborted, "its asker left")),
+        })
     }
 
     fn refusal(words: String, status: u16) -> (Value, u16) {
@@ -89,7 +98,7 @@ impl<'cells> Door<'cells> {
 mod tests {
     use super::*;
     use crate::api::answering::UnderWay;
-    use crate::tests::{NoTools, Soon, TestCells, TestFolder};
+    use crate::tests::{NoTools, Soon, StoppedCell, TestCells, TestFolder};
     use net::Closing;
     use os::clock::{Clock, SystemClock};
     use std::io::{BufRead, BufReader, Read};
@@ -103,11 +112,12 @@ mod tests {
     #[test]
     fn the_cell_gets_its_own_path_and_address_and_no_token() {
         let head = head_of(
-            "POST /api/cell/c22035/v1/chat/completions HTTP/1.1\r\nHost: 10.0.0.5:8092\r\nX-Caravan-Token: secret\r\nConnection: keep-alive\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n",
+            "POST /api/cell/c22035/v1/chat/completions HTTP/1.1\r\nHost: 10.0.0.5:8092\r\nX-Caravan-Token: secret\r\nX-Caravan-Host: box\r\nConnection: keep-alive\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n",
         );
         let sent = String::from_utf8(Door::head_for_cell(&head, "/v1/chat/completions", 22001)).unwrap();
         assert!(sent.starts_with("POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:22001\r\n"), "{sent}");
         assert!(!sent.to_lowercase().contains("x-caravan-token"), "negative: the fleet token stays with the scout: {sent}");
+        assert!(!sent.to_lowercase().contains("x-caravan-host"), "the machine name stays with the scout: {sent}");
         assert!(!sent.contains("10.0.0.5"), "negative: the scout's own address is not the cell's: {sent}");
         assert!(sent.contains("Content-Length: 2\r\n") && sent.contains("Content-Type: application/json\r\n"), "{sent}");
         assert!(sent.ends_with("Connection: close\r\n\r\n") && !sent.contains("keep-alive"), "one answer, then the end: {sent}");
@@ -123,30 +133,35 @@ mod tests {
         assert!(!sent.contains("Connection: close"), "negative: an upgrade is not closed after one answer: {sent}");
     }
 
-    /// A cell that reads a request whole and answers with what it read, then closes, as `http.server` does.
-    fn echo_cell() -> (u16, std::thread::JoinHandle<String>) {
+    fn a_port() -> (TcpListener, u16) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
-        let cell = std::thread::spawn(move || {
-            let (socket, _) = listener.accept().unwrap();
+        (listener, port)
+    }
+
+    /// The head of the request that comes to a cell, to its last line.
+    fn head_at(reader: &mut impl BufRead) -> String {
+        let mut head = String::new();
+        while !head.ends_with("\r\n\r\n") {
+            assert!(reader.read_line(&mut head).unwrap() > 0, "the request ends within its head: {head}");
+        }
+        head
+    }
+
+    /// A cell at `listener` that reads a request whole and answers with what it read, then closes, as `http.server` does. Whoever came before it and asked
+    /// nothing is let go.
+    fn echo_cell(listener: TcpListener) -> std::thread::JoinHandle<String> {
+        std::thread::spawn(move || {
+            let asks = |socket: &TcpStream| matches!(socket.peek(&mut [0u8; 1]), Ok(1));
+            let mut socket = std::iter::repeat_with(|| listener.accept().unwrap().0).find(asks).unwrap();
             let mut reader = BufReader::new(socket.try_clone().unwrap());
-            let mut head = String::new();
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                head.push_str(&line);
-                if line == "\r\n" {
-                    break;
-                }
-            }
+            let head = head_at(&mut reader);
             let mut body = [0u8; 5];
             reader.read_exact(&mut body).unwrap();
-            let mut socket = socket;
             write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n").unwrap();
             socket.write_all(&body).unwrap();
             head
-        });
-        (port, cell)
+        })
     }
 
     /// The door of a machine whose cell `c1` is at `port`, over the connection of one asker: the asker's end of it, and the count of what is
@@ -167,7 +182,9 @@ mod tests {
             let _begun = begun;
             let mut reader = BufReader::new(&served);
             let head = RequestHead::read(&mut reader).unwrap();
-            Door::of(&cells).pass(&head, reader.buffer(), &served).unwrap();
+            if let Err((words, status)) = Door::of(&cells).pass(&head, reader.buffer(), &served) {
+                write!(&served, "HTTP/1.1 {status}\r\n\r\n{words}").unwrap();
+            }
             Closing::of(&served);
         });
         (asker, connections)
@@ -175,7 +192,8 @@ mod tests {
 
     #[test]
     fn bytes_pass_both_ways_and_the_cell_s_end_ends_the_client_s() {
-        let (port, cell) = echo_cell();
+        let (listener, port) = a_port();
+        let cell = echo_cell(listener);
         // The body's first bytes come with the head, and lie in the reader the head was read by.
         let question = "POST /api/cell/c1/x HTTP/1.1\r\nContent-Length: 5\r\n\r\nhel";
         let (mut asker, connections) = asked_of(port, "door-answered", question);
@@ -195,8 +213,7 @@ mod tests {
     /// answered.
     #[test]
     fn a_question_to_a_silent_cell_ends_soon_after_its_asker_left() {
-        let silent = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = silent.local_addr().unwrap().port();
+        let (silent, port) = a_port();
         let question = "GET /api/cell/c1/health HTTP/1.1\r\nHost: x\r\n\r\n";
         let (asker, connections) = asked_of(port, "door-left", question);
         let (mut at_cell, _) = silent.accept().unwrap();
@@ -206,5 +223,74 @@ mod tests {
         drop(asker);
         Soon::until("the question is under way no more", || connections.now() == 0);
         Soon::until("the cell's side is closed too", || at_cell.write_all(b"HTTP/1.1 200 OK\r\n\r\n").is_err());
+    }
+
+    /// Issue #772: a model stopped in its tracks takes no connection more. The page asks it every three seconds, and each question stood here for five, its asker
+    /// long gone: a release found no moment with no connection for ten minutes.
+    #[test]
+    fn a_question_to_a_cell_that_takes_no_connection_ends_with_its_asker() {
+        let cell = StoppedCell::new();
+        let question = "GET /api/cell/c1/health HTTP/1.1\r\nHost: x\r\n\r\n";
+        // It says its end and stays to hear what it was refused for: the end of the wait, or its own.
+        let (mut asker, connections) = asked_of(cell.port(), "door-full-left", question);
+        asker.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut answer = String::new();
+        asker.read_to_string(&mut answer).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 502") && answer.contains("its asker left"), "{answer}");
+        Soon::until("the question is under way no more", || connections.now() == 0);
+        drop(cell);
+    }
+
+    /// The look at the asker takes nothing: what it sent is the cell's.
+    #[test]
+    fn a_cell_that_takes_a_connection_late_gets_the_request_whole() {
+        let cell = StoppedCell::new();
+        let question = "POST /api/cell/c1/x HTTP/1.1\r\nContent-Length: 5\r\n\r\nhel";
+        let (mut asker, _connections) = asked_of(cell.port(), "door-late", question);
+        asker.write_all(b"lo").unwrap();
+        // Longer than a look at the asker.
+        std::thread::sleep(Watched::TURN + Watched::TURN / 2);
+        let cell = echo_cell(cell.goes_on());
+        let mut answer = String::new();
+        asker.read_to_string(&mut answer).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200 OK") && answer.ends_with("hello"), "{answer}");
+        assert!(cell.join().unwrap().starts_with("POST /x HTTP/1.1\r\n"));
+    }
+
+    /// As much of a request is held here as a request may be long (`Patience::USUAL`): its asker's end stands behind all of it.
+    #[test]
+    fn an_asker_that_left_in_the_middle_of_a_long_request_is_heard_whatever_the_cell_reads() {
+        let (silent, port) = a_port();
+        let question = format!("POST /api/cell/c1/x HTTP/1.1\r\nContent-Length: {}\r\n\r\n", 200 << 20);
+        let (mut asker, connections) = asked_of(port, "door-long-left", &question);
+        let (at_cell, _) = silent.accept().unwrap();
+        asker.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+        asker.write_all(&vec![7u8; 48 << 20]).unwrap();
+        assert_eq!(connections.now(), 1);
+        drop(asker);
+        Soon::until("the question is under way no more", || connections.now() == 0);
+        drop(at_cell);
+    }
+
+    /// A model refuses a request it has not read, and leaves. Its asker sends the rest before it looks at the answer, as most do: a connection that breaks under
+    /// it takes the answer with it.
+    #[test]
+    fn the_rest_of_a_refused_request_is_taken_from_its_asker() {
+        const LONG: usize = 6 << 20;
+        const REFUSAL: &str = "HTTP/1.1 413 Payload Too Large\r\n\r\ntoo long";
+        let (refuses, port) = a_port();
+        let question = format!("POST /api/cell/c1/x HTTP/1.1\r\nContent-Length: {LONG}\r\n\r\n");
+        let (mut asker, connections) = asked_of(port, "door-refused", &question);
+        let (mut at_cell, _) = refuses.accept().unwrap();
+        head_at(&mut BufReader::new(&at_cell));
+        at_cell.write_all(REFUSAL.as_bytes()).unwrap();
+        drop(at_cell);
+        // The answer's end is here: nothing passes any more, and all that is left is the closing.
+        let mut answer = String::new();
+        asker.read_to_string(&mut answer).unwrap();
+        assert_eq!(answer, REFUSAL);
+        asker.write_all(&vec![7u8; LONG]).unwrap();
+        asker.shutdown(std::net::Shutdown::Write).unwrap();
+        Soon::until("the question is under way no more", || connections.now() == 0);
     }
 }

@@ -33,7 +33,7 @@ impl EngineIds {
 
     pub(super) fn describe_row(doc: &Document, pins: &EnginePins<'_>, row: &EngineIdRow) -> Value {
         let resolved = row.engine.as_deref().and_then(|eng| row.version.resolved(pins.pin(eng)));
-        let assemblies = Self::assemblies_of(doc, &row.number);
+        let assemblies = Self::assemblies_of(doc, pins.registry, &row.number);
         let commands = Self::commands_of(doc, &row.number);
         let missing = Self::on_machines(doc, pins, row).missing();
         let mut out = json!({
@@ -202,7 +202,7 @@ impl EngineIds {
         let (number, assemblies, commands, engine_changed, version_changed, warning) = match existing {
             None => (Value::Null, Vec::new(), Vec::new(), false, false, None),
             Some(prev) => {
-                let assemblies = Self::assemblies_of(doc, &prev.number);
+                let assemblies = Self::assemblies_of(doc, registry, &prev.number);
                 let commands = Self::commands_of(doc, &prev.number);
                 let eng_changed = prev.engine != engine;
                 let ver_changed = prev.version != version;
@@ -320,7 +320,7 @@ impl EngineIds {
         if !state.ids.iter().any(|r| r.number == number) {
             return Err(AppError::with_status(format!("no engine id {number}"), 404));
         }
-        let assemblies = Self::assemblies_of(doc, number);
+        let assemblies = Self::assemblies_of(doc, registry, number);
         if !assemblies.is_empty() {
             let names: Vec<String> = assemblies
                 .iter()

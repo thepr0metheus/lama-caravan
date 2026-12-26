@@ -328,14 +328,6 @@ export function applyConfigToForm(record, pfx = "") {
   applyCellKindUI(pfx, config);
 }
 
-export function suggestedSnapshotName(pfx = "") {
-  const modelFile = $(pfx + "MODEL_FILE")?.value || "";
-  const base = (modelFile.split("/").pop() || "config").replace(/\.gguf$/i, "");
-  const d = new Date();
-  const date = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
-  return [base, date, "stable"].filter(Boolean).join("-");
-}
-
 export function closeConfirmModal() {
   settleAppConfirm(false);
   ui.pendingConfirm = null;
@@ -728,7 +720,7 @@ export function applyCellKindUI(pfx, config) {
     modelField.style.display = ignoresPicker ? "none" : "";
     modelField.classList.remove("runner-ignores-model");
   }
-  // Both hidden inputs agree: RUNNER is the source of truth, CELL_KIND stays for legacy readers (scout, old backups, start.sh blocks).
+  // Both hidden inputs agree: RUNNER is the source of truth, CELL_KIND stays for legacy readers (scout, start.sh blocks).
   if ($(pfx + "RUNNER")) $(pfx + "RUNNER").value = runner;
   kindEl.value = cellKindOf(runner);
   EngineBoxes.draw(pfx, row);
@@ -1315,7 +1307,7 @@ export function renderCommandCellPreview(pfx) {
 }
 
 // The form's final draw follows the writes of the alias, projector and draft by maybeAutofillModelHelpersPfx.
-// The preview asks with those fields already filled, including after a pick, open or backup load.
+// The preview asks with those fields already filled, including after a pick or an open.
 export function renderCellPreviews(pfx) {
   renderOwnCodeNote(pfx);
   const runner = effectiveRunnerId(pfx);

@@ -2,14 +2,13 @@
 
 use super::checkpoints::ModelCheckpoints;
 use super::locator::SplitParts;
-use super::model_tables::{ModelTables, TablePick};
+use super::model_tables::ModelTables;
 use super::walk::Walker;
 use crate::app::App;
 use crate::common::artifacts::ModelArtifacts;
 use crate::domain::build_fields::BuildFields;
 use crate::domain::host::HostRecord;
-use crate::domain::runner::RunnerRow;
-use crate::fleet::server_cells::{KeptCells, ServerCells};
+use crate::fleet::server_cells::{AssemblyRuns, KeptCells};
 use crate::store::base::Document;
 use rules::whole_folder::WholeRule;
 use rules::{AppError, CellId, Coerce, WeightFormats};
@@ -25,6 +24,9 @@ mod rename;
 
 /// Who names a listed model, for this disk's listing and a library's alike.
 mod owners;
+mod reported;
+
+use reported::Reported;
 
 pub use owners::Owners;
 
@@ -74,6 +76,8 @@ pub struct References {
     pub refs: BTreeSet<String>,
     /// Who names each, as "host:cell" — the cell's machine and its own id (`rules::CellId`) — or `OWN_CONFIG`.
     pub owners: BTreeMap<String, Vec<String>>,
+    /// Paths held by running processes, independent of their next start. A stop releases these without losing the saved slot.
+    reported: BTreeMap<String, Vec<String>>,
     /// Who else may name a file: the cells with a text that can, and those texts (#758). What they name is asked by the file (`Owners`).
     said: Vec<(String, BuildTexts)>,
     /// How many saved cells were read for it.
@@ -86,11 +90,18 @@ pub struct References {
     loose: BTreeSet<String>,
     /// The files and the links of the library: the names that tell one file alone, and the other paths a file goes by (#768).
     shelf: Rc<Shelf>,
+    /// The settings all this was read from: one snapshot for all slots, for looking up their runners takes the registry's own locks.
+    doc: Document,
 }
 
 impl References {
     /// Who names what the controller's own launch config does: no cell, and no assembly to delete.
     pub(crate) const OWN_CONFIG: &'static str = "legacy";
+
+    /// A deletion asks about every reader before stopping them. Afterwards only a saved reference can cost a build its record.
+    fn paths(&self, for_good: bool) -> impl Iterator<Item = (&String, &Vec<String>)> {
+        self.owners.iter().chain(self.reported.iter().filter(move |_| !for_good))
+    }
 
     fn add(&mut self, value: Option<&Value>, owner: &str) {
         let Some(NamedPath { rel, .. }) = NamedPath::read(None, value) else { return };
@@ -140,7 +151,6 @@ impl<'app> ModelGc<'app> {
         let mut found = References { shelf, ..References::default() };
         let (config, models_root) = self.launch();
         self.add_declared(&config, References::OWN_CONFIG, &mut found);
-        // One snapshot for all slots. Looking up their runners takes the registry's own locks.
         let doc = self.app.admin.read(Document::clone);
         let own = self.texts(&doc, &json!({"config": config.to_value()}), &found.shelf);
         found.said.extend(own.map(|texts| (References::OWN_CONFIG.to_string(), texts)));
@@ -150,7 +160,11 @@ impl<'app> ModelGc<'app> {
             found.said.extend(self.texts(&doc, &slot, &found.shelf).map(|texts| (Self::owner_of(id, &slot), texts)));
         }
         self.add_own_starts(self.own_starts(&doc, &models_root), &mut found);
-        found
+        let tables = ModelTables::new(&self.app.runners);
+        for run in Reported::in_doc(self.app, &doc) {
+            run.add(&mut found, &models_root, &tables);
+        }
+        References { doc, ..found }
     }
 
     /// The saved slots of `doc`, by their ids. One whose record waits (`KeptCells::waits`) says nothing itself: it stands here as a start of the
@@ -196,21 +210,11 @@ impl<'app> ModelGc<'app> {
         let row = self.app.runners.for_config(&settings).row();
         if let Some(field) = row.model_field
             && !out.iter().any(|named| named.field == Some(field))
-            && Self::field_is_a_path(row, &settings)
+            && ModelTables::field_is_a_path(row, &settings)
         {
             out.extend(NamedPath::model_field(field, config.get(field), models_root));
         }
         out
-    }
-
-    /// Whether the model field of `row` holds a path in `config`: a word of a closed set (`models.choices`) is none, nor a word of its
-    /// package's table, whose folders the slot names by the table (`add_slot`); a directory of the operator's own, where the table takes
-    /// one, is.
-    fn field_is_a_path(row: &RunnerRow, config: &BuildFields) -> bool {
-        if !row.model_choices.is_empty() {
-            return false;
-        }
-        row.table.is_none() || matches!(ModelTables::choose(row, config), Ok(Some(TablePick::Directory(_))))
     }
 
     /// How the GC names the cell of slot `id`: "host:cell", its machine — a "?" when the slot names none — and the id the slot is kept
@@ -375,13 +379,12 @@ impl<'app> ModelGc<'app> {
         let Some(cell) = CellId::read(&json!(cell)) else {
             return true;
         };
-        let nodes = record.get("llamaNodes").and_then(Value::as_array).into_iter().flatten();
-        let node =
-            nodes.filter(|node| node.is_object()).find(|node| ServerCells::node_cell(node).as_deref() == Some(cell.as_str()));
-        node.is_some_and(|node| {
-            Coerce::truthy(node.get("running"))
-                || node.get("phase").and_then(Value::as_str).is_some_and(|phase| Self::BUSY_PHASES.contains(&phase))
-        })
+        AssemblyRuns::nodes(record).into_iter().any(|(id, node)| id == cell && Self::busy(node))
+    }
+
+    fn busy(node: &Value) -> bool {
+        Coerce::truthy(node.get("running"))
+            || node.get("phase").and_then(Value::as_str).is_some_and(|phase| Self::BUSY_PHASES.contains(&phase))
     }
 
     /// The cells READING these files right now, as "host:cell".

@@ -236,7 +236,7 @@ PINS = [
        finally { PoolQuestion.prototype.ask = original; }
        return [calls, __fetchCalls.map(call => [call.path, JSON.parse(call.body)])];
      })()""",
-     J([["old", CHANGED, [TALK]], [["/api/pools/replacements", {"cellIds": ["c1", "c2"]}],
+     J([["old", CHANGED, [TALK]], [["/api/pools/replacements", {"cellIds": ["c1", "c2"], "files": [TALK]}],
         ["/api/models/gc", {"files": [TALK], "withCells": ["box:c1", "gpu:c2"], "poolChoices": [{"output": "mm:old", "action": "later"}]}]]]),
      "После смены списка заново спрашиваем о пулах. Уходит один запрос удаления, только со вторым списком и его ответом."),
     ("a_question_about_what_is_another_by_the_answer_is_asked_again", "presses = [ModelDeletion.ANOTHER]; const lists = [[FREE, GROWN]];",
@@ -267,6 +267,7 @@ PINS = [
           { path: TALK.path, error: "box:c1 did not stop: …", key: "gcKeptRunning", params: { cells: "box:c1", why: "the machine is silent" } },
           { path: SIGHT.path, error: "named", key: "gcKeptNamed", params: { cells: "box:c8" } },
           { path: "a/b.gguf", error: "last", key: "gcKeptLast", params: { cells: "box:c6" } },
+          { path: "c/b.gguf", error: "retry", key: "gcBuildsChanging", params: {} },
           { path: "c/d.gguf", error: "the controller's own launch config names it", key: "diskNeededByConfig", params: {} },
           { path: OWN.path, error: "Permission denied (os error 13)" }, { path: "x/y.gguf", error: "in words", key: "gcNoSuchWords" }] })])""",
      J({"did": [asked(["Delete 2 model files from the disk? This cannot be undone. (12.0 GB)",
@@ -275,6 +276,7 @@ PINS = [
                      ["4 GB freed\nAssemblies deleted with the files: 1", f"{TALK}\nnot deleted: box:c1 did not stop — the machine is silent",
                       f"{SIGHT}\nnot deleted: it came to be needed while the deletion was under way, by box:c8",
                       "a/b.gguf\nnot deleted: it is the last file of this name, and an assembly finds it by the name: box:c6",
+                      "c/b.gguf\nAssemblies keep changing. Try deleting again.",
                       "c/d.gguf\nneeded by the controller's own launch config", f"{OWN}\nPermission denied (os error 13)", "x/y.gguf\nin words",
                       "Stopped, but not deleted, because a file they need stayed: box:c1 and box:c5"])],
         "sent": [["POST", {"files": [TALK, FREE], "withCells": ["box:c1", "gpu:c2"]}]]}),

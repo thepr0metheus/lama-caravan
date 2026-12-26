@@ -2,7 +2,6 @@
 
 use super::asked::Asked;
 use crate::app::App;
-use crate::fleet::backups::ConfigBackups;
 use crate::fleet::cell_ops::CellOps;
 use crate::fleet::clients::ClientDesk;
 use crate::fleet::engine_actions::EngineActions;
@@ -40,7 +39,6 @@ impl FleetRoutes {
             ("/api/fleet/llama-update-status", Self::llama_update_status),
             ("/api/fleet/vllm", Self::vllm),
             ("/api/fleet/vllm/update-status", Self::vllm_update_status),
-            ("/api/topology/client-llama/configs", Self::configs),
             ("/api/topology/client-llama/list-cache", Self::list_cache),
             ("/api/topology/client-llama/cache-library", Self::cache_library),
             ("/api/topology/client-llama/cache-work-pair", Self::cache_work_pair),
@@ -73,8 +71,6 @@ impl FleetRoutes {
             ("/api/topology/client-llama/cache-work-budget", Self::cache_work_budget),
             ("/api/topology/client-llama/cache-work-delete", Self::cache_work_delete),
             ("/api/topology/client-llama/cache-delete-foreign", Self::cache_delete_foreign),
-            ("/api/topology/client-llama/configs/save", Self::configs_save),
-            ("/api/topology/client-llama/configs/delete", Self::configs_delete),
             ("/api/fleet/scout-update", Self::scout_update),
             ("/api/fleet/hardware/note", Self::hardware_note),
             ("/api/fleet/hardware/measure", Self::hardware_measure),
@@ -167,11 +163,6 @@ impl FleetRoutes {
     fn hardware_note(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         let said = |key: &str| body.get(key);
         h.ok(&MachineHardware::of(app).note(said("hostId"), said("part"), said("field"), said("value"))?);
-        Ok(())
-    }
-
-    fn configs(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        h.ok(&ConfigBackups::of(app).list(&Asked::word(h, "hostId"))?);
         Ok(())
     }
 
@@ -321,16 +312,6 @@ impl FleetRoutes {
 
     fn cache_work_delete(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         h.ok(&ModelCache::of(app).delete_work_quant(&Coerce::text(body.get("hostId")), &body)?);
-        Ok(())
-    }
-
-    fn configs_save(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        h.ok(&ConfigBackups::of(app).save(&body)?);
-        Ok(())
-    }
-
-    fn configs_delete(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        h.ok(&ConfigBackups::of(app).delete(&body)?);
         Ok(())
     }
 

@@ -25,10 +25,12 @@ impl GroupCopies {
     pub const NOT_LISTED: &'static str = "modelFolderNotListed";
     /// Of a file or a folder in the place of a copy, which the machine did not bring. `file`: its whole path there.
     pub const NOT_OURS: &'static str = "modelFileNotOurs";
+    /// Of a copy that is a folder where the library has a file, or a file where it has a folder. `file`: its whole path on the machine.
+    pub const OTHER_KIND: &'static str = "modelFileAndFolder";
     /// While the machine moves its folder of models.
     pub const MOVING: &'static str = "modelFolderMoving";
-    const KEYS: [&'static str; 6] =
-        [Self::NO_ROOM, Self::NO_ANSWER, Self::NOT_IN_LIBRARY, Self::NOT_LISTED, Self::NOT_OURS, Self::MOVING];
+    const KEYS: [&'static str; 7] =
+        [Self::NO_ROOM, Self::NO_ANSWER, Self::NOT_IN_LIBRARY, Self::NOT_LISTED, Self::NOT_OURS, Self::OTHER_KIND, Self::MOVING];
 
     /// What a page says a machine's refusal by, read off the body it answered with. `None` of any other refusal, and of one of a scout of before.
     pub fn said(refusal: &Value) -> Option<Said> {

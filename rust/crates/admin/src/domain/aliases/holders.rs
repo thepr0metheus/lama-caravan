@@ -10,19 +10,8 @@ use rules::Coerce;
 use serde_json::Value;
 
 impl Aliases {
-    pub(super) fn slot_display_name(cell_id: &str, slot: &Value) -> String {
-        let cfg = slot.get("config");
-        let label = [
-            slot.get("label"),
-            cfg.and_then(|c| Field::MODEL_NAME.in_value(c)),
-            cfg.and_then(|c| Field::ALIAS.in_value(c)),
-            slot.get("model"),
-        ]
-        .into_iter()
-        .flatten()
-        .map(|v| Coerce::stripped(Some(v)))
-        .find(|s| !s.is_empty());
-        match label {
+    pub(super) fn slot_display_name(registry: &RunnerRegistry, cell_id: &str, slot: &Value) -> String {
+        match EngineIds::listed_name(registry, slot) {
             Some(l) => format!("{cell_id} ({l})"),
             None => cell_id.to_string(),
         }
@@ -41,7 +30,7 @@ impl Aliases {
         let slots = doc.get("topology").and_then(|t| t.get("serverSlots")).and_then(Value::as_object);
         for (cell_id, slot) in slots.into_iter().flatten() {
             if Self::slot_uses_alias(slot, (alias_id, meaning), record, &engine_ids, registry) {
-                assemblies.push(Self::slot_display_name(cell_id, slot));
+                assemblies.push(Self::slot_display_name(registry, cell_id, slot));
             }
         }
         let mut sets = Vec::new();

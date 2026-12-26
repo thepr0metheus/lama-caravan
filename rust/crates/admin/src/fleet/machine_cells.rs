@@ -3,7 +3,7 @@
 use crate::app::App;
 use crate::domain::build_fields::BuildFields;
 use crate::domain::build_fields::Field;
-use crate::domain::runner::RunnerRegistry;
+use crate::domain::runner::{Runner, RunnerRegistry};
 use crate::fleet::on_demand::OnDemandGroups;
 use crate::fleet::server_cells::KeptCells;
 use crate::fleet::start::ScoutStart;
@@ -24,12 +24,22 @@ impl SlotModel {
         Self::named(&app.runners, slot)
     }
 
-    /// The model it names, by the runners alone: the model field of the runner of its config, else the model its build was saved with.
-    /// What a reader with no controller reads by — the document's move at its opening (`ModelFitsMove`, #720) — and the board alike.
+    /// The model it names, by the runners alone (`of`). What a reader with no controller reads by — the document's move at its opening
+    /// (`ModelFitsMove`, #720) — and the board alike.
     pub fn named(runners: &RunnerRegistry, slot: &Value) -> String {
         let config = Self::config_of(slot);
-        let named = runners.for_config(&config).model_ref(&config);
-        if named.is_empty() { Coerce::text(slot.get("model")) } else { named }
+        Self::of(runners.for_config(&config), &config, slot)
+    }
+
+    /// The model of the build of `slot`, whose settings `config` are of `runner`: the word of the field `runner` keeps it in, as the build's form
+    /// shows it and a start runs it. An empty field names none, whatever the record says beside it (#772): the board showed the record's word on
+    /// a build its form showed with no model, and a start refused. The record's word is the model of a runner with no such field, a command
+    /// somebody typed.
+    pub fn of(runner: &dyn Runner, config: &BuildFields, slot: &Value) -> String {
+        match runner.row().model_field {
+            Some(_) => runner.model_ref(config),
+            None => Coerce::stripped(slot.get("model")),
+        }
     }
 
     /// The launch line of a command cell; empty when it renders none.
@@ -131,5 +141,24 @@ mod tests {
             assert!(SlotModel::configured(&app, &json!({"config":{"RUNNER":"custom","COMMAND":"echo synthetic"}})));
             assert!(SlotModel::configured(&app, &json!({"config":{"MODEL_FILE":"m.gguf"},"valuesRefused":["message"]})));
         });
+    }
+
+    /// Issue #772: a build whose settings name no model serves none, whatever its record still says: its form shows no model and its start is
+    /// refused, so its machine is told of no such cell. What a typed command serves its record alone names.
+    #[test]
+    fn a_machine_is_not_told_of_a_model_the_settings_of_a_build_do_not_name() {
+        let folder = TestFolder::new("told-no-model");
+        let app = TestApp::over(&folder.path, &[]);
+        let slot = |config: Value| json!({"hostId": "box", "model": "maker/first.gguf", "config": config});
+        let slots = Coerce::fields(&json!({
+            "c00000001": slot(json!({"RUNNER": "vllm", "VLLM_MODEL": ""})),
+            "c00000002": slot(json!({"RUNNER": "llama-server"})),
+            "c00000003": slot(json!({"RUNNER": "llama-server", "MODEL_FILE": "maker/second.gguf"})),
+            "c00000004": slot(json!({"RUNNER": "custom", "COMMAND": "echo synthetic"})),
+        }));
+        let told: Vec<(Value, Value)> =
+            MachineCells::of(&app, &slots, "box").iter().map(|cell| (cell["id"].clone(), cell["modelPath"].clone())).collect();
+        let named = |id: &str, model: &str| (json!(id), json!(model));
+        assert_eq!(told, [named("c00000003", "maker/second.gguf"), named("c00000004", "maker/first.gguf")]);
     }
 }

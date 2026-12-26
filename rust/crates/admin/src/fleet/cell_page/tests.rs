@@ -24,7 +24,7 @@ fn board(app: &App, scout: &str, cells: &[(&str, &str, &str, bool)]) {
             topology.put_slot(cell, json!({"hostId": "m1", "config": {"RUNNER": runner, "PAGE_URL": page}}));
         }
         let nodes: Vec<Value> = cells.iter().map(|(cell, _, _, running)| json!({"id": cell, "running": running})).collect();
-        let host = json!({"id": "m1", "agentUrl": format!("http://{scout}"), "llamaNodes": nodes});
+        let host = json!({"id": "m1", "agentUrl": format!("http://{scout}"), "scoutVersion": "2.89.0", "llamaNodes": nodes});
         topology.hosts().insert("m1".to_string(), host);
     });
 }
@@ -156,14 +156,14 @@ fn a_page_goes_to_the_one_cell_of_its_name_that_runs_and_says_why_when_none_or_t
 }
 
 #[test]
-fn the_scout_s_door_gets_the_cell_s_path_the_scout_s_address_and_the_fleet_token_alone() {
+fn the_scout_s_door_gets_the_cell_s_path_and_the_controller_s_fields_alone() {
     let folder = TestFolder::new("cell-page-head");
     let app = TestApp::over(&folder.path, &[]);
     app.auth.create_user("owner", "a-long-password", "admin", 1).unwrap();
     let token = app.auth.fleet_token_ensure().unwrap();
     board(&app, "10.0.0.5:8092", &[(CELL, "personaplex", PAGE, true)]);
     let raw = "GET /api/chat?voice_prompt=NATF2.pt HTTP/1.1\r\nHost: personaplex.example.org\r\nX-Forwarded-Proto: https\r\n\
-               Upgrade: websocket\r\nConnection: upgrade\r\nX-Caravan-Token: forged\r\nSec-WebSocket-Key: k\r\n\r\n";
+               Upgrade: websocket\r\nConnection: upgrade\r\nX-Caravan-Token: forged\r\nX-Caravan-Host: forged\r\nSec-WebSocket-Key: k\r\n\r\n";
     let ask = CellPages::of(&app).asked(&head_of(raw)).unwrap();
     let (way, _) = ask.way.as_ref().unwrap();
     let sent = String::from_utf8(PageAsk::head_for_door(&head_of(raw), way)).unwrap();
@@ -172,7 +172,8 @@ fn the_scout_s_door_gets_the_cell_s_path_the_scout_s_address_and_the_fleet_token
         "{sent}"
     );
     assert!(sent.contains(&format!("X-Caravan-Token: {token}\r\n")), "the door opens to the controller's token: {sent}");
-    assert!(!sent.contains("forged"), "negative: a token the browser sent goes no further: {sent}");
+    assert!(sent.contains("X-Caravan-Host: m1\r\n"), "and it is told whose cell this is: {sent}");
+    assert!(!sent.contains("forged"), "negative: a token or a machine the browser named goes no further: {sent}");
     assert!(!sent.contains("personaplex.example.org"), "negative: the page's name stays here: {sent}");
     for field in ["Upgrade: websocket\r\n", "Connection: upgrade\r\n", "Sec-WebSocket-Key: k\r\n", "X-Forwarded-Proto: https\r\n"]
     {

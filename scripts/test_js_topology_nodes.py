@@ -288,6 +288,28 @@ PINS = [
      '[DEL(m.nodeServerCardHtml(node, mk({ phase: "stopped", defaultFor: "Zeta-GGUF" }))), DEL(m.nodeServerCardHtml(node, mk({ phase: "stopped" })))]',
      '[["del", "Remove assembly", true], ["del", "Remove assembly", true]]',
      "positive: остановленную ячейку убрать можно; negative: старая метка дефолтной ячейки ничего не закрывает"),
+    # A deletion asks nothing of the machine (issue #772), and one that says nothing cannot be told to stop its assembly first: whatever its last report said
+    # of the assembly, the card and the machine's page offer the deletion. A machine that answers keeps the rule of before: what runs there is stopped first.
+    # Two waits hold the button on any machine: the deletion under way and this page's own start or stop.
+    ('cell_delete_on_a_machine_that_says_nothing',
+     'const SILENT = { online: false }, AWAITED = { online: false, waiting: true };'
+     ' const may = (said, phase) => { const at = { ...node, online: true, ...said }, server = mk({ phase });'
+     ' return [m.nodeServerCardHtml(at, server).includes("data-node-slot-del="), CW(drawDetails(at, server)).items.delete[0]]; };'
+     ' const all = (said, phases) => Object.fromEntries(phases.map((phase) => [phase, may(said, phase)]));'
+     ' const waits = { stop: () => rc._stoppingCells.add("c22001"), start: () => rc._pendingCellActions.set("c22001", "start"),'
+     ' deletion: () => rc._deletingSlots.add("c22001") };'
+     ' const held = (said) => Object.fromEntries(Object.entries(waits).map(([wait, begin]) => { begin();'
+     ' try { return [wait, may(said, "running")]; } finally { for (const c of [rc._stoppingCells, rc._pendingCellActions, rc._deletingSlots]) c.clear(); } }));',
+     '({ answers: all({}, ["running", "starting", "stopped"]),'
+     ' silent: all(SILENT, ["running", "starting", "warming", "downloading", "stopping", "broken", "stopped"]),'
+     ' awaited: all(AWAITED, ["running", "starting"]), held: held(SILENT) })',
+     '{"answers": {"running": [false, false], "starting": [false, false], "stopped": [true, true]},'
+     ' "silent": {"running": [true, true], "starting": [true, true], "warming": [true, true], "downloading": [true, true], "stopping": [true, true],'
+     ' "broken": [true, true], "stopped": [true, true]},'
+     ' "awaited": {"running": [true, true], "starting": [true, true]},'
+     ' "held": {"stop": [false, false], "start": [false, false], "deletion": [false, false]}}',
+     "positive: сборку молчащей машины можно удалить при любом слове её последнего доклада, и пока ждут первый доклад после перезапуска; negative: машина на связи —"
+     " работающую сначала останавливают, а своё удаление, «Старт» и «Стоп» этой страницы держат кнопку везде (#772)"),
     ('cell_autostart_old_default_mark_changes_nothing',
      'const BOOT = (h) => { const b = norm(h).match(/<button class="node-action-btn ([a-z]+)" type="button"([^>]*?)>⟦boot-off⟧/);'
      ' return [b[1], (b[2].match(/title="([^"]*)"/) || [, ""])[1], /data-node-cell-boot=/.test(b[2])]; };',
@@ -2143,6 +2165,16 @@ PINS = [
      'm.classifyLlamaError("failed to open /x/y.gguf")',
      '''{"friendly": "Model file not found", "hint": "The file the assembly names is not where it says: check the model's path in the assembly's settings, or download the file to that place.", "raw": "failed to open /x/y.gguf"}''',
      'positive: classifyLlamaError «failed to open» → не найден'),
+    # Issue #772 (Н390): the path of the chat template goes to the machine now, and a file that is not there was called the model's.
+    ('err_template',
+     'const T = "/srv/my templates/gar\'den.jinja", FORK = `error: failed to open file \'${T}\'`, NOW = `error while handling argument "--chat-template-file": ${FORK}`;'
+     ' const reason = (said, path) => m.classifyLlamaError(said, "", { CHAT_TEMPLATE_FILE: path }), words = (...asked) => reason(...asked).friendly;',
+     '[reason(NOW, T), words(FORK, ` ${T} `), words(NOW, "/srv/other.jinja"), words(FORK, "/srv/other.jinja"), m.classifyLlamaError(FORK).friendly, words("failed to open /x/y.gguf", T)]',
+     json.dumps([{"friendly": en("llamaErrTemplate", path="/srv/my templates/gar'den.jinja"), "hint": "",
+                  "raw": "error while handling argument \"--chat-template-file\": error: failed to open file '/srv/my templates/gar'den.jinja'"}]
+                + [en("llamaErrTemplate", path="/srv/my templates/gar'den.jinja")] * 2 + [en("llamaErrNotFound")] * 3),
+     'issue #772: строка журнала называет файл шаблона чата из настроек сборки — причина называет этот файл, а не файл модели. llama.cpp сама пишет, чей это аргумент: '
+     'причина остаётся верной и после того, как путь в настройках сменили. negative: другой файл и пропавшая модель — прежние слова'),
     ('err_notfound_c',
      '',
      '[m.classifyLlamaError("Failed To Load Model").friendly, m.classifyLlamaError("0.00.592.183 E llama_model_load_from_file_impl: failed to load model").friendly]',
@@ -5548,6 +5580,15 @@ PINS += [
          [_en("cellStartFailed").replace("{error}", "no such file &lt;m&gt;"), "L1"], ["L1"], ["no place for it", "L1"], 2, _en("llamaErrGeneric"), _en("llamaErrNotFound")]),
      "issue #772: сборка упала, а следующий её пуск не создал процесса. Причина падения названа по ней самой, причина неудачного пуска стоит рядом: в «Состоянии», в подсказке чипа падений и в журнале. "
      "negative: следующий пуск удался — о нём ни слова; группа отказала — сказан отказ группы; причины падения машина не назвала — разбирается то, что она сказала"),
+    # Issue #772 (Н390): every place that says the cause names the template the machine does not have, its path escaped.
+    ("a_template_the_machine_lacks_is_named_wherever_the_cause_is_said",
+     _DETAIL + ' const T = "/t/<a>.jinja", died = `error: failed to open file \'${T}\'`, slotConfig = { RUNNER: "llama-server", MODEL_FILE: "m/a.gguf", CHAT_TEMPLATE_FILE: T };'
+     ' const fell = mk({ phase: "error", lastError: died, crash: { count: 1, at: "T1", reason: died, tail: "" }, slotConfig });'
+     ' const again = mk({ phase: "warming", slotConfig, status: { phase: "warming", lastError: { detail: died, tail: "" } } });'
+     ' const says = (row, html) => norm(html).split(' + json.dumps(esc(en("llamaErrTemplate", path="/t/<a>.jinja"))) + ').length - 1;',
+     '[fell, again].map((row) => { board([row]); return [m.nodeServerCardHtml(node, row), drawDetails(node, row), ServerDetail.rows("c22001")[0].html].map((html) => says(row, html)); })',
+     "[[1, 2, 1], [1, 1, 0]]",
+     "issue #772: файла шаблона чата нет на машине. Причину с путём называют карточка, шаг «Питание», журнал и «Состояние» упавшей сборки, а у сборки, которую машина поднимает снова, — карточка и журнал"),
     # Issue #764: the board draws a card anew when its fingerprint moves. A word of a failure the fingerprint does not know stays the last one's on the page.
     ("a_failure_and_its_fingerprint_move_together",
      _DETAIL + ' const { CellError } = await import(pathToFileURL(process.env.JS_ROOT + "/cell-error.js").href);'
@@ -5556,10 +5597,11 @@ PINS += [
      ' const crash = { count: 1, at: "T1", reason: "r1", tail: "l1", kind: "gpu-oom" }, fell = { phase: "error", lastError: "out of memory", crash }, fallen = (over) => both(fell, { crash: { ...crash, ...over } });'
      ' const raised = { phase: "warming", crash: { ...crash, retryTry: 2 }, status: { phase: "warming", lastError: { detail: "d1", tail: "t1" } } }, before = (over) => both(raised, { status: { phase: "warming", lastError: { ...raised.status.lastError, ...over } } });'
      ' globalThis.__both = { why: both(fell, { lastError: "died of SIGSEGV" }), count: fallen({ count: 2 }), at: fallen({ at: "T2" }), reason: fallen({ reason: "r2" }), tail: fallen({ tail: "l2" }), refused: fallen({ refused: { error: "no place" } }), startFailed: fallen({ startFailed: "no memory" }),'
+     ' template: both({ ...fell, lastError: "failed to open /t/a.jinja", crash: null, slotConfig: { CHAT_TEMPLATE_FILE: "/t/a.jinja" } }, { slotConfig: { CHAT_TEMPLATE_FILE: "/t/b.jinja" } }),'
      ' retry: fallen({ retryTry: 2 }), attempt: both(raised, { crash: { ...crash, retryTry: 3 } }), detail: before({ detail: "out of memory" }), lines: before({ tail: "t2" }), broken: both({ phase: "broken", status: { phase: "broken", error: "e1" } }, { status: { phase: "broken", error: "e2" } }),'
      ' runs: both({ phase: "running", crash }, { crash: null }), kind: fallen({ kind: "gpu-hang" }), gaveUp: fallen({ gaveUp: true }), inRow: fallen({ failedInRow: 4 }), note: both({ ...raised, phase: "starting" }, { status: { ...raised.status, progressNote: "loading 7 of 9" } }), same: fallen({}) };',
      '__both',
-     json.dumps({**{name: [True, True] for name in ("why", "count", "at", "reason", "tail", "refused", "startFailed", "retry", "attempt", "detail", "lines", "broken", "runs")},
+     json.dumps({**{name: [True, True] for name in ("why", "count", "at", "reason", "tail", "refused", "startFailed", "template", "retry", "attempt", "detail", "lines", "broken", "runs")},
                  **{name: [False, False] for name in ("kind", "gaveUp", "inRow")}, "note": [True, False], "same": [False, False]}),
      "issue #764: каждое слово о сбое, которое видно в карточке, в строке, на шаге «Питание», в журнале и в «Подробностях сборки», двигает отпечаток доски: причина, её время, счёт, строки лога, отказ "
      "поднимать дальше, номер следующей попытки, чем кончилась прежняя, слова сломанной сборки, удачный запуск. negative: чего страница не говорит, отпечаток не двигает. Ход запуска меняется "

@@ -2,6 +2,7 @@
 
 use crate::on_demand::OnDemandMark;
 use crate::openai_error::OpenAiError;
+use crate::provider_refusal::{ProviderRefusal, ProviderStream};
 use serde_json::Value;
 
 /// A failure as the client gets it.
@@ -84,6 +85,16 @@ impl OpenAiDialect {
     /// Whether an upstream header reaches the client.
     pub fn header_ok(name: &str) -> bool {
         Self::HEADERS.iter().any(|allowed| allowed.eq_ignore_ascii_case(name))
+    }
+
+    /// A provider's refusal of the request `asked` as the consumer is told it: the reason in the caravan's words, or the provider's sentence when it is not known.
+    pub fn provider_error(&self, status: u16, body: &str, asked: &Value) -> Told {
+        ProviderRefusal::of(&self.model, status, body, asked).error().into()
+    }
+
+    /// The same for what a provider tells in a stream already open.
+    pub fn provider_stream(&self) -> ProviderStream {
+        ProviderStream::new(&self.model)
     }
 
     /// An upstream's error as the consumer is told it. `code` is what the cell behind a local row called its refusal.

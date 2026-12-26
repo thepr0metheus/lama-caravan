@@ -140,8 +140,6 @@ pub struct AdminPaths {
     pub service_name: String,
     /// The board's files.
     pub static_dir: PathBuf,
-    /// Named launch-config backups for every node.
-    pub server_backups_dir: PathBuf,
     /// The copy of every setting before a settings import.
     pub settings_backup_dir: PathBuf,
     /// `admin.json`.
@@ -260,11 +258,6 @@ impl AdminPaths {
             default_models_dir: expanded(chosen("LLAMA_MODELS_DIR", "models", llama_home.join("models"))),
             service_name: env.get("LLAMA_SERVICE_NAME").unwrap_or("llamacpp-current.service").to_string(),
             static_dir: project_root.join("static"),
-            server_backups_dir: expanded(chosen(
-                "LAMA_CARAVAN_SERVER_BACKUPS_DIR",
-                "server-backups",
-                project_root.join("var/server-backups"),
-            )),
             settings_backup_dir: expanded(chosen(
                 "CARAVAN_SETTINGS_BACKUPS",
                 "settings-backups",

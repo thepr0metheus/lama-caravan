@@ -47,7 +47,7 @@ mod tests {
     use crate::tests::{TestApp, TestFolder, put_down};
     use crate::topology::watch::BoardWatch;
     use crate::topology::{RouterOutputs, TopologyState};
-    use files::{CredentialVault, Unread};
+    use files::Unread;
     use rules::AppError;
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -87,7 +87,7 @@ mod tests {
         match name {
             "clients" => ProxiesConfig::of(app).set_policy(&json!({"maxSlots": 3})).map(drop),
             "pools" => PoolDesk::of(app).create(Some(&json!("New")), None, None, None, None).map(drop),
-            _ => CredentialVault::over(Arc::clone(&app.secrets_file)).put_api_key("new", "made-up").map_err(AppError::from),
+            _ => app.vault.put_api_key("new", "made-up").map_err(AppError::from),
         }
     }
 
@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn the_board_says_which_lists_do_not_read_and_whether_it_draws_the_last_ones() {
-        let folder = TestFolder::new("unread-lists");
+        let folder = TestFolder::new("unread-lists-on-the-board");
         let app = TestApp::over(&folder.path, &[]);
         for path in [&app.paths.agent_proxy_config_file, &app.paths.provider_secrets_file] {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -182,6 +182,8 @@ mod tests {
                 (&json!("settingsUnread"), &json!(file)),
                 "{lists}"
             );
+            let why = lists[name]["params"]["why"].as_str().unwrap();
+            assert!(why.contains(" at line 1 column "), "the place in the file, for whoever repairs it: {lists}");
             assert_eq!(lists[name]["known"], json!(false), "{name}: the file has not read once");
         }
         assert!(!lists.to_string().contains("not-for-a-page"), "no word of a file is said: {lists}");

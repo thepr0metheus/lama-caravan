@@ -194,8 +194,7 @@ export class CellSettings {
 
   /** The engine the build's config is written for: the form's runner while it holds the build, else what the board says. */
   engineOf(key) {
-    if (this.holds(key)) return this.form.runner();
-    return this.cells.get(String(key))?.engine || "";
+    return this.holds(key) ? this.form.runner() : this.cells.get(String(key))?.engine || "";
   }
 
   /** The aliases, read: an AliasCatalog, or null while they are not (asked, or the asking failed). */
@@ -215,9 +214,10 @@ export class CellSettings {
     return catalog?.buildId(said, this.engineOf(key)) || "";
   }
 
-  /** The path of a config's model file in the library; "" for a build of none. The one reading of the field here. */
+  /** The model field of the build's runner, including checkpoint folders; "" for a build of none. The one reading of the field here. */
   static modelFile(fields) {
-    return String(fields?.MODEL_FILE || "");
+    const field = runnerRegistry().find((one) => one.id === fields?.RUNNER)?.modelField;
+    return String(fields?.[field || "MODEL_FILE"] || "");
   }
 
   /** The model row of the library for a config, null where the library does not list its model. */

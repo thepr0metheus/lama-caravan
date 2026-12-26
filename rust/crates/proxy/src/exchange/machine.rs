@@ -53,7 +53,7 @@ impl Exchange<'_> {
             Err(Ending::Upstream(end)) => return self.machine_failed(end, &row, row_key, walk),
             Err(other) => return Err(other),
         };
-        self.note_answer(&answer, None);
+        self.note_answer(&answer, answer.error_text(), None);
         let status = answer.head.status;
         self.proxy.pools.health.note_machine_status(&row.output, status, &self.upstream_error_text, self.proxy.clock.epoch());
         if status >= Self::SERVER_ERROR && self.goes_on(walk, &row_key) {

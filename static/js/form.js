@@ -379,22 +379,6 @@ export function modelWindowFor(pfx) {
   return AskedWindow.positive(row?.ggufMeta?.contextLength ?? row?.contextLength) || 0;
 }
 
-export function isQwenModelPath(path) {
-  return /qwen/i.test(String(path || ""));
-}
-
-export function openClawQwenTemplatePath() {
-  const templates = state.chatTemplates || [];
-  const exact = templates.find((row) => /openclaw.*qwen|qwen.*openclaw/i.test(row.name || row.path));
-  if (exact) return exact.path;
-  return `${state.paths?.llamaHome || "~/llama.cpp"}/models/templates/openclaw-qwen.jinja`;
-}
-
-export function openClawQwenTemplateExists() {
-  const wanted = openClawQwenTemplatePath();
-  return (state.chatTemplates || []).some((row) => row.path === wanted);
-}
-
 export function badge(text, kind) {
   return `<span class="badge ${kind || ""}">${text}</span>`;
 }
@@ -852,8 +836,6 @@ export function renderModelSelects(pfx = "") {
   const draft = $(pfx + "SPEC_DRAFT_MODEL_FILE");
   const previous = draft?.value;
   if (!drawModelPickers(pfx)) return;
-  renderChatTemplateOptions(pfx);
-  renderChatTemplateHint(pfx);
   syncCompanionMuting(pfx);
 
   if (effectiveRunnerId(pfx) === "strata" && draft?.value !== previous) renderCellPreviews(pfx);
@@ -965,40 +947,6 @@ function drawModelPickers(pfx = "") {
     updateModelComboboxItems(draftEl, draftItems, currentDraft);
   }
   return true;
-}
-
-export function renderChatTemplateOptions(pfx = "") {
-  const datalist = $(pfx + "chatTemplateFileOptions");
-  if (!datalist) return;
-  const current = $(pfx + "CHAT_TEMPLATE_FILE")?.value || "";
-  const suggested = openClawQwenTemplatePath();
-  const paths = [suggested, ...(state.chatTemplates || []).map((row) => row.path)].filter(Boolean);
-  const unique = [...new Set(paths)];
-  datalist.innerHTML = unique.map((path) => `<option value="${escapeHtml(path)}">${escapeHtml(path === current ? `${path} (${t("currentNotFiltered")})` : path)}</option>`).join("");
-}
-
-
-export function renderChatTemplateHint(pfx = "") {
-  const box = $(pfx + "chatTemplateHint");
-  if (!box) return;
-  const { selected } = selectedModelRows(pfx);
-  if (!selected || !isQwenModelPath(selected.path)) {
-    box.innerHTML = "";
-    return;
-  }
-  const suggested = openClawQwenTemplatePath();
-  const missing = openClawQwenTemplateExists() ? "" : `<span class="insight-warn">${t("templateMissing")}</span>`;
-  box.innerHTML = `
-    <span>${t("templateSuggestion")}:</span>
-    <button class="link-button" type="button">${escapeHtml(suggested)}</button>
-    ${missing}
-  `;
-  box.querySelector("button.link-button")?.addEventListener("click", () => {
-    $(pfx + "CHAT_TEMPLATE_FILE").value = suggested;
-    renderChatTemplateOptions(pfx);
-    renderChatTemplateHint(pfx);
-    renderCommandPreview(pfx);
-  });
 }
 
 // Where the machine picture of a form lives: its two pool bars, and the machine the form plans on ("" where it names none — a
@@ -1464,7 +1412,7 @@ export class FormSpeculation {
  * Writes what the model pick writes beside the model — the alias, the projector, the draft and the speculation (cell-config.js
  * ModelPick.writes, the rule the launch builder writes the same fields with) — all but those the cell's runner names itself
  * (ModelCompanions.owned) — then draws the previews from them (renderCellPreviews) — writing the fields and drawing from them are one
- * call, so neither can be reordered away from the other. Called on MODEL_FILE change, on form open and on a backup load.
+ * call, so neither can be reordered away from the other. Called on MODEL_FILE change and on form open.
  * `saved`: the form opens on a saved build. It shows what the record says and writes nothing of its own over it (#750).
  */
 export function maybeAutofillModelHelpersPfx(pfx, opts = {}) {
@@ -1504,7 +1452,7 @@ export function maybeAutofillModelHelpersPfx(pfx, opts = {}) {
     mcUpdateTrigger(mmprojEl);
   }
   // OFFLOAD_MMPROJ — the projector offloaded when there is one to offload. Only the operator's pick writes it, and what a pick writes it STATES (as a
-  // press does): a box ticked and not stated is read «» and builds --no-mmproj-offload under a ticked box. A form opened, or a backup loaded, shows its config.
+  // press does): a box ticked and not stated is read «» and builds --no-mmproj-offload under a ticked box. A form opened shows its config.
   const offloadEl = $(pfx + "OFFLOAD_MMPROJ");
   if (offloadEl && writes.OFFLOAD_MMPROJ !== undefined && opts.aliasFollow) {
     const wantOffload = writes.OFFLOAD_MMPROJ === "1";
@@ -1534,7 +1482,6 @@ export function maybeAutofillModelHelpersPfx(pfx, opts = {}) {
   }
 
   renderModelSelects(pfx); // re-filter companion dropdowns for the newly selected model
-  renderChatTemplateHint(pfx);
   syncFavoriteMirrors(pfx);
   renderModelInsight(pfx);
   // The previews come LAST, after every write above: each runner's command is built from fields this function has just rewritten (ALIAS,

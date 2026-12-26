@@ -14,6 +14,7 @@ Builds: `admin` for x86_64-unknown-linux-gnu (linux-x86_64); `proxy` for x86_64-
 |---|---|---|---|---|
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | https://github.com/oyvindln/adler2 | caravan-admin |
 | aead | 0.5.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits | caravan-admin |
+| aho-corasick | 1.1.5 | Unlicense OR MIT | https://github.com/BurntSushi/aho-corasick | caravan-admin |
 | arrayref | 0.3.9 | BSD-2-Clause | https://github.com/droundy/arrayref | caravan-admin |
 | arrayvec | 0.7.8 | MIT OR Apache-2.0 | https://github.com/bluss/arrayvec | caravan-admin |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags | caravan-admin, caravan-scout (darwin-arm64) |
@@ -354,7 +355,6 @@ The lock names every package for every system; no build of the caravan compiles 
 
 | Crate | Version | Named by |
 |---|---|---|
-| aho-corasick | 1.1.5 | regex 1.13.1, regex-automata 0.4.18 |
 | autocfg | 1.5.1 | num-traits 0.2.19 |
 | euclid | 0.22.14 | kurbo 0.13.1 |
 | fiat-crypto | 0.2.9 | curve25519-dalek 4.1.3 |
@@ -882,7 +882,76 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 6. LICENSE
+### 6. COPYING
+
+Carried by: aho-corasick 1.1.5 (COPYING), memchr 2.8.3 (COPYING)
+
+```text
+This project is dual-licensed under the Unlicense and MIT licenses.
+
+You may use this code under the terms of either license.
+```
+
+### 7. LICENSE-MIT
+
+Carried by: aho-corasick 1.1.5 (LICENSE-MIT), byteorder-lite 0.1.0 (LICENSE-MIT), memchr 2.8.3 (LICENSE-MIT)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2015 Andrew Gallant
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+### 8. UNLICENSE
+
+Carried by: aho-corasick 1.1.5 (UNLICENSE), byteorder-lite 0.1.0 (UNLICENSE), memchr 2.8.3 (UNLICENSE)
+
+```text
+This is free and unencumbered software released into the public domain.
+
+Anyone is free to copy, modify, publish, use, compile, sell, or
+distribute this software, either in source code form or as a compiled
+binary, for any purpose, commercial or non-commercial, and by any
+means.
+
+In jurisdictions that recognize copyright laws, the author or authors
+of this software dedicate any and all copyright interest in the
+software to the public domain. We make this dedication for the benefit
+of the public at large and to the detriment of our heirs and
+successors. We intend this dedication to be an overt act of
+relinquishment in perpetuity of all present and future rights to this
+software under copyright law.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+
+For more information, please refer to <http://unlicense.org/>
+```
+
+### 9. LICENSE
 
 Carried by: arrayref 0.3.9 (LICENSE)
 
@@ -915,7 +984,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 7. LICENSE-APACHE
+### 10. LICENSE-APACHE
 
 Carried by: arrayvec 0.7.8 (LICENSE-APACHE), bitflags 2.13.2 (LICENSE-APACHE), cfg-if 1.0.5 (LICENSE-APACHE), core-foundation 0.10.1 (LICENSE-APACHE), core-foundation-sys 0.8.7 (LICENSE-APACHE), curve25519-dalek-derive 0.1.1 (LICENSE-APACHE), data-url 0.3.2 (LICENSE-APACHE), equivalent 1.0.3 (LICENSE-APACHE), flate2 1.1.11 (LICENSE-APACHE), hashbrown 0.17.1 (LICENSE-APACHE), httparse 1.10.1 (LICENSE-APACHE), indexmap 2.14.2 (LICENSE-APACHE), log 0.4.35 (LICENSE-APACHE), once_cell 1.21.4 (LICENSE-APACHE), png 0.18.1 (LICENSE-APACHE), regex 1.13.1 (LICENSE-APACHE), regex-automata 0.4.18 (LICENSE-APACHE), regex-syntax 0.8.11 (LICENSE-APACHE), roxmltree 0.21.2 (LICENSE-APACHE), rustls 0.23.46 (LICENSE-APACHE), rustls-native-certs 0.8.5 (LICENSE-APACHE), security-framework 3.7.0 (LICENSE-APACHE), security-framework-sys 2.17.0 (LICENSE-APACHE), simplecss 0.2.2 (LICENSE-APACHE), smallvec 1.16.6 (LICENSE-APACHE), svgtypes 0.16.2 (LICENSE-APACHE)
 
@@ -1123,7 +1192,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### 8. LICENSE-MIT
+### 11. LICENSE-MIT
 
 Carried by: arrayvec 0.7.8 (LICENSE-MIT)
 
@@ -1155,7 +1224,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 9. LICENSE-MIT
+### 12. LICENSE-MIT
 
 Carried by: bitflags 2.13.2 (LICENSE-MIT), log 0.4.35 (LICENSE-MIT), regex 1.13.1 (LICENSE-MIT), regex-automata 0.4.18 (LICENSE-MIT), regex-syntax 0.8.11 (LICENSE-MIT)
 
@@ -1187,7 +1256,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 10. LICENSE-MIT
+### 13. LICENSE-MIT
 
 Carried by: blake2 0.10.6 (LICENSE-MIT)
 
@@ -1220,7 +1289,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 11. LICENSE-MIT
+### 14. LICENSE-MIT
 
 Carried by: block-buffer 0.10.4 (LICENSE-MIT)
 
@@ -1252,7 +1321,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 12. LICENSE-APACHE
+### 15. LICENSE-APACHE
 
 Carried by: bytemuck 1.25.2 (LICENSE-APACHE)
 
@@ -1320,7 +1389,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### 13. LICENSE-MIT
+### 16. LICENSE-MIT
 
 Carried by: bytemuck 1.25.2 (LICENSE-MIT)
 
@@ -1336,7 +1405,7 @@ The above copyright notice and this permission notice (including the next paragr
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 14. LICENSE-ZLIB
+### 17. LICENSE-ZLIB
 
 Carried by: bytemuck 1.25.2 (LICENSE-ZLIB)
 
@@ -1354,66 +1423,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 15. LICENSE-MIT
-
-Carried by: byteorder-lite 0.1.0 (LICENSE-MIT), memchr 2.8.3 (LICENSE-MIT)
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2015 Andrew Gallant
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-```
-
-### 16. UNLICENSE
-
-Carried by: byteorder-lite 0.1.0 (UNLICENSE), memchr 2.8.3 (UNLICENSE)
-
-```text
-This is free and unencumbered software released into the public domain.
-
-Anyone is free to copy, modify, publish, use, compile, sell, or
-distribute this software, either in source code form or as a compiled
-binary, for any purpose, commercial or non-commercial, and by any
-means.
-
-In jurisdictions that recognize copyright laws, the author or authors
-of this software dedicate any and all copyright interest in the
-software to the public domain. We make this dedication for the benefit
-of the public at large and to the detriment of our heirs and
-successors. We intend this dedication to be an overt act of
-relinquishment in perpetuity of all present and future rights to this
-software under copyright law.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR
-OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
-ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
-OTHER DEALINGS IN THE SOFTWARE.
-
-For more information, please refer to <http://unlicense.org/>
-```
-
-### 17. LICENSE-MIT
+### 18. LICENSE-MIT
 
 Carried by: cfg-if 1.0.5 (LICENSE-MIT)
 
@@ -1445,7 +1455,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 18. LICENSE-MIT
+### 19. LICENSE-MIT
 
 Carried by: cipher 0.4.4 (LICENSE-MIT)
 
@@ -1477,7 +1487,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 19. LICENSE-MIT
+### 20. LICENSE-MIT
 
 Carried by: core-foundation 0.10.1 (LICENSE-MIT), core-foundation-sys 0.8.7 (LICENSE-MIT)
 
@@ -1509,7 +1519,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 20. LICENSE-MIT
+### 21. LICENSE-MIT
 
 Carried by: cpufeatures 0.2.17 (LICENSE-MIT)
 
@@ -1541,7 +1551,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 21. LICENSE-APACHE
+### 22. LICENSE-APACHE
 
 Carried by: crc32fast 1.5.5 (LICENSE-APACHE), quick-error 2.0.1 (LICENSE-APACHE)
 
@@ -1749,7 +1759,7 @@ Carried by: crc32fast 1.5.5 (LICENSE-APACHE), quick-error 2.0.1 (LICENSE-APACHE)
    limitations under the License.
 ```
 
-### 22. LICENSE-MIT
+### 23. LICENSE-MIT
 
 Carried by: crc32fast 1.5.5 (LICENSE-MIT)
 
@@ -1777,7 +1787,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 23. LICENSE-MIT
+### 24. LICENSE-MIT
 
 Carried by: crypto-common 0.1.7 (LICENSE-MIT)
 
@@ -1809,7 +1819,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 24. LICENSE-MIT
+### 25. LICENSE-MIT
 
 Carried by: crypto_box 0.9.1 (LICENSE-MIT)
 
@@ -1841,7 +1851,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 25. LICENSE-MIT
+### 26. LICENSE-MIT
 
 Carried by: crypto_secretbox 0.1.1 (LICENSE-MIT)
 
@@ -1873,7 +1883,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 26. LICENSE
+### 27. LICENSE
 
 Carried by: curve25519-dalek 4.1.3 (LICENSE)
 
@@ -1945,7 +1955,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 27. LICENSE-MIT
+### 28. LICENSE-MIT
 
 Carried by: data-url 0.3.2 (LICENSE-MIT)
 
@@ -1977,7 +1987,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 28. LICENSE-MIT
+### 29. LICENSE-MIT
 
 Carried by: digest 0.10.7 (LICENSE-MIT)
 
@@ -2009,7 +2019,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 29. LICENSE-APACHE
+### 30. LICENSE-APACHE
 
 Carried by: emojis 0.8.2 (LICENSE-APACHE), kurbo 0.13.1 (LICENSE-APACHE), polycool 0.4.0 (LICENSE-APACHE), siphasher 1.0.4 (LICENSE-APACHE), zeroize 1.9.1 (LICENSE-APACHE)
 
@@ -2217,7 +2227,7 @@ Carried by: emojis 0.8.2 (LICENSE-APACHE), kurbo 0.13.1 (LICENSE-APACHE), polyco
    limitations under the License.
 ```
 
-### 30. LICENSE-MIT
+### 31. LICENSE-MIT
 
 Carried by: emojis 0.8.2 (LICENSE-MIT), siphasher 1.0.4 (LICENSE-MIT)
 
@@ -2241,7 +2251,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 31. LICENSE-UNICODE
+### 32. LICENSE-UNICODE
 
 Carried by: emojis 0.8.2 (LICENSE-UNICODE), unicode-ident 1.0.27 (LICENSE-UNICODE)
 
@@ -2287,7 +2297,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-### 32. LICENSE-MIT
+### 33. LICENSE-MIT
 
 Carried by: equivalent 1.0.3 (LICENSE-MIT)
 
@@ -2319,7 +2329,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 33. LICENSE-APACHE, LICENSE-APACHE.md
+### 34. LICENSE-APACHE, LICENSE-APACHE.md
 
 Carried by: fdeflate 0.3.7 (LICENSE-APACHE), image-webp 0.2.4 (LICENSE-APACHE), miniz_oxide 0.8.9 (LICENSE-APACHE.md), miniz_oxide 0.9.1 (LICENSE-APACHE.md), resvg 0.49.0 (LICENSE-APACHE), usvg 0.49.0 (LICENSE-APACHE)
 
@@ -2502,7 +2512,7 @@ Carried by: fdeflate 0.3.7 (LICENSE-APACHE), image-webp 0.2.4 (LICENSE-APACHE), 
    END OF TERMS AND CONDITIONS
 ```
 
-### 34. LICENSE-MIT
+### 35. LICENSE-MIT
 
 Carried by: fdeflate 0.3.7 (LICENSE-MIT), image-webp 0.2.4 (LICENSE-MIT)
 
@@ -2534,7 +2544,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 35. LICENSE-MIT
+### 36. LICENSE-MIT
 
 Carried by: flate2 1.1.11 (LICENSE-MIT)
 
@@ -2566,7 +2576,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 36. LICENSE
+### 37. LICENSE
 
 Carried by: float-cmp 0.9.0 (LICENSE)
 
@@ -2592,7 +2602,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 ```
 
-### 37. LICENSE
+### 38. LICENSE
 
 Carried by: foldhash 0.2.0 (LICENSE)
 
@@ -2618,7 +2628,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 38. LICENSE
+### 39. LICENSE
 
 Carried by: generic-array 0.14.7 (LICENSE)
 
@@ -2646,7 +2656,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 39. LICENSE-APACHE
+### 40. LICENSE-APACHE
 
 Carried by: getrandom 0.2.17 (LICENSE-APACHE)
 
@@ -2854,7 +2864,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### 40. LICENSE-MIT
+### 41. LICENSE-MIT
 
 Carried by: getrandom 0.2.17 (LICENSE-MIT)
 
@@ -2887,7 +2897,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 41. LICENSE-MIT
+### 42. LICENSE-MIT
 
 Carried by: hashbrown 0.17.1 (LICENSE-MIT)
 
@@ -2919,7 +2929,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 42. LICENSE-MIT
+### 43. LICENSE-MIT
 
 Carried by: httparse 1.10.1 (LICENSE-MIT)
 
@@ -2945,7 +2955,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 43. LICENSE
+### 44. LICENSE
 
 Carried by: imagesize 0.15.0 (LICENSE)
 
@@ -2973,7 +2983,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 44. LICENSE-MIT
+### 45. LICENSE-MIT
 
 Carried by: indexmap 2.14.2 (LICENSE-MIT)
 
@@ -3005,7 +3015,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 45. LICENSE-MIT
+### 46. LICENSE-MIT
 
 Carried by: inout 0.1.4 (LICENSE-MIT)
 
@@ -3038,7 +3048,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 46. LICENSE-APACHE
+### 47. LICENSE-APACHE
 
 Carried by: itoa 1.0.18 (LICENSE-APACHE), libc 0.2.191 (LICENSE-APACHE), proc-macro2 1.0.107 (LICENSE-APACHE), quote 1.0.47 (LICENSE-APACHE), serde_core 1.0.229 (LICENSE-APACHE), serde_json 1.0.154 (LICENSE-APACHE), syn 2.0.119 (LICENSE-APACHE), unicode-ident 1.0.27 (LICENSE-APACHE)
 
@@ -3221,7 +3231,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ```
 
-### 47. LICENSE-MIT
+### 48. LICENSE-MIT
 
 Carried by: kurbo 0.13.1 (LICENSE-MIT), polycool 0.4.0 (LICENSE-MIT)
 
@@ -3253,7 +3263,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 48. LICENSE-MIT
+### 49. LICENSE-MIT
 
 Carried by: libc 0.2.191 (LICENSE-MIT)
 
@@ -3283,16 +3293,6 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
-```
-
-### 49. COPYING
-
-Carried by: memchr 2.8.3 (COPYING)
-
-```text
-This project is dual-licensed under the Unlicense and MIT licenses.
-
-You may use this code under the terms of either license.
 ```
 
 ### 50. LICENSE

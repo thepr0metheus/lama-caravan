@@ -34,7 +34,7 @@ impl<'app> Leaving<'app> {
     }
 
     /// Everything that waits in memory for a file: the admin document (written whether a change waits or not, when it differs from the
-    /// file), the sessions' last sights, the monitor's history; and last, for it waits for its disk no longer than 3 s, what the journal of
+    /// file), the sessions' last sights, the renewed sign-ins their file did not take, the monitor's history; and last, for it waits for its disk no longer than 3 s, what the journal of
     /// runs says: when each machine was heard, for what ends before the next controller hears it ended by then (#737). A report that came
     /// meanwhile is in that journal, so the document goes to its file once more: the next controller counts the deaths of a machine's cells from
     /// what the document says of them, and would count one of the journal's again.
@@ -44,6 +44,7 @@ impl<'app> Leaving<'app> {
             Log::line(&format!("auth: the sessions' last sights not saved: {}", error.message));
         }
         self.app.agent_access.save_audit(None);
+        self.app.vault.save_unsaved();
         MonitorSampler::of(self.app).persist_now();
         MachineRuns::of(self.app, self.app.now_whole()).leave();
         self.app.save_admin();

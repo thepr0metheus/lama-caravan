@@ -64,7 +64,7 @@ impl<'app> SubscriptionAuth<'app> {
             });
         let oauth = oauth.map_err(|error| match error {
             VaultError::Unread(unread) => unread.refusal(),
-            VaultError::Failed(error) => AppError::with_status(format!("OAuth renewal failed: {error}"), 502),
+            why => AppError::with_status(format!("OAuth renewal failed: {why}"), 502),
         })?;
         let token = Coerce::text(oauth.get("accessToken"));
         if token.is_empty() {
@@ -244,6 +244,53 @@ impl UsageShape {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::leaving::Leaving;
+    use crate::settings::SettingsBundle;
+    use crate::tests::{HandClock, InTheWay, StandIn, TestApp, TestFolder, put_down};
+
+    /// The disk fills up as the provider answers (issue #772). The new sign-in was lost with that, and the one in the file was spent: a person had to sign in
+    /// again. All that the controller asks and says goes by the new one, and its file gets it at the latest on the controller's way out.
+    #[test]
+    fn a_renewed_sign_in_that_is_not_written_yet_opens_the_account() {
+        let folder = TestFolder::new("subscription-unsaved");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000_000));
+        let keys = &app.paths.provider_secrets_file;
+        let full = InTheWay::place(keys);
+        let fills = full.clone();
+        let provider = StandIn::serving(move |_| {
+            std::fs::create_dir(&fills).unwrap();
+            StandIn::answer("200 OK", "", br#"{"access_token": "new", "refresh_token": "next", "expires_in": 3600}"#)
+        });
+        let account = json!({"id": "plan", "type": "openai-subscription", "accountType": "openai-subscription", "name": "Plan",
+                             "baseUrl": "https://chatgpt.com/backend-api", "authMode": "oauth",
+                             "oauthConfig": {"tokenUrl": format!("{}/token", provider.address()), "clientId": "app"}});
+        put_down(&app.paths.cloud_providers_file, &json!({"accounts": [account.clone()], "pools": []}));
+        let kept = |ends: i64| json!({"plan": {"oauth": {"accessToken": "old", "refreshToken": "spent", "expiresAt": ends}}});
+        let token = || SubscriptionAuth::of(&app).fields_of(&account).map(|(token, _)| token);
+        put_down(keys, &kept(1_000_000));
+        let in_the_way = InTheWay::of(keys);
+        let refused = token().unwrap_err();
+        assert_eq!(refused.status, 502);
+        assert!(refused.message.starts_with("OAuth renewal failed: there is nowhere to keep a new one ("), "{refused:?}");
+        assert_eq!(provider.asked().len(), 0, "with no room before it is asked, it is not");
+        drop(in_the_way);
+        // The refusal is not tried again for a while; the account of the next case is another.
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000_000));
+        let token = || SubscriptionAuth::of(&app).fields_of(&account).map(|(token, _)| token);
+        assert_eq!((token().unwrap(), token().unwrap()), ("new".to_string(), "new".to_string()));
+        let filed = || serde_json::from_slice::<Value>(&std::fs::read(keys).unwrap()).unwrap()["plan"]["oauth"].clone();
+        assert_eq!(filed(), kept(1_000_000)["plan"]["oauth"], "negative: the file has not got it");
+        assert_eq!(CloudData::of(&app).secret_entry("plan")["oauth"]["refreshToken"], "next");
+        let bundle = SettingsBundle::of(&app).export(true).unwrap();
+        assert_eq!(
+            bundle["files"]["provider-secrets"]["content"]["plan"]["oauth"]["refreshToken"], "next",
+            "nor is a copy spent"
+        );
+        std::fs::remove_dir(&full).unwrap();
+        Leaving::of(&app).save();
+        assert_eq!((filed()["accessToken"].as_str(), filed()["refreshToken"].as_str()), (Some("new"), Some("next")));
+        assert_eq!(provider.asked().len(), 1);
+    }
 
     #[test]
     fn a_window_says_its_length_in_a_word() {

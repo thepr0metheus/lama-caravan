@@ -14,7 +14,6 @@ pub(crate) struct Unlocked<'app> {
 }
 
 /// What the judges' work calls: #779.
-#[cfg(test)]
 impl Unlocked<'_> {
     /// A line `Answers::shut` made for `purpose`. None for a line of another purpose or another lock, and for one somebody changed.
     pub(crate) fn read(&self, purpose: &'static str, line: &str) -> Option<Value> {

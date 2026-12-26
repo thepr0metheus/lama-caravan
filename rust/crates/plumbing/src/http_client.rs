@@ -165,7 +165,7 @@ impl HttpClient {
     }
 
     /// An answer of `from` or more as the error it is, its body's head for words.
-    fn refused_from<S: Read>(answer: HttpAnswer<S>, from: u16) -> Result<HttpAnswer<S>, HttpError> {
+    pub fn refused_from<S: Read>(answer: HttpAnswer<S>, from: u16) -> Result<HttpAnswer<S>, HttpError> {
         if answer.head.status >= from {
             let status = answer.head.status;
             // absent-ok: an error's body that did not come says nothing; the status is the error.

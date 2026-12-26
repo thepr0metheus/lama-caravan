@@ -90,6 +90,61 @@ fn one_batch_one_revision_one_undo_and_no_generated_text() -> Result<(), AppErro
     Ok(())
 }
 
+/// A model is asked again at the very moment the names are opened. Its new answer has a mark of its own, and no score of the former text is put beside it.
+#[test]
+fn a_score_is_not_put_beside_an_answer_that_came_meanwhile() -> Result<(), AppError> {
+    let mut b = Book::initial();
+    let mark = |seconds: u64| json!({"mark":"pending","seconds":seconds,"version":"7"});
+    b["tasks"]["t1-1"] = json!({"id":"t1-1","nomination":"code","rule":"It is whole."});
+    b["results"] = json!({"p":{"t1-1":mark(3)},"q":{"t1-1":mark(4)}});
+    let line = json!({"agent":"Ada","model":"Star 6","score":8,"round":1});
+    let scored = |person: &str| judging::Scored {
+        person: person.to_owned(),
+        task: "t1-1".to_owned(),
+        mark: mark(3),
+        said: vec![line.clone()],
+    };
+    let answers = vec![scored("p"), scored("q")];
+    let judged =
+        judging::Judged { nomination: "code".to_owned(), round: 1, anew: false, tasks: vec!["t1-1".to_owned()], answers };
+    Change::judged(&mut b, &judged, Author::Operator("tester"), 5)?;
+    assert_eq!(b["results"]["p"]["t1-1"]["said"], json!([line]));
+    assert_eq!(b["results"]["q"]["t1-1"], mark(4), "the mark of 4 s is not the one that was read");
+    Ok(())
+}
+
+/// A round takes from an answer only what was said before it: all of it where everything is judged anew, and otherwise what its own judges had said. Of its own
+/// scores it takes none, and none of a later round, however many windows open it and however late.
+#[test]
+fn a_round_takes_only_what_was_said_before_it() -> Result<(), AppError> {
+    let line = |agent: &str, score: u64, round: u64| json!({"agent":agent,"model":"Star 6","score":score,"round":round});
+    let mark = |said: &Value| json!({"mark":"pending","seconds":3,"version":"7","said":said});
+    let (old, own, later) = ([line("Ada", 8, 1), line("Ben", 3, 1)], line("Ada", 4, 2), line("Cyd", 5, 3));
+    for (what, anew, held, left) in [
+        ("one more judge", false, json!(old), json!([old[1], own])),
+        ("everything anew", true, json!(old), json!([own])),
+        ("opened by two windows", true, json!([own]), json!([own])),
+        ("opened after the next round", true, json!([later]), json!([later])),
+    ] {
+        let mut b = Book::initial();
+        b["tasks"]["t1-1"] = json!({"id":"t1-1","nomination":"code","rule":"It is whole."});
+        b["results"] = json!({"p":{"t1-1":mark(&held)}});
+        // What the window read before the password was counted.
+        let read = mark(&json!(old));
+        let scored = judging::Scored { person: "p".to_owned(), task: "t1-1".to_owned(), mark: read, said: vec![own.clone()] };
+        let judged = judging::Judged {
+            nomination: "code".to_owned(),
+            round: 2,
+            anew,
+            tasks: vec!["t1-1".to_owned()],
+            answers: vec![scored],
+        };
+        Change::judged(&mut b, &judged, Author::Operator("tester"), 5)?;
+        assert_eq!(b["results"]["p"]["t1-1"]["said"], left, "{what}");
+    }
+    Ok(())
+}
+
 /// The answers' file lets a text go by this list alone. A task that can come back is not on it, and nobody is told it but the disk.
 #[test]
 fn the_book_names_the_tasks_it_deleted_for_good() -> Result<(), AppError> {
@@ -222,6 +277,121 @@ fn agent_gets_an_english_name_and_meaning_unless_renamed() {
     assert!(Book::page(&book, &json!({}), false)["nominations"]["code"]["name"].is_null());
 }
 
+/// Judges score by a rule and the caravan compares with the right answer, so a task has the one its category is checked by and never both. An agent brings
+/// answers spoiled on purpose as well: without them nobody sees which judge sleeps.
+#[test]
+fn a_task_has_what_its_category_is_checked_by() -> Result<(), AppError> {
+    let mut book = Book::initial();
+    let agent = Author::Agent { id: "a1", name: "Scribe" };
+    let send = |book: &mut Value, op: &str, mut body: Value, who: Author<'_>| {
+        body["revision"] = book["revision"].clone();
+        Change::apply(book, &json!({}), op, &body, who, 10)
+    };
+    for wrong in [json!("people"), json!(null), json!(true)] {
+        let refused = send(&mut book, "save", json!({"id": "code", "check": wrong}), Author::Operator("tester")).unwrap_err();
+        assert_eq!(refused.answer()["params"]["field"], "check", "{wrong}");
+    }
+    let refused = send(&mut book, "save", json!({"id": "all", "check": "judges"}), Author::Operator("tester")).unwrap_err();
+    assert_eq!(refused.answer()["params"]["field"], "check", "the overall row has no tasks of its own");
+    send(&mut book, "save", json!({"id": "text", "name": "Texts", "check": "judges"}), Author::Operator("tester")).unwrap_err();
+    let made = send(&mut book, "save", json!({"name": "Texts", "check": "judges"}), agent)?;
+    let judged = made["change"]["categories"][0].as_str().unwrap_or_default().to_string();
+    assert_eq!(book["nominations"][&judged]["check"], "judges");
+    let cases = [
+        ("code", json!({"answer": "7"}), None, None),
+        ("code", json!({}), None, None),
+        ("code", json!({"rule": "10: short"}), Some("rule"), Some("rule")),
+        ("code", json!({"spoiled": ["box"]}), Some("spoiled"), Some("spoiled")),
+        (&judged, json!({"rule": "10: short", "spoiled": ["box"]}), None, None),
+        (&judged, json!({"rule": "10: short"}), None, Some("spoiled")),
+        (&judged, json!({"spoiled": ["box"]}), Some("rule"), Some("rule")),
+        (&judged, json!({"answer": "7"}), Some("answer"), Some("answer")),
+        (&judged, json!({"rule": "10: short", "answer": "7"}), Some("answer"), Some("answer")),
+        (&judged, json!({"rule": "а".repeat(2_001)}), Some("rule"), Some("rule")),
+    ];
+    for (nomination, mut task, person, scribe) in cases {
+        task["text"] = json!("Say it.");
+        for (who, wrong) in [(Author::Operator("tester"), person), (agent, scribe)] {
+            let sent = send(&mut book, "tasks", json!({"nomination": nomination, "add": [task]}), who);
+            assert_eq!(sent.is_err(), wrong.is_some(), "{task} of {who:?}");
+            if let Err(refused) = sent {
+                assert!(refused.message.contains(wrong.unwrap_or("?")), "{} says nothing of {wrong:?}", refused.message);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What waits for judges is neither solved nor failed, and compares with nothing. A person may still say that a model was silent or was not asked.
+#[test]
+fn an_answer_that_waits_is_neither_solved_nor_failed() -> Result<(), AppError> {
+    let mut book = Book::initial();
+    let builds = json!({"a": {"id": "p", "file": "Blue/default/x", "engine": "toy", "passes": 0, "auto": true},
+                        "b": {"id": "q", "file": "Blue/default/x", "engine": "toy", "passes": 2, "auto": true}});
+    book["tasks"] = json!({"t1": {"id": "t1", "nomination": "code", "rule": "10: short", "spoiled": ["box"]},
+                           "t2": {"id": "t2", "nomination": "code", "rule": "10: long"}});
+    book["results"] = json!({"p": {"t1": {"mark": "pending", "seconds": 3}}, "q": {"t1": {"mark": "yes"}}});
+    let page = Book::page(&book, &builds, false);
+    let row = &page["scores"]["code"];
+    let of = |id: &str| row["scores"].as_array().into_iter().flatten().find(|score| score["participant"] == id).cloned();
+    let waits = of("p").ok_or_else(Book::unavailable)?;
+    assert_eq!(waits["state"], "wait");
+    assert_eq!((&waits["asked"], &waits["waiting"], &waits["solved"]), (&json!(0), &json!(1), &json!(0)));
+    assert_eq!(waits["seconds"], Value::Null, "its time is told when its mark is");
+    assert_eq!((&row["total"], &row["fresh"], &row["tried"], &row["best"]), (&json!(1), &json!(1), &json!(1), &json!("q")));
+    assert_eq!(row["pairs"][0]["common"], 0);
+    let task = &page["tasks"]["t1"];
+    assert_eq!(
+        (&task["asked"], &task["waiting"], &task["solved"], &task["fresh"]),
+        (&json!(1), &json!(1), &json!(1), &json!(false))
+    );
+    for agent in [true, false] {
+        let told = Book::page(&book, &builds, agent).to_string();
+        assert!(!told.contains("spoiled") && !told.contains("box"), "that a task has spoiled answers is nobody's to read here");
+    }
+    let mark = |book: &mut Value, mark: &str| {
+        let body = json!({"revision": book["revision"], "participant": "p", "results": [{"task": "t1", "mark": mark}]});
+        Change::apply(book, &builds, "results", &body, Author::Operator("tester"), 10)
+    };
+    for by_hand in ["yes", "no"] {
+        let refused = mark(&mut book, by_hand).unwrap_err();
+        assert!(refused.message.contains("judges mark the answers to this task"), "{}", refused.message);
+    }
+    assert_eq!(mark(&mut book, "pending").unwrap_err().answer()["error"].as_str().map(|said| said.contains("mark")), Some(true));
+    mark(&mut book, "timeout")?;
+    assert_eq!(
+        Book::page(&book, &builds, false)["scores"]["code"]["scores"][1]["state"],
+        "no",
+        "a silent model answered nothing"
+    );
+    Ok(())
+}
+
+/// The text for the agent asks for what the category is checked by, and only there for spoiled answers.
+#[test]
+fn an_agent_is_asked_for_rules_where_judges_check() -> Result<(), AppError> {
+    let mut book = Book::initial();
+    book["nominations"]["logic"]["check"] = json!("judges");
+    let brief = |b: Value| -> Result<String, AppError> {
+        // absent-ok: a text that is no text fails the asserts under it.
+        Ok(Book::brief(&book, &b, "http://local")?["text"].as_str().unwrap_or_default().to_string())
+    };
+    for judged in [json!({"nomination": "logic", "count": 2}), json!({"name": "Texts", "check": "judges", "count": 2})] {
+        let text = brief(judged)?;
+        for word in ["\"rule\"", "\"spoiled\"", "from 0 to 10", "from 1 to 5", "tell nobody about them"] {
+            assert!(text.contains(word), "{word} is missing: {text}");
+        }
+        assert!(!text.contains("\"answer\"") && !text.contains("write questions and reference answers"), "{text}");
+    }
+    assert!(brief(json!({"name": "Texts", "check": "judges", "count": 2}))?.contains("\"check\":\"judges\""));
+    for compared in [json!({"nomination": "code", "count": 2}), json!({"name": "Sums", "check": "answer", "count": 2})] {
+        let text = brief(compared)?;
+        assert!(text.contains("\"answer\"") && !text.contains("spoiled") && !text.contains("\"rule\""), "{text}");
+    }
+    assert!(brief(json!({"name": "Texts", "check": "people", "count": 2})).is_err());
+    Ok(())
+}
+
 #[test]
 fn checks_read_the_answer_line_like_the_original_checks() {
     use super::checks::Reply;
@@ -263,7 +433,7 @@ fn checks_choose_only_matching_group_members_and_unanswered_tasks() {
         "y":{"cell":"y","id":"q","file":"Red","engine":"one","auto":true,"passes":0}});
     book["participants"] = json!({"r":{"id":"r","file":"Gone","engine":"one","passes":0},
       "s":{"id":"s","file":"Blue","engine":"one","passes":2}});
-    let plan = Plan::of(&book, &builds, &[], None, &|_, _| true);
+    let plan = Plan::of(&book, &book, &builds, &[], None, &|_, _| true);
     assert_eq!(plan.offers["r"]["reason"], "group");
     assert_eq!(plan.offers["s"]["reason"], "variant");
     assert_eq!(plan.offers["p"]["seconds"], 12.0);
@@ -327,7 +497,7 @@ fn checks_only_send_new_tasks_to_a_participant_with_results() {
     }
     book["results"] = json!({"p":{"a":{"mark":"yes"}},"q":{"b":{"mark":"no"}}});
     let builds = json!({"x":{"id":"p","cell":"x","auto":true,"file":"Sky"},"y":{"id":"q","cell":"y","auto":true,"file":"Leaf"}});
-    let plan = Plan::of(&book, &builds, &[], None, &|_, _| true);
+    let plan = Plan::of(&book, &book, &builds, &[], None, &|_, _| true);
     assert_eq!(
         plan.fresh(),
         vec![json!(["p", "b", "x"]), json!(["p", "new", "x"]), json!(["q", "a", "y"]), json!(["q", "new", "y"])]
@@ -366,7 +536,7 @@ fn checks_choose_a_saved_build_before_a_temporary_launch() {
     let mut builds = json!({"a":{"cell":"a","id":"p","file":"Blue","engine":"toy","passes":0,"auto":true,"passChoices":[2,3,4]}});
     let person = json!({"id":"r","file":"Blue","engine":"toy","passes":3});
     book["participants"]["r"] = person.clone();
-    let offer = |builds: &Value| Plan::of(&book, builds, &[], None, &|_, _| true).offers["r"].clone();
+    let offer = |builds: &Value| Plan::of(&book, &book, builds, &[], None, &|_, _| true).offers["r"].clone();
     assert_eq!(offer(&builds)["cell"], "a");
     builds["b"] = person;
     builds["b"]["auto"] = json!(true);
@@ -397,7 +567,7 @@ fn checks_with_a_password_keep_the_reply_and_accept_a_task_for_judges() {
     .unwrap();
     let book = Book::read(&app.nominations).unwrap();
     let builds = json!({"a":{"id":"p","cell":"a","file":"Blue","engine":"toy","passes":0,"auto":true}});
-    let page = Checks::page(&app, &book, &builds);
+    let page = Checks::page(&app, &book, &book, &builds);
     assert_eq!(page["answersReady"], true);
     assert_eq!(page["newCount"], 2);
     assert_eq!(Reply::mark("A spring poem", None).unwrap(), "pending");
@@ -415,7 +585,7 @@ fn checks_do_not_offer_passes_the_saved_launch_cannot_take() {
     book["tasks"]["t"] = json!({"id":"t","text":"Two and two","answer":"4","nomination":"count"});
     book["participants"]["r"] = json!({"id":"r","file":"Blue","engine":"toy","passes":3});
     let builds = json!({"a":{"id":"p","cell":"a","file":"Blue","engine":"toy","auto":true,"explicitPasses":true,"passes":0,"passChoices":[2,3,4]}});
-    let page = Checks::page(&app, &book, &builds);
+    let page = Checks::page(&app, &book, &book, &builds);
     assert_eq!(page["offers"]["r"]["reason"], "variant");
     assert_eq!(page["offers"]["r"]["newCount"], 0);
     assert_eq!(page["newCount"], 1);
@@ -446,12 +616,12 @@ fn checks_repeat_pending_without_a_text_after_restart_and_skip_tasks_without_a_r
     let book = Book::read(&app.nominations).unwrap();
     assert_eq!(book["check"]["state"], "restarted");
     let builds = json!({"x":{"id":"p","cell":"x","auto":true,"file":"Toy"}});
-    let plan = Plan::page(&app, &book, &builds);
+    let plan = Plan::page(&app, &book, &book, &builds);
     assert_eq!(plan.fresh(), vec![json!(["p", "b", "x"])]);
     assert!(plan.selected(&book, &json!({"participants":["p"],"task":"c"})).is_err());
     assert_eq!(plan.selected(&book, &json!({"participants":["p"],"nominations":["code"]})).unwrap().len(), 2);
     Answers::of(&app).keep("p", "b", "A poem").unwrap();
-    assert!(Plan::page(&app, &book, &builds).fresh().is_empty());
+    assert!(Plan::page(&app, &book, &book, &builds).fresh().is_empty());
 }
 
 #[test]
@@ -463,10 +633,10 @@ fn checks_retry_only_unjudged_pending_tasks_after_the_texts_are_gone() {
     let builds = json!({"x":{"id":"p","cell":"x","auto":true,"file":"Toy"}});
     let mut book = json!({"tasks":{"t":{"id":"t","nomination":"code","text":"Write a poem","rule":"A rhyme"}},
         "results":{"p":{"t":{"mark":"pending","said":[]}}}});
-    let retry = Plan::page(&app, &book, &builds);
+    let retry = Plan::page(&app, &book, &book, &builds);
     assert_eq!(retry.fresh(), vec![json!(["p", "t", "x"])]);
     book["results"]["p"]["t"]["said"] = json!([{"score":8}]);
-    let judged = Plan::page(&app, &book, &builds);
+    let judged = Plan::page(&app, &book, &book, &builds);
     assert!(judged.fresh().is_empty());
     assert_eq!(judged.offers["p"]["newCount"], 0);
     assert_eq!(judged.count, 0);
@@ -507,7 +677,7 @@ fn checks_commit_before_keeping_and_a_full_store_does_not_take_the_mark() {
     let book = Book::read(&app.nominations).unwrap();
     assert_eq!(book["results"]["p"]["t"]["mark"], "yes");
     assert_eq!(book["check"]["done"], 1);
-    assert_eq!(Checks::page(&app, &book, &builds)["offers"]["p"]["refused"], "full");
+    assert_eq!(Checks::page(&app, &book, &book, &builds)["offers"]["p"]["refused"], "full");
 }
 
 #[test]
@@ -654,6 +824,71 @@ fn checks_mark_only_the_last_answer_as_replaced() -> Result<(), AppError> {
     let book = Book::read(&app.nominations)?;
     for task in ["a", "b"] {
         assert!(answers.current(&book, "p", task));
+    }
+    Ok(())
+}
+
+/// The time of an answer that waits for judges is told with the names. The plan of a check says how long a participant takes, and it is no way around that.
+#[test]
+fn checks_tell_no_time_of_an_answer_whose_judges_are_not_done() {
+    use super::checks::Checks;
+    let folder = crate::tests::TestFolder::new("shut-times");
+    let app = crate::tests::TestApp::over(&folder.path, &[]);
+    let builds = json!({"x":{"cell":"x","id":"p","file":"Blue","engine":"one","auto":true,"passes":0}});
+    let mut book = Book::initial();
+    book["tasks"] = json!({"a":{"id":"a","nomination":"code","text":"Count","answer":"4"},
+        "b":{"id":"b","nomination":"code","text":"Tell","rule":"It is whole."}});
+    let waits = json!({"mark":"pending","seconds":20});
+    let scored = json!({"mark":"pending","seconds":20,"said":[{"agent":"Ada","model":"Star","score":9,"round":1}]});
+    for (marks, seconds, estimated) in [
+        (json!({"a":{"mark":"yes","seconds":4},"b":waits}), 4.0, false),
+        (json!({"b":waits}), 45.0, true),
+        (json!({"a":{"mark":"yes","seconds":4},"b":scored}), 12.0, false),
+    ] {
+        book["results"]["p"] = marks;
+        let seen = Judging::of(&app).seen(book.clone(), false, 0);
+        let offer = &Checks::page(&app, &book, &seen, &builds)["offers"]["p"];
+        assert_eq!((&offer["seconds"], &offer["estimated"]), (&json!(seconds), &json!(estimated)), "{}", book["results"]);
+    }
+}
+
+/// Judges may be done in the middle of a check. Their scores are a row of their own, and the check goes on in a new one. Each of its rows is taken back alone,
+/// and one whose answers were scored is not: the scores would go with it.
+#[test]
+fn checks_go_on_in_a_new_row_after_the_judges_were_done() -> Result<(), AppError> {
+    let builds = json!({"x":{"id":"p","cell":"x","file":"toy","auto":true}});
+    let line = json!({"agent":"Ada","model":"Star 6","score":8,"round":1});
+    for (task, refused) in [("a", Some(409)), ("old", None)] {
+        let mut book = Book::initial();
+        for id in ["a", "b", "old"] {
+            book["tasks"][id] = json!({"id":id,"nomination":"code","text":"Tell","rule":"It is whole."});
+        }
+        book["participants"]["p"] = json!({"id":"p","file":"toy"});
+        book["results"]["p"]["old"] = json!({"mark":"pending","seconds":9});
+        book["check"] = json!({"state":"running","done":0,"queue":[["p","a","x"],["p","b","x"]]});
+        let apply = |book: &mut Value, op: &str, mut body: Value| {
+            body["revision"] = book["revision"].clone();
+            Change::apply(book, &builds, op, &body, Author::Operator("tester"), 123)
+        };
+        apply(&mut book, "checked", json!({"participant":"p","results":[{"task":"a","mark":"pending"}]}))?;
+        let mark = book["results"]["p"][task].clone();
+        let scored = judging::Scored { person: "p".to_owned(), task: task.to_owned(), mark, said: vec![line.clone()] };
+        let tasks = vec![task.to_owned()];
+        let judged = judging::Judged { nomination: "code".to_owned(), round: 1, anew: false, tasks, answers: vec![scored] };
+        Change::judged(&mut book, &judged, Author::Operator("tester"), 124)?;
+        apply(&mut book, "checked", json!({"participant":"p","results":[{"task":"b","mark":"pending"}]}))?;
+        let rows: Vec<_> = book["changes"].as_array().into_iter().flatten().map(|c| json!([c["id"], c["action"]])).collect();
+        assert_eq!(json!(rows), json!([[1, "results"], [2, "judged"], [3, "results"]]), "{task}");
+
+        book["check"]["state"] = json!("done");
+        // Nobody takes the scores back.
+        assert_eq!(apply(&mut book, "undo", json!({"change":2})).unwrap_err().status, 400, "{task}");
+        apply(&mut book, "undo", json!({"change":3}))?;
+        assert!(book["results"]["p"]["b"].is_null(), "{task}");
+        assert_eq!(book["results"]["p"][task]["said"], json!([line]), "{task}");
+        assert_eq!(apply(&mut book, "undo", json!({"change":1})).err().map(|e| e.status), refused, "{task}");
+        assert_eq!(book["results"]["p"]["a"].is_null(), refused.is_none(), "{task}");
+        assert_eq!(book["results"]["p"][task]["said"], json!([line]), "{task}");
     }
     Ok(())
 }

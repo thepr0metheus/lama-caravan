@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// The log of a run about to start.
-#[derive(Debug, Clone)]
 pub struct RunLog {
+    opened: Option<Box<dyn FnOnce(fs::File) + Send>>,
     /// Where it is written.
     pub(super) path: PathBuf,
     /// What the scout has to say of the run, a line each.
@@ -25,7 +25,13 @@ pub struct RunLog {
 impl RunLog {
     /// A log at `path`, with these words of the scout at its head.
     pub fn new(path: &Path, first: Vec<String>) -> Self {
-        Self { path: path.to_path_buf(), first, quiet: false }
+        Self { path: path.to_path_buf(), first, opened: None, quiet: false }
+    }
+
+    /// The same open file remains this run's even after rotation.
+    pub(crate) fn when_open(mut self, action: impl FnOnce(fs::File) + Send + 'static) -> Self {
+        self.opened = Some(Box::new(action));
+        self
     }
 
     pub(crate) const QUIET: &'static str = "quietCheck";
@@ -62,15 +68,15 @@ impl<'a> Launcher<'a> {
         argv: &[String],
         mark: (&str, Option<&Value>),
         extra: &Map<String, Value>,
-        log: Option<&RunLog>,
+        log: Option<&mut RunLog>,
         sizing: &ScopeSizing,
         bound: &ScopeBound,
     ) -> Result<Child, String> {
         let wrapped = self.parts.scope.wrap(argv, sizing, bound);
         let (program, rest) = wrapped.split_first().ok_or_else(|| "nothing to run".to_string())?;
         // absent-ok: a run of no log has nowhere to say it.
-        let first = log.map_or(&[][..], |log| log.first.as_slice());
-        let output = CellLog::new(log.map(|log| log.path.clone()), Arc::clone(&self.parts.patterns))
+        let first = log.as_ref().map_or(&[][..], |log| log.first.as_slice());
+        let output = CellLog::new(log.as_ref().map(|log| log.path.clone()), Arc::clone(&self.parts.patterns))
             .open_new(self.parts.clock.epoch() as i64, first)
             .map_err(|error| error.to_string())?;
         let (cell, port) = mark;
@@ -82,8 +88,13 @@ impl<'a> Launcher<'a> {
         for (name, value) in extra.iter().filter(|(name, _)| !HostProcesses::MARKS.contains(&name.as_str())) {
             command.env(name, Coerce::text(Some(value)));
         }
-        match output.filter(|_| !log.is_some_and(|run| run.quiet)) {
+        match output.filter(|_| !log.as_ref().is_some_and(|run| run.quiet)) {
             Some(file) => {
+                if let Some(opened) = log.and_then(|log| log.opened.take())
+                    && let Ok(copy) = file.try_clone()
+                {
+                    opened(copy);
+                }
                 let errors = file.try_clone().map_err(|error| error.to_string())?;
                 command.stdout(file).stderr(errors);
             }

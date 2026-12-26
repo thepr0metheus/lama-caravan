@@ -1023,6 +1023,10 @@ fn the_document_says_who_may_call_each_route_as_the_guard_does() {
                     assert_eq!(schemes, ["agentToken"], "{at}");
                     assert!(roles.is_empty(), "{at}: there are no browser roles");
                 }
+                Access::Judge => {
+                    assert_eq!(schemes, ["judgeKey"], "{at}");
+                    assert!(roles.is_empty(), "{at}: a judge is no account");
+                }
                 Access::Admin => {
                     assert_eq!(schemes, ["session"], "{at}");
                     assert_eq!(roles, ["admin"], "{at}");

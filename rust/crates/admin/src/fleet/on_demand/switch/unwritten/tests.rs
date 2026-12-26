@@ -88,7 +88,9 @@ impl Stand {
     }
 
     fn files(&self, text: &[u8]) {
-        std::fs::write(self.app.proxies.path(), text).unwrap();
+        let path = self.app.proxies.path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
     }
 
     /// ON serves on the card, NEXT waits off it, and the file says so.
@@ -147,6 +149,59 @@ fn a_group_stops_and_starts_nobody_while_the_file_does_not_take_its_marks() {
     stand.files(&whole);
     stand.runs(4, &WAITS);
     assert_eq!(stand.hands.done(), [format!("stop {ON}")], "negative: once the file reads the group goes by its rule");
+}
+
+/// The same between the stop of the one and the start of the next: by the marks of before, the requests of the next would be held on.
+#[test]
+fn a_group_that_stopped_one_starts_the_next_once_the_file_takes_its_marks() {
+    let stand = Stand::serving("unwritten-between");
+    stand.runs(60, &[]);
+    stand.hears(&[Run(ON, 70, 162, Some(152))], 1_000);
+    stand.runs(3, &WAITS);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
+    // It has stopped, and its card is not free yet.
+    stand.hears(&[], 1_000);
+    stand.runs(2, &WAITS);
+    assert!(matches!(stand.lane().phase, SwapPhase::Starting { asked: false, .. }), "{:?}", stand.lane().phase);
+    let whole = stand.breaks();
+    stand.hears(&[], 30_000);
+    stand.runs(10, &WAITS);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")], "the card is free, and nobody is started");
+    stand.files(&whole);
+    stand.hears(&[], 30_000);
+    stand.runs(3, &WAITS);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}"), format!("start {NEXT}")]);
+}
+
+/// An assembly of no group on the group's card, and one of the group that nobody waits for any more as it starts: both are to stop, and stay until the
+/// file takes the marks. By those of before the requests would go on to them.
+#[test]
+fn a_group_takes_nobody_off_its_cards_while_the_file_does_not_take_its_marks() {
+    let stand = Stand::serving("unwritten-evict");
+    let whole = stand.breaks();
+    let found = || {
+        stand.found(&[LONE]);
+        assert!(stand.app.cells_follow.idle(Duration::from_secs(10)), "the report's own write ends");
+    };
+    found();
+    stand.runs(40, &[]);
+    assert_eq!(stand.hands.done(), [""; 0], "past the rule, and no answer of it runs");
+    stand.files(&whole);
+    found();
+    stand.runs(4, &[]);
+    assert_eq!(stand.hands.done(), [format!("stop {LONE}")]);
+
+    let stand = train_queue("unwritten-start");
+    // Its machine names no model, and a file with nothing to say is not written.
+    stand.files(br#"{"routes": []}"#);
+    stand.runs(4, &[(ON, Some(901.0), 0, None)]);
+    assert_eq!(stand.hands.done(), [format!("start {ON}")]);
+    let whole = stand.breaks();
+    stand.runs(10, &[]);
+    assert_eq!(stand.hands.done(), [format!("start {ON}")], "it starts on, though nobody waits for it");
+    stand.files(&whole);
+    stand.runs(10, &[]);
+    assert_eq!(stand.hands.done(), [format!("start {ON}"), format!("stop {ON}")]);
 }
 
 /// A person's «Stop» and «Start» go to the machine whatever the file says, and their marks reach it as soon as it reads.

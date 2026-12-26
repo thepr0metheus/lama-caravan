@@ -23,6 +23,8 @@ use std::path::{Path, PathBuf};
 enum Here {
     /// Its file, or every part of it.
     Files(Vec<String>),
+    /// Parts brought with a folder. The folder owns them even if this start keeps no copies.
+    InFolder(Vec<String>, PathBuf),
     /// Its folder: the files that lie in it, whoever brought them, each with its bytes, and the listing it came by, when that reads.
     Folder(BTreeMap<String, u64>, Option<Value>),
 }
@@ -31,7 +33,7 @@ impl Here {
     /// The names its copies go by: one copy at a time is made of each.
     fn names(&self, raw: &str) -> Vec<String> {
         match self {
-            Self::Files(parts) => parts.clone(),
+            Self::Files(parts) | Self::InFolder(parts, _) => parts.clone(),
             Self::Folder(..) => vec![raw.to_string()],
         }
     }
@@ -70,6 +72,8 @@ pub(super) struct OwnCopies {
     bytes: BTreeMap<String, u64>,
     /// What is to be said of each one that a start reads though the library may have another.
     said: Vec<String>,
+    /// Only a run checks these copies. A question about room and a group's reservation do not.
+    samples: Vec<(PathBuf, u64)>,
 }
 
 impl OwnCopies {
@@ -85,6 +89,7 @@ impl OwnCopies {
     /// Tells a start that is still wanted what there is to say of the copies it reads. A question of how much room a model needs tells nobody: no assembly runs from its answer.
     pub(super) fn tell(&self, caller: &Caller) -> Result<(), AppError> {
         caller.wanted.check()?;
+        caller.told.sample(&self.samples);
         self.said.iter().for_each(|words| caller.told.hears(words));
         Ok(())
     }
@@ -108,7 +113,7 @@ impl ModelFetcher {
             let hint = hint_of(raw);
             let Some(here) = self.whole_copy(raw, hint) else { continue };
             let names = here.names(raw);
-            let (fate, said) = self.fate(raw, here, hint, use_cache, &round);
+            let (fate, said) = self.fate(raw, here, hint, use_cache, &round, &mut own.samples);
             own.said.extend(said);
             own.bytes.extend(names.into_iter().map(|name| {
                 let bytes = self.bytes_at_last(&name, &fate);
@@ -144,7 +149,11 @@ impl ModelFetcher {
             contents.to_lose().next().map(|_| Here::Folder(contents.by_name(), listing))
         } else {
             let parts = self.splits.brought(raw, hint).ok()?;
-            parts.iter().all(|part| self.is_copy(&self.cache_dir().join(part))).then_some(Here::Files(parts))
+            if parts.iter().all(|part| self.is_copy(&self.cache_dir().join(part))) {
+                Some(Here::Files(parts))
+            } else {
+                self.holding_folder(&parts).map(|folder| Here::InFolder(parts, folder))
+            }
         };
         here.filter(|_| self.without_copy(raw, hint).is_none())
     }
@@ -155,12 +164,37 @@ impl ModelFetcher {
     }
 
     /// What becomes of the copy `here` of `raw`, and what is to be said of one that a start reads though the library may have another.
-    fn fate(&self, raw: &str, here: Here, hint: Option<&Value>, use_cache: bool, round: &Round<'_>) -> (Own, Option<String>) {
+    fn fate(
+        &self,
+        raw: &str,
+        here: Here,
+        hint: Option<&Value>,
+        use_cache: bool,
+        round: &Round<'_>,
+        samples: &mut Vec<(PathBuf, u64)>,
+    ) -> (Own, Option<String>) {
         let came = here.names(raw).iter().map(|name| self.copy_lock(name).finished()).collect();
         let local = self.cache_dir().join(raw);
         let differs = self.copy_differs(&local, hint);
         let newer = match &here {
-            Here::Files(_) if use_cache && differs.is_none() => return (Own::Stays, None),
+            Here::InFolder(_, folder) => {
+                let words = differs.map(|(here, there)| {
+                    format!(
+                        "{raw}: the assembly runs from the copy in {} ({here} bytes, the library has {there})",
+                        folder.display()
+                    )
+                });
+                return (Own::Stays, words);
+            }
+            Here::Files(parts) if use_cache && differs.is_none() => {
+                for part in parts {
+                    let copy = self.cache_dir().join(part);
+                    if let Ok(meta) = copy.metadata() {
+                        samples.push((copy, meta.len()));
+                    }
+                }
+                return (Own::Stays, None);
+            }
             Here::Files(parts) => self.newer_files(parts, round),
             Here::Folder(files, listing) => match round.listing(&local) {
                 Ok(now) if use_cache && listing.as_ref().is_some_and(|came| Self::lists_the_same(&now, came)) => {
@@ -192,7 +226,7 @@ impl ModelFetcher {
         }
         let what = match (here, differs) {
             (_, Some((here, there))) => format!("the copy here is not the library's file ({here} bytes, not {there})"),
-            (Here::Files(_), None) => "this start was to replace the file here".to_string(),
+            (Here::Files(_) | Here::InFolder(..), None) => "this start was to replace the file here".to_string(),
             (Here::Folder(..), None) => "the folder here may not be the library's any more".to_string(),
         };
         let how = match why {

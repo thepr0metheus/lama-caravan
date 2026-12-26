@@ -18,6 +18,7 @@ pub struct Watch<'a> {
     streaming: bool,
     last_upstream_byte: f64,
     last_stop_check: f64,
+    last_client_look: f64,
 }
 
 impl<'a> Watch<'a> {
@@ -25,14 +26,16 @@ impl<'a> Watch<'a> {
     const SILENCE_LIMIT: f64 = 600.0;
     /// How often a request asks whether the board has stopped it, at most.
     const STOP_TURN: f64 = 0.25;
+    /// How often a request whose upstream never pauses looks at its client, at most, in seconds.
+    const CLIENT_TURN: f64 = 1.0;
     /// How long a wait goes before it looks around.
     const SLEEP_TURN: Duration = Duration::from_secs(1);
 
-    /// The look-out of `record`'s request. `streaming` is whether its client asked for a stream: only such a client has an open
-    /// socket to watch and a read timeout to feed.
+    /// The look-out of `record`'s request. `streaming` is whether its client asked for a stream: only such a client has a read
+    /// timeout to feed.
     pub fn new(proxy: &'a Proxy, record: &'a RequestRecord, streaming: bool) -> Self {
         let now = proxy.clock.epoch();
-        Self { proxy, record, streaming, last_upstream_byte: now, last_stop_check: now }
+        Self { proxy, record, streaming, last_upstream_byte: now, last_stop_check: now, last_client_look: now }
     }
 
     /// A byte came from the upstream.
@@ -43,16 +46,22 @@ impl<'a> Watch<'a> {
     /// One look around.
     pub fn turn(&mut self, client: &mut ClientSide) -> Result<(), Ending> {
         self.check_stop()?;
-        if !self.streaming {
-            return Ok(());
-        }
+        self.last_client_look = self.proxy.clock.epoch();
         if client.has_left() {
             return Err(Ending::ClientGone);
         }
-        if client.head_sent() && client.idle_seconds() >= Policy::KEEPALIVE_SEC {
+        if self.streaming && client.head_sent() && client.idle_seconds() >= Policy::KEEPALIVE_SEC {
             return client.keepalive(self.record.model_said());
         }
         Ok(())
+    }
+
+    /// Between two pieces of an answer the client gets only when all of it has come: no write to the client says that it has left, so it is looked at.
+    pub fn gathering(&mut self, client: &mut ClientSide) -> Result<(), Ending> {
+        if self.proxy.clock.epoch() - self.last_client_look < Self::CLIENT_TURN {
+            return self.check_stop();
+        }
+        self.turn(client)
     }
 
     /// A read from the upstream came back empty: a look around, and the upstream's silence counted.

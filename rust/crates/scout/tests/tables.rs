@@ -10,7 +10,7 @@ use scout::commands::{Commands, NoAnswer, Ran};
 use scout::config::ScoutConfig;
 use scout::entry::known::KnownCells;
 use scout::entry::request::EntryRequest;
-use scout::entry::served::ServedNames;
+use scout::entry::served::{ServedNames, Work};
 use scout::http_client::HttpError;
 use scout::machine::Machine;
 use scout::models::files::SplitGguf;
@@ -267,6 +267,34 @@ impl ServerAsk for TableServer {
 
     fn props(&self, _port: i64) -> Option<Value> {
         Some(self.props.clone()).filter(|props| !props.is_null())
+    }
+}
+
+/// Issue #772: a server that hangs said nothing of its work, and that was no work at all to the entry, which handed it the next request.
+#[test]
+fn a_server_that_does_not_answer_says_nothing_of_its_work_and_one_that_refuses_is_idle() {
+    let server = Arc::new(TableServer { step: Mutex::new(Value::Null), props: Value::Null });
+    let clock = Arc::new(SetClock::default());
+    let probe = ServerProbe::new(Arc::clone(&server) as Arc<dyn ServerAsk>, Arc::clone(&clock) as Arc<dyn Clock>);
+    for (at, (step, work)) in [
+        (json!({"text": "llamacpp:requests_processing 3\n"}), Work::Of(3)),
+        (json!({"text": "llamacpp:requests_processing 0\n"}), Work::Of(0)),
+        (json!({"text": "llamacpp:prompt_tokens_seconds 9\n"}), Work::Of(0)),
+        (json!({"status": 404}), Work::Of(0)),
+        (json!({"status": 501}), Work::Of(0)),
+        (json!({"status": 401}), Work::Of(0)),
+        (json!({"status": 500}), Work::Silent),
+        (json!({"status": 503}), Work::Silent),
+        (json!({"gone": true}), Work::Silent),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        clock.seconds.store(at as u64 * 10, Ordering::SeqCst);
+        *server.step.lock().unwrap() = step.clone();
+        assert_eq!(probe.work(22001), work, "{step}");
+        *server.step.lock().unwrap() = json!({"text": "llamacpp:requests_processing 7\n"});
+        assert_eq!(probe.work(22001), work, "{step}: kept as long as an answer is");
     }
 }
 

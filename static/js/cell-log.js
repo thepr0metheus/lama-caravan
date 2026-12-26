@@ -14,7 +14,7 @@ import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { InPlace } from "./in-place.js";
 import { LogScroll } from "./log-scroll.js";
-import { api, escapeHtml, isAdminsOnly } from "./utils.js";
+import { api, escapeHtml, isAdminsOnly, refusalSaid } from "./utils.js";
 
 export class CellLog {
   /** The view's data-t names (docs/testability.md): the section, the button that reads the log, the one that reads it again,
@@ -100,8 +100,8 @@ export class CellLog {
 
   /** Reads the log of cell `cellId` — the run `run`, or the newest — and draws the section again where it stands in `doc`. A
    *  read already under way is not doubled; another run picked meanwhile is read at once, and the answer of the one before is
-   *  let go. `quiet`: the page reads a log that grows by itself, and says nothing of it. The words of a refusal are the scout's
-   *  or the controller's, shown as they came. */
+   *  let go. `quiet`: the page reads a log that grows by itself, and says nothing of it. A refusal is said in the page's words where it
+   *  has them, else in the scout's or the controller's, as they came. */
   async load(cellId, { run = "", doc = globalThis.document, quiet = false } = {}) {
     const k = String(cellId);
     const before = this.of(k);
@@ -116,7 +116,7 @@ export class CellLog {
       next = got?.ok
         ? { state: "ok", run: String(got.run || ""), runs: Array.isArray(got.runs) ? got.runs : [],
             lines: Array.isArray(got.lines) ? got.lines.map(String) : [], error: "" }
-        : { ...before, state: "error", error: String(got?.error || t("cwLogTailNone")) };
+        : { ...before, state: "error", error: String(refusalSaid(got) || t("cwLogTailNone")) };
     } catch (e) {
       next = isAdminsOnly(e?.data) ? { ...before, state: "closed", error: "" } : { ...before, state: "error", error: String(e?.message || e) };
     }

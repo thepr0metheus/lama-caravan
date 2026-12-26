@@ -17,7 +17,7 @@ use os::clock::Clock;
 use rules::RunReady;
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 use wire::{Headers, RequestHead};
@@ -186,6 +186,54 @@ fn a_request_goes_past_a_copy_that_loads_while_another_answers() {
     assert_eq!([asked(), asked()], ["second", "second"], "busy as it is, it answers");
     Rig::answers(&cells[0]);
     assert_eq!([asked(), asked()], ["first", "first"], "both answer: the least busy one, as before");
+    drop(waits);
+    for cell in cells {
+        cell.process.stop();
+    }
+}
+
+/// Two copies of one model on one machine, and one of them hangs (#772). It says nothing of its work, and that was taken for no work at all: requests went
+/// to it rather than to the copy that answers. When neither says anything, they take turns as before.
+#[test]
+fn a_request_goes_past_a_copy_that_does_not_say_its_work_while_another_does() {
+    let rig = Rig::new("past-hanging");
+    let hangs = [Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false))];
+    let servers = [("first", &hangs[0]), ("second", &hangs[1])].map(|(name, hangs)| {
+        let hangs = Arc::clone(hangs);
+        StandIn::serving(move |head| match head.split(' ').nth(1) {
+            // It takes the question, and longer than it is waited for.
+            Some("/metrics") if hangs.load(Ordering::SeqCst) => {
+                std::thread::sleep(Duration::from_millis(1_200));
+                Vec::new()
+            }
+            Some("/metrics") => StandIn::answer("200 OK", b"llamacpp:requests_processing 3\n"),
+            Some("/v1/chat/completions") => StandIn::answer("200 OK", name.as_bytes()),
+            _ => StandIn::answer("404 Not Found", b"{}"),
+        })
+    });
+    let ports = servers.each_ref().map(|server| server.address().rsplit(':').next().unwrap().parse::<u16>().unwrap());
+    let cells = [("c0a1b2c3d", ports[0]), ("c0a1b2c3e", ports[1])].map(|(cell, port)| rig.started_on(port, cell, "gemma"));
+    cells.iter().for_each(|cell| Rig::answers(cell));
+    let Rig { folder: _folder, cells: all, models } = rig;
+    let entry = MachineEntry::new(Arc::new(models), Arc::clone(&all), Arc::new(HttpClient::new()));
+    let head = RequestHead { method: "POST".to_string(), target: "/v1/chat/completions".to_string(), headers: Headers::new() };
+    let line = TcpListener::bind("127.0.0.1:0").unwrap();
+    let waits = TcpStream::connect(line.local_addr().unwrap()).unwrap();
+    let (client, _) = line.accept().unwrap();
+    let asked = || match entry.forward(&head, br#"{"model": "gemma"}"#.to_vec(), &client) {
+        Forwarded::Answer(_, mut body) => {
+            let mut said = String::new();
+            body.read_to_string(&mut said).unwrap();
+            said
+        }
+        Forwarded::Refused(why, status) => panic!("{status}: {why}"),
+    };
+    assert_eq!([asked(), asked(), asked(), asked()], ["second"; 4], "three requests are more than a silence");
+    hangs[1].store(true, Ordering::SeqCst);
+    ports.iter().for_each(|port| all.probe.forget(i64::from(*port)));
+    let mut both = [asked(), asked()];
+    both.sort();
+    assert_eq!(both, ["first", "second"], "negative: neither says, and they take turns");
     drop(waits);
     for cell in cells {
         cell.process.stop();

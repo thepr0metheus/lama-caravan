@@ -6,7 +6,8 @@
 //! each asked `<machine>:<the cell's port>` straight over the network, and only the firewall kept anyone else out.
 
 use super::machine_models::MachineOutputs;
-use super::scout::ScoutAuth;
+use super::scout::{ScoutAuth, ScoutCall};
+use super::start::ScoutVersion;
 use crate::app::App;
 use rules::{AppError, CellDoor, Coerce};
 use serde_json::Value;
@@ -22,7 +23,8 @@ pub struct CellDoorway {
     address: (String, u16),
     /// The cell's name.
     cell: String,
-    /// The fleet token's field: none while accounts are off.
+    host: String,
+    /// Fields kept by the scout, never sent on to the engine.
     fields: Vec<(&'static str, String)>,
 }
 
@@ -32,7 +34,17 @@ impl CellDoorway {
     pub fn of(app: &App, host: &Value, cell: &str) -> Option<Self> {
         let address = MachineOutputs::entry_address(host)?;
         let agent = Coerce::text(host.get("agentUrl")).trim_end_matches('/').to_string();
-        Some(Self { agent, address, cell: cell.to_string(), fields: ScoutAuth::fields(app) })
+        let id = Coerce::text(host.get("id"));
+        let version = Coerce::text(host.get("scoutVersion"));
+        // Older doors would pass the name through to the engine. Unknown versions get the same treatment.
+        let named = ScoutVersion::of(&version).is_some_and(|parts| parts.as_slice() >= &[2, 89, 0]);
+        let fields = if named && !id.is_empty() { ScoutAuth::to_machine(app, &id) } else { ScoutAuth::fields(app) };
+        Some(Self { agent, address, cell: cell.to_string(), host: id, fields })
+    }
+
+    /// A scout can refuse the address before the engine sees the request.
+    pub fn refusal(&self, app: &App, status: u16, body: &[u8]) -> Option<AppError> {
+        ScoutCall::address_refusal(app, &self.host, status, body)
     }
 
     /// The URL of the cell's own `path`.
@@ -50,7 +62,7 @@ impl CellDoorway {
         format!("{}:{}", self.address.0, self.address.1)
     }
 
-    /// The fields every request through the door carries: the fleet token's.
+    /// The fields every request through the door carries to the scout.
     pub fn fields(&self) -> &[(&'static str, String)] {
         &self.fields
     }
@@ -96,6 +108,22 @@ mod tests {
         assert_eq!(way.target("/backend"), "/api/cell/c22035/backend");
         assert_eq!(way.address(), "10.0.0.5:8092");
         assert!(!way.url("/props").contains(":22035/"), "negative: the cell's own port is no address from here");
+    }
+
+    /// Issue #771: whoever answers at the address is told whose cell is asked for, as in any other request to a scout. A door of before knows no such
+    /// field and hands it on to the cell: it is not told.
+    #[test]
+    fn the_door_is_told_whose_cell_it_is_asked_for() {
+        let folder = TestFolder::new("cell-way-named");
+        let app = TestApp::over(&folder.path, &[]);
+        let told = |version: Value| {
+            let host = json!({"id": "Box Я", "agentUrl": "http://10.0.0.5:8092", "scoutVersion": version});
+            let fields = CellDoorway::of(&app, &host, "c1").unwrap().fields().to_vec();
+            fields.into_iter().find(|(name, _)| *name == rules::ScoutTarget::HEADER).map(|(_, id)| id)
+        };
+        assert_eq!(told(json!("2.89.0")).as_deref(), Some("Box%20%D0%AF"));
+        assert_eq!(told(Value::Null), None);
+        assert_eq!(told(json!("2.88.0")), None, "negative: the scout of before hands every field but the token on");
     }
 
     #[test]

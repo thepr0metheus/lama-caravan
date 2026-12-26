@@ -64,6 +64,7 @@ export class NominationBrief {
     if (!name) return;
     const meaning = this.n ? this.editor.words.meaning(this.n) : this.editor.field("meaning").value.trim();
     const body = {name, count:replace ? this.easy.length : this.count};
+    if (!this.n) body.check = this.editor.check;
     if (meaning) body.meaning = meaning;
     if (this.n) body.nomination = this.n.id;
     if (replace) body.replace = this.easy;

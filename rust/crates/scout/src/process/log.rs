@@ -289,11 +289,15 @@ impl CellLog {
             fs::create_dir_all(folder)?;
         }
         self.rotate(now);
-        let mut file = fs::File::create(path)?;
+        let mut file = fs::OpenOptions::new().create(true).append(true).open(path)?;
         for words in first {
-            writeln!(file, "{} {words}", Self::SCOUT)?;
+            Self::note(&mut file, words)?;
         }
         Ok(Some(file))
+    }
+
+    pub(crate) fn note(file: &mut fs::File, words: &str) -> std::io::Result<()> {
+        file.write_all(format!("{} {words}\n", Self::SCOUT).as_bytes())
     }
 
     /// The previous run's log moved aside instead of truncated: a start wipes the log of a crash otherwise. The newest 15 are kept; logging never blocks a start.

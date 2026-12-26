@@ -181,18 +181,6 @@
   margin-top: 2px;
 }
 
-.backup-info {
-  margin-bottom: 10px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.backup-list {
-  display: grid;
-  gap: 8px;
-  max-height: 360px;
-  overflow: auto;
-}
 .tr-cache-list { display: flex; flex-direction: column; gap: 3px; }
 .tr-cache-item {
   display: flex; justify-content: space-between; align-items: baseline;
@@ -211,69 +199,6 @@
 
 /* A refusal can name a model without a single break in its name. */
 #tr-purgeCacheStatus, #toast { overflow-wrap: anywhere; }
-
-.backup-save-current {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding: 8px 10px;
-  border: 1px dashed var(--border, #3a3a4a);
-  border-radius: 8px;
-  background: var(--panel, #1c1c26);
-  color: var(--text, #e6e6ef);
-  font-weight: 600;
-  cursor: pointer;
-  text-align: left;
-}
-
-.backup-save-current:hover {
-  border-style: solid;
-  border-color: var(--accent, #6b8afd);
-}
-
-.backup-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 34px;
-  gap: 6px;
-  align-items: stretch;
-}
-
-.backup-item {
-  display: grid;
-  gap: 3px;
-  width: 100%;
-  min-height: 0;
-  padding: 8px 10px;
-  text-align: left;
-}
-
-.backup-item span {
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.backup-item code {
-  color: var(--muted);
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.backup-delete {
-  width: 34px;
-  min-width: 34px;
-  min-height: 0;
-  padding: 0;
-  color: var(--bad);
-}
-
-.backup-delete:hover {
-  border-color: var(--bad);
-  background: color-mix(in srgb, var(--bad) 12%, var(--button-bg));
-}
 
 #logs {
   max-height: 520px;

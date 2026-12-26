@@ -208,22 +208,6 @@ impl<'app> LaunchScript<'app> {
         parts.push(format!("exec {command}"));
         Ok(parts.join("; "))
     }
-
-    /// A name a backup's file can carry.
-    pub fn sanitize_snapshot_name(name: &str) -> String {
-        let mut out = String::new();
-        let mut in_run = false;
-        for letter in Coerce::strip(name).chars() {
-            if letter.is_alphanumeric() || matches!(letter, '_' | '.' | '-') {
-                out.push(letter);
-                in_run = false;
-            } else if !in_run {
-                out.push('-');
-                in_run = true;
-            }
-        }
-        out.trim_matches(['-', '.']).chars().take(60).collect()
-    }
 }
 
 #[cfg(not(feature = "half_one"))]
@@ -343,13 +327,6 @@ mod tests {
         // vllm bootstrap (issue #7) would have dropped the resolve line and the exec with it, in silence.
         let lines: Vec<String> = ["# a comment", "A=1", "  # another", "exec run"].iter().map(ToString::to_string).collect();
         assert_eq!(LaunchScript::one_line_statements(&lines), ["A=1", "exec run"]);
-    }
-
-    #[test]
-    fn a_snapshot_name_is_plain() {
-        assert_eq!(LaunchScript::sanitize_snapshot_name(" a b/c "), "a-b-c");
-        assert_eq!(LaunchScript::sanitize_snapshot_name("..x.."), "x");
-        assert_eq!(LaunchScript::sanitize_snapshot_name(&"y".repeat(99)).len(), 60);
     }
 
     #[test]

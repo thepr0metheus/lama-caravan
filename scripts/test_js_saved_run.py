@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 PROBE = r'''
 import assert from "node:assert/strict";
-const { SavedRun } = await import("../static/js/saved-run.js");
+const { SavedRun, pendingCellActions } = await import("../static/js/saved-run.js");
 const pass = [];
 const says = (run, train, settings, why) => {
   assert.deepEqual([run.line("train"), run.line("settings")], [train, settings], why);
@@ -119,6 +119,28 @@ says(run, "", SAVED, "saved, with no word of a restart");
 run.see({ pid: 7 });
 says(run, "", "", "started");
 
+run = SavedRun.of("box", "asking");
+run.see({});
+pendingCellActions.set("asking", "start");
+run.save("settings");
+run.note("settings","new");
+says(run, "", LATER, "the start asked for settings before the first report");
+run.see({});
+says(run, "", LATER, "the same start is still pending");
+pendingCellActions.delete("asking");
+run.see({});
+assert.equal(run.ahead("settings"), "", "a refused start leaves no running process");
+for (const [now, why] of [[{}, "restarted: no process is seen between the two"], [{ phase: "stopped", pid: null }, "restarted, and the machine says it stands"]]) {
+  run = running();
+  pendingCellActions.set(run.cell, "restart");
+  run.see(now);
+  run.save("train");
+  run.note("train", "twenty");
+  says(run, LATER, "", why);
+  run.see({ phase: "loading", pid: 42, startedAt: 2000 });
+  pendingCellActions.delete(run.cell);
+  says(run, LATER, "", `${why}: the new process read its settings before the save`);
+}
 run = SavedRun.of("box", "unworded");
 run.see({ pid: 8 });
 run.save("train");

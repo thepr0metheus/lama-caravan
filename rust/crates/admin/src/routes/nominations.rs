@@ -3,8 +3,9 @@ use super::engine_ids::EngineIdRoutes;
 use crate::app::App;
 use crate::domain::author::Author;
 use crate::nominations::checks::Checks;
-use crate::nominations::{Answers, Book, Builds, Change};
+use crate::nominations::{Answers, Book, Builds, Change, Judging, Spoiled};
 use crate::web::{Exchange, Routes};
+use plumbing::Log;
 use rules::AppError;
 use serde_json::Value;
 
@@ -26,22 +27,36 @@ impl NominationRoutes {
         delete: &[],
     };
 
-    fn page(app: &App, agent: bool) -> Result<Value, AppError> {
+    /// The page of a person, `whole` for an administrator, or of an `agent`.
+    fn page(app: &App, agent: bool, whole: bool) -> Result<Value, AppError> {
         let builds = Builds::snapshot(app);
         let book = Book::read(&app.nominations)?;
-        let mut page = Book::page(&book, &builds, agent);
+        let (judging, now) = (Judging::of(app), app.now_whole());
+        let seen = judging.seen(book.clone(), agent, now);
+        let mut page = Book::page(&seen, &builds, agent);
         if !agent {
-            rules::Coerce::put(&mut page, "check", Checks::page(app, &book, &builds));
+            // A check goes by the book of the file: an answer with scores is not asked again, and its readers are told of those only while the names are open.
+            rules::Coerce::put(&mut page, "check", Checks::page(app, &book, &seen, &builds));
         }
         crate::benchmarks::Benchmarks::of(app).nominations(&mut page);
         if let Some(fields) = page.as_object_mut().filter(|_| !agent) {
+            let judging = judging.page(&book, &seen, fields.get("participants").unwrap_or(&Value::Null), whole, now);
+            fields.insert("judging".to_string(), judging);
             fields.insert("answers".to_string(), Answers::of(app).page(&book));
         }
         Ok(page)
     }
 
+    /// What stands in files of its own, brought after a change of the book.
+    fn follow(app: &App, said: &Value) {
+        Answers::of(app).follow(said);
+        if let Err(refused) = Judging::of(app).follow(app.now_whole()) {
+            Log::line(&format!("nominations: the rounds of the judges do not follow the last change: {}", refused.message));
+        }
+    }
+
     fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        h.ok_compact(&Self::page(app, false)?);
+        h.ok_compact(&Self::page(app, false, !h.reads_less())?);
         Ok(())
     }
 
@@ -59,9 +74,14 @@ impl NominationRoutes {
         }
         let builds = Builds::snapshot(app);
         let at = app.now_whole();
-        let answer =
-            Book::edit(&app.nominations, |book| Change::apply(book, &builds, op, &body, Author::Operator(&session.user), at))?;
-        Answers::of(app).follow(&answer);
+        let body = Spoiled::shut(app, body)?;
+        let closed = (op == "undo").then(|| Judging::of(app).closed(at));
+        let answer = Book::edit(&app.nominations, |book| {
+            let answer = Change::apply(book, &builds, op, &body, Author::Operator(&session.user), at)?;
+            closed.map_or(Ok(()), |closed| closed.lets(book))?;
+            Ok(answer)
+        })?;
+        Self::follow(app, &answer);
         h.ok(&answer);
         Ok(())
     }
@@ -97,7 +117,7 @@ impl NominationRoutes {
                 .ok_or_else(crate::store::agent_access::AgentCall::denied)
         })?;
         if allowed.is_some() {
-            h.ok_compact(&Self::page(app, true)?)
+            h.ok_compact(&Self::page(app, true, false)?)
         }
         Ok(())
     }
@@ -108,6 +128,7 @@ impl NominationRoutes {
         let action = if op == "results" { Self::RESULTS } else { Self::WRITE };
         let allowed = app.agent_access.with_current(who, app.now_whole(), |call| Ok(call.holds_any(action)))?;
         let builds = (allowed == Some(true)).then(|| Builds::snapshot(app));
+        let body = if builds.is_some() { Spoiled::shut(app, body)? } else { body };
         let at = app.now_whole();
         let answer = app.agent_access.with_current(who, at, |call| {
             call.perform(action, serde_json::json!({}), |call| {
@@ -119,7 +140,7 @@ impl NominationRoutes {
         })?;
         if let Some((status, value)) = answer {
             // The rights are let go by now: the texts are a file of their own.
-            Answers::of(app).follow(&value);
+            Self::follow(app, &value);
             h.send_json(&value, status)
         } else {
             h.agent_unauthenticated()

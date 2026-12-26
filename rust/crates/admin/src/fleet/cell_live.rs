@@ -125,7 +125,11 @@ impl<'app> CellLive<'app> {
                 let error = if answer.status < 400 { String::new() } else { CellTalk::refusal(answer.status, &answer.raw) };
                 json!({"status": answer.status, "error": error, "ms": answer.ms})
             }
-            Err(error) => json!({"status": 0, "error": error.message, "ms": null}),
+            Err(error) => {
+                let mut out = json!({"status": 0, "ms": null});
+                Coerce::extend(&mut out, &error.answer());
+                out
+            }
         };
         Ok(json!({"ok": true, "runner": runner.row().id, "protocol": runner.row().live.protocol, "health": out}))
     }
@@ -175,7 +179,20 @@ impl<'app> CellLive<'app> {
         socket
             .write_all(text.as_bytes())
             .map_err(|error| AppError::with_status(format!("the {named} broke off the handshake: {error}"), 502))?;
-        let answer = self.read_head(&mut socket)?;
+        let mut answer = self.read_head(&mut socket)?;
+        if answer.status == rules::ScoutTarget::WRONG {
+            // A scout writes a small JSON refusal. Its body may arrive after the HTTP head.
+            if let Some(size) = answer.fields.get("content-length").and_then(|n| n.parse::<usize>().ok())
+                && size <= Self::HEAD_LIMIT
+                && size > answer.rest.len()
+            {
+                let missing = size - answer.rest.len();
+                drop((&mut socket).take(missing as u64).read_to_end(&mut answer.rest));
+            }
+            if let Some(error) = way.refusal(self.app, answer.status, &answer.rest) {
+                return Err(error);
+            }
+        }
         if answer.status != 101 {
             let line = if answer.line.is_empty() { "no answer" } else { &answer.line };
             return Err(AppError::with_status(format!("the cell did not open a WebSocket on {path}: {line}"), 502));
@@ -253,6 +270,48 @@ mod tests {
         let refused = CellLive::of(&app).check("c0a1b2c3e").unwrap_err();
         assert_eq!((refused.status, refused.message.contains("a check of the nominations")), (409, true), "{}", refused.message);
         assert!(CellLive::of(&app).check("c23001").is_ok(), "the other of the machine talks on");
+    }
+
+    #[test]
+    fn a_health_refusal_names_both_machines_in_the_live_window() {
+        let folder = TestFolder::new("live-health-refusal");
+        let app = TestApp::over(&folder.path, &[]);
+        let scout = StandIn::serving_at_once(|_| StandIn::answer("421 Misdirected Request", "", br#"{"scoutHostId":"india"}"#));
+        app.admin.change(|doc| {
+            let mut topology = Topology::of(doc);
+            topology.put_slot("c23001", json!({"hostId":"hotel","config":{"RUNNER":"minicpm-omni"}}));
+            topology.hosts().insert(
+                "hotel".to_string(),
+                json!({"id":"hotel","agentUrl":scout.address(),"scoutVersion":"2.89.0",
+                "llamaNodes":[{"id":"c23001","running":true,"phase":"running","pid":7}]}),
+            );
+        });
+        let result = CellLive::of(&app).check("c23001").unwrap();
+        let health = &result["health"];
+        assert_eq!(health["status"], 0);
+        assert_eq!(health["key"], "driverOtherMachine");
+        assert_eq!(health["params"], json!({"host":"hotel","other":"india"}));
+    }
+
+    /// Issue #771: another machine has the address by now, and its scout refuses the talk: that is no cell which opens no WebSocket.
+    #[test]
+    fn a_talk_another_machine_refused_is_said_with_both_names() {
+        let folder = TestFolder::new("live-other-machine");
+        let app = TestApp::over(&folder.path, &[]);
+        let opened = |body: &'static [u8]| {
+            let scout = StandIn::serving_at_once(move |_| StandIn::answer("421 Misdirected Request", "", body));
+            let host = json!({"id": "hotel", "agentUrl": scout.address(), "scoutVersion": "2.89.0"});
+            app.admin.change(|doc| {
+                doc["topology"] = json!({"hosts": {"hotel": host, "india": {"id": "india"}}, "clientAliases": {"hotel": "Studio", "india": "Lab"}});
+            });
+            let way = CellDoorway::of(&app, &host, "c1").unwrap();
+            CellLive::of(&app).open(&way, "/backend", &LiveAsk { fields: Vec::new() }).err().unwrap()
+        };
+        let refused = opened(br#"{"error": "another machine answers at this address", "scoutHostId": "india"}"#);
+        assert_eq!((refused.status, &refused.answer()["key"]), (502, &json!("driverOtherMachine")), "{}", refused.message);
+        assert_eq!(refused.answer()["params"], json!({"host": "Studio", "other": "Lab"}));
+        let own = opened(b"{}");
+        assert!(own.said.is_none() && own.message.contains("did not open a WebSocket"), "negative: {}", own.message);
     }
 
     #[test]

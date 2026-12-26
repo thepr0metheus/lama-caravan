@@ -91,7 +91,6 @@ class Editor:
         'id="tr-llamaFields"': "поля llama.cpp",
         'id="tr-dynamicFields"': "вкладки движка",
         'id="tr-cacheModels"': "кэш модели на диске",
-        'id="tr-backups"': "бэкапы",
         'id="tr-cacheList"': "список кэша моделей",
         'id="tr-purgeCache"': "чистка кэша моделей",
         'id="tr-currentCmdline"': "текущая команда",
@@ -116,6 +115,11 @@ class Editor:
         """The blocks that are not in the node."""
         node = cls.node(markup)
         return [name for marker, name in cls.BLOCKS.items() if marker not in node]
+
+    @staticmethod
+    def copies(markup):
+        """What the editor still has of the copies of a build's settings, which went whole (#772)."""
+        return re.findall(r'id="(tr-backup\w*)"', markup)
 
 
 class PanelFields(HTMLParser):
@@ -1140,6 +1144,10 @@ PINS += [
         ["open", "true", 600, ""], "пункт «⋯» «Команда запуска и подробности» раскрывает команду и подробности и ставит подробности на виду, один раз"),
 
     # ── свой код модели (#154) ──
+    pin("marks_of_a_folder", flow('''STUBS["llama-edit.runnerRegistry"] = () => [{ id:"vllm", modelField:"VLLM_MODEL" }];
+        const fields={ RUNNER:"vllm", MODEL_FILE:"Old/Garden/q.gguf", VLLM_MODEL:"Iris/Garden/Other" };
+        return [CellSettings.fitModel(fields), CellSettings.fitModel({...fields,VLLM_MODEL:""}), CellSettings.fitModel({MODEL_FILE:fields.MODEL_FILE})];'''),
+        ["Iris", "", "Old"], "#772: the settings grid reads the mark of the runner's own model, including a folder and an empty field"),
     pin("code", flow('''const rows = ''' + json.dumps(CODE_ROWS) + ''', state = board.state ?? {}; const builds = { n1: { ...''' + json.dumps(VLLM_FIELDS) + ''' }, n2: { ...''' + json.dumps(VLLM_FIELDS) + ''', VLLM_MODEL: "own/none" }, n3: { ...''' + json.dumps(VLLM_FIELDS) + ''', VLLM_MODEL: "own/unread" } };
         board.setState({ models: rows, artifacts: [], paths: { modelsDir: "" } }); STUBS["llama-edit.runnerRegistry"] = () => REGISTRY.map((one) => (one.id === "vllm" ? { ...one, modelField: "VLLM_MODEL", roleFields: ''' + json.dumps(RUNNERS["vllm"]["roleFields"]) + ''' } : one)); Object.assign(IDS, { n1: "E2", n2: "E2", n3: "E2" });
         const code = (d) => says(d.room).filter(({ state }) => ["needs", "trusted", "unknown"].includes(state)).map(({ words, state, tone, press }) => [state, tone, press]); const out = {};
@@ -1174,6 +1182,8 @@ def markup_checks():
     markup = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
     outside = Editor.outside(markup)
     yield ("всё, что открывал диалог, живёт в одном узле #cellEditor, который шаг ставит себе" + (f"; вне узла осталось: {', '.join(outside)}" if outside else ""), not outside)
+    copies = Editor.copies(markup)
+    yield (f"копий настроек у сборки нет: ни их списка, ни строки над ним (#772; в редакторе стоит: {', '.join(copies) or 'ничего'})", not copies)
     panel = PanelFields.of(markup)
     unnamed = [(name, word) for name, word in panel if word != name]
     yield ("каждое поле панелей vLLM, Strata, Basalt и GR00T стоит в элементе со своим data-field: правило шага прячет его у сборки на значениях, если поля нет в serviceFields "

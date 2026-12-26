@@ -371,6 +371,42 @@ impl Soon {
     }
 }
 
+/// A cell stopped in its tracks: it takes no connection, and the queue at its port is full.
+pub struct StoppedCell {
+    listener: TcpListener,
+    /// Those who stand in the queue.
+    standing: Vec<TcpStream>,
+}
+
+impl StoppedCell {
+    /// One at a port of its own.
+    pub fn new() -> Self {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let (mut standing, mut unanswered) = (Vec::new(), 0);
+        // One that is not answered may only have had no time of the machine: three after one another say that there is no room left.
+        while unanswered < 3 {
+            match TcpStream::connect_timeout(&address, Duration::from_millis(250)) {
+                Ok(one) => (unanswered, _) = (0, standing.push(one)),
+                Err(_) => unanswered += 1,
+            }
+            assert!(standing.len() < 8_192, "the queue has no end");
+        }
+        Self { listener, standing }
+    }
+
+    /// The port it has.
+    pub fn port(&self) -> u16 {
+        self.listener.local_addr().unwrap().port()
+    }
+
+    /// It goes on: whoever stood in the queue is gone, and it takes connections.
+    pub fn goes_on(self) -> TcpListener {
+        drop(self.standing);
+        self.listener
+    }
+}
+
 /// A controller whose files come only as far as the test lets them, each request on a thread of its own: a copy, or a comparison, stays under
 /// way for as long as the test needs it there. A file the test does not hold comes whole at once, and a question for a few bytes of one is always
 /// answered: about a copy too, that the file is whole and lies there for good.

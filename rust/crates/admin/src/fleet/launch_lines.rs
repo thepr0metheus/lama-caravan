@@ -2066,6 +2066,25 @@ mod tests {
             line[at + 1] = mark.to_string();
         }
         assert_eq!(args, line, "the start's line is the line shown");
+        // The template names a file on the machine. The controller's TLS files must never accompany it.
+        let mut with = body.clone();
+        with["config"]["SSL_CERT_FILE"] = json!("local.crt");
+        with["config"]["SSL_KEY_FILE"] = json!("local.key");
+        with["config"]["CHAT_TEMPLATE_FILE"] = json!("");
+        assert_eq!(ScoutStart::of(&app).payload(&with).unwrap()["args"], start["args"]);
+        let file = "templates/garden chat.jinja";
+        with["config"]["CHAT_TEMPLATE_FILE"] = json!(file);
+        let (_, preview) =
+            asked(&app, "/api/llama-command-preview", &json!({"config": with["config"], "engineId": id, "values": values}));
+        let shown = preview["tokens"].as_array().unwrap();
+        let at = shown.iter().position(|word| word == "--chat-template-file").unwrap();
+        assert_eq!(shown[at + 1], file);
+        let sent = ScoutStart::of(&app).payload(&with).unwrap();
+        let mut after = sent["args"].as_array().unwrap().clone();
+        let at = after.iter().position(|word| word == "--chat-template-file").expect("the machine must get the template shown");
+        assert_eq!(after.remove(at + 1), file);
+        after.remove(at);
+        assert_eq!(Value::Array(after), start["args"], "only the template pair may change");
     }
 
     /// The review's point 3 on !1149 (the comparison of a part's move): the line of a build on values is asked with its exact engine ID and

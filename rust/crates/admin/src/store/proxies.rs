@@ -1,8 +1,8 @@
 //! `agent-proxies.json`: the document the board is drawn from. A change of it is one step in its writers' turn: the file read, the change
 //! made on what it holds then, the text written (issue #107). Read in one place and written in another, a change wrote its copy over one
 //! saved in the meantime: a router saved while a report rewrote the outputs was lost. Nothing is written when a change changed nothing, or
-//! when the file holds its text already: no write and no copy, though a watched board's tick asks every 5 s. The read upgrades the pre-rename schema in place. While the file does not read, what it said last is the
-//! document, and no change of it is taken (`TurnedFile`, issue #769).
+//! when the file holds its text already: no write and no copy, though the tick may ask every 5 s. The read upgrades the pre-rename schema
+//! in place. While the file does not read, what it said last is the document, and no change of it is taken (`TurnedFile`, issue #769).
 
 use super::turn::{HeldDocument, TurnedFile, WritersTurn};
 use files::Look;

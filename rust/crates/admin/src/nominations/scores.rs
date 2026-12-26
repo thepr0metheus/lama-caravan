@@ -1,5 +1,5 @@
 //! Count each question once, then project the same marks into a category and the overall row.
-use super::Book;
+use super::{Book, Verdicts};
 use serde_json::{Value, json};
 
 pub(super) struct Scores<'a> {
@@ -21,9 +21,9 @@ impl<'a> Scores<'a> {
         v["id"].as_str().unwrap_or("")
     }
 
-    fn state(solved: usize, asked: usize, total: usize, need: usize) -> &'static str {
+    fn state(solved: usize, (asked, waiting): (usize, usize), total: usize, need: usize) -> &'static str {
         if asked == 0 {
-            "none"
+            if waiting == 0 { "none" } else { "wait" }
         } else if solved >= need {
             "yes"
         } else if solved + total - asked < need {
@@ -35,10 +35,15 @@ impl<'a> Scores<'a> {
 
     fn score(&self, p: &Value, ids: &[&str], need: usize) -> Value {
         let marks = self.marks(p);
-        let (mut solved, mut asked, mut seconds, mut timed, mut stale) = (0, 0, 0.0, 0, false);
+        let (mut solved, mut asked, mut waiting, mut seconds, mut timed, mut stale) = (0, 0, 0, 0.0, 0, false);
         for id in ids {
             let m = &marks[*id];
             if m.is_null() || m["mark"] == "skip" {
+                continue;
+            }
+            // Neither solved nor failed: a judge has not said yet.
+            if Verdicts::waits(m) {
+                waiting += 1;
                 continue;
             }
             asked += 1;
@@ -49,8 +54,8 @@ impl<'a> Scores<'a> {
             }
             stale |= p["version"].is_string() && m["version"].is_string() && p["version"] != m["version"];
         }
-        json!({"participant":p["id"],"solved":solved,"asked":asked,"stale":stale,
-         "seconds":(timed>0).then(||seconds/f64::from(timed)), "state":Self::state(solved,asked,ids.len(),need)})
+        json!({"participant":p["id"],"solved":solved,"asked":asked,"waiting":waiting,"stale":stale,
+         "seconds":(timed>0).then(||seconds/f64::from(timed)), "state":Self::state(solved,(asked,waiting),ids.len(),need)})
     }
 
     fn pairs(&self, ids: &[&str]) -> Vec<Value> {
@@ -67,7 +72,7 @@ impl<'a> Scores<'a> {
             let (mut common, mut delta) = (0, 0);
             for id in ids {
                 let (a, b) = (&plain[*id]["mark"], &repeated[*id]["mark"]);
-                if a.is_null() || b.is_null() || a == "skip" || b == "skip" {
+                if [a, b].iter().any(|mark| mark.is_null() || **mark == "skip" || **mark == Verdicts::PENDING) {
                     continue;
                 }
                 common += 1;
@@ -85,7 +90,7 @@ impl<'a> Scores<'a> {
         let mut scores: Vec<_> = self.people.iter().map(|p| self.score(p, &ids, need)).collect();
         let time = |v: &Value| v["seconds"].as_f64().unwrap_or(f64::INFINITY);
         scores.sort_by(|a, b| b["solved"].as_u64().cmp(&a["solved"].as_u64()).then_with(|| time(a).total_cmp(&time(b))));
-        let tried = scores.iter().filter(|s| s["state"] != "none");
+        let tried = scores.iter().filter(|s| s["state"] != "none" && s["state"] != "wait");
         let best = tried.clone().next().map(|s| &s["participant"]);
         let passed = scores.iter().filter(|s| s["state"] == "yes").count();
         json!({"total":total,"fresh":tasks.len()-total,"scored":ids,"need":need,"best":best,

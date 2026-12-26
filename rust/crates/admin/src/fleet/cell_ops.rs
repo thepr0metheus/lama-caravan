@@ -4,12 +4,11 @@ use super::engine_cells::EngineCellFit;
 use super::on_demand::OnDemandGroups;
 use super::ram_plan::peak::PeakWarning;
 use super::scout::ScoutCall;
-use super::server_cells::{BuildSave, ServerCells, VariantRun};
+use super::server_cells::{BuildSave, RecordModel, ServerCells, VariantRun};
 use super::set_provenance::SetProvenance;
 use super::start::ScoutStart;
 use crate::app::App;
-use crate::cloud::replacements::{PoolChanges, Replacements};
-use crate::domain::build_fields::{BuildFields, Field};
+use crate::domain::build_fields::BuildFields;
 use crate::domain::runner::{OtherPasses, RunnerDefaults};
 use crate::paths::HostIds;
 use crate::status::StatusDesk;
@@ -18,6 +17,7 @@ use rules::{AppError, CellId, Coerce};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
+mod deletion;
 mod starts;
 use starts::Launch;
 
@@ -93,11 +93,7 @@ impl<'app> CellOps<'app> {
         Self { app }
     }
 
-    /// The requested cell and machine.
-    fn asked_slot(&self, body: &Value) -> Result<(String, String, Value), AppError> {
-        self.slot_by_id(ServerCells::asked_id(body)?)
-    }
-
+    /// Cell `id`, its machine and its slot.
     fn slot_by_id(&self, id: String) -> Result<(String, String, Value), AppError> {
         let slot = self.app.admin.change(|doc| Topology::of(doc).find_slot(&id).cloned());
         let slot = slot.ok_or_else(|| AppError::with_status(format!("no cell {id}"), 404))?;
@@ -130,30 +126,10 @@ impl<'app> CellOps<'app> {
         let moved = super::ram_plan::train::Train::for_save(self.app, body, &host_id)?;
         let body = moved.as_ref().unwrap_or(body);
         let id = cells.fresh_id()?;
-        let save = BuildSave { model: body.get("model"), label: body.get("label"), ..BuildSave::asked(body) };
+        let save = BuildSave { model: RecordModel::said(body.get("model")), label: body.get("label"), ..BuildSave::asked(body) };
         cells.save_build(&host_id, &id, &save)?;
         let slot = cells.marked(&id, &Map::new())?;
         Ok(json!({"ok": true, "slot": slot, "cell": slot}))
-    }
-
-    /// A slot deleted: its autostart first, then its record, then its server if one runs.
-    pub fn slot_delete(&self, body: &Value) -> Result<Value, AppError> {
-        let answers = Replacements::for_deletion(self.app, &[ServerCells::asked_id(body)?], body)?;
-        self.delete_answered(body, &answers)
-    }
-
-    pub(crate) fn delete_answered(&self, body: &Value, answers: &PoolChanges) -> Result<Value, AppError> {
-        let (id, host_id, _) = self.asked_slot(body)?;
-        let autostart = CellAutostart::of(self.app).forget(&host_id, &id);
-        let removed = ServerCells::of(self.app).delete_answered(&id, answers);
-        let saved = self.app.admin.save();
-        drop(ScoutStart::of(self.app).stop(&json!({"hostId": host_id, "cellId": id})));
-        saved.map_err(|error| AppError::with_status(format!("could not save deletion of {id}: {error}"), 500))?;
-        let mut out = json!({"ok": true, "removed": removed});
-        if let Some(autostart) = autostart {
-            Coerce::put(&mut out, "autostart", autostart);
-        }
-        Ok(out)
     }
 
     /// The config a save of `body` keeps: as sent, a page's address checked beside the board's name (`board`), and completed by its
@@ -227,7 +203,6 @@ impl<'app> CellOps<'app> {
         let cells = ServerCells::of(self.app);
         let (id, host_id, named) = (target.id.clone(), target.host_id.clone(), target.named);
         let config = self.kept_config(body, board)?;
-        let model = config.word(Field::MODEL_FILE);
         // A machine keeps one saved launch of an assembly (issue #110): a new cell of one it keeps already is refused, naming that one.
         let same = if named {
             None
@@ -241,12 +216,11 @@ impl<'app> CellOps<'app> {
                 409,
             ));
         }
-        let model = (!model.is_empty()).then(|| json!(model));
         let cfg = config.to_value();
         // A save by the cell's id is of a build kept already: one deleted since it was read is not made again (the review's I1 on 03f2ef762).
         let save = BuildSave {
             config: Some(&cfg),
-            model: model.as_ref(),
+            model: RecordModel::OfSettings,
             kept: named,
             recovery: target.recovery,
             ..BuildSave::asked(body)

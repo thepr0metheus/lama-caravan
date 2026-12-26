@@ -166,10 +166,59 @@ impl ModelFetcher {
         Err(Self::not_ours(local))
     }
 
+    fn saved_listing(local: &Path) -> Option<Value> {
+        let text = fs::read(local.join(Self::FOLDER_MARK)).ok()?;
+        serde_json::from_slice(&text).ok().filter(Self::is_listing)
+    }
+
+    fn downloaded_folder<'path>(&self, file: &'path Path, root: &Path) -> Option<&'path Path> {
+        file.parent()?.ancestors().take_while(|dir| *dir != root).find(|dir| self.downloaded.has(dir))
+    }
+
+    /// A folder need not be whole for one model in it to be whole. Every part must match the listing the scout saved at download.
+    pub(super) fn holding_folder(&self, parts: &[String]) -> Option<PathBuf> {
+        let root = self.cache_dir();
+        let first = root.join(parts.first()?);
+        let folder = self.downloaded_folder(&first, &root)?;
+        let listing = Self::saved_listing(folder)?;
+        let holds = |part: &String| Self::whole_member(folder, &listing, &root.join(part));
+        parts.iter().all(holds).then(|| folder.to_path_buf())
+    }
+
+    /// A later part may have no size hint. Only a known size mismatch rules out a cache hit. An interrupted
+    /// folder download may have no listing yet, and a separate download can be newer than the listing.
+    pub(super) fn fits_folder(&self, file: &Path) -> bool {
+        let Some(folder) = self.downloaded_folder(file, &self.cache_dir()) else { return true };
+        if self.downloaded.has(file) {
+            return true;
+        }
+        let Some(listing) = Self::saved_listing(folder) else { return true };
+        let size = listing.get("files").and_then(Value::as_array).and_then(|files| {
+            files.iter().find_map(|item| {
+                let name = item.get("path")?.as_str()?;
+                if folder.join(name) != file {
+                    return None;
+                }
+                item.get("size")?.as_f64()
+            })
+        });
+        !size.is_some_and(|bytes| file.metadata().is_ok_and(|meta| meta.len() as f64 != bytes))
+    }
+
+    fn whole_member(folder: &Path, listing: &Value, file: &Path) -> bool {
+        let Some(files) = listing.get("files").and_then(Value::as_array) else { return false };
+        files.iter().any(|item| {
+            let Some(name) = item.get("path").and_then(Value::as_str) else { return false };
+            let size = item.get("size").and_then(Value::as_u64);
+            folder.join(name) == file
+                && Self::inside(folder, name).is_ok()
+                && file.metadata().is_ok_and(|meta| meta.is_file() && meta.len() != 0 && Some(meta.len()) == size)
+        })
+    }
+
     /// What the listing in the folder at `local` says of it.
     pub(super) fn built_by(local: &Path) -> Built {
-        let listing = fs::read(local.join(Self::FOLDER_MARK)).ok().and_then(|text| serde_json::from_slice::<Value>(&text).ok());
-        let Some(listing) = listing.filter(Self::is_listing) else { return Built::Unlisted };
+        let Some(listing) = Self::saved_listing(local) else { return Built::Unlisted };
         let mut names = ["files", "links"].iter().filter_map(|field| listing.get(field)?.as_array()).flatten();
         // By its name alone: a file a person wrote into is there.
         let lies =

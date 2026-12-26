@@ -15,7 +15,6 @@ use regex::Regex;
 use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 mod form;
 mod reading;
@@ -94,16 +93,16 @@ impl<'app> CloudData<'app> {
         })
     }
 
-    /// The keys in force, read the same way.
+    /// The keys in force, read the same way: a sign-in this controller renewed and could not write yet is among them.
     pub fn secrets(&self) -> Value {
         #[cfg(test)]
-        crate::tests::DocumentHeld::forbid("FollowedFile.held");
-        self.app.secrets_file.look().document.map_or_else(|| json!({}), |keys| (*keys).clone())
+        crate::tests::DocumentHeld::forbid("FollowedFile.looks");
+        self.vault().in_force().map_or_else(|| json!({}), |keys| (*keys).clone())
     }
 
     /// The one writer of the keys.
-    pub fn vault(&self) -> CredentialVault {
-        CredentialVault::over(Arc::clone(&self.app.secrets_file))
+    pub const fn vault(&self) -> &'app CredentialVault {
+        &self.app.vault
     }
 
     /// What opens an account: a test alias uses its original's.
