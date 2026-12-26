@@ -37,7 +37,7 @@ holds the clock, the machine's tools and the environment, and a test says each.
 | `proxies/` | The proxy's document and the proxy itself: `config.rs` and `config/`, `dsl.rs` and `dsl/`, `output_refs.rs`, `queues.rs`, `queue_thresholds.rs`, `entry_settings.rs`, `as_consumer.rs`, `ops.rs`, `stats.rs` and `stats/`, `latency.rs`, `token_history.rs`, `service.rs` and `service/`. |
 | `topology/` | The board's picture of the fleet: `mod.rs`, `nodes.rs`, `server.rs` and `server/`, `assignments.rs`, `board_proxy.rs`, `unread.rs` (the lists whose file does not read), `windows.rs`. |
 | `monitoring/` | The system monitor: `sampler.rs`, `machine.rs`, `activity.rs`, `incidents.rs`. |
-| `benchmarks/` | Model quality metadata: `mod.rs`, `quality.rs`, `tables.rs`. |
+| `benchmarks/` | Model quality metadata (`mod.rs`, `quality.rs`, `tables.rs`) and the /benchmarks page: `page.rs`, `naming.rs`, `refresh.rs`, a file for each source. |
 | `common/` | The rules the controller reads and the proxy does not need: `account_credit.rs`, `artifacts.rs`, `checkout.rs`, `cloud_file.rs` and `cloud_file/`, `cloud_pools.rs`, `cloud_sources.rs`, `daytime.rs`, `draft.rs`, `entry.rs`, `freshness.rs`, `misc.rs`, `model_jobs.rs`, `model_kinds.rs`, `model_prices.rs`, `window.rs`, `zone.rs`. |
 | `board_layout.rs`, `data_tree.rs`, `metrics.rs`, `packages.rs`, `settings.rs` and `settings/`, `status.rs` | The order of the board's cards; the data folder's subfolders; `/metrics`; `/api/packages`; the settings file, out and in; `/api/state` and the Controller card. |
 
@@ -118,7 +118,11 @@ what runs on it — its cards, its cells and their phases, its entry's models, i
 is written when it changes, because the controller decides from it before the machine's first report after a restart.
 A process writes what waits on its way out (`leaving.rs`: a delivery, and a SIGTERM — Docker's stop, the NAS's shutdown);
 a crash loses at most the last `WRITE_EVERY`. A settings export writes the document first, an import replaces the file and
-the document in one turn of the writers (`AdminStore::import`), and is not read again after it: the machines' figures, which the file does not keep, stay in memory. Until 2026-11-14 the whole file, 737 KB, was rewritten every
+the document in one turn of the writers (`AdminStore::import`). In that turn the import also looks at the document as it stands, for the work that goes
+on now is no setting: the assemblies that wait for a group (`onDemandJoins`, #763), the restarts of a move and the removal of versions (`engineMoves`, #772)
+stay as they are now, and those of the file's day are left out. No write comes between the look and the end, so no step of that work is forgotten. The
+machines' figures are in no file: after an import that brings this document a machine's record waits for its next report, and one without it leaves the
+document and the figures as they were. Until 2026-11-14 the whole file, 737 KB, was rewritten every
 5 minutes on the NAS's disks for the figures alone (11 times a minute until 2026-11-03).
 
 **A settings file that is there and did not read is left alone** (`store/reading.rs`). A start tells three things apart (`files::Reading`): there is no
@@ -627,26 +631,40 @@ or from a home folder there, as the scout takes one. Until then the clean-up rea
 named it in its own words. No path is read out of a text: a file is looked for in it by its path inside the library,
 whatever folder is said before it, because every machine reads the library under a folder of its own and may read its copy
 on its fast disk. Quotes, backslashes, doubled slashes and the number of a part make no difference, nor does a step up (`..`):
-a folder said by one is the folder it leads to (#763). A text of more than 256 steps up is not read, and its cell names every file. Where a text leaves the
+a folder said by one is the folder it leads to (#763). A text of more than 256 steps up is not read, and its cell names every file;
+so does one whose steps behind a folder nobody says come to more than 8 MiB of text (`Unsaid::ROOM`). Where a text leaves the
 place open — a name without a folder, a folder a variable or a pattern stands for — it names every file it may be: a mark
 too many keeps a file, one too few deletes a live one. A folder said by the end of its path after such a place, `../Q4`,
 `$SHELF/maker/Q4` or `${SHELF}Q4`, is every folder of that end (`BuildTexts::hold`, #768). The place alone, `..` or `$SHELF`, says no name and holds nothing: one build
 would keep the whole library from the clean-up. A step up in the path behind such a place is taken: `$SHELF/maker/x/../Q4` says `$SHELF/maker/Q4` (`Unsaid`).
+A comma, a `=`, a dash or a second space may end that path, or be of a folder's name, `$SHELF/maker/a,b/../Q4`: the step is taken by both readings. One step is
+not: in `$SHELF/maker/Q4 --log x/..` a space parts it from the path, and no name is said behind it; with it the build would need all that lies in `maker`. What is
+longer than a file system's name, 255 letters, is none (`Unsaid::NAME`): a page of words before a path is no folder of it.
+A build may work in such a place too, by a `cd $SHELF` or by `WORKDIR` (`Unsaid::goes_anywhere`): any word there but a flag may be a path from that place,
+`maker/Q4` and `Talk-2B` alike, and no repository's name. The folder a build goes to work in may have a name, `cd /mnt/models`, and be the library's own by the
+name its machine reads it under, or lie above it: then any word may be a folder at the library's top, `Talk-2B` or `models/Talk-2B` (`BuildTexts::goes`). The price
+is a word that means something else, `--name Talk-2B`: it keeps that folder. In a build that goes nowhere `Talk-2B` is a name and `maker/Talk-2B` a repository,
+and neither holds a folder.
 A step up out of a folder said by its name is no such place: `x/../Q4` is the `Q4` beside `x`. A file said behind one is looked for in any folder all the
-same, for `x` may be a link. A model that is a folder goes whole, so a build needs it for one file in it, however the folder is said:
-`../voice/model.safetensors`, `$SHELF/maker/voice/model.safetensors`, `maker/voice/model.safetensors` with no folder before it. Of the folders of that end
+same, for `x` may be a link. Where the walk knows it is one, by its path from the library's root or by one through another link (`Shelf::paths_of_links`), the
+step is taken from the place it leads to as well (`Shelf::above`): a system opens a path so, and a shell's `cd` goes by the words. A model that is
+a folder goes whole, so a build needs it for one file in it, however the folder is said: `../voice/model.safetensors`, `$SHELF/maker/voice/model.safetensors`,
+`maker/voice/model.safetensors` with no folder before it. Of the folders of that end
 it needs those the file may lie in (`Shelf::may_have`): where the walk knows what a folder holds, the file is there or it is not; what a library elsewhere
-holds in a folder is not known, and it may. The file's name with no folder of the model, `$DIR/model.safetensors`, tells none: nearly every checkpoint has
-a file of that name. A path that differs in one folder is another file. It holds a file of the library in one case only:
+holds in a folder is not known, nor what lies in a folder the controller may not read (`Met::Closed`), and it may.
+A path that differs in one folder is another file. It holds a file of the library in one case only:
 the name at its end is borne by that one file (`Shelf::is_told_by_name`, #768). A line may name the copy of a library's file in a home folder, and
 the name is all that says which file was copied. Of two files of one name nobody can say, and neither is held. A link is no second file, nor is
-what lies in a hidden folder, a bin of the deleted for one.
+what lies in a hidden folder, a bin of the deleted for one. A model that is a folder is told so by any file in it (`Shelf::names_told_in`):
+`/home/user/only-here.pack` holds the one folder with such a file. `model.safetensors` lies in nearly every checkpoint and then tells none, and a file every
+folder keeps beside its weights, `config.json` for one (`WeightEndings::is_kept_aside`), tells none where it is alone too.
 What a script reads inside itself is not seen, nor a path that says neither its model's folder nor its file. `Owners` (`models/gc/owners.rs`) puts the fields and the texts together, and
 the listing, the deletion with its cells, the libraries' rows, the moves and the renames ask nobody else.
 A library may hold links, and a build may name its model through one. Each file and folder is asked for by every path it goes by (`Shelf::ways`,
 #768): its own, those through the links that lead to it or to a folder around it, and the links that lead to something in it. The links are found by
-one walk of the models folder, by their own words: their targets are not touched, for a disk that does not answer would hold up the page. The links of
-a library on another disk are not known: its rows say none.
+one walk of the models folder, by their own words: their targets are not touched, for a disk that does not answer would hold up the page. A link may say the
+path of another machine, `/mnt/models/M/x.gguf`, where this controller has the library under a folder of its own: it leads to the longest end of that path
+that lies here (`Shelf::know_by_ends`). The links of a library on another disk are not known: its rows say none.
 A build whose settings the controller could not take waits on the board (`KeptCells`), and its slot says no word of its files. They are read in the
 request its machine keeps (`KeptCells::as_saved`, #768): its fields, its model, its values and its engine ID. A rename writes into no such request,
 and is refused with the build's name (`left_behind`).
@@ -658,15 +676,31 @@ MiniCPM-o build picks one GGUF of ten and its start takes their folder (`folder_
 Which files a program of the operator's reads nobody here knows (`EngineIds::reads_are_known`): a build on an engine ID with a start line of its
 own, one whose engine ID is gone, one of an engine the registry has no row of, a command typed by hand. The program is handed the model and takes
 what it likes from beside it, so such a build needs the whole folder its model's file lies in, with every folder in it (`models/gc/own_start.rs`,
-#768), and the same around each file its texts name by its path or by the end of it (`BuildTexts::name_beside`). The clean-up had offered to delete two files a live
+#768), and the same around each file its texts name by its path or by the end of it (`BuildTexts::name_beside`). A name right behind a folder nobody says,
+`$DIR/x.gguf`, may be any file of that name, and the build needs what lies beside each (`Meant`). A name every model's folder has tells none here too:
+one line with `$HOME/config.json` would keep every model that is a folder. The clean-up had offered to delete two files a live
 build read there. One such build does not close the library: a model that is a folder is that folder alone, and one at the library's top has the
 files beside it and no folder there. A model may be read through a link to one file. The program looks beside the path it is handed, or follows the link first and
 looks beside the file, so the build needs both folders (`Shelf::followed`; in its texts `Shelf::links_beside`). A folder of links is a model of its own, and what
 lies beside the files of its links is not the build's. Whether its model is a file or a folder is told by the walk of the models folder, each link on the way followed by its
-words; a place the walk does not know, in a library elsewhere or behind a link that leads out, by its name or the one the link says (`Shelf::is_a_file`).
+words, and by the last look at each library elsewhere, which says its folders of models (`StoreRegistry::listed`); a place neither knows, or one behind a link
+that leads out, by its name or the one the link says (`Shelf::is_a_file`). One path may be a file here, or in one library, and a folder in another: it is a file
+then, for the build may read that one and what lies beside it.
 The disk is not asked of it: the model may lie behind a link on one that does not answer, and every door of the clean-up asks who needs a file.
-A rename writes into no text and into no line. `left_behind(from, to, files)` says the cells that would keep the old path in one
-after their fields followed, and the rename is refused with their names (`own-words`).
+A machine asks of its copy of a file whose library may be gone (`models/unpaired.rs`). No walk tells a model that is a folder then, so the copy is needed too
+by whoever names weights of safetensors in a folder around it (`Owners::of_model_around`).
+
+A rename writes into no text and into no line, and leaves the words of a link as they are. `left_behind(from, to, files)` says the cells that would not find
+after it what they find now, once the paths in their fields followed, and why (`Left`). The rename is refused, and names them:
+
+| Refusal | What the cell would lose |
+|---|---|
+| `own-words` | It says the old path in a text, or waits with a request its machine keeps. The name alone, `x.gguf` with no folder before it, holds that name and no folder |
+| `by-link` | It finds the model through a link of the library, and the link would lead nowhere (`Shelf::torn`). The clean-up would then offer the model itself |
+| `whole-folder` | It takes a folder whole and looks for its files by their names, or its program takes what lies beside the model: the model would leave them, or they would leave it |
+
+A folder a cell takes whole is renamed itself, for its path is in the field, and what lies in it is not. The mover asks once more before the path changes, of what
+lies in the folder by then: a file that is no model is in no list.
 
 ### How a model's file goes
 
@@ -689,23 +723,31 @@ a file the controller's own launch config names: each refuses all of it. Then ev
 1. Who names it is read again: an assembly may have been saved while the ones before were being stopped. What lies in the models folder is not: one walk of
    it serves the whole list, and the names of what went are taken out of it (`Shelf::forget`, #768). A walk for each file made 50 of them take seconds.
 2. Those assemblies are stopped on their machines. A stop takes up to 40 s, so who names the file is read once more after it: one saved
-   meanwhile with this very file is asked about like the rest.
+   meanwhile with this very file is asked about like the rest. A machine that did not answer once is not asked again in the same deletion, whatever other
+   assemblies it has (#768): each took its 40 s, and the page gave up before the reason came.
 3. The file goes, with the folders it leaves empty.
-4. The assemblies' records go.
+4. The assemblies' records go. An assembly whose words may as well mean another file that stays keeps its record (`Owners::for_good`, #768): `mmproj.gguf` with
+   no folder is a name many models have. It was stopped, for nobody knows which of them it reads, and the answer says so in `stopped`.
 
 A stop that failed, a machine that does not answer, an assembly that named the file meanwhile, a disk that refused: the file stays with its
-assemblies, and the others go. No assembly is lost while its file is still there. A machine that is off the board has nobody to ask, and its
+assemblies, and the others go. The last file of a name an assembly finds it by stays too, where the others of the name went before it in the list. No
+assembly is lost while its file is still there. A machine that is off the board has nobody to ask, and its
 assembly goes. A link goes as a link: the file it comes to is another path, which nobody was asked about.
 
 The answer: `{ok, deleted, freedGb, kept, cells, stopped, strata}`. `ok` is true only when everything went. `kept` says each path that stayed and why
-(`{path, error, key, params}`; `gcKeptRunning`, `gcKeptNamed`, or the disk's own words without a key), `error` says the first of them in one line,
-`cells` the assemblies that went, `stopped` those that were stopped for a file that stayed, `strata` the work copies of Strata on the machines.
+(`{path, error, key, params}`; `gcKeptRunning`, `gcKeptNamed`, `gcKeptLast`, or the disk's own words without a key), `error` says the first of them in one line,
+`cells` the assemblies that went, `stopped` those that ran, were stopped and stay, `strata` the work copies of Strata on the machines.
 Until #762 the answer of a stop was not read, so a file went from under a server that still ran; and the first refusal ended the request with no
 word of the files that were gone already.
 
+A folder goes file by file, and the disk may refuse one in the middle. What is left is no whole model then, and `kept` says so (`Removed::InPart`, #768):
+`gcKeptInPart`, or `gcKeptInPartOf` with the assemblies that stay with it and may not start. What did go is in `freedGb`. Where nothing of the folder went,
+the disk's own words stand alone, as for a file.
+
 Owns: —.
 Key functions: `ModelGc::list_unused`, `ModelGc::delete`, `ModelGc::references`, `ModelGc::own_starts`, `ModelGc::losing`, `ModelGc::name_copies`, `holders`, `holders_in`,
-`running_owners`, `rename_references`, `left_behind`, `Shelf::ways`, `Shelf::is_told_by_name`, `Shelf::may_have`, `Shelf::is_a_file`, `Shelf::forget`.
+`running_owners`, `rename_references`, `left_behind`, `Shelf::ways`, `Shelf::torn`, `Shelf::is_told_by_name`, `Shelf::names_told_in`, `Shelf::may_have`,
+`Shelf::is_a_file`, `Shelf::forget`.
 
 ## `models/moves/`
 
@@ -1195,17 +1237,63 @@ Key functions: `start_hf_download` (returns job id; status polled via `/api/hf/d
 ## `benchmarks/`
 
 Model quality metadata for the HF browser. Three sources: Artificial Analysis Intelligence Index
-(regex-scraped from score/detailsUrl pairs embedded in AA model pages — one page carries ~a dozen
-models; 1h HTML cache plus a persistent slug→score map with a negative cache), the Open LLM
+(`quality/list.rs`: the site's list of models, one page for all of them; it stands for 1h, and the slug→score
+map is kept on disk for a week, with a negative cache of a day), the Open LLM
 Leaderboard v2 (the whole `open-llm-leaderboard/contents` dataset paged through datasets-server by a
 **lazy background thread** — `_ensure_llm_lb` starts it on first use, 24h TTL), and arena ELO.
 `hf_get_reference_models` serves a curated frontier-model list: hardcoded scores instantly, live AA
-refresh only on explicit force (12h cache). `hf_get_benchmarks` combines the sources per repo
+refresh only on explicit force (12h cache); a model the site's list has no index of keeps the hardcoded one. `hf_get_benchmarks` combines the sources per repo
 (inferring base models for GGUF repos) and persists results as JSON under `state/bench-cache/`.
-Owns: `BenchMemory` in `App` (the fetched pages, the AA slug map + negative cache, the frontier list, the leaderboard's
+Owns: `BenchMemory` in `App` (the fetched pages, the AA list, its slug map + negative cache, the frontier list, the leaderboard's
 index + its loader thread), `state/bench-cache/` files.
 Key functions: `hf_get_benchmarks`, `hf_get_aa_scores`, `hf_get_reference_models`,
 `hf_bench_search`, `_ensure_llm_lb`/`_llm_lb_status` (used by the status route).
+
+### The /benchmarks page (#31, #776)
+
+`page.rs` answers from memory alone. `refresh.rs` reads behind it, one reading at a time: the models' cards (`cards.rs`), the seven sources
+(`livebench.rs`, `arena.rs`, `swebench.rs`, `terminal.rs`, `tau.rs`, `osworld.rs`, `coding.rs`), then the list of the AA index.
+
+**One name.** `naming.rs` alone decides whose scores a model bears. Its name serves all four places a score comes from: the seven sources, the
+AA index, the readings the /hf page kept (`KeptScores`, only those read from that very model) and the links. The rules, in order, at the
+folder's repository and at each base on the way, two steps at the most:
+
+1. The repository is in the table `EXCEPTIONS`: the name that stands there, or none.
+2. The name of the repository, its author's left out, says the model was changed (`uncensored`, `abliterated`, `heretic`, `looped`, `varloop`,
+   `loop` with a number): none.
+3. The card has the label `pruning` or `expert-pruning`, in any capitals: none. A part was taken out of the model, and that is another model,
+   whatever base its card names beside the label. A card without the label goes on to the next rule.
+4. The card says `base_model:quantized:<base>`: the base is looked at in its turn. More than one such base: none.
+5. The card says `adapter`, `finetune` or `merge`. On the folder's own card: none. On the card of a base: that model's own name, and none
+   when it is the name of a model the card names and another author made (`tuner/Otter-7B`, made out of `acme/Otter-7B`), since the numbers
+   under it are of that one. An author's own two models may share a name: `-it` is no part of it, and the sources measured the finished one.
+6. The card says nothing of a base, or did not come: the repository's own name.
+
+The last base, two steps away, is held to the same rules, and what it was packed out of is not looked at.
+
+A model with no name has `slug: null`, no values and no links. Files of two authors in one folder give it a name when they agree on one and
+do not lead to two repositories.
+
+**The cards** are read before the sources, since the page looks again only while a source is being read. Eight questions are out at once, 12 s
+each, and 30 s for all of them (`Pace`): a silent hub holds the sources up no longer. A card that did not come is no card without a label. The
+folder keeps its own name, and the next reading asks again.
+
+**When a source is read again** (`attempt.rs`): a page that opens asks `/api/benchmarks/page/status`, and that has the sources read that were never
+read, are older than 12 hours, or failed 10 minutes ago or more. The button has all seven read. What is asked for during a reading joins it.
+
+**A part of a source.** A read may bring a `Shortfall`: what is missing, in words, and the rest of the reading. LMArena's two boards are asked
+apart, each question up to three times, 10 s each, and once when the server says it is asked too much (429). When one board does not come the
+source is in `error` with that board named. The other board is shown, and the missing one keeps its last good numbers.
+
+**The AA index** comes from one page, the site's list of models. A number is a model's only under its exact name: the name in the list, written
+by the same rule as ours. Of the ways a model was run the best one counts. A name two models of the list share gives no number. The source is a
+`cache` with no tab of its own. When the list does not come, or has no index on it any more, the source's `error` says why, the numbers stay,
+and the log has one line: `benchmarks: the index of Artificial Analysis was not read: …`. The site is asked again 10 minutes later.
+
+The list is read once an hour at the most: when a model of the caravan has no index and was not looked for on the list for a day, and when
+the /hf page asks for an index. Whoever has it read, its numbers are kept for all. The button has it read no sooner, and a model that left
+the list keeps its last number. A model's index is the list's. With none there it is the one the /hf page kept, and then the one written in
+`tables.rs` for a reference model.
 
 ## `fleet/terminal.rs`
 

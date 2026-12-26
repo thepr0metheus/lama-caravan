@@ -22,22 +22,18 @@ impl<'app> MoveFollow<'app> {
         Self { app }
     }
 
-    /// Why what lies at `from` does not go to `to` now, for the cells that name it — asked by the plan, and again by the mover just before the
-    /// path changes. A rename waits for no cell that reads something there (`in-use`), and one that names it in a text, or finds it by the start
-    /// line of its engine, would keep the old path (`own-words`, #758, #762; `files`: what a listing knows to lie there).
-    pub fn held(&self, from: &str, to: &str, files: &[String]) -> Option<StoreRefused> {
-        let gc = ModelGc::of(self.app);
+    /// Why what lies at `from` in a store of this `kind` does not go to `to` now, for the cells that need it — asked by the plan, and again by the
+    /// mover just before the path changes. A rename waits for no cell that reads something there (`in-use`), and leaves none without what it finds there now
+    /// (`Left`: `own-words`, #758, #762; `by-link` and `whole-folder`, #768). `files`: what the asker knows to lie there or beside it.
+    pub fn held(&self, kind: &str, from: &str, to: &str, files: &[String]) -> Option<StoreRefused> {
+        let gc = ModelGc::of_store(self.app, kind);
         let reading = gc.holders_in(from);
         if !reading.is_empty() {
             return Some(StoreRefused::for_cells("a running cell reads it", "in-use", reading));
         }
-        let named = gc.left_behind(from, to, files);
-        (!named.is_empty()).then(|| {
-            StoreRefused::for_cells(
-                "a cell finds it by a text, its own or its engine's start line, and no rename writes into one",
-                "own-words",
-                named,
-            )
+        gc.left_behind(from, to, files).map(|left| {
+            let (code, why) = left.why.said();
+            StoreRefused::for_cells(why, code, left.cells)
         })
     }
 

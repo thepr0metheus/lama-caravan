@@ -41,6 +41,31 @@ fn stops(machine: &StandIn) -> usize {
     machine.targets().iter().filter(|target| target.ends_with("/stop?addressed")).count()
 }
 
+/// A folder nothing may be taken out of, until it is let go.
+struct Shut(PathBuf);
+
+impl Shut {
+    fn at(folder: &Path) -> Self {
+        Self::put(folder, 0o555);
+        Self(folder.to_path_buf())
+    }
+
+    /// A superuser takes what he likes.
+    fn holds(&self) -> bool {
+        std::fs::File::create(self.0.join("probe")).is_err()
+    }
+
+    fn put(folder: &Path, mode: u32) {
+        std::fs::set_permissions(folder, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+    }
+}
+
+impl Drop for Shut {
+    fn drop(&mut self) {
+        Self::put(&self.0, 0o755);
+    }
+}
+
 fn ask(app: &App, files: &[&str], cells: Value) -> Result<Value, AppError> {
     ModelGc::of(app).delete(&json!({"files": files, "withCells": cells}))
 }
@@ -186,6 +211,38 @@ fn a_machine_that_does_not_answer_keeps_the_file_of_its_assembly() {
     assert_eq!(saved(&app), ["c1"]);
 }
 
+/// A machine that is silent is asked once, whatever the deletion has to stop on it (#768): it waited forty seconds for each of its assemblies, and past the
+/// first the page gave up before the reason came. One that answers, with a refusal of its own or an unusable word, is asked of each of them. A scout of before is
+/// asked who it is first (#771), and where that has no answer no stop is sent at all.
+#[test]
+fn a_silent_machine_is_asked_once_for_all_its_assemblies() {
+    let refusal = StandIn::answer("500 Internal Server Error", "", br#"{"error": "no such process"}"#);
+    let (stop, who) = ("/api/llama-node/stop?addressed", "/api/pairing");
+    for (name, checks, answer, asked) in [
+        ("silent", true, Vec::new(), vec![stop]),
+        ("refuses", true, refusal, vec![stop; 3]),
+        ("unusable", true, StandIn::answer("200 OK", "", b"<html>"), vec![stop; 3]),
+        ("silent, a scout of before", false, Vec::new(), vec![who]),
+    ] {
+        let (_folder, app) = controller("silent-once");
+        for rel in ["M/one.gguf", "M/two.gguf"] {
+            put(&app, rel, b"m");
+        }
+        let machine = StandIn::serving_at_once(move |_| answer.clone());
+        let one = json!({"MODEL_FILE": "M/one.gguf"});
+        let cells = [("box", 1, one.clone()), ("box", 2, one), ("box", 3, json!({"MODEL_FILE": "M/two.gguf"}))];
+        topology(&app, &cells, json!({"box": {"checksHostId": checks, "agentUrl": machine.address()}}));
+        let said = ask(&app, &["M/one.gguf", "M/two.gguf"], json!(true)).unwrap();
+        assert_eq!(machine.targets(), asked, "{name}: {said}");
+        assert_eq!(said["deleted"], json!([]), "{name}: {said}");
+        let kept: Vec<(&Value, &Value)> =
+            said["kept"].as_array().unwrap().iter().map(|row| (&row["key"], &row["params"]["cells"])).collect();
+        let key = json!("gcKeptRunning");
+        assert_eq!(kept, [(&key, &json!("box:c1, box:c2")), (&key, &json!("box:c3"))], "{name}: every file says why it stays");
+        assert_eq!(saved(&app), ["c1", "c2", "c3"], "{name}");
+    }
+}
+
 /// Two assemblies name one file and one of them does not stop: the file stays, so the other keeps its record too, and the answer says that
 /// it was stopped for nothing. One that ran nothing is not said: nothing of it changed.
 #[test]
@@ -211,6 +268,66 @@ fn an_assembly_stopped_for_a_file_that_stays_is_said_and_kept() {
     }
 }
 
+/// An assembly whose words say no more than the end of a path may mean any file of that end (#768): a reader of pictures of one model, deleted, took the record
+/// of an assembly of another, whose own reader lay where it was. Nobody here knows which of them it reads, so it is asked of and stopped as before, and the
+/// answer says it was; its record goes with the last file its words may mean, and with one they say by the whole path.
+#[test]
+fn an_assembly_whose_words_may_mean_another_file_keeps_its_record() {
+    let (own, others, link) = ("A/a/Q4/sight.gguf", "B/b/Q4/sight.gguf", "C/c/sight.gguf");
+    // One of a name at the library's top, a file and a folder, and one in the bin of the deleted.
+    let (top, deep, last) = ("top.gguf", "D/d/deep.gguf", "E/e/Q9/last.gguf");
+    for (words, field, list, goes) in [
+        ("--mmproj sight.gguf", "", vec![others], false),
+        ("--mmproj $SHELF/sight.gguf", "", vec![others], false),
+        ("--mmproj ../Q4/sight.gguf", "", vec![others], false),
+        ("--from ../Q4", "", vec![others], false),
+        ("--from ../Q4/*.gguf", "", vec![others], false),
+        ("--mmproj sight.gguf", "", vec![link], false),
+        // The link leads nowhere by then, and what is hidden is nobody's model.
+        ("--mmproj sight.gguf", "", vec![others, own], true),
+        ("--mmproj ../b/Q4/sight.gguf", "", vec![others], true),
+        ("--mmproj /models/B/b/Q4/sight.gguf", "", vec![others], true),
+        ("--mmproj sight.gguf --draft /models/B/b/Q4/sight.gguf", "", vec![others], true),
+        ("--mmproj sight.gguf", others, vec![others], true),
+        ("--mmproj top.gguf", "", vec![top], false),
+        ("--mmproj $SHELF/top.gguf", "", vec![top], false),
+        ("--mmproj /models/top.gguf", "", vec![top], true),
+        ("--from ../D", "", vec![deep], false),
+        ("--from $SHELF/D/*", "", vec![deep], false),
+        ("--from /models/D", "", vec![deep], true),
+        ("--from D; cd /models", "", vec![deep], false),
+        ("--from E; cd /models", "", vec![last], true),
+        ("--from ../Q9", "", vec![last], true),
+        // A link to it goes with it.
+        ("--mmproj ../Q9/last.gguf", "", vec![last], true),
+    ] {
+        let (_folder, app) = controller("another-of-the-name");
+        let more = ["A/a/Q4/model.gguf", "A/a/top.gguf", "A/D/d/deeper.gguf", "E/e/Q8/last.gguf"];
+        let hidden = [".bin/Q4/sight.gguf", ".bin/Q9/last.gguf"];
+        for rel in [own, others, top, deep, last].into_iter().chain(more).chain(hidden) {
+            put(&app, rel, b"m");
+        }
+        for (at, to) in [(link, "../../A/a/Q4/sight.gguf"), ("L/l/Q9/last.gguf", "../../../E/e/Q9/last.gguf")] {
+            let at = put(&app, at, b"m");
+            std::fs::remove_file(&at).unwrap();
+            std::os::unix::fs::symlink(to, &at).unwrap();
+        }
+        let machine = machine(&json!({"ok": true, "pid": 7}));
+        let config =
+            json!({"RUNNER": "llama-server", "MODEL_FILE": "A/a/Q4/model.gguf", "MMPROJ_FILE": field, "EXTRA_ARGS": words});
+        topology(&app, &[("box", 1, config)], json!({"box": {"checksHostId": true, "agentUrl": machine.address()}}));
+        assert_eq!(refused(&app, json!(list)).map(|said| said.0), Some(409), "{words} {field}: {list:?}: it is asked of");
+        let said = ask(&app, &list, json!(["box:c1"])).unwrap();
+        assert_eq!((&said["ok"], &said["deleted"]), (&json!(true), &json!(list)), "{words} {field}: {said}");
+        let c1 = json!([{"cellId": "c1", "hostId": "box"}]);
+        let (cells, stopped) = if goes { (c1, json!([])) } else { (json!([]), c1) };
+        assert_eq!((&said["cells"], &said["stopped"]), (&cells, &stopped), "{words} {field}: {list:?}");
+        assert_eq!(saved(&app).is_empty(), goes, "{words} {field}: {list:?}");
+        // A record that goes asks its machine once more by itself (`CellOps::slot_delete`).
+        assert_eq!(stops(&machine), 1 + usize::from(goes), "{words} {field}: the deletion stops it once");
+    }
+}
+
 /// A file the disk does not let go keeps its assembly (#762): the record used to go first, and the assembly was lost with its file still
 /// there. The files after it in the list go all the same.
 #[test]
@@ -225,6 +342,85 @@ fn a_file_the_disk_does_not_let_go_keeps_its_assembly() {
     assert_eq!((&said["kept"][0]["path"], said["kept"][0].get("key")), (&json!("M/stuck.gguf"), None), "the disk's own words");
     assert!(stuck.exists() && !free.exists());
     assert_eq!(saved(&app), ["c1"]);
+}
+
+/// What the disk refused is told by what is left (#768): files that are gone make it a part, whatever they weighed, and what was not there is no refusal.
+#[test]
+fn a_refusal_of_the_disk_is_told_by_what_is_left_of_the_folder() {
+    let held = |files: usize, size: i64| Held { files, size };
+    let denied = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    for (before, since, went) in [
+        (held(3, 900), held(3, 900), None),
+        (held(3, 900), held(1, 100), Some(800)),
+        (held(3, 900), held(2, 900), Some(0)),
+        (held(3, 900), held(2, 950), Some(0)),
+        (held(1, 0), held(0, 0), Some(0)),
+    ] {
+        let said = match Removed::refused(denied(), before, since) {
+            Removed::InPart(size, _) => Some(size),
+            Removed::Nothing(_) => None,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(said, went, "{before:?}, {since:?}");
+    }
+    let gone = Removed::refused(std::io::ErrorKind::NotFound.into(), held(1, 5), held(0, 0));
+    assert!(matches!(gone, Removed::NotThere), "{gone:?}");
+    let who = |cells: &[&str]| cells.iter().map(|cell| cell.to_string()).collect::<BTreeSet<_>>();
+    let said = |cells: &[&str]| Deletion::in_part(&who(cells), &denied()).answer();
+    let (taken, free) = (said(&["box:c1", "gpu:c2"]), said(&[]));
+    assert_eq!((&taken["key"], &taken["params"]["cells"]), (&json!("gcKeptInPartOf"), &json!("box:c1, gpu:c2")), "{taken}");
+    assert_eq!((&free["key"], free["params"].get("cells")), (&json!("gcKeptInPart"), None), "{free}");
+}
+
+/// A model's folder the disk let go in part is no whole model any more (#768): its weights were gone, its assembly stayed and would not start, and the answer
+/// said the disk's words alone, with nothing freed. One the disk did not touch says those words, for its model is whole. In which order a folder goes is the
+/// system's affair, so the answer is held to what is left on the disk.
+#[test]
+fn a_folder_that_went_in_part_says_so_and_names_its_assemblies() {
+    let mut in_part = 0;
+    for (name, taken_by) in ["sub", "a", "more", "z"].into_iter().flat_map(|name| [(name, true), (name, false)]) {
+        let (_folder, app) = controller("in-part");
+        let folder = app.models_dir().join("C/a/ckpt");
+        let weights: Vec<String> = (1..=9).map(|number| format!("C/a/ckpt/model-0000{number}-of-00009.safetensors")).collect();
+        let files = weights.iter().cloned().chain(["C/a/ckpt/config.json".to_string(), format!("C/a/ckpt/{name}/inside.json")]);
+        let files: Vec<PathBuf> = files.map(|rel| put(&app, &rel, b"{}")).collect();
+        let model = if taken_by { "C/a/ckpt" } else { "N/n.gguf" };
+        topology(&app, &[("box", 1, json!({"RUNNER": "vllm", "VLLM_MODEL": model}))], json!({}));
+        let shut = Shut::at(&folder.join(name));
+        if !shut.holds() {
+            return;
+        }
+        let said = ask(&app, &["C/a/ckpt"], if taken_by { json!(["box:c1"]) } else { json!([]) }).unwrap();
+        drop(shut);
+        let went = files.iter().filter(|file| !file.exists()).count();
+        let row = &said["kept"][0];
+        assert_eq!((&said["ok"], &said["deleted"], &row["path"]), (&json!(false), &json!([]), &json!("C/a/ckpt")), "{said}");
+        let key = if taken_by { "gcKeptInPartOf" } else { "gcKeptInPart" };
+        assert_eq!(row.get("key").and_then(Value::as_str), (went > 0).then_some(key), "{name}: {went} are gone: {said}");
+        if went > 0 {
+            in_part += 1;
+            assert!(row["params"]["why"].as_str().unwrap().contains("denied"), "{said}");
+            assert_eq!(row["params"].get("cells"), taken_by.then(|| json!("box:c1")).as_ref(), "{said}");
+        }
+        assert_eq!(saved(&app), ["c1"], "its assembly stays, with its settings");
+    }
+    assert!(in_part > 0, "one of them went in part");
+}
+
+/// A folder the disk takes nothing out of is whole, and says the disk's own words.
+#[test]
+fn a_folder_the_disk_took_nothing_from_says_the_disk_s_words() {
+    let (_folder, app) = controller("took-nothing");
+    let files = ["C/a/ckpt/config.json", "C/a/ckpt/model.safetensors"].map(|rel| put(&app, rel, b"{}"));
+    topology(&app, &[("box", 1, json!({"RUNNER": "vllm", "VLLM_MODEL": "C/a/ckpt"}))], json!({}));
+    let shut = Shut::at(&app.models_dir().join("C/a/ckpt"));
+    if !shut.holds() {
+        return;
+    }
+    let said = ask(&app, &["C/a/ckpt"], json!(["box:c1"])).unwrap();
+    drop(shut);
+    assert_eq!((said["kept"][0].get("key"), &said["freedGb"]), (None, &json!(0.0)), "{said}");
+    assert!(files.iter().all(|file| file.exists()), "{said}");
 }
 
 /// A stop takes up to forty seconds, and the board goes on meanwhile: an assembly saved then with a file further down the list names it
@@ -326,6 +522,30 @@ fn a_library_is_walked_again_after_the_disk_refused() {
     );
 }
 
+/// A file may leave the disk by another hand while its assembly is being stopped (#768). It is gone all the same: of two files of one name one is left, the other
+/// assembly says it by the name, and it stays.
+#[test]
+fn a_file_gone_by_another_hand_leaves_the_last_of_its_name() {
+    for taken in [true, false] {
+        let (_folder, app) = controller("gone-meanwhile");
+        let (first, last) = (put(&app, "M/a/x.gguf", b"m"), put(&app, "N/b/x.gguf", b"m"));
+        let at = first.clone();
+        let machine = machine_while(&app, move |_| {
+            if taken {
+                drop(std::fs::remove_file(&at));
+            }
+        });
+        let says = json!({"RUNNER": "llama-server", "EXTRA_ARGS": "--draft /home/user/x.gguf"});
+        let hosts = json!({"gpu": {"checksHostId": true, "agentUrl": machine.address()}});
+        topology(&app, &[("gpu", 1, json!({"MODEL_FILE": "M/a/x.gguf"})), ("box", 2, says)], hosts);
+        let said = ask(&app, &["M/a/x.gguf", "N/b/x.gguf"], json!(["gpu:c1"])).unwrap();
+        let went = if taken { json!([]) } else { json!(["M/a/x.gguf"]) };
+        assert_eq!((&said["deleted"], first.exists()), (&went, false), "taken by another hand: {taken}: {said}");
+        assert_eq!(said["kept"][0]["key"], json!("gcKeptLast"), "{taken}: {said}");
+        assert!(last.exists(), "{taken}: the one file left of the name");
+    }
+}
+
 /// What goes is taken out of the walk: the last file of a name some assembly says is told by it, whatever went before it in the same list, a file, a folder with
 /// one of that name in it, or the parts of a split model, which bear their name until the last of them is gone.
 #[test]
@@ -349,6 +569,9 @@ fn the_last_file_of_a_name_is_kept_whatever_went_before_it_in_the_list() {
         let said = ask(&app, &list, json!([])).unwrap();
         let left: Vec<&Value> = said["kept"].as_array().unwrap().iter().map(|row| &row["path"]).collect();
         assert_eq!(left, kept.iter().map(|rel| json!(rel)).collect::<Vec<_>>().iter().collect::<Vec<_>>(), "{name}: {said}");
+        // Nothing was saved meanwhile, and the reason says none was: it is the last of its name.
+        let why = said["kept"].get(0).map(|row| json!([row["key"], row["params"]["cells"]]));
+        assert_eq!(why, kept.map(|_| json!(["gcKeptLast", "box:c1"])), "{name}: {said}");
         for rel in list {
             assert_eq!(app.models_dir().join(rel).exists(), kept == Some(rel), "{name}: {rel}");
         }

@@ -219,7 +219,7 @@ fn a_move_under_way_waits_for_settings_that_did_not_read_and_takes_no_source_mea
     let done = rig.run_watching(rig.job(&[&["M/m.gguf"]]), |job| {
         if job.status == "waiting" {
             seen.lock().unwrap().push((job.reason.clone(), source.exists(), rig.library_files()));
-            rig.app.admin.import("{}", "s").unwrap();
+            rig.app.admin.import("s", |_| "{}".to_string()).unwrap();
         }
     });
     let seen = seen.into_inner().unwrap();

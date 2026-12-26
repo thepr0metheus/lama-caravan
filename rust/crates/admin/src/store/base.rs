@@ -211,16 +211,18 @@ impl Store {
         Ok(true)
     }
 
-    /// The file replaced by `text`, as a settings import brings it, and the document by what it says, in the writers' turn: no write of
-    /// the document as it was can come between the two and undo the import. The one way over a file that did not read: it is kept beside under
-    /// `stamp` first, and a file that cannot be kept refuses the import. `text` that is no document replaces nothing.
-    pub fn replace(&self, text: &str, stamp: &str) -> std::io::Result<()> {
-        let Reading::Read(fresh, written) = Reading::said(text.as_bytes().to_vec()) else {
+    /// The file replaced by the text `brought` makes of the document as it stands, as a settings import brings it, and the document by what it says, in
+    /// the writers' turn: no write comes between that look and the end, so none is forgotten by the import and none undoes it. The one way over a file
+    /// that did not read: it is kept beside under `stamp` first, and a file that cannot be kept refuses the import. A text that is no document
+    /// replaces nothing.
+    pub fn replace(&self, stamp: &str, brought: impl FnOnce(&Document) -> String) -> std::io::Result<()> {
+        let mut held = self.writer();
+        let text = brought(&self.locked());
+        let Reading::Read(fresh, written) = Reading::said(text.into_bytes()) else {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "what is loaded holds no JSON object"));
         };
-        let mut held = self.writer();
         self.kept_in_turn(stamp)?;
-        self.write(text)?;
+        self.write(&written)?;
         let mut doc = self.locked();
         *doc = fresh;
         self.tell(&doc);
@@ -320,7 +322,7 @@ mod tests {
             let editing = Barrier::new(2);
             let publishing = Barrier::new(2);
             let released = Barrier::new(2);
-            store.replace(&before.to_string(), "s").unwrap();
+            store.replace("s", |_| before.to_string()).unwrap();
             store.change(|doc| doc.insert("right".into(), json!(0)));
             let replacements = store.replacements.load(Ordering::Relaxed);
             thread::scope(|scope| {
@@ -337,7 +339,7 @@ mod tests {
                     let pending = store.touched();
                     released.wait();
                     if replace {
-                        store.replace(&imported.to_string(), "s").unwrap();
+                        store.replace("s", |_| imported.to_string()).unwrap();
                     } else {
                         assert!(!store.keep(|_| {}).unwrap());
                     }
@@ -369,6 +371,26 @@ mod tests {
             assert_eq!(&serde_json::from_slice::<Value>(&std::fs::read(store.path()).unwrap()).unwrap(), expected);
             assert_eq!(store.replacements.load(Ordering::Relaxed), replacements + 1 + usize::from(replace));
         }
+    }
+
+    /// A step written while a settings file waits for its turn is in the document the file is laid over (#772): a load that had looked before its turn
+    /// would put back what was there before the step.
+    #[test]
+    fn a_load_looks_at_the_document_in_its_own_turn_and_forgets_no_step_written_before_it() {
+        let folder = TestFolder::new("store-load-turn");
+        let store = Store::open(folder.path.join("state.json"), &SystemClock::new());
+        store.replace("s", |_| json!({"step": 1, "set": "before"}).to_string()).unwrap();
+        thread::scope(|scope| {
+            let step = |doc: &mut Document| {
+                scope.spawn(|| store.replace("s", |now| json!({"step": now["step"], "set": "loaded"}).to_string()).unwrap());
+                // A load that waits for nothing has looked by the end of this.
+                thread::sleep(std::time::Duration::from_millis(100));
+                doc.insert("step".into(), json!(2));
+                Ok(())
+            };
+            store.commit(step, |_| {}, |()| {}).unwrap();
+        });
+        assert_eq!(store.read(|doc| Value::Object(doc.clone())), json!({"step": 2, "set": "loaded"}));
     }
 
     #[test]
@@ -414,7 +436,7 @@ mod tests {
     fn transfer_commit_readers_and_later_edits_wait_for_publication() {
         let folder = TestFolder::new("store-commit-readers");
         let store = Store::open(folder.path.join("state.json"), &SystemClock::new());
-        store.replace(r#"{"left":1,"right":1}"#, "s").unwrap();
+        store.replace("s", |_| r#"{"left":1,"right":1}"#.to_string()).unwrap();
         let ready = Barrier::new(3);
         let start = Barrier::new(3);
         let published = AtomicBool::new(false);
@@ -500,7 +522,7 @@ mod tests {
     fn transfer_commit_rejection_keeps_the_last_text_and_skips_shaping() {
         let folder = TestFolder::new("store-commit-rejected");
         let store = Store::open(folder.path.join("state.json"), &SystemClock::new());
-        store.replace(r#"{"before":1}"#, "s").unwrap();
+        store.replace("s", |_| r#"{"before":1}"#.to_string()).unwrap();
         let replacements = store.replacements.load(Ordering::Relaxed);
         let (mut shaped, mut published) = (false, false);
         let failure = store.commit(

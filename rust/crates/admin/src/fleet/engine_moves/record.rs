@@ -4,7 +4,7 @@
 
 use crate::domain::engine_choices::EnginePins;
 use crate::domain::engine_ids::EngineIdRow;
-use crate::store::base::Document;
+use crate::store::base::{Document, Store};
 use rules::AppError;
 use serde_json::{Map, Value, json};
 
@@ -166,6 +166,9 @@ pub(super) struct Kept {
 impl Kept {
     /// The document's key.
     pub(super) const KEY: &'static str = "engineMoves";
+    /// What is under way of an engine, and how the last of it ended: the restarts of its builds and the removal of its versions.
+    const RESTARTS: &'static str = "restarts";
+    const REMOVAL: &'static str = "removal";
 
     fn word(raw: &Value, key: &str) -> Option<String> {
         raw.get(key).and_then(Value::as_str).filter(|word| !word.is_empty()).map(str::to_string)
@@ -174,12 +177,12 @@ impl Kept {
     fn read(raw: &Value) -> Option<Self> {
         let said = |key: &str| raw.get(key).filter(|said| !said.is_null());
         Some(Self {
-            restarts: match said("restarts") {
+            restarts: match said(Self::RESTARTS) {
                 None => Vec::new(),
                 Some(rows) => rows.as_array()?.iter().map(super::restart::Restart::read).collect::<Option<_>>()?,
             },
             last: said("last").map(|said| LastMove::read(said).ok_or(())).transpose().ok()?,
-            removal: said("removal").map(|said| Removal::read(said).ok_or(())).transpose().ok()?,
+            removal: said(Self::REMOVAL).map(|said| Removal::read(said).ok_or(())).transpose().ok()?,
             hidden: said("hidden").map(|_| Self::word(raw, "hidden").ok_or(())).transpose().ok()?,
         })
     }
@@ -211,12 +214,12 @@ impl Kept {
         let mut fields = json!({});
         for (key, said) in [
             (
-                "restarts",
+                Self::RESTARTS,
                 (!self.restarts.is_empty())
                     .then(|| Value::Array(self.restarts.iter().map(super::restart::Restart::kept).collect())),
             ),
             ("last", self.last.as_ref().map(LastMove::json)),
-            ("removal", self.removal.as_ref().map(Removal::json)),
+            (Self::REMOVAL, self.removal.as_ref().map(Removal::json)),
             ("hidden", self.hidden.as_ref().map(|version| json!(version))),
         ] {
             if let Some(said) = said {
@@ -236,6 +239,31 @@ impl Kept {
         }
         if moves.is_empty() {
             doc.shift_remove(Self::KEY);
+        }
+    }
+}
+
+impl super::EngineMoves<'_> {
+    /// The document `brought` by a settings file with what is under way in `now` in the place of what was on the file's day (#772). A restart of that day
+    /// would start a build that a person stopped since. One of now, forgotten, would leave a build stopped that the caravan itself stopped and owes a
+    /// start. A removal goes on over the load, and what it wrote of itself with it. The last move and the hidden offer are the file's: they speak of the
+    /// builds and the versions it was saved with.
+    pub(crate) fn work_stays(brought: &mut Document, now: &Document) {
+        const WORK: [&str; 2] = [Kept::RESTARTS, Kept::REMOVAL];
+        let moves = Store::section(brought, Kept::KEY, &[]);
+        for record in moves.values_mut().filter_map(Value::as_object_mut) {
+            for key in WORK {
+                record.shift_remove(key);
+            }
+        }
+        for (engine, record) in now.get(Kept::KEY).and_then(Value::as_object).into_iter().flatten() {
+            for (key, work) in WORK.iter().filter_map(|key| Some((*key, record.get(*key)?))) {
+                Store::section(moves, engine, &[]).insert(key.to_string(), work.clone());
+            }
+        }
+        moves.retain(|_, record| record.as_object().is_none_or(|fields| !fields.is_empty()));
+        if moves.is_empty() {
+            brought.shift_remove(Kept::KEY);
         }
     }
 }

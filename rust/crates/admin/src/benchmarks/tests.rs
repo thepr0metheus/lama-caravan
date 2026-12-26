@@ -1,16 +1,17 @@
 //! The benchmarks page's readers, pinned against saved samples of what the sources published on
-//! 2026-11-12 (fixtures/). Every parser is also pinned on what it must NOT do: a malformed or
+//! 2026-11-12, AA Coding Agents on 2026-12-25 (fixtures/). Every parser is also pinned on what it must NOT do: a malformed or
 //! empty document is an error or an absence, never a zero; a rating is never scaled as a percent;
 //! two versions of one benchmark never become one number.
 
-use super::arena::Arena;
+use super::aa_page::AaPage;
+use super::arena::{Arena, BoardRead};
 use super::benches::BENCHES;
 use super::catalog::BenchCatalog;
 use super::coding::CodingAgents;
 use super::livebench::LiveBench;
 use super::osworld::{OsWorld, Xlsx};
 use super::quality::BenchMemory;
-use super::sources::{Csv, Values};
+use super::sources::{Csv, Reading, Values};
 use super::swebench::SweBench;
 use super::tau::TauBench;
 use super::terminal::TerminalBench;
@@ -85,9 +86,14 @@ fn arena_rows(name: &str) -> Vec<Value> {
     serde_json::from_str(&fixture(name)).unwrap()
 }
 
+fn both_boards() -> Vec<BoardRead<'static>> {
+    let rows = |name: &str| Ok(arena_rows(name));
+    vec![(&Arena::BOARDS[0], rows("lmarena-rows.json")), (&Arena::BOARDS[1], rows("lmarena-webdev-rows.json"))]
+}
+
 #[test]
 fn arena_elo_is_not_a_percent() {
-    let reading = Arena::parse(&[(&Arena::BOARDS[0], arena_rows("lmarena-rows.json"))], &memory()).unwrap();
+    let reading = Arena::parse(vec![(&Arena::BOARDS[0], Ok(arena_rows("lmarena-rows.json")))], None, &memory()).unwrap();
     assert_eq!(reading.rows.len(), 3);
     assert_eq!(reading.snapshot, "2026-11-09");
     // Best first, and the rating stands as the Elo it is — 1538, never scaled to 100.
@@ -101,9 +107,7 @@ fn arena_elo_is_not_a_percent() {
 fn arena_carries_each_board_under_its_own_key() {
     // Issue #336: the webdev board is a benchmark of its own (the page's one measure of the front end). A model on both
     // boards carries both values, each with its own version and snapshot — never one merged number.
-    let boards =
-        [(&Arena::BOARDS[0], arena_rows("lmarena-rows.json")), (&Arena::BOARDS[1], arena_rows("lmarena-webdev-rows.json"))];
-    let reading = Arena::parse(&boards, &memory()).unwrap();
+    let reading = Arena::parse(both_boards(), None, &memory()).unwrap();
     assert_eq!(reading.rows.len(), 4);
     assert_eq!(reading.snapshot, "2026-11-23");
     let row = |slug: &str| reading.rows.iter().find(|row| row.slug == slug).unwrap();
@@ -134,7 +138,7 @@ fn arena_keeps_a_models_best_variant_on_a_board() {
         ]
     };
     for (first, second) in [(1500.0, 1400.0), (1400.0, 1500.0)] {
-        let reading = Arena::parse(&[(&Arena::BOARDS[1], rows(first, second))], &memory()).unwrap();
+        let reading = Arena::parse(vec![(&Arena::BOARDS[1], Ok(rows(first, second)))], None, &memory()).unwrap();
         assert_eq!(reading.rows.len(), 1);
         assert_eq!(value(&reading.rows[0], "arena_webdev")["value"], json!(1500.0));
     }
@@ -142,14 +146,34 @@ fn arena_keeps_a_models_best_variant_on_a_board() {
 
 #[test]
 fn arena_refuses_what_is_no_leaderboard() {
-    let memory = memory();
-    let text = &Arena::BOARDS[0];
-    assert!(Arena::parse(&[(text, vec![])], &memory).is_err());
-    assert!(Arena::parse(&[(text, vec![json!({"model_name": "x"})])], &memory).is_err());
-    assert!(Arena::parse(&[(text, vec![json!({"rating": 1200.0})])], &memory).is_err());
-    // One board with no rows fails the whole reading, and names the board: no reading quietly loses a board.
-    let said = Arena::parse(&[(text, arena_rows("lmarena-rows.json")), (&Arena::BOARDS[1], vec![])], &memory).err().unwrap();
-    assert!(said.contains("webdev"), "{said}");
+    for rows in [vec![], vec![json!({"model_name": "x"})], vec![json!({"rating": 1200.0})]] {
+        let short = Arena::parse(vec![(&Arena::BOARDS[0], Ok(rows))], None, &memory()).unwrap_err();
+        assert!(short.rest.is_none() && short.words.contains("text"), "{}", short.words);
+    }
+}
+
+#[test]
+fn arena_names_a_board_that_is_missing_and_keeps_its_last_good_numbers() {
+    // No reading loses a board without a word (#336), and none takes the other board away with it (#776).
+    let whole = Arena::parse(both_boards(), None, &memory()).unwrap();
+    let with = |webdev: Result<Vec<Value>, String>, kept: Option<&Reading>| {
+        let newer = vec![json!({"model_name": "claude-opus-5-5", "rating": 1601.0, "leaderboard_publish_date": "2026-12-20"})];
+        Arena::parse(vec![(&Arena::BOARDS[0], Ok(newer)), (&Arena::BOARDS[1], webdev)], kept, &memory()).unwrap_err()
+    };
+    for webdev in [Err("timed out".to_string()), Ok(vec![])] {
+        let short = with(webdev, Some(&whole));
+        assert!(short.words.contains("webdev") && !short.words.contains("text"), "{}", short.words);
+        let rest = short.rest.unwrap();
+        let opus = rest.rows.iter().find(|row| row.slug == "claude-opus-5-5").unwrap();
+        assert_eq!(value(opus, "arena_elo")["value"], json!(1601.0), "the board that came is the new one");
+        assert_eq!(value(opus, "arena_webdev")["value"], json!(1820.35), "the board that did not is as it was");
+        assert_eq!(value(opus, "arena_webdev")["snapshot"], json!("2026-11-23"), "and says of when it is");
+        let texts = rest.rows.iter().filter(|row| row.values.contains_key("arena_elo")).count();
+        assert_eq!(texts, 1, "negative: nothing old is left of the board that came");
+        assert!(rest.rows.iter().any(|row| row.slug == "qwen3-8-flash-next"), "a model of the missing board alone stays too");
+    }
+    let rest = with(Err("timed out".to_string()), None).rest.unwrap();
+    assert!(rest.rows.iter().all(|row| !row.values.contains_key("arena_webdev")), "with nothing kept there is nothing to show");
 }
 
 // ---- SWE-bench ---------------------------------------------------------------------------
@@ -254,20 +278,56 @@ fn tau_bench_absent_domains_are_no_number() {
 
 // ---- AA Coding Agents ----------------------------------------------------------------------
 
+fn coding(payload: &str, slug: &str) -> super::sources::SourceRow {
+    let reading = CodingAgents::parse(payload, &memory()).unwrap();
+    reading.rows.into_iter().find(|row| row.slug == slug).unwrap()
+}
+
 #[test]
 fn coding_agents_index_and_components_are_one_runs_numbers() {
-    let reading = CodingAgents::parse(&fixture("aa-coding-payload.txt"), &memory()).unwrap();
-    assert_eq!(reading.rows.len(), 3);
-    let opus = reading.rows.iter().find(|row| row.slug == "claude-opus-5-5").unwrap();
-    // The index is a fraction on the page; the catalogue's scale is 0–100.
-    assert_eq!(value(opus, "aa_coding_agent")["value"], json!(61.65));
-    assert_eq!(value(opus, "aa_coding_agent")["version"], json!("v2.0"));
-    assert_eq!(value(opus, "aa_coding_agent")["cost"], json!(11.4227));
-    assert_eq!(value(opus, "frontiercode")["value"], json!(55.97));
-    assert_eq!(value(opus, "swe_atlas_qna")["value"], json!(65.86));
-    assert_eq!(value(opus, "terminal_bench")["value"], json!(63.13));
-    assert_eq!(value(opus, "terminal_bench")["version"], json!("4.0 (AA run)"));
-    assert!(value(opus, "aa_coding_agent")["note"].as_str().unwrap().contains("Claude Code"));
+    let payload = fixture("aa-coding-payload.txt");
+    let reading = CodingAgents::parse(&payload, &memory()).unwrap();
+    let slugs: Vec<&str> = reading.rows.iter().map(|row| row.slug.as_str()).collect();
+    // Two runs of one model are one row, and a router's run, which names no model's release, is none.
+    assert_eq!(slugs, ["claude-haiku-5-5", "gpt-6-2-sol"]);
+    let sol = coding(&payload, "gpt-6-2-sol");
+    // The index is a fraction on the page; the catalogue's scale is 0–100. The better of the model's two runs speaks for it.
+    assert_eq!(value(&sol, "aa_coding_agent")["value"], json!(49.79));
+    assert_eq!(value(&sol, "aa_coding_agent")["cost"], json!(0.898));
+    assert_eq!(value(&sol, "frontiercode")["value"], json!(40.44));
+    assert_eq!(value(&sol, "swe_atlas_qna")["value"], json!(51.34));
+    assert_eq!(value(&sol, "terminal_bench")["value"], json!(57.58));
+    assert!(value(&sol, "aa_coding_agent")["note"].as_str().unwrap().contains("Codex"));
+}
+
+#[test]
+fn coding_agents_numbers_bear_the_versions_the_page_calls_its_tests_by() {
+    let payload = fixture("aa-coding-payload.txt");
+    let versions = |payload: &str| {
+        let sol = coding(payload, "gpt-6-2-sol");
+        ["aa_coding_agent", "frontiercode", "terminal_bench", "swe_atlas_qna"].map(|key| value(&sol, key)["version"].clone())
+    };
+    assert_eq!(versions(&payload), [json!("v2.1"), json!("2.0"), json!("4.1 (AA run)"), Value::Null]);
+    // The rows call the newer test by the same name, and only the page's list says it is another: its number is told so, and the index
+    // of other tests than those it is known by has no version of its own.
+    let newer = payload.replace("Terminal-Bench 4.1", "Terminal-Bench 5.0");
+    assert_eq!(versions(&newer), [Value::Null, json!("2.0"), json!("5.0 (AA run)"), Value::Null]);
+    // A list that is not there leaves the numbers, and says no version of them.
+    let silent = payload.replace("\"li\"", "\"dt\"");
+    assert_eq!(versions(&silent), [Value::Null, Value::Null, Value::Null, Value::Null]);
+    assert_eq!(value(&coding(&silent, "gpt-6-2-sol"), "frontiercode")["value"], json!(40.44));
+}
+
+#[test]
+fn coding_agents_do_not_take_an_older_test_for_the_newer_one_and_name_what_they_do_not_know() {
+    let payload = fixture("aa-coding-payload.txt");
+    assert!(CodingAgents::strangers(&payload).is_empty(), "every test of the page has its key");
+    for other in ["frontiercode-v1.1-main", "frontiercode-v3.0"] {
+        let changed = payload.replace("frontiercode-v2.0", other);
+        assert_eq!(value(&coding(&changed, "gpt-6-2-sol"), "frontiercode"), Value::Null, "{other} is another measurement");
+        assert_eq!(value(&coding(&changed, "gpt-6-2-sol"), "swe_atlas_qna")["value"], json!(51.34));
+        assert_eq!(CodingAgents::strangers(&changed).into_iter().collect::<Vec<_>>(), [other], "said in the log, and once");
+    }
 }
 
 #[test]
@@ -276,9 +336,9 @@ fn coding_agents_payload_decodes_out_of_the_html() {
     // The payload as the page holds it: a JS string literal inside a push, escapes and all.
     let escaped = payload.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
     let html = format!("<script>self.__next_f.push([1,\"{escaped}\"])</script>");
-    let decoded = CodingAgents::payload(&html).unwrap();
+    let decoded = AaPage::payload(&html).unwrap();
     assert_eq!(decoded, payload);
-    assert!(CodingAgents::payload("<html>nothing</html>").is_err());
+    assert!(AaPage::payload("<html>nothing</html>").is_err());
 }
 
 #[test]

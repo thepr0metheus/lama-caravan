@@ -186,12 +186,14 @@ impl<'app> MachineCopy<'app> {
 
     /// The saved assemblies, of any machine, that lose something when the copy goes: the clean-up's own rule. None where nobody can tell: the settings
     /// are unread, or no assembly is saved at all, though a machine that asks runs some: a caravan started anew over an empty folder.
+    /// The machine asks of each file of a model's folder by itself, and nobody here may have the folder to tell that it is one model (`Owners::of_model_around`).
     fn needed_by(&self) -> Option<BTreeSet<String>> {
         if self.knows_too_little() {
             return None;
         }
         let gc = ModelGc::of(self.app);
         let named = gc.references();
-        (named.cells > 0).then(|| gc.losing(&Owners::of(&named), &self.rel))
+        let owners = Owners::of(&named);
+        (named.cells > 0).then(|| gc.losing(&owners, &self.rel).into_iter().chain(owners.of_model_around(&self.rel)).collect())
     }
 }

@@ -475,6 +475,36 @@ fn a_copy_of_what_lay_beside_the_model_of_an_own_line_stays() {
     }
 }
 
+/// A model of safetensors is its folder whole (#768), and its library may be gone: the machine's copy of the weights a build names stayed, and the config beside
+/// them went first. The library keeps such a folder whole, and so does the machine. A GGUF is a model by itself.
+#[test]
+fn a_copy_of_what_lay_beside_the_weights_a_build_names_stays() {
+    let shelves = Shelves::new("beside-weights");
+    let (folder, gguf) = ("Lost/maker/vocoder", "Lost/maker/Q4");
+    let reads =
+        |config: Value| shelves.assemblies(&[("c22000", json!({"RUNNER": "llama", "MODEL_FILE": HELD})), ("c22001", config)]);
+    for config in [
+        json!({"RUNNER": "llama-server", "EXTRA_ARGS": "--draft $SHELF/maker/vocoder/model.safetensors"}),
+        json!({"RUNNER": "llama-server", "EXTRA_ARGS": "--draft ../vocoder/model.safetensors --top-k 1"}),
+        json!({"RUNNER": "llama-server", "EXTRA_ARGS": format!("--draft /mnt/models/{folder}/model.safetensors")}),
+        json!({"RUNNER": "llama-server", "MMPROJ_FILE": format!("{folder}/model.safetensors")}),
+        json!({"RUNNER": "vllm", "MODEL_FILE": folder}),
+    ] {
+        reads(config.clone());
+        for file in ["model.safetensors", "config.json", "more/words.txt"] {
+            let said = shelves.word(&format!("{folder}/{file}"));
+            assert_eq!(said, (Unpaired::Needed.word().to_string(), json!(["box:c22001"])), "{file}: {config}");
+        }
+        for rel in ["Lost/maker/vocoder-2/config.json", "Lost/maker/config.json"] {
+            shelves.is_free(rel, &format!("negative: it lay in no folder of the weights: {config}"));
+        }
+    }
+    reads(json!({"RUNNER": "llama-server", "EXTRA_ARGS": format!("--draft $SHELF/maker/Q4/lost-Q4.gguf --log {folder}/x.log")}));
+    for rel in [format!("{gguf}/config.json"), format!("{folder}/config.json")] {
+        shelves.is_free(&rel, "negative: a file that is a model by itself, and one that is no weights");
+    }
+}
+
 /// A build whose line names the copy of a table in a home folder (#768): the table itself is told by its name, and so is the machine's copy of it when no
 /// library has it. The format was known by the engine ID alone; a row that forgets it takes nothing from the copy, though the line says no folder.
 #[test]

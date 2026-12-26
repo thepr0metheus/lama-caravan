@@ -16,6 +16,16 @@ use std::cell::LazyCell;
 #[cfg(test)]
 mod tests;
 
+/// A file of the library that such a cell may mean by its name alone, right behind a folder nobody says: `$DIR/x.gguf`. What lies in its folder is beside it
+/// (#768). Each file of the name may be the one.
+#[derive(Debug)]
+pub(super) struct Meant {
+    pub(super) owner: String,
+    pub(super) file: String,
+    /// Where the program looks beside it: the folder it lies in, or the one a link leads to.
+    pub(super) folder: String,
+}
+
 /// A cell whose start nobody here reads, and the paths its fields name its model by.
 pub(super) struct OwnStart {
     owner: String,
@@ -34,11 +44,18 @@ impl ModelGc<'_> {
 
     /// The paths a slot names its model by: what its runner's own field says, which a start hands a line as `{model}`
     /// (`CellOps::scout_start_body`), and the words of its record and of `MODEL_FILE`.
-    fn models_of(&self, slot: &Value, models_root: &str) -> Vec<String> {
+    pub(super) fn models_of(&self, slot: &Value, models_root: &str) -> Vec<String> {
         let settings = BuildFields::of_value(slot.get("config").unwrap_or(&Value::Null));
         let own = [Some(Field::MODEL_FILE.name()), self.app.runners.for_config(&settings).row().model_field];
         let named = self.named_paths(slot, models_root).into_iter();
         named.filter(|named| named.field.is_none() || own.contains(&named.field)).map(|named| named.rel).collect()
+    }
+
+    /// Where the files of `models` lie, each link on the way to one among them: a program looks beside the path it is handed, or follows the link first and
+    /// looks beside the file. A model that is a folder is no file of one.
+    pub(super) fn places_of_models(&self, models: &[String], shelf: &Shelf) -> Vec<String> {
+        let files = models.iter().filter(|rel| shelf.is_a_file(rel));
+        files.flat_map(|rel| shelf.followed(rel)).filter(|at| !at.starts_with('/')).collect()
     }
 
     /// `starts` with all that lies around their models: the folder each file lies in, or every file at the top of the library. The path of a model that is a
@@ -46,15 +63,14 @@ impl ModelGc<'_> {
     /// handed, or follows the link first and looks beside the file, so both folders are the build's.
     pub(super) fn add_own_starts(&self, starts: Vec<OwnStart>, found: &mut References) {
         for OwnStart { owner, models } in starts {
-            let files = models.iter().filter(|rel| found.shelf.is_a_file(rel));
-            let places: Vec<String> = files.flat_map(|rel| found.shelf.followed(rel)).filter(|at| !at.starts_with('/')).collect();
-            for at in &places {
+            for at in &self.places_of_models(&models, &found.shelf) {
                 if let Some((folder, _)) = at.rsplit_once('/') {
                     found.add(Some(&json!(folder)), &owner);
                 } else {
                     found.loose.insert(owner.clone());
                 }
             }
+            self.add_meant(&owner, found);
             found.unread.insert(owner);
         }
         let shelf = &found.shelf;
@@ -66,5 +82,20 @@ impl ModelGc<'_> {
         let who = found.said.iter().filter(|(owner, texts)| found.unread.contains(owner) && says_a_loose_one(texts));
         let who: Vec<String> = who.map(|(owner, _)| owner.clone()).collect();
         found.loose.extend(who);
+    }
+
+    /// What lies beside the files `owner` may mean by a name alone (`Meant`).
+    fn add_meant(&self, owner: &str, found: &mut References) {
+        let texts = found.said.iter().filter(|(who, _)| who == owner);
+        let files: Vec<String> = texts.flat_map(|(_, texts)| texts.right_behind(&found.shelf)).collect();
+        for file in files {
+            for at in self.places_of_models(std::slice::from_ref(&file), &found.shelf) {
+                if let Some((folder, _)) = at.rsplit_once('/') {
+                    found.meant.push(Meant { owner: owner.to_string(), file: file.clone(), folder: folder.to_string() });
+                } else {
+                    found.loose.insert(owner.to_string());
+                }
+            }
+        }
     }
 }

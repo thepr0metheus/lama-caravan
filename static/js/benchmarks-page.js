@@ -52,16 +52,39 @@ export class BenchmarksPage {
     }
     if (this.data && !this.centerId && this.data.models.length) this.centerId = this.data.models[0].id;
     this.paint();
-    if (this.data && this.sourcesIdle()) {
-      await this.refresh();
-    } else if (this.data) {
-      this.pollWhileLoading();
-    }
+    if (!this.data) return;
+    await this.askSources();
+    this.pollWhileLoading();
   }
 
-  sourcesIdle() {
-    const sources = this.data ? this.data.sources : {};
-    return Object.values(sources).some((s) => s.state === "idle");
+  // How the sources stand now. Asked this, the caravan reads anew those that are due — not read yet, old, or failed a while ago — so an
+  // open page needs no order of its own, and one who may only look has it as well (#776). No answer leaves the page what it has.
+  async askSources() {
+    const had = this.data.sources;
+    let said = null;
+    try {
+      said = await this.getJson("/api/benchmarks/page/status");
+    } catch (_) { /* the page shows what it has */ }
+    if (!said || !said.ok) return;
+    const ended = Object.entries(said.sources).some(([id, now]) => now.state !== "loading" && now.state !== (had[id] || {}).state);
+    if (ended) {
+      // Read to its end since the page was: its numbers came with it, and the page has the older ones.
+      await this.look();
+      return;
+    }
+    this.data.sources = said.sources;
+    this.paint();
+  }
+
+  // The page's answer anew; the last good one stays when none comes.
+  async look() {
+    try {
+      const data = await this.getJson("/api/benchmarks/page");
+      if (data && data.ok) {
+        this.data = data;
+        this.paint();
+      }
+    } catch (_) { /* keep the last good answer */ }
   }
 
   sourcesLoading() {
@@ -69,13 +92,14 @@ export class BenchmarksPage {
     return Object.values(sources).some((s) => s.state === "loading");
   }
 
-  // The sources read anew: by the button (`pressed`), whose refusal is said to who pressed it, or by the page itself, which goes on with what is kept.
-  async refresh({ pressed = false } = {}) {
+  // Every source read anew, by the button; a refusal is said to who pressed it.
+  async refresh() {
     try {
       await this.getJson("/api/benchmarks/page/refresh", { method: "POST", body: {} });
     } catch (err) {
-      if (pressed) toast(err.message);
+      toast(err.message);
     }
+    await this.look();
     this.pollWhileLoading();
   }
 
@@ -86,13 +110,7 @@ export class BenchmarksPage {
       if (!this.sourcesLoading()) return;
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       if (token !== this.pollToken) return;
-      try {
-        const data = await this.getJson("/api/benchmarks/page");
-        if (data && data.ok) {
-          this.data = data;
-          this.paint();
-        }
-      } catch (_) { /* keep the last good answer */ }
+      await this.look();
     }
   }
 
@@ -138,13 +156,16 @@ export class BenchmarksPage {
   sourcesHtml() {
     const chips = this.catalogue().sources.map((source) => {
       const state = (this.data.sources || {})[source.id] || { state: "cache" };
-      const word = t(`benchState_${state.state}`) || state.state;
-      const detail = state.state === "error"
+      // A cache keeps its numbers and says beside them why it was not read the last time: the index of Artificial Analysis does (#776).
+      const failed = state.state === "error" || (state.state === "cache" && Boolean(state.error));
+      const shown = failed ? "error" : state.state;
+      const word = t(`benchState_${shown}`) || shown;
+      const detail = failed
         ? t("benchSourceError", { why: state.error || "" })
         : state.rows ? t("benchSourceRows", { n: state.rows }) : "";
       const snapshot = state.snapshot ? t("benchSourceSnapshot", { date: state.snapshot }) : "";
       const title = [word, detail, snapshot].filter(Boolean).join(" · ");
-      return `<span class="bench-src-chip is-${escapeHtml(state.state)}" data-t="bench-source-chip" data-t-id="${escapeHtml(source.id)}" title="${escapeHtml(title)}">`
+      return `<span class="bench-src-chip is-${escapeHtml(shown)}" data-t="bench-source-chip" data-t-id="${escapeHtml(source.id)}" title="${escapeHtml(title)}">`
         + `<a href="${escapeHtml(source.url)}">${escapeHtml(source.name)}</a> <small>${escapeHtml(word)}</small></span>`;
     }).join("");
     return `<section class="bench-sect" data-t="bench-sources"><h3>${escapeHtml(t("benchSourcesTitle"))}</h3><div class="bench-src-list">${chips}</div></section>`;
@@ -323,7 +344,7 @@ export class BenchmarksPage {
         return;
       }
       if (target.closest('[data-act="refresh"]')) {
-        this.refresh({ pressed: true });
+        this.refresh();
         return;
       }
       const point = target.closest('[data-t="bench-scatter-point"]');

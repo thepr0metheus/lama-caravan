@@ -57,7 +57,8 @@ impl<'app> Mover<'app> {
             }
         }
         let rels: Vec<String> = MoveItem::source_paths(std::slice::from_ref(&row)).collect();
-        Ok(if ModelGc::of(self.app).holders(&rels).is_empty() { String::new() } else { "in-use".to_string() })
+        let gc = ModelGc::of_store(self.app, &Coerce::text(self.locked().source.get("kind")));
+        Ok(if gc.holders(&rels).is_empty() { String::new() } else { "in-use".to_string() })
     }
 
     pub(super) fn error_word(error: &io::Error) -> String {

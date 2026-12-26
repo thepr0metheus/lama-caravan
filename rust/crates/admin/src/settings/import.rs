@@ -1,6 +1,7 @@
 //! A settings file taken back: what it would change, and the change.
 
 use super::*;
+use crate::fleet::engine_moves::EngineMoves;
 use crate::fleet::on_demand::OnDemandGroups;
 use crate::store::auth::AuthStore;
 use plumbing::Log;
@@ -93,6 +94,9 @@ impl<'app> SettingsBundle<'app> {
                 topology.shift_remove(OnDemandGroups::JOINS);
                 let waits = current.get("topology").and_then(|topology| topology.get(OnDemandGroups::JOINS));
                 topology.extend(waits.map(|waits| (OnDemandGroups::JOINS.to_string(), waits.clone())));
+            }
+            if let (Some(brought), Some(now)) = (incoming.as_object_mut(), current.as_object()) {
+                EngineMoves::work_stays(brought, now);
             }
         }
         if name == Self::PROXIES {
@@ -287,10 +291,10 @@ impl<'app> SettingsBundle<'app> {
                 guarded.replace(stamp, |held| Ok(merged(held.unwrap_or(&json!({})))))?;
             }
             Self::ADMIN => {
-                // In the admin writers' turn: a pass of its writer between the file's write and its reading would undo the import.
+                // In the admin writers' turn, from the look at what stands: a pass of its writer between the file's write and its reading would undo the import,
+                // and a restart's step written after that look would be forgotten by it (#772).
                 let failed = |error: std::io::Error| AppError::with_status(format!("{}: {error}", file.path.display()), 500);
-                let text = merged(&self.current(file)?.unwrap_or_else(|| json!({})));
-                self.app.admin.import(&text, stamp).map_err(failed)?;
+                self.app.admin.import(stamp, |now| merged(&Value::Object(now.clone()))).map_err(failed)?;
             }
             _ => Self::write_file(&file.path, merged(&self.current(file)?.unwrap_or_else(|| json!({}))).as_bytes())?,
         }

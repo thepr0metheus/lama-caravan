@@ -158,7 +158,8 @@ export class RenameWords {
     "other-store": "mdlRenameNoOtherStore", "name-taken": "mdlRenameNoNameTaken", busy: "mdlRenameNoBusy", "in-use": "mdlRenameNoInUse",
     "other-ending": "mdlRenameNoEnding", "bad-path": "mdlRenameNoBadPath", "into-itself": "mdlRenameNoIntoItself",
     "same-store": "mdlRenameNoSame", link: "mdlRenameNoLink", "unknown-file": "mdlRenameNoUnknown", "no-source": "mdlRenameNoSource",
-    "table-path": "mdlRenameNoTablePath", "own-words": "mdlRenameNoOwnWords",
+    "table-path": "mdlRenameNoTablePath", "own-words": "mdlRenameNoOwnWords", "by-link": "mdlRenameNoByLink",
+    "whole-folder": "mdlRenameNoWholeFolder",
   };
 
   /** The words of `answer` ({code, error, cells}); `vars` fill them: {model, ending, place}, and the assemblies it is refused for (`cells`,
@@ -266,7 +267,8 @@ export class RenameQuestion {
 export class RenameJobs {
   /** Why a rename left a path where it was, code → key; a code the server adds tomorrow is shown as it is. */
   static NOTES = { "local-gone": "mdlRenameNoteGone", "name-taken": "mdlRenameNoteTaken", "in-use": "mdlRenameNoteInUse", link: "mdlRenameNoteLink",
-    "own-words": "mdlRenameNoteOwnWords", "cross-device": "mdlRenameNoteDevice", errors: "moveNoteErrors" };
+    "own-words": "mdlRenameNoteOwnWords", "by-link": "mdlRenameNoteByLink", "whole-folder": "mdlRenameNoteWholeFolder",
+    "cross-device": "mdlRenameNoteDevice", errors: "moveNoteErrors" };
 
   constructor() {
     // A path — where a rename took a path from, or where it took it — → {job, row} of the newest rename that names it.

@@ -61,15 +61,16 @@ fn a_file_a_line_names_by_its_copy_elsewhere_is_told_by_its_name() {
     assert!(StaleCopy::is(&error) && error.message.contains("box:c1"), "{}", error.message);
     assert!(app.models_dir().join(TABLE).exists() && app.models_dir().join(ELSEWHERE[0]).exists(), "nothing went");
     let name = RelPath::name(TABLE);
-    for said in [
-        format!("--ngram-table={COPY}"),
-        format!("--ngram-table \"{COPY}\" -v"),
-        format!("$TABLES/{name}"),
-        format!("--ngram-table {name}"),
-    ] {
+    for said in [format!("--ngram-table={COPY}"), format!("--ngram-table \"{COPY}\" -v"), format!("--ngram-table {name}")] {
         line(&app, &said);
         assert_eq!(needed(&app), [TABLE, MODEL], "{said}");
     }
+    line(&app, &format!("$TABLES/{name}"));
+    assert_eq!(
+        needed(&app),
+        [TABLE, ELSEWHERE[1], MODEL],
+        "nobody says the folder: it may be the library's, with what lies there"
+    );
     for alike in
         [format!("{COPY}.old"), format!("{COPY}/part.tile"), COPY.replace("/Loom", "/my-Loom"), COPY.replace("-Q4", "-Q5")]
     {
@@ -266,4 +267,133 @@ fn every_part_of_a_model_read_through_a_link_is_the_build_s() {
         topology(&app, &[("box", 1, json!({"RUNNER": "llama-server", "MODEL_FILE": said}))], json!({}));
         assert_eq!(needed(&app), parts, "{said}");
     }
+}
+
+/// A link may say its place by a path of another machine, `/mnt/models/M/x.gguf`, and this controller keeps the library under a folder of its own (#768): on the
+/// machine it leads to the model, here to nothing, and the model was nobody's. It leads to the longest end of its path that lies here.
+#[test]
+fn a_link_by_a_path_of_another_machine_leads_to_the_end_of_it_that_lies_here() {
+    let links = [
+        ("pine.gguf", "/mnt/models/birch/maker/Q4/birch.gguf"),
+        ("elm", "/mnt/models/birch/maker"),
+        ("whole", "/mnt/models/birch"),
+        ("fir/Q6", "/srv/disk/fir/Q6"),
+        ("rowan/holly.gguf", "/srv/disk/rowan/holly.gguf"),
+        ("oak.gguf", "/srv/other/oak-9.gguf"),
+        ("ash.gguf", "../../birch/maker/Q4/birch.gguf"),
+    ];
+    let (_folder, app) = linked("links-machine", &[REAL, NEAR, "Q4/birch.gguf", "maker/near.gguf", "holly.gguf"], &links);
+    let needs = |said: &str| {
+        topology(&app, &[("box", 1, json!({"RUNNER": "llama-server", "MODEL_FILE": said}))], json!({}));
+        needed(&app)
+    };
+    for said in ["pine.gguf", "elm/Q4/birch.gguf", "whole/maker/Q4/birch.gguf"] {
+        assert_eq!(needs(said), [REAL], "{said}: and no file at a shorter end of the path");
+        assert_eq!(refused(&app, json!([REAL])).map(|said| said.0), Some(409), "{said}");
+    }
+    assert_eq!(needs("rowan/holly.gguf"), ["holly.gguf"], "a longer end of the path is the link itself");
+    for said in ["fir/Q6/birch.gguf", "oak.gguf", "ash.gguf"] {
+        assert_eq!(
+            needs(said),
+            Vec::<String>::new(),
+            "negative: {said}: to itself, to no path here, and by the folders from its own place"
+        );
+    }
+}
+
+/// A rename leaves the words of a link as they are (#768). One that says a path from the root leads where it did, wherever it stands itself: it is torn only when
+/// that place goes. One that counts the folders above it is torn when their number changes.
+#[test]
+fn a_link_by_a_path_from_the_root_is_torn_only_with_its_place() {
+    let links =
+        [("pine/by-root", "/mnt/models/birch/maker"), ("pine/here", "{models}/birch/maker"), ("pine/by-steps", "../birch/maker")];
+    let (_folder, app) = linked("links-torn", &[REAL, NEAR], &links);
+    let torn = |from: &str, to: &str| {
+        let mut torn = ModelGc::of(&app).shelf().torn(from, to);
+        torn.sort();
+        torn
+    };
+    assert_eq!(torn("pine", "oak"), Vec::<String>::new(), "each leads where it did");
+    assert_eq!(torn("pine", "oak/deep"), ["pine/by-steps"], "one step up more is there now");
+    assert_eq!(torn("birch/maker", "birch/keeper"), ["pine/by-root", "pine/by-steps", "pine/here"], "their place goes");
+    assert_eq!(torn("birch/maker/Q8", "birch/maker/Q9"), ["pine/by-root/Q8", "pine/by-steps/Q8", "pine/here/Q8"]);
+}
+
+/// A folder of the library may be closed to the controller (#768). What lies in it is not known, and that is not nothing: a build that says a file in it by the
+/// end of its path may mean that one, and the model's other files went.
+#[test]
+fn a_folder_the_controller_may_not_read_may_have_what_a_build_says_in_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_folder, app) = controller("closed-folder");
+    let folder = "birch/maker/default";
+    for file in ["config.json", "model.safetensors", "sight/sight.onnx"] {
+        put(&app, &format!("{folder}/{file}"), b"{}");
+    }
+    let closed = app.models_dir().join(folder).join("sight");
+    let may = |mode: u32| std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(mode)).unwrap();
+    let needs = |words: &str| {
+        topology(&app, &[("box", 1, json!({"RUNNER": "llama-server", "EXTRA_ARGS": words}))], json!({}));
+        needed(&app)
+    };
+    may(0o000);
+    let is_closed = std::fs::read_dir(&closed).is_err();
+    let said = [needs("--draft $SHELF/default/sight/other.onnx"), needs("--draft $SHELF/default/other/sight.onnx")];
+    may(0o755);
+    if is_closed {
+        assert_eq!(
+            said,
+            [vec![folder.to_string()], Vec::new()],
+            "a file in the closed folder, and one in a folder that is not there"
+        );
+    }
+    assert_eq!(needs("--draft $SHELF/default/sight/other.onnx"), Vec::<String>::new(), "negative: the same folder open");
+    assert_eq!(needs("--draft $SHELF/default/sight/sight.onnx"), [folder]);
+}
+
+/// A model that is a folder is told by a copy of any file in it, as a model that is a file is by its own (#768): a line said `/home/user/only-here.pack`, the
+/// one file of that name lay in a model's folder, and the folder was nobody's. A name two models bear tells neither, nor does one every such folder has.
+#[test]
+fn a_model_s_folder_is_told_by_a_copy_of_the_one_file_of_a_name() {
+    let (kept, twin) = ("birch/maker/default", "hazel/maker/default");
+    let (cache, other) = ("hub/models--maker--oak", "hub/models--maker--elm");
+    let real = [
+        format!("{kept}/config.json"),
+        format!("{kept}/model.safetensors"),
+        format!("{kept}/only-here.pack"),
+        format!("{kept}/more/sight.onnx"),
+        format!("{twin}/model.safetensors"),
+        format!("{cache}/blobs/0a1b2c"),
+        format!("{other}/blobs/3d4e5f"),
+    ];
+    let of = |folder: &str, name: &str, blob: &str| (format!("{folder}/snapshots/abc/{name}"), format!("../../blobs/{blob}"));
+    let links = [of(cache, "words.pack", "0a1b2c"), of(cache, "both.pack", "0a1b2c"), of(other, "both.pack", "3d4e5f")];
+    let links: Vec<(&str, &str)> = links.iter().map(|(link, to)| (link.as_str(), to.as_str())).collect();
+    let real: Vec<&str> = real.iter().map(String::as_str).collect();
+    let (_folder, app) = linked("copy-in-a-folder", &real, &links);
+    let needs = |words: &str| {
+        topology(&app, &[("box", 1, json!({"RUNNER": "llama-server", "EXTRA_ARGS": words}))], json!({}));
+        needed(&app)
+    };
+    for (words, folder) in [
+        ("--pack /home/user/only-here.pack", kept),
+        ("--pack=~/only-here.pack --top-k 40", kept),
+        ("--pack only-here.pack", kept),
+        ("--sight /home/user/copies/sight.onnx", kept),
+        ("--pack /home/user/words.pack", cache),
+    ] {
+        assert_eq!(needs(words), [folder], "{words}");
+        assert_eq!(refused(&app, json!([folder])).map(|said| said.0), Some(409), "{words}");
+    }
+    for words in [
+        "--config /home/user/config.json",
+        "--draft /home/user/model.safetensors",
+        "--pack /home/user/only-here.pack.old",
+        "--pack /home/user/my-only-here.pack",
+        "--pack /home/user/0a1b2c",
+        "--pack /home/user/both.pack",
+    ] {
+        assert_eq!(needs(words), Vec::<String>::new(), "negative: {words}");
+    }
+    std::fs::remove_dir_all(app.models_dir().join(twin)).unwrap();
+    assert_eq!(needs("--draft /home/user/model.safetensors"), [kept], "the one file of its name now");
 }

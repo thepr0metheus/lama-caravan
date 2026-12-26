@@ -16,6 +16,12 @@ Pinned at every width from 721 px:
 At 720 px and less there are no heads. The same holds when the language is changed on the open page, with the widths of the language before it
 still on the list.
 
+Under one of those heads, «Status», a model's row names every engine ID the model is marked for, and a file's row has its buttons (issue #772). At
+1440 px the third mark was cut in two, with no word that there was more. `StatusColumnTest` pins, from a phone's window to the widest, that every
+mark, word and button stands whole inside its column, and that a row whose things fit on one line is as low as a row with nothing to say. A name
+wider than the column goes on inside its mark: the name and the sign after it stand inside the mark's edge, its round corners too, a name that has
+the room stays on one line, and the row is no taller than the mark asks.
+
 Needs Google Chrome (or Chromium): without one it prints «SKIPPED: Chrome not found» and ends with 0. CI's images have none, so it is not named
 in .github/workflows/ci.yml (scripts/check_ci_coverage.py EXEMPT); AGENTS.md says when to run it.
 
@@ -152,23 +158,119 @@ class ModelHeadsTest:
                 wrong(f"the row of «{row[0]['text']}» goes {row[-1]['right'] - laid['right']:.1f} px over the edge of the list")
 
 
+class MarkedModels(DiskAndLibrary):
+    """The same files with the most a row's «Status» holds: a model marked for three engine IDs with a note, two of them with names wider than the column;
+    one marked for two with no names, and one for a long name alone; a file that an assembly runs, that the library has too, with a newer build on
+    Hugging Face and the one before kept; and a file with the newer build alone."""
+
+    BOTH, NEWER, LONE = DiskAndLibrary.FILES
+    BIG, SMALL, TABLE = (path.split("/")[0] for path in (BOTH, LONE, "robots/someone/default"))
+    #: The engine IDs and their names: none, one of 26 letters, and one as long as a name can be (engine-id-windows.js), with nowhere to break it.
+    NAMES = {"E1": "", "E3": "Slate Runner v0.4.18-dev.2", "E33": "NightlyBasaltWithSpeculativeDecoding7c31", "E104": ""}
+
+    @property
+    def said(self):
+        said = super().said
+        for file in said["/api/models/unused"]["files"]:
+            if file["path"] in (self.BOTH, self.NEWER):
+                file.update(referenced=True, referencedBy=["For the day", "For the night"], readBy=["For the day"])
+        worked, told = {"source": "auto", "at": 1766102400}, {"source": "manual", "at": None}
+        said["/api/engine-ids"]["engineIds"] = [{"number": number, "engine": "llama-server", "name": name} for number, name in self.NAMES.items()]
+        said["/api/model-fits"]["fits"] = {self.BIG: {"E1": worked, "E3": worked, "E33": told}, self.SMALL: {"E1": worked, "E104": told}, self.TABLE: {"E3": worked}}
+        said["/api/models/freshness"] = {"ok": True, "checkedAt": 1786000000, "repos": {"r": {"files": {self.BOTH: {"state": "size"}, self.NEWER: {"state": "date"}}}},
+                                         "prev": {self.BOTH: {"prev": "/models/before.prev", "prevSize": 271 * GIB}}, "watch": {}}
+        said["/api/model-notes"] |= {"notes": {self.BIG: "For the day"}, "runners": [{"id": "llama-server", "icon": "🦙", "labelKey": "runnerLlama"}]}
+        return said
+
+
+class StatusColumnTest:
+    """What the column «Status» holds, whole at every width: the page is the real one, the boxes are the browser's."""
+
+    #: A phone's windows, both sides of the widths where the column gets a place of its own, and the windows people have.
+    WINDOWS = (320, 340, 390, 720, 721, 1200, 1201, 1240, 1280, 1440, 1880)
+    #: From this width on the column stands in the row. A row with nothing to say is this tall there, its line with it, and a mark on several lines has
+    #: this much around it.
+    IN_THE_ROW, LOW, AROUND = 1201, 36, 9
+    #: The sign after a mark's words, whole.
+    SIGN = 12
+    NEAR = .6
+
+    #: Each row's column and what stands in it, a mark by itself: how far each part comes over an edge of the column, and the lines they stand on. Of
+    #: a mark also the lines of its own name, how far they and its sign come over its edge, a round corner with it, and how large the sign is.
+    HELD = """(async () => {
+      await new Promise((painted) => requestAnimationFrame(() => setTimeout(painted)));
+      const over = (box, edge, round = 0) => Math.max(...[box.left, box.right].flatMap((x) => [box.top, box.bottom].map((y) => {
+        const far = Math.min(x - edge.left, edge.right - x), deep = Math.min(y - edge.top, edge.bottom - y);
+        return Math.hypot(Math.max(0, round - far), Math.max(0, round - deep)) - round; })));
+      const named = (mark) => { const edge = mark.getBoundingClientRect(), sign = mark.lastElementChild.getBoundingClientRect(), range = document.createRange();
+        const words = [...mark.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
+        const lines = words.flatMap((node) => { range.selectNodeContents(node); return [...range.getClientRects()]; }).filter((line) => line.width);
+        const round = Math.min(parseFloat(getComputedStyle(mark).borderTopLeftRadius), edge.width / 2, edge.height / 2);
+        return { lines: new Set(lines.map((line) => Math.round(line.top))).size, out: Math.max(...[...lines, sign].map((box) => over(box, edge, round))),
+                 sign: Math.min(sign.width, sign.height) }; };
+      return [...document.querySelectorAll("#mdlTree .mdl-row:not(.mdl-head)")].filter((row) => row.checkVisibility()).map((row) => {
+        const cell = row.querySelector(".mdl-c-status"), at = cell.getBoundingClientRect(), look = getComputedStyle(cell);
+        const parts = [...cell.children].flatMap((part) => part.matches(".model-fits") ? [...part.children] : [part]).map((part) => {
+          const box = part.getBoundingClientRect(), mark = part.matches(".fit-chip");
+          return { says: part.textContent.trim() || part.title, mark, button: part.matches("button"), middle: (box.top + box.bottom) / 2, wide: box.width, tall: box.height,
+                   over: over(box, at), ...(mark ? named(part) : { lines: 1 }) }; });
+        return { name: row.querySelector(".mdl-name, code").textContent, tall: row.getBoundingClientRect().height, wide: at.width,
+                 room: at.width - parseFloat(look.paddingLeft) - parseFloat(look.paddingRight), parts }; });
+    })()"""
+
+    def __init__(self, page):
+        self.page = page
+        self.problems = []
+
+    def run(self):
+        for language in LANGUAGES:
+            self.page.window(self.WINDOWS[0])
+            self.page.open(language)
+            self.page.chrome.eval("for (const branch of document.querySelectorAll('#mdlTree details')) branch.open = true")
+            for window in self.WINDOWS:
+                self.page.window(window)
+                self.weigh(f"{language}, window {window} px", window, self.page.chrome.eval(self.HELD))
+        return self.problems
+
+    def weigh(self, where, window, rows):
+        marks, buttons = (sum(part[kind] for row in rows for part in row["parts"]) for kind in ("mark", "button"))
+        assert (marks, buttons) == (6, 3), (where, marks, buttons, rows)
+        for row in rows:
+            for part in row["parts"]:
+                if part["over"] > self.NEAR:
+                    self.problems.append(f"{where}: «{part['says']}» of {row['name']} is cut by {part['over']:.0f} px of the column's {row['wide']:.0f}")
+                if part["mark"] and part["out"] > self.NEAR:
+                    self.problems.append(f"{where}: what «{part['says']}» of {row['name']} says comes {part['out']:.0f} px over its own edge")
+                if part["mark"] and part["sign"] < self.SIGN - self.NEAR:
+                    self.problems.append(f"{where}: the sign of «{part['says']}» of {row['name']} is {part['sign']:.0f} px of {self.SIGN}")
+                if part["lines"] > 1 and part["wide"] < row["room"] - self.NEAR:
+                    self.problems.append(f"{where}: «{part['says']}» of {row['name']} stands on {part['lines']} lines and leaves {row['room'] - part['wide']:.0f} px beside it")
+            lines = {round(part["middle"] / 8) for part in row["parts"]}
+            low = max([self.LOW, *(part["tall"] + self.AROUND for part in row["parts"] if part["lines"] > 1)])
+            if window >= self.IN_THE_ROW and len(lines) < 2 and row["tall"] > low + self.NEAR:
+                self.problems.append(f"{where}: the row of {row['name']} is {row['tall']:.0f} px tall, and what it says beside each other asks {low:.0f}")
+
+
 def main():
     binary = Chrome.find()
     if not binary:
         print("SKIPPED: Chrome not found")
         return 0
-    controller = PageController("models", DiskAndLibrary().said)
+    controller, marked = PageController("models", DiskAndLibrary().said), PageController("models", MarkedModels().said)
     chrome = Chrome(binary)
     try:
         problems = ModelHeadsTest(PageInChrome(chrome, controller, "!!document.querySelector('#mdlTree .mdl-head') && !!document.querySelector('.mdl-place[data-scope=local]')")).run()
+        problems += StatusColumnTest(PageInChrome(chrome, marked, "document.querySelectorAll('#mdlTree .fit-chip').length > 4 && !!document.querySelector('#mdlTree .mdl-mini.prev')")).run()
     finally:
         chrome.close()
         controller.shutdown()
+        marked.shutdown()
     if problems:
         print(f"models heads in Chrome: FAILED ({len(problems)})", *problems, sep="\n  - ")
         return 1
     windows = ModelHeadsTest.WINDOWS
-    print(f"models heads in Chrome OK: every head is whole in its column in {len(LANGUAGES)} languages, with one size and with two, at {len(windows) - 1} widths of the window from {windows[1]} to {windows[-1]} px")
+    print(f"models heads in Chrome OK: every head is whole in its column in {len(LANGUAGES)} languages, with one size and with two, at {len(windows) - 1} widths of the window from {windows[1]} to {windows[-1]} px; "
+          f"under «Status» every mark, word and button is whole at {len(StatusColumnTest.WINDOWS)} widths from {StatusColumnTest.WINDOWS[0]} px")
     return 0
 
 

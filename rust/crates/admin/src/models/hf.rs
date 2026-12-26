@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use wire::Percent;
 
+mod base;
 mod bundles;
 mod local;
 mod quant;
@@ -25,6 +26,7 @@ mod quant;
 mod tests;
 mod weights;
 
+pub use base::CardBase;
 use quant::QuantRule;
 use weights::OtherWeights;
 
@@ -259,10 +261,7 @@ impl<'app> HubBrowser<'app> {
         let info = self.request(&format!("models/{}", Percent::encode_path(&repo_id)), false);
         let mut base = String::new();
         if info.is_object() && !Coerce::truthy(info.get("_error")) {
-            let tags = info.get("tags").and_then(Value::as_array).into_iter().flatten();
-            let found =
-                tags.filter_map(|tag| Coerce::str_of(Some(tag)).strip_prefix("base_model:quantized:").map(str::to_string)).next();
-            base = found.map_or_else(String::new, |word| Coerce::strip(&word).to_string());
+            base = CardBase::packed(&info).next().map_or_else(String::new, str::to_string);
         }
         let siblings = if !base.is_empty() && base.to_lowercase() != repo_id.to_lowercase() {
             Self::tree_items(&self.request(&filter(&base), false), &repo_id)

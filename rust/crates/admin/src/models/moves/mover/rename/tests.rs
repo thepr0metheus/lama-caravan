@@ -123,7 +123,7 @@ fn a_rename_waits_for_settings_that_did_not_read_and_takes_what_names_the_path_a
     let done = rig.run_watching(job, |job| {
         if job.status == "waiting" {
             waited.lock().unwrap().push((rig.lib.join(FROM).exists(), rig.lib.join(TO).exists()));
-            rig.app.admin.import("{}", "s").unwrap();
+            rig.app.admin.import("s", |_| "{}".to_string()).unwrap();
             stopped_cells(&rig);
         }
     });
@@ -169,6 +169,30 @@ fn a_path_named_in_a_text_after_the_plan_keeps_its_place() {
     let item = &done.items[0];
     assert_eq!((item.state.as_str(), item.note.as_str(), item.detail.as_str()), ("skipped", "own-words", "box:c3f9a02b1"));
     assert!(rig.lib.join(FIRST).exists(), "it lies where the build says");
+}
+
+/// Issue #768: the program of an engine ID's own line takes what lies beside its model, and a file that came there after the plan would stay behind. The list of
+/// the libraries does not show a file that is no model, so the mover looks at the folder itself, and says the build.
+#[test]
+fn what_came_beside_the_model_after_the_plan_keeps_it_where_it_is() {
+    for (beside, state, note, detail) in [
+        (Some("M/a/Q4/words.pack"), "skipped", "whole-folder", "box:c3f9a02b1"),
+        (Some("M/a/Q4-old/words.pack"), "done", "", ""),
+        (None, "done", "", ""),
+    ] {
+        let rig = library("rename-beside");
+        rig.put_library("M/a/Q4/m.gguf", &blob(4, 1));
+        let launch = json!({"command": "serve --model {model} --port {port}"});
+        let row =
+            json!({"number": "E1", "name": null, "engine": "seer", "version": {"kind": "none"}, "place": 1, "launch": launch});
+        rig.app.admin.saving(|doc| doc.insert("engineIds".to_string(), json!({"next": 2, "ids": [row]})));
+        rig.a_stopped_cell_with(json!({"RUNNER": "seer", "MODEL_FILE": "M/a/Q4/m.gguf"}));
+        let job = planned(&rig, LIBRARY, "M/a/Q4/m.gguf", "M/a/Q5/m.gguf");
+        beside.map(|rel| rig.put_library(rel, b"what no list shows"));
+        let item = &rig.run(job).items[0];
+        assert_eq!((item.state.as_str(), item.note.as_str(), item.detail.as_str()), (state, note, detail), "{beside:?}");
+        assert_eq!(rig.lib.join("M/a/Q4/m.gguf").exists(), state == "skipped", "{beside:?}");
+    }
 }
 
 #[test]

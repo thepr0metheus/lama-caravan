@@ -182,7 +182,6 @@ fn a_build_that_names_it_in_a_text_refuses_the_rename_and_is_named() {
     let (folder, file) = ("M/a/IQ4_XS", "M/a/IQ4_XS/y.gguf");
     for config in [
         json!({"EXTRA_ARGS": format!("--mmproj /mnt/models/{file} --top-k 40")}),
-        json!({"EXTRA_ARGS": "--mmproj y.gguf"}),
         json!({"MMPROJ_FILE": format!("/mnt/models/{file}")}),
         json!({"MMPROJ_FILE": file, "EXTRA_ARGS": format!("--mmproj /home/user/llama-model-cache/{file}")}),
     ] {
@@ -205,6 +204,35 @@ fn a_build_that_names_it_in_a_text_refuses_the_rename_and_is_named() {
     }
     rig.a_running_cell_with(json!({"EXTRA_ARGS": format!("--mmproj /mnt/models/{file}")}));
     assert_eq!(refusal(&rig, &[folder], LIBRARY, "M/a/IQ4_XS-b", &[]), "in-use", "running, it is stopped first, as any other");
+}
+
+/// Issue #768: words that say a file by its name alone, with no folder before it, stay true of it in a folder of another name, and the rename of the folder is
+/// planned; it was refused. The rename of the file itself is refused as before, and so is that of a folder the words say or leave open: a variable before the
+/// name, or one the start goes to work in.
+#[test]
+fn words_that_say_the_name_alone_hold_the_name_and_not_the_folder() {
+    let (alone, twice) = (rig("rename-name-alone"), rig("rename-name-twice"));
+    // Two files of the name: the words may mean either.
+    twice.put_library("N/b/Q8/y.gguf", &blob(4, 1));
+    let (folder, file) = ("M/a/IQ4_XS", "M/a/IQ4_XS/y.gguf");
+    let renames = [(folder, "M/a/IQ4_XS-b"), (file, "M/a/IQ4_XS-b/y.gguf"), ("M/a", "M/b"), (file, "M/a/IQ4_XS/y2.gguf")];
+    let refused = ["own-words"; 4];
+    for (words, works_in, want) in [
+        ("--mmproj y.gguf", "", ["planned", "planned", "planned", "own-words"]),
+        ("--mmproj=y.gguf --top-k 40", "/home/user", ["planned", "planned", "planned", "own-words"]),
+        ("--mmproj y.gguf", "$SIGHT", refused),
+        ("--mmproj y.gguf", "/mnt/models/M/a/IQ4_XS", refused),
+        ("--mmproj $SIGHT/y.gguf", "", refused),
+        ("--mmproj ../IQ4_XS/y.gguf", "", refused),
+        ("--mmproj IQ4_XS/y.gguf", "", refused),
+        ("--mmproj y.gguf --draft /mnt/models/M/a/IQ4_XS/y.gguf", "", refused),
+    ] {
+        for rig in [&alone, &twice] {
+            rig.a_stopped_cell_with(json!({"RUNNER": "llama-server", "EXTRA_ARGS": words, "WORKDIR": works_in}));
+            let said = renames.map(|(from, to)| refusal(rig, &[from], LIBRARY, to, &[]));
+            assert_eq!(said, want, "{words}, in {works_in:?}");
+        }
+    }
 }
 
 /// Issue #762: the start line of an engine's package may say a folder itself for a field the build leaves empty, and no rename writes into a line.
@@ -231,6 +259,245 @@ fn a_build_that_leaves_a_folder_to_the_line_of_its_engine_refuses_its_rename_and
         "planned",
         "said in the field, it follows"
     );
+}
+
+/// A link of the models disk at `at`, by its own `words`.
+fn link(rig: &Rig, at: &str, words: &str) {
+    let at = rig.local.join(at);
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(words.replace("{models}", &rig.local.to_string_lossy()), at).unwrap();
+}
+
+/// Issue #768: a stopped build may name its model through a link of the library, and a rename takes from under the link what it leads to. The build would
+/// find nothing at its next start, and the model would be nobody's, for the clean-up to offer. The rename is refused, and names the build, however the
+/// link is made and wherever the build says it. What the link does not lead to is renamed, and so is what a build names by its own path beside a link.
+#[test]
+fn a_build_that_finds_it_through_a_link_refuses_the_rename_and_is_named() {
+    let rig = rig("rename-by-link");
+    let (folder, file, near) = ("birch/maker/Q4", "birch/maker/Q4/birch.gguf", "birch/maker/Q8");
+    rig.put_local(file, &blob(4, 1));
+    rig.put_local(&format!("{near}/birch.gguf"), &blob(5, 2));
+    for (at, words) in [
+        ("pine", "birch/maker"),
+        ("elm", "pine"),
+        ("fir/one.gguf", "../birch/maker/Q4/birch.gguf"),
+        ("oak", "{models}/birch"),
+        ("all", "."),
+    ] {
+        link(&rig, at, words);
+    }
+    let renames = [("birch/maker", "birch/keeper"), (folder, "birch/maker/Q4_K_M"), (file, "birch/maker/Q4/birch-2.gguf")];
+    for (said, by_a_text) in [
+        ("pine/Q4/birch.gguf", "by-link"),
+        ("elm/Q4/birch.gguf", "by-link"),
+        ("fir/one.gguf", "by-link"),
+        ("oak/maker/Q4/birch.gguf", "by-link"),
+        // Behind a link to the library itself a text says the old path whole.
+        ("all/birch/maker/Q4/birch.gguf", "own-words"),
+    ] {
+        for (config, why) in [
+            (json!({"MODEL_FILE": said}), "by-link"),
+            (json!({"MMPROJ_FILE": format!("~/models/{said}")}), by_a_text),
+            (json!({"EXTRA_ARGS": format!("--model /mnt/models/{said} --top-k 40")}), by_a_text),
+        ] {
+            rig.a_stopped_cell_with(config.clone());
+            for (from, to) in renames {
+                let refused = plan(&rig, &[from], "local", to, &[]).err().map(|refused| (refused.code, refused.cells));
+                assert_eq!(refused, Some((why.to_string(), vec!["box:c3f9a02b1".to_string()])), "{from}: {config}");
+            }
+            assert_eq!(
+                refusal(&rig, &[near], "local", "birch/maker/Q8_0", &[]),
+                "planned",
+                "negative: a folder beside it: {config}"
+            );
+        }
+    }
+    rig.a_stopped_cell_names(file);
+    for (from, to) in renames {
+        assert_eq!(refusal(&rig, &[from], "local", to, &[]), "planned", "negative: named by its own path, it follows: {from}");
+    }
+}
+
+/// A link inside the renamed folder goes with it, and its words stay as they were. One that leads to what lies beside it leads there from the new path too; one
+/// whose steps up count the folders above it, or that says the old path from the root, leads nowhere, and the build that reads through it is named (#768).
+#[test]
+fn a_link_that_goes_with_the_folder_is_asked_where_it_leads_from_the_new_path() {
+    let rig = rig("rename-link-inside");
+    rig.put_local("birch/maker/Q4/birch.gguf", &blob(4, 1));
+    rig.put_local("fir/far.gguf", &blob(5, 2));
+    link(&rig, "birch/maker/latest", "Q4");
+    link(&rig, "birch/maker/away/far.gguf", "../../../fir/far.gguf");
+    link(&rig, "birch/maker/rooted", "{models}/birch/maker/Q4");
+    for (said, from, to, want) in [
+        ("birch/maker/latest/birch.gguf", "birch/maker", "birch/keeper", "planned"),
+        ("birch/maker/latest/birch.gguf", "birch/maker", "birch/deep/keeper", "planned"),
+        ("birch/maker/away/far.gguf", "birch/maker/away", "birch/maker/off", "planned"),
+        ("birch/maker/away/far.gguf", "birch/maker/away", "birch/maker/deep/away", "by-link"),
+        ("birch/maker/away/far.gguf", "birch/maker", "birch/deep/keeper", "by-link"),
+        ("birch/maker/rooted/birch.gguf", "birch/maker", "birch/keeper", "by-link"),
+        ("birch/maker/Q4/birch.gguf", "birch/maker", "birch/keeper", "planned"),
+    ] {
+        rig.a_stopped_cell_names(said);
+        assert_eq!(refusal(&rig, &[from], "local", to, &[]), want, "{said}: {from} as {to}");
+    }
+}
+
+/// The engine ID a build of the engine `seer` starts by: a line of its own, which hands the model to a program nobody here knows.
+fn own_line(rig: &Rig) {
+    let launch = json!({"command": "serve --model {model} {extra} --port {port}"});
+    let row = json!({"number": "E1", "name": null, "engine": "seer", "version": {"kind": "none"}, "place": 1, "launch": launch});
+    rig.app.admin.saving(|doc| doc.insert("engineIds".to_string(), json!({"next": 2, "ids": [row]})));
+}
+
+/// Issue #768: a build whose start nobody here reads needs what lies beside its model. A stopped one's model could be renamed into another folder: what lay
+/// beside it stayed, the program would not find it, and the clean-up offered it. So could what lies beside the model, from under the name the program looks
+/// for. The rename is refused, and names the build. Renamed where it lies, with its folder, or where nothing else lies, the model loses nothing.
+#[test]
+fn a_model_does_not_leave_what_its_build_takes_from_beside_it() {
+    let rig = rig("rename-own-line");
+    own_line(&rig);
+    let (folder, model, voice) = ("birch/maker/Q4", "birch/maker/Q4/birch.gguf", "birch/maker/Q4/voice.gguf");
+    for rel in [model, voice, "birch/maker/Q4/parts/sight.gguf", "birch/maker/Q8/birch.gguf", "birch/maker/Q2/alone.gguf"] {
+        rig.put_local(rel, &blob(4, 1));
+    }
+    rig.put_local("birch/maker/Q3/birch.gguf", &blob(4, 1));
+    rig.put_local("birch/maker/Q3/words.pack", b"what no list shows");
+    rig.put_library("M/a/Q4/m.gguf", &blob(4, 1));
+    rig.put_library("M/a/Q4/voice.gguf", &blob(4, 1));
+    let of = |runner: &str, store: &str, said: &str, from: &str, to: &str| {
+        rig.a_stopped_cell_with(json!({"RUNNER": runner, "MODEL_FILE": said}));
+        let refused = plan(&rig, &[from], store, to, &[]).err();
+        refused.map_or_else(|| "planned".to_string(), |refused| format!("{} {}", refused.code, refused.cells.join(" ")))
+    };
+    for (store, said, from, to, want) in [
+        ("local", model, model, "birch/maker/Q5/birch.gguf", "whole-folder box:c3f9a02b1"),
+        ("local", model, model, "birch/maker/Q8/birch-4.gguf", "whole-folder box:c3f9a02b1"),
+        ("local", model, model, "birch/birch.gguf", "whole-folder box:c3f9a02b1"),
+        (
+            "local",
+            "birch/maker/Q3/birch.gguf",
+            "birch/maker/Q3/birch.gguf",
+            "birch/maker/Q5/b.gguf",
+            "whole-folder box:c3f9a02b1",
+        ),
+        (LIBRARY, "M/a/Q4/m.gguf", "M/a/Q4/m.gguf", "M/a/Q5/m.gguf", "whole-folder box:c3f9a02b1"),
+        ("local", model, voice, "birch/maker/Q4/sound.gguf", "whole-folder box:c3f9a02b1"),
+        ("local", model, "birch/maker/Q4/parts", "birch/maker/Q4/pieces", "whole-folder box:c3f9a02b1"),
+        ("local", model, "birch/maker/Q4/parts/sight.gguf", "birch/maker/Q4/parts/eye.gguf", "whole-folder box:c3f9a02b1"),
+        ("local", model, model, "birch/maker/Q4/birch-4.gguf", "planned"),
+        ("local", model, folder, "birch/maker/Q5", "planned"),
+        ("local", model, "birch/maker", "birch/keeper", "planned"),
+        ("local", "birch/maker/Q2/alone.gguf", "birch/maker/Q2/alone.gguf", "birch/maker/Q8/alone.gguf", "planned"),
+        ("local", model, "birch/maker/Q8/birch.gguf", "birch/maker/Q9/birch.gguf", "planned"),
+    ] {
+        assert_eq!(of("seer", store, said, from, to), want, "{said}: {from} as {to}");
+        assert_eq!(
+            of("llama-server", store, said, from, to),
+            "planned",
+            "negative: an engine that says what it reads: {from} as {to}"
+        );
+    }
+    // The words of a build may say its model, by the model's own path, by the end of it, or by a link.
+    link(&rig, "hazel/birch.gguf", "../birch/maker/Q4/birch.gguf");
+    for words in [&format!("-m /mnt/models/{model}")[..], "-m ../Q4/birch.gguf", "-m /mnt/models/hazel/birch.gguf"] {
+        let of = |runner: &str, from: &str, to: &str| {
+            rig.a_stopped_cell_with(json!({"RUNNER": runner, "EXTRA_ARGS": words}));
+            refusal(&rig, &[from], "local", to, &[])
+        };
+        assert_eq!(of("seer", voice, "birch/maker/Q4/sound.gguf"), "whole-folder", "{words}");
+        assert_eq!(of("seer", "birch/maker/Q8/birch.gguf", "birch/maker/Q9/birch.gguf"), "planned", "negative: {words}");
+        assert_eq!(of("llama-server", voice, "birch/maker/Q4/sound.gguf"), "planned", "negative: {words}");
+    }
+}
+
+/// Issue #768: a start may take a folder of the library whole and find what it needs there by the names of its files: a MiniCPM-o build picks one of ten and its
+/// start is handed their folder, a checkpoint is its folder. No field of a stopped build says those names, none followed, and the next start did not find a file
+/// that was renamed. The rename is refused, and names the build; the folder itself is renamed, for its path is in the field.
+#[test]
+fn what_lies_in_a_folder_a_build_takes_whole_keeps_its_name() {
+    let rig = rig("rename-whole-folder");
+    let (omni, picked, audio) = ("mini/openbmb", "mini/openbmb/F16/llm.gguf", "mini/openbmb/audio/audio.gguf");
+    let (kept, draft) = ("elm/maker/default", "elm/maker/default/more/draft.gguf");
+    for rel in [picked, audio, draft, "elm/maker/default/model.safetensors", "mini/other/audio/audio.gguf"] {
+        rig.put_local(rel, &blob(4, 1));
+    }
+    rig.put_local("elm/maker/default/config.json", b"{}");
+    link(&rig, "oak", "elm/maker/default");
+    for (config, from, to, want) in [
+        (json!({"RUNNER": "minicpm-omni", "MODEL_FILE": picked}), audio, "mini/openbmb/audio/audio2.gguf", "whole-folder"),
+        (json!({"RUNNER": "minicpm-omni", "MODEL_FILE": picked}), picked, "mini/openbmb/F16/llm-2.gguf", "whole-folder"),
+        (json!({"RUNNER": "minicpm-omni", "MODEL_FILE": picked}), omni, "mini/keeper", "planned"),
+        (json!({"RUNNER": "minicpm-omni", "MODEL_FILE": picked}), "mini/other/audio", "mini/other/sound", "planned"),
+        (json!({"RUNNER": "vllm", "MODEL_FILE": kept}), draft, "elm/maker/default/more/d.gguf", "whole-folder"),
+        (json!({"RUNNER": "vllm", "MODEL_FILE": kept}), "elm/maker/default/more", "elm/maker/default/less", "whole-folder"),
+        (json!({"RUNNER": "vllm", "MODEL_FILE": "oak"}), draft, "elm/maker/default/more/d.gguf", "whole-folder"),
+        (json!({"RUNNER": "vllm", "MODEL_FILE": kept}), kept, "elm/maker/BF16", "planned"),
+        (json!({"RUNNER": "vllm", "MODEL_FILE": kept}), "elm/maker", "elm/keeper", "planned"),
+    ] {
+        rig.a_stopped_cell_with(config.clone());
+        let refused = plan(&rig, &[from], "local", to, &[]).err();
+        let said = refused.as_ref().map_or("planned", |refused| refused.code.as_str());
+        assert_eq!(said, want, "{config}: {from} as {to}");
+        let cells = refused.map(|refused| refused.cells).unwrap_or_default();
+        assert_eq!(cells.len(), usize::from(want != "planned"), "it names the build: {config}");
+    }
+}
+
+/// Issue #768: a line may name a copy of a library's file elsewhere on its machine, and the name tells the file where no other bears it. The rows of a library
+/// count the names of them all and said that nobody needs either of two; a rename and a move counted those of the models folder alone, and said of the same file
+/// that a running build reads it. Each asks as the list the file stands in does: a file of the models folder is told among its own.
+#[test]
+fn a_file_told_by_its_name_is_told_to_a_rename_as_its_own_list_tells_it() {
+    let rig = rig("rename-by-name");
+    let (one, two, lone) = ("M/a/one/twin.gguf", "M/b/two/twin.gguf", "M/a/only/lone.gguf");
+    for rel in [one, two, lone, "M/a/far/solo.gguf"] {
+        rig.put_library(rel, &blob(4, 1));
+    }
+    rig.put_local("L/a/near/solo.gguf", &blob(4, 1));
+    let words = "--draft /home/user/twin.gguf --lora /home/user/lone.gguf --more /home/user/solo.gguf";
+    rig.a_running_cell_with(json!({"RUNNER": "llama-server", "EXTRA_ARGS": words}));
+    let mut rows = StoreRegistry::of(&rig.app).library_files(true, true);
+    ModelGc::of(&rig.app).name_libraries(&mut rows);
+    let needed = |rel: &str| {
+        let rows = rows.iter().flat_map(|library| library["files"].as_array().unwrap());
+        rows.filter(|row| row["path"] == rel).any(|row| row["referencedBy"] == json!(["box:c3f9a02b1"]))
+    };
+    for (rel, to, want) in [
+        (one, "M/a/one/t.gguf", "planned"),
+        (two, "M/b/two/t.gguf", "planned"),
+        ("M/a/far/solo.gguf", "M/a/far/s.gguf", "planned"),
+        (lone, "M/a/only/l.gguf", "in-use"),
+    ] {
+        assert_eq!(needed(rel), want == "in-use", "the row of {rel}");
+        assert_eq!(refusal(&rig, &[rel], LIBRARY, to, &[]), want, "a rename of {rel}");
+        let moved = MovePlanner::of(&rig.app).plan(&[json!(rel)], "local", &BTreeSet::new(), Some(LIBRARY), None);
+        assert_eq!(moved.err().is_some_and(|refused| refused.code == "in-use"), want == "in-use", "a move of {rel}");
+    }
+    let list = ModelGc::of(&rig.app).list_unused();
+    let row = list["files"].as_array().unwrap().iter().find(|row| row["path"] == "L/a/near/solo.gguf").unwrap();
+    assert_eq!(row["referencedBy"], json!(["box:c3f9a02b1"]), "one of its name in the models folder, as before");
+    assert_eq!(refusal(&rig, &["L/a/near/solo.gguf"], "local", "L/a/near/s.gguf", &[]), "in-use");
+}
+
+/// Issue #768: a stopped build that finds a file by its copy elsewhere is asked too. Under another name the file would be nobody's, for the clean-up to offer; in
+/// another folder it is told by the same name. Of two files of one name neither is told, and both are renamed.
+#[test]
+fn a_file_a_stopped_build_is_told_by_the_name_of_keeps_that_name() {
+    let rig = rig("rename-name-stopped");
+    let (lone, twins) = ("M/a/only/lone.gguf", ["M/a/one/twin.gguf", "M/b/two/twin.gguf"]);
+    for rel in twins.into_iter().chain([lone]) {
+        rig.put_library(rel, &blob(4, 1));
+    }
+    let words = "--draft /home/user/twin.gguf --lora /home/user/lone.gguf";
+    rig.a_stopped_cell_with(json!({"RUNNER": "llama-server", "EXTRA_ARGS": words}));
+    for (from, to, want) in [
+        (lone, "M/a/only/l.gguf", "own-words"),
+        (lone, "M/a/other/lone.gguf", "planned"),
+        ("M/a/only", "M/a/other", "planned"),
+        (twins[0], "M/a/one/t.gguf", "planned"),
+    ] {
+        assert_eq!(refusal(&rig, &[from], LIBRARY, to, &[]), want, "{from} as {to}");
+    }
 }
 
 #[test]

@@ -114,6 +114,19 @@ IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 st.setState({ config: {} });
+// The page's timers wait for a pin, not for the clock on the wall (issue #772). While a model downloads the page asks about it again in 1.2 s.
+// A pass over the pins is over sooner, but on a busy computer the process can stand for a second: the timer of one pin then went off inside
+// another, and its question stood among the requests that pin counts. A pin about the timers lets them go off itself, by ring().
+class HeldTimers {
+  constructor() { this.waiting = new Map(); this.last = 0; }
+  set(run, ms) { this.waiting.set(++this.last, { run, ms }); return this.last; }
+  clear(id) { this.waiting.delete(id); }
+  forget() { this.waiting.clear(); }
+  delays() { return [...this.waiting.values()].map((one) => one.ms); }
+  async ring() { const due = [...this.waiting.values()]; this.forget(); for (const one of due) await one.run(); await settle(); }
+}
+const timers = new HeldTimers();
+globalThis.setTimeout = (run, ms) => timers.set(run, ms); globalThis.clearTimeout = (id) => timers.clear(id);
 const docListeners = {}; document.addEventListener = (t, fn) => { (docListeners[t] ||= []).push(fn); };
 document.body = { dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, appendChild() {}, contains: () => false };
 globalThis.__boxes = []; globalThis.__openBranches = [];
@@ -167,7 +180,7 @@ const boot = async (files = FILES(), disk = { ok: true, freeGb: 120 }, fresh = u
   if (jobs !== undefined) globalThis.__fetchReply["/api/hf/download/jobs"] = jobs;
   for (const fn of docListeners.DOMContentLoaded) await fn(); await settle(); globalThis.__fetchCalls.length = 0;
 };
-const reset = () => { globalThis.__fields = Object.fromEntries(IDS.map((id) => [id, mkEl(id === "mdlTree" ? _wipeScroll : null)])); globalThis.__boxes = []; globalThis.__openBranches = []; st.ui.pendingConfirm = null;
+const reset = () => { timers.forget(); globalThis.__fields = Object.fromEntries(IDS.map((id) => [id, mkEl(id === "mdlTree" ? _wipeScroll : null)])); globalThis.__boxes = []; globalThis.__openBranches = []; st.ui.pendingConfirm = null;
   ModelFitsReading.PAGE.fits = null; globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = { "/api/auth/me": { enabled: false }, "/api/engine-catalog": { ok: true, engines: [] } }; globalThis.__stubReturns = { "dialogs.appConfirm": async () => true,
   // The stores band is a module of its own; a pin that does not care about it
   // still needs the shape the page talks to.
@@ -382,6 +395,17 @@ PINS = [
      'return [first, tree().includes("1.00 GB / 4.00 GB"), F().mdlFreshStamp.textContent]; })()',
      '[true,true,"downloading… 25%"]',
      'страница не помнит загрузки, а СПРАШИВАЕТ их: после перезагрузки те же полосы, и общий итог в строке отметки вместо времени сверки'),
+    ("a_download_is_asked_about_by_one_timer_until_it_is_over", '',
+     r"""await (async () => { const path = "qwen/Qwen/Q4/qwen-q4.gguf", FRESH = { ok: true, checkedAt: 1786000000, repos: {}, prev: {}, watch: {} };
+       const jobs = (gb, done) => ({ ok: true, jobs: [{ done, status: done ? "done" : "running", filePaths: [path], current_path: path, current_idx: 0, file_bytes_done: gb * 2 ** 30, file_bytes_total: 4 * 2 ** 30 }] });
+       await boot(FILES(), { ok: true, freeGb: 120 }, FRESH, jobs(1, false)); await boot(FILES(), { ok: true, freeGb: 120 }, FRESH, jobs(1, false)); const armed = timers.delays();
+       globalThis.__fetchReply["/api/hf/download/jobs"] = jobs(3, false); await timers.ring();
+       const goes = [calls().map((c) => c.path), timers.delays(), F().mdlFreshStamp.textContent];
+       globalThis.__fetchReply["/api/hf/download/jobs"] = jobs(4, true); globalThis.__fetchCalls.length = 0; await timers.ring();
+       return { armed, goes, over: [calls().map((c) => c.path), timers.delays(), tree().includes("data-dl-path")] }; })()""",
+     json.dumps({"armed": [1200], "goes": [["/api/hf/download/jobs"], [1200], "downloading… 75%"], "over": [["/api/hf/download/jobs"] + PAGE_READS, [], False]}),
+     "#772: пока загрузка идёт, страница спрашивает о ней снова через 1,2 с, одним таймером, хотя нарисована дважды; спрашивает только о загрузках и ставит следующий таймер. "
+     "Negative: загрузка кончилась — страница один раз перечитывает себя и больше не спрашивает"),
     ("a_stalled_download_says_so_instead_of_frozen_percent", '',
      'await (async () => { const jobs = { ok: true, jobs: [{ done: false, status: "interrupted", filePaths: ["qwen/Qwen/Q4/qwen-q4.gguf"], current_path: "qwen/Qwen/Q4/qwen-q4.gguf", current_idx: 0, file_bytes_done: 2 ** 30, file_bytes_total: 4 * 2 ** 30 }, '
      '{ done: false, status: "running", filePaths: ["qwen/Qwen/Q8/qwen-q8.gguf", "llama/Meta/Q4/l-q4.gguf"], current_path: "qwen/Qwen/Q8/qwen-q8.gguf", current_idx: 0, file_bytes_done: 1, file_bytes_total: 2 }] }; '

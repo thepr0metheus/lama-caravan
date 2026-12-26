@@ -20,7 +20,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-/// What follows a rename inside a store: the saved cells' words for their files, and who reads at a place.
+/// What follows a rename inside a store: the saved cells' words for their files, who reads at a place, and whom it would leave without a file.
 mod rename;
 
 /// Who names a listed model, for this disk's listing and a library's alike.
@@ -58,6 +58,8 @@ pub(super) mod tests;
 /// The view.
 pub struct ModelGc<'app> {
     app: &'app App,
+    /// Whether it is asked of a library's files, and not of the models folder's (`of_store`).
+    of_library: bool,
 }
 
 /// What cells name, and who names it.
@@ -73,6 +75,8 @@ pub struct References {
     pub cells: usize,
     /// The cells whose start nobody here reads (`OwnStart`, #768): what lies beside a file their texts name is theirs too.
     unread: BTreeSet<String>,
+    /// The files they may mean by a name alone, and the folders of those.
+    meant: Vec<own_start::Meant>,
     /// Those of them whose model lies at the top of the library, in no folder: every file there is beside it.
     loose: BTreeSet<String>,
     /// The files and the links of the library: the names that tell one file alone, and the other paths a file goes by (#768).
@@ -100,7 +104,7 @@ impl<'app> ModelGc<'app> {
 
     /// The view.
     pub fn of(app: &'app App) -> Self {
-        Self { app }
+        Self { app, of_library: false }
     }
 
     /// The group a multi-part GGUF belongs to: its own path when it is whole.
@@ -123,7 +127,7 @@ impl<'app> ModelGc<'app> {
 
     /// Every model path a cell refers to right now, as relative paths, with who names it, and the texts a cell may name a file in.
     pub fn references(&self) -> References {
-        self.references_over(Rc::new(Shelf::of(&self.app.models_dir())))
+        self.references_over(Rc::new(self.shelf()))
     }
 
     /// The same over a walk of the models folder made before: a deletion of many files asks who names each, and walks the folder once (`Deletion`).
@@ -132,13 +136,12 @@ impl<'app> ModelGc<'app> {
         let (config, models_root) = self.launch();
         self.add_declared(&config, References::OWN_CONFIG, &mut found);
         let own_starts = self.app.admin.read(|doc| {
-            found.said.extend(
-                self.texts(doc, &json!({"config": config.to_value()})).map(|texts| (References::OWN_CONFIG.to_string(), texts)),
-            );
+            let own = self.texts(doc, &json!({"config": config.to_value()}), &found.shelf);
+            found.said.extend(own.map(|texts| (References::OWN_CONFIG.to_string(), texts)));
             for (id, slot) in Self::slots(doc) {
                 found.cells += 1;
                 self.add_slot(id, &slot, &models_root, &mut found);
-                found.said.extend(self.texts(doc, &slot).map(|texts| (Self::owner_of(id, &slot), texts)));
+                found.said.extend(self.texts(doc, &slot, &found.shelf).map(|texts| (Self::owner_of(id, &slot), texts)));
             }
             self.own_starts(doc, &models_root)
         });

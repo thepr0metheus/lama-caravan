@@ -7,6 +7,7 @@
     reason = "a helper of a test may stop where it found something wrong"
 )]
 
+use super::rename::left::LeftBehind;
 use super::*;
 use crate::store::topology::Topology;
 use rules::CellId;
@@ -61,6 +62,11 @@ pub(super) fn controller_at(name: &str, now: u64) -> (crate::tests::TestFolder, 
     let folder = crate::tests::TestFolder::new(&format!("gc-{name}"));
     let app = crate::tests::TestApp::with_clock(&folder.path, &[], crate::tests::HandClock::at(now));
     (folder, app)
+}
+
+/// The builds a rename would leave behind.
+pub(super) fn cells(left: Option<LeftBehind>) -> Vec<String> {
+    left.map(|left| left.cells).unwrap_or_default()
 }
 
 pub(super) fn refused(app: &App, files: Value) -> Option<(u16, String)> {
@@ -844,10 +850,14 @@ fn a_gr00t_cell_that_leaves_its_backbone_to_the_line_of_its_engine_names_it_too(
         assert_eq!(said, who, "{config}");
         assert_eq!(refused(&app, json!([BACKBONE])).map(|said| said.0), Some(409), "{config}");
         for from in [BACKBONE, "Cosmos-Reason2-2B/nvidia", "Cosmos-Reason2-2B"] {
-            assert_eq!(gc.left_behind(from, "Renamed-2B", &[]), ["box:c1"], "{from}: its line would say the old path, {config}");
+            assert_eq!(
+                cells(gc.left_behind(from, "Renamed-2B", &[])),
+                ["box:c1"],
+                "{from}: its line would say the old path, {config}"
+            );
         }
-        assert_eq!(gc.left_behind("Other-2B/nvidia/BF16", "Renamed-2B", &[]), Vec::<String>::new(), "negative: {config}");
-        assert_eq!(gc.left_behind("Policy/author/BF16", "Renamed-2B", &[]), Vec::<String>::new(), "a field follows: {config}");
+        assert_eq!(gc.left_behind("Other-2B/nvidia/BF16", "Renamed-2B", &[]), None, "negative: {config}");
+        assert_eq!(gc.left_behind("Policy/author/BF16", "Renamed-2B", &[]), None, "a field follows: {config}");
     }
 }
 
@@ -1172,7 +1182,7 @@ fn a_build_that_waits_on_the_board_needs_the_files_of_its_request() {
     for rel in [model, sight, extra, table, beside] {
         assert_eq!(refused(&app, json!([elsewhere, rel])).map(|said| said.0), Some(409), "{rel}");
     }
-    let left = |from: &str| ModelGc::of(&app).left_behind(from, "Z/maker/Q4", &[]);
+    let left = |from: &str| cells(ModelGc::of(&app).left_behind(from, "Z/maker/Q4", &[]));
     for from in [model, "W/maker", sight, extra, table] {
         assert_eq!(left(from), ["box:c1"], "a rename writes into no request a machine keeps: {from}");
     }

@@ -7,7 +7,7 @@
 import { appConfirm } from "./dialogs.js";
 import { errorWords, t } from "./i18n.js";
 import { IsolatedWords } from "./isolated-words.js";
-import { api, fmtGb, isStale, toast } from "./utils.js";
+import { api, fmtGb, isStale, isUnanswered, toast } from "./utils.js";
 
 /** What goes with the `rows` of a page's list, each as /api/models/unused and /api/hf/local-check say a file: its path in the models folder, its
  *  size, the assemblies that name it (`referencedBy`) and those of them that run on it now (`readBy`). */
@@ -42,11 +42,12 @@ class DeletionPlan {
 class DeletionAnswer {
   constructor(said) { this.said = said; }
 
-  /** What went, a sentence each: the files, their assemblies, the work copies of Strata on the machines (issue #2) and the copies that stayed there. */
+  /** What went, a sentence each: the files, their assemblies, the work copies of Strata on the machines (issue #2) and the copies that stayed there. A folder
+   *  that went in part stayed by its path, and freed what it freed (#768). */
   went() {
     const { deleted, freedGb, cells } = this.said, copies = this.said.strata, removed = copies.filter((copy) => copy.ok === true), left = copies.length - removed.length;
     const gb = removed.reduce((sum, copy) => sum + Number(copy.freedBytes || 0), 0) / 2 ** 30;
-    return [deleted.length && t("gcFreed", { gb: String(freedGb) }), cells.length && t("gcCellsDeleted", { count: String(cells.length) }),
+    return [(deleted.length || freedGb > 0) && t("gcFreed", { gb: String(freedGb) }), cells.length && t("gcCellsDeleted", { count: String(cells.length) }),
       removed.length && t("gcStrataFreed", { count: String(removed.length), gb: gb.toFixed(2) }), left && t("gcStrataKept", { count: String(left) })].filter(Boolean);
   }
 
@@ -55,18 +56,26 @@ class DeletionAnswer {
     return errorWords({ ...row, params: Object.fromEntries(Object.entries(row.params || {}).map(([name, word]) => [name, IsolatedWords.mark(word)])) });
   }
 
-  /** Everything went: one line that passes by. Something stayed: a window that waits for its reader, each path with its reason under it. */
+  /** Everything went: one line that passes by. Something stayed: a window that waits for its reader, each path with its reason under it, and the assemblies that
+   *  were stopped and stay. One of those stays with every file gone too, where its words mean another file of that name (#768): its server is to be started. */
   say(page) {
     const { kept, stopped } = this.said, went = this.went(), idle = stopped.map(({ hostId, cellId }) => `${hostId}:${cellId}`);
-    if (!kept.length) return page.toast(went.join(" · ") || t("gcListChanged"));
+    if (!kept.length && !idle.length) return page.toast(went.join(" · ") || t("gcListChanged"));
+    const head = kept.length ? t("gcKeptTitle") : went.shift();
     const lines = [went.join("\n"), ...kept.map((row) => `${row.path}\n${DeletionAnswer.why(row)}`), idle.length && IsolatedWords.text("gcStoppedKept", { names: idle })].filter(Boolean);
-    return page.tell({ head: t("gcKeptTitle"), lines, paths: [], ok: t("okAction") });
+    return page.tell({ head, lines, paths: [], ok: t("okAction") });
+  }
+
+  /** What is said where no answer came (#768): the controller deletes a large folder for longer than a gateway waits, and goes on to the end. It was called a
+   *  failure, with the model gone from the disk. */
+  static none(error) {
+    return { head: [t("gcNoAnswer"), error.status && `(${error.status})`].filter(Boolean).join(" "), lines: [t("gcNoAnswerMaybe")], paths: [], ok: t("okAction") };
   }
 }
 
 export class ModelDeletion {
   /** `page`: rows() — what is picked, as its list has it now; refresh() — reads that list again; ask({head, lines, paths}) — whether to go on;
-   *  tell({head, lines, paths, ok}) — a window with nothing to answer; toast(words); failed(error) — a request that did not come through; and
+   *  tell({head, lines, paths, ok}) — a window with nothing to answer, until it is closed; toast(words); failed(error) — a request the controller refused; and
    *  `button`, the press the deletion was asked from. */
   constructor(page) { this.page = page; }
 
@@ -81,9 +90,16 @@ export class ModelDeletion {
     if (!(await this.page.ask(plan.question(head)))) return false;
     const { said, error } = await this.send(plan), drawn = this.page.refresh();
     if (said) new DeletionAnswer(said).say(this.page);
+    else if (isUnanswered(error)) await this.unanswered(error);
     else if (!isStale(error)) this.page.failed(error);
     await drawn;
     return isStale(error);
+  }
+
+  /** No answer came, and the deletion may still go on: the list is read once more when the window that says so is closed. */
+  async unanswered(error) {
+    await this.page.tell(DeletionAnswer.none(error));
+    await this.page.refresh();
   }
 
   async send({ files, cells }) {

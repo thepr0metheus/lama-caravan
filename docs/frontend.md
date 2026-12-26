@@ -1424,10 +1424,16 @@ What gives way where the list is short of room: from 1201 px «Status», and the
 where the status stands under the row, the columns stand closer and «What for» gives way, so with two columns of sizes the name keeps all it had.
 A job longer than its column ends in «…».
 
+What does not fit in «Status» goes under and stays whole (issue #772): the marks of the engine IDs (`.model-fits`) and what stands beside them, the button for a
+newer build and the one for the kept one. Only such a row grows, and only as the window asks; a row of a move, and one with what a move or a rename says of
+itself, keeps to one line, so its words never part from their button. An engine ID's name wider than the column goes on inside its mark, on as many lines as it
+asks, and the mark's sign stays whole. Until 2026-12-25 the column cut what was wider than it: at 1440 px in Russian the third mark
+showed 39 of its 66 px and «Откатить · 13.0 GB» 43 of 108.
+
 - Owns: the one observer of the page's list.
 - Key exports: `ModelHeads` (`html({two, library})`, `watch(tree)`).
 - Measured in a real Chrome by `scripts/test_js_models_heads_chrome.py`: six languages, one size column and two, both
-  sides of every width the page changes at.
+  sides of every width the page changes at; and every mark, word and button of «Status», in eleven windows from 320 to 1880 px.
 
 ## models-page.js
 
@@ -1604,7 +1610,8 @@ follows the new path — the assemblies that name it in a field (the listings' `
 since #238, the libraries'; an assembly that names it in its own words or its command, or whose engine's start line
 names it for an empty field (#762), is not rewritten: the
 server refuses the rename with `own-words`, and the window names those assemblies by the answer's `cells`, issue
-#758), and the machines that report a copy (`GET /api/model-stores/copies?path=`
+#758; so it does with `by-link`, for an assembly that finds the model through a link of the library, and `whole-folder`, for one that takes whole the folder
+it lies in, #768), and the machines that report a copy (`GET /api/model-stores/copies?path=`
 reads the record the reports fill: which machines keep a cache and how many of their copies lie at or
 under the path, or `null` where a machine keeps a cache and does not say all it holds), each "not
 known" where it is not. The question is not asked of the board's picture: a read of `/api/topology`
@@ -1644,7 +1651,11 @@ picked, as its list has it now —, `refresh()`, its window (`ask`, `tell`), its
 - The request names the files and the assemblies of the question (`withCells`, a list). An assembly that came to name one of them after the page read
   its list refuses it whole (409, `stale`). The page then reads its list again and asks again under «The list has changed…», until the answer is yes or no.
 - Everything went: one toast in one line — the space, the assemblies, the copies of Strata on the machines. Something stayed: a window that waits
-  for its reader: what went, each path that stayed with the reason under it, and the assemblies stopped for nothing, a paragraph each.
+  for its reader: what went, each path that stayed with the reason under it, and the assemblies stopped for nothing, a paragraph each. An assembly may be
+  stopped and stay with every file gone too, where its words mean another file as well (#768): the window says it, for its server is to be started.
+- No answer came (`isUnanswered`, utils.js; #768): the connection ended, or a gateway answered in the caravan's place, for a large folder takes longer to delete
+  than a gateway waits. The deletion goes on to its end all the same, so this is no failure: a window says that it is not known, and the list is read again when
+  it is closed.
 
 `DialogDeletion` is the same in the shared window and toast (`/models`, `/system`). `/hf` gives it `HfDialog` (hf-dialog.js) and its own toast. The words come from
 the shared dictionary on all three. What `/hf` knows may be as old as the page, so before the first question it reads two things: the disk, and that dictionary in the

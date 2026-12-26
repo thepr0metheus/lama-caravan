@@ -1,13 +1,19 @@
 //! Model quality metadata. Scores from the hub's model cards, the Open LLM Leaderboard, Chatbot Arena and Artificial Analysis; what cannot be fetched is left out, never guessed.
 
+mod aa_page;
 pub mod arena;
+pub mod attempt;
 pub mod benches;
+pub mod cards;
 pub mod catalog;
 pub mod coding;
 pub mod livebench;
+mod naming;
 pub mod osworld;
+mod ours;
 pub mod page;
 pub mod quality;
+mod refresh;
 mod shelf;
 pub mod sources;
 pub mod swebench;
@@ -18,11 +24,11 @@ pub mod terminal;
 use crate::app::App;
 use crate::models::hf::HubBrowser;
 use files::AtomicFile;
-use plumbing::Log;
+use plumbing::{HttpError, Log};
 use quality::{BenchMemory, OpenLeaderboard, QualityIndex};
 use rules::{Coerce, PythonJson};
 use serde_json::{Map, Value, json};
-use shelf::BenchShelf;
+use shelf::{BenchShelf, KeptScores};
 use std::path::PathBuf;
 use std::time::Duration;
 use tables::BenchTables;
@@ -52,22 +58,23 @@ impl<'app> Benchmarks<'app> {
     }
 
     /// A JSON answer, an hour in memory, or `{"_error": words}`.
-    pub(super) fn fetch_json(&self, url: &str, timeout: u64, token: &str) -> Value {
+    pub(super) fn fetch_json(&self, url: &str, timeout: Duration, token: &str) -> Value {
+        self.asked(url, timeout, token).unwrap_or_else(|error| json!({"_error": error.to_string()}))
+    }
+
+    /// The same, or why it did not come.
+    pub(super) fn asked(&self, url: &str, timeout: Duration, token: &str) -> Result<Value, HttpError> {
         let key = format!("{url}{}", if token.is_empty() { "" } else { "|auth" });
         if let Some(hit) = self.memory().json_cache.get(&key, self.app.now(), None) {
-            return hit;
+            return Ok(hit);
         }
         let mut fields = vec![("User-Agent", Self::USER_AGENT.to_string())];
         if !token.is_empty() {
             fields.push(("Authorization", format!("Bearer {token}")));
         }
-        match self.app.http.json("GET", url, &fields, b"", Duration::from_secs(timeout)) {
-            Ok(data) => {
-                self.memory().json_cache.put(key, data.clone(), self.app.now());
-                data
-            }
-            Err(error) => json!({"_error": error.to_string()}),
-        }
+        let data = self.app.http.json("GET", url, &fields, b"", timeout)?;
+        self.memory().json_cache.put(key, data.clone(), self.app.now());
+        Ok(data)
     }
 
     /// A score as the table holds it: a fraction becomes a percent; what is not a number is none.
@@ -112,7 +119,7 @@ impl<'app> Benchmarks<'app> {
             "https://datasets-server.huggingface.co/search?dataset=lmsys%2Fchatbot-arena-leaderboard&config=default&split=train&query={}&limit=5",
             Percent::encode_path(name)
         );
-        let raw = self.fetch_json(&url, 12, &token);
+        let raw = self.fetch_json(&url, Duration::from_secs(12), &token);
         if !raw.is_object() || Coerce::truthy(raw.get("_error")) {
             return out;
         }
@@ -164,6 +171,11 @@ impl<'app> Benchmarks<'app> {
     /// The cached readings, listed once; None when their folder cannot be read.
     fn shelf(&self) -> Option<BenchShelf<'app>> {
         BenchShelf::of(&self.app.paths.bench_cache_dir, &self.memory().dash_run)
+    }
+
+    /// The cached readings' scores by the model they were read from, for the benchmarks page.
+    fn kept(&self) -> KeptScores {
+        KeptScores::on(self.shelf().as_ref())
     }
 
     /// Cached scores of a locally-running model, by a fuzzy match of its name.

@@ -7,8 +7,9 @@ first; a file the controller's own launch config names stays, is named before th
 files and the very assemblies the question named. A refusal `stale` reads the page's list again and asks again, with the assembly
 that came to name a file; a list with nothing left in it is a notice and no request. What came of it is one toast, and a window
 where something stayed: what went, each path that stayed with its reason under it — by its key in the page's language, by the
-controller's own words where it has none —, and the assemblies stopped for nothing. A request that failed is said by the page, and the
-list is read again either way.
+controller's own words where it has none —, and the assemblies stopped for nothing. One stopped that stays with every file gone is a
+window too (#768). A request the controller refused is said by the page, and the list is read again either way; one with no answer may
+have been done, or still go on: a window says so, and the list is read once more when it is closed.
 
 DialogDeletion is the same in the confirm window and the toast that /models and /system share.
 
@@ -74,13 +75,15 @@ TALK, SIGHT, FREE, OWN = "Talk/maker/Q8/talk.gguf", "Talk/maker/Q8/sight.gguf", 
 CHANGED = "The list has changed since this page read it, and nothing was deleted."
 OWN_WORDS = "The controller's own launch config names some of these files; those cannot be deleted here."
 ONE = "Delete 1 model file(s) from the disk? This cannot be undone. (4.00 GB)"
+NO_ANSWER = ("The caravan takes longer to delete a large folder than the connection waits. The deletion may have ended or may still be going: this page cannot see which. "
+             "Wait a minute and close this window: the page then reads the list again.")
 WORK = ["busy", "free", "refresh"]
 
 PINS = [
     ("names_what_goes_and_sends_what_it_named", "",
-     'await deletion([TALK, SIGHT], [gone({ deleted: [TALK.path, SIGHT.path], freedGb: 9, cells: [cell("box", "c1"), cell("gpu", "c2")], stopped: [cell("box", "c1")] })])',
+     'await deletion([TALK, SIGHT], [gone({ deleted: [TALK.path, SIGHT.path], freedGb: 9, cells: [cell("box", "c1"), cell("gpu", "c2")], stopped: [] })])',
      J({"did": [asked(["Delete 2 model file(s) from the disk? This cannot be undone. (9.00 GB)",
-                       "Assemblies that name these files will be deleted too: box:c1 and gpu:c2. Running ones are stopped first."], [TALK, SIGHT]),
+                       "Assemblies that need these files will be deleted too: box:c1 and gpu:c2. Running ones are stopped first."], [TALK, SIGHT]),
                 *WORK, ["toast", "9 GB freed · Assemblies deleted with the files: 2"]],
         "sent": [["POST", {"files": [TALK, SIGHT], "withCells": ["box:c1", "gpu:c2"]}]]}),
      "вопрос называет, сколько файлов и сколько они весят, каждую сборку один раз и что работающие сначала остановятся; один запрос на все файлы, "
@@ -88,11 +91,11 @@ PINS = [
     ("nobody_s_file_and_a_stopped_assembly", "",
      'await (async () => { const free = await deletion([FREE], [gone()]); reset(); const { did } = await deletion([row(FREE.path, 4, ["box:c9"])], [gone()]); return [free, did[0]]; })()',
      J([{"did": [asked([ONE], [FREE]), *WORK, ["toast", "4 GB freed"]], "sent": [["POST", {"files": [FREE], "withCells": []}]]},
-        asked([ONE, "Assemblies that name these files will be deleted too: box:c9."], [FREE])]),
+        asked([ONE, "Assemblies that need these files will be deleted too: box:c9."], [FREE])]),
      "файл ничей: сборок в вопросе нет, в запросе пустой список; negative: стоящая сборка названа, про остановку ни слова"),
     ("declined_asks_the_controller_nothing", "presses = [false];", "await deletion([TALK], [gone()])",
      J({"did": [asked(["Delete 1 model file(s) from the disk? This cannot be undone. (8.00 GB)",
-                       "Assemblies that name these files will be deleted too: box:c1 and gpu:c2. Running ones are stopped first."], [TALK])], "sent": []}),
+                       "Assemblies that need these files will be deleted too: box:c1 and gpu:c2. Running ones are stopped first."], [TALK])], "sent": []}),
      "negative: ответ «нет» — ни запроса, ни перечитывания"),
     ("the_controllers_own_file_stays_and_is_named_before_the_press", "",
      "await (async () => { const some = await deletion([OWN, FREE], [gone()]); reset(); return [some, await deletion([OWN], [gone()])]; })()",
@@ -102,7 +105,7 @@ PINS = [
     ("a_file_named_since_is_asked_about_again_with_its_assembly", "",
      'await deletion([FREE], [STALE, gone({ cells: [cell("box", "c7")] })], [row(FREE.path, 4, ["box:c7"], ["box:c7"])])',
      J({"did": [asked([ONE], [FREE]), *WORK,
-                asked([ONE, "Assemblies that name these files will be deleted too: box:c7. Running ones are stopped first."], [FREE], CHANGED),
+                asked([ONE, "Assemblies that need these files will be deleted too: box:c7. Running ones are stopped first."], [FREE], CHANGED),
                 *WORK, ["toast", "4 GB freed · Assemblies deleted with the files: 1"]],
         "sent": [["POST", {"files": [FREE], "withCells": []}], ["POST", {"files": [FREE], "withCells": ["box:c7"]}]]}),
      "файл назвали после чтения списка: отказ `stale` перечитывает список и, когда он прочитан, спрашивает снова, со сборкой и со словами, что список изменился; второй запрос называет её"),
@@ -113,16 +116,39 @@ PINS = [
      """await deletion([TALK, FREE], [gone({ ok: false, deleted: [FREE.path], cells: [cell("gpu", "c2")], stopped: [cell("box", "c1"), cell("box", "c5")], kept: [
           { path: TALK.path, error: "box:c1 did not stop: …", key: "gcKeptRunning", params: { cells: "box:c1", why: "the machine is silent" } },
           { path: SIGHT.path, error: "named", key: "gcKeptNamed", params: { cells: "box:c8" } },
+          { path: "a/b.gguf", error: "last", key: "gcKeptLast", params: { cells: "box:c6" } },
           { path: OWN.path, error: "Permission denied (os error 13)" }, { path: "x/y.gguf", error: "in words", key: "gcNoSuchWords" }] })])""",
      J({"did": [asked(["Delete 2 model file(s) from the disk? This cannot be undone. (12.0 GB)",
-                       "Assemblies that name these files will be deleted too: box:c1 and gpu:c2. Running ones are stopped first."], [TALK, FREE]), *WORK,
+                       "Assemblies that need these files will be deleted too: box:c1 and gpu:c2. Running ones are stopped first."], [TALK, FREE]), *WORK,
                 told("Not everything was deleted",
                      ["4 GB freed\nAssemblies deleted with the files: 1", f"{TALK}\nnot deleted: box:c1 did not stop — the machine is silent",
-                      f"{SIGHT}\nnot deleted: box:c8 came to name it while the deletion was under way", f"{OWN}\nPermission denied (os error 13)", "x/y.gguf\nin words",
-                      "Stopped, but not deleted, because a file they name stayed: box:c1 and box:c5"])],
+                      f"{SIGHT}\nnot deleted: it came to be needed while the deletion was under way, by box:c8",
+                      "a/b.gguf\nnot deleted: it is the last file of this name, and an assembly finds it by the name: box:c6", f"{OWN}\nPermission denied (os error 13)", "x/y.gguf\nin words",
+                      "Stopped, but not deleted, because a file they need stayed: box:c1 and box:c5"])],
         "sent": [["POST", {"files": [TALK, FREE], "withCells": ["box:c1", "gpu:c2"]}]]}),
      "удалено не всё: окно, а не тост — что ушло, каждый оставшийся путь с причиной под ним (по ключу словами страницы, без ключа и с незнакомым — словами контроллера) "
      "и сборки, которые остановили зря"),
+    ("a_folder_that_went_in_part_says_the_model_is_not_whole", "",
+     """await (async () => { const part = (key, cells) => ({ ok: false, deleted: [], freedGb: 3, cells: [], kept: [{ path: "M/a/ckpt", error: "only a part", key, params: { why: "Permission denied", ...cells } }] });
+          const { did } = await deletion([FREE], [gone(part("gcKeptInPartOf", { cells: "box:c1" }))]); reset(); return [did.at(-1), (await deletion([FREE], [gone(part("gcKeptInPart", {}))])).did.at(-1)]; })()""",
+     J([told("Not everything was deleted", ["3 GB freed", "M/a/ckpt\nonly a part of it was deleted, the disk kept the rest — Permission denied. The model is no longer whole, and these assemblies "
+                                             "may not start with it: box:c1. Delete what is left, or download the model again."]),
+        told("Not everything was deleted", ["3 GB freed", "M/a/ckpt\nonly a part of it was deleted, the disk kept the rest — Permission denied. The model is no longer whole. Delete what is left, "
+                                             "or download the model again."])]),
+     "папка ушла наполовину (#768): сколько освободилось, что модель уже не целая, какие сборки с ней могут не запуститься и что делать дальше; negative: ничьей папке сборок не приписывают"),
+    ("an_assembly_stopped_that_stays_is_a_window_with_every_file_gone", "",
+     'await (async () => { const { did } = await deletion([FREE], [gone({ stopped: [cell("box", "c1")] })]); return did.at(-1); })()',
+     J(told("4 GB freed", ["Stopped, but not deleted, because a file they need stayed: box:c1"])),
+     "все файлы ушли, а сборку остановили и оставили: её слова подходят к другому файлу того же имени (#768) — окно, а не тост: её сервер надо запустить снова"),
+    ("no_answer_is_no_failure", "",
+     """await (async () => { const fetched = globalThis.fetch, seen = [];
+          for (const answer of [async () => new Response("<html>Gateway Time-out</html>", { status: 504, statusText: "Gateway Time-out" }), async () => { throw new TypeError("Failed to fetch"); }]) {
+            reset(); globalThis.fetch = (path, opts) => { __fetchCalls.push({ path, method: opts.method, body: opts.body }); return answer(); };
+            seen.push(await deletion([FREE], [])); }
+          globalThis.fetch = fetched; return seen.map(({ did, sent }) => [did, sent.length]); })()""",
+     J([[[asked([ONE], [FREE]), *WORK, told(f"The caravan did not answer the deletion{status}", [NO_ANSWER]), "refresh"], 1] for status in (" (504)", "")]),
+     "ответа Каравана нет: прокси перед ним перестал ждать или связь оборвалась (#768). Удаление могло дойти до конца, и «не удалось удалить» было неправдой. Окно говорит это, "
+     "а когда его закроют, список прочитан ещё раз; второй раз сам не шлёт"),
     ("nothing_was_there", "", "await deletion([FREE], [gone({ deleted: [], freedGb: 0 })])",
      J({"did": [asked([ONE], [FREE]), *WORK, ["toast", CHANGED]], "sent": [["POST", {"files": [FREE], "withCells": []}]]}),
      "файлов уже не было: не «освобождено 0 GB», а «список изменился»"),
@@ -137,10 +163,10 @@ PINS = [
     ("in_the_page_s_language", "",
      """await (async () => { const said = {}; for (const code of ["ru", "ar"]) { await setLang(code); reset(); said[code] = (await deletion([TALK, OWN], [STALE], [])).did; } await setLang("en");
           return [said.ru[0][1].lines, said.ru.at(-1)[1].head, said.ar[0][1].lines[1]]; })()""",
-     J([["Удалить 1 файл(ов) моделей с диска? Это необратимо. (8.00 GB)", "Вместе с файлами удалятся сборки, которые их указывают: box:c1 и gpu:c2. Работающие сначала будут остановлены.",
+     J([["Удалить 1 файл(ов) моделей с диска? Это необратимо. (8.00 GB)", "Вместе с файлами удалятся сборки, которым они нужны: box:c1 и gpu:c2. Работающие сначала будут остановлены.",
          "Часть файлов указывает собственная конфигурация запуска контроллера — такие здесь удалить нельзя.", OWN],
         "Список изменился после того, как страница его прочла. Ничего не удалено.",
-        "ستُحذف أيضًا التجميعات التي تسمي هذه الملفات: \u2068box:c1\u2069 و\u2068gpu:c2\u2069. تُوقَف العاملة منها أولًا."]),
+        "ستُحذف أيضًا التجميعات التي تحتاج إلى هذه الملفات: \u2068box:c1\u2069 و\u2068gpu:c2\u2069. تُوقَف العاملة منها أولًا."]),
      "слова — на языке страницы; в арабском предложении каждое имя сборки стоит отдельно"),
     ("over_the_shared_window", "",
      """await (async () => { const shown = [], went = []; const toast = { textContent: "", classList: { add() {}, remove() {} } }; globalThis.__fields = { toast };

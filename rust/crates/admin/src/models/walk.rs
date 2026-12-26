@@ -3,6 +3,17 @@
 use rules::StorePath;
 use std::path::{Path, PathBuf};
 
+/// What a walk met at a path and does not go into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Met {
+    /// A file.
+    File,
+    /// A link, to a file or to a folder: it is not gone through.
+    Link,
+    /// A folder that does not read: what lies in it is not known, and that is not nothing (#768).
+    Closed,
+}
+
 /// The walks.
 pub struct Walker;
 
@@ -34,19 +45,25 @@ impl Walker {
         }
     }
 
-    /// Every path under `root` that is no folder, in path order, and whether it is a link: a link to a folder is one of them, and is not gone through.
-    pub fn files(root: &Path) -> Vec<(PathBuf, bool)> {
+    /// Every path under `root` the walk does not go into, in path order, and what it met there.
+    pub fn files(root: &Path) -> Vec<(PathBuf, Met)> {
         let mut out = Vec::new();
         Self::files_in(root, &mut out);
-        out.sort();
+        out.sort_by(|one, other| one.0.cmp(&other.0));
         out
     }
 
-    fn files_in(folder: &Path, out: &mut Vec<(PathBuf, bool)>) {
-        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+    fn files_in(folder: &Path, out: &mut Vec<(PathBuf, Met)>) {
+        let entries = match std::fs::read_dir(folder) {
+            Ok(entries) => entries,
+            // Gone since the folder around it was read, or never there: nothing lies in it.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) => return out.push((folder.to_path_buf(), Met::Closed)),
+        };
+        for entry in entries.flatten() {
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() => Self::files_in(&entry.path(), out),
-                Ok(kind) => out.push((entry.path(), kind.is_symlink())),
+                Ok(kind) => out.push((entry.path(), if kind.is_symlink() { Met::Link } else { Met::File })),
                 // Gone since the folder was read.
                 Err(_) => {}
             }
@@ -178,9 +195,9 @@ mod tests {
             "a link to a folder is not walked; a link to a file and a dead one are found, and the reader looks at them; the upper case is another name"
         );
         assert_eq!(Walker::ending_in(&root.join("nothing-here"), ".gguf"), Vec::<std::path::PathBuf>::new());
-        let files: Vec<(String, bool)> =
-            Walker::files(root).iter().map(|(path, is_link)| (Walker::relative(path, root).unwrap(), *is_link)).collect();
-        let links: Vec<&str> = files.iter().filter(|(_, is_link)| *is_link).map(|(path, _)| path.as_str()).collect();
+        let files: Vec<(String, Met)> =
+            Walker::files(root).iter().map(|(path, met)| (Walker::relative(path, root).unwrap(), *met)).collect();
+        let links: Vec<&str> = files.iter().filter(|(_, met)| *met == Met::Link).map(|(path, _)| path.as_str()).collect();
         assert_eq!(links, ["dead.gguf", "file-link.gguf", "linked"], "every link, and none is gone through");
         assert_eq!(files.len(), 3 + 7, "and every file of any ending: no folder, though its name ends as a file's");
     }

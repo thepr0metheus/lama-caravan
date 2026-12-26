@@ -153,9 +153,9 @@ impl AdminStore {
         self.store.touched()
     }
 
-    /// The file and the document replaced by a settings import's `text`, in one turn of the writers (`Store::replace`).
-    pub fn import(&self, text: &str, stamp: &str) -> std::io::Result<()> {
-        self.store.replace(text, stamp)?;
+    /// The file and the document replaced by what a settings import makes of the document as it stands, `brought`, in one turn (`Store::replace`).
+    pub fn import(&self, stamp: &str, brought: impl FnOnce(&Document) -> String) -> std::io::Result<()> {
+        self.store.replace(stamp, brought)?;
         self.forget_figures();
         self.seed();
         Ok(())
@@ -848,7 +848,7 @@ mod tests {
         for (at, (what, text)) in UnreadCase::broken().into_iter().enumerate() {
             std::fs::write(&case.path, &text).unwrap();
             let admin = case.start();
-            admin.import(&UnreadCase::whole(), &format!("s{at}")).unwrap();
+            admin.import(&format!("s{at}"), |_| UnreadCase::whole()).unwrap();
             assert_eq!(admin.store().unread(), None, "{what}");
             let kept = case.folder.path.join(format!("admin.json.unreadable-s{at}"));
             assert_eq!(std::fs::read_to_string(kept).unwrap(), text, "{what}: the file that did not read is beside");
@@ -867,7 +867,7 @@ mod tests {
         std::fs::write(&case.path, "nobody may read this").unwrap();
         may(&case.path, 0o000);
         let admin = case.start();
-        admin.import(&UnreadCase::whole(), "s").unwrap();
+        admin.import("s", |_| UnreadCase::whole()).unwrap();
         assert_eq!(case.names(), ["admin.json", "admin.json.unreadable-s"]);
         let kept = case.folder.path.join("admin.json.unreadable-s");
         may(&kept, 0o600);
@@ -883,19 +883,19 @@ mod tests {
         // A folder in the file's place is neither copied nor given a second name, not even by root.
         std::fs::create_dir(&case.path).unwrap();
         let admin = case.start();
-        let refused = admin.import(&UnreadCase::whole(), "s").unwrap_err().to_string();
+        let refused = admin.import("s", |_| UnreadCase::whole()).unwrap_err().to_string();
         assert!(refused.contains("admin.json did not read"), "{refused}");
         assert!(admin.store().unread().is_some(), "and everything stays refused");
         assert_eq!(case.names(), ["admin.json"]);
         std::fs::remove_dir(&case.path).unwrap();
         std::fs::write(&case.path, "{").unwrap();
         let admin = case.start();
-        assert!(admin.import("[]", "s").is_err(), "a list is no settings");
+        assert!(admin.import("s", |_| "[]".to_string()).is_err(), "a list is no settings");
         assert_eq!((std::fs::read_to_string(&case.path).unwrap().as_str(), case.names().len()), ("{", 1));
         assert!(admin.store().unread().is_some());
         // Where the write itself would go through, the refusal alone keeps the file: neither a copy nor a second name is free.
         case.folder.takes_no_copy_of("admin.json", "s");
-        let refused = admin.import(&UnreadCase::whole(), "s").unwrap_err().to_string();
+        let refused = admin.import("s", |_| UnreadCase::whole()).unwrap_err().to_string();
         assert!(refused.contains("is not kept beside"), "{refused}");
         assert_eq!(std::fs::read_to_string(&case.path).unwrap(), "{");
         assert!(admin.store().unread().is_some());

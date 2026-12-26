@@ -35,6 +35,11 @@ impl BenchTables {
         FrontierModel { name: "Llama 4 Scout", org: "Meta", slug: "llama-4-scout", aa: 13.5 },
     ];
 
+    /// The index written here of the reference model that is looked up as `slug`.
+    pub fn reference(slug: &str) -> Option<f64> {
+        Self::FRONTIER.iter().find(|model| model.slug == slug).map(|model| model.aa)
+    }
+
     /// `(key, [label, what it measures, its scale, its group, its page])`.
     pub const META: [(&'static str, [&'static str; 5]); 18] = [
         (

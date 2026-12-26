@@ -224,7 +224,19 @@
     }
     .mdl-head { min-height: 32px; border-top: 0; font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; color: var(--faint); }
     .mdl-c-name { display: flex; align-items: center; gap: 8px; min-width: 0; padding-left: calc(var(--lvl, 0) * 18px); }
-    .mdl-c-status { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; font-size: 11.5px; color: var(--muted); }
+    .mdl-c-status { display: flex; align-items: center; gap: 4px 6px; min-width: 0; overflow: hidden; padding-block: 4px; font-size: 11.5px; color: var(--muted); }
+    /* What does not fit beside goes under (issue #772): the marks of a model's
+       engine IDs, and the buttons that bring a file's new build or the one
+       before. None of them can shorten, and the column's edge cut them: the
+       third mark in two, the way back to a letter. The marks stand one by one
+       among the rest, not as a block of their own. */
+    .mdl-c-status:has(> .model-fits, > .mdl-mini.get, > .mdl-mini.prev) { flex-wrap: wrap; }
+    .mdl-c-status > .model-fits { display: contents; }
+    /* An engine ID's name may be wider than the column: it goes on inside its
+       mark, broken inside a word where nothing else fits, and the sign after it
+       stays whole. The corners stay as round as a one-line mark's: rounder ones
+       would cut the first line and the last. */
+    .mdl-c-status .fit-chip { border-radius: var(--ui-r3); white-space: normal; overflow-wrap: anywhere; }
     .mdl-c-size, .mdl-c-age { text-align: right; white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
     .mdl-c-size.lib { color: var(--lib); }
     .mdl-c-age { color: var(--faint); }

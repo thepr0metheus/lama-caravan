@@ -3,9 +3,13 @@
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a helper of a test may stop where it found something wrong")]
 
+use super::super::rename::left::{Left, LeftBehind};
 use super::super::tests::{controller_at, put, refused, spellings, topology};
 use super::super::*;
 use crate::common::stale_copy::StaleCopy;
+use crate::models::store_probe::MARKER_NAME;
+use crate::models::stores::StoreRegistry;
+use crate::models::walk::RelPath;
 
 const MODEL: &str = "Loom-7B-GGUF/weaver/Q4_K_M/loom-Q4_K_M.gguf";
 /// What a program finds beside it by itself: right there, in a folder of its own at any depth, and a checkpoint, which the list says whole.
@@ -21,6 +25,8 @@ const ELSEWHERE: [&str; 4] = [
     "Loom-7B-GGUF/weaver/Q8_0/loom-Q8_0.gguf",
     "Loom-7B-GGUF/weaver/spare.gguf",
 ];
+/// A file that lay beside it, and the library has lost.
+const GONE: &str = "Loom-7B-GGUF/weaver/Q4_K_M/gone.gguf";
 /// The engine ID that starts by a line of its own, and the one that starts by its package.
 const OWN: &str = "E1";
 const PACKAGED: &str = "E2";
@@ -120,7 +126,7 @@ fn a_file_beside_the_model_goes_only_with_the_build_that_needs_it() {
 }
 
 /// The rows of the libraries, the copies the page of Hugging Face asks of and a move are told the same. A rename of the file beside the model
-/// waits for the build that runs, as the model's own does; no text of a stopped one says the path, and nothing is left behind.
+/// waits for the build that runs, as the model's own does; a stopped one would not find the file under another name, and the rename names it.
 #[test]
 fn whoever_asks_of_a_file_beside_the_model_is_told_the_same() {
     let (_folder, app) = library("own-line-asked", LINE);
@@ -144,7 +150,8 @@ fn whoever_asks_of_a_file_beside_the_model_is_told_the_same() {
     );
     assert_eq!((gc.holders(&[ELSEWHERE[2].to_string()]), gc.holders_in(ELSEWHERE[3])), (vec![], vec![]), "negative");
     build(&app, slot, json!({"box": {"lastSeen": 100_000, "llamaNodes": []}}));
-    assert_eq!((gc.holders_in(BESIDE[0]), gc.left_behind(BESIDE[0], "Loom-7B-GGUF/weaver/Q4_K_M/v.gguf", &[])), (vec![], vec![]));
+    let left = Some(LeftBehind { why: Left::WholeFolder, cells: vec!["box:c1".to_string()] });
+    assert_eq!((gc.holders_in(BESIDE[0]), gc.left_behind(BESIDE[0], "Loom-7B-GGUF/weaver/Q4_K_M/v.gguf", &[])), (vec![], left));
 }
 
 /// A rename waits for whoever reads what is renamed, and for no other build of the same folder: the program of one takes all of it, the server of another
@@ -238,6 +245,9 @@ fn a_model_said_in_words_alone_takes_its_folder_too() {
         format!("[/mnt/models/{MODEL},{MODEL}]"),
     ] {
         assert_eq!(words(&said), whole(), "{said}");
+    }
+    for said in [format!("--second /mnt/models/{GONE}"), format!("--second {GONE}"), format!("--second=./{GONE} --top-k 40")] {
+        assert_eq!(words(&said), whole(), "the library lost the file, and what lay beside it is there: {said}");
     }
     put(&app, "Loom-7B-GGUF/weaver/Q4_K_M/two words.gguf", b"weights");
     let all = needed(&app);
@@ -349,6 +359,197 @@ fn a_model_said_by_the_end_of_its_path_takes_every_folder_of_that_end() {
     }
 }
 
+/// Two more files of the name `voice.gguf`: one of them lies beside a model of its own.
+const VOICES: [&str; 2] = ["Fern-2B-GGUF/botanist/Q4_K_M/voice.gguf", "Fern-2B-GGUF/botanist/Q4_K_M/fern.gguf"];
+
+/// A file may be said right behind a folder nobody says, `$DIR/loom.gguf`, and it may be the library's (#768): the file was kept, and what lies beside it went.
+/// Each file of the name may be the one, and what lies beside each is the build's. Said behind a folder by its name, it is a copy elsewhere, with a folder of its own.
+#[test]
+fn a_model_said_right_behind_a_folder_nobody_says_takes_what_lies_beside_it() {
+    let (_folder, app) = library("own-line-behind", "serve {extra} --port {port}");
+    VOICES.iter().for_each(|rel| drop(put(&app, rel, b"weights")));
+    put(&app, &format!("{}/modeling.py", BESIDE[2]), b"");
+    let config = |runner: &str, words: &str| match runner {
+        "custom" => json!({"RUNNER": runner, "COMMAND": format!("serve --port $PORT {words}")}),
+        _ => json!({"RUNNER": runner, "EXTRA_ARGS": words}),
+    };
+    let told = |runner: &str, words: &str| {
+        build(&app, json!({"config": config(runner, words)}), json!({}));
+        needed(&app)
+    };
+    let mut voices: Vec<String> = VOICES.iter().chain(&[ELSEWHERE[1]]).map(|rel| rel.to_string()).chain(whole()).collect();
+    voices.sort();
+    let name = RelPath::name(MODEL);
+    for runner in ["seer", "custom"] {
+        for place in ["$DIR/", "${DIR}", "$(cat dir)/", "../", "../../", "/mnt/*/", "$DIR/x/../", "cd $DIR && serve -m "] {
+            assert_eq!(told(runner, &format!("-m {place}{name}")), whole(), "{runner}: {place}{name}");
+            assert_eq!(told(runner, &format!("-m {place}voice.gguf -v")), voices, "{runner}: {place}voice.gguf: any of the name");
+            assert_eq!(
+                told(runner, &format!("-m {place}none.gguf")),
+                Vec::<String>::new(),
+                "negative: {runner}: {place}none.gguf"
+            );
+        }
+        for (words, want) in [
+            (format!("-m /home/user/{name}"), vec![MODEL.to_string()]),
+            (format!("-m ~/{name}"), vec![MODEL.to_string()]),
+            (format!("-m $DIR/copies/{name}"), vec![MODEL.to_string()]),
+            ("-m $DIR/*.gguf".to_string(), Vec::new()),
+            ("-m $DIR".to_string(), Vec::new()),
+            // Every model that is a folder has files of these names: they tell none.
+            ("-c $HOME/config.json".to_string(), Vec::new()),
+            ("-c ${DIR}modeling.py".to_string(), Vec::new()),
+        ] {
+            assert_eq!(told(runner, &words), want, "negative: {runner}: {words}");
+        }
+        assert_eq!(
+            told(runner, "-m $DIR/model.safetensors"),
+            [BESIDE[2]],
+            "{runner}: a file of weights tells the model it is of"
+        );
+    }
+    assert_eq!(told("llama-server", &format!("-m $DIR/{name}")), [MODEL], "negative: an engine the program knows");
+    put(&app, "loose.gguf", b"weights");
+    put(&app, "loose-voice.gguf", b"weights");
+    assert_eq!(told("seer", "-m $DIR/loose.gguf"), ["loose-voice.gguf", "loose.gguf"], "at the library's top, every file there");
+}
+
+/// Such a build loses nothing for good while another file of the name is there: its record stays when one of them goes, or what lies beside one
+/// (`Owners::for_good`). What lies beside a file it may mean keeps its name, and that file does not leave its folder.
+#[test]
+fn a_build_that_may_mean_another_file_keeps_its_record_and_the_names_beside_each() {
+    let (_folder, app) = library("own-line-behind-goes", "serve {extra} --port {port}");
+    VOICES.iter().for_each(|rel| drop(put(&app, rel, b"weights")));
+    own_build(&app, json!({"RUNNER": "seer", "EXTRA_ARGS": "-m $DIR/voice.gguf"}));
+    let gc = ModelGc::of(&app);
+    let left = |from: &str, to: &str| gc.left_behind(from, to, &[]).map(|left| left.why);
+    let folder = "Fern-2B-GGUF/botanist/Q4_K_M";
+    for (from, to, why) in [
+        (VOICES[1].to_string(), format!("{folder}/fern-2.gguf"), Some(Left::WholeFolder)),
+        (VOICES[1].to_string(), "Fern-2B-GGUF/botanist/Q5/fern.gguf".to_string(), Some(Left::WholeFolder)),
+        (VOICES[0].to_string(), "Fern-2B-GGUF/botanist/Q5/voice.gguf".to_string(), Some(Left::OwnWords)),
+        (VOICES[0].to_string(), format!("{folder}/sound.gguf"), Some(Left::OwnWords)),
+        (ELSEWHERE[2].to_string(), "Loom-7B-GGUF/weaver/Q8_0/loom.gguf".to_string(), None),
+    ] {
+        assert_eq!(left(&from, &to), why, "{from} as {to}");
+    }
+    let saved = || app.admin.read(|doc| doc["topology"]["serverSlots"].as_object().unwrap().len());
+    for (gone, stays) in [(vec![VOICES[1]], 1), (vec![VOICES[0], ELSEWHERE[1]], 1), (vec![BESIDE[0]], 0)] {
+        let error = gc.delete(&json!({"files": gone, "withCells": []})).unwrap_err();
+        assert!(StaleCopy::is(&error) && error.message.contains("box:c1"), "{gone:?}: {}", error.message);
+        let said = gc.delete(&json!({"files": gone, "withCells": ["box:c1"]})).unwrap();
+        assert_eq!((&said["deleted"], saved()), (&json!(gone), stays), "{gone:?}: {said}");
+    }
+}
+
+/// So it is with the name of a link: what lies beside the file it leads to goes, and the build may mean another file of the link's name.
+#[test]
+fn a_build_that_may_mean_another_file_than_a_link_keeps_its_record() {
+    let (_folder, app) = library("own-line-link-goes", "serve {extra} --port {port}");
+    link(&app, "hazel/one.gguf", &format!("../{MODEL}"));
+    for (words, has_another, goes) in [
+        ("-m ../one.gguf", true, false),
+        ("-m ../one.gguf", false, true),
+        ("-m ../hazel/one.gguf", true, true),
+        ("-m /mnt/models/hazel/one.gguf", true, true),
+    ] {
+        put(&app, BESIDE[0], b"weights");
+        let another = put(&app, "pine/one.gguf", b"weights");
+        if !has_another {
+            std::fs::remove_file(another).unwrap();
+        }
+        own_build(&app, json!({"RUNNER": "seer", "EXTRA_ARGS": words}));
+        assert_eq!(refused(&app, json!([BESIDE[0]])).map(|said| said.0), Some(409), "{words}: it is asked of");
+        let said = ModelGc::of(&app).delete(&json!({"files": [BESIDE[0]], "withCells": ["box:c1"]})).unwrap();
+        assert_eq!(said["deleted"], json!([BESIDE[0]]), "{words}: {said}");
+        let is_saved = app.admin.read(|doc| !doc["topology"]["serverSlots"].as_object().unwrap().is_empty());
+        assert_eq!(is_saved, !goes, "{words}, another of the name: {has_another}");
+    }
+}
+
+/// The name of a model's folder may end as a file's does, `loom.big`, in a library elsewhere that the walk of this disk does not see (#768): the build that
+/// reads it needed the folder around it, with every other model there. The rows of the libraries say what is a folder, and so does the last look at each.
+#[test]
+fn a_model_s_folder_of_a_library_elsewhere_is_no_file_whatever_its_name() {
+    let (folder, app) = library("own-line-folder-away", LINE);
+    let (model, near) = ("Loom-7B/weaver/loom.big", "Loom-7B/weaver/near.gguf");
+    own_build(&app, json!({"RUNNER": "seer", "MODEL_FILE": model}));
+    let who = json!(["box:c1"]);
+    let by = |kind: Value| {
+        let mut libraries = vec![json!({"id": "lib-a", "files": [{"path": model, "kind": kind}, {"path": near}]})];
+        ModelGc::of(&app).name_libraries(&mut libraries);
+        libraries[0]["files"].as_array().unwrap().iter().map(|row| row["referencedBy"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(by(json!("safetensors")), [who.clone(), json!([])], "a folder, and what lies beside it is another model");
+    assert_eq!(by(Value::Null), [who.clone(), who], "negative: a file has its folder around it");
+    put(&app, near, b"weights");
+    assert_eq!(needed(&app), [near], "no look at a library told yet what lies there");
+    libraries(&app, &folder, &[("lib-a", &["config.json", "model.safetensors"].map(|file| format!("{model}/{file}")))]);
+    assert_eq!(needed(&app), Vec::<String>::new(), "the last look at the library says it is a folder");
+}
+
+/// Libraries elsewhere, by their ids, each with its files; the caravan has looked at them.
+fn libraries(app: &App, folder: &crate::tests::TestFolder, all: &[(&str, &[String])]) {
+    let mut stores = Vec::new();
+    for (id, files) in all {
+        let root = folder.path.join(id);
+        for file in files.iter().map(|file| root.join(file)) {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"{}").unwrap();
+        }
+        std::fs::write(root.join(MARKER_NAME), json!({"id": id, "name": id}).to_string()).unwrap();
+        stores.push(json!({"id": id, "name": id, "path": root.to_string_lossy()}));
+    }
+    app.admin.saving(|doc| doc.insert("modelStores".to_string(), json!(stores)));
+    StoreRegistry::of(app).library_files(true, true);
+}
+
+/// One path may be a file here, or in one library, and a model's folder in another (#768). The folder was asked of first, and what lies beside the file was nobody's
+/// under the build that reads it. The file is one for whoever asks: the list of this disk, the rows of the libraries, who reads it, a rename; by its own path,
+/// through a link to it, by its name behind a folder nobody says. So it is where that folder is no model itself, and other files lie in it. A folder alone is no file.
+#[test]
+fn a_file_stays_one_where_another_library_has_a_model_s_folder_at_its_path() {
+    let (model, near) = ("ash/both.gguf", "ash/side.gguf");
+    let (whole, around) = (["config.json", "model.safetensors"], ["part.gguf"]);
+    for (at, file_in, folder_in, there) in [
+        ("here", "here", "lib-a", &whole[..]),
+        ("first", "lib-a", "lib-b", &whole),
+        ("last", "lib-b", "lib-a", &whole),
+        ("around", "here", "lib-a", &around),
+        ("nowhere", "", "lib-a", &whole),
+    ] {
+        let (folder, app) = library(&format!("own-line-file-{at}"), "serve --model {model} {extra} --port {port}");
+        link(&app, "pine/one.gguf", "../ash/both.gguf");
+        let of = |store: &str| {
+            let file = (store == file_in).then(|| model.to_string());
+            let folder = there.iter().filter(|_| store == folder_in).map(|file| format!("{model}/{file}"));
+            [near.to_string()].into_iter().chain(file).chain(folder).collect::<Vec<_>>()
+        };
+        of("here").iter().for_each(|rel| drop(put(&app, rel, b"weights")));
+        libraries(&app, &folder, &[("lib-a", &of("lib-a")), ("lib-b", &of("lib-b"))]);
+        let asked = || {
+            let mut rows = StoreRegistry::of(&app).library_files(false, true);
+            ModelGc::of(&app).name_libraries(&mut rows);
+            let rows = rows.iter().flat_map(|library| library["files"].as_array().unwrap()).filter(|row| row["path"] == near);
+            let by: Vec<bool> = rows.map(|row| row["referencedBy"] == json!(["box:c1"])).collect();
+            assert_eq!(by.len(), 2, "{at}: a row of each library");
+            let views = [ModelGc::of(&app), ModelGc::of_store(&app, "library")];
+            let reads = views.iter().map(|gc| !gc.holders(&[near.to_string()]).is_empty());
+            let left = views.iter().map(|gc| gc.left_behind(near, "ash/other.gguf", &[]).is_some());
+            [needed(&app).contains(&near.to_string())].into_iter().chain(by).chain(reads).chain(left).collect::<Vec<_>>()
+        };
+        let (field, words) = (
+            |rel: &str| json!({"RUNNER": "seer", "MODEL_FILE": rel}),
+            |words: &str| json!({"RUNNER": "seer", "EXTRA_ARGS": words}),
+        );
+        let by_name = (file_in == "here").then(|| words("-m $DIR/both.gguf"));
+        for config in [field(model), field("pine/one.gguf"), words("-m /mnt/models/pine/one.gguf")].into_iter().chain(by_name) {
+            own_build(&app, config.clone());
+            assert_eq!(asked(), [!file_in.is_empty(); 7], "the file is in {file_in:?}, the folder in {folder_in}: {config}");
+        }
+    }
+}
+
 /// A link of the library at `rel` that says `to`.
 fn link(app: &App, rel: &str, to: &str) {
     let at = app.models_dir().join(rel);
@@ -430,16 +631,18 @@ fn a_model_read_through_a_link_to_one_file_takes_both_folders() {
         ("elm/two.gguf", "../hazel/one.gguf"),
         ("top.gguf", MODEL),
         ("oak/four.gguf", "../loose.gguf"),
-        ("ash/far.gguf", "/Fern-2B-GGUF/botanist/default/fern.gguf"),
+        ("ash/far.gguf", "/Fern-2B-GGUF/botanist/default/gone.gguf"),
+        ("holly/far.gguf", "/mnt/models/Fern-2B-GGUF/botanist/default/fern.gguf"),
         ("rowan/whole", "../Loom-7B-GGUF/weaver/Q4_K_M"),
         ("pine", "Loom-7B-GGUF/weaver"),
         ("fir/three.gguf", "../pine/Q4_K_M/loom-Q4_K_M.gguf"),
     ] {
         link(&app, rel, to);
     }
-    for rel in ["hazel/near.gguf", "elm/near.gguf", "ash/near.gguf", "oak/near.gguf", "rowan/near.gguf", "loose.gguf"] {
-        put(&app, rel, b"weights");
+    for rel in ["hazel", "elm", "ash", "holly", "oak", "rowan"] {
+        put(&app, &format!("{rel}/near.gguf"), b"weights");
     }
+    put(&app, "loose.gguf", b"weights");
     let said = |rel: &str| {
         [
             json!({"RUNNER": "seer", "MODEL_FILE": rel}),
@@ -454,7 +657,9 @@ fn a_model_read_through_a_link_to_one_file_takes_both_folders() {
         ("pine/Q4_K_M/loom-Q4_K_M.gguf", &all, &[]),
         ("fir/three.gguf", &all, &["fir/three.gguf"]),
         ("oak/four.gguf", &none, &["loose.gguf", "oak/near.gguf", "oak/four.gguf", "top.gguf"]),
+        // It leads out of the library, and nothing here lies at the end of its path.
         ("ash/far.gguf", &none, &["ash/near.gguf"]),
+        ("holly/far.gguf", &none, &[ELSEWHERE[0], "holly/near.gguf"]),
         ("rowan/whole", &all, &[]),
     ] {
         for config in said(rel) {

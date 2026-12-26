@@ -736,7 +736,7 @@ export class HfPage {
       ask: (question) => show(question, hfT("deleteWord"), true),
       tell: (notice) => show(notice, notice.ok, false),
       toast: (words) => this.toast(words),
-      failed: (error) => this.toast(hfT("deleteFailed", { err: error.status ? error.message : hfT("networkError") })),
+      failed: (error) => this.toast(hfT("deleteFailed", { err: error.message })),
     });
     deletion.hold(true);
     await Promise.all([refresh(), initLanguage(hfText.lang)]);

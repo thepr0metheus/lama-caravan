@@ -4,6 +4,8 @@
 
 use super::*;
 use crate::models::moves::follow::MoveFollow;
+use crate::models::walk::Walker;
+use rules::StorePath;
 
 #[cfg(not(feature = "half_two"))]
 #[cfg(test)]
@@ -33,7 +35,8 @@ impl<'app> Mover<'app> {
             }
             (true, false) => {
                 // Asked again just before the path changes: a cell may have started since the plan, or taken the path into its own words.
-                if let Some(refused) = MoveFollow::of(self.app).held(&from, &to, &[]) {
+                let kind = Coerce::text(self.locked().source.get("kind"));
+                if let Some(refused) = MoveFollow::of(self.app).held(&kind, &from, &to, &self.around(&root, &from)) {
                     self.close(item, "skipped", &refused.code, &refused.cells.join(", "));
                     return Ok(());
                 }
@@ -50,6 +53,15 @@ impl<'app> Mover<'app> {
         }
         self.close(item, "done", "", "");
         Ok(())
+    }
+
+    /// The models that lie at `from`, and all that lies beside it, as the disk says it now: a listing says the models alone, and a build may take more than them
+    /// from beside its own (#768).
+    fn around(&self, root: &Path, from: &str) -> Vec<String> {
+        let formats = self.app.runners.weight_formats();
+        let Some(folder) = root.join(from).parent().map(Path::to_path_buf) else { return Vec::new() };
+        let there = Walker::files(&folder).into_iter().filter_map(|(path, _)| Walker::relative(&path, root));
+        there.filter(|rel| !StorePath::lies_in(rel, from) || formats.walked(rel)).collect()
     }
 
     /// The one rename, the folders on the way made first; `false` when the item closed instead. Another disk inside the store is no rename:

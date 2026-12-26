@@ -4,7 +4,7 @@ use super::adapter_assets::AdapterAssets;
 use super::model_cache::{ModelCache, ShelfNeed};
 use super::on_demand::OnDemandGroups;
 use super::reports::FleetReads;
-use super::scout::ScoutCall;
+use super::scout::{ScoutCall, Unmet};
 use super::server_cells::{BuildSave, ServerCells};
 use crate::app::App;
 use crate::config::builder::{CellCommand, FoundFiles};
@@ -309,16 +309,21 @@ impl<'app> ScoutStart<'app> {
 
     /// A stop forwarded to the machine's scout.
     pub fn stop(&self, body: &Value) -> Result<Value, AppError> {
+        self.stop_heard(body).map_err(|unmet| unmet.refusal)
+    }
+
+    /// The same, and a failure says whether the machine is silent (`ScoutCall::post_heard`).
+    pub fn stop_heard(&self, body: &Value) -> Result<Value, Unmet> {
         let host_id = Coerce::stripped(body.get("hostId"));
         if host_id.is_empty() {
-            return Err(AppError::new("hostId is required"));
+            return Err(AppError::new("hostId is required").into());
         }
         let mut stop_body = json!({});
         if let Some(id) = body.get("cellId").and_then(rules::CellId::read) {
             Coerce::put(&mut stop_body, "cellId", json!(id));
         }
         // A process has 15 s to end and what it left 10 more: a shorter wait said "unreachable" of a stop that went on.
-        let result = ScoutCall::of_host(self.app, &host_id)?.post("/api/llama-node/stop", &stop_body, 40)?;
+        let result = ScoutCall::of_host(self.app, &host_id)?.post_heard("/api/llama-node/stop", &stop_body, 40)?;
         let stopped = Coerce::truthy(result.get("ok"));
         // What runs on its cards changed: the machine's word now, not its last report until its next beat (issue #459).
         if stopped {

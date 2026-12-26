@@ -35,6 +35,11 @@ impl WeightEndings {
     /// every config of the fleet a model.
     const KEPT_ASIDE: [&'static str; 6] = [".json", ".yaml", ".yml", ".toml", ".py", ".jinja"];
 
+    /// Whether a file of the name `name` is one of those every model's folder keeps beside its weights: the name tells no model (#768).
+    pub(crate) fn is_kept_aside(name: &str) -> bool {
+        Self::KEPT_ASIDE.iter().any(|ending| name.ends_with(ending))
+    }
+
     /// The words the document keeps, in the order they were saved. A section of a shape this code never writes, and rows that are no
     /// words, give nothing: the page then says the list is empty, as it did before the file was read (#722).
     pub fn stored(doc: &Document) -> Vec<String> {

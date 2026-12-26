@@ -117,3 +117,42 @@ fn a_secret_neither_the_file_nor_the_caravan_holds_is_named() {
     app.admin.save().unwrap();
     assert_eq!(desk.preview_import(&whole).unwrap()["emptied"], json!(["admin-state.hfToken"]));
 }
+
+/// What goes on with the engines' builds is of now, not of the file's day (issue #772): today's restarts and removal of versions stay as they stand, and the
+/// file's own are not brought. The last move and the hidden offer come with the file, as the builds they speak of do.
+#[test]
+fn a_file_brings_no_restart_and_no_removal_of_its_day_and_takes_none_of_now() {
+    let (_folder, app) = caravan("settings-engine-moves");
+    let desk = SettingsBundle::of(&app);
+    let puts = |moves: &Value| {
+        app.admin.saving(|doc| doc.insert("engineMoves".to_string(), moves.clone()));
+        app.admin.save().unwrap();
+    };
+    let stands = || app.admin.read(|doc| doc.get("engineMoves").cloned());
+    let (then, now) = (json!([{"phase": "starting"}]), json!([{"phase": "stopping"}]));
+    let of_its_day = |restarts: &Value| json!({"sierra": {"last": {"at": 1}, "hidden": "0.9.0", "restarts": restarts}});
+    let mut day = of_its_day(&then);
+    day["sierra"]["removal"] = json!({"at": 1});
+    day["tango"] = json!({"restarts": then});
+    puts(&day);
+    let (file, empty) = (desk.export(false).unwrap(), bundle(json!({"admin-state": part(json!({"hfToken": "hf_x"}))})));
+    let today = json!({"sierra": {"last": {"at": 2}, "restarts": now}, "uniform": {"removal": {"at": 2}, "hidden": "3.0"}});
+    let mut both = of_its_day(&now);
+    both["uniform"] = json!({"removal": {"at": 2}});
+    for (file, today, left) in [
+        (&file, &json!({}), Some(json!({"sierra": {"last": {"at": 1}, "hidden": "0.9.0"}}))),
+        (&file, &today, Some(both)),
+        (&empty, &today, Some(json!({"sierra": {"restarts": now}, "uniform": {"removal": {"at": 2}}}))),
+        (&empty, &json!({"sierra": {"last": {"at": 2}}}), None),
+    ] {
+        puts(today);
+        desk.apply(file, "").unwrap();
+        assert_eq!(stands(), left, "over {today}");
+    }
+    puts(&of_its_day(&then));
+    let file = desk.export(false).unwrap();
+    puts(&of_its_day(&now));
+    let told = desk.preview_import(&file).unwrap();
+    let admin = told["changes"].as_array().unwrap().iter().find(|row| row["name"] == "admin-state").unwrap();
+    assert_eq!(admin["action"], "same", "a file that would change nothing else is said to change nothing");
+}

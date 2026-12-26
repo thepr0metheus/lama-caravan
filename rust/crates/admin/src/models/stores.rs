@@ -262,6 +262,23 @@ impl<'app> StoreRegistry<'app> {
         rows
     }
 
+    /// What the last look at each library listed: every path of theirs, and whether a model's folder stands there. A path that is a file in any of them is said as a
+    /// file's, for a build may read that one (`Shelf::is_a_file`). Nothing is looked at for it: what no look has told yet is not in it.
+    pub fn listed(&self) -> BTreeMap<String, bool> {
+        let stores = self.stores();
+        let cache = self.cache();
+        let mut out = BTreeMap::new();
+        for store in stores.iter().filter(|store| store.role == "library") {
+            let Some((_, status, _)) = cache.get(&store.id).filter(|(path, _, _)| *path == store.path) else { continue };
+            for (key, is_folder) in [("entries", false), ("dirs", true)] {
+                for row in status.measured.get(key).and_then(Value::as_array).into_iter().flatten() {
+                    *out.entry(Coerce::text(row.get(0))).or_insert(is_folder) &= is_folder;
+                }
+            }
+        }
+        out
+    }
+
     /// Why nobody has checked what a library's file holds: `unread` — its header has not been read yet, and the pass behind this answer is
     /// reading it; `noheader` — the header was read and says nothing about its tensors, whether because the file is no GGUF the reader knows
     /// or because a tensor is of a kind whose size the reader does not have (`GgufHeader::fits`). Nothing when the header said whether the

@@ -2,8 +2,10 @@
 //! file of this controller's disk (`/api/models/unused`) and for a library's (`/api/model-stores/files`). The models page's question before a
 //! rename names by it the assemblies that follow the path, and most models lie in a library.
 
-use super::texts::Sought;
+use super::texts::{Rest, Sought};
 use super::*;
+use crate::domain::weight_endings::WeightEndings;
+use crate::models::safetensors_header::SafetensorsHeader;
 use crate::models::walk::RelPath;
 use rules::StorePath;
 use std::cell::LazyCell;
@@ -17,12 +19,20 @@ pub struct Owners<'found> {
     found: &'found References,
     /// Who names any part of each split model, by the model's group (`ModelGc::part_group`).
     groups: BTreeMap<String, Vec<String>>,
+    /// Whether a cell counts only where nothing else of the library may be what its words mean (`for_good`).
+    for_good: bool,
 }
 
 impl<'found> Owners<'found> {
     /// Of one reading.
     pub fn of(found: &'found References) -> Self {
-        Self { found, groups: ModelGc::group_owners(&found.owners) }
+        Self { found, groups: ModelGc::group_owners(&found.owners), for_good: false }
+    }
+
+    /// Of one reading, those that lose the path for good when it goes. A cell that says no more than the end of a path, `mmproj.gguf` or `../Q4`, is an owner
+    /// of every file it may mean (`BuildTexts::name`), and loses nothing for good while another of them is there: its record went with another model's file (#768).
+    pub(super) fn for_good(found: &'found References) -> Self {
+        Self { for_good: true, ..Self::of(found) }
     }
 
     /// Who names the file `rel`, as "host:cell": the cells that name it, or — for a part of a split model — those that name any of its parts,
@@ -51,8 +61,34 @@ impl<'found> Owners<'found> {
     /// Who names the model folder `rel` (a checkpoint, a hub's cache): the cells that name the folder itself or something in it, in a field
     /// or in a text. The folder moves and goes whole: a checkpoint's folder that also holds the projector an assembly names was nobody's,
     /// and the projector went with it (#762).
+    ///
+    /// So does a cell that names a copy of a file in it elsewhere on its machine, where the name tells the file (`of_file`, #768). A name every such folder has,
+    /// `config.json`, tells no model, though the library may hold one alone.
     pub fn of_folder(&self, rel: &str) -> Vec<String> {
-        self.with_others(Vec::new(), &self.found.shelf.ways(rel))
+        let shelf = &self.found.shelf;
+        let mut who = self.with_others(Vec::new(), &shelf.ways(rel));
+        let told = LazyCell::new(|| {
+            let names = shelf.names_told_in(rel).into_iter().filter(|name| !WeightEndings::is_kept_aside(name));
+            names.map(Sought::of).collect::<Vec<_>>()
+        });
+        for (owner, texts) in &self.found.said {
+            let says_one = || told.iter().any(|name| texts.say_its_name(name));
+            if !who.contains(owner) && says_one() {
+                who.push(owner.clone());
+            }
+        }
+        who
+    }
+
+    /// Who names a file of weights in a folder around the file `rel` of a machine's own copy of the library: a model of such files is its folder whole, and its
+    /// library may be gone, so that no walk tells it (`MachineCopy`, #768).
+    pub fn of_model_around(&self, rel: &str) -> Vec<String> {
+        let (shelf, sought) = (&self.found.shelf, Sought::of(rel));
+        let is_one =
+            |named: &String| named.ends_with(SafetensorsHeader::ENDING) && StorePath::lies_in(rel, &RelPath::parent(named));
+        let in_a_field = self.found.owners.iter().filter(|(named, _)| is_one(named)).flat_map(|(_, who)| who);
+        let in_a_text = self.found.said.iter().filter(|(_, texts)| texts.name_weights_beside(&sought, shelf));
+        in_a_field.chain(in_a_text.map(|(owner, _)| owner)).cloned().collect()
     }
 
     /// `who`, and every other cell that names something at any of `ways`, the paths one file or folder goes by (`Shelf::ways`): a build may read it
@@ -73,16 +109,23 @@ impl<'found> Owners<'found> {
             who.extend(loose);
         }
         let shelf = &self.found.shelf;
-        let sought: Vec<Sought> = ways.iter().map(|way| Sought::of(way)).collect();
+        let gone = || Rc::new(ways.iter().map(|way| BuildTexts::plain(way)).collect());
+        let rest = self.for_good.then(|| Rest { shelf: Rc::clone(shelf), gone: gone() });
+        let sought: Vec<Sought> = ways.iter().map(|way| Sought::of(way).but_for(rest.clone())).collect();
         // Few builds ask for them.
         let links = LazyCell::new(|| {
             let links = ways.iter().flat_map(|way| shelf.links_beside(way));
-            links.map(|link| Sought::of(&link)).collect::<Vec<_>>()
+            links.map(|link| Sought::of(&link).but_for(rest.clone())).collect::<Vec<_>>()
         });
+        // A file of the name that stays may be the one meant.
+        let is_the_one =
+            |file: &str| rest.as_ref().is_none_or(|Rest { shelf, gone }| !shelf.has_another(file, RelPath::name(file), gone));
         for (owner, texts) in &self.found.said {
             let says_a_link = || links.iter().any(|link| texts.name_as_a_file(link, shelf));
-            let is_beside = || sought.iter().any(|rel| texts.name_beside(rel, shelf)) || says_a_link();
-            let is_needed =
+            let mut meant = self.found.meant.iter().filter(|meant| meant.owner == *owner);
+            let mut is_meant = || meant.any(|meant| there(&meant.folder) && is_the_one(&meant.file));
+            let mut is_beside = || sought.iter().any(|rel| texts.name_beside(rel, shelf)) || says_a_link() || is_meant();
+            let mut is_needed =
                 || sought.iter().any(|rel| texts.hold(rel, shelf)) || self.found.unread.contains(owner) && is_beside();
             if !who.contains(owner) && is_needed() {
                 who.push(owner.clone());
@@ -149,10 +192,11 @@ impl ModelGc<'_> {
 
     /// The libraries' rows with who names each of their models (`Owners::name_libraries`), out of one reading of the saved cells.
     pub fn name_libraries(&self, libraries: &mut [Value]) {
-        let mut found = self.references();
-        let files = libraries.iter().filter_map(|library| library.get("files").and_then(Value::as_array)).flatten();
-        let shelf = Rc::make_mut(&mut found.shelf);
-        files.for_each(|file| shelf.add(&Coerce::text(file.get("path"))));
-        Owners::of(&found).name_libraries(libraries);
+        let mut shelf = Shelf::of(&self.app.models_dir());
+        for file in libraries.iter().filter_map(|library| library.get("files").and_then(Value::as_array)).flatten() {
+            let rel = Coerce::text(file.get("path"));
+            if Coerce::truthy(file.get("kind")) { shelf.add_folder(&rel) } else { shelf.add(&rel) }
+        }
+        Owners::of(&self.references_over(Rc::new(shelf))).name_libraries(libraries);
     }
 }

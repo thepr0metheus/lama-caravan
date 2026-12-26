@@ -243,8 +243,10 @@ NOTICE = ('<div class="hf-confirm-box" role="dialog" aria-modal="true"><div clas
           '<div class="hf-confirm-lines"><p>one &lt;i&gt;</p><p>two</p></div><div class="hf-confirm-actions">'
           '<button type="button" class="hf-confirm-ok primary" data-t="hf-confirm-ok">OK</button></div></div>')
 # What the question of a deletion says (issue #762, model-deletion.js), and the copies the pin's disk holds of the two names.
-ASKED, NAMED = "Delete 3 model file(s) from the disk? This cannot be undone. (25.0 GB)", "Assemblies that name these files will be deleted too:"
+ASKED, NAMED = "Delete 3 model file(s) from the disk? This cannot be undone. (25.0 GB)", "Assemblies that need these files will be deleted too:"
 CHANGED = "The list has changed since this page read it, and nothing was deleted."
+UNANSWERED = ("The caravan takes longer to delete a large folder than the connection waits. The deletion may have ended or may still be going: this page cannot see which. "
+              "Wait a minute and close this window: the page then reads the list again.")
 COPIES = ["g/x/Q8_0/g-Q8_0.gguf", "g/y/Q8_0/g-Q8_0.gguf", "g/x/Q8_0/mmproj-g-bf16.gguf"]
 HEAD = ('<span class="hfp-listhead-count"><span>0 of 0</span></span><span class="hfp-legend" title="Claude Fable 5 64.9\nGPT-5.4 56.8\nGemini 2.5 Flash 20.6\nLlama 4 Scout 13.5">'
         'AA ticks: Claude Fable 5 · GPT-5.4 · Gemini 2.5 Flash · Llama 4 Scout</span><button type="button" class="hfp-link" data-act="frontier" data-t="hf-frontier-open">all 4 ⟦forward⟧</button>')
@@ -913,10 +915,11 @@ PINS = [
         replies[LOCAL_URL(G)] = () => disk(...(calls().some((c) => c[1] === GC) ? ["box:c7"] : []));
         const since = await press(names, [true, false], { __status: 409, error: "the assemblies changed", stale: true }); replies[LOCAL_URL(G)] = disk();
         const some = await press(names, [true, true], { ...gone, ok: false, kept: [{ path: "g/x/Q8_0/g-Q8_0.gguf", error: "Permission denied" }] });
-        const refused = await press(names, [true], { __status: 400, error: "not a gguf" }); throws[GC] = "offline"; const offline = await press(names, [true]); delete throws[GC];
+        const refused = await press(names, [true], { __status: 400, error: "not a gguf" }); doc.els.hfToast.textContent = "";
+        throws[GC] = "offline"; const offline = await press(names, [true]); delete throws[GC];
         replies[LOCAL_URL(G)] = { ok: true, localNames: [], localFiles: {} }; const none = await press(names, []);
-        return [[nothing.asked, nothing.calls], [declined.asked, declined.calls, declined.held], [all.calls, all.held.length, all.toast], since.asked.map((q) => [q[0], q[4].lines[0], q[4].lines[1]]), some.asked[1], [refused.toast, offline.toast],
-          [none.asked, none.calls]]; })()""",
+        return [[nothing.asked, nothing.calls], [declined.asked, declined.calls, declined.held], [all.calls, all.held.length, all.toast], since.asked.map((q) => [q[0], q[4].lines[0], q[4].lines[1]]), some.asked[1], refused.toast,
+          [offline.toast, offline.asked.slice(1), offline.calls.map((c) => c[0])], [none.asked, none.calls]]; })()""",
      J([[[], []],
         [[[ASKED, f"{COPIES[0]}\n{COPIES[1]}\n{COPIES[2]}", "Delete", True, {"lines": [f"{NAMED} box:c1. Running ones are stopped first."], "notice": False}]],
          [["GET", LOCAL_G, None]], [["btn-busy", True, True], ["btn-busy", False, False]]],
@@ -924,11 +927,13 @@ PINS = [
         [[ASKED, f"{NAMED} box:c1. Running ones are stopped first.", None], [CHANGED, ASKED, f"{NAMED} box:c7 and box:c1. Running ones are stopped first."]],
         ["Not everything was deleted", "", "OK", False,
          {"lines": ["25 GB freed\nAssemblies deleted with the files: 1", f"{COPIES[0]}\nPermission denied"], "notice": True}],
-        ["Failed to delete: not a gguf", "Failed to delete: network error"],
+        "Failed to delete: not a gguf",
+        ["", [["The caravan did not answer the deletion", "", "OK", False, {"lines": [UNANSWERED], "notice": True}]], ["GET", "POST", "GET", "GET"]],
         [[[CHANGED, "", "OK", False, {"lines": [], "notice": True}]], [["GET", LOCAL_G, None]]]]),
      "удаление (#762): пустой список — ничего; сначала диск читают заново, кнопка на это время занята; один вопрос — опасное окно с путями всех копий и сборками, которые их указывают; "
      "«нет» — ни одного запроса на удаление; «да» — один запрос в дверь страницы «Модели» на все файлы, с названными сборками, потом диск перечитан, итог — тост; "
-     "файл назвали после чтения — вопрос снова, с этой сборкой; удалено не всё — сообщение с причиной; отказ и сбой сети — тост; файлов уже нет — сообщение без запроса"),
+     "файл назвали после чтения — вопрос снова, с этой сборкой; удалено не всё — сообщение с причиной; отказ — тост; ответа не было — не тост, а окно: удаление могло закончиться, и диск читают ещё раз, когда окно закрыли (#768); "
+     "файлов уже нет — сообщение без запроса"),
     ("delete_asks_in_the_language_the_page_speaks_now", "",
      r"""await (async () => { const names = ["g-Q8_0.gguf"], copies = [{ path: "g/Q8_0/g-Q8_0.gguf", sizeBytes: 12 * GB, referencedBy: [], readBy: [] }];
         await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: names, localFiles: { "g-Q8_0.gguf": { size: 12 * GB, copies } } } }); page.catalog.setResults(REPOS()); await page.select(G); await settle();

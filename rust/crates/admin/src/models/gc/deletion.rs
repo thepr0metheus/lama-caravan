@@ -12,6 +12,7 @@ use super::*;
 use crate::common::misc::Folders;
 use crate::common::stale_copy::StaleCopy;
 use crate::fleet::cell_ops::CellOps;
+use crate::fleet::scout::Unmet;
 use crate::fleet::start::ScoutStart;
 use crate::models::walk::{RelPath, Resolved};
 use plumbing::log::Log;
@@ -105,25 +106,57 @@ impl Picked {
         said.iter().map(one).collect()
     }
 
-    /// Takes it off the disk, with the folders it leaves empty above it, up to `root` (issue #259): what it weighed; none where it was not
-    /// there. A folder is empty by what it holds: a file left in it, a `.part` of an interrupted download too, keeps it.
-    fn remove(&self, root: &Path) -> std::io::Result<Option<i64>> {
-        let gone = if self.is_folder {
-            let size = ModelArtifacts::folder_weight(&self.target).0;
-            std::fs::remove_dir_all(&self.target).map(|()| size)
+    /// Takes it off the disk, with the folders it leaves empty above it, up to `root` (issue #259). A folder is empty by what it holds: a file left in it,
+    /// a `.part` of an interrupted download too, keeps it.
+    fn remove(&self, root: &Path) -> Removed {
+        let held = self.held();
+        let gone = if self.is_folder { std::fs::remove_dir_all(&self.target) } else { std::fs::remove_file(&self.target) };
+        if let Err(error) = gone {
+            return Removed::refused(error, held, self.held());
+        }
+        if let Some(parent) = self.target.parent() {
+            Folders::prune_empty(parent, root);
+        }
+        Removed::Whole(held.size)
+    }
+
+    fn held(&self) -> Held {
+        if self.is_folder {
+            return Held { files: Walker::files(&self.target).len(), size: ModelArtifacts::folder_weight(&self.target).0 };
+        }
+        // absent-ok: a file that is not there weighs nothing.
+        std::fs::symlink_metadata(&self.target).map(|meta| Held { files: 1, size: meta.size() as i64 }).unwrap_or_default()
+    }
+}
+
+/// What lies at a path: how many files and links, a hidden one too, and what they weigh.
+#[derive(Debug, Clone, Copy, Default)]
+struct Held {
+    files: usize,
+    size: i64,
+}
+
+/// What came of taking a path off the disk, with what went weighed.
+#[derive(Debug)]
+enum Removed {
+    /// It was not there.
+    NotThere,
+    Whole(i64),
+    /// Files of the folder are gone, and the disk refused the rest (#768): what stays is no whole model.
+    InPart(i64, std::io::Error),
+    /// The disk refused it, and nothing of it is gone.
+    Nothing(std::io::Error),
+}
+
+impl Removed {
+    /// What a refusal of the disk came to, by what lay there before it and what lies there since.
+    fn refused(error: std::io::Error, before: Held, since: Held) -> Self {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            Self::NotThere
+        } else if since.files < before.files {
+            Self::InPart((before.size - since.size).max(0), error)
         } else {
-            std::fs::symlink_metadata(&self.target)
-                .and_then(|meta| std::fs::remove_file(&self.target).map(|()| meta.size() as i64))
-        };
-        match gone {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
-            Ok(size) => {
-                if let Some(parent) = self.target.parent() {
-                    Folders::prune_empty(parent, root);
-                }
-                Ok(Some(size))
-            }
+            Self::Nothing(error)
         }
     }
 }
@@ -134,10 +167,14 @@ pub(super) struct Deletion<'gc> {
     root: PathBuf,
     /// What lies in the models folder: one walk of it for the whole list, less what went since. The builds are read anew before each file (`stopped_for`).
     shelf: Rc<Shelf>,
+    /// The same as the list was checked over, with all that went since.
+    checked: Rc<Shelf>,
     agreed: Agreed,
     /// How the stop of each assembly went, by "host:cell": whether it ran, or why it did not stop. A machine is asked once, however many of
     /// the files its assembly names.
     stops: BTreeMap<String, Result<bool, String>>,
+    /// The machines that did not answer, each with why: a wait of forty seconds, and one for every assembly of a machine outlasted the page's own (#768).
+    silent: BTreeMap<String, String>,
     asked: usize,
     deleted: Vec<String>,
     freed: i64,
@@ -155,13 +192,15 @@ impl<'gc> Deletion<'gc> {
         let models_dir = gc.app.models_dir();
         let root = std::fs::canonicalize(&models_dir).unwrap_or(models_dir);
         let picks = Picked::all(gc.app, &root, said)?;
-        let shelf = Rc::new(Shelf::of(&gc.app.models_dir()));
+        let shelf = Rc::new(gc.shelf());
         let mut deletion = Self {
             gc,
             root,
+            checked: Rc::clone(&shelf),
             shelf,
             agreed,
             stops: BTreeMap::new(),
+            silent: BTreeMap::new(),
             asked: picks.len(),
             deleted: Vec::new(),
             freed: 0,
@@ -201,30 +240,45 @@ impl<'gc> Deletion<'gc> {
             Err(why) => return self.keep(pick, why),
         };
         match pick.remove(&self.root) {
-            Err(error) => {
-                // A folder may be gone in part.
-                self.shelf = Rc::new(Shelf::of(&self.gc.app.models_dir()));
-                return self.keep(pick, AppError::with_status(error.to_string(), 500));
-            }
-            Ok(None) => {}
-            Ok(Some(size)) => {
+            Removed::NotThere => {}
+            Removed::Whole(size) => {
                 self.deleted.push(pick.rel.clone());
                 self.freed += size;
+            }
+            Removed::InPart(size, error) => {
+                self.freed += size;
+                self.shelf = Rc::new(self.gc.shelf());
+                return self.keep(pick, Self::in_part(&who, &error));
+            }
+            Removed::Nothing(error) => {
+                self.shelf = Rc::new(self.gc.shelf());
+                return self.keep(pick, AppError::with_status(error.to_string(), 500));
             }
         }
         Rc::make_mut(&mut self.shelf).forget(&pick.clean);
         who.iter().for_each(|owner| self.forget(owner));
     }
 
-    /// The assemblies that go with `pick`, none of them running by now; a refusal where one was agreed to by nobody, or did not stop. Who
-    /// names the file is read for each, and once more after a stop: that takes up to forty seconds, and an assembly saved meanwhile may name
-    /// this very file, or one that comes next.
+    /// Why a folder stayed in part, `who` being the assemblies that stay with it: their model is not whole any more.
+    fn in_part(who: &BTreeSet<String>, error: &std::io::Error) -> AppError {
+        let (why, cells) = (error.to_string(), who.iter().map(String::as_str).collect::<Vec<_>>().join(", "));
+        let said = AppError::with_status(format!("only a part of it is gone, and the model is not whole any more: {why}"), 500);
+        if cells.is_empty() {
+            said.said("gcKeptInPart", [("why", why)])
+        } else {
+            said.said("gcKeptInPartOf", [("why", why), ("cells", cells)])
+        }
+    }
+
+    /// The assemblies that go with `pick`, and none that names it is running by now; a refusal where one was agreed to by nobody, or did not stop.
+    /// Who names the file is read for each, and once more after a stop: that takes up to forty seconds, and an assembly saved meanwhile may name
+    /// this very file, or one that comes next. One that may mean another file as well stops and keeps its record (`Owners::for_good`).
     fn stopped_for(&mut self, pick: &Picked) -> Result<BTreeSet<String>, AppError> {
         loop {
-            let who = self.losing(&Owners::of(&self.gc.references_over(Rc::clone(&self.shelf))), pick);
+            let found = self.gc.references_over(Rc::clone(&self.shelf));
+            let who = self.losing(&Owners::of(&found), pick);
             if let Some(against) = self.agreed.against(&who) {
-                let named = AppError::with_status(format!("{against} names it since the deletion was asked for"), 409);
-                return Err(named.said("gcKeptNamed", [("cells", against)]));
+                return Err(self.unasked(pick, against));
             }
             let asked = self.stops.len();
             let runs: Vec<(&str, String)> =
@@ -236,8 +290,20 @@ impl<'gc> Deletion<'gc> {
                 return Err(refused.said("gcKeptRunning", [("cells", cells), ("why", why)]));
             }
             if self.stops.len() == asked {
-                return Ok(who);
+                return Ok(if who.is_empty() { who } else { self.losing(&Owners::for_good(&found), pick) });
             }
+        }
+    }
+
+    /// Why `pick` stays for `against`, whom the question did not name. Files of its name went before it, and what tells it now is the name: it was nobody's
+    /// when the list was checked, and nothing was saved since (`Shelf::is_told_by_name`). Or an assembly came to name it.
+    fn unasked(&self, pick: &Picked, against: String) -> AppError {
+        let found = self.gc.references_over(Rc::clone(&self.checked));
+        match self.agreed.against(&self.losing(&Owners::of(&found), pick)) {
+            None => AppError::with_status(format!("it is the last file of its name, and {against} finds it by the name"), 409)
+                .said("gcKeptLast", [("cells", against)]),
+            Some(named) => AppError::with_status(format!("{named} names it since the deletion was asked for"), 409)
+                .said("gcKeptNamed", [("cells", named)]),
         }
     }
 
@@ -253,7 +319,8 @@ impl<'gc> Deletion<'gc> {
     }
 
     /// The server of `owner` stopped on its machine: whether it ran, or why it did not stop, in the machine's words. A machine that does
-    /// not answer may well be reading, so its silence is no stop; one that is off the board has nobody to ask and no page to stop it from.
+    /// not answer may well be reading, so its silence is no stop, and it is not asked of another; one that is off the board has nobody to ask and no page
+    /// to stop it from.
     fn stop(&mut self, owner: &str) -> Result<bool, String> {
         if let Some(went) = self.stops.get(owner) {
             return went.clone();
@@ -261,8 +328,10 @@ impl<'gc> Deletion<'gc> {
         let (host, cell) = Self::address(owner);
         let went = if host == ModelGc::NO_MACHINE {
             Err(format!("cell {cell} has no machine"))
+        } else if let Some(why) = self.silent.get(host) {
+            Err(why.clone())
         } else {
-            match ScoutStart::of(self.gc.app).stop(&json!({"hostId": host, "cellId": cell})) {
+            match ScoutStart::of(self.gc.app).stop_heard(&json!({"hostId": host, "cellId": cell})) {
                 Ok(said) => {
                     let answer = said.get("result").cloned().unwrap_or(Value::Null);
                     if Coerce::truthy(said.get("ok")) {
@@ -272,8 +341,13 @@ impl<'gc> Deletion<'gc> {
                         Err(words.map_or_else(|| answer.to_string(), |words| Coerce::str_of(Some(words))))
                     }
                 }
-                Err(error) if error.status == 404 => Ok(false),
-                Err(error) => Err(error.message),
+                Err(Unmet { refusal, .. }) if refusal.status == 404 => Ok(false),
+                Err(Unmet { refusal, silent }) => {
+                    if silent {
+                        self.silent.insert(host.to_string(), refusal.message.clone());
+                    }
+                    Err(refusal.message)
+                }
             }
         };
         self.stops.insert(owner.to_string(), went.clone());
@@ -295,8 +369,8 @@ impl<'gc> Deletion<'gc> {
         }
     }
 
-    /// What went and what stayed, as the answer says it: `ok` only when all of the list went. `stopped`: the assemblies that ran and were
-    /// stopped for a file that stayed, so they stay too.
+    /// What went and what stayed, as the answer says it: `ok` only when all of the list went. `stopped`: the assemblies that ran, were stopped and stay, for a
+    /// file that stayed or for one that went while their words may mean another (`Owners::for_good`).
     pub(super) fn answer(&self) -> Value {
         let named = |owner: &String| {
             let (host, cell) = Self::address(owner);

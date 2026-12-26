@@ -244,3 +244,59 @@ fn readiness_already_known_when_the_start_failed_does_not_clear_the_refusal() {
     heard(&yard, NIGHT, ready(43, 115));
     assert!(yard.told()["restarts"].is_null());
 }
+
+impl Yard {
+    fn saved(&self) -> Value {
+        crate::settings::SettingsBundle::of(&self.app).export(false).unwrap()
+    }
+
+    /// `file` loaded over what stands, the report of its machine after that — a record that came from a file waits for one —, and the turns that follow.
+    fn loads(&self, file: &Value, machine: &Machine) {
+        crate::settings::SettingsBundle::of(&self.app).apply(file, "").unwrap();
+        self.stopped();
+        for _ in 0..4 {
+            self.pass(machine, &mut BTreeMap::new());
+        }
+    }
+}
+
+/// A settings file says what is set, not what was under way on its day (#772): that day's restart would start a build that a person stopped since.
+#[test]
+fn a_settings_file_saved_during_a_restart_starts_no_build_stopped_since() {
+    for phase in ["queued", "draining", "starting", "loading"] {
+        let yard = Yard::running(&format!("queue-file-then-{phase}"));
+        yard.phase(phase);
+        let file = yard.saved();
+        let kept = &file["files"]["admin-state"]["content"]["engineMoves"]["sierra"]["restarts"];
+        assert_eq!(kept[0]["phase"], phase, "the condition: the file was saved in the middle of it");
+        yard.moves().stop_by_hand(NIGHT, || Ok(json!({"ok": true}))).unwrap();
+        yard.stopped();
+        assert!(yard.told()["restarts"].is_null(), "the condition: a person's stop ended it");
+        let machine = Machine::new();
+        yard.loads(&file, &machine);
+        assert_eq!(machine.count(), (0, 0), "{phase}");
+        let told = yard.told();
+        assert!(told["restarts"].is_null(), "{phase}: {}", told["restarts"]);
+        assert_eq!(told["last"]["builds"][0]["cellId"], NIGHT, "the file's own last move comes with it");
+    }
+}
+
+/// And it takes away none of now (#772): a build stopped by the caravan for its new version is owed a start, whichever day's settings are loaded meanwhile.
+/// It starts on the engine ID the file says.
+#[test]
+fn a_build_stopped_for_its_restart_starts_over_a_settings_file_of_before() {
+    for (moved, version) in [(false, "0.8.0"), (true, "0.10.0")] {
+        let yard = Yard::new(&format!("queue-file-before-{moved}"));
+        heard(&yard, NIGHT, ready(41, 95));
+        let before = yard.saved();
+        yard.moved(&[NIGHT]);
+        let file = if moved { yard.saved() } else { before };
+        yard.phase("starting");
+        yard.stopped();
+        let machine = Machine::new();
+        yard.loads(&file, &machine);
+        assert_eq!(machine.count(), (0, 1), "moved in the file: {moved}");
+        let said = yard.told()["restarts"][0].clone();
+        assert_eq!((&said["phase"], &said["to"]["version"]), (&json!("loading"), &json!(version)));
+    }
+}

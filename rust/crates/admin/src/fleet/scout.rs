@@ -6,12 +6,15 @@ use crate::domain::host::HostRecord;
 use crate::store::topology::Topology;
 use plumbing::http_client::HttpError;
 use plumbing::log::Log;
-use rules::{AppError, Coerce, GroupCopies, KeptCopies, PythonJson, ScoutTarget};
+use rules::{AppError, Coerce, GroupCopies, PythonJson, ScoutTarget};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use wire::Percent;
+
+mod unmet;
+pub use unmet::Unmet;
 
 /// The fleet token's field: a scout that holds a token asks for it.
 pub struct ScoutAuth;
@@ -254,20 +257,20 @@ impl<'app> ScoutCall<'app> {
         }
     }
 
-    /// Calls the scout; a failure is a legible refusal. A folder that is not left for the copies of models in it is no failure of the machine: that refusal keeps its status, and names them.
+    /// Calls the scout; a failure is a legible refusal (`Unmet::told`).
     pub fn post(&self, path: &str, payload: &Value, timeout: u64) -> Result<Value, AppError> {
-        self.sent(path, payload, timeout, |failure| {
-            if let HttpError::Status(status, body) = &failure
-                && let Some(said) = serde_json::from_str(body).ok().as_ref().and_then(KeptCopies::said)
-            {
-                return AppError { message: self.words_of(&failure), status: *status, said: Some(said) };
-            }
-            let refused = AppError::with_status(self.words_of(&failure), 502);
-            match UnderWay::key(&failure) {
-                Some(key) => refused.said(key, std::iter::empty::<(&str, &str)>()),
-                None => refused,
-            }
-        })
+        self.post_heard(path, payload, timeout).map_err(|unmet| unmet.refusal)
+    }
+
+    /// Calls the scout as `post` does, and a failure says whether the machine is silent: whoever has more to ask of it does not wait for it again (#768).
+    pub fn post_heard(&self, path: &str, payload: &Value, timeout: u64) -> Result<Value, Unmet> {
+        let mut silent = false;
+        let said = self.sent(path, payload, timeout, |failure| {
+            silent = failure.is_silence();
+            Unmet::told(&failure, self.words_of(&failure))
+        });
+        // A scout of before is asked first who it is, and that may be the question nobody answered.
+        said.map_err(|refusal| Unmet { silent: silent || Self::unanswered(&refusal), refusal })
     }
 
     /// Calls the scout as `post` does, and a refusal keeps the status the scout gave it: its caller tells "not now" (409) from "cannot". A scout

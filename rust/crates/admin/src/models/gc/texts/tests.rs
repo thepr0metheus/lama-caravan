@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a helper of a test may stop where it found something wrong")]
 
-use super::super::tests::{controller, controller_at, put, refused, topology};
+use super::super::tests::{cells, controller, controller_at, put, refused, topology};
 use super::*;
 use crate::domain::runner::MODELS_ROOT;
 use crate::store::topology::Topology;
@@ -233,7 +233,10 @@ fn a_folder_said_to_its_end_names_all_that_lies_in_it() {
     let told = |words: &str| {
         needed_by(&app, json!({"RUNNER": "llama-server", "EXTRA_ARGS": format!("--models-dir {words} --top-k 40")}))
     };
-    for root in ["/", "/mnt/models/", "~/models/", "$LIB/", "${LIB}/models/"] {
+    // The folder the start works in may lie above the library's own, or beside it.
+    for root in
+        ["/", "/mnt/models/", "~/models/", "$LIB/", "${LIB}/models/", "./", "./models/", "../models/", "../../mnt/models/"]
+    {
         for end in ["", "/", "/.", "/*", "/$KIND"] {
             assert_eq!(told(&format!("{root}Talk-2B-GGUF{end}")), [HALVES[0], HALVES[1], SIGHT], "{root}…{end}");
         }
@@ -300,11 +303,11 @@ fn a_folder_said_by_its_end_after_an_unknown_place_may_be_any_of_that_end() {
     assert_eq!(told("$SHELF/default/mmproj-*.gguf"), [OTHER, SPACED, SIGHT, FOLDER], "a pattern may be any file there");
     let halves = HALVES.map(str::to_string);
     topology(&app, &[("box", 1, json!({"RUNNER": "llama-server", "EXTRA_ARGS": "--models-dir ../maker/Q4_K_M"}))], json!({}));
-    let left = |from: &str, to: &str, files: &[String]| ModelGc::of(&app).left_behind(from, to, files);
+    let left = |from: &str, to: &str, files: &[String]| cells(ModelGc::of(&app).left_behind(from, to, files));
     assert_eq!(left("Talk-2B-GGUF/maker", "Talk-2B-GGUF/other", &halves), ["box:c1"], "a rename does not write into its words");
     assert_eq!(left("Talk-2B/maker", "Talk-2B/other", &[]), Vec::<String>::new(), "negative");
     topology(&app, &[("box", 1, json!({"RUNNER": "llama-server", "EXTRA_ARGS": "--models-dir ../maker"}))], json!({}));
-    let left = |from: &str, to: &str| ModelGc::of(&app).left_behind(from, to, &[]);
+    let left = |from: &str, to: &str| cells(ModelGc::of(&app).left_behind(from, to, &[]));
     assert_eq!(
         left("Talk-2B-GGUF/maker/Q4_K_M", "Talk-2B-GGUF/maker/Q5"),
         ["box:c1"],
@@ -334,12 +337,29 @@ fn a_step_up_in_a_path_behind_an_unknown_place_is_taken() {
             "maker/Q4_K_M/other/../",
             "maker/Q4_K_M/other/../*",
             "x/../../maker/Q4_K_M",
+            // Each of these letters ends a path in a text, or is of a folder's name.
+            "maker/a,b/../Q4_K_M",
+            "maker/a=b/../Q4_K_M",
+            "maker/a:b;c&d|e/../Q4_K_M",
+            "maker/-old/../Q4_K_M",
+            "maker/Q4 -v2/../Q4_K_M",
+            "maker/a  b/../Q4_K_M",
+            "a,b/../maker/Q4_K_M",
+            "maker/a,b/c=d/../../Q4_K_M",
+            "maker/x/../a,b/../Q4_K_M",
         ] {
             assert_eq!(told(&format!("{place}{path}")), HALVES, "{place}{path}");
         }
         let defaults = format!("{place}maker/default/x/..");
         assert_eq!(told(&defaults), [OTHER, SPACED, SIGHT, FOLDER], "{defaults}: a model that is such a folder too");
-        for above in ["maker/Q4_K_M/..", "maker/Q4_K_M/../", "maker/x/y/../.."] {
+        for above in [
+            "maker/Q4_K_M/..",
+            "maker/Q4_K_M/../",
+            "maker/x/y/../..",
+            "maker/a,b/..",
+            "maker/-old/../a=b/..",
+            "maker/Q4_K_M/$T/../..",
+        ] {
             assert_eq!(told(&format!("{place}{above}")), makers, "{place}{above}: the folder of every maker of the name");
         }
         for none in ["maker/Q4_K_M/../other", "maker/Q4_K_M/../../Q4_K", "other/../Q5", "maker/.."] {
@@ -361,6 +381,225 @@ fn a_step_up_in_a_path_behind_an_unknown_place_is_taken() {
         "../maker/x/../Q4_K_M ../../out",
     ] {
         assert_eq!(told(apart), HALVES, "negative: the step is another path's: {apart}");
+    }
+}
+
+/// A build says its files in more than one text, its own words, its variables and the folder it works in, and any of them may leave a folder open (#768).
+#[test]
+fn a_folder_left_open_in_any_text_of_the_build_is_asked() {
+    let (_folder, app) = library("texts-each");
+    let open = "$SHELF/maker/Q4_K_M";
+    for (words, env, works_in) in [
+        (open, "A=1", "/home/user"),
+        ("--log /tmp/x", &format!("B=/tmp/y\nA={open}")[..], "/home/user"),
+        ("--log /tmp/x", "B=/tmp/y", open),
+        ("--log $LOG/x --models-dir $SHELF/maker/x/../Q4_K_M", "B=/tmp/y", ""),
+    ] {
+        let config = json!({"RUNNER": "custom", "CELL_KIND": "command", "COMMAND": "serve", "EXTRA_ARGS": words, "ENV": env, "WORKDIR": works_in});
+        assert_eq!(needed_by(&app, config.clone()), HALVES, "{config}");
+    }
+    let beside = json!({"RUNNER": "llama-server", "EXTRA_ARGS": "--log $LOG other/Q4_K_M"});
+    assert_eq!(
+        needed_by(&app, beside),
+        Vec::<String>::new(),
+        "negative: a variable is the word before, and no folder of the path"
+    );
+}
+
+/// A build may go to work in a folder nobody says, by a `cd` or by its folder's own field, and name a model from there (#768). A path of two names was taken
+/// for a repository's, and the folder was nobody's. From a folder said by its name the build has that one, with all in it.
+#[test]
+fn a_folder_said_from_a_working_folder_nobody_says_may_be_any_of_that_end() {
+    let (_folder, app) = library("texts-works-in");
+    let of = |command: &str, works_in: &str| {
+        let config = json!({"RUNNER": "custom", "CELL_KIND": "command", "COMMAND": command, "WORKDIR": works_in});
+        needed_by(&app, config)
+    };
+    for (command, works_in) in [
+        ("cd $SHELF && serve --dir maker/Q4_K_M", ""),
+        ("bash -c \"cd $SHELF; serve --dir ./maker/Q4_K_M/\"", ""),
+        ("cd ${SHELF}/ && serve --dir=maker/Q4_K_M --port 1", ""),
+        ("cd .. && serve --dir maker/x/../Q4_K_M", ""),
+        ("serve --dir maker/Q4_K_M", "$SHELF"),
+        ("serve --dir ./maker/Q4_K_M", "$SHELF/"),
+        ("serve maker/Q4_K_M/", "$SHELF/*"),
+        ("cd maker/Q4_K_M && serve .", "$SHELF"),
+        ("cd $SHELF && cd maker/Q4_K_M && serve", ""),
+        // A folder of one name is said as any value is.
+        ("cd $SHELF && serve --dir Q4_K_M", ""),
+        ("cd $SHELF; serve --dir=Q4_K_M; true", ""),
+        ("serve Q4_K_M", "$SHELF"),
+        ("cd Q4_K_M && serve .", "$SHELF"),
+    ] {
+        assert_eq!(of(command, works_in), HALVES, "{command}, in {works_in:?}");
+    }
+    assert_eq!(of("cd $SHELF && serve --mmproj maker/default/mmproj-F16.gguf", ""), [OTHER, SIGHT], "a file, as before");
+    assert_eq!(of("cd $SHELF && serve Talk-2B-GGUF", ""), [HALVES[0], HALVES[1], SIGHT], "a model at the library's top");
+    assert_eq!(of("cd $SHELF && serve 'Small Talk'", ""), [SPACED], "a name with a space in it");
+    let stepping = "cd $SHELF && serve 'Small Talk/maker/x/../default'";
+    assert_eq!(of(stepping, ""), [SPACED, FOLDER], "a model that is a folder is told by its name behind any step up");
+    let known = json!({"RUNNER": "llama-server", "EXTRA_ARGS": "--models-dir Q4_K_M", "WORKDIR": "$SHELF"});
+    assert_eq!(needed_by(&app, known), HALVES, "said in another text than the folder it lies in");
+    for (command, works_in) in [
+        ("serve --dir maker/Q4_K_M", ""),
+        ("serve --dir maker/Q4_K_M", "/home/user"),
+        ("cd /home/user && serve --dir maker/Q4_K_M", ""),
+        ("cd ~ && serve --dir maker/Q4_K_M", ""),
+        ("cd $SHELF && serve --dir other/Q4_K_M", ""),
+        ("cd $SHELF && serve --port 1", ""),
+        ("cd $SHELF && serve /home/user/maker/Q4_K_M", ""),
+        ("serve --dir Q4_K_M", ""),
+        ("serve --dir Q4_K_M", "/home/user"),
+        ("cd $SHELF && serve --dir Q4_K", ""),
+        ("cd $SHELF && serve --Q4_K_M", ""),
+        ("cd $SHELF && serve /home/user/Q4_K_M", ""),
+    ] {
+        assert_eq!(of(command, works_in), Vec::<String>::new(), "negative: {command}, in {works_in:?}");
+    }
+    let own = "/mnt/models/Talk-2B-GGUF/maker/Q4_K_M";
+    assert_eq!(of("serve --dir maker/Q5", own), HALVES, "a folder said by its name is that one");
+}
+
+/// The folder a build goes to work in may be the library's own, or one above it, by whatever name its machine reads it (#768): a word of such a build may be a
+/// folder at the library's top, and nobody here tells it from a name. A build that goes nowhere says a name by one word, and a repository by two.
+#[test]
+fn a_word_of_a_build_that_goes_to_work_in_a_folder_may_be_one_at_the_library_s_top() {
+    let (_folder, app) = library("texts-at-the-top");
+    put(&app, "Loom/config.json", br#"{"architectures": ["LoomForCausalLM"]}"#);
+    put(&app, "Loom/model.safetensors", b"weights");
+    let of = |command: &str, works_in: &str| {
+        let config = json!({"RUNNER": "custom", "CELL_KIND": "command", "COMMAND": command, "WORKDIR": works_in});
+        needed_by(&app, config)
+    };
+    for (command, works_in) in [
+        ("cd /mnt/models && serve Talk-2B-GGUF", ""),
+        ("bash -c 'cd /mnt/models; serve --dir=Talk-2B-GGUF/'", ""),
+        ("serve --dir Talk-2B-GGUF/* --port 1", "/mnt/models"),
+        ("serve --dir ./Talk-2B-GGUF", "~/models"),
+        ("cd Talk-2B-GGUF && serve .", "/mnt/models"),
+        ("serve --dir models/Talk-2B-GGUF", "/mnt"),
+    ] {
+        assert_eq!(of(command, works_in), [HALVES[0], HALVES[1], SIGHT], "{command}, in {works_in:?}");
+    }
+    assert_eq!(of("serve 'Small Talk'", "/mnt/models"), [SPACED]);
+    assert_eq!(of("serve Loom", "/mnt/models"), ["Loom"], "a model that is such a folder");
+    let known = json!({"RUNNER": "llama-server", "EXTRA_ARGS": "--models-dir Loom", "WORKDIR": "/mnt/models"});
+    assert_eq!(needed_by(&app, known), ["Loom"], "said in another text than the folder it lies in");
+    for (command, works_in) in [
+        ("serve Talk-2B-GGUF", ""),
+        ("serve --dir models/Talk-2B-GGUF", ""),
+        ("serve --alias Loom", ""),
+        ("abcd /mnt/models; serve Talk-2B-GGUF", ""),
+        ("serve --Talk-2B-GGUF", "/mnt/models"),
+        ("serve Talk-2B-GGUF-old", "/mnt/models"),
+        ("serve Big-Talk-2B-GGUF", "/mnt/models"),
+        ("serve Talk-2B-GGUF/other", "/mnt/models"),
+        ("serve --dir maker", "/mnt/models"),
+        ("serve --port 1", "/mnt/models"),
+    ] {
+        assert_eq!(of(command, works_in), Vec::<String>::new(), "negative: {command}, in {works_in:?}");
+    }
+    of("serve Talk-2B-GGUF", "/mnt/models");
+    let left = |from: &str, to: &str| cells(ModelGc::of(&app).left_behind(from, to, &[]));
+    assert_eq!(left("Talk-2B-GGUF", "Talk-3B-GGUF"), ["box:c1"], "a rename does not write into its words");
+    assert_eq!(left("Loom", "Loom-2"), Vec::<String>::new(), "negative");
+}
+
+/// A step up from a folder that is a link leads to the folder above the place the link leads to, as a system opens a path; a shell's `cd` goes back by the
+/// words (#768). Nobody here knows which of the two a start is, so the folder by either reading is the build's.
+#[test]
+fn a_step_up_from_a_link_of_the_library_is_taken_by_where_it_leads_too() {
+    let (_folder, app) = library("texts-steps-links");
+    let models = app.models_dir();
+    for (at, to) in [
+        ("hazel/x", "../Talk-2B-GGUF/maker/default"),
+        ("elm", "hazel/x"),
+        ("oak/out", "/home/user/other"),
+        ("oak/away", "/home/user/Talk-2B-GGUF/maker/x"),
+        ("oak/ring", "ring"),
+        ("oak/round", "../fir/round"),
+        ("fir/round", "../oak/round"),
+        ("Q8", "Talk-2B-GGUF"),
+        ("hazel/top", "../oak"),
+        // Its name alone ends the path of another one.
+        ("top", "oak/deep"),
+    ] {
+        std::fs::create_dir_all(models.join(at).parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(to, models.join(at)).unwrap();
+    }
+    put(&app, "Q5/moss.gguf", b"weights");
+    put(&app, "hazel/Q4_K_M/near.gguf", b"weights");
+    put(&app, "oak/Q4_K_M/oak.gguf", b"weights");
+    put(&app, "fir/Q4_K_M/fir.gguf", b"weights");
+    let near = "hazel/Q4_K_M/near.gguf";
+    let told = |words: &str| needed_by(&app, json!({"RUNNER": "llama-server", "EXTRA_ARGS": format!("--dir {words} --x 1")}));
+    let both = [HALVES[0], HALVES[1], near];
+    // By the words this is a folder of the name right behind the place: where nobody says the place, any of them.
+    let every = [HALVES[0], HALVES[1], "fir/Q4_K_M/fir.gguf", near, "oak/Q4_K_M/oak.gguf"];
+    for (root, by_a_link) in
+        [("/mnt/models/", &HALVES[..]), ("", &HALVES), ("/mnt/models/fir/../", &HALVES), ("$SHELF/", &every), ("../", &every)]
+    {
+        assert_eq!(told(&format!("{root}hazel/x/../Q4_K_M")), both, "{root}: by the link, and by the words");
+        assert_eq!(told(&format!("{root}elm/../Q4_K_M")), by_a_link, "{root}: a link to a link");
+        assert_eq!(told(&format!("{root}hazel/x/more/../../Q4_K_M")), both, "{root}: a step back to the link first");
+        assert_eq!(told(&format!("{root}Q8/../Talk-2B-GGUF/maker/Q4_K_M")), HALVES, "{root}: a link at the library's top");
+    }
+    assert_eq!(
+        told("/mnt/models/hazel/x/../../Q4_K_M"),
+        Vec::<String>::new(),
+        "negative: two steps lead to the model's own folder"
+    );
+    assert_eq!(told("/mnt/models/hazel/x/../Q8_0"), Vec::<String>::new(), "negative: no such folder there");
+    for root in ["/mnt/models/", "~/models/", ""] {
+        assert_eq!(told(&format!("{root}hazel/top/../Q5")), ["Q5/moss.gguf"], "{root}: above a folder at the top is the library");
+    }
+    for none in ["oak/out", "oak/away", "oak/ring", "oak/round"] {
+        let by_words = "oak/Q4_K_M/oak.gguf";
+        assert_eq!(told(&format!("/mnt/models/{none}/../Q4_K_M")), [by_words], "{none}: it leads to no place of the library");
+    }
+    assert_eq!(
+        told("/mnt/models/big-hazel/x/../Q4_K_M"),
+        Vec::<String>::new(),
+        "negative: a folder whose name only ends the same"
+    );
+}
+
+/// A link may lead to a folder with another one in it, and a text goes through the first to the second: a step up from there leads above the place the second
+/// leads to, by whatever links it is said. One that goes through a link to the library's root, `fir/far`, leads to such a folder too.
+#[test]
+fn a_step_up_from_a_link_behind_another_one_is_taken_by_where_it_leads_too() {
+    let (_folder, app) = library("texts-steps-links-behind");
+    let models = app.models_dir();
+    for (at, to) in [
+        ("oak/in", "../Talk-2B-GGUF/maker/default"),
+        ("oak/out", "/home/user/other"),
+        ("oak/all", ".."),
+        ("hazel/top", "../oak"),
+        ("fir/more", "../hazel/top"),
+        ("ash/in", "../Talk-2B-GGUF/maker/default"),
+        ("fir/far", "../oak/all/ash"),
+    ] {
+        std::fs::create_dir_all(models.join(at).parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(to, models.join(at)).unwrap();
+    }
+    let by_words = "oak/Q4_K_M/oak.gguf";
+    put(&app, by_words, b"weights");
+    let told =
+        |words: &str| needed_by(&app, json!({"RUNNER": "llama-server", "EXTRA_ARGS": format!("--dir {words}/../Q4_K_M --x 1")}));
+    for root in ["/mnt/models/", "", "$SHELF/", "../"] {
+        for link in ["oak/in", "hazel/top/in", "fir/more/in", "oak/all/oak/in"] {
+            assert_eq!(
+                told(&format!("{root}{link}")),
+                [HALVES[0], HALVES[1], by_words],
+                "{root}{link}: by the link, and by the words"
+            );
+        }
+        for link in ["ash/in", "oak/all/ash/in", "fir/far/in"] {
+            assert_eq!(told(&format!("{root}{link}")), HALVES, "{root}{link}: by the link; nothing lies there by the words");
+        }
+        for none in ["oak/out", "hazel/top/out"] {
+            assert_eq!(told(&format!("{root}{none}")), [by_words], "negative: {root}{none}: it leads to no place of the library");
+        }
     }
 }
 
@@ -449,12 +688,23 @@ fn a_file_said_in_a_model_s_folder_by_the_end_of_its_path_needs_the_folder() {
             for file in ["config.json", "*.json", "$FILE", "{a,b}.json"] {
                 assert_eq!(told(&format!("{place}/{end}/{file}")), VOICES, "{place}/{end}/{file}");
             }
-            for none in
-                ["none.bin", "config.json.old", "y-config.json", "onnx/none.onnx", "old/x.onnx", "../x/config.json", "mod/x.bin"]
-            {
+            for none in [
+                "none.bin",
+                "config.json.old",
+                "y-config.json",
+                "onnx/none.onnx",
+                "old/config.json",
+                "../x/config.json",
+                "mod/x.bin",
+            ] {
                 assert_eq!(told(&format!("{place}/{end}/{none}")), Vec::<String>::new(), "negative: {place}/{end}/{none}");
             }
         }
+        assert_eq!(
+            told(&format!("{place}/voice/old/x.onnx")),
+            [VOICES[1]],
+            "{place}: no such path, and no other file of the name"
+        );
         assert_eq!(told(&format!("{place}/voice/early.bin")), [VOICES[1]], "{place}: in a folder of that name in the folder");
         for none in
             ["config.json", "my-voice/config.json", "voice-2/config.json", "x-voice/model.safetensors", "other/voice/config.json"]
@@ -539,7 +789,11 @@ fn every_door_keeps_the_folder_of_a_file_said_by_the_end_of_its_path() {
         for (voice, holds) in [(VOICES[0], &[][..]), (VOICES[1], &["box:c1"])] {
             assert_eq!(gc.holders(&[voice.to_string()]), holds, "a move of {voice}: {config}");
             assert_eq!(gc.holders_in(voice), holds, "a rename of {voice}: {config}");
-            assert_eq!(gc.left_behind(voice, "Talk-2B/maker/x", &[]), holds, "its words after a rename of {voice}: {config}");
+            assert_eq!(
+                cells(gc.left_behind(voice, "Talk-2B/maker/x", &[])),
+                holds,
+                "its words after a rename of {voice}: {config}"
+            );
         }
         let mut libraries = vec![json!({"id": "lib-a", "files": rows()})];
         libraries[0]["files"].as_array_mut().unwrap().push(json!({"path": "Fern-1B/maker/voice", "kind": "safetensors"}));
@@ -559,7 +813,7 @@ fn every_door_keeps_the_folder_of_a_file_said_by_the_end_of_its_path() {
 fn a_program_said_by_the_end_of_its_folder_s_path_names_no_version() {
     let (_folder, app) = voices("texts-version");
     let names = |words: &str| {
-        let texts = BuildTexts::of([words], app.runners.weight_formats()).unwrap();
+        let texts = BuildTexts::of([words], app.runners.weight_formats(), None).unwrap();
         [texts.name("engines/llama-server/b9999"), texts.name(VOICES[1])]
     };
     for place in ["..", "$BIN", "${BIN}", "llama-server", "$BIN/llama-server", "."] {
@@ -582,8 +836,17 @@ fn a_text_of_more_steps_up_than_are_taken_names_every_file() {
     let mut every = vec![SIGHT, OTHER, SPACED, HALVES[0], HALVES[1], FOLDER];
     every.sort_unstable();
     assert_eq!(reads(&deep(257)), every);
+    // Behind a folder nobody says each path may read on through every one after it: fifty of short names are read, and of long ones they fill the memory.
+    let many = |name: &str| format!("cd $SHELF; serve{}", format!(" {name}/x/../b").repeat(50));
+    assert_eq!(
+        (reads(&many("a")), reads(&many(&"a".repeat(250)))),
+        (Vec::new(), every.iter().map(|rel| rel.to_string()).collect())
+    );
+    // Pages of words are no name of a folder: no path goes on through them, and none of them fills the memory.
+    let pages = "so it goes ".repeat(1000);
+    assert_eq!(reads(&format!("cd $SHELF; serve --say '{pages}' --log x/../y --dir maker/x/../Q4_K_M")), HALVES);
     let words = deep(5000);
-    let texts = BuildTexts::of(["--top-k 40 --log /a", words.as_str()], app.runners.weight_formats()).unwrap();
+    let texts = BuildTexts::of(["--top-k 40 --log /a", words.as_str()], app.runners.weight_formats(), None).unwrap();
     assert!(texts.said.len() < words.len() * 2, "{} bytes are kept of a text of {}", texts.said.len(), words.len());
     assert!(
         texts.name(OTHER) && texts.name("engines/llama-server/b9999"),

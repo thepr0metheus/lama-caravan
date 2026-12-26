@@ -61,7 +61,7 @@ impl<'app> MovePlanner<'app> {
         self.nobody_else_at(source, busy, &root, &from, &to)?;
         let there: Vec<String> =
             files.iter().map(|file| Coerce::text(file.get("path"))).filter(|path| StorePath::lies_in(path, &from)).collect();
-        if let Some(refused) = MoveFollow::of(self.app).held(&from, &to, &there) {
+        if let Some(refused) = MoveFollow::of(self.app).held(source.kind, &from, &to, &there) {
             return Err(refused);
         }
         self.job(source.said(&root), source.said(&root), vec![MoveItem::renamed(&from, &to, folder, size)])

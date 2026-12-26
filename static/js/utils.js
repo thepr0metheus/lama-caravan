@@ -135,6 +135,11 @@ export function isUnread(answer) { return ["settingsUnread", "settingsGone"].inc
  *  settings are a 409 as well and say nothing of the data: a page that answers a conflict in words of its own asks this, never the status alone. */
 export function isConflict(err) { return err?.status === 409 && !isUnread(err.data); }
 
+// Whether nothing of the caravan's came back: the connection ended, or a gateway answered instead (`api` above). What was asked may be done, or still go on.
+export function isUnanswered(err) {
+  return !!err && !err.data;
+}
+
 // The controller's refusal of a request made from an older picture than the one it holds: 409 and `stale`.
 export function isStale(err) {
   return err?.status === 409 && err.data?.stale === true;

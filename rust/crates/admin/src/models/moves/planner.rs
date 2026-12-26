@@ -262,7 +262,7 @@ impl<'app> MovePlanner<'app> {
         let keys = Self::keys_of(&wanted, &files, &source)?;
         let (items, total) = Self::items(&source, &root, &files, &keys, busy)?;
         let held: Vec<String> = MoveItem::source_paths(&items).collect();
-        let reading = ModelGc::of(self.app).holders(&held);
+        let reading = ModelGc::of_store(self.app, source.kind).holders(&held);
         if !reading.is_empty() {
             return Err(StoreRefused::refused(format!("a running cell reads it: {}", reading.join(", ")), "in-use", 409));
         }

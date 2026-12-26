@@ -1,6 +1,8 @@
-//! The two outside tables: the Artificial Analysis index, read from its pages, and the Open LLM Leaderboard, read whole in the background.
+//! The two outside tables: the Artificial Analysis index, read from its list (`quality/list.rs`), and the Open LLM Leaderboard, read whole in
+//! the background.
 
 use super::Benchmarks;
+use super::attempt::Attempt;
 use super::tables::BenchTables;
 use crate::app::App;
 use crate::common::misc::TtlCache;
@@ -13,11 +15,39 @@ use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-/// The index's scores as known; `None` before the first read of the file.
+use list::Listed;
+
+mod list;
+#[cfg(not(feature = "half_two"))]
+#[cfg(test)]
+mod tests;
+
+/// The index's scores as known.
 #[derive(Default)]
 struct IndexMap {
-    scores: Option<Map<String, Value>>,
+    /// Those the site's list gave, by the names they are looked up by. A number written here is no word of the list, and is none of them.
+    scores: Map<String, Value>,
     misses: HashMap<String, f64>,
+    /// Whether the file they are kept in was read.
+    read: bool,
+    /// The site's list as it last came.
+    list: Vec<Listed>,
+    /// The last time it was asked for.
+    tried: Attempt,
+    /// What it said when it did not come the last time; "" when it did.
+    failure: String,
+}
+
+impl IndexMap {
+    /// The score of `slug`: the list's, or else the one written here of a reference model.
+    fn score(&self, slug: &str) -> Option<Value> {
+        self.scores.get(slug).cloned().or_else(|| BenchTables::reference(slug).map(|score| json!(score)))
+    }
+
+    /// Whether `slug` was looked for on the list lately, and had no score there.
+    fn missed(&self, slug: &str, now: f64) -> bool {
+        self.misses.get(slug).is_some_and(|when| now - when < QualityIndex::MISS_TTL)
+    }
 }
 
 /// The leaderboard as read.
@@ -31,11 +61,11 @@ struct Leaderboard {
 /// What these readings keep, and the rules they read by.
 pub struct BenchMemory {
     pub(super) json_cache: TtlCache<String, Value>,
-    html_cache: TtlCache<String, String>,
     frontier: Mutex<Option<(Vec<Value>, f64)>>,
     index: Mutex<IndexMap>,
+    /// The turn of whoever reads the index's list. Never taken under `index`.
+    reading: Mutex<()>,
     board: Mutex<Leaderboard>,
-    pair: Regex,
     pub(super) dash_run: Regex,
     pub(super) repo_tail: Regex,
     pub(super) gguf_tail: Regex,
@@ -60,13 +90,10 @@ impl BenchMemory {
         }
         Ok(Self {
             json_cache: TtlCache::new(Self::URL_TTL),
-            html_cache: TtlCache::new(Self::URL_TTL),
             frontier: Mutex::new(None),
             index: Mutex::default(),
+            reading: Mutex::default(),
             board: Mutex::default(),
-            pair: Regex::new(
-                r#""artificialAnalysisIntelligenceIndex":([0-9.]+)[^}]{0,80}?"detailsUrl":"/models/([a-z0-9.\-]+)""#,
-            )?,
             dash_run: Regex::new(r"[-_]+")?,
             repo_tail: Regex::new(r"(?i)[-_](gguf|q[\d]+|imatrix|exl2)$")?,
             gguf_tail: Regex::new(r"(?i)[-_]gguf$")?,
@@ -110,13 +137,14 @@ pub struct QualityIndex<'app> {
 }
 
 impl<'app> QualityIndex<'app> {
+    /// The source's id in the catalogue.
+    pub(super) const ID: &'static str = "aa";
     const FRONTIER_TTL: f64 = 12.0 * 3600.0;
     const MAP_TTL: f64 = 7.0 * 86400.0;
     const MISS_TTL: f64 = 86400.0;
-    const FETCH_CAP: usize = 12;
-    const PAGE_TIMEOUT: u64 = 20;
-    const BROWSER: &'static str =
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
+    /// The misses in the file the scores are kept in. Until #776 they stood there under `neg` and were of each model's own page: no word of
+    /// the list, they are not read any more.
+    const MISSES: &'static str = "unlisted";
 
     /// The view.
     pub fn of(app: &'app App) -> Self {
@@ -127,62 +155,26 @@ impl<'app> QualityIndex<'app> {
         &self.app.bench
     }
 
-    /// A page, an hour in memory; "" when it did not come.
-    fn page(&self, url: &str) -> String {
-        let memory = self.memory();
-        let key = url.to_string();
-        if let Some(hit) = memory.html_cache.get(&key, self.app.now(), None) {
-            return hit;
-        }
-        let fields = [("User-Agent", Self::BROWSER.to_string())];
-        let fetched = self.app.http.following_with(url, &fields, Duration::from_secs(Self::PAGE_TIMEOUT));
-        let Some(raw) = fetched.ok().and_then(|answer| answer.text(64 << 20).ok()) else {
-            return String::new();
-        };
-        let text = String::from_utf8_lossy(&raw).into_owned();
-        memory.html_cache.put(key, text.clone(), self.app.now());
-        text
-    }
-
-    /// Every `{slug: score}` a page's data holds, the first for a slug kept.
-    fn scores_in(&self, html: &str) -> Map<String, Value> {
-        let mut out = Map::new();
-        for pair in self.memory().pair.captures_iter(html) {
-            let (Some(score), Some(slug)) = (pair.get(1), pair.get(2)) else {
-                continue;
-            };
-            if out.contains_key(slug.as_str()) {
-                continue;
-            }
-            if let Ok(score) = score.as_str().parse::<f64>() {
-                out.insert(slug.as_str().to_string(), json!(Coerce::rounded(score, 1)));
-            }
-        }
-        out
-    }
-
-    fn page_of(&self, slug: &str) -> String {
-        self.page(&format!("https://artificialanalysis.ai/models/{slug}"))
-    }
-
-    /// The index of a model of the hub, from its page.
+    /// The index of a model of the hub, as the site's list has it now.
     pub(super) fn score_of(&self, model_id: &str) -> Option<f64> {
-        let slug = self.memory().slug(model_id, false);
-        self.scores_in(&self.page_of(&slug)).get(&slug).and_then(Value::as_f64)
+        let list = self.listed().ok()?;
+        Listed::scores(&list).get(&self.memory().slug(model_id, false)).and_then(Value::as_f64)
     }
 
     fn frontier_held(&self) -> MutexGuard<'app, Option<(Vec<Value>, f64)>> {
         self.memory().frontier.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The scores of the curated frontier models: `force` reads them now and waits, else what was read, else what is written here.
+    /// The scores of the curated frontier models: `force` has the site's list read now and waits, else what was read, else what is written
+    /// here. So it is with a model the list has no index of, and with all of them when the list does not come.
     pub fn reference_models(&self, force: bool) -> Value {
-        if force {
+        if force && let Ok(list) = self.listed() {
             let results: Vec<Value> = BenchTables::FRONTIER
                 .iter()
                 .map(|model| {
-                    let found = self.scores_in(&self.page_of(model.slug)).get(model.slug).and_then(Value::as_f64);
-                    json!({"name": model.name, "org": model.org, "slug": model.slug, "aa": found.unwrap_or(model.aa)})
+                    let found = list.iter().find(|listed| listed.slug == model.slug).and_then(|listed| listed.index);
+                    let score = found.map_or(model.aa, |index| Coerce::rounded(index, 1));
+                    json!({"name": model.name, "org": model.org, "slug": model.slug, "aa": score})
                 })
                 .collect();
             *self.frontier_held() = Some((results.clone(), self.app.now()));
@@ -200,30 +192,42 @@ impl<'app> QualityIndex<'app> {
         json!({"ok": true, "models": defaults, "source": "default"})
     }
 
-    fn load_map(&self, held: &mut IndexMap) -> Map<String, Value> {
-        let mut seeded: Map<String, Value> =
-            BenchTables::FRONTIER.iter().map(|model| (model.slug.to_string(), json!(model.aa))).collect();
+    /// The scores as known, their file read at the first look. Held for a look, or while a page's scores are put down; never while a page
+    /// is read.
+    fn held(&self) -> MutexGuard<'app, IndexMap> {
+        let mut held = self.memory().index.lock().unwrap_or_else(PoisonError::into_inner);
+        if !held.read {
+            self.load_map(&mut held);
+            held.read = true;
+        }
+        held
+    }
+
+    fn load_map(&self, held: &mut IndexMap) {
         let raw = std::fs::read(&self.app.paths.aa_scores_cache).ok().and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
-        if let Some(raw) = raw {
-            // absent-ok: `raw.get("cached_at", 0)`: a file that does not say when is as old as can be.
-            let cached_at = Coerce::float_or_zero(raw.get("cached_at"));
-            if self.app.now() - cached_at < Self::MAP_TTL {
-                for (slug, score) in Coerce::fields(raw.get("scores").unwrap_or(&Value::Null)) {
-                    seeded.entry(slug).or_insert(score);
-                }
-                for (slug, when) in Coerce::fields(raw.get("neg").unwrap_or(&Value::Null)) {
-                    if let Some(when) = Coerce::float(&when) {
-                        held.misses.entry(slug).or_insert(when);
-                    }
-                }
+        let Some(raw) = raw else {
+            return;
+        };
+        // absent-ok: `raw.get("cached_at", 0)`: a file that does not say when is as old as can be.
+        let cached_at = Coerce::float_or_zero(raw.get("cached_at"));
+        if self.app.now() - cached_at >= Self::MAP_TTL {
+            return;
+        }
+        // Until #776 the numbers written here were kept in the file among the others: of a reference model that file has no word of the list.
+        let misses = raw.get(Self::MISSES);
+        let mut scores = Coerce::fields(raw.get("scores").unwrap_or(&Value::Null));
+        scores.retain(|slug, _| misses.is_some() || BenchTables::reference(slug).is_none());
+        held.scores = scores;
+        for (slug, when) in Coerce::fields(misses.unwrap_or(&Value::Null)) {
+            if let Some(when) = Coerce::float(&when) {
+                held.misses.entry(slug).or_insert(when);
             }
         }
-        seeded
     }
 
     fn save_map(&self, held: &IndexMap) {
         let misses: Map<String, Value> = held.misses.iter().map(|(slug, when)| (slug.clone(), json!(when))).collect();
-        let body = PythonJson::spaced_letters(&json!({"cached_at": self.app.now(), "scores": held.scores, "neg": misses}));
+        let body = PythonJson::spaced_letters(&json!({"cached_at": self.app.now(), "scores": held.scores, Self::MISSES: misses}));
         let path = &self.app.paths.aa_scores_cache;
         let made = path.parent().map_or(Ok(()), std::fs::create_dir_all);
         if let Err(error) = made.and_then(|()| AtomicFile::write(path, body.as_bytes())) {
@@ -231,63 +235,37 @@ impl<'app> QualityIndex<'app> {
         }
     }
 
-    /// The index of the given model ids. The lock stays held while pages are read: two windows asking do not read the same page twice.
+    /// The index of the given model ids, as known. `fetch` has the site's list read first when one of them is not known: a model with no score
+    /// after that is a miss, whether the list has none of it or did not come, and nobody is to ask for it again and again.
     pub fn scores(&self, model_ids: &[String], fetch: bool) -> Value {
-        let memory = self.memory();
-        let mut held = memory.index.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut known = match held.scores.take() {
-            Some(known) => known,
-            None => self.load_map(&mut held),
-        };
-        let now = self.app.now();
-        let mut result = Map::new();
-        let mut missed: Vec<(String, String)> = Vec::new();
-        for model in model_ids.iter().filter(|model| !Coerce::strip(model).is_empty()) {
-            let slug = memory.slug(model, true);
-            match known.get(&slug) {
-                Some(score) => {
-                    result.insert(model.clone(), score.clone());
-                }
-                None => missed.push((model.clone(), slug)),
-            }
-        }
-        let mut dirty = false;
+        let named = model_ids.iter().filter(|model| !Coerce::strip(model).is_empty());
+        let asked: Vec<(&String, String)> = named.map(|model| (model, self.memory().slug(model, true))).collect();
         if fetch {
-            let mut fetched = 0;
-            for (model, slug) in &missed {
-                if fetched >= Self::FETCH_CAP {
-                    break;
+            self.read(asked.iter().map(|(_, slug)| slug.as_str()));
+        }
+        let (held, now) = (self.held(), self.app.now());
+        let mut result = Map::new();
+        let mut bad = Vec::new();
+        for (model, slug) in &asked {
+            match held.score(slug) {
+                Some(score) => {
+                    result.insert((*model).clone(), score);
                 }
-                let tried = held.misses.get(slug).is_some_and(|when| now - when < Self::MISS_TTL);
-                if tried {
-                    continue;
-                }
-                fetched += 1;
-                let harvested = self.scores_in(&self.page_of(slug));
-                if !harvested.is_empty() {
-                    known.extend(harvested);
-                    dirty = true;
-                }
-                if let Some(score) = known.get(slug) {
-                    result.insert(model.clone(), score.clone());
-                } else {
-                    held.misses.insert(slug.clone(), now);
-                    dirty = true;
-                }
+                None if fetch || held.missed(slug, now) => bad.push(model),
+                None => {}
             }
         }
-        held.scores = Some(known);
-        if dirty {
-            self.save_map(&held);
-        }
-        let bad: Vec<&String> = missed
-            .iter()
-            .filter(|(model, slug)| {
-                !result.contains_key(model) && held.misses.get(slug).is_some_and(|when| now - when < Self::MISS_TTL)
-            })
-            .map(|(model, _)| model)
-            .collect();
         json!({"ok": true, "scores": result, "misses": bad})
+    }
+
+    /// Every score the site's list gave, by the name it is looked up by. None the /hf page keeps is newer: it takes them from the same list.
+    pub(super) fn known(&self) -> Map<String, Value> {
+        self.held().scores.clone()
+    }
+
+    /// Why the site's list did not come the last time; "" when it did, or was not asked for yet.
+    pub(super) fn failure(&self) -> String {
+        self.held().failure.clone()
     }
 }
 
@@ -299,6 +277,7 @@ pub struct OpenLeaderboard<'app> {
 impl<'app> OpenLeaderboard<'app> {
     const TTL: f64 = 86400.0;
     const PAGE: i64 = 100;
+    const PATIENCE: Duration = Duration::from_secs(30);
 
     /// The view.
     pub fn of(app: &'app App) -> Self {
@@ -320,7 +299,7 @@ impl<'app> OpenLeaderboard<'app> {
                 "https://datasets-server.huggingface.co/rows?dataset=open-llm-leaderboard%2Fcontents&config=default&split=train&offset={offset}&limit={}",
                 Self::PAGE
             );
-            let data = reader.fetch_json(&url, 30, &token);
+            let data = reader.fetch_json(&url, Self::PATIENCE, &token);
             if !data.is_object() || Coerce::truthy(data.get("_error")) {
                 break;
             }

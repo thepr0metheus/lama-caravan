@@ -9,8 +9,10 @@ frontier, the kill zone strictly dearer-and-worse), the cost bars (cheap first),
 (the kill zone appears on a click and goes on a second), the kinds of work under every benchmark
 and their legend (issue #332: a kind nothing measures is said, no vocabulary draws nothing, a kind
 the vocabulary lacks is shown marked), and the page itself: boot renders every
-section ready, an idle source kicks the refresh, a model with no values draws empty cells, and a
-language change repaints. Negative pins throughout: no data → no zero, cross-source → no verdict.
+section ready and asks how the sources stand (#776: the server reads those that are due, the page
+orders nothing itself), looks again while one is being read, a model with no values draws empty
+cells, and a language change repaints. Negative pins throughout: no data → no zero, cross-source →
+no verdict.
 
 Run: python3 scripts/test_js_benchmarks_page.py
 """
@@ -35,6 +37,16 @@ const mkEl = (props = {}) => ({ innerHTML: "", textContent: "", hidden: true, da
 const F = () => globalThis.__fields;
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
 const boot = async () => { for (const fn of docListeners.DOMContentLoaded) await fn(); await settle(); };
+// A page whose four seconds between two looks are none.
+const hurried = async (act) => { const real = globalThis.setTimeout; globalThis.setTimeout = (fn) => setImmediate(fn); try { return await act(); } finally { globalThis.setTimeout = real; } };
+const looks = async () => { for (let i = 0; i < 6; i++) await settle(); };
+const copy = (value) => JSON.parse(JSON.stringify(value));
+// What the page asked the server of the benchmarks, in order.
+const wire = () => globalThis.__fetchCalls.filter((c) => c.path.startsWith("/api/benchmarks/")).map((c) => `${c.method} ${c.path.replace("/api/benchmarks/", "")}`);
+const chip = (id) => (F().benchmarksRoot.innerHTML.match(new RegExp(`bench-src-chip is-(\\w+)" data-t="bench-source-chip" data-t-id="${id}"`)) || [])[1];
+const cell = (id) => (F().benchmarksRoot.innerHTML.match(new RegExp(`data-t="bench-cell" data-t-id="${id}"[^>]*>([^<]*)<`)) || [])[1];
+const pressRefresh = async () => { await docListeners.click.at(-1)({ target: { closest: (sel) => (sel === '[data-act="refresh"]' ? {} : null) } }); await looks(); };
+const toasted = () => { F().toast = { textContent: "", classList: { add() {}, remove() {} } }; return () => F().toast.textContent; };
 // The page's answer: two groups, four kinds of work (front shown by none), three benchmarks, two our-models, one reading with costs.
 const ANSWER = {
   ok: true,
@@ -98,6 +110,7 @@ const reset = () => {
   globalThis.__fetchCalls.length = 0;
   globalThis.__fetchReply = {
     "/api/benchmarks/page": JSON.parse(JSON.stringify(ANSWER)),
+    "/api/benchmarks/page/status": { ok: true, sources: JSON.parse(JSON.stringify(ANSWER.sources)) },
     "/api/benchmarks/page/refresh": { ok: true, started: ["livebench", "tbench"] },
     "/api/auth/me": { enabled: true, authenticated: true, user: "owner", role: "admin" },
     "/health": { version: "1.3.0", commit: "abc" },
@@ -201,23 +214,71 @@ PINS = [
      '[true,true,true,true,true,true,"ready"]',
      "загрузка: все разделы нарисованы, страница ready"),
 
-    ("idle_source_kicks_refresh", "",
-     r"""await (async () => { const reply = globalThis.__fetchReply["/api/benchmarks/page"]; reply.sources.livebench.state = "idle"; await boot(); return globalThis.__fetchCalls.some((c) => c.path === "/api/benchmarks/page/refresh" && c.method === "POST"); })()""",
-     'true',
-     "источник idle — страница сама запускает обновление"),
+    # ---- when the sources are read (#776) ----
+    ("opening_asks_how_the_sources_stand_once", "",
+     r"""await (async () => { await boot(); await looks(); return wire(); })()""",
+     '["GET page","GET page/status"]',
+     "открытие: ответ страницы и один вопрос о состоянии источников; своего заказа на чтение (POST) страница не шлёт"),
+
+    # The first opening of a caravan that has read nothing: the question has the sources read, and what they bring comes to the open page.
+    ("a_source_being_read_comes_to_the_open_page", "",
+     r"""await hurried(async () => { const whole = copy(ANSWER), empty = copy(ANSWER), seen = [];
+       empty.sources.livebench = { state: "idle", rows: 0, snapshot: "", error: "", ageHours: null }; delete empty.readings.livebench; empty.models.forEach((m) => { delete m.values.livebench_overall; });
+       const reading = copy(empty); reading.sources.livebench.state = "loading";
+       const answers = [empty, reading, reading, whole];
+       globalThis.__fetchReply["/api/benchmarks/page"] = () => { if (F().benchmarksRoot.innerHTML) seen.push(chip("livebench")); return answers.length > 1 ? answers.shift() : answers[0]; };
+       globalThis.__fetchReply["/api/benchmarks/page/status"] = { ok: true, sources: reading.sources };
+       await boot(); await looks();
+       return [wire(), seen, chip("livebench"), cell("Qwen3-Coder:livebench_overall")]; })""",
+     '[["GET page","GET page/status","GET page","GET page","GET page"],["loading","loading","loading"],"ready","70"]',
+     "источник читается — его состояние видно сразу, страница смотрит снова каждые 4 с, числа приходят без перезагрузки; дочитан — вопросы кончились"),
+
+    ("numbers_stay_while_a_source_is_read_again", "",
+     r"""await (async () => { const said = globalThis.__fetchReply["/api/benchmarks/page/status"]; said.sources.livebench.state = "loading"; await boot(); const h = F().benchmarksRoot.innerHTML; return [chip("livebench"), chip("tbench"), h.includes('data-t="bench-scatter-point" data-t-id="gpt-x"')]; })()""",
+     '["loading","ready",true]',
+     "источник читают заново: сказано «читается», прежние числа на экране"),
+
+    # The index of Artificial Analysis is no reading of the page's: a cache, whose numbers stay when its list did not come (#776).
+    ("a_cache_that_was_not_read_says_why_and_keeps_its_numbers", "",
+     r"""await (async () => { const said = (why) => { for (const path of ["/api/benchmarks/page", "/api/benchmarks/page/status"]) globalThis.__fetchReply[path].sources.aa.error = why; };
+       const page = globalThis.__fetchReply["/api/benchmarks/page"]; page.catalogue.benches.push({ key: "aa_intelligence", group: "code", name: "AA Index", version: "v5", source: "aa", url: "", descKey: "", anchorsKey: "", unit: "", shows: [] }); page.models[0].values.aa_intelligence = { value: 41.5, version: "v5", source: "aa" };
+       const look = async () => { await boot(); const h = F().benchmarksRoot.innerHTML, shown = h.match(/data-t="bench-source-chip" data-t-id="aa" title="([^"]*)".*?<small>([^<]*)</) || []; return [chip("aa"), shown[1], shown[2], cell("Qwen3-Coder:aa_intelligence"), h.includes('data-t="bench-tab" data-t-id="aa"')]; };
+       const well = await look(); said("no index on the list"); return [well, await look()]; })()""",
+     '[["cache","cache","cache","41.5",false],["error","failed · did not answer: no index on the list","failed","41.5",false]]',
+     "список индекса не прочитан: его источник говорит «не ответил» и почему, прежнее число на экране, своей вкладки у источника по-прежнему нет"),
+
+    ("a_source_read_to_its_end_meanwhile_is_looked_at_again", "",
+     r"""await (async () => { const early = copy(ANSWER); early.sources.livebench.state = "loading"; delete early.readings.livebench; const answers = [early, copy(ANSWER)];
+       globalThis.__fetchReply["/api/benchmarks/page"] = () => (answers.length > 1 ? answers.shift() : answers[0]);
+       await boot(); return [wire(), chip("livebench"), F().benchmarksRoot.innerHTML.includes('data-t="bench-scatter-point" data-t-id="gpt-x"')]; })()""",
+     '[["GET page","GET page/status","GET page"],"ready",true]',
+     "источник дочитан между ответом страницы и вопросом о состоянии: страница берёт ответ ещё раз, числа не ждут следующего открытия"),
+
+    ("no_answer_about_the_sources_leaves_the_page_as_it_is", 'globalThis.__fetchReply["/api/benchmarks/page/status"] = { __status: 502, error: "down" };',
+     r"""await (async () => { const toast = toasted(); await boot(); await looks(); return [wire(), toast(), chip("livebench"), F().benchmarksRoot.innerHTML.includes('data-t="bench-ours"')]; })()""",
+     '[["GET page","GET page/status"],"","ready",true]',
+     "negative: на вопрос о состоянии ответа нет — страница показывает, что есть, и ничего об этом не пишет"),
+
+    ("the_button_has_every_source_read_and_the_page_looks_until_they_are", "",
+     r"""await hurried(async () => { await boot(); await looks(); globalThis.__fetchCalls.length = 0;
+       const reading = copy(ANSWER); reading.sources.livebench.state = "loading"; reading.sources.tbench.state = "loading"; const answers = [reading, reading, copy(ANSWER)], seen = [];
+       globalThis.__fetchReply["/api/benchmarks/page"] = () => { seen.push(chip("tbench")); return answers.length > 1 ? answers.shift() : answers[0]; };
+       await pressRefresh(); return [wire(), seen, chip("tbench")]; })""",
+     '[["POST page/refresh","GET page","GET page","GET page"],["ready","loading","loading"],"ready"]',
+     "«Обновить источники»: один заказ, все источники показаны как читаемые, страница смотрит снова, пока они не прочитаны"),
+
+    ("a_look_that_brought_nothing_takes_no_number_away", "",
+     r"""await hurried(async () => { await boot(); await looks(); const reading = copy(ANSWER); reading.sources.livebench.state = "loading"; const answers = [reading, { __status: 502, error: "down" }, copy(ANSWER)], seen = [];
+       globalThis.__fetchReply["/api/benchmarks/page"] = () => { seen.push([chip("livebench"), cell("Qwen3-Coder:livebench_overall")]); return answers.length > 1 ? answers.shift() : answers[0]; };
+       await pressRefresh(); return [seen, chip("livebench"), cell("Qwen3-Coder:livebench_overall")]; })""",
+     '[[["ready","70"],["loading","70"],["loading","70"]],"ready","70"]',
+     "источник читают, и на один взгляд страницы ответа нет: прежние числа на экране, через 4 с страница смотрит снова"),
 
     # #769: a caravan that has not read its settings refuses what it takes for an edit, and the button said nothing of any refusal.
     ("refused_refresh_is_said_to_who_pressed", 'globalThis.__fetchReply["/api/benchmarks/page/refresh"] = { __status: 409, error: "the sources are not read now" };',
-     r"""await (async () => { F().toast = { textContent: "", classList: { add() {}, remove() {} } }; const reply = globalThis.__fetchReply["/api/benchmarks/page"]; reply.sources.livebench.state = "idle"; await boot();
-       const itself = F().toast.textContent, press = { target: { closest: (sel) => (sel === '[data-act="refresh"]' ? {} : null) } };
-       await docListeners.click.at(-1)(press); await settle(); return [itself, F().toast.textContent]; })()""",
+     r"""await (async () => { const toast = toasted(); await boot(); const itself = toast(); await pressRefresh(); return [itself, toast()]; })()""",
      '["","the sources are not read now"]',
-     "«Обновить источники» отказано — слова отказа видны; negative: обновление, которое страница запускает сама при открытии, тоста не пишет"),
-
-    ("ready_source_no_refresh", "",
-     r"""await (async () => { await boot(); return globalThis.__fetchCalls.some((c) => c.path === "/api/benchmarks/page/refresh"); })()""",
-     'false',
-     "negative: все источники прочитаны — обновления не запускается"),
+     "«Обновить источники» отказано — слова отказа видны; negative: при открытии страница тоста не пишет"),
 
     ("absence_cells_are_blank", "",
      r"""await (async () => { const reply = globalThis.__fetchReply["/api/benchmarks/page"]; reply.models[0].values = {}; await boot(); const h = F().benchmarksRoot.innerHTML; const cells = [...h.matchAll(/data-t="bench-cell"[^>]*>([^<]*)</g)].map((m) => m[1]); return [cells.every((c) => c !== "—" && c !== "0"), h.includes(I.t("benchNoData"))]; })()""",

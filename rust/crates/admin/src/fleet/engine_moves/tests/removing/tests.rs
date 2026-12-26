@@ -405,3 +405,32 @@ fn how_each_version_ended_is_in_the_trail_of_actions() {
     let refused = json!({"ok": false, "status": 409, "error": "requestRefused"});
     assert_eq!(records, [record("0.6.0", refused), record("0.8.0", json!({"ok": true, "status": 200}))], "the newest first");
 }
+
+/// Settings loaded while a version goes (#772): the removal goes on, and the strip says how it ended. The one the file was saved with is of another day.
+#[test]
+fn a_removal_goes_on_over_a_settings_file_and_says_how_it_ended() {
+    let yard = Yard::new("removal-loaded");
+    let scout = Scout::at(&yard, "Box", &["0.6.0", "0.8.0", "0.10.0"]);
+    yard.moved(&[NIGHT, DAY, DAWN]);
+    let of_its_day = json!({"at": 4_000, "done": [], "left": [{"version": "0.6.0", "bytes": 300, "why": null}]});
+    yard.app.admin.saving(|doc| Coerce::put(&mut doc["engineMoves"]["sierra"], "removal", of_its_day));
+    let desk = crate::settings::SettingsBundle::of(&yard.app);
+    let file = desk.export(false).unwrap();
+    yard.app.admin.saving(|doc| Coerce::take(&mut doc["engineMoves"]["sierra"], "removal"));
+    let held = scout.hold.lock().unwrap();
+    yard.moves().remove(&removal(&yard, &["0.8.0"]), "tester").unwrap();
+    for _ in 0..2_000 {
+        if scout.asked_to_remove() == 1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(scout.asked_to_remove(), 1, "the condition: the machine takes it away now");
+    desk.apply(&file, "").unwrap();
+    drop(held);
+    assert_eq!(ended(&yard), json!({"at": 5_000, "done": [{"version": "0.8.0", "bytes": 300}], "left": []}));
+    assert_eq!(
+        (scout.has(), numbers(&yard)),
+        (vec!["0.6.0".to_string(), "0.10.0".to_string()], vec!["E2".to_string(), "E3".to_string()])
+    );
+}
