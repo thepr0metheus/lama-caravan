@@ -74,10 +74,6 @@ html:not([data-board-view="machine"]) .topology-lanes > section:first-child { al
   margin: 0;
 }
 
-.topology-board > .topology-column:first-of-type .topology-title .button-row {
-  justify-content: start;
-}
-
 /* The three board actions (stats / history / system) ride in the Model Servers
    lane head, right-aligned by its justify-content: space-between — so the header
    sits level with the "Clients" column title instead of a row above it. */

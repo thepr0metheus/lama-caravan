@@ -240,18 +240,22 @@ impl DriverPackages {
         if !modules.is_empty() && !self.modules_name.is_match(&modules) {
             return Err(AppError::with_status(format!("not a modules package: {}", PyRepr::of(&modules)), 500));
         }
-        let apt = ["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "--no-install-recommends", name.as_str()];
+        Ok(Self::install_argv(&name, &modules, &Account::kernel_release()))
+    }
+
+    /// The command of the install: `apt` alone, or with the signed modules of `kernel`, and then the DKMS builds go out of their way. The
+    /// tidying after `apt` never speaks for it: the script ends with `apt`'s own code, whatever `dkms` and `depmod` said of theirs.
+    fn install_argv(name: &str, modules: &str, kernel: &str) -> Vec<String> {
+        let apt = ["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "--no-install-recommends", name];
+        let sudo = ["sudo", "-n"].into_iter();
         if modules.is_empty() {
-            let mut argv = vec!["sudo".to_string(), "-n".to_string()];
-            argv.extend(apt.iter().map(|word| (*word).to_string()));
-            return Ok(argv);
+            return sudo.chain(apt).map(str::to_string).collect();
         }
-        let kernel = Account::kernel_release();
         let script = format!(
-            "{} {modules} && for m in $(dkms status 2>/dev/null | sed -n 's/^\\(nvidia\\/[^,: ]*\\).*/\\1/p' | sort -u); do dkms remove \"$m\" -k {kernel} >/dev/null 2>&1 || true; done; depmod -a {kernel}",
+            "{} {modules}; code=$?; if [ \"$code\" -eq 0 ]; then for m in $(dkms status 2>/dev/null | sed -n 's/^\\(nvidia\\/[^,: ]*\\).*/\\1/p' | sort -u); do dkms remove \"$m\" -k {kernel} >/dev/null 2>&1 || true; done; fi; depmod -a {kernel}; exit \"$code\"",
             apt.join(" ")
         );
-        Ok(vec!["sudo".to_string(), "-n".to_string(), "bash".to_string(), "-c".to_string(), script])
+        sudo.chain(["bash", "-c", script.as_str()]).map(str::to_string).collect()
     }
 
     /// Starts the install as the machine's background job; its status right away.
@@ -264,6 +268,7 @@ impl DriverPackages {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::{HandClock, TestFolder};
 
     #[test]
     fn the_series_is_the_kernels_first_four_numbers() {
@@ -271,5 +276,71 @@ mod tests {
         assert_eq!(DriverPackages::series_of("6.8.0-45"), "6.8.0-45");
         assert_eq!(DriverPackages::series_of("6.8"), "");
         assert_eq!(DriverPackages::series_of("custom"), "");
+    }
+
+    /// A machine of the test's own: `sudo` that only drops its `-n`, and `apt-get`, `dkms` and `depmod` that write down what they were
+    /// asked and end with the codes the test names. No real package, module or right is touched.
+    struct MadeUpSystem {
+        folder: TestFolder,
+    }
+
+    impl MadeUpSystem {
+        const KERNEL: &'static str = "6.8.0-45-generic";
+        const MODULES: &'static str = "linux-modules-nvidia-580-generic";
+
+        fn new(name: &str, apt: i64, depmod: i64) -> Self {
+            let folder = TestFolder::new(name);
+            let said = |tool: &str| format!("printf '%s\\n' \"{tool} $*\" >> '{}/asked'\n", folder.path.display());
+            let dkms = "[ \"$1\" = status ] && echo 'nvidia/575.51.03, 6.8.0-45-generic, x86_64: installed'\nexit 0\n";
+            for (tool, body) in [
+                ("sudo", "shift\nexec \"$@\"\n".to_string()),
+                ("apt-get", format!("{}echo 'apt spoke'\nexit {apt}\n", said("apt-get"))),
+                ("dkms", format!("{}{dkms}", said("dkms"))),
+                ("depmod", format!("{}exit {depmod}\n", said("depmod"))),
+            ] {
+                let path = folder.path.join(tool);
+                fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
+                fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            }
+            Self { folder }
+        }
+
+        /// The code the scout's own job of this install ends with, and what the system's programs were asked meanwhile.
+        fn install(&self, modules: &str) -> (Value, Vec<String>) {
+            let job = BackgroundJob::new("test-driver", "busy", HandClock::at(1_795_000_000));
+            let path = format!("{}:/usr/bin:/bin", self.folder.path.display());
+            let argv = DriverPackages::install_argv("nvidia-driver-580", modules, Self::KERNEL);
+            job.start(argv, "driver:nvidia-driver-580", [("PATH".to_string(), path)].into()).unwrap();
+            for _ in 0..400 {
+                if job.status()["done"] == json!(true) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            let status = job.status();
+            assert_eq!((&status["done"], &status["lines"]), (&json!(true), &json!(["apt spoke"])), "{status}");
+            let asked = fs::read_to_string(self.folder.path.join("asked")).unwrap();
+            (status["rc"].clone(), asked.lines().map(str::to_string).collect())
+        }
+    }
+
+    /// The controller takes the job's code for the install's: an `apt` that failed under Secure Boot ended with `depmod`'s nought, and
+    /// the page told of a driver that was never installed (#768).
+    #[test]
+    fn an_install_ends_with_the_code_of_apt_whatever_the_tidying_after_it_says() {
+        let apt = |more: &str| format!("apt-get install -y --no-install-recommends nvidia-driver-580{more}");
+        let (modules, kernel) = (format!(" {}", MadeUpSystem::MODULES), MadeUpSystem::KERNEL);
+        let after = format!("depmod -a {kernel}");
+        let (rc, asked) = MadeUpSystem::new("driver-apt-failed", 100, 0).install(MadeUpSystem::MODULES);
+        assert_eq!((rc, asked), (json!(100), vec![apt(&modules), after.clone()]), "a failed install keeps the DKMS build it has");
+        let moved = vec![apt(&modules), "dkms status".to_string(), format!("dkms remove nvidia/575.51.03 -k {kernel}"), after];
+        let (rc, asked) = MadeUpSystem::new("driver-apt-done", 0, 0).install(MadeUpSystem::MODULES);
+        assert_eq!((rc, asked), (json!(0), moved.clone()));
+        let (rc, asked) = MadeUpSystem::new("driver-depmod-failed", 0, 1).install(MadeUpSystem::MODULES);
+        assert_eq!((rc, asked), (json!(0), moved), "the tidying never changes the code");
+        for code in [0, 100] {
+            let (rc, asked) = MadeUpSystem::new(&format!("driver-plain-{code}"), code, 0).install("");
+            assert_eq!((rc, asked), (json!(code), vec![apt("")]), "without Secure Boot `apt` runs alone");
+        }
     }
 }

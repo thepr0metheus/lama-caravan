@@ -6,6 +6,7 @@
 // drawings, in run-strips.js.
 import { t } from "./i18n.js";
 import { RunTime } from "./run-time.js";
+import { HiddenWords } from "./hidden-words.js";
 import { escapeHtml } from "./utils.js";
 
 export class RunStrip {
@@ -49,7 +50,7 @@ export class RunStrip {
     const all = new Map();
     for (const run of runs) {
       const row = buildOf(run.cellId), then = run.former || !row;
-      const name = String((then ? run.name : row.name) || run.cellId);
+      const name = HiddenWords.said((then ? run.name : row.name) || run.cellId);
       const key = JSON.stringify([run.cellId, name]);
       if (!all.has(key)) all.set(key, { cellId: run.cellId, name, quant: then ? "" : row.quant, another: then && !!row });
       run.of = all.get(key);

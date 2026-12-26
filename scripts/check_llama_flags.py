@@ -59,14 +59,12 @@ def pinned(help_text):
 
 
 def preview_keys(help_text):
-    """#670: the key written by the builders, its documented environment name and the preview's one rule cannot drift."""
+    """#670: the key written by the builders, its documented environment name and the one rule that hides it (`KeyMask`, `SecretSigns`) cannot drift."""
     src = ROOT / "rust/crates/admin/src"
     problems = []
-    shown = src / "config/shown.rs"
-    code = shown.read_text(encoding="utf-8").split("#[cfg(test)]")[0]
-    flags = re.search(r'const FLAGS: [^=]+ = \[([^]]+)\];', code)
-    suffix = re.search(r'const SUFFIX: [^=]+ = "([^"]+)";', code)
-    if not flags or not suffix:
+    mask = src / "config/shown/key_mask.rs"
+    flags = re.search(r'const FLAGS: [^=]+ = \[([^]]+)\];', mask.read_text(encoding="utf-8").split("#[cfg(test)]")[0])
+    if not flags:
         return ["the preview has no key rule"]
     names = FLAG.findall(flags[1])
     # The full name and its two approved abbreviations, independently of the engine's argument parser.
@@ -74,8 +72,9 @@ def preview_keys(help_text):
     if not key:
         return ["the pinned help no longer says the API key and its environment variable"]
     flag = "--" + key[1]
-    if names != [flag, flag[:-1], flag[:-2]] or suffix[1] != "_" + key[2].removeprefix("LLAMA_"):
-        problems.append("the preview must hide the key, its two abbreviations and every variable with the key suffix")
+    # A variable is told by a word of its name (#772), and the documented one by its last.
+    if names != [flag, flag[:-1], flag[:-2]] or key[2].lower().split("_")[-1] not in RustSource.words("admin/src/config/shown/secrets.rs", "WORDS"):
+        problems.append("the preview must hide the key, its two abbreviations and every variable whose name says a key")
     tables = ("config/args/migration.rs", "config/args/service.rs", "config/extra.rs")
     for module in tables:
         table = src / module
@@ -92,8 +91,8 @@ def preview_keys(help_text):
         if path in tests or module.endswith("_tests.rs") or "tests" in module.split("/"):
             continue
         body = "\n".join(lines)
-        if module == "config/shown.rs":
-            body = body.replace(flags[0], "", 1).replace(suffix[0], "", 1)
+        if module == "config/shown/key_mask.rs":
+            body = body.replace(flags[0], "", 1)
         if module in tables:
             body = body.replace(f'("{flag}", "API_KEY")', "", 1)
         if module in ("config/fields.rs", "config/text.rs"):

@@ -5,13 +5,14 @@
 the question names how many files go and what they weigh, each assembly that names one of them once, and that a running one is stopped
 first; a file the controller's own launch config names stays, is named before the press and is not asked to go; the request says the
 files and the very assemblies the question named. A refusal `stale` reads the page's list again and asks again, with the assembly
-that came to name a file; a list with nothing left in it is a notice and no request. What came of it is one toast, and a window
+that came to name a file; so does a page that has seen what the question named become another, and no request is made; a list with
+nothing left in it is a notice and no request. What came of it is one toast, and a window
 where something stayed: what went, each path that stayed with its reason under it — by its key in the page's language, by the
 controller's own words where it has none —, and the assemblies stopped for nothing. One stopped that stays with every file gone is a
 window too (#768). A request the controller refused is said by the page, and the list is read again either way; one with no answer may
 have been done, or still go on: a window says so, and the list is read once more when it is closed.
 
-DialogDeletion is the same in the confirm window and the toast that /models and /system share.
+DialogDeletion is the same in the shared window and toast, for /models.
 
 Run: python3 scripts/test_js_model_deletion.py
 """
@@ -32,6 +33,7 @@ const GB = 2 ** 30, GC = "/api/models/gc";
 const row = (path, gb, by = [], reads = []) => ({ path, sizeBytes: gb * GB, referencedBy: by, readBy: reads });
 const TALK = row("Talk/maker/Q8/talk.gguf", 8, ["box:c1", "gpu:c2"], ["box:c1"]), SIGHT = row("Talk/maker/Q8/sight.gguf", 1, ["box:c1"], ["box:c1"]);
 const FREE = row("Free/maker/Q4/free.gguf", 4), OWN = row("Old/maker/Q4/old.gguf", 2, ["legacy", "box:c3"], ["box:c3"]);
+const GROWN = row("Grown/maker/NVFP4", 3);
 const cell = (hostId, cellId) => ({ hostId, cellId });
 const STALE = { __status: 409, error: "the assemblies that name x changed", stale: true };
 const gone = (more = {}) => ({ ok: true, deleted: ["x"], freedGb: 4, kept: [], cells: [], stopped: [], strata: [], ...more });
@@ -71,6 +73,7 @@ def told(head, lines=(), paths=()):
     return ["tell", {"head": head, "lines": list(lines), "paths": list(paths), "ok": "OK"}]
 
 
+GROWN = "Grown/maker/NVFP4"
 TALK, SIGHT, FREE, OWN = "Talk/maker/Q8/talk.gguf", "Talk/maker/Q8/sight.gguf", "Free/maker/Q4/free.gguf", "Old/maker/Q4/old.gguf"
 CHANGED = "The list has changed since this page read it, and nothing was deleted."
 OWN_WORDS = "The controller's own launch config names some of these files; those cannot be deleted here."
@@ -109,6 +112,11 @@ PINS = [
                 *WORK, ["toast", "4 GB freed · Assemblies deleted with the files: 1"]],
         "sent": [["POST", {"files": [FREE], "withCells": []}], ["POST", {"files": [FREE], "withCells": ["box:c7"]}]]}),
      "файл назвали после чтения списка: отказ `stale` перечитывает список и, когда он прочитан, спрашивает снова, со сборкой и со словами, что список изменился; второй запрос называет её"),
+    ("a_question_about_what_is_another_by_the_answer_is_asked_again", "presses = [ModelDeletion.ANOTHER]; const lists = [[FREE, GROWN]];",
+     "await (async () => { const seen = page(lists), ask = seen.ask; seen.ask = async (question) => { const said = await ask(question); if (said === ModelDeletion.ANOTHER) lists[0] = [FREE]; return said; };"
+     " __fetchReply[GC] = () => gone(); await new ModelDeletion(seen).run(); return { did, sent: __fetchCalls.filter((call) => call.path === GC).map((call) => JSON.parse(call.body).files) }; })()",
+     J({"did": [asked(["Delete 2 model file(s) from the disk? This cannot be undone. (7.00 GB)"], [FREE, GROWN]), asked([ONE], [FREE], CHANGED), *WORK, ["toast", "4 GB freed"]], "sent": [[FREE]]}),
+     "страница увидела, что названное в вопросе уже другое: ничего не отправлено, спрошено заново со словами «список изменился», ушло только то, о чём спросили второй раз"),
     ("a_list_that_lost_the_file_is_a_notice", "", "await deletion([FREE], [STALE], [])",
      J({"did": [asked([ONE], [FREE]), *WORK, told(CHANGED)], "sent": [["POST", {"files": [FREE], "withCells": []}]]}),
      "после перечитывания выбранного нет: сообщение «список изменился», второго запроса нет"),

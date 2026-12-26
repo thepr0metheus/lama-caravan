@@ -1370,8 +1370,12 @@ fn a_page_asks_the_doors_as_an_admin() {
     let asked = format!("{MESSAGE}?id={}", id.as_str().unwrap());
     assert_eq!(page.over_http(&admin, &asked, None), (200, waits));
     let taken = json!({"id": id});
-    for (target, body) in [(asked.as_str(), None), (MESSAGE, Some(&hello)), (CANCEL, Some(&taken))] {
-        assert_eq!(page.over_http(&viewer, target, body), (403, json!({"error": "read-only account"})), "{target}");
+    let refused = json!({"error": "read-only account"});
+    let unread = json!({"error": "read-only account", "key": "onlyAdminSees", "params": {"path": MESSAGE}});
+    for (target, body, said) in
+        [(asked.as_str(), None, &unread), (MESSAGE, Some(&hello), &refused), (CANCEL, Some(&taken), &refused)]
+    {
+        assert_eq!(page.over_http(&viewer, target, body), (403, said.clone()), "{target}");
     }
     let (status, said) = page.over_http(&admin, CANCEL, Some(&taken));
     assert_eq!((status, &said["state"]), (200, &json!("cancelled")));

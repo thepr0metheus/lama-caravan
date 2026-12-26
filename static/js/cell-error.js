@@ -1,4 +1,5 @@
 import { CaravanIcon } from "./caravan-icons.js";
+import { HiddenWords } from "./hidden-words.js";
 import { t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
 
@@ -14,7 +15,9 @@ export class CellError {
   // and the cell's log line all ask this and nothing else. `raw` is the reason the scout read off the log, `tail` the last lines of the run
   // that died. Returns { friendly, hint, raw }, friendly the short reason in the reader's language. A table of the kinds a start dies of used
   // to sit beside this and word them for the ⚠ — one sentence for "model", whatever the log said; issue #161 is what that cost.
+  // `hidden`: what the process wrote is an administrator's to read (issue #772). No cause is guessed from a mark, and `friendly` says who sees it.
   static classify(raw, tail = "") {
+    if (HiddenWords.is(raw) || HiddenWords.is(tail)) return { friendly: t("onlyAdminSees"), hint: "", raw: "", hidden: true };
     // The cause is often NOT the line the scout picked: llama.cpp says it, then ends with "exiting due
     // to model loading error", and that last line is what a card showed. The crashed run's last lines
     // (scout 2.6+) hold the cause, and a cause named outranks every guess made from the other line.
@@ -90,11 +93,15 @@ export class CellError {
     return { friendly: t("llamaErrGeneric"), hint: "", raw };
   }
 
+  /** `lines` a process wrote, as this reader has them: themselves, or who sees them. */
+  static lines(lines) { return HiddenWords.is(lines) ? t("onlyAdminSees") : String(lines || ""); }
+
   // What the error block says on hover: the reason, then the last lines of the
   // crashed run's log when the cell's scout sent them (scout 2.6+). No lines, no
   // change.
   static blockTitle(s) {
     const tail = s.crash?.tail || "";
+    if (HiddenWords.is(tail) || HiddenWords.is(s.lastError)) return t("onlyAdminSees");
     return tail ? `${s.lastError || ""}\n\n${tail}`.trim() : s.lastError;
   }
 
@@ -119,11 +126,11 @@ export class CellError {
           <span class="llama-err-body">
             <span class="llama-err-friendly">${escapeHtml(err.friendly)}</span>
             ${err.hint ? `<span class="llama-err-hint">${escapeHtml(err.hint)}</span>` : ""}
-            ${s.lastError ? `<span class="llama-err-raw">${escapeHtml(s.lastError)}</span>` : ""}
+            ${err.raw ? `<span class="llama-err-raw">${escapeHtml(err.raw)}</span>` : ""}
           </span>
         </div>`;
     })() : "";
-    const brokenText = isBroken ? String(s.status?.error || "") : "";
+    const brokenText = isBroken ? CellError.lines(s.status?.error) : "";
     const brokenBlockHtml = isBroken ? `<div class="topology-remote-unreachable llama-err-block" title="${escapeHtml(brokenText)}">
           <span class="llama-err-icon">${CaravanIcon.html("failure")}</span>
           <span class="llama-err-body">

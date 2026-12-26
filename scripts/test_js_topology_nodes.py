@@ -68,7 +68,7 @@ def en(key, **kw):
     return text
 
 
-STUBS = ("topology-render,topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,system-panels,"
+STUBS = ("topology-render,topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,"
          "onboarding,topology-dnd,canvas,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
 
 PREAMBLE = r"""
@@ -2009,6 +2009,29 @@ PINS = [
      'm.classifyLlamaError(undefined)',
      '{"friendly":"Reason not in the log","hint":"The assembly died without writing an error line. Open the assembly log on the host for the full tail.","raw":""}',
      'positive: classifyLlamaError(undefined) → unknown с подсказкой, raw "" (не undefined)'),
+    # Issue #772: what a process wrote is an administrator's to read. A viewer's page has a mark in its place, says who sees it, and guesses nothing from it.
+    ('err_hidden_from_a_viewer',
+     'const H = "‹hidden›";',
+     '[m.classifyLlamaError(H), m.classifyLlamaError(H, H), m.classifyLlamaError("", H), m.classifyLlamaError("hidden").friendly]',
+     '[{"friendly":"Only an administrator sees this","hint":"","raw":"","hidden":true},{"friendly":"Only an administrator sees this","hint":"","raw":"","hidden":true},'
+     '{"friendly":"Only an administrator sees this","hint":"","raw":"","hidden":true},"Model loading failed"]',
+     '#772: слова сбоя закрыты от зрителя — страница говорит, кто их видит, и причины не выдумывает; negative: обычное слово «hidden» в журнале — слово журнала'),
+    ('a_failure_hidden_from_a_viewer_is_said_once_wherever_it_stands',
+     'const H = "‹hidden›", crash = { count: 2, at: "12:00", reason: H, tail: H };'
+     ' const words = (html) => [html.split("Only an administrator sees this").length - 1, /hidden›|Model loading failed|Reason not in the log/.test(html)];'
+     ' const card = (over) => m.nodeServerCardHtml(node, mk({ model: "", slotConfig: { CELL_KIND: "command", COMMAND: "python ‹hidden›" }, ...over }));'
+     ' const block = (html) => (html.match(/<div class="topology-remote-unreachable llama-err-block"[\\s\\S]*?<\\/span>\\s*<\\/div>/) || [""])[0];'
+     ' const title = (html) => (html.match(/<span class="mbadge mbadge-crashed" title="([^"]*)"/) || [])[1] ?? null;'
+     ' const fell = card({ phase: "error", lastError: H, crash }), raised = card({ phase: "warming", crash: { ...crash, retryTry: 3 }, status: { phase: "warming", lastError: { detail: H, tail: H } } });'
+     ' const broken = card({ phase: "broken", status: { phase: "broken", error: H } });',
+     '[words(block(fell)), title(fell)?.split("\\n\\n"), (raised.match(/<span class="msl-prev-err" title="([^"]*)"/) || [])[1] ?? null, words(raised)[1],'
+     ' (broken.match(/data-t="cell-broken-error"[^>]*>([^<]*)</) || [])[1] ?? null, words(broken)[1],'
+     ' CW(drawDetails(node, mk({ model: "", phase: "error", lastError: H, crash }))).log.details]',
+     json.dumps([[2, False], ["This assembly crashed 2 time(s) since it was last started by hand. Last one at 12:00: hidden\u2063", "Only an administrator sees this"],
+                 "Previous attempt failed: Only an administrator sees this", False, "failed: Only an administrator sees this", False,
+                 ["Only an administrator sees this", "last at 12:00: hidden\u2063"]], ensure_ascii=False),
+     '#772: упавшая, поднимаемая и сломанная сборка у зрителя — в блоке ошибки, в его подсказке, у чипа падений, у прежней попытки и в журнале шага — говорят, кто видит слова сбоя. '
+     'negative: самой пометки на странице нет, и причина не выдумана'),
     ('err_scout_exit_words',
      '',
      '["died of SIGSEGV", "exited (code 1)", "exited (code -999)", "ended with an unknown exit code (adopted after a scout restart)"].map((w) => [m.classifyLlamaError(w).friendly, m.classifyLlamaError(w).raw])',

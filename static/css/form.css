@@ -279,134 +279,6 @@
   max-height: 520px;
 }
 
-.llama-panel {
-  margin-top: 14px;
-  margin-bottom: 14px;
-}
-
-.llama-summary {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.llama-chip {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--panel) 90%, var(--accent) 10%);
-}
-
-.llama-chip span {
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 750;
-  text-transform: uppercase;
-}
-
-.llama-chip strong {
-  min-width: 0;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.llama-chip.good {
-  border-color: color-mix(in srgb, var(--good) 44%, var(--line));
-}
-
-.llama-chip.warn {
-  border-color: color-mix(in srgb, var(--warn) 55%, var(--line));
-  background: color-mix(in srgb, var(--panel) 80%, var(--warn) 20%);
-}
-
-.llama-update-log {
-  margin-top: 10px;
-  max-height: 240px;
-}
-
-.problems-panel {
-  margin-bottom: 14px;
-}
-
-.known-problems {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
-}
-
-.problem-item {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--panel) 92%, var(--accent) 8%);
-}
-
-.problem-item h3 {
-  margin: 0;
-  font-size: 13px;
-}
-
-.problem-item p {
-  color: var(--muted);
-}
-
-.diagnostic-list {
-  display: grid;
-  gap: 6px;
-}
-
-.diagnostic-row.muted { opacity: 0.55; }
-.diagnostic-row.muted strong { color: var(--muted); font-weight: 500; }
-.legacy-details { margin-top: 10px; }
-.legacy-details summary {
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 12.5px;
-  padding: 6px 0;
-}
-.legacy-details summary:hover { color: var(--text); }
-.legacy-details[open] summary { margin-bottom: 6px; }
-.diagnostic-row {
-  display: grid;
-  grid-template-columns: 150px minmax(0, 1fr);
-  gap: 8px;
-  align-items: start;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--field);
-}
-
-.diagnostic-row span {
-  color: var(--muted);
-  font-weight: 750;
-}
-
-.diagnostic-row strong {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.diagnostic-row.good {
-  border-color: color-mix(in srgb, var(--good) 44%, var(--line));
-}
-
-.diagnostic-row.warn {
-  border-color: color-mix(in srgb, var(--warn) 55%, var(--line));
-}
-
-.diagnostic-row.bad {
-  border-color: color-mix(in srgb, var(--bad) 55%, var(--line));
-}
-
 /* Over every layer: a toast without one was drawn under an open dialog (z 30, 70, blurred) and under a cell's window (its
    lane's layer), and the word of a refusal — why Apply did nothing — was read dimmed, or not read. It takes no clicks: faded
    out, it keeps its last words and its box, which would stand over the buttons in the corner it covers. */
@@ -969,14 +841,6 @@
   .advanced-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-
-  .llama-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .known-problems {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* The bar's own fold on a phone is with its other rules (cards.css). */
@@ -987,16 +851,11 @@
 
   .field-grid,
   .advanced-grid,
-  .llama-summary,
   .topology-lanes {
     grid-template-columns: 1fr;
   }
 
   .modal-meta {
-    grid-template-columns: 1fr;
-  }
-
-  .diagnostic-row {
     grid-template-columns: 1fr;
   }
 }
@@ -1086,63 +945,6 @@
 }
 
 
-/* ── Security panel (System modal) ── */
-.auth-form { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
-.auth-form input {
-  flex: 1; min-width: 140px; background: var(--bg); color: var(--text);
-  border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; font-size: 13px;
-}
-.auth-form button {
-  border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--text); border-radius: 7px; padding: 7px 12px; font-size: 12.5px; cursor: pointer;
-}
-.auth-form button:hover { background: color-mix(in srgb, var(--accent) 28%, transparent); }
-.security-sub {
-  font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em;
-  color: var(--muted); margin: 14px 0 6px;
-}
-.auth-token {
-  display: inline-block; padding: 4px 8px; border-radius: 6px; margin: 4px 0;
-  background: color-mix(in srgb, var(--line) 40%, transparent);
-  font-size: 12.5px; word-break: break-all; user-select: all;
-}
-.mini-btn {
-  border: 1px solid var(--line); background: transparent; color: var(--muted);
-  border-radius: 5px; padding: 2px 8px; font-size: 11.5px; cursor: pointer;
-}
-.mini-btn:hover { color: var(--text); border-color: var(--accent); }
-.mini-btn.danger:hover { color: #ec7063; border-color: #ec7063; }
-
-.auth-role {
-  font-style: normal; font-size: 10.5px; padding: 1px 7px; border-radius: 999px;
-  margin-left: 6px; border: 1px solid var(--line); color: var(--muted);
-}
-.auth-role.viewer { color: #e8b464; border-color: #8a6a30; }
-.auth-form select {
-  background: var(--bg); color: var(--text); border: 1px solid var(--line);
-  border-radius: 7px; padding: 7px 10px; font-size: 13px;
-}
-
-.agent-access { border-block-start: 1px solid var(--line); margin-block-start: 16px; padding-block-start: 2px; }
-.agent-access-controls { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
-.agent-access-message:empty { display: none; }
-.agent-access-controls .auth-form { align-items: end; }
-.agent-access-controls label { display: grid; gap: 4px; font-size: 12px; }
-.agent-access-controls .auth-form input { min-width: 0; }
-.agent-account-status { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; overflow-wrap: anywhere; }
-.agent-token-box { border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px; }
-.agent-token-box p { margin: 0; }
-.agent-grant-fields { display: flex; flex-wrap: wrap; gap: 8px; }
-.agent-grants { list-style: none; padding: 0; margin: 6px 0; }
-.agent-grants li {
-  display: flex; justify-content: space-between; align-items: start; gap: 8px;
-  padding: 6px 0; border-block-end: 1px solid var(--line); overflow-wrap: anywhere;
-}
-.agent-grants .mini-btn { flex: none; }
-.agent-stores { border: 1px solid var(--line); border-radius: 7px; padding: 6px 12px; margin: 8px 0; }
-.agent-stores .agent-store { display: flex; gap: 6px; align-items: baseline; overflow-wrap: anywhere; }
-.agent-stores p { margin: 4px 0 0; }
-
 /* Busy state for submit buttons (Apply / Start): inline spinner + lock */
 .btn-busy {
   position: relative;
@@ -1161,18 +963,6 @@
   animation: btnBusySpin 0.7s linear infinite;
 }
 @keyframes btnBusySpin { to { transform: rotate(360deg); } }
-
-/* ── Models-disk GC modal ── */
-.model-gc-modal { width: min(680px, 94vw); }
-.model-gc-list { max-height: 46vh; overflow-y: auto; margin: 10px 0; display: grid; gap: 2px; }
-.model-gc-row {
-  display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center;
-  padding: 5px 8px; border-radius: 6px; font-size: 12.5px; cursor: pointer;
-}
-.model-gc-row:hover { background: color-mix(in srgb, var(--line) 30%, transparent); }
-.model-gc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.model-gc-meta { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
-.model-gc-foot { display: flex; align-items: center; gap: 12px; justify-content: flex-end; }
 
 /* ── Header account chip ── */
 .user-chip { position: relative; }
@@ -1405,9 +1195,6 @@
 .compute-split-compare summary { cursor: pointer; color: var(--accent-strong, #68b9aa); width: fit-content; }
 .compute-split-cmp { margin-top: 8px; padding-left: 10px; border-left: 2px solid rgba(255, 255, 255, 0.1); }
 .compute-split-cmp > b { display: block; margin-bottom: 3px; font-size: 12px; color: var(--text); }
-/* The settings file that carries accounts and keys says so where it is made. */
-.settings-warn { color: var(--warn, #d29922); font-size: 12px; margin: 6px 0 0; }
-.settings-file-list { margin: 4px 0; padding-left: 18px; font-size: 12px; }
 
 /* The most this build's runs held of memory (issue #712, peak-mark.js): a second mark on the scale beside the plan's, the line under it, and
    the warning under both scales. The marks stand over the track, which clips its fills: so they live in the scale around it. */

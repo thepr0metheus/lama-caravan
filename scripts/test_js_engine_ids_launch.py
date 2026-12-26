@@ -6,7 +6,7 @@ What is pinned:
   1. `EngineIdLaunchWindow` loads file contents on click, edits command/health/files, saves via `put` + `adapter/save`, reviews via
      `adapter/review`, reverts via `adapter/revert`, clears adapter via `adapter: null`, and shows refusals inside the window.
   2. `EngineIdWindows` «New Engine ID» supports creating a brand-new engine by version folder (`__custom__`) sending `launch`.
-  3. `AgentAccessPanel` maps `engine_ids.write` and `engine_ids.review`, and all 6 dictionaries (`ru`, `en`, `de`, `es`, `zh`, `ar`)
+  3. `AgentRights` says `engine_ids.write` and `engine_ids.review` in words, and all 6 dictionaries (`ru`, `en`, `de`, `es`, `zh`, `ar`)
      define every new key.
 
 Run: python3 scripts/test_js_engine_ids_launch.py
@@ -33,7 +33,7 @@ globalThis.__stubReturns = { 'i18n.t': say, 'i18n.lang': 'ru', 'i18n.errorWords'
 const { EngineIds } = await import('../static/js/engine-ids.js');
 const { EngineIdChoices, EngineIdForm } = await import('../static/js/engine-id-form.js');
 const { EngineIdLaunchWindow } = await import('../static/js/engine-id-launch-window.js');
-const { AgentAccessPanel } = await import('../static/js/agent-access-panel.js');
+const { AgentRights } = await import('../static/js/agent-rights.js');
 
 const LIST = [
   { number: 'E1', name: null, engine: 'vllm', version: { kind: 'package' }, resolvedVersion: '0.30.0', place: 1, assemblies: 11, commands: 12, missingMachines: [] },
@@ -235,9 +235,9 @@ assert.deepEqual(form.body({ withName: true }), {
   name: null,
 });
 
-// 3. AgentAccessPanel labels + all 6 dictionaries have every new key
-assert.equal(AgentAccessPanel.actionLabel('engine_ids.write'), ru.agentActEngineIdsWrite);
-assert.equal(AgentAccessPanel.actionLabel('engine_ids.review'), ru.agentActEngineIdsReview);
+// 3. The words of the two rights + all 6 dictionaries have every new key
+assert.equal(AgentRights.words('engine_ids.write'), ru.agentActEngineIdsWrite);
+assert.equal(AgentRights.words('engine_ids.review'), ru.agentActEngineIdsReview);
 const requiredKeys = [
   'agentActEngineIdsWrite', 'agentActEngineIdsReview', 'engineIdsLaunchOwn',
   'engineIdsLaunchAdapterRev', 'engineIdsLaunchAdapterUnready', 'engineIdsLaunchCommand', 'engineIdsLaunchHealth',

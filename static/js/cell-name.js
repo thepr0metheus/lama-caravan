@@ -2,6 +2,7 @@ import { BoardEngines } from "./board-engines.js";
 import { Qwen4Build } from "./cell-config.js";
 import { EngineWords } from "./engine-words.js";
 import { modelsByPath } from "./form.js";
+import { HiddenWords } from "./hidden-words.js";
 import { lang, t } from "./i18n.js";
 import { LibraryPath, ModelTable } from "./library-path.js";
 import { runnerRegistry, usesLlamaConfig } from "./llama-edit.js";
@@ -50,9 +51,12 @@ export class CellName {
     this.engineModel = this.engine ? String(cfg.ENGINE_MODEL || "").trim() : "";
     this.model = String(s?.model || "");
     this.parsed = parseModelName(s?.model) || {};
-    // A command cell: the line it runs, without its exec.
+    // A command cell: the line it runs, without its exec. The controller shows the line of a saved build with its keys hidden (`savedCommand`), and a
+    // name takes it so. A name is also written past the markup, into hovers and questions, so what of the line is hidden from its reader is said
+    // here (issue #772).
     this.command = String(cfg.CELL_KIND || "").toLowerCase() === "command";
-    this.commandText = String(cfg.COMMAND || "").replace(/^\s*exec\s+/, "").trim();
+    const own = cfg.COMMAND || "";
+    this.commandText = HiddenWords.said((own && s?.savedCommand) || own).replace(/^\s*exec\s+/, "").trim();
     // A vLLM cell has no MODEL_FILE — the artifact lives in VLLM_MODEL: the library's row for it, else <…>/<Model>/<author>/<FORMAT>
     // read as Model, else a bare HF repo id's last part, else its ALIAS, else the runner's own name.
     this.isVllm = BoardEngines.isVllm(runner);

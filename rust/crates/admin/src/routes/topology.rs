@@ -32,20 +32,28 @@ impl TopologyRoutes {
     };
 
     /// The board's picture, or 304 to a page that holds its version already (`If-None-Match`; issue #85: the live board was read
-    /// every 1.9 s, 68 KB zipped a read, while a report changed it once in two or three reads).
+    /// every 1.9 s, 68 KB zipped a read, while a report changed it once in two or three reads). An account that is told less of it holds versions of
+    /// its own (#772).
     fn topology(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
         let picture = TopologyState::of(app).state(true)?;
-        let tag = BoardVersion::tag(&Coerce::text(picture.get("stateVersion")));
+        let less = h.reads_less();
+        let version = BoardVersion::told(&Coerce::text(picture.get("stateVersion")), less);
+        let tag = BoardVersion::tag(&version);
         if BoardVersion::asked(h.field("If-None-Match").as_deref(), &tag) {
             h.not_modified(&tag);
             return Ok(());
         }
         // `?since=<version>`: what changed since the picture the page holds (stage 4) — or, for a version this run does not keep, the
         // whole picture.
-        match h.parsed.param("since").and_then(|since| app.board_version.changes(&picture, &since)) {
-            Some(changes) => h.ok_compact_tagged(&changes, &tag),
-            None => h.ok_compact_tagged(&picture, &tag),
-        }
+        let since = h.parsed.param("since");
+        let changes = since.as_deref().and_then(|told| {
+            let mut changes = app.board_version.changes(&picture, BoardVersion::held(told, less)?)?;
+            Coerce::put(&mut changes, "changesSince", json!(told));
+            Some(changes)
+        });
+        let mut answer = changes.unwrap_or(picture);
+        Coerce::put(&mut answer, "stateVersion", json!(version));
+        h.ok_compact_tagged(&answer, &tag);
         Ok(())
     }
 

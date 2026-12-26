@@ -80,11 +80,11 @@ export class CellLife {
       if (!err) return "";
       // What the attempt died of, in the same words the card's error block says a failure: the controller sends the log's lines here too, and
       // the cause they name outranks any one sentence kept aside for a kind of failure (issue #161 — «re-download it» for an architecture).
-      const said = CellError.classify(err.detail, err.tail).friendly;
+      const { friendly: said, hidden } = CellError.classify(err.detail, err.tail);
       // Issue #162: a cell the watchdog brings back shows this ⚠ for every attempt — alone it read as the same failure once, so the line
       // carries which attempt this is. The scout says it; a page counting deaths of its own would disagree.
       const owed = SwitchState.retryOf(srv);
-      const tip = `${t("cellPrevAttempt")} ${said}\n\n${err.tail || err.detail || ""}`.trim();
+      const tip = `${t("cellPrevAttempt")} ${said}\n\n${hidden ? "" : err.tail || err.detail || ""}`.trim();
       return `<span class="msl-prev-err" title="${escapeHtml(tip)}">${CaravanIcon.html("warn")}${owed ? ` ${escapeHtml(t("launchRetryTry", { n: String(owed.try) }))}` : ""}</span>`;
     };
     // The bar of a cell on its way: at the share of its load while its scout measures one, looping while it does not.
@@ -124,7 +124,7 @@ export class CellLife {
       startLabel = words;
     } else if (isBroken) {
       // The diagnosis is the cell's own health body, a string.
-      const bErr = String(s.status?.error || "");
+      const bErr = CellError.lines(s.status?.error);
       statusRow = _msl("msl-err", `<span class="msl-err-icon" aria-hidden="true">${CaravanIcon.html("failure")}</span>`
         + `<span class="msl-text" data-t="cell-broken-error" data-t-id="${escapeHtml(cellId)}"`
         + ` title="${escapeHtml(bErr)}">${escapeHtml(t("failed"))}: ${escapeHtml(bErr.slice(0, 140))}${bErr.length > 140 ? "…" : ""}</span>`);

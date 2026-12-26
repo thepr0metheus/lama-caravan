@@ -3,6 +3,8 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { AliasRoles } from "./alias-roles.js";
 import { CopyReasons } from "./copy-reasons.js";
 import { option } from "./form.js";
+import { HiddenFields } from "./hidden-fields.js";
+import { HiddenWords } from "./hidden-words.js";
 import { LANG_KEY, LANGS, hasKey, loadLanguage, messages, storedLanguage, translate } from "./i18n-data.js";
 import { $, escapeHtml, sayRefusals } from "./utils.js";
 import { HeaderLanguage, PageTheme } from "./header-preferences.js";
@@ -11,7 +13,12 @@ import { fieldWords } from "./engine-words.js";
 
 export let lang = storedLanguage();
 export let theme = PageTheme.stored(localStorage);
-export function t(key, vars = {}, rich = false) { return translate(lang, key, vars, rich); }
+/** A sentence of the page's dictionary. It also goes past the markup, into a hover, a question or a toast, so a value of it that is hidden from its
+ *  reader is said here (issue #772). */
+export function t(key, vars = {}, rich = false) {
+  const said = translate(lang, key, vars, rich);
+  return typeof said === "string" ? HiddenWords.said(said) : said;
+}
 
 /**
  * The words to show the operator for a refusal the controller answered with (issue #167: a start the controller refused arrived as a
@@ -47,6 +54,9 @@ export function errorWords(error) {
 
 // A page printing err.message and a page reading the answer directly use the same dictionary.
 sayRefusals(errorWords);
+// What a page may not show its reader is said in the language the page has at the moment it draws, and no field that says it is typed into.
+HiddenWords.word = () => t("hiddenValue");
+HiddenFields.watch(globalThis.document);
 
 // What a page wants repainted after its language changes, beyond the
 // attribute pass that applyLanguage() does everywhere.

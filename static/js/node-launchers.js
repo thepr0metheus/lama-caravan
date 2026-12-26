@@ -2,6 +2,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { EngineStrip } from "./card-rows.js";
 import { CellMemory } from "./cell-memory.js";
 import { ClientLlamaUpdate } from "./client-llama-update.js";
+import { DriverWarning } from "./driver-warning.js";
 import { t } from "./i18n.js";
 import { state } from "./state.js";
 import { EngineStanding } from "./engine-standing.js";
@@ -11,14 +12,6 @@ import { ModelCacheLine } from "./model-cache.js";
 import { escapeHtml } from "./utils.js";
 import { CellName } from "./cell-name.js";
 import { NodeEngines } from "./node-engines.js";
-
-// What the machine's next boot does to its NVIDIA card, said before the reboot
-// (2026-09-26: a kernel the automatic updates had installed came up without its
-// signed driver, and nothing had said so). The controller draws the conclusion
-// from the scout's facts (rust/crates/admin/src/domain/driver_outlook.rs); here it is only
-// worded — at the head of the Compute column, where the card would be missed.
-const DRIVER_NEXT_BOOT = { missing: "driverNextBootMissing", unsigned: "driverNextBootUnsigned",
-                           "untrusted-key": "driverNextBootUntrusted" };
 
 /**
  * What the board says of a machine's launchers: the llama.cpp build chip, the group of caravan models, the driver warnings and the squeeze of memory.
@@ -145,16 +138,12 @@ export class NodeLaunchers {
     return `<div class="node-launchers">${groups}</div>`;
   }
 
+  // What the machine's next boot does to its NVIDIA card, said before the reboot
+  // (`DriverWarning`) — at the head of the Compute column, where the card would be missed.
   static nodeDriverWarningsHtml(n) {
     const list = Array.isArray(n?.driverWarnings) ? n.driverWarnings : [];
     return list.map((w) => {
-      let text = "";
-      if (w?.kind === "nextBootNoDriver" && DRIVER_NEXT_BOOT[w.reason]) {
-        const fix = w.package ? t("driverInstallPackage", { package: String(w.package) }) : t("driverInstallGeneric");
-        text = `${t(DRIVER_NEXT_BOOT[w.reason], { kernel: String(w.kernel || "") })} ${fix}`;
-      } else if (w?.kind === "rebootForDriver") {
-        text = t("driverRebootNeeded", { installed: String(w.installed || ""), loaded: String(w.loaded || "") });
-      }
+      const text = new DriverWarning(w).words;
       if (!text) return "";
       return `<div class="node-driver-warning" role="status" data-t="node-driver-warning"`
         + ` data-t-id="${escapeHtml(`${n.id}:${w.kind}`)}"><span aria-hidden="true">${CaravanIcon.html("warn")}</span> ${escapeHtml(text)}</div>`;

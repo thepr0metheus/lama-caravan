@@ -1350,18 +1350,19 @@ fn ended(app: &App, job_id: &str) -> Value {
 /// a whole line of nothing, and a record as long as that line is a file, not a record (issue #488).
 #[test]
 fn a_download_that_failed_with_long_words_is_journalled_cut_short() {
-    // No scheme, and long: the client's own words of it are the hub's address whole, which is what the job holds as its error.
+    // No scheme, and long. The job says that the address does not read; the record names the hub, which is plain letters here.
     let hub = format!("not-a-hub-{}-tailword", "x".repeat(700));
     let (_folder, app) = controller("journal-long-words", &hub);
     let job_id = Downloads::of(&app).start(REPO, vec![file()], &models(&app), "");
     let job = finished(&app, &job_id);
     assert_eq!(job["status"], json!("error"), "{job}");
-    let words = Coerce::text(job.get("error"));
-    assert!(words.chars().count() > Journalled::WORDS + 100, "the job's own words outgrow the journal: {words}");
+    assert_eq!(job["error"], json!("the address does not read"), "{job}");
+    let words = format!("unknown url type: {hub}");
+    assert!(words.chars().count() > Journalled::WORDS + 100, "the hub's name outgrows the journal: {words}");
 
     let kept = Coerce::text(ended(&app, &job_id)["outcome"].get("error"));
     let beginning: String = words.chars().take(Journalled::WORDS).collect();
-    assert_eq!(kept, format!("{beginning}…"), "the record keeps the beginning of the job's words and says the rest was cut");
+    assert_eq!(kept, format!("{beginning}…"), "the record keeps the beginning of the hub's name and says the rest was cut");
 
     let whole = std::fs::read_to_string(app.paths.action_journal_file.clone()).unwrap();
     assert!(!whole.contains("tailword"), "the file holds the beginning of the words, not their end");

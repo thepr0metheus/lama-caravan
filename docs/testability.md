@@ -30,7 +30,7 @@ that made it worth writing.
 
 ```html
 <button data-t="models-path-save">…</button>
-<button data-t="system-tab-security" role="tab">…</button>
+<button data-t="system-person-add">…</button>
 <div    data-t="routing-node" data-t-id="node-42">…</div>
 ```
 
@@ -101,7 +101,7 @@ with the same class, so nothing moved visually.
 It was the other way round until 1.3.179: the banner's `LAMA CARAVAN` was the
 `<h1>` on every page, so navigating by heading told you the product's name
 wherever you were. `/models` and `/system` had a *second* `<h1>` in their hero
-(now `<h2>`, since the topbar names the page), and `/routing` and `/hf` had none
+(`/models` has an `<h2>` there, since the topbar names the page; the hero of `/system` went with #768), and `/routing` and `/hf` had none
 at all.
 
 ```ts
@@ -199,7 +199,7 @@ Where it is set:
 | `/board` | the topology rendered for the first time | `static/js/topology-render.js` |
 | `/routing` | topology fetched and the router rendered | `static/js/main.js` |
 | `/models` | the model tree is drawn | `static/js/models-page.js` |
-| `/system` | `/api/state` + `/api/controller-info` settled | `static/js/system-page.js` |
+| `/system` | one of its seven rows was read; `error` when none was | `static/js/system-page.js` |
 | `/hf` | token status, favourites and download jobs settled; the detail counts the start-up loads that got nothing | `static/js/hf-page.js` |
 
 Helper: `markPageState(state, detail)` in `static/js/utils.js`.
@@ -284,11 +284,14 @@ A live controller is given neither variable.
 ## Read-only account
 
 Roles are `admin` and `viewer`. `viewer` is enforced **server-side**, in the auth
-guard: every `GET` passes, everything else answers `403`, logout excepted. It is
-not a UI convention that a crafted request can step around.
+guard: a `GET` passes unless `x-caravan-roles` names an administrator alone, everything
+else answers `403`, logout excepted. It is
+not a UI convention that a crafted request can step around. What may hold a key comes to a
+`viewer` as the mark `‹hidden›` ([security.md](security.md#who-reads-a-key)): a check of a
+build's settings, its launch line or its log needs an `admin`.
 
 ```sh
-# as an admin; the Security panel of /system does the same
+# as an admin; «People and sign-ins» of /system does the same
 curl -b <session cookie> -d '{"action": "create", "username": "<name>", "password": "<password>", "role": "viewer"}' \
      http://<controller>/api/auth/users
 ```
@@ -316,8 +319,6 @@ themselves.
 - `agent-remove`
 - `agent-rename`
 - `agent-row`
-- `agent-store`
-- `agent-stores`
 
 **alias**
 - `alias-command-line`
@@ -1834,44 +1835,107 @@ themselves.
 - `sub-usage-loading`
 
 **system**
-- `system-controller-info`
-- `system-diag-checks`
-- `system-diag-service-repair`
-- `system-driver-auto-check`
-- `system-driver-auto-install`
+- `system-agent`
+- `system-agent-add`
+- `system-agent-add-do`
+- `system-agent-add-shut`
+- `system-agent-form`
+- `system-agent-id`
+- `system-agent-name`
+- `system-agent-said`
+- `system-disk-bar`
+- `system-disk-part`
+- `system-disk-unknown`
+- `system-driver`
+- `system-driver-auto`
+- `system-driver-auto-last`
 - `system-driver-check`
+- `system-driver-host`
+- `system-driver-install`
 - `system-driver-log`
-- `system-driver-summary`
-- `system-driver-update`
-- `system-gc-close`
-- `system-gc-delete`
-- `system-gc-list`
-- `system-gc-modal`
-- `system-gc-open`
-- `system-gc-select-all`
-- `system-gc-selected`
-- `system-gc-summary`
-- `system-hero-stats`
-- `system-llama-update-log`
-- `system-security-info`
-- `system-security-logout`
-- `system-settings-export`
-- `system-settings-file`
-- `system-settings-import`
-- `system-settings-info`
-- `system-settings-passphrase`
-- `system-settings-secrets`
-- `system-tab-controller`
-- `system-tab-diag`
-- `system-tab-driver`
-- `system-tab-security`
-- `system-tab-settings`
-- `system-tab-vllm`
-- `system-vllm-engines`
-- `system-vllm-list`
-- `system-vllm-machine`
-- `system-vllm-move`
-- `system-vllm-package`
+- `system-driver-missed`
+- `system-driver-offer`
+- `system-entry`
+- `system-entry-close`
+- `system-event`
+- `system-event-give`
+- `system-fact`
+- `system-file-accounts`
+- `system-file-bare`
+- `system-file-change`
+- `system-file-done`
+- `system-file-input`
+- `system-file-parts`
+- `system-file-pass`
+- `system-file-secrets`
+- `system-file-unread`
+- `system-file-warning`
+- `system-free-again`
+- `system-free-files`
+- `system-free-find`
+- `system-free-group`
+- `system-free-list`
+- `system-free-model`
+- `system-free-model-files`
+- `system-free-needed`
+- `system-free-nothing`
+- `system-free-now`
+- `system-free-pick`
+- `system-free-pick-all`
+- `system-free-picked`
+- `system-free-sort`
+- `system-free-space-open`
+- `system-free-unread`
+- `system-journal-more`
+- `system-journal-seek`
+- `system-journal-tab`
+- `system-journal-unread`
+- `system-legacy`
+- `system-machine`
+- `system-machines`
+- `system-page`
+- `system-password-do`
+- `system-password-field`
+- `system-password-said`
+- `system-password-show`
+- `system-password-shut`
+- `system-people-close-old`
+- `system-people-close-others`
+- `system-person`
+- `system-person-add`
+- `system-person-add-do`
+- `system-person-add-shut`
+- `system-person-form`
+- `system-person-new-name`
+- `system-person-new-role`
+- `system-person-said`
+- `system-repair-service`
+- `system-right`
+- `system-right-all`
+- `system-right-chip`
+- `system-right-edit`
+- `system-right-engine`
+- `system-right-find`
+- `system-right-more`
+- `system-right-picker`
+- `system-right-save`
+- `system-right-shut`
+- `system-right-turn`
+- `system-right-type`
+- `system-rights-count`
+- `system-row`
+- `system-row-body`
+- `system-row-refusal`
+- `system-row-state`
+- `system-row-toggle`
+- `system-row-unread`
+- `system-scout-token`
+- `system-scout-token-show`
+- `system-scout-token-swap`
+- `system-token-date`
+- `system-token-said`
+- `system-token-term`
+- `system-token-text`
 
 **talk**
 - `talk-clear`
@@ -1954,10 +2018,20 @@ the node id (`rule:…`) — or, for the two side panels, `inputs:block` and
 port's id (`skynet:proxy:<port>` — `"skynet"` is the controller's internal id in
 the data model, not a hostname), `routing-palette-add` mirrors its `data-cv-add`.
 
-The agent accounts of System → Security (#364) show the libraries an account may download models to: `agent-stores`, its
-state in `data-t-state` — `allowed`, `none-allowed` (no library is allowed: the agent cannot download), `none-known` (the
-controller names no library) or `unread` (its answer has no `resources.stores`, so nothing is offered). Each box is
-`agent-store`, the library's ID in `data-t-id`; a granted ID the controller does not name keeps its box, said in words.
+The page `/system` (#768) is seven rows, a `system-row` each: `data-t-id` is `caravan`, `scouts`, `disk`, `driver`, `people`, `agents` or `settings`, `data-t-state` its dot —
+`good`, `todo`, `bad`, or `none` for what is not known. `system-row-toggle` opens it, `system-row-state` is its line in words, `system-row-body` what stands under it,
+`system-row-unread` why there is nothing to show, `system-row-refusal` why a press came to nothing. A fact in a row is a `system-fact` with its name in `data-t-id`.
+
+- A machine: `system-machine` (its dot in `data-t-state`) of the scouts; of the driver, `system-driver` with the verdict of `SystemDots` in `data-t-state` — `current`, `newer`,
+  `reboot`, `loses-cards`, `installing`, `failed` and the rest —, `system-driver-host` to choose another one, `system-driver-offer` a version, `system-driver-install` the press.
+- A person: `system-person`, a sign-in `system-entry` with `system-entry-close`; the two that close many are `system-people-close-old` and `system-people-close-others`. The
+  window of a new password is `system-password`.
+- An agent: `system-agent` (`data-t-id` its ID) and `system-agent-id`. A right is a `system-right` with the ID of the right; its switch is `system-right-turn`, what it is given for
+  a `system-right-chip` each, `system-right-edit` opens the choice (`system-right-picker`), `system-right-save` writes it. An event of the journal is a `system-event`, and
+  `system-event-give` gives the right the refusal names. The window of a token is `system-token`; the token itself is `system-token-text`, on the screen once.
+- The window «Free up space»: `system-free-space`, a model `system-free-model` with `system-free-pick`, a group `system-free-group`; `system-free-delete` asks and
+  `system-free-do` deletes.
+- The settings file: `system-file-parts` is what goes into it, or what will be replaced; `system-file-save` saves it, `system-file-input` takes one and `system-file-do` loads it.
 
 The placement map of a llama.cpp cell (`cell-remote-placement`, 2026-10-24) says its plan in `data-t-state`: `fitted`
 (llama.cpp fits by the handles), `held` (something set stops it from fitting — the note `cell-remote-placement-held`
@@ -2212,7 +2286,7 @@ as `getByRole('region', { name })` and a keyboard user can jump between them:
 | page | region name | source of the name |
 |---|---|---|
 | `/` | Pools, Machines, Clients | the section's own `<h2>` |
-| `/system` | Controller, vLLM runner, GPU driver, Security, Settings file, Diagnostics | the panel's own `<h2>`/`<h3>` |
+| `/system` | Caravan, Scouts, Models' disk, Card driver, People and sign-ins, Agents, Settings file | the row's own `<h2>` |
 | `/models` | Model files; the side column's `navigation` landmarks Model stores and List filters | their own string (no heading exists) |
 | `/routing` | Routing graph | its own string |
 
@@ -2222,9 +2296,9 @@ sighted user already reads, so the name follows the interface language — under
 role+name only when the language is pinned; otherwise the `data-t` hook is
 still the stable address.
 
-**`/system` regions live on tabs.** Only the active tab's panel is in the
-accessibility tree — `getByRole('region', { name: 'Security' })` is 0 until
-that tab is selected, and 1 after. That is correct behaviour, not a defect.
+**`/system` regions open under their rows.** Only what an open row holds is in the
+accessibility tree — `getByRole('region', { name: 'Agents' })` is 0 until
+the row «Agents» is opened, and 1 after. That is correct behaviour, not a defect.
 
 **Board cards may be folded - but not for automation.** An agent row still floats its card on hover and pins on click. A folded cell
 row navigates to `/machine?host=...&cell=...&tab=...`, where rack and legend picks show the same saved assembly in the launch block. There is
@@ -2274,7 +2348,7 @@ editor, Apply/Discard, log and chat hooks remain in use.
 
 Under the reported events, the Log tab of a cell with a process of its own (not
 a port with no model, not a cell in an engine) shows the server's own log,
-`cell-log` (1.3.623, `data-t-state` idle, loading, ok or error): it is read from
+`cell-log` (1.3.623, `data-t-state` idle, loading, ok, error, or closed for a viewer, who has nothing to press there): it is read from
 the machine when its tab comes onto the page (`cell-log-show` reads it, or again
 after a refusal), `cell-log-run` picks a run — the present one or an earlier one the
 scout kept — `cell-log-refresh` reads the chosen run again, and `cell-log-lines`
@@ -2429,7 +2503,7 @@ A test that wants the wizard still needs a controller with no accounts — the
 URL does not conjure the state; `/setup` on an enabled controller just
 redirects. After the account the page goes straight to `/board` (since 1.3.454);
 the post-submit token box (`setup-token-box`, `setup-token`, `setup-go-board`) is gone —
-the fleet token is in System → Security.
+the scouts' token is in System → Scouts.
 
 **`cell-remote-fields` is not a collapsed section.** It holds the llama.cpp flags and
 is hidden whenever the runner is not `llama-server`:
@@ -2820,7 +2894,7 @@ call of the dialog's settle. Power off is the heaviest of the three, because not
 machine back on — a wrong click there ends with someone walking to the rack.
 
 Assert both are present. Press neither. `node-poweroff` belongs with
-`cell-window-apply`, `system-gc-delete` and `hf-token-clear` — named so a test can see
+`cell-window-apply`, `system-free-do` and `hf-token-clear` — named so a test can see
 them, not so it can use them. (The cell editor's dialog Apply, `cell-remote-apply`, went with the
 dialog in issue #195; the Settings tab's foot carries Apply now.)
 

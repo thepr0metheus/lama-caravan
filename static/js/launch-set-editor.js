@@ -5,6 +5,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { appConfirm, appConfirmTyped } from "./dialogs.js";
 import { BuildAliasValues } from "./build-values.js";
 import { LaunchCards } from "./launch-cards.js";
+import { HiddenWords } from "./hidden-words.js";
 import { t } from "./i18n.js";
 import { escapeHtml, toast } from "./utils.js";
 
@@ -76,7 +77,10 @@ export class LaunchSetEditor {
     const template = entry.template || {};
     const choices = this.choices(entry);
     let input;
-    if (template.type === "boolean") {
+    // A value hidden from its reader stands in words whatever its kind: a switch or a number would say another value in its place (issue #772).
+    if (HiddenWords.among(value)) {
+      input = '<input ' + attrs + ' type="text" value="' + escapeHtml(value) + '">';
+    } else if (template.type === "boolean") {
       input = '<select ' + attrs + '><option value="true"' + (value === true ? " selected" : "") + ">" + escapeHtml(t("enabled")) + '</option><option value="false"' + (value === false ? " selected" : "") + ">" + escapeHtml(t("disabled")) + "</option></select>";
     } else if (choices.length) {
       const options = value !== undefined && !choices.includes(String(value)) ? [String(value), ...choices] : choices;
@@ -120,7 +124,7 @@ export class LaunchSetEditor {
       const include = [...this.dialog.querySelectorAll("[data-set-include]")].find(el => el.dataset.setInclude === entry.id);
       if (!include?.checked) continue;
       const raw = [...this.dialog.querySelectorAll("[data-set-value]")].find(el => el.dataset.setValue === entry.id)?.value ?? "";
-      const type = entry.template?.type;
+      const type = HiddenWords.among(raw) ? "text" : entry.template?.type;
       values[entry.id] = type === "boolean" ? raw === "true" : type === "number" ? (raw.trim() ? Number(raw) : null) : raw;
     }
     return values;

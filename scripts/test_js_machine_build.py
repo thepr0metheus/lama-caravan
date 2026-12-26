@@ -389,7 +389,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out.pressWords = {};
   for (const code of ["en", "zh", "es", "de", "ru", "ar"]) {
     const words = (await import(`../static/js/i18n/${code}.js`)).default;
-    out.pressWords[code] = { press: words.machineBuildEmptyIt, place: words.pathNodePlace, cleanUp: words.gcOpen };
+    out.pressWords[code] = { press: words.machineBuildEmptyIt, place: words.pathNodePlace, cleanUp: words.sysFreeOpen };
   }
   C.log.length = 0;
   C.click(C.card("quant", Q4));
@@ -2312,7 +2312,7 @@ def section_picking(got):
     check(sorted(press_words) == ["ar", "de", "en", "es", "ru", "zh"] and all(w["press"].strip() for w in press_words.values())
           and not names_place and not says_cleanup,
           "issue #132: на всех шести языках кнопка, снимающая выбор шага, не называет узел «4 · Место» и не говорит словами очистки диска "
-          "(«Освободить место…», gcOpen); negative: прежние «Освободить место», «Empty this place», «清空此位置», «Vaciar este sitio», "
+          "(«Освободить место…», sysFreeOpen); negative: прежние «Освободить место», «Empty this place», «清空此位置», «Vaciar este sitio», "
           f"«Diesen Platz leeren», «تفريغ هذا المكان» называли место (называет место: {names_place}, слова очистки: {says_cleanup})")
     check(got["dimPress"] == [True, "Zeta-GGUF/unsloth/PQ2_0/zeta-PQ2_0.gguf", "whole"],
           "issue #720: квант PQ2_0 под llama.cpp берётся, и сборка с ним целая — запрета по имени файла больше нет "

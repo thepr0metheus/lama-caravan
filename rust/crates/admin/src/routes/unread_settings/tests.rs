@@ -416,6 +416,15 @@ fn a_list_of_the_library_calls_no_file_unused_while_the_settings_are_unread() {
     }
     assert!(row.get("referenced").is_some(), "said to be unknown, not left out");
     assert_eq!(said["ownersUnknown"]["key"], Unread::KEY, "and why: {said}");
+    let (here, away) = (stand.app.models_dir(), stand.app.models_dir().with_extension("away"));
+    std::fs::rename(&here, &away).unwrap();
+    let said = list(&stand);
+    assert_eq!(
+        (&said["ok"], &said["ownersUnknown"]["key"]),
+        (&json!(false), &json!(Unread::KEY)),
+        "and with no folder of models: {said}"
+    );
+    std::fs::rename(&away, &here).unwrap();
     stand.repaired();
     let said = list(&stand);
     assert_eq!((&said["files"][0]["referenced"], &said["unusedCount"]), (&json!(false), &json!(1)), "negative: {said}");

@@ -1,6 +1,7 @@
 //! A token's scoped view and transaction over the same records as the alias editor.
 
 use super::{AliasIdMint, AliasRecord, Aliases, OperatorFlags};
+use crate::config::shown::{ShownLine, viewer::ViewerSight};
 use crate::domain::{engine_ids::EngineIds, param_groups::ParamGroups, runner::RunnerRegistry};
 use crate::store::{agent_access::AgentCall, base::Document};
 use rules::{AppError, Coerce};
@@ -43,10 +44,35 @@ impl<'a, 'b> AgentAliases<'a, 'b> {
                         && Self::matches(row, group, &query)
                 })
             })
-            .map(AliasRecord::json)
+            .map(|row| Self::read_by(self.call, row.json()))
             .collect();
         let engines = EngineIds::list(doc, self.registry)?;
-        Ok(json!({"ok": true, "aliases": aliases, "groups": groups, "engineIds": engines.get("engineIds")}))
+        let found = json!({"ok": true, "aliases": aliases, "groups": groups, "engineIds": engines.get("engineIds")});
+        Ok(EngineIds::read_by(self.call, doc, found))
+    }
+
+    /// Whether the agent of `call` may change `alias`, a row of the dictionary: the right to is given by groups.
+    pub fn may_change(call: &AgentCall<'_>, alias: &Value) -> bool {
+        let group = alias.get("group").filter(|group| group.is_string());
+        group.is_some_and(|group| call.allows(Self::WRITE, &json!({"groupId": group})).unwrap_or(false))
+    }
+
+    /// `alias` as the agent of `call` reads it: one it may not change, with the keys hidden in its commands, in the values it is given and in the words a person
+    /// wrote of it (#772).
+    fn read_by(call: &AgentCall<'_>, mut alias: Value) -> Value {
+        if Self::may_change(call, &alias) {
+            return alias;
+        }
+        let open = ViewerSight::open_alias(&alias);
+        for (name, said) in alias.as_object_mut().into_iter().flatten() {
+            match name.as_str() {
+                "commands" => *said = ShownLine::commands(said, open),
+                "valueNotes" if !open => *said = ShownLine::dots(said),
+                "comment" => *said = said.as_str().and_then(ShownLine::word).map_or_else(|| said.clone(), Value::from),
+                _ => {}
+            }
+        }
+        alias
     }
 
     fn matches(row: &AliasRecord, group: &Value, query: &str) -> bool {

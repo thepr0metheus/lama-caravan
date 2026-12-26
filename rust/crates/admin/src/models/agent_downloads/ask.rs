@@ -38,7 +38,7 @@ impl ModelRefusal {
             403,
             "insufficient_scope",
             format!(
-                "this agent account holds no {} grant for store «{store}»: an administrator gives it in System → Security → Agent accounts",
+                "this agent account holds no {} grant for store «{store}»: an administrator gives it in System → Agents",
                 Self::ACTION
             ),
         )

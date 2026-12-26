@@ -409,8 +409,9 @@ class Hand(Walk):
 WALKS = {"eye": Eye, "hand": Hand}
 
 
-def main(title="engine moves in Chrome", walks=WALKS):
-    """The walks of a test of /engines, all of them or the one asked for; test_js_engine_rows_chrome.py has its own."""
+def main(title="engine moves in Chrome", walks=WALKS, serve=lambda: PageController("engines", {})):
+    """The walks of a test, all of them or the one asked for; test_js_engine_rows_chrome.py and test_js_system_page_chrome.py have their own. `serve`: what the page is
+    opened from."""
     asked = argparse.ArgumentParser()
     asked.add_argument("--only", choices=walks)
     asked.add_argument("--shots", type=Path)
@@ -422,7 +423,7 @@ def main(title="engine moves in Chrome", walks=WALKS):
     if asked.shots:
         asked.shots.mkdir(parents=True, exist_ok=True)
     walks = [walks[asked.only]] if asked.only else [*walks.values()]
-    chrome, controller, problems = Chrome(binary), PageController("engines", {}), []
+    chrome, controller, problems = Chrome(binary), serve(), []
     try:
         for walk in walks:
             problems += walk(chrome, controller, asked.shots).run()

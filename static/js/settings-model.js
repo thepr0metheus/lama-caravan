@@ -1,6 +1,7 @@
 import { AliasCommandText } from "./alias-command-text.js";
 import { AliasRoles } from "./alias-roles.js";
 import { BuildAliasValues } from "./build-values.js";
+import { HiddenWords } from "./hidden-words.js";
 import { fieldHelp, t } from "./i18n.js";
 import { SettingNumber } from "./settings-scale.js";
 
@@ -18,7 +19,9 @@ export class SettingRow {
    *  `line`: its words in the launch command, null where nobody has said them. `editable`: whether a control stands in the row or the value in words.
    *  `barred`: the key of the words that say why nobody can set it here, "" where it can be set. */
   constructor({ alias, command = null, value, refusal = null, auto = null, base, changed = false, advice, met, from = "", line = null, editable = false, barred = "", state = "" }) {
-    Object.assign(this, { alias, command, value, refusal, auto, base, changed, advice, met, from, line, editable, barred, state });
+    // A value hidden from its reader is not theirs to edit: what a control would write is the word that stands for it (issue #772).
+    const own = editable && ![value, refusal?.word].some((word) => HiddenWords.among(word));
+    Object.assign(this, { alias, command, value, refusal, auto, base, changed, advice, met, from, line, editable: own, barred, state });
   }
 
   get id() { return this.alias.id; }

@@ -1,331 +1,275 @@
-import { CaravanIcon } from "./caravan-icons.js";
-// /system page entry: tabs over the Controller / vLLM / GPU driver / Security /
-// Settings file / Diagnostics panels (the former System modal), plus a hero
-// strip with the numbers an operator checks first. The section renderers are
-// shared with system-panels.js — this file only orchestrates the page.
-import { AgentAccessPanel } from "./agent-access-panel.js";
-import { HeaderMachines } from "./header-machines.js";
-import { HeaderFit } from "./header-fit.js";
-import { applyLanguage, applyTheme, initLanguage, onLangChange, setupLangSelect, t } from "./i18n.js";
+// /system: how Caravan itself is (#768, the owner's choice «1 · Строки»). Seven rows, one under another: a dot, a name, a state in one line, the one thing to do with it. A press
+// opens a row where it stands. The six tabs of before, the four figures over them and the version under them are gone: what they said is in the rows (docs/frontend.md).
+//
+// The page reads what the rows stand on, draws them and hears every press. It has one painter: whatever moved — an answer, a press, the language — the rows are written over
+// themselves where they stand (InPlace), so an opened row, the keyboard, a field being typed in and what is marked in it outlive the drawing.
+import { BOARD_CLOCK } from "./board-clock.js";
+import { appConfirm, settleAppConfirm } from "./dialogs.js";
 import { initDialogLlamas } from "./dialog-llamas.js";
-import { appConfirm, appPrompt, settleAppConfirm } from "./dialogs.js";
-import { SettingsLoad } from "./settings-load.js";
-import { setState, state, ui } from "./state.js";
-import {
-  bindModelGc,
-  loadDriverPanel,
-  loadVllmPanel,
-  openDriverUpdateModal,
-  openRepairUserServiceModal,
-  refreshSecurity,
-  renderControllerInfo,
-  renderKnownProblems,
-  renderProjectGitBranch,
-  saveDriverAuto,
-} from "./system-panels.js";
-import { $, api, escapeHtml, markPageState, toast } from "./utils.js";
+import { HeaderFit } from "./header-fit.js";
+import { HeaderMachines } from "./header-machines.js";
+import { applyLanguage, applyTheme, initLanguage, onLangChange, setupLangSelect, t } from "./i18n.js";
+import { InPlace } from "./in-place.js";
+import { setState, ui } from "./state.js";
+import { SystemAgents } from "./system-agents.js";
+import { SystemCaravan } from "./system-caravan.js";
+import { SystemDisk } from "./system-disk.js";
+import { SystemDriver } from "./system-driver.js";
+import { SystemPeople } from "./system-people.js";
+import { Reading } from "./system-reading.js";
+import { SystemScouts } from "./system-scouts.js";
+import { SystemSettingsFile } from "./system-settings-file.js";
+import { UnreadSettings } from "./unread-settings.js";
+import { $, api, fillVersionChipFromHealth, markPageState, toast } from "./utils.js";
+import { VersionChip } from "./version-chip.js";
 
-// The tabs the page actually has, read from the markup. This was a hand-written
-// list, and adding a tab to system.html without remembering to add it here made
-// clicking it open the FIRST tab instead — no error, no empty panel, just a
-// different page than the one asked for, which reads as the button being dead.
-const TABS = [...document.querySelectorAll(".sys-tab")].map((b) => b.dataset.tab).filter(Boolean);
+/** Which row an address opens: the row's own name, and the names of the tabs of before, which the main board and a person's bookmarks still say. */
+export class SystemAddress {
+  static BEFORE = { controller: "caravan", diag: "caravan", security: "people" };
 
-function activateTab(name, pushHash = true) {
-  if (!TABS.includes(name)) name = TABS[0];
-  document.querySelectorAll(".sys-tab").forEach((b) => {
-    const on = b.dataset.tab === name;
-    b.classList.toggle("active", on);
-    b.setAttribute("aria-selected", String(on));
-  });
-  document.querySelectorAll(".sys-panel").forEach((p) => {
-    p.classList.toggle("active", p.dataset.panel === name);
-  });
-  if (name !== "security") AgentAccessPanel.hideToken($("agentAccessInfo"));
-  // The driver panel asks apt, which takes a second — so it loads when its tab
-  // is opened, not on every page load.
-  if (name === "driver") loadDriverPanel().catch(() => {});
-  if (pushHash) history.replaceState(null, "", `#${name}`);
-}
-
-function tabFromHash() {
-  const h = (location.hash || "").replace("#", "");
-  return TABS.includes(h) ? h : TABS[0];
-}
-
-// ── hero stats ────────────────────────────────────────────────────────────────
-function stat(label, value, kind = "") {
-  return `<div class="sys-stat ${kind}"><span>${escapeHtml(label)}</span><strong title="${escapeHtml(value)}">${escapeHtml(value)}</strong></div>`;
-}
-
-function renderHero(info) {
-  const el = $("sysHeroStats");
-  if (!el) return;
-  const tiles = [];
-  if (state.appVersion) tiles.push(stat("lama-caravan", `v${state.appVersion}`));
-  const git = (info && info.projectGit) || state.projectGit || {};
-  if (git.baked) tiles.push(stat("git", `${t("gitBaked")}${git.head ? " @ " + git.head : ""}`));
-  else if (git.branch) tiles.push(stat("git", `${git.branch}${git.head ? " @ " + git.head : ""}`, git.dirtyCount ? "warn" : ""));
-  const disk = (info && info.disk) || {};
-  if (disk.totalGb != null) tiles.push(stat(t("ctrlDisk"), `${disk.freeGb} GB ${t("ctrlDiskFree")}`, (disk.freeGb || 0) < 50 ? "warn" : "good"));
-  const models = (info && info.models) || {};
-  if (models.count != null) tiles.push(stat(t("ctrlModels"), `${models.count} · ${models.totalGb || 0} GB`));
-  el.innerHTML = tiles.join("");
-  const foot = $("sysFoot");
-  if (foot) foot.textContent = state.appVersion ? `lama-caravan v${state.appVersion}` : "";
-}
-
-// ── data refresh ─────────────────────────────────────────────────────────────
-let _lastInfo = null;
-
-async function refreshAll() {
-  try {
-    const data = await api("/api/state");
-    setState(data);
-    loadVllmPanel();
-    renderKnownProblems();
-    renderProjectGitBranch();
-  } catch { /* state fetch failed — keep whatever is rendered */ }
-  try {
-    _lastInfo = await api("/api/controller-info");
-    renderControllerInfo(_lastInfo);
-  } catch (err) {
-    const el = $("controllerInfo");
-    if (el) el.innerHTML = `<span class="muted">${escapeHtml(String(err.message || err))}</span>`;
+  /** The row the address names among `rows`; "" for an address that names none — `#vllm`, the tab that went to /engines, is one. */
+  static row(hash, rows) {
+    const word = String(hash || "").replace(/^#/, ""), id = Object.hasOwn(SystemAddress.BEFORE, word) ? SystemAddress.BEFORE[word] : word;
+    return rows.includes(id) ? id : "";
   }
-  renderHero(_lastInfo);
-  // Both fetches have settled — the page shows whatever it is going to show.
-  markPageState(_lastInfo ? "ready" : "error", _lastInfo ? "" : "controller-info unavailable");
 }
 
-// Every panel here renders translated text into innerHTML, so a language
-// change has to re-run them — from the data already in hand where the page
-// keeps it; the vLLM section and Security keep none, and ask again.
-function repaintForLanguage() {
-  renderHero(_lastInfo);
-  if (_lastInfo) renderControllerInfo(_lastInfo);
-  loadVllmPanel();
-  renderKnownProblems();
-  renderProjectGitBranch();
-  refreshSecurity();
+/** The keyboard over the drawings of the rows. What is the same in two drawings is the same element (in-place.js), and the keyboard stays on it. Two drawings take it away: one
+ *  without the control it was on, and one that bars the control while its change is on its way — the browser lets go of a barred one a moment later. A mouse leaves the keyboard on
+ *  what it pressed, so nothing here moves the page: it would jump under the hand. */
+class RowsKeyboard {
+  constructor(page) { this.page = page; this.barred = null; }
+
+  /** What the keyboard is on; null while it is on nothing. */
+  get on() { const { activeElement, body } = this.page.doc; return activeElement && activeElement !== body ? activeElement : null; }
+
+  /** Before a drawing: the control of a row the keyboard is on, or waits for, and which row that is. */
+  take() {
+    const control = this.on || this.barred;
+    return { control, row: control?.closest?.("[data-sys-row]")?.getAttribute("data-sys-row") || "" };
+  }
+
+  /** After it: the keyboard waits for a control that is barred, and is on the others as it was. The control is no more — it is on the one the row names in its place, or on the
+   *  name of the row. */
+  give({ control, row }) {
+    this.barred = row && control.isConnected && control.disabled ? control : null;
+    if (!row || this.barred || this.on) return;
+    for (const one of [control, this.page.row(row).heir(control), this.page.toggleOf(row)]) if (!this.on) one?.focus({ preventScroll: true });
+  }
 }
 
-// ── auth chip (same behavior as the board header) ────────────────────────────
-function bindUserChip() {
-  const doLogout = async () => {
-    try { await api("/api/auth/logout", { method: "POST", body: "{}" }); } catch { /* ignore */ }
-    window.location = "/login";
-  };
-  $("authLogoutBtn")?.addEventListener("click", doLogout);
+export class SystemPage {
+  /** How often what moves by itself is read again, ms: the figures of the page of before turned at the same beat. A page nobody looks at asks nothing. */
+  static BEAT = 30_000;
+
+  constructor(doc, get = api) {
+    Object.assign(this, { doc, get, open: new Set(), going: new Map() });
+    this.me = new Reading(() => this.whoLooks());
+    this.controller = new Reading(() => this.get("/api/controller-info"));
+    this.state = new Reading(() => this.settings());
+    this.topology = new Reading(() => this.picture());
+    this.releases = new Reading(() => this.scoutReleases());
+    this.files = new Reading(() => this.get("/api/models/unused"));
+    this.rows = [SystemCaravan, SystemScouts, SystemDisk, SystemDriver, SystemPeople, SystemAgents, SystemSettingsFile].map((Row) => new Row(this));
+    this.keyboard = new RowsKeyboard(this);
+  }
+
+  // ── what the rows stand on
+  /** The role of who looks; "" while it is not known, and nothing is changed by who is not known. */
+  get role() { return this.me.value?.role ?? ""; }
+  admin() { return this.role === "admin"; }
+
+  /** Which files of the settings the caravan has not read, by the last answers that say it: a question that was refused tells nothing new, neither that they read nor that they do
+   *  not. */
+  get unreadSettings() { return new UnreadSettings(this.files.value, this.topology.value); }
+
+  /** The controller. The same change asked for again before it is answered is one change: a button pressed twice does its work once, and either press hears how it went. */
+  call(path, options) {
+    if (!options) return this.get(path);
+    const change = JSON.stringify([path, options]);
+    if (!this.going.has(change)) this.going.set(change, this.get(path, options).finally(() => this.going.delete(change)));
+    return this.going.get(change);
+  }
+
+  say(words) { toast(words); }
+  /** A question over the page. It takes the keyboard, and with the answer gives it back to the control it was asked from. */
+  ask(question, options) { return appConfirm(question, { ...options, from: this.keyboard.on }); }
+
+  /** Hands `text` to the browser as a file: the person decides where it lives, and it is on the machine they sit at. */
+  save(name, text) {
+    const view = this.doc.defaultView, url = view.URL.createObjectURL(new view.Blob([text], { type: "application/json" })), link = Object.assign(this.doc.createElement("a"), { href: url, download: name });
+    this.doc.body.append(link); link.click(); link.remove();
+    view.setTimeout(() => view.URL.revokeObjectURL(url), 5000);
+  }
+
+  /** The controller's settings. The board's own words for an assembly (cell-name.js) read them from the page's state, as on the board. */
+  async settings() {
+    const said = await this.get("/api/state");
+    setState(said);
+    return said;
+  }
+
+  /** The board's picture, and the controller's clock with it: a machine's silence is counted by that one. */
+  async picture() {
+    const picture = await this.get("/api/topology");
+    BOARD_CLOCK.hear(picture.time);
+    return picture;
+  }
+
+  /** What the controller's release says of each machine that answers. A machine it says nothing of is left out: its scout is not called old for that. */
+  async scoutReleases() {
+    const machines = (this.topology.value?.nodes || []).filter((one) => one.role === "host" && one.online);
+    const said = await Promise.all(machines.map(async ({ id }) => [id, await this.get(`/api/fleet/scout-release?hostId=${encodeURIComponent(id)}`).catch(() => null)]));
+    return Object.fromEntries(said.filter(([, one]) => one !== null));
+  }
+
+  /** Who looks: a caravan without accounts has one administrator, whoever opens it; an account of a role this page has no name for may only look. */
+  async whoLooks() {
+    const me = await this.get("/api/auth/me"), role = !me.enabled ? "admin" : me.authenticated ? me.role : "";
+    const chip = this.doc.getElementById("userChip");
+    if (chip) { chip.hidden = !me.authenticated; this.doc.getElementById("userChipName").textContent = `${me.user || ""}${role === "viewer" ? t("userViewerSuffix") : ""}`; }
+    return { role };
+  }
+
+  /** Everything asked once more, each drawn as it comes: a slow answer holds nothing but its own row. What an account may do is asked first, every time: the controls of the page and
+   *  what its rows ask stand on it, and a person whose role was changed elsewhere looks at a page that stays open. `beat`: by the clock, and not after a change (`Reading.due`). */
+  async read({ beat = false } = {}) {
+    const rows = this.rows.filter((row) => row.readings.every((one) => one.due(beat))), drawn = async (one) => { if (one.due(beat)) await one.again(); this.paint(); };
+    await drawn(this.me);
+    await Promise.all([drawn(this.controller), drawn(this.files), drawn(this.state), drawn(this.topology).then(() => drawn(this.releases)), ...rows.map((row) => row.read({ beat }))]);
+  }
+
+  async load() {
+    this.toAddress();
+    this.paint();
+    await this.read();
+    this.bring();
+  }
+
+  // ── the drawing
+  html() { return `<div class="sys-rows">${this.rows.map((row) => row.html(this.open.has(row.id))).join("")}</div>`; }
+
+  paint() {
+    const home = this.doc.getElementById("systemRows");
+    if (!home) return;
+    const held = this.keyboard.take();
+    if (home.firstElementChild) InPlace.write(home.firstElementChild, this.html()); else home.innerHTML = this.html();
+    // What a box or a choice shows is its own state and not its markup: it is told what the drawing says.
+    home.querySelectorAll("[data-sys-checked]").forEach((one) => { one.checked = one.getAttribute("data-sys-checked") === "true"; });
+    this.keyboard.give(held);
+    this.rows.forEach((row) => row.painted());
+    // The version in the header is the one the rows were read from: a release comes while the page stands open.
+    if (this.state.value) VersionChip.show(this.doc.getElementById("projectGitBranch"));
+  }
+
+  row(id) { return this.rows.find((one) => one.id === id) || null; }
+
+  toggleOf(id) { return this.doc.querySelector(`[data-t="system-row-toggle"][data-t-id="${id}"]`); }
+
+  // ── which rows are open
+  /** Opens a row that is shut, and tells it: what it asks only for who looks into it, it asks now. */
+  unfold(id) {
+    if (this.open.has(id)) return;
+    this.open.add(id);
+    this.row(id).opened();
+  }
+
+  toggle(id) {
+    const open = !this.open.has(id);
+    if (open) this.unfold(id); else this.open.delete(id);
+    this.toHistory(open ? id : [...this.open].at(-1) || "");
+    this.paint();
+  }
+
+  /** The address says the row opened last, so that a page loaded again, or sent to somebody, opens at it. */
+  toHistory(id) {
+    const { history, location } = this.doc.defaultView;
+    history.replaceState(null, "", id ? `#${id}` : `${location.pathname}${location.search}`);
+  }
+
+  /** Opens the row the address names. */
+  toAddress() {
+    this.asked = SystemAddress.row(this.doc.defaultView.location.hash, this.rows.map((row) => row.id));
+    if (this.asked) this.unfold(this.asked);
+  }
+
+  /** Brings the row the address named to the top of the window, once it stands as high as it will. */
+  bring() {
+    if (this.asked) this.toggleOf(this.asked)?.closest("[data-sys-row]").scrollIntoView({ block: "start" });
+    this.asked = "";
+  }
+
+  // ── what a person does
+  /** The row an element of the page stands in. */
+  rowOf(el) { return this.row(el?.closest?.("[data-sys-row]")?.getAttribute("data-sys-row")); }
+
+  pressed(target) {
+    const row = this.rowOf(target);
+    if (!row) return;
+    const control = target.closest("[data-sys-act]");
+    if (control) {
+      const act = control.getAttribute("data-sys-act");
+      if (act === "toggle") this.toggle(row.id); else { row.refused = ""; row.pressed(act, control.getAttribute("data-sys-id") || "", control); }
+    } else if (target.closest("[data-sys-line]") && !this.marked()) this.toggle(row.id);
+  }
+
+  /** A field of a row that changed: which one it is, and what it is on. */
+  changed(target) {
+    const field = target.closest?.("[data-sys-change]");
+    if (field) this.rowOf(field)?.changed(field.getAttribute("data-sys-change"), field.getAttribute("data-sys-id") || "", field);
+  }
+
+  /** The same while it is being typed in. */
+  typed(target) {
+    const field = target.closest?.("[data-sys-type]");
+    if (field) this.rowOf(field)?.typed(field.getAttribute("data-sys-type"), field);
+  }
+
+  /** A form of a row that was sent: which one it is, and what stands in its fields by their names. */
+  sent(form) {
+    void this.rowOf(form)?.sent(form.getAttribute("data-sys-form"), Object.fromEntries([...form.querySelectorAll("[name]")].map((field) => [field.getAttribute("name"), field.value])));
+  }
+
+  /** Whether a person has just marked some words: letting the mouse go is no press then. */
+  marked() { return !!String(this.doc.getSelection?.() || ""); }
+
+  userMenu(target) {
+    const menu = this.doc.getElementById("userMenu"), button = this.doc.getElementById("userChipBtn");
+    if (!menu) return;
+    menu.hidden = target.closest("#userChipBtn") ? !menu.hidden : target.closest("#userChip") ? menu.hidden : true;
+    button?.setAttribute("aria-expanded", String(!menu.hidden));
+    if (target.closest("#userMenuLogout")) this.get("/api/auth/logout", { method: "POST", body: {} }).finally(() => { this.doc.defaultView.location.href = "/login"; });
+  }
+
+  bind() {
+    const view = this.doc.defaultView;
+    onLangChange(() => this.paint());
+    this.doc.addEventListener("click", ({ target }) => { this.userMenu(target); this.pressed(target); });
+    this.doc.addEventListener("change", ({ target }) => this.changed(target));
+    this.doc.addEventListener("input", ({ target }) => this.typed(target));
+    this.doc.addEventListener("submit", (event) => { if (!event.target.closest?.("[data-sys-form]")) return; event.preventDefault(); this.sent(event.target); });
+    const beat = () => { if (!this.doc.hidden) void this.read({ beat: true }); };
+    this.doc.addEventListener("visibilitychange", beat);
+    view.addEventListener("hashchange", () => { this.toAddress(); this.paint(); this.bring(); });
+    view.setInterval(beat, SystemPage.BEAT);
+  }
+
+  /** What the page is, for who waits for it: ready with one row read at the least, else the first refusal. */
+  get standing() {
+    const all = [this.controller, this.state, this.topology];
+    return all.some((one) => one.known) ? ["ready", ""] : ["error", all.find((one) => one.failed)?.words || ""];
+  }
+}
+
+// Entry point only; all page state belongs to SystemPage, so a second page or a test has its own.
+document.addEventListener("DOMContentLoaded", async () => {
+  await initLanguage(); applyTheme(); applyLanguage(); setupLangSelect(); fillVersionChipFromHealth(); initDialogLlamas();
+  const page = new SystemPage(document); page.bind();
   new HeaderMachines({ get: api, words: t }).bind();
   new HeaderFit().start();
-  api("/api/auth/me").then((me) => {
-    if (!me.enabled || !me.authenticated) return;
-    $("userChipName").textContent = me.user + (me.role === "viewer" ? t("userViewerSuffix") : "");
-    $("userChip").hidden = false;
-    const menu = $("userMenu");
-    const closeMenu = () => { menu.hidden = true; $("userChipBtn").setAttribute("aria-expanded", "false"); };
-    $("userChipBtn").addEventListener("click", (e) => {
-      e.stopPropagation();
-      menu.hidden = !menu.hidden;
-      $("userChipBtn").setAttribute("aria-expanded", String(!menu.hidden));
-    });
-    document.addEventListener("click", (e) => { if (!$("userChip").contains(e.target)) closeMenu(); }, true);
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) closeMenu(); });
-    $("userMenuLogout").addEventListener("click", doLogout);
-  }).catch(() => {});
-}
-
-
-// ── The settings file ────────────────────────────────────────────────────────
-// One file holding everything the panel can change, and a way back from it.
-// Per-cell snapshots answer "undo this cell"; this answers "put the whole thing
-// back", which is what you want after letting something loose in the UI to see
-// what the buttons do.
-function _stamp() {
-  const d = new Date();
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
-}
-
-async function exportSettings() {
-  const secrets = !!$("settingsWithSecrets")?.checked;
-  const passphrase = ($("settingsPassphrase")?.value || "").trim();
-  // A passphrase goes in a body, never a query string: URLs reach logs, shell
-  // history and referrers.
-  const res = passphrase
-    ? await api("/api/settings/export", { method: "POST", body: { secrets, passphrase } })
-    : await api(`/api/settings/export?secrets=${secrets ? 1 : 0}`);
-  if (!res?.ok) { toast(t("settingsExportFailed")); return; }
-  const text = JSON.stringify(res.bundle, null, 2);
-  // Handed over as a download rather than written server-side: the operator
-  // decides where their settings live, and a file in the browser's downloads is
-  // reachable from the machine they are actually sitting at.
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `caravan-settings-${_stamp()}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-  renderSettingsInfo(res.bundle);
-  toast(t("settingsExported"));
-}
-
-/** `load`: what a load of the file would do (`SettingsLoad`); none for a file just made. */
-function renderSettingsInfo(bundle, load) {
-  const box = $("settingsBundleInfo");
-  if (!box) return;
-  const files = Object.entries(bundle?.files || {}).map(([name, f]) => {
-    const c = f.content;
-    const size = c === null || c === undefined ? "—"
-      : (typeof c === "string" ? `${c.length} chars` : `${Object.keys(c).length}`);
-    return `<li><code>${escapeHtml(name)}</code> <span class="muted">${escapeHtml(size)}</span></li>`;
-  }).join("");
-  // A file that carries accounts and cloud keys is a different object to look
-  // after than one that does not, so the panel says so where the file is made
-  // rather than in documentation nobody reads at the moment of making it.
-  const creds = (bundle?.containsCredentials || []).length
-    ? `<p class="settings-warn">${CaravanIcon.html("warn")} ${escapeHtml(t("settingsHasCredentials"))}</p>` : "";
-  // Loading keeps the keys the caravan holds, and no others: those it leaves empty are named in a warning of their own.
-  const kept = (bundle?.redacted || []).length - (load?.emptied.length || 0);
-  const red = kept > 0 ? `<p class="muted">${escapeHtml(t("settingsRedacted", { n: kept }))}</p>` : "";
-  const warnings = (load?.warnings() || []).map((words) => `<p class="settings-warn">${CaravanIcon.html("warn")} ${escapeHtml(words)}</p>`).join("");
-  // What the file does NOT carry, said out loud: the moment someone reaches for
-  // a restore is the moment they need to know it will not bring their API keys
-  // or their token history back.
-  const exc = Object.entries(bundle?.excluded || {})
-    .map(([k, why]) => `<li><code>${escapeHtml(k)}</code> — ${escapeHtml(why)}</li>`).join("");
-  const changes = load ? `<h3>${escapeHtml(t("settingsWouldChange"))}</h3><ul>${
-    load.dry.changes.map((c) => `<li><code>${escapeHtml(c.name)}</code> — ${escapeHtml(c.action)}${
-      c.note ? ` <span class="muted">(${escapeHtml(c.note)})</span>` : ""}</li>`).join("")}</ul>` : "";
-  box.innerHTML = `<ul class="settings-file-list">${files}</ul>${creds}${warnings}${red}${changes}` +
-    (exc ? `<h3>${escapeHtml(t("settingsNotIncluded"))}</h3><ul class="settings-file-list">${exc}</ul>` : "");
-}
-
-async function importSettings(file) {
-  let bundle;
-  try {
-    bundle = JSON.parse(await file.text());
-  } catch (err) {
-    toast(t("settingsFileUnreadable"));
-    return;
-  }
-  // Dry run first, always: the operator sees what will be replaced before
-  // anything is. A restore is reached for in a hurry, which is exactly when a
-  // surprise costs the most.
-  const dry = await api("/api/settings/import", { method: "POST", body: { bundle, dryRun: true } });
-  if (!dry?.ok) throw new Error(dry?.error);
-  const load = new SettingsLoad(dry);
-  renderSettingsInfo(bundle, load);
-  if (!(await appConfirm(load.question(), { confirmLabel: t("settingsImport"), scene: "danger" }))) return;
-  let passphrase = "";
-  if (load.isLocked()) {
-    passphrase = await appPrompt(t("settingsPassphrasePrompt"), { password: true }) || "";
-    // An empty answer is a decision, not a mistake: the rest of the file still
-    // restores and the credentials are reported as skipped.
-  }
-  const res = await api("/api/settings/import", { method: "POST", body: { bundle, passphrase } });
-  if (!res?.ok) throw new Error(res?.error);
-  toast(SettingsLoad.said(res));
-  refreshAll();
-}
-
-function bindSettingsBundle() {
-  // The page's words say what failed, and the refusal why: a load is refused when the file that did not read cannot be kept beside. That refusal
-  // is an answer of 200, and `importSettings` makes an error of it.
-  const failed = (words) => (err) => {
-    console.warn(err);
-    toast(err?.message ? `${t(words)}: ${err.message}` : t(words));
-  };
-  const secrets = $("settingsWithSecrets");
-  const warn = () => {
-    let el = document.querySelector(".settings-secrets-warn");
-    if (!el) {
-      el = document.createElement("p");
-      el.className = "settings-warn settings-secrets-warn";
-      secrets?.closest(".settings-secrets-row")?.after(el);
-    }
-    if (secrets?.checked) CaravanIcon.paint(el, "warn", t("settingsHasCredentials"));
-  else el.innerHTML = "";
-  };
-  const passRow = $("settingsPassRow");
-  const sync = () => {
-    warn();
-    // Offered only with the credentials, because it protects only those: the
-    // cells and the routes stay readable whatever happens to the passphrase.
-    // And only where the host can actually do it — a control that errors when
-    // used is worse than one that explains why it is not there.
-    const can = state?.settingsPassphrase !== false;
-    if (passRow) passRow.hidden = !secrets?.checked || !can;
-    const note = document.querySelector(".settings-nopass");
-    if (secrets?.checked && !can && !note) {
-      const el = document.createElement("p");
-      el.className = "settings-warn settings-nopass";
-      el.textContent = t("settingsPassphraseUnavailable");
-      passRow?.after(el);
-    } else if ((can || !secrets?.checked) && note) {
-      note.remove();
-    }
-    if (!secrets?.checked && $("settingsPassphrase")) $("settingsPassphrase").value = "";
-  };
-  secrets?.addEventListener("change", sync);
-  sync();
-  $("settingsExportBtn")?.addEventListener("click", () => {
-    exportSettings().catch(failed("settingsExportFailed"));
-  });
-  $("settingsImportBtn")?.addEventListener("click", () => $("settingsImportFile")?.click());
-  $("settingsImportFile")?.addEventListener("change", (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";                      // same file can be picked twice
-    if (file) importSettings(file).catch(failed("settingsImportFailed"));
-  });
-}
-
-document.addEventListener("DOMContentLoaded", async () => {
-  initDialogLlamas();
-  applyTheme();
-  // The language table is its own module now (see i18n-data.js), so it has
-  // to arrive before the first render — otherwise the page paints English
-  // and only repaints on the next language change.
-  await initLanguage();
-  applyLanguage();
-  setupLangSelect();
-  onLangChange(repaintForLanguage);
-
-  // Tabs + deep links (/system#security etc.).
-  $("sysTabs").addEventListener("click", (e) => {
-    const btn = e.target.closest(".sys-tab");
-    if (btn) activateTab(btn.dataset.tab);
-  });
-  window.addEventListener("hashchange", () => activateTab(tabFromHash(), false));
-  activateTab(tabFromHash(), false);
-
-  // Shared confirm dialog wiring (repair / update / GC delete all use it).
   $("confirmCancel").addEventListener("click", () => settleAppConfirm(false));
   $("confirmDelete").addEventListener("click", () => { if (ui.pendingConfirm) ui.pendingConfirm(); });
-  $("confirmOverlay").addEventListener("click", (e) => {
-    if (e.target.id === "confirmOverlay") settleAppConfirm(false);
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !$("confirmOverlay").hidden) settleAppConfirm(false);
-  });
-
-  // Section actions.
-  bindModelGc();
-  // GPU driver: the panel loads on demand (apt-cache costs a second) and the
-  // checkboxes save themselves — a settings pair with a Save button is a pair
-  // people forget to save.
-  $("driverCheckBtn")?.addEventListener("click", () => { loadDriverPanel().catch((err) => toast(err.message)); });
-  $("driverUpdateBtn")?.addEventListener("click", openDriverUpdateModal);
-  $("driverAutoCheck")?.addEventListener("change", saveDriverAuto);
-  $("driverAutoInstall")?.addEventListener("change", saveDriverAuto);
-  $("repairUserServiceBtn")?.addEventListener("click", openRepairUserServiceModal);
-  bindUserChip();
-  bindSettingsBundle();
-  refreshSecurity();
-
-  refreshAll();
-  setInterval(refreshAll, 30000);
+  $("confirmOverlay").addEventListener("click", (e) => { if (e.target.id === "confirmOverlay") settleAppConfirm(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("confirmOverlay").hidden) settleAppConfirm(false); });
+  await page.load(); markPageState(...page.standing);
 });

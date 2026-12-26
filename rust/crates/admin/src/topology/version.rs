@@ -70,6 +70,21 @@ impl BoardVersion {
         Some(PictureItems::changes(picture, &before, since))
     }
 
+    /// What ends the version of a picture some of which is hidden from its reader (#772): such a picture is another one, and a page that held it before
+    /// its account became an administrator's — or the other way round — reads the whole anew.
+    const LESS: char = 'v';
+
+    /// Version `version` as it is told to one who reads the whole picture, or `less` of it.
+    pub fn told(version: &str, less: bool) -> String {
+        if less { format!("{version}{}", Self::LESS) } else { version.to_string() }
+    }
+
+    /// The version a reader holds, from the word it was told; none for a word told to a reader of the other kind.
+    pub fn held(told: &str, less: bool) -> Option<&str> {
+        let whole = told.strip_suffix(Self::LESS);
+        if less { whole } else { whole.is_none().then_some(told) }
+    }
+
     /// The version as an entity tag: weak, for the body is zipped or not as the client asks.
     pub fn tag(version: &str) -> String {
         format!("W/\"{version}\"")
@@ -128,6 +143,20 @@ mod tests {
         }
         assert!(versions.changes(&picture(0), &second).is_some(), "the last pictures are kept, {} of them", BoardVersion::KEPT);
         assert!(versions.changes(&picture(0), &first).is_none(), "negative: a picture older than those — the whole one is read");
+    }
+
+    #[test]
+    fn a_picture_with_less_in_it_has_a_version_of_its_own() {
+        for less in [false, true] {
+            let told = BoardVersion::told("e1-7", less);
+            assert_eq!(BoardVersion::held(&told, less), Some("e1-7"), "{told}");
+            assert_eq!(
+                BoardVersion::held(&told, !less),
+                None,
+                "negative: the other reader's word names no picture of this one's: {told}"
+            );
+        }
+        assert!(!BoardVersion::asked(Some(&BoardVersion::tag("e1-7")), &BoardVersion::tag(&BoardVersion::told("e1-7", true))));
     }
 
     #[test]

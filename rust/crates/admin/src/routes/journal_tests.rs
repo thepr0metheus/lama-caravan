@@ -389,7 +389,7 @@ mod cases {
     /// Exercise the journal boundary directly, without a server or a repository.
     #[test]
     fn journal_uses_public_reasons_for_untrusted_fields() {
-        use crate::web::exchange::Held;
+        use crate::web::held::Held;
         let folder = TestFolder::new("journal-address-types");
         let app = TestApp::over(&folder.path, &[]);
         let journal = Journal::of(&app);

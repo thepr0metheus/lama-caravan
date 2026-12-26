@@ -7,6 +7,7 @@
 //! begins, one as more is learnt of it, one as it is over. The last of them holds, so nothing is guessed as the lines are read, and a run needs
 //! none but its last.
 
+use crate::config::shown::ShownLine;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -48,7 +49,7 @@ pub struct End {
 impl Run {
     /// As the board's answer says it.
     pub fn said(&self) -> Value {
-        json!({"cellId": self.cell, "name": self.name, "cards": self.cards, "from": self.from, "to": self.end.map(|end| end.at)})
+        json!({"cellId": self.cell, "name": self.name, "kept": self.kept, "cards": self.cards, "from": self.from, "to": self.end.map(|end| end.at)})
     }
 
     /// As its line says it.
@@ -78,6 +79,8 @@ impl Run {
         };
         let (id, cell, name) = (line.get("id")?.as_i64()?, word("cellId")?, word("name")?);
         let (kept, found) = (flag("kept")?, flag("found")?);
+        // The word of a machine is read as a report's is: of a line the secrets in it are hidden.
+        let name = if kept { name } else { ShownLine::model(name) };
         Some(Self { id, cell, name, kept, cards, found, pid: number("pid")?, from: number("from")?, end })
     }
 
@@ -247,6 +250,21 @@ mod tests {
         ] {
             let line = RunLine { at: 1_500, said };
             assert_eq!(RunLine::read(&line.json()), Some(line.clone()), "{:?}", line.json());
+        }
+    }
+
+    #[test]
+    fn a_run_no_record_names_is_read_with_its_keys_hidden() {
+        let line = |kept: bool, name: &str| {
+            let run = Run { kept, name: name.to_string(), ..over("c1", None) };
+            RunLine { at: 1_500, said: Said::Run("box".to_string(), run) }
+        };
+        for (kept, name, read) in [
+            (false, "serve --api-key fake", "serve --api-key ••••"),
+            (false, "Sierra 9B.gguf", "Sierra 9B.gguf"),
+            (true, "Sierra --token 9B", "Sierra --token 9B"),
+        ] {
+            assert_eq!(RunLine::read(&line(kept, name).json()), Some(line(kept, read)), "{name}, kept: {kept}");
         }
     }
 

@@ -1,5 +1,6 @@
 //! What decides whether this machine's NVIDIA card comes back after a reboot. 2026-09-26: the automatic updates installed a kernel a day before a reboot, held back the Canonical-signed NVIDIA modules it needed, and the machine came up with Secure Boot refusing the unsigned build: no card until someone fixed it by hand. Nothing had said so before the reboot. The scout reports the facts that would have; the controller draws the conclusion.
 
+use crate::boot_pick::BootPick;
 use crate::machine::Machine;
 use os::Account;
 use os::clock::Clock;
@@ -22,7 +23,7 @@ pub struct DriverFacts {
 
 impl DriverFacts {
     const TTL: f64 = 60.0;
-    /// The kernels a boot can pick; the newest is what GRUB boots by default.
+    /// The kernels a boot can pick.
     const BOOT: &'static str = "/boot";
     /// What the loaded module says of itself.
     const PROC_VERSION: &'static str = "/proc/driver/nvidia/version";
@@ -64,7 +65,12 @@ impl DriverFacts {
             return Value::Null;
         }
         let running = Account::kernel_release();
-        let following = self.next_kernel();
+        // The loader's own choice; the newest kernel where the machine starts by a loader whose choice is not read here.
+        let (kernels, pick) = (self.kernels(), BootPick::read(Path::new("/")));
+        let following = match &pick {
+            Some(pick) => pick.kernel(&kernels),
+            None => Self::newest(kernels.iter().map(String::as_str)),
+        };
         let loaded = self.loaded_version();
         let installed = self.installed_version();
         let module = following.as_deref().and_then(|kernel| self.module(kernel));
@@ -75,6 +81,7 @@ impl DriverFacts {
             "secureBoot": self.secure_boot(),
             "kernelRunning": Some(running).filter(|kernel| !kernel.is_empty()),
             "kernelNext": following,
+            "bootLoader": pick.map(|_| "grub"),
             "loaded": loaded,
             "installed": installed,
             "nextModule": module,
@@ -91,8 +98,9 @@ impl DriverFacts {
             .collect()
     }
 
-    fn newest<'a>(versions: impl Iterator<Item = &'a str>) -> Option<String> {
-        versions.max_by_key(|version| Self::version_key(version)).map(str::to_string)
+    /// The newest of these versions, by their numbers; of two with the same numbers the greater name, which is how GRUB sorts its kernels.
+    pub fn newest<'a>(versions: impl Iterator<Item = &'a str>) -> Option<String> {
+        versions.max_by_key(|version| (Self::version_key(version), *version)).map(str::to_string)
     }
 
     fn names_in(folder: &str) -> Vec<String> {
@@ -106,10 +114,10 @@ impl DriverFacts {
         pattern.captures(text)?.get(1).map(|found| found.as_str())
     }
 
-    /// The newest kernel in `/boot`: what the default boot entry starts. Only versioned names count: `vmlinuz` is a link to one.
-    fn next_kernel(&self) -> Option<String> {
+    /// The kernels in `/boot`. Only versioned names count: `vmlinuz` is a link to one.
+    fn kernels(&self) -> Vec<String> {
         let names = Self::names_in(Self::BOOT);
-        Self::newest(names.iter().filter_map(|name| Self::first_group(&self.kernel_file, name)))
+        names.iter().filter_map(|name| Self::first_group(&self.kernel_file, name)).map(str::to_string).collect()
     }
 
     fn loaded_version(&self) -> Option<String> {
@@ -200,5 +208,16 @@ mod tests {
     fn a_version_key_orders_numbers_as_numbers() {
         assert_eq!(DriverFacts::version_key("6.8.0-45-generic"), [6, 8, 0, 45]);
         assert!(DriverFacts::version_key("6.10.0") > DriverFacts::version_key("6.8.0"));
+    }
+
+    #[test]
+    fn of_two_kernels_with_the_same_numbers_the_greater_name_is_the_newest_in_any_order() {
+        let newest = |names: [&'static str; 2]| DriverFacts::newest(names.into_iter()).unwrap();
+        for (names, wanted) in [
+            (["7.0.0-44-generic", "7.0.0-44-lowlatency"], "7.0.0-44-lowlatency"),
+            (["7.0.0-45-generic", "7.0.0-44-lowlatency"], "7.0.0-45-generic"),
+        ] {
+            assert_eq!([newest(names), newest([names[1], names[0]])], [wanted, wanted]);
+        }
     }
 }

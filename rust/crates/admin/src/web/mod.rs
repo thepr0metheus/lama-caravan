@@ -5,6 +5,7 @@ pub mod admission;
 pub mod exchange;
 pub mod file_stream;
 pub mod gzip;
+pub mod held;
 pub mod journal;
 pub mod parsed;
 pub mod server;

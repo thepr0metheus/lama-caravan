@@ -26,8 +26,10 @@ pub struct PoolRefusal {
 }
 
 impl PoolRefusal {
-    const KIND: &'static str = "pool_unavailable";
-    const CONTEXT_KIND: &'static str = "pool_context_required";
+    /// The kind of a pool no row of which fits now.
+    pub const KIND: &'static str = "pool_unavailable";
+    /// The kind of a request that goes on from a response of one account.
+    pub const CONTEXT_KIND: &'static str = "pool_context_required";
     const LIMITS: [&'static str; 4] = ["reserve", "quota", "payment", "disabled"];
     const BAD_REQUEST: u16 = 400;
     const NO_WAIT_KNOWN: i64 = 30;

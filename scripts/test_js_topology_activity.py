@@ -43,7 +43,7 @@ WINDOW_KINDS = Contract.table("controller")["windowKinds"]
 CAUSE_CASES = Contract.table("incident_cause")["cases"]
 
 STUBS = ("topology-render,topology-nodes,topology-modals,cables,routers,charts,remote-cells,cloud,history,dialogs,"
-         "llama-edit,form,favorites,config-locator,system-panels,onboarding,topology-dnd,canvas,"
+         "llama-edit,form,favorites,config-locator,onboarding,topology-dnd,canvas,"
          "command-preview,memory,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
 
 PREAMBLE = r"""

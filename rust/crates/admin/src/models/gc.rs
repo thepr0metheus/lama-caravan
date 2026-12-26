@@ -297,7 +297,7 @@ impl<'app> ModelGc<'app> {
     pub fn list_unused(&self) -> Value {
         let models_dir = self.app.models_dir();
         if !models_dir.is_dir() {
-            return json!({"ok": false, "path": models_dir.to_string_lossy(), "error": "models dir not found", "files": []});
+            return self.no_folder(&models_dir);
         }
         let found = self.references();
         let owners = Owners::of(&found);

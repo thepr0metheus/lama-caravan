@@ -66,6 +66,7 @@ impl DriverOutlook {
             "secureBoot": Self::flag(raw.get("secureBoot")),
             "kernelRunning": Self::text(raw.get("kernelRunning"), Some(Self::is_kernel)),
             "kernelNext": Self::text(raw.get("kernelNext"), Some(Self::is_kernel)),
+            "bootLoader": Self::text(raw.get("bootLoader"), Some(|said| said == "grub")),
             "loaded": Self::text(raw.get("loaded"), Some(Self::is_version)),
             "installed": Self::text(raw.get("installed"), Some(Self::is_version)),
             "nextModule": next_module,
@@ -105,6 +106,8 @@ impl DriverOutlook {
 
     /// What the next boot loads (#768): its kernel, the driver's module for it, the version and who signed it, and the warnings that stand against it.
     /// `null` for a machine that says nothing of its driver. The scout reads these once a minute, so an install shows here within that minute.
+    /// `loader` names the loader whose own choice the kernel is; `null` where nothing read that choice — another loader, or a scout from before
+    /// this fact — and the kernel is then the newest of the machine's, which a machine held on another one will not start.
     pub fn next_boot(&self) -> Value {
         if self.facts.is_null() {
             return Value::Null;
@@ -112,7 +115,7 @@ impl DriverOutlook {
         let fact = |key: &str| self.facts.get(key).cloned().unwrap_or(Value::Null); // absent-ok: `clean` writes every one of these
         let module = self.facts.get("nextModule").filter(|module| !module.is_null());
         json!({
-            "kernel": fact("kernelNext"), "kernelRunning": fact("kernelRunning"), "secureBoot": fact("secureBoot"),
+            "kernel": fact("kernelNext"), "loader": fact("bootLoader"), "kernelRunning": fact("kernelRunning"), "secureBoot": fact("secureBoot"),
             "module": module.map(|module| json!({"version": module.get("version"), "signer": module.get("signer")})),
             "warnings": self.warnings(),
         })
@@ -202,8 +205,11 @@ mod tests {
         let good = DriverOutlook::new(&facts).next_boot();
         assert_eq!(
             good,
-            json!({"kernel": "6.8.0-47", "kernelRunning": "6.8.0-45", "secureBoot": true, "module": {"version": "570.1", "signer": "Canonical"}, "warnings": []})
+            json!({"kernel": "6.8.0-47", "loader": null, "kernelRunning": "6.8.0-45", "secureBoot": true, "module": {"version": "570.1", "signer": "Canonical"}, "warnings": []})
         );
+        let mut read = facts.clone();
+        read["bootLoader"] = json!("grub");
+        assert_eq!(DriverOutlook::new(&read).next_boot()["loader"], json!("grub"), "the kernel is the loader's own choice");
         let mut without = facts;
         without["nextModule"] = Value::Null;
         let bad = DriverOutlook::new(&without).next_boot();
@@ -219,9 +225,12 @@ mod tests {
 
     #[test]
     fn what_has_no_shape_is_not_kept() {
-        let clean =
-            DriverOutlook::clean(&json!({"kernelNext": "not a kernel!", "loaded": "x", "package": "other", "secureBoot": "yes"}));
+        let clean = DriverOutlook::clean(
+            &json!({"kernelNext": "not a kernel!", "bootLoader": "another", "loaded": "x", "package": "other", "secureBoot": "yes"}),
+        );
         assert_eq!(clean.get("kernelNext"), Some(&Value::Null));
+        assert_eq!(clean.get("bootLoader"), Some(&Value::Null));
+        assert_eq!(DriverOutlook::clean(&json!({"bootLoader": "grub"})).get("bootLoader"), Some(&json!("grub")));
         assert_eq!(clean.get("loaded"), Some(&Value::Null));
         assert_eq!(clean.get("package"), Some(&Value::Null));
         assert_eq!(clean.get("secureBoot"), Some(&Value::Null));

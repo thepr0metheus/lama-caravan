@@ -93,7 +93,7 @@ impl VllmVenv {
         }
     }
 
-    /// What the System panel shows for this machine: the version, the history to roll back to, and the job.
+    /// What this machine says of its venv of before: the version, the history to roll back to, and the job.
     pub fn info(&self) -> Value {
         let current = self.version();
         self.remember(&current);

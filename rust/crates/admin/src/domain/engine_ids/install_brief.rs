@@ -212,7 +212,7 @@ impl InstallBrief {
                 .to_string(),
             format!("   the token into a file or a message. Your token needs the grants {}:", Self::GRANTS.join(" and ")),
             self.call("GET", "/api/agent/me"),
-            "   Without them, stop and ask the person (System → Security → Agent accounts). Then:".to_string(),
+            "   Without them, stop and ask the person (System → Agents). Then:".to_string(),
             self.call("POST", Self::PUT),
             format!("   {put}"),
             "   Write the engine's real start line in \"command\", and in \"health\" the path its server answers 200 on once it is ready."

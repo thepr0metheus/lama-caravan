@@ -44,7 +44,7 @@ COLUMN = Contract.table("media_reader_board")["column"]
 SAVE = Contract.table("media_reader_board")["save"]
 
 STUBS = ("dialogs,topology-render,consumer-access,polling,remote-cells,topology-dnd,canvas,charts,cables,history,"
-         "favorites,config-locator,system-panels,onboarding,onboarding-tours,dialog-llamas,models-page,system-page,"
+         "favorites,config-locator,onboarding,onboarding-tours,dialog-llamas,models-page,system-page,"
          "memory,command-preview,llama-edit,topology-nodes,topology-modals,topology-activity,topology-proxies,routers,"
          "cloud,usage-stats")
 

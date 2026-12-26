@@ -4,6 +4,11 @@
 //! relying solely on a runner compiled into `RunnerRegistry`.
 
 use super::adapter::EngineIdAdapter;
+use super::{CommandOffers, EngineIds};
+use crate::config::shown::ShownLine;
+use crate::config::shown::viewer::ViewerSight;
+use crate::domain::aliases::agent::AgentAliases;
+use crate::store::{agent_access::AgentCall, base::Document};
 use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
 
@@ -16,6 +21,45 @@ pub struct EngineIdLaunch {
     pub health: String,
     /// Optional versioned adapter files delivered to the scout.
     pub adapter: Option<EngineIdAdapter>,
+}
+
+impl EngineIds {
+    /// `answer` with its engine IDs, a list of them or one, as the agent of `call` reads them: what it may not change it reads with the keys hidden (#772).
+    pub fn read_by(call: &AgentCall<'_>, doc: &Document, mut answer: Value) -> Value {
+        for (name, said) in answer.as_object_mut().into_iter().flatten() {
+            match name.as_str() {
+                "engineIds" => said.as_array_mut().into_iter().flatten().for_each(|row| Self::row_read_by(call, doc, row)),
+                "engineId" => Self::row_read_by(call, doc, said),
+                _ => {}
+            }
+        }
+        answer
+    }
+
+    /// One of them: its launch, without the right to write lines, and each command offered for an alias of `doc`, without the right to change that alias. Who
+    /// reviews an adapter reads how it is started, but for the keys in that. Anybody else reads which program starts: a key under a name that says nothing
+    /// cannot be told from the other words.
+    fn row_read_by(call: &AgentCall<'_>, doc: &Document, row: &mut Value) {
+        if let Some(launch) = row.get_mut("launch").and_then(Value::as_object_mut).filter(|_| !call.holds_any("engine_ids.write"))
+        {
+            let line = if call.holds_any("engine_ids.review") { ShownLine::text } else { ShownLine::program };
+            for (name, said) in launch {
+                match name.as_str() {
+                    "command" => *said = said.as_str().map_or(Value::Null, |command| json!(line(command))),
+                    "health" => *said = json!(ShownLine::MASK),
+                    _ => {}
+                }
+            }
+        }
+        for offer in row.get_mut(CommandOffers::FIELD).and_then(Value::as_array_mut).into_iter().flatten() {
+            let alias = doc.get("paramEntries").and_then(|entries| entries.get(offer.get("alias")?.as_str()?));
+            if let Some(command) = offer.get_mut("command")
+                && !alias.is_some_and(|alias| AgentAliases::may_change(call, alias))
+            {
+                *command = ShownLine::commands(command, alias.is_some_and(ViewerSight::open_alias));
+            }
+        }
+    }
 }
 
 impl EngineIdLaunch {

@@ -1,6 +1,7 @@
 import { MachineSize } from "./machine-size.js";
 import { CaravanIcon } from "./caravan-icons.js";
 // Render orchestration: renderAll/renderTopology, structure fingerprint, live sync.
+import { BoardTips } from "./board-tips.js";
 import { BOARD_VIEW } from "./board-view.js";
 import { CARD_FOLD } from "./card-fold.js";
 import { CELL_CHAT } from "./cell-chat.js";
@@ -70,11 +71,6 @@ import { StageParts } from "./stage-parts.js";
 import { state, topology, TOPOLOGY_READINGS, ui } from "./state.js";
 import { SUSPECT_BANNER } from "./suspect-banner.js";
 import {
-  renderKnownProblems,
-  renderProjectGitBranch,
-  renderSectionTips,
-} from "./system-panels.js";
-import {
   drawRouteTokenHistory,
   refreshTopologyActivityState,
   topologyRouteDetailHtml,
@@ -125,6 +121,7 @@ import {
 import { UnreadLists } from "./unread-lists.js";
 import { renderUsageStatsModal } from "./usage-stats.js";
 import { $, api, escapeHtml, markPageState, toast } from "./utils.js";
+import { VersionChip } from "./version-chip.js";
 export let activeView = "topology";  // Classic retired — Topology is the only view
 // Live-render bookkeeping: a full renderTopology() rebuilds the whole DOM (and
 // resets animations / drops an in-progress drag), so background refreshes only
@@ -976,9 +973,8 @@ export function syncTopologyLive() {
 export function renderAll() {
   applyLanguage();
   applyTheme();
-  renderProjectGitBranch();
-  renderSectionTips();
-  renderKnownProblems();
+  VersionChip.show();
+  BoardTips.show();
   renderTopology();
 }
 

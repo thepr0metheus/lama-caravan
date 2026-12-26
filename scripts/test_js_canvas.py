@@ -39,7 +39,7 @@ from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 
 STUBS = ("dialogs,form,llama-edit,polling,remote-cells,routers,topology-activity,topology-proxies,topology-render,"
-         "charts,cables,cloud,history,favorites,config-locator,system-panels,onboarding,onboarding-tours,usage-stats,"
+         "charts,cables,cloud,history,favorites,config-locator,onboarding,onboarding-tours,usage-stats,"
          "dialog-llamas,models-page,system-page,memory,command-preview,topology-nodes,topology-modals,topology-dnd,model-meta")
 
 PREAMBLE = r"""

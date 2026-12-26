@@ -78,6 +78,10 @@ impl OnDemandMark {
 
     /// The field of an output that carries it.
     pub const FIELD: &'static str = "onDemand";
+    /// The kind of the refusal of an assembly whose start failed: its words are what the engine said.
+    pub const FAILED: &'static str = "on_demand_failed";
+    /// The kind of the refusal of an assembly whose group is switched off: nothing comes onto its cards until an operator switches it on (#333).
+    pub const OFF: &'static str = "on_demand_off";
     /// The kind of the refusal of an assembly a person stopped as it loaded (#755).
     pub const STOPPED: &'static str = "on_demand_stopped";
     /// The kind of the refusal of an assembly whose machine is silent (#761).
@@ -87,10 +91,9 @@ impl OnDemandMark {
     pub fn refusal(&self) -> Option<(&str, &'static str)> {
         match &self.state {
             OnDemandState::Open | OnDemandState::Held => None,
-            // A group switched off waits for no turn: nothing comes onto its cards until an operator switches it on (issue #333).
-            OnDemandState::Off(why) => Some((why, "on_demand_off")),
+            OnDemandState::Off(why) => Some((why, Self::OFF)),
             OnDemandState::Silent(why) => Some((why, Self::SILENT)),
-            OnDemandState::Failed(why) => Some((why, if self.after.stopped { Self::STOPPED } else { "on_demand_failed" })),
+            OnDemandState::Failed(why) => Some((why, if self.after.stopped { Self::STOPPED } else { Self::FAILED })),
         }
     }
 

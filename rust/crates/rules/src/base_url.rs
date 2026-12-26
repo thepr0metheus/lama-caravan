@@ -34,6 +34,26 @@ impl BaseUrl {
         })
     }
 
+    /// Where the web server of the address `text` is, `https://host:port`, and nothing else of the address: a name, a password and a key may stand in
+    /// the rest of it. The port is said where it is not the scheme's own. `None` for an address of anything else, for a host in letters no host has, and
+    /// for one with an `@` past its host: the letters before that one may be a piece of a password.
+    pub fn origin(text: &str) -> Option<String> {
+        let (scheme, rest) = text.split_once("://")?;
+        let scheme = scheme.to_ascii_lowercase();
+        let own = match scheme.as_str() {
+            "http" => 80,
+            "https" => 443,
+            _ => return None,
+        };
+        let Self { host, port, netloc, .. } = Self::read(text)?;
+        let told = |letter: char| letter.is_alphanumeric() || matches!(letter, '.' | '-' | '_' | ':');
+        if !host.chars().all(told) || rest.strip_prefix(netloc.as_str())?.contains('@') {
+            return None;
+        }
+        let host = if host.contains(':') { format!("[{host}]") } else { host };
+        Some(if port == own { format!("{scheme}://{host}") } else { format!("{scheme}://{host}:{port}") })
+    }
+
     /// The host and the port of `netloc`, its user dropped. `None`: no host, or a port that does not read.
     fn host_and_port(netloc: &str) -> Option<(&str, Option<u16>)> {
         let place = netloc.rsplit_once('@').map_or(netloc, |(_, place)| place);
@@ -218,6 +238,40 @@ mod tests {
             "https://u@",
         ] {
             assert_eq!(BaseUrl::read(odd), None, "{odd}");
+        }
+    }
+
+    #[test]
+    fn where_a_server_is_says_nothing_else_of_its_address() {
+        for (text, origin) in [
+            ("https://api.example.org/v1", "https://api.example.org"),
+            ("https://me:pa55@API.example.org:8443/v1?api_key=abc#d", "https://api.example.org:8443"),
+            ("https://a-key-for-a-name@api.example.org", "https://api.example.org"),
+            ("HTTP://127.0.0.1:9/a-key/v1", "http://127.0.0.1:9"),
+            ("http://host:80/", "http://host"),
+            ("https://host:443", "https://host"),
+            ("https://host:80", "https://host:80"),
+            ("https://me:pa55@[::1]:81/p", "https://[::1]:81"),
+            ("https://host?token=abc", "https://host"),
+            ("https://me:p@55@host/x", "https://host"),
+        ] {
+            assert_eq!(BaseUrl::origin(text).as_deref(), Some(origin), "{text}");
+        }
+        // A password with a letter that ends the host's part leaves a piece of itself before it.
+        for odd in [
+            "https://me:12/34@host/x",
+            "https://me:12?34@host",
+            "https://sk-1234#5@host",
+            "https://me:pa#55@host",
+            "ssh://git@host/x.git",
+            "git@host:x.git",
+            "https://ho st/x",
+            "https://me:pa55@ho<st",
+            "https://",
+            "a word",
+            "",
+        ] {
+            assert_eq!(BaseUrl::origin(odd), None, "negative: {odd}");
         }
     }
 

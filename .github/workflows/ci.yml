@@ -296,6 +296,8 @@ jobs:
           python3 scripts/test_js_on_demand_list.py
           python3 scripts/test_js_client_name.py
           python3 scripts/test_js_cell_log.py
+          # A value only an administrator reads: one mark on both sides, said by a word of the reader's language (#772).
+          python3 scripts/test_js_hidden_words.py
           python3 scripts/test_js_cell_chat.py
           # A message from a machine's page to a model of an on-demand group (#746): its life on the wire, the words over its field, the talk itself.
           python3 scripts/test_js_cell_message.py
@@ -423,8 +425,6 @@ jobs:
           python3 scripts/test_js_request_reasoning.py
           python3 scripts/test_js_favorites.py
           python3 scripts/test_js_config_locator.py
-          python3 scripts/test_js_system_panels.py
-          python3 scripts/test_js_agent_access_panel.py
           python3 scripts/test_js_models_page.py
           python3 scripts/test_js_model_stores.py
           python3 scripts/test_js_model_places.py
@@ -434,7 +434,20 @@ jobs:
           # contract/store_rename.json, the program's own table.
           python3 scripts/test_js_model_rename.py
           python3 scripts/test_js_model_deletion.py
+          # /system, a row at a time (#768): the dot of each state is one table, `SystemDots`, and docs/frontend.md holds the same table.
+          python3 scripts/test_js_system_dots.py
           python3 scripts/test_js_system_page.py
+          python3 scripts/test_js_system_caravan.py
+          python3 scripts/test_js_system_scouts.py
+          python3 scripts/test_js_system_disk.py
+          python3 scripts/test_js_system_driver.py
+          python3 scripts/test_js_system_people.py
+          python3 scripts/test_js_system_agents.py
+          python3 scripts/test_js_system_settings_file.py
+          python3 scripts/test_js_free_space.py
+          python3 scripts/test_js_version_chip.py
+          python3 scripts/test_js_board_tips.py
+          python3 scripts/test_js_restore_build_window.py
           # The page that reads a quant's name aloud: its bits are HfQuant's one table (issue #17).
           python3 scripts/test_js_quants_page.py
           # What the caravan generated: its sums are the counters' own file, this page only draws them (issue #184).
@@ -487,6 +500,8 @@ jobs:
           python3 scripts/test_ci_rust_cache.py
           # The two release builds of that job at the same time: neither lost, neither left running, their lines apart (issue #759).
           python3 scripts/test_ci_release_builds.py
+          # Clippy over the controller's tests in halves there: a helper that no test of either calls still fails the job (issue #759).
+          python3 scripts/test_ci_clippy.py
           python3 scripts/check_ci_memory_peak.py
           python3 scripts/test_ci_memory_peak.py
           # The CI jobs' own images with their tools in, each the one its file in ci/ makes (issue #532).

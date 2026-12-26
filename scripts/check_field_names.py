@@ -47,7 +47,7 @@ PAGE_READS = {
     "static/js/form.js": 17,
     "static/js/launch-config.js": 3,
     "static/js/launch-model.js": 1,
-    "static/js/llama-edit.js": 15,
+    "static/js/llama-edit.js": 10,
     "static/js/machine-build.js": 1,
     "static/js/machine-plan.js": 6,
     "static/js/memory.js": 3,

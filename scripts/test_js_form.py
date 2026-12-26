@@ -1247,7 +1247,7 @@ probe_path = ROOT / "scripts" / ".probe_js_form.tmp.mjs"
 probe_path.write_text(PROBE)
 try:
     env = {**os.environ, "JS_ROOT": str(ROOT / "static" / "js"),
-           "JS_STUBS": "favorites,config-locator,llama-edit,polling,remote-cells,system-panels,cloud,topology-render,charts,dialogs",
+           "JS_STUBS": "favorites,config-locator,llama-edit,polling,remote-cells,cloud,topology-render,charts,dialogs",
            "RUNNERS_JSON": json.dumps(Contract.table("controller")["runners"]),
            "BUILD_ROW_JSON": json.dumps(BUILD_ROW),
            "BUILD_VALUES_JSON": json.dumps(Contract.table("build_values")),

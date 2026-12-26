@@ -14,13 +14,19 @@ So a mark forgotten loses nothing: the module is in both halves, its tests run t
 (`Halves.SECOND`), not by hand.
 
 What fails:
-- a module of tests with no mark, or with the mark of the other half;
+- a module of tests with no mark, or with the mark of the other half; a test that stands in no module of tests: both halves run it;
 - any other word on the halves: two marks on one module, a mark on an item of the program or inside a module of tests, one written in a form of
-  its own. That is how a test leaves both halves, and then both of them pass without it;
+  its own, any at all outside of admin/src: only the first half builds admin/tests. That is how a test leaves both halves, and then both of them
+  pass without it;
+- a mark that leaves no half: a `#[path]` leads to its file from a module of the other half, or main.rs alone does and the mark is the second's;
 - a helper that both halves call (`Halves.BOTH`) with a mark, a test in it without one of its own, a name of BOTH that is no longer there;
 - a file under admin/src that no `mod` names: the compiler never sees it, so its tests are in neither half;
-- a crate without the two features, with one of them on by default, or without the refusal of both at once: `--all-features` would leave out
-  almost every test there is, and pass.
+- what is a mistake only for a build of both halves at once, which the job does not make: one file that a module of each half opens (clippy's
+  `duplicate_mod`), and in the code of one half an `impl` for a type or a trait that is of both: with its like in the other half a developer's
+  `cargo test` does not compile;
+- a crate without the two features, with any other word on them in its Cargo.toml (on by default, a test that needs one), or without the refusal
+  of both at once: `--all-features` would leave out almost every test there is, and pass;
+- a module or a test whose last line is not seen, because its brackets do not close as `cargo fmt` writes them.
 
 That the job runs both halves is pinned word for word by scripts/check_ci_merge.py.
 
@@ -29,13 +35,22 @@ name the helper in BOTH, then `--fix`. Negative self-test: scripts/test_guards_f
 
 Run: python3 scripts/check_test_halves.py [--fix]
 """
+import posixpath
 import re
 import sys
-import tomllib
+from collections import defaultdict
+from functools import cached_property
 from pathlib import Path
 from typing import NamedTuple
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _code_words import RustWords  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
+
+
+class Unclosed(Exception):
+    """A thing whose last line is not seen."""
 
 
 class Declared(NamedTuple):
@@ -51,50 +66,122 @@ class Declared(NamedTuple):
 class RustFile:
     """One file of the crate, read by its lines: `cargo fmt --check` keeps an attribute and a `mod` each on a line of its own."""
 
-    MOD = re.compile(r"(\s*)(?:pub(?:\([a-z: ]+\))? )?mod (\w+)(;| \{)")
+    MOD = re.compile(r"\s*(?:pub(?:\([a-z: ]+\))? )?mod (\w+)(;| \{)")
     PATH = re.compile(r'\s*#\[path = "([^"]+)"\]')
     TESTS = re.compile(r"\s*#\[cfg\(.*\btest\b.*\)\]")
+    TEST = re.compile(r"\s*#\[test\](?: *//.*)?$")
+    #: A comment, a string raw or plain, a letter in quotes: read in one pass, so that a quote inside of one opens none of the others.
+    ASIDE = re.compile(rf"""//[^\n]*|/\*.*?\*/|\b{RustWords.RAW.pattern}.*?"\1|"(?:\\.|[^"\\])*"|{RustWords.CHAR.pattern}""", re.S)
+    #: Stands first on a line that begins inside of a comment or a string: its indent says nothing, and no thing begins there.
+    INSIDE = "\0"
+    #: What goes on with a thing at its own indent: its bracket, its arrow, its `where`, a call on its value.
+    ON = re.compile(r"\s*(?:[)\]}>.]|->|where\b)")
+    #: The first line of what has a body.
+    BODY = re.compile(r"\s*(?:pub(?:\([a-z: ]+\))? )?(?:[a-z]+ +)*?(?:fn|const|static) ")
+    #: A type or a trait where it is declared.
+    KIND = r"\b(?:struct|enum|union|trait|type) "
+    MADE = re.compile(rf"\s*(?:pub(?:\([a-z: ]+\))? )?(?:[a-z]+ +)*?{KIND}(\w+)")
+    IMPL = re.compile(r"\s*(?:unsafe )?impl\b")
 
     def __init__(self, src, rel):
         self.rel = rel
-        self.lines = (src / rel).read_text(encoding="utf-8").split("\n")
+        self.text = (src / rel).read_text(encoding="utf-8")
+        self.lines = self.text.split("\n")
+
+    @cached_property
+    def code(self):
+        """The lines with a blank for every letter of a comment and of a string."""
+        return self.ASIDE.sub(lambda found: f"\n{self.INSIDE}".join(" " * len(line) for line in found.group().split("\n")), self.text).split("\n")
+
+    def goes_on(self, at, last):
+        """Whether a line at the indent of a thing that has come to its line `last` is still of that thing. Every other word and sign begins the
+        next one, and so does a `{` or a `|` after an end."""
+        text = self.code[at].lstrip()
+        return bool(self.ON.match(text)) or text[0] in "{|" and not self.code[last].rstrip().endswith((";", "}"))
+
+    def last(self, line):
+        """The last line of the thing that begins on this one: an item, a field, a variant. `cargo fmt` writes what is inside of it deeper, and its
+        brackets close on its lines: where they do not, the end is not known, and nobody guesses it (`Unclosed`)."""
+        indent, last = len(self.code[line]) - len(self.code[line].lstrip()), line
+        for at in range(line + 1, len(self.code)):
+            text = self.code[at]
+            if text[: indent + 1].strip() and text[0] != self.INSIDE and (text[:indent].strip() or not self.goes_on(at, last)):
+                break
+            if text.lstrip(self.INSIDE).strip():
+                last = at
+        whole = "".join(self.code[line : last + 1])
+        if sum(map(whole.count, "([{")) != sum(map(whole.count, ")]}")):
+            raise Unclosed(f"{self.rel}:{line + 1}: where this ends is not seen: its brackets do not close as `cargo fmt` writes them")
+        return last
+
+    @cached_property
+    def bodies(self):
+        """(first line, last line) of every function, constant and static."""
+        return [(at, self.last(at)) for at, line in enumerate(self.code) if self.BODY.match(line)]
+
+    def in_a_body(self, line):
+        """Whether a line stands inside of a function, a constant or a static: nothing but the code there can use what is written there."""
+        return any(first < line <= last for first, last in self.bodies)
+
+    def in_an_impl_for(self, line):
+        """Whether a line stands inside of an `impl` of a trait for a type."""
+        return any(self.IMPL.match(text) and "for" in self.head(at) and line <= self.last(at) for at, text in enumerate(self.code[:line]))
+
+    def made(self):
+        """(its line, its name) for every type and trait the file declares."""
+        return [(at, found.group(1)) for at, line in enumerate(self.code) if (found := self.MADE.match(line))]
+
+    def head(self, line):
+        """The words of an `impl`, up to its bracket or its `where`."""
+        return re.findall(r"\w+", re.split(r"\{|\bwhere\b", "\n".join(self.code[line : self.last(line) + 1]))[0])
 
     def over(self, line):
-        """The lines of the attributes and comments that stand over a line, the nearest first; an attribute of several lines is all of them."""
+        """(its line, its text) for each attribute and comment that stands over a line, the nearest first; one of several lines is one text."""
         at = line - 1
         while at >= 0:
-            word = self.lines[at].strip()
-            if word == ")]":
-                while at > 0 and not self.lines[at].strip().startswith("#["):
-                    yield at
+            text = self.lines[at].strip()
+            if text.endswith(")]") and not text.startswith("//"):
+                while at > 0 and not text.startswith("#["):
                     at -= 1
-            elif not word.startswith(("#[", "//")):
+                    text = self.lines[at].strip() + text
+            if not text.startswith(("#[", "//")):
                 return
-            yield at
+            yield at, text
             at -= 1
 
     def declared(self):
         """Every `mod` of the file, a block's own among them."""
         folder, blocks, out = self.folder(), [], []
         for at, line in enumerate(self.lines):
-            while blocks and line == blocks[-1][0] + "}":
+            while blocks and at > blocks[-1][0]:
                 blocks.pop()
             found = self.MOD.match(line)
             if not found:
                 continue
-            indent, name, ends = found.groups()
-            over = [(one, self.lines[one]) for one in self.over(at)]
-            test = next((one for one, said in over if self.TESTS.match(said)), None)
+            name, ends = found.groups()
+            over = list(self.over(at))
+            test = next((one for one, text in over if self.TESTS.match(text)), None)
             files = ()
             if ends == ";":
                 said = next((found.group(1) for _, text in over if (found := self.PATH.match(text))), None)
                 inside = "/".join(block for _, block in blocks)
                 base = "/".join(part for part in (folder, inside) if part) if inside or said is None else self.rel.rpartition("/")[0]
-                files = tuple(f"{base}/{one}".lstrip("/") for one in ([said] if said else [f"{name}.rs", f"{name}/mod.rs"]))
+                files = tuple(posixpath.normpath(posixpath.join(base, one)) for one in ([said] if said else [f"{name}.rs", f"{name}/mod.rs"]))
             else:
-                blocks.append((indent, name))
+                blocks.append((self.last(at), name))
             out.append(Declared(at, name, files, test))
         return out
+
+    def ends(self, line):
+        """The last line of the item an attribute on this line stands over."""
+        at = line
+        while (word := self.lines[at].strip()).startswith(("#[", "//")):
+            at = next(one for one in range(at, len(self.lines)) if self.lines[one].endswith(")]")) + 1 if word.endswith("(") else at + 1
+        named = self.MOD.match(self.lines[at])
+        return at if named and named.group(2) == ";" else self.last(at)
+
+    def tests(self):
+        return [at for at, line in enumerate(self.lines) if self.TEST.match(line)]
 
     def folder(self):
         """The folder the file's own modules stand in."""
@@ -119,6 +206,8 @@ class Halves:
     }
     MARKS = {1: '#[cfg(not(feature = "half_two"))]', 2: '#[cfg(not(feature = "half_one"))]'}
     WORD = re.compile(r"\bhalf_(?:one|two)\b")
+    #: All that the crate's Cargo.toml says of them.
+    FEATURES = ["half_one = []", "half_two = []"]
     #: The line of lib.rs that refuses the two features at once; what follows it is a `compile_error!`.
     REFUSAL = '#[cfg(all(feature = "half_one", feature = "half_two"))]'
 
@@ -127,6 +216,11 @@ class Halves:
         self.src = self.crate / "src"
         self.files = {rel: RustFile(self.src, rel) for rel in sorted(path.relative_to(self.src).as_posix() for path in self.src.rglob("*.rs"))}
         self.declared = {rel: file.declared() for rel, file in self.files.items()}
+        halves = {mark: half for half, mark in self.MARKS.items()}
+        #: {file: [(first line, last line, half)]}: what stands under each mark.
+        self.marked = {rel: [(at, file.ends(at), halves[line.strip()]) for at, line in enumerate(file.lines) if line.strip() in halves]
+                       for rel, file in self.files.items()}
+        self.built = self.led_to()
 
     def half(self, rel):
         return 2 if rel.split("/")[0] in self.SECOND else 1
@@ -149,8 +243,8 @@ class Halves:
     def both_tests(self, rel, module):
         """(file, line) of every test in a helper both halves call: in the file it names, or from its block to the file's end."""
         for file in [one for one in module.files if one in self.files] or [rel]:
-            for at, line in enumerate(self.files[file].lines):
-                if line.strip() == "#[test]" and (module.files or at > module.line):
+            for at in self.files[file].tests():
+                if module.files or at > module.line:
                     yield file, at
 
     def places(self):
@@ -173,6 +267,29 @@ class Halves:
             line -= 1
             out.append(line)
         return out
+
+    def left_by_marks(self, rel, line):
+        """The halves that the marks over a line, and over the modules around it in its file, leave to it."""
+        return {1, 2}.intersection(*({half} for first, last, half in self.marked.get(rel, ()) if first <= line <= last))
+
+    def led_to(self):
+        """{file: the halves that build it}, for every file a `mod` leads to. Both build the library. The second is its tests alone (`--lib`), so what
+        only main.rs leads to is in the first."""
+        out = {"lib.rs": {1, 2}, "main.rs": {1}}
+        left = list(out)
+        while left:
+            rel = left.pop()
+            for one in self.declared.get(rel, ()):
+                halves = out[rel] & self.left_by_marks(rel, one.line)
+                for file in one.files:
+                    if file not in out or not halves <= out[file]:
+                        out[file] = halves | out.get(file, set())
+                        left.append(file)
+        return out
+
+    def of(self, rel, line):
+        """The halves that build a line of a file some `mod` leads to."""
+        return self.built[rel] & self.left_by_marks(rel, line)
 
     def mark_problems(self):
         seen = set()
@@ -197,6 +314,55 @@ class Halves:
                 if self.WORD.search(line) and (rel, at) not in seen and not (rel == "lib.rs" and line.strip() == self.REFUSAL):
                     yield (f"{self.CRATE}/src/{rel}:{at + 1}: a word on the halves where none belongs: what stands under it may be in neither. "
                            "A mark stands only over the `#[cfg(test)]` of a module")
+        for path in sorted(self.crate.rglob("*.rs")):
+            for at, line in enumerate(path.read_text(encoding="utf-8").split("\n") if self.src not in path.parents else ()):
+                if self.WORD.search(line):
+                    yield (f"{self.CRATE}/{path.relative_to(self.crate).as_posix()}:{at + 1}: a word on the halves outside of admin/src: only the "
+                           "first half builds this file, and what stands under a mark here may be in neither")
+
+    def twice_opened(self):
+        """A file that a module of each half opens: clippy reads one half at a time and cannot call it `duplicate_mod`."""
+        opened = defaultdict(list)
+        for rel, modules in self.declared.items():
+            for one in modules if rel in self.built else ():
+                for file in one.files:
+                    opened[file].append((rel, one.line))
+        for file, places in opened.items():
+            if file in self.files and len(places) > 1 and not set.intersection(*(self.of(*place) for place in places)):
+                yield (f"{self.CRATE}/src/{file}: modules of both halves open this file, and clippy, which reads one half at a time, cannot call it "
+                       f"`duplicate_mod`: {', '.join(f'{rel}:{line + 1}' for rel, line in places)}. Open it once, from a module of BOTH")
+
+    def nearest(self, rel, places):
+        """Of the places that declare one name, those in the files whose path begins as this one's does for longest: many tests have a `Stand`."""
+        alike = [len(posixpath.commonpath([rel, file])) for file, _ in places]
+        return [place for place, long in zip(places, alike) if long == max(alike)]
+
+    def shared_impls(self):
+        """An `impl` in the code of one half with no type and no trait of that half in its head: its like in the other half compiles too, and the
+        two together do not. A file's own type is not in question: another file's `impl` for it is named here."""
+        apart = [(rel, line, file.head(line)) for rel, file in self.files.items() if rel in self.built for line, text in enumerate(file.lines)
+                 if file.IMPL.match(text) and len(self.of(rel, line)) == 1 and file.IMPL.match(file.code[line])]
+        apart = [(rel, line, names) for rel, line, names in apart if not any(name in names for _, name in self.files[rel].made())]
+        said = re.compile(rf"{RustFile.KIND}(?:{'|'.join({name for _, _, names in apart for name in names})})\b")
+        made = defaultdict(list)
+        for rel, file in self.files.items():
+            for line, name in file.made() if rel in self.built and said.search(file.text) else ():
+                made[name].append((rel, line))
+        for rel, line, names in apart:
+            if not any(all(len(self.of(*place)) == 1 for place in self.nearest(rel, made[name])) for name in names if name in made):
+                yield (f"{self.CRATE}/src/{rel}:{line + 1}: an `impl` in the code of one half for a type of both: with its like in the other half "
+                       "`cargo test` does not compile. Write a function that takes the type, or move this to the code both halves are built with")
+
+    def half_problems(self):
+        """What no half builds, and a test that both run. Asked when every mark is where it belongs."""
+        for rel, file in self.files.items():
+            for line, _, half in self.marked[rel]:
+                if not self.of(rel, line):
+                    yield (f"{self.CRATE}/src/{rel}:{line + 1}: no half builds what stands under this mark: it is the mark of half {half}, and what "
+                           "leads to this file is not in that half")
+            for line in file.tests():
+                if len(self.of(rel, line)) == 2:
+                    yield f"{self.CRATE}/src/{rel}:{line + 1}: both halves run this test: it stands in no module of tests"
 
     def tree_problems(self, reached):
         for rel in self.files:
@@ -206,15 +372,15 @@ class Halves:
         for name in self.BOTH:
             if name not in there:
                 yield f"BOTH names {name}, and there is no such module of tests: take it off the list"
-        features = tomllib.loads((self.crate / "Cargo.toml").read_text(encoding="utf-8")).get("features", {})
-        if features.get("half_one") != [] or features.get("half_two") != [] or any(self.WORD.search(one) for one in features.get("default", [])):
-            yield f"{self.CRATE}/Cargo.toml: [features] needs half_one = [] and half_two = [], neither of them in `default`"
+        cargo = [line for line in (self.crate / "Cargo.toml").read_text(encoding="utf-8").split("\n") if self.WORD.search(line)]
+        if cargo != self.FEATURES:
+            yield f"{self.CRATE}/Cargo.toml: of the halves it says {self.FEATURES} under [features], and no more. It has {cargo}"
         lines = self.files["lib.rs"].lines
         if not any(line == self.REFUSAL and after.startswith("compile_error!(") for line, after in zip(lines, lines[1:])):
             yield f"{self.CRATE}/src/lib.rs: both features at once must not compile: {self.REFUSAL} over a compile_error!"
 
     def problems(self, reached):
-        return [*self.mark_problems(), *self.tree_problems(reached)]
+        return [*self.mark_problems(), *self.tree_problems(reached)] or [*self.half_problems(), *self.twice_opened(), *self.shared_impls()]
 
     def sizes(self, reached):
         """{half: lines of tests}: files of tests whole, a block of tests to its file's end."""
@@ -250,11 +416,15 @@ class Halves:
 def main(words):
     if words not in ([], ["--fix"]):
         sys.exit(__doc__)
-    if words:
-        print(f"test halves: marks written on {Halves().fix()} places")
-    halves = Halves()
-    reached = halves.reached()
-    problems = halves.problems(reached)
+    try:
+        if words:
+            print(f"test halves: marks written on {Halves().fix()} places")
+        halves = Halves()
+        reached = halves.reached()
+        problems = halves.problems(reached)
+    except Unclosed as unclosed:
+        print(f"test halves: FAILED, {Halves.CRATE}/src/{unclosed}")
+        return 1
     if problems:
         print(f"test halves: FAILED, {len(problems)} (`--fix` writes the marks)", *problems, sep="\n  - ")
         return 1

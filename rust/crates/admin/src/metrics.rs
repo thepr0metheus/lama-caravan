@@ -115,6 +115,15 @@ impl<'app> MetricsText<'app> {
         }
     }
 
+    /// How many requests a route's row tells of: it holds the requests themselves, and one of an older proxy their number.
+    fn requests(said: Option<&Value>) -> Value {
+        match said {
+            Some(Value::Array(requests)) => json!(requests.len()),
+            Some(number @ Value::Number(_)) => number.clone(),
+            _ => json!(0),
+        }
+    }
+
     fn routes(&self, out: &mut Exposition) {
         let stats = ProxyStats::of(self.app);
         let state = stats.sample();
@@ -129,14 +138,8 @@ impl<'app> MetricsText<'app> {
                 said.map_or_else(|| id.clone(), |said| Coerce::str_of(Some(said)))
             };
             let labels = [("id", id.clone()), ("route", route)];
-            let active = row.get("active").filter(|said| Coerce::truthy(Some(*said))).cloned().unwrap_or_else(|| json!(0));
-            out.sample_of("caravan_route_active_requests", Some(&active), &labels);
-            let depth = match row.get("queue") {
-                Some(Value::Array(queue)) => json!(queue.len()),
-                Some(number @ Value::Number(_)) => number.clone(),
-                _ => json!(0),
-            };
-            out.sample_of("caravan_route_queue_depth", Some(&depth), &labels);
+            out.sample_of("caravan_route_active_requests", Some(&Self::requests(row.get("active"))), &labels);
+            out.sample_of("caravan_route_queue_depth", Some(&Self::requests(row.get("queue"))), &labels);
         }
         let daily = stats.daily_stats("");
         out.metric("caravan_route_requests_today", "Requests received today (resets at midnight)", "gauge");
@@ -156,6 +159,34 @@ impl<'app> MetricsText<'app> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::{TestApp, TestFolder, put_down};
+
+    /// A metric is a number: the requests of a route are counted, and what stands in them is not said (#772).
+    #[test]
+    fn a_route_says_how_many_requests_it_has_and_nothing_of_them() {
+        let folder = TestFolder::new("metrics-routes");
+        let app = TestApp::over(&folder.path, &[]);
+        let request = json!({"id": "r1", "request": {"model": "m", "lastTextPreview": "words of somebody"}});
+        let agents = json!({"a": {"route": "A", "active": [request, request], "queue": [request]}, "b": {"route": "B", "active": 3, "queue": 4},
+                            "c": {"route": "C", "active": [], "queue": null}});
+        put_down(&app.paths.agent_proxy_state_file, &json!({"agents": agents, "routes": []}));
+        let text = MetricsText::of(&app).build();
+        let said: Vec<&str> = text
+            .lines()
+            .filter(|line| line.starts_with("caravan_route_active") || line.starts_with("caravan_route_queue"))
+            .collect();
+        let row = |name: &str, id: &str, route: &str, count: u8| format!("{name}{{id=\"{id}\",route=\"{route}\"}} {count}");
+        let (active, queue) = ("caravan_route_active_requests", "caravan_route_queue_depth");
+        let told = [
+            row(active, "a", "A", 2),
+            row(queue, "a", "A", 1),
+            row(active, "b", "B", 3),
+            row(queue, "b", "B", 4),
+            row(active, "c", "C", 0),
+            row(queue, "c", "C", 0),
+        ];
+        assert_eq!(said, told);
+    }
 
     #[test]
     fn a_sample_escapes_its_labels() {

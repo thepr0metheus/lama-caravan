@@ -621,6 +621,9 @@ impl OneAnswer {
         }
         let head = wire::RequestHead { method: "GET".to_string(), target: target.to_string(), headers };
         let mut exchange = crate::web::Exchange::new(head, &mut source, &server, "127.0.0.1".to_string(), 0, "test");
+        assert!(exchange.reads_less(), "until a guard says who asks, the secrets of an answer are hidden");
+        // No guard stands before a route asked by itself: it answers as to who reads all of it.
+        exchange.reads_by(None);
         answer(&mut exchange);
         drop(exchange);
         server.shutdown(std::net::Shutdown::Both).unwrap();

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "lama-caravan admin API",
-    "description": "The admin API of lama-caravan: the board, its cells, models, clients and cloud accounts. JSON in and out unless an operation says otherwise. A refusal comes back as `{\"error\": \"…\"}` with the status the handler chose (400, 401, 403, 404, 409 …), or 500. Some handlers answer a refusal as 200 with `{\"ok\": false, \"error\": \"…\"}` instead; their descriptions say so.\n\nWhile the controller's settings file is there and did not read, every edit of a person or an agent is refused with 409 and the key `settingsUnread` (`params`: `file`, `why`). Questions, signing in and out, the machines' endpoints and POST /api/settings/import go on. It ends with a start that reads the file, or with that import.\n\nA controller route uses a session unless it is public or calls for a machine or agent token. Before the first account exists only the public ones answer — GET /health says `setupRequired`, and POST /api/auth/setup makes that account. Then POST /api/auth/login `{username, password}` sets the `caravan_session` cookie. A viewer account may read the board except for admin-only routes, preview parameter changes, and log out; everything else needs an admin account (`x-caravan-roles` on each operation). The machine endpoints take the fleet token in `X-Caravan-Token`. Agent endpoints take an agent bearer token.\n\nLevel 1: what each operation does, the query parameters and top-level body fields its code reads, and the content types it answers with. The parameter tools also describe field types and response shapes."
+    "description": "The admin API of lama-caravan: the board, its cells, models, clients and cloud accounts. JSON in and out unless an operation says otherwise. A refusal comes back as `{\"error\": \"…\"}` with the status the handler chose (400, 401, 403, 404, 409 …), or 500. Some handlers answer a refusal as 200 with `{\"ok\": false, \"error\": \"…\"}` instead; their descriptions say so.\n\nWhile the controller's settings file is there and did not read, every edit of a person or an agent is refused with 409 and the key `settingsUnread` (`params`: `file`, `why`). Questions, signing in and out, the machines' endpoints and POST /api/settings/import go on. It ends with a start that reads the file, or with that import.\n\nA controller route uses a session unless it is public or calls for a machine or agent token. Before the first account exists only the public ones answer — GET /health says `setupRequired`, and POST /api/auth/setup makes that account. Then POST /api/auth/login `{username, password}` sets the `caravan_session` cookie. A viewer account may read the board except for admin-only routes, and log out. Where an answer may hold a key — a build's settings, its launch line, what an engine or an installation wrote, a request — a viewer reads the mark `‹hidden›` in its place; everything else needs an admin account (`x-caravan-roles` on each operation). The machine endpoints take the fleet token in `X-Caravan-Token`. Agent endpoints take an agent bearer token.\n\nLevel 1: what each operation does, the query parameters and top-level body fields its code reads, and the content types it answers with. The parameter tools also describe field types and response shapes."
   },
   "servers": [
     {
@@ -2531,7 +2531,7 @@
             "agentToken": []
           }
         ],
-        "description": "Find by name, alias ID, command flag, group, engine ID or system role. Requires params.read in each returned group.",
+        "description": "Find by name, alias ID, command flag, group, engine ID or system role. Requires params.read in each returned group. Without `aliases.write` in an alias's group the keys in its `commands` are dots (`••••`), and so are the `choices` and the `valueNotes` of an alias that gives its value to a key. The `engineIds` beside them are told as `GET /api/agent/engine-ids` tells them.",
         "x-caravan-agent-tool": "aliases_find",
         "x-caravan-agent-actions": [
           "params.read"
@@ -2854,7 +2854,7 @@
             "agentToken": []
           }
         ],
-        "description": "List engine IDs, version selections, optional `launch` / adapter metadata (without file contents), and optional `weightFormats` (omitted when empty). Available to an authenticated agent. Each row also says `rowId` (the key of the row's making: `r-` and 16 hex digits, or `legacy-<number>` for a row made before keys, #714) and `commandOffers` (`[{alias, command | none, state}]`, `state` one of `waiting`, `taken`, `declined`; `[]` when none). `onMachines` says, for each machine whose scout runs assemblies, `{hostId, name, online, state}`: `state` is `installed` (the machine's list names the version `installed` in a full path), `installing`, `failed`, `interrupted`, `unreadable` (the list's word; `installed` without a full path reads `unreadable`), `absent` (the list is known and does not name it) or `unknown` (no list, or a list of 64 rows without it); `online` whether the machine's last report is fresh; `name` what a person called the machine on the board, else the name its scout reports, else its id (#736). `missingMachines` (`[{hostId, name}]`, the same names) is read from the same words: every machine whose state is not `installed`. Write answers carry no `onMachines`: liveness is counted at a reading.",
+        "description": "List engine IDs, version selections, optional `launch` / adapter metadata (without file contents), and optional `weightFormats` (omitted when empty). Available to an authenticated agent. Without `engine_ids.write` `launch.command` is the name of its program and dots (`••••`), and `launch.health` is dots; with `engine_ids.review` the line is told whole but for its keys. Dots stand in the place of the keys in the `command` of an offer for an alias the agent may not change (`aliases.write` in the alias's group). Each row also says `rowId` (the key of the row's making: `r-` and 16 hex digits, or `legacy-<number>` for a row made before keys, #714) and `commandOffers` (`[{alias, command | none, state}]`, `state` one of `waiting`, `taken`, `declined`; `[]` when none). `onMachines` says, for each machine whose scout runs assemblies, `{hostId, name, online, state}`: `state` is `installed` (the machine's list names the version `installed` in a full path), `installing`, `failed`, `interrupted`, `unreadable` (the list's word; `installed` without a full path reads `unreadable`), `absent` (the list is known and does not name it) or `unknown` (no list, or a list of 64 rows without it); `online` whether the machine's last report is fresh; `name` what a person called the machine on the board, else the name its scout reports, else its id (#736). `missingMachines` (`[{hostId, name}]`, the same names) is read from the same words: every machine whose state is not `installed`. Write answers carry no `onMachines`: liveness is counted at a reading.",
         "x-caravan-agent-tool": "engine_ids_list",
         "x-caravan-agent-actions": []
       }
@@ -3240,7 +3240,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Answers `{ok, accounts, actions, resources}`. Each account has `id`, `name`, `revision`, `createdAt`, `tokenState`, `expiresAt` and `grants`. Actions describe permission IDs and their exact target fields. Resources list known hosts, GPU UUIDs, engines, parameter groups and model stores. The response omits token secrets and digests."
+        "description": "Answers `{ok, accounts, actions, resources}`. Each account has `id`, `name`, `revision`, `createdAt`, `tokenState`, `expiresAt` and `grants`. Actions describe permission IDs and their exact target fields. Resources list known hosts, GPU UUIDs, engines, parameter groups, model stores and kept assemblies. An assembly is listed as a permission to start it names it: `cellId`, `hostId`, `engineId`, `modelId` and `gpuUuids`; one whose cards cannot be told from its settings and its machine's report has `cellId` and `hostId` alone. The response omits token secrets and digests."
       },
       "post": {
         "operationId": "post_api_auth_agents",
@@ -3492,7 +3492,7 @@
     "/api/auth/overview": {
       "get": {
         "operationId": "get_api_auth_overview",
-        "summary": "Accounts, live sessions and fleet-token status for the Security panel",
+        "summary": "Accounts, live sessions and fleet-token status for the page System",
         "tags": [
           "auth"
         ],
@@ -3702,7 +3702,7 @@
           }
         },
         "security": [],
-        "description": "Body: `username` (at most 64 characters) and `password` (at least 8); the account is\nan admin one and the fleet token is created with it. Sets the session cookie and\nanswers `{ok, user}` — the token is not in the answer: adding a scout from the board\nhands it over, and System → Security shows it. 409 once sign-in is already on."
+        "description": "Body: `username` (at most 64 characters) and `password` (at least 8); the account is\nan admin one and the fleet token is created with it. Sets the session cookie and\nanswers `{ok, user}` — the token is not in the answer: adding a scout from the board\nhands it over, and System → Scouts shows it. 409 once sign-in is already on."
       }
     },
     "/api/auth/users": {
@@ -4207,8 +4207,7 @@
           }
         ],
         "x-caravan-roles": [
-          "admin",
-          "viewer"
+          "admin"
         ],
         "description": "For the cell window's Log tab. `cell` — the cell's id; `lines` — how many of the last (300 when not said, 2000 at most); `run` — an\nearlier run's log, by a name `runs` gives (the newest when not said). Answers `{ok, hostId, cellId, run, lines,\nruns}`, `runs` as `[{name, bytes, modifiedAt}]` newest first, as the machine's scout reads them with keys\nscrubbed out of the lines; a cell's logs follow its id, whatever ports it ran on. `{ok: false, hostId, cellId, error}` with status 200 for a scout too old to keep logs by cell, one\nthat cannot be asked, a cell with no log there or a name that is not one of its runs; 404 for a cell that is not kept, 400 with no `cell`.\n\nThe handler passes its query on: it may read parameters not listed here."
       }
@@ -4910,8 +4909,7 @@
           }
         ],
         "x-caravan-roles": [
-          "admin",
-          "viewer"
+          "admin"
         ],
         "description": "`state` — the code the pair start returned. Answers `{state}`: `pending` (plus\n`expiresAt`), `done` (plus `email`, `account` and a fresh `topology`), or `unknown` for a\ncode it does not hold. An ending is remembered 30 minutes."
       }
@@ -5342,10 +5340,9 @@
           }
         ],
         "x-caravan-roles": [
-          "admin",
-          "viewer"
+          "admin"
         ],
-        "description": "`id` — the account id. Answers `{ok, models}` sorted by id, each `{id, name}` plus\n`contextLength` when the provider states one. 404 for an unknown account, 400 when\nthe account type has no model listing, 502 when the provider fails and 503 while the\nendpoint's circuit breaker is tripped."
+        "description": "`id` — the account id. Answers `{ok, models}` sorted by id, each `{id, name}` plus\n`contextLength` when the provider states one. 404 for an unknown account, 400 when\nthe account type has no model listing, 502 when the provider fails and 503 while the\nendpoint's circuit breaker is tripped.\nAn administrator's: a refusal of it is told in the provider's own words."
       }
     },
     "/api/cloud-accounts/oauth/device-start": {
@@ -5435,8 +5432,7 @@
           }
         ],
         "x-caravan-roles": [
-          "admin",
-          "viewer"
+          "admin"
         ],
         "description": "`state` — the state string the start returned. Answers `{state}` with the value\n`pending`, `done` (plus `email` and a fresh `topology`), `error` (plus `error`, the\nreason without the provider's free text, and `reason`: `replaced` when a newer start\nreplaced this code, `removed` when the account was deleted, `expired` when the code's\n15 minutes ran out) or `unknown` for a login it does not hold — never had, or forgot\non a restart. A login ended by a newer start or a deletion says so for 30 minutes."
       }
@@ -5640,10 +5636,9 @@
           }
         ],
         "x-caravan-roles": [
-          "admin",
-          "viewer"
+          "admin"
         ],
-        "description": "`id` — the account id. Answers `{ok, models}` with `{id, name}` for the models\nchatgpt.com lists as visible and supported in the API. 404 for an unknown account,\n400 without a stored OAuth login, 502 when chatgpt.com fails and 503 while the\nendpoint's circuit breaker is tripped."
+        "description": "`id` — the account id. Answers `{ok, models}` with `{id, name}` for the models\nchatgpt.com lists as visible and supported in the API. 404 for an unknown account,\n400 without a stored OAuth login, 502 when chatgpt.com fails and 503 while the\nendpoint's circuit breaker is tripped.\nAn administrator's: a refusal of it is told in the provider's own words."
       }
     },
     "/api/cloud-accounts/subscription-reset": {
@@ -8584,7 +8579,7 @@
           "admin",
           "viewer"
         ],
-        "description": "`hostId` names the machine (#768); without it the controller's own is meant. Read by the scout on that\nmachine (`GET /api/host/driver` there, scout 2.24+) and decided here. Answers `{ok, hostId, running,\ninstalled, available, updateAvailable, rebootRequired, secureBoot, moduleRejected, auto, checkedAt,\n...}` from a copy kept for 2 minutes, or from a new look with `force=1`. `running` is the version in the\nkernel and `installed` the newest driver package; `rebootRequired` covers both a driver switch waiting\nfor a reboot and the OS's own pending reboot. `moduleRejected` means Secure Boot kept an installed\ndriver from loading. `auto` is the machine's two switches (`DriverSwitches`).\n\nWith `hostId` the answer also says `name`, `cards`, `offers`, `nextBoot` and `job`. `cards` are the names\nof the NVIDIA cards, null when the machine has a driver and names no card: they were not read. `offers`\n(`DriverOffer`) are what may be put in place of the driver: at most one of each `kind`, only newer ones, and\nonly with the same kind of kernel module (`-open` or not); `[]` for nothing newer in the package lists\nthe machine has, which nobody refreshes for this question. `nextBoot` is `{kernel, kernelRunning,\nsecureBoot, module, warnings}`: `module` is `{version, signer}` of the driver's module for that kernel,\nnull when it has none, and `warnings` are the machine's `driverWarnings` of `GET /api/topology`; null for\na machine with no driver. The scout reads it once a minute. `job` is `DriverJob`. What is read during an\ninstall is not kept.\n\nWith `hostId`: 404 for a machine nobody reported; 502 with key `engineMachineSilent` (`{host}`) when it does\nnot answer in 2 seconds, and with `driverOtherMachine` (`{host, other}`) when another machine answers at its\naddress: that one's driver is not shown for it; 409 with `driverScoutOld` (`{host, have, need}`) for a scout older than 2.24, and with\n`driverNoCards` (`{host}`) for a machine with no NVIDIA card. Without it: 409 when the controller's machine\nhas no scout, 502 when its scout does not answer.",
+        "description": "`hostId` names the machine (#768); without it the controller's own is meant. Read by the scout on that\nmachine (`GET /api/host/driver` there, scout 2.24+) and decided here. Answers `{ok, hostId, running,\ninstalled, available, updateAvailable, rebootRequired, secureBoot, moduleRejected, auto, checkedAt,\n...}` from a copy kept for 2 minutes, or from a new look with `force=1`. `running` is the version in the\nkernel and `installed` the newest driver package; `rebootRequired` covers both a driver switch waiting\nfor a reboot and the OS's own pending reboot. `moduleRejected` means Secure Boot kept an installed\ndriver from loading. `auto` is the machine's two switches (`DriverSwitches`).\n\nWith `hostId` the answer also says `name`, `cards`, `offers`, `nextBoot` and `job`. `cards` are the names\nof the NVIDIA cards, null when the machine has a driver and names no card: they were not read. `offers`\n(`DriverOffer`) are what may be put in place of the driver: at most one of each `kind`, only newer ones, and\nonly with the same kind of kernel module (`-open` or not); `[]` for nothing newer in the package lists\nthe machine has, which nobody refreshes for this question. `nextBoot` is `{kernel, loader,\nkernelRunning, secureBoot, module, warnings}`: `loader` is `grub` when the kernel is the one GRUB is set to start,\nnull when nobody read that; `module` is `{version, signer}` of the driver's module for that kernel,\nnull when it has none, and `warnings` are the machine's `driverWarnings` of `GET /api/topology`; null for\na machine with no driver. The scout reads it once a minute. `job` is `DriverJob`. What is read during an\ninstall is not kept.\n\nWith `hostId`: 404 for a machine nobody reported; 502 with key `engineMachineSilent` (`{host}`) when it does\nnot answer in 2 seconds, and with `driverOtherMachine` (`{host, other}`) when another machine answers at its\naddress: that one's driver is not shown for it; 409 with `driverScoutOld` (`{host, have, need}`) for a scout older than 2.24, and with\n`driverNoCards` (`{host}`) for a machine with no NVIDIA card. Without it: 409 when the controller's machine\nhas no scout, 502 when its scout does not answer.",
         "parameters": [
           {
             "name": "hostId",
@@ -11020,6 +11015,7 @@
                         "required": [
                           "cellId",
                           "name",
+                          "kept",
                           "cards",
                           "from",
                           "to",
@@ -11032,6 +11028,10 @@
                           "name": {
                             "type": "string",
                             "description": "What the assembly was called when the run began."
+                          },
+                          "kept": {
+                            "type": "boolean",
+                            "description": "Whether the caravan had a record of the assembly and called it so. False: `name` is what its machine named as its model, and `‹hidden›` for a viewer."
                           },
                           "cards": {
                             "type": [
@@ -12890,13 +12890,13 @@
           "admin",
           "viewer"
         ],
-        "description": "Each row has `path`, `sizeGb`, `ageDays`, `referenced`, `referencedBy` (host:cell, the machine\nand the cell's id, of the cells that need it: those that name it, in a field or in a text, its own words for one (#758), by its path or through a link that\nleads to it; those whose words name a copy of it elsewhere on their machine, or of a file in it when it is a folder, when no other file here has that name; those whose model it lies beside, where\nthe start is a program nobody here reads: an engine ID's own line, an engine ID that is gone, a command typed by hand; and those that wait on the board with\nsettings this controller has not taken, by the request their machine keeps (#768)), `readBy` (of those, the ones\nrunning, or on a machine that does not report) and `group` (the parts of a multi-part GGUF share one). A safetensors folder, a hub cache and a folder a package's table of models names (or the table a runner carries, Strata's Qwen4 builds, #529) are each one row with a `kind`, and a file inside a table's folder is no row of its own — its folder's row weighs it:\n`safetensors`, `hf-cache`, or `table` for a folder of a table (#438: the runner's id before), whose runner the row says\nas `runner`, with `word`, the word of its model field that reads the folder (#437); a cell holds such a folder\nwhile its field holds that word. A safetensors folder and a folder of a table of transformers\ncheckpoints add what its config.json states: `arch` (its model_type) and `contextLength` (the window its weights were\ntrained with), each only when stated, and `customCode`: `true` when one of the files it reads names the classes of the model's own\ncode under `auto_map` — `config.json`, `tokenizer_config.json`, `preprocessor_config.json`,\n`processor_config.json` — `false` when every one of them was read and none names any, left out when one\ngave no answer, which is not known (issue #154, and #172 for the files beyond `config.json`). The answer adds `unusedCount` and\n`unusedGb`, and is `ok: false` when the models directory is missing. While the controller's settings are unread\nnobody knows who needs a file: `referenced`, `referencedBy`, `readBy`, `unusedCount` and `unusedGb` are null, and\n`ownersUnknown` says why, `{error, key, params}`. Only `referenced: false` is unused."
+        "description": "Each row has `path`, `sizeGb`, `ageDays`, `referenced`, `referencedBy` (host:cell, the machine\nand the cell's id, of the cells that need it: those that name it, in a field or in a text, its own words for one (#758), by its path or through a link that\nleads to it; those whose words name a copy of it elsewhere on their machine, or of a file in it when it is a folder, when no other file here has that name; those whose model it lies beside, where\nthe start is a program nobody here reads: an engine ID's own line, an engine ID that is gone, a command typed by hand; and those that wait on the board with\nsettings this controller has not taken, by the request their machine keeps (#768)), `readBy` (of those, the ones\nrunning, or on a machine that does not report) and `group` (the parts of a multi-part GGUF share one). A safetensors folder, a hub cache and a folder a package's table of models names (or the table a runner carries, Strata's Qwen4 builds, #529) are each one row with a `kind`, and a file inside a table's folder is no row of its own — its folder's row weighs it:\n`safetensors`, `hf-cache`, or `table` for a folder of a table (#438: the runner's id before), whose runner the row says\nas `runner`, with `word`, the word of its model field that reads the folder (#437); a cell holds such a folder\nwhile its field holds that word. A safetensors folder and a folder of a table of transformers\ncheckpoints add what its config.json states: `arch` (its model_type) and `contextLength` (the window its weights were\ntrained with), each only when stated, and `customCode`: `true` when one of the files it reads names the classes of the model's own\ncode under `auto_map` — `config.json`, `tokenizer_config.json`, `preprocessor_config.json`,\n`processor_config.json` — `false` when every one of them was read and none names any, left out when one\ngave no answer, which is not known (issue #154, and #172 for the files beyond `config.json`). The answer adds `unusedCount` and\n`unusedGb`, and is `ok: false` when the models directory is missing. While the controller's settings are unread\nnobody knows who needs a file: `referenced`, `referencedBy`, `readBy`, `unusedCount` and `unusedGb` are null, and\n`ownersUnknown` says why, `{error, key, params}`; it stands in the answer of a missing directory too (#768). Only `referenced: false` is unused."
       }
     },
     "/api/monitor/{kind}": {
       "get": {
         "operationId": "get_api_monitor_kind",
-        "summary": "Terminal-style snapshot of the controller's machine: nvidia-smi or btop",
+        "summary": "Terminal-style snapshot of the controller's machine: nvidia-smi",
         "tags": [
           "monitor"
         ],
@@ -12934,7 +12934,40 @@
           "admin",
           "viewer"
         ],
-        "description": "Taken by the scout on that machine (scout 2.24+ for btop). `kind` — the last path\nsegment, `nvidia-smi` or `btop`; any other value is a 404. Answers\n`{kind, ok, output, time}`; `btop` adds `source` (`btop`, or `top` when btop cannot\ndraw) and, when it drew, an `html` rendering. Without a scout, or when it does not\nanswer, `ok` is false and `output` says why."
+        "description": "Taken by the scout on that machine. `kind` — all the rest of the path: `nvidia-smi`. `btop` has an entry\nof its own, and any other value is a 404. Answers `{kind, ok, output, time, source}`. Without a scout, or\nwhen it does not answer, `ok` is false and `output` says why."
+      }
+    },
+    "/api/monitor/btop": {
+      "get": {
+        "operationId": "get_api_monitor_btop",
+        "summary": "Terminal-style snapshot of the controller's machine: btop",
+        "tags": [
+          "monitor"
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Not described yet: the shape of this value is level 2 of the API description."
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "Taken by the scout on that machine (scout 2.24+). Answers `{kind, ok, output, time, source}`: `source` is `btop`,\nor `top` when btop cannot draw; when it drew, an `html` rendering comes too. Without a scout, or when it does\nnot answer, `ok` is false and `output` says why."
       }
     },
     "/api/on-demand/card": {
@@ -15540,7 +15573,7 @@
           "admin",
           "viewer"
         ],
-        "description": "`hosts` are the machines with a scout, `clients` the operator's hand-made records,\nand a machine names the engines it does not offer a new assembly (`engineGate`, #760): engine → `{offered: false, version?}` —\na package added by link that no engine ID names, with the version the package pins (left out where the package does not read);\nthe rule is the same on every machine, and a machine that offers every engine has no such field;\nengine IDs or added engines that do not read are `engineGateError`, in words;\nand `modelsStamp` changes when the model list does. Each cell stands once, on its machine\n(`nodes[].servers`, with `engineId`: the engine ID a saved build is kept on, null where it keeps none); `server` is the controller's own machine — its name, address and cards —\nwith no cells of its own. A cell's row names its card (`gpuName`, #653). At work, a cell is on the cards of its\nprocesses, the ones `gpuIndexes` numbers: the names stand in the order of the numbers, ` + ` between them, and an empty string\nis a cell that works in the machine's memory alone. Any other cell is named by the card its next start goes to: the card of\nits on-demand group, else the one its settings name, both cards where the engine takes every card it sees. Where nobody can\ntell the card, a machine of one card says its name, and a machine of more says an empty string, never the first card. `portsReachable` says whether\nother machines reach the agents' ports (false where they listen on loopback only: a\nport then has no address of its own, `endpoint` is empty; null while the proxy has\nsaid nothing fresh); `entry` is `{url, port, publicUrl}` of the entry for keys;\n`embeddingsCalledAt` is when a client last asked for /v1/embeddings (7 days, 0 for\nnot at all). `unreadLists` is there only while the file of the clients, of the pools or of the accounts' keys does not read (#769), by the list's name\n(`clients`, `pools`, `keys`): `{error, key, params, known}`, the refusal an edit of that list meets, and `known`, whether the answer holds what the file\nsaid last — false since a start that did not read it: the list is then unknown, not empty. An account's row says `credentialUnread` while nobody\nknows whether it has a key. Each output of a cell or of a machine's model in `routers` says the name\nof its queue (`slotGroup`), the key of the proxy's `slotTotals`; a save of the routers\ndoes not keep it. `poolsRuntime.next` says by each pool's id which of its rows takes the next request, before one comes (#754):\n`{answer, stepId, why, reasons}` — `answer` is `row` (with its `stepId`), `nobody`, or `unknown` with `why`: `proxy_silent` (its state file is\nolder than 15 s), `not_counted` (it has not come to the pool yet) or `limit_unread` (only the provider could say whether the row\n`stepId` serves) —, and `reasons` is the word on every row at that moment, by the row's id: the proxy's own, and two of the controller's,\n`machine_silent` and `no_card`; there is none with `proxy_silent` and `not_counted`. It asks no provider and no machine, and decides nothing. A machine whose scout says how hot its parts are (2.68.0+, #340) has `temperatures` in `nodes[]` and in its record in `hosts[]`:\n`[{sensor, part, tempC}]`, each part of the machine once — `sensor` the scout's stable name for it (`k10temp@0000:00:18.3`, `nvme@nvme0`, `gpu@0`),\n`part` one of `processor`, `card`, `disk`, `memory`, `network`, `board`, `other` —, `[]` where no sensor read; beside `[]`, `temperaturesUnread` says why in the scout's word (#371):\n`no-sensors` (it read and found none), `no-hwmon` (Linux with no `/sys/class/hwmon`), `root-only` (macOS gives its thermometers to root alone, and the scout\nruns without root), `no-reader` (another system); `[]` with no such field is from a scout before the word. A machine\nwhose scout says none has no such field, and a record read from the file has none until the machine's next report. A machine's card has its `history` in `nodes[].gpus[]` (`[at, used MiB,\nload %, watts]`) and a cell its `tpsHistory` in `nodes[].servers[]` (`[at, prompt t/s,\ngenerated t/s]`), the samples of the scouts' reports as the controller's own tick takes\nthem, one a report: a read takes none. A cell that measured no speed has no\n`tpsHistory` at all. The answer is JSON without indentation.\nNothing in it runs with the clock: a machine says when its scout last reported (`lastSeen`),\na cell when its run started (`startedAt`); the page\ncounts the ages. A cell that does not run says when its last run ended (`lastStop`, issue #158):\n`{state: known, at}` — this controller's moment of the first report of its machine that no longer\nnamed the run, heard while the machine reported steadily —, `{state: never}` for one this controller\nmade and heard no run of, `{state: unknown}` for any other: a cell older than the record, a run that\nended while nobody heard, one heard to begin and not to end. While a cell waits for its scout’s configuration to be restored, `startRefusal` says `buildAdoptRefused` and includes an opaque `version` for conditional recovery when available. The private request and reason stay on the controller. Otherwise a cell keeps the last refusal of its start (`startRefusal`, issue #346):\n`{error, key, params, at}` — the refusal's answer as the start was refused (the start rule of an on-demand group: `onDemandStartHeld`,\n`onDemandStartUnsaid`, `onDemandStartGroupOff`, with `{cell, cards, group}`) and this controller's moment of it —, null for none;\na new refusal replaces it, a run of the cell heard to begin erases it, and it outlives a restart of the controller. A cell whose saved build is kept on an engine ID with its own start line (#719) also carries `ownLine` (#721): the block `GET /api/aliases` gives that ID (`refusal`, `modelField`, `roleFields`), worked out at the read — `refusal` says why a start on the line is refused now (`noAdapter`, `unreviewed`), null once it may start, and the board withholds the cell's start by it before any start is asked. It is no history: `startRefusal` keeps the refusal of a start that was asked. Other cells have no such field. A machine where a start of a file of the\nlibrary did not load says it (`loadFailures`, issue #155): `[{file, runner, version, error,\nline, at}]` — the file, its engine by its runner's id (one whose cells are llama.cpp's: llama.cpp's own\nserver, PrismML's fork, a fork added by link), what the engine ran as there — the version of its package\nin use, or the line of llama.cpp's build of before on a machine of no version (#383) —, the cause in\nllama.cpp's words, the log's own line and this controller's moment — the ones that stand alone: of\nwhat the engine runs as there now and of the file as the library lists it. A machine\nwith none has no such field. A machine's node says its inventory of before (#422): `homesBefore`, `[{engine, path}]`,\nthe homes of before its scout says still stand there — `[]` for none, no field from a scout before 2.71.0 —, and\n`cellsWithoutVersion`, `[{cellId, engine}]`, its assemblies whose start names no version of their package (none chosen for\nthe machine, and the one the package pins not installed there whole), and is refused (#424): only where there is one. `stateVersion` is the same while what the answer says is the same (its\nmoment, `time`, aside) and is its `ETag`: a read naming it in `If-None-Match` while nothing\nchanged is answered 304 with no body. A read naming in `since` a version this run said (one\nof its last 16 pictures) is answered with what changed since: `{changesSince, stateVersion,\ntime, nodes, cells, hosts, parts, removedParts, order}` — the machines whose own record\nchanged, without their cells (`nodes`); each machine's cells that changed (`cells`, by\nmachine id; all of them when one has no `cellId`); the scouts' reports that changed\n(`hosts`); every other part of the answer that changed (`parts`) and the parts that went\n(`removedParts`); and the order of what there is (`order.nodes`, `order.cells` by machine —\nnull for cells sent whole —, `order.hosts`): what went is what the order no longer names.\nAnother run's version, one too old or none at all gets the whole picture. Each cell's row carries `peak` (issue #712) where its build has a\npeak kept or its engine is weighed by one: the block `POST /api/cell-ram-plan` gives\n(`{state, checked, ram, cards, warn}`), with the figures the scout read (`ram` and each card of\n`cards`: `mib` and the moment `at`) and no weighing: a row is no start, so it has no\n`needMiB`, `boundMiB`, `freeMiB` or `fit`, and `warn` is false. `state` is `measured`, `stale`\n(the build moved to another engine ID, or its settings changed: shown, decides nothing) or\n`unmeasured` (no run was seen to hold anything: its consumption is unknown, never 0). `ram` of a measured peak carries `calcMiB` too, what the plan of the saved build\ncalculates of the memory, as the cell window says it (the plan's `need.totalMiB`, else its\n`ram.reserveMiB`), so that a page can mark a peak above it: it is worked out for the build's\nmachine, engine ID and settings and kept five minutes, from the machine's report (the key is absent\nuntil the machine has reported since the controller began, where the plan says no figure, and beside\nan old peak). The key\nis absent for a cell with no slot, and for an engine with a rule of its own that never ran.\nA read writes\nnothing: it shows the routers' outputs as they follow the current cells, models and cloud\nblocks, and a write, a machine's report and the controller's tick save them — the tick runs\nevery 5 s while a board was read in the last 30 s, and also pulls the scouts' state between\ntheir heartbeats."
+        "description": "`hosts` are the machines with a scout, `clients` the operator's hand-made records,\nand a machine names the engines it does not offer a new assembly (`engineGate`, #760): engine → `{offered: false, version?}` —\na package added by link that no engine ID names, with the version the package pins (left out where the package does not read);\nthe rule is the same on every machine, and a machine that offers every engine has no such field;\nengine IDs or added engines that do not read are `engineGateError`, in words;\nand `modelsStamp` changes when the model list does. Each cell stands once, on its machine\n(`nodes[].servers`, with `engineId`: the engine ID a saved build is kept on, null where it keeps none); `server` is the controller's own machine — its name, address and cards —\nwith no cells of its own. A cell's row names its card (`gpuName`, #653). At work, a cell is on the cards of its\nprocesses, the ones `gpuIndexes` numbers: the names stand in the order of the numbers, ` + ` between them, and an empty string\nis a cell that works in the machine's memory alone. Any other cell is named by the card its next start goes to: the card of\nits on-demand group, else the one its settings name, both cards where the engine takes every card it sees. Where nobody can\ntell the card, a machine of one card says its name, and a machine of more says an empty string, never the first card. `portsReachable` says whether\nother machines reach the agents' ports (false where they listen on loopback only: a\nport then has no address of its own, `endpoint` is empty; null while the proxy has\nsaid nothing fresh); `entry` is `{url, port, publicUrl}` of the entry for keys;\n`embeddingsCalledAt` is when a client last asked for /v1/embeddings (7 days, 0 for\nnot at all). `unreadLists` is there only while the file of the clients, of the pools or of the accounts' keys does not read (#769), by the list's name\n(`clients`, `pools`, `keys`): `{error, key, params, known}`, the refusal an edit of that list meets, and `known`, whether the answer holds what the file\nsaid last — false since a start that did not read it: the list is then unknown, not empty. An account's row says `credentialUnread` while nobody\nknows whether it has a key. Each output of a cell or of a machine's model in `routers` says the name\nof its queue (`slotGroup`), the key of the proxy's `slotTotals`; a save of the routers\ndoes not keep it. `poolsRuntime.next` says by each pool's id which of its rows takes the next request, before one comes (#754):\n`{answer, stepId, why, reasons}` — `answer` is `row` (with its `stepId`), `nobody`, or `unknown` with `why`: `proxy_silent` (its state file is\nolder than 15 s), `not_counted` (it has not come to the pool yet) or `limit_unread` (only the provider could say whether the row\n`stepId` serves) —, and `reasons` is the word on every row at that moment, by the row's id: the proxy's own, and two of the controller's,\n`machine_silent` and `no_card`; there is none with `proxy_silent` and `not_counted`. It asks no provider and no machine, and decides nothing. A machine whose scout says how hot its parts are (2.68.0+, #340) has `temperatures` in `nodes[]` and in its record in `hosts[]`:\n`[{sensor, part, tempC}]`, each part of the machine once — `sensor` the scout's stable name for it (`k10temp@0000:00:18.3`, `nvme@nvme0`, `gpu@0`),\n`part` one of `processor`, `card`, `disk`, `memory`, `network`, `board`, `other` —, `[]` where no sensor read; beside `[]`, `temperaturesUnread` says why in the scout's word (#371):\n`no-sensors` (it read and found none), `no-hwmon` (Linux with no `/sys/class/hwmon`), `root-only` (macOS gives its thermometers to root alone, and the scout\nruns without root), `no-reader` (another system); `[]` with no such field is from a scout before the word. A machine\nwhose scout says none has no such field, and a record read from the file has none until the machine's next report. A machine's card has its `history` in `nodes[].gpus[]` (`[at, used MiB,\nload %, watts]`) and a cell its `tpsHistory` in `nodes[].servers[]` (`[at, prompt t/s,\ngenerated t/s]`), the samples of the scouts' reports as the controller's own tick takes\nthem, one a report: a read takes none. A cell that measured no speed has no\n`tpsHistory` at all. The answer is JSON without indentation.\nNothing in it runs with the clock: a machine says when its scout last reported (`lastSeen`),\na cell when its run started (`startedAt`); the page\ncounts the ages. A cell that does not run says when its last run ended (`lastStop`, issue #158):\n`{state: known, at}` — this controller's moment of the first report of its machine that no longer\nnamed the run, heard while the machine reported steadily —, `{state: never}` for one this controller\nmade and heard no run of, `{state: unknown}` for any other: a cell older than the record, a run that\nended while nobody heard, one heard to begin and not to end. While a cell waits for its scout’s configuration to be restored, `startRefusal` says `buildAdoptRefused` and includes an opaque `version` for conditional recovery when available. The private request and reason stay on the controller. Otherwise a cell keeps the last refusal of its start (`startRefusal`, issue #346):\n`{error, key, params, at}` — the refusal's answer as the start was refused (the start rule of an on-demand group: `onDemandStartHeld`,\n`onDemandStartUnsaid`, `onDemandStartGroupOff`, with `{cell, cards, group}`) and this controller's moment of it —, null for none;\na new refusal replaces it, a run of the cell heard to begin erases it, and it outlives a restart of the controller. A cell whose saved build is kept on an engine ID with its own start line (#719) also carries `ownLine` (#721): the block `GET /api/aliases` gives that ID (`refusal`, `modelField`, `roleFields`), worked out at the read — `refusal` says why a start on the line is refused now (`noAdapter`, `unreviewed`), null once it may start, and the board withholds the cell's start by it before any start is asked. It is no history: `startRefusal` keeps the refusal of a start that was asked. Other cells have no such field. A machine where a start of a file of the\nlibrary did not load says it (`loadFailures`, issue #155): `[{file, runner, version, error,\nline, at}]` — the file, its engine by its runner's id (one whose cells are llama.cpp's: llama.cpp's own\nserver, PrismML's fork, a fork added by link), what the engine ran as there — the version of its package\nin use, or the line of llama.cpp's build of before on a machine of no version (#383) —, the cause in\nllama.cpp's words, the log's own line and this controller's moment — the ones that stand alone: of\nwhat the engine runs as there now and of the file as the library lists it. A machine\nwith none has no such field. A machine's node says its inventory of before (#422): `homesBefore`, `[{engine, path}]`,\nthe homes of before its scout says still stand there — `[]` for none, no field from a scout before 2.71.0 —, and\n`cellsWithoutVersion`, `[{cellId, engine}]`, its assemblies whose start names no version of their package (none chosen for\nthe machine, and the one the package pins not installed there whole), and is refused (#424): only where there is one. `stateVersion` is the same while what the answer says is the same (its\nmoment, `time`, aside) and is its `ETag`: a read naming it in `If-None-Match` while nothing\nchanged is answered 304 with no body. A read naming in `since` a version this run said (one\nof its last 16 pictures) is answered with what changed since: `{changesSince, stateVersion,\ntime, nodes, cells, hosts, parts, removedParts, order}` — the machines whose own record\nchanged, without their cells (`nodes`); each machine's cells that changed (`cells`, by\nmachine id; all of them when one has no `cellId`); the scouts' reports that changed\n(`hosts`); every other part of the answer that changed (`parts`) and the parts that went\n(`removedParts`); and the order of what there is (`order.nodes`, `order.cells` by machine —\nnull for cells sent whole —, `order.hosts`): what went is what the order no longer names.\nAnother run's version, one too old or none at all gets the whole picture, and so does the version of a viewer's picture for an administrator and the other way round:\na viewer's has the mark `‹hidden›` in the place of what may hold a key, and versions of its own. A cell of its own command says the commands it was saved with before\n(`commandHistory`): `[{command, env, ts, shown}]`, `shown` being the command with its keys as dots. Each cell's row carries `peak` (issue #712) where its build has a\npeak kept or its engine is weighed by one: the block `POST /api/cell-ram-plan` gives\n(`{state, checked, ram, cards, warn}`), with the figures the scout read (`ram` and each card of\n`cards`: `mib` and the moment `at`) and no weighing: a row is no start, so it has no\n`needMiB`, `boundMiB`, `freeMiB` or `fit`, and `warn` is false. `state` is `measured`, `stale`\n(the build moved to another engine ID, or its settings changed: shown, decides nothing) or\n`unmeasured` (no run was seen to hold anything: its consumption is unknown, never 0). `ram` of a measured peak carries `calcMiB` too, what the plan of the saved build\ncalculates of the memory, as the cell window says it (the plan's `need.totalMiB`, else its\n`ram.reserveMiB`), so that a page can mark a peak above it: it is worked out for the build's\nmachine, engine ID and settings and kept five minutes, from the machine's report (the key is absent\nuntil the machine has reported since the controller began, where the plan says no figure, and beside\nan old peak). The key\nis absent for a cell with no slot, and for an engine with a rule of its own that never ran.\nA read writes\nnothing: it shows the routers' outputs as they follow the current cells, models and cloud\nblocks, and a write, a machine's report and the controller's tick save them — the tick runs\nevery 5 s while a board was read in the last 30 s, and also pulls the scouts' state between\ntheir heartbeats."
       }
     },
     "/api/topology/agent-proxy-bind": {
@@ -18603,7 +18636,7 @@
     "/system": {
       "get": {
         "operationId": "get_system",
-        "summary": "System page (HTML): controller, llama.cpp, GPU driver, diagnostics, security, settings",
+        "summary": "System page (HTML): the caravan, scouts, disk, card drivers, people, agents, settings",
         "tags": [
           "root"
         ],
@@ -18744,8 +18777,7 @@
           }
         ],
         "x-caravan-roles": [
-          "admin",
-          "viewer"
+          "admin"
         ],
         "description": "Reads one adapter file by engine ID `number`, flat file `name`, and optional `rev` (defaults to active revision)."
       }
@@ -19256,7 +19288,7 @@
             "agentToken": []
           }
         ],
-        "description": "Reads one adapter file for review or inspection. Requires `engine_ids.write`, `engine_ids.review`, or `catalog.read`.",
+        "description": "Reads one adapter file for review or inspection. Its text needs `engine_ids.write` or `engine_ids.review`. With `catalog.read` alone the answer has the file's `name`, its `language` by the end of the name (`null` where it says none), its `size` and `opensBy`, the rights that open the text.",
         "x-caravan-agent-tool": "engine_ids_adapter_file",
         "x-caravan-agent-actions": [
           "engine_ids.write",
@@ -19610,7 +19642,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "caravan_session",
-        "description": "Set by POST /api/auth/login {username, password}. A viewer account may read the board except for admin-only routes, preview parameter changes, and log out; everything else needs an admin account."
+        "description": "Set by POST /api/auth/login {username, password}. A viewer account may read the board except for admin-only routes, and log out; everything else needs an admin account."
       },
       "fleetToken": {
         "type": "apiKey",
@@ -22750,6 +22782,7 @@
         "additionalProperties": false,
         "required": [
           "kernel",
+          "loader",
           "kernelRunning",
           "secureBoot",
           "module",
@@ -22762,6 +22795,17 @@
               "null"
             ],
             "description": "The kernel it loads; null when the scout could not read it."
+          },
+          "loader": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "grub",
+              null
+            ],
+            "description": "The loader whose own choice `kernel` is. Null when nothing read that choice (another loader, or a scout from before this field): `kernel` is then the newest one the machine has, and a machine held on another kernel will not start it."
           },
           "kernelRunning": {
             "type": [

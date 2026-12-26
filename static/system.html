@@ -7,140 +7,15 @@
   <link rel="icon" href="/favicon.svg?v=4" type="image/svg+xml">
   <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/ui.css">
-  <link rel="stylesheet" href="/css/topology-board.css">
-  <link rel="stylesheet" href="/css/canvas.css">
-  <link rel="stylesheet" href="/css/modals.css">
   <link rel="stylesheet" href="/css/cards.css">
   <link rel="stylesheet" href="/css/form.css">
-  <link rel="stylesheet" href="/css/monitor.css">
-  <link rel="stylesheet" href="/css/nodes.css">
+  <link rel="stylesheet" href="/css/modals.css">
+  <link rel="stylesheet" href="/css/launch-settings.css">
+  <link rel="stylesheet" href="/css/params.css">
+  <link rel="stylesheet" href="/css/topology-board.css">
   <link rel="stylesheet" href="/css/onboarding.css">
   <link rel="stylesheet" href="/css/river.css">
-  <style>
-    body {
-      min-height: 100dvh;
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--font-ui, system-ui, sans-serif);
-      display: flex;
-      flex-direction: column;
-    }
-    /* Over the page's own heads. Where the bar sticks is its own rule, the same on every page (base.css; not on a phone, cards.css). */
-    .topbar { z-index: 30; }
-
-    /* No frames (the owner, 2026-11-01: "the interface looks as if in a window; better as on /hf"): the tabs and the page's name are a
-       rail, the chosen panel a pane, from edge to edge with a line between them, each scrolling by itself. On a narrow screen the tabs
-       stand in a row over the panel again, and the page scrolls. */
-    .sys-wrap {
-      flex: 1;
-      min-height: 0;
-      display: grid;
-      grid-template-columns: 260px minmax(0, 1fr);
-    }
-    .sys-rail {
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      padding: 18px 14px 24px;
-      border-right: 1px solid var(--line);
-      background: color-mix(in srgb, var(--surface) 45%, var(--bg));
-    }
-    .sys-pane { min-width: 0; }
-    @media (min-width: 901px) {
-      html, body { height: 100dvh; overflow: hidden; }
-      .sys-rail, .sys-pane { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-    }
-
-    /* ── the page's name ── */
-    .sys-title { padding: 0 8px; }
-    .sys-title h2 {
-      margin: 0 0 4px;
-      font-size: 21px;
-      font-weight: 700;
-      letter-spacing: -.01em;
-    }
-    .sys-title p { margin: 0; font-size: 12.5px; color: var(--muted); }
-
-    /* ── the figures over the panel ── */
-    .sys-hero-stats {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      border-bottom: 1px solid var(--line);
-    }
-    .sys-stat {
-      padding: 12px 24px;
-      border-right: 1px solid color-mix(in srgb, var(--line) 70%, var(--bg));
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      min-width: 0;
-    }
-    .sys-stat span {
-      font-size: 9.5px;
-      letter-spacing: .09em;
-      text-transform: uppercase;
-      color: var(--muted);
-      white-space: nowrap;
-    }
-    .sys-stat strong {
-      font-size: 13.5px;
-      font-weight: 650;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .sys-stat.warn strong { color: var(--warn, #e0a03f); }
-    .sys-stat.good strong { color: var(--ok, #4fc38a); }
-
-    /* ── tabs ── */
-    .sys-tabs { display: flex; flex-direction: column; gap: 3px; }
-    .sys-tab {
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-      padding: 9px 10px;
-      border: 0;
-      border-radius: 9px;
-      background: transparent;
-      color: var(--muted);
-      font-size: 13px;
-      font-weight: 600;
-      text-align: left;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background .15s ease, color .15s ease;
-    }
-    .sys-tab:hover { color: var(--text); }
-    .sys-tab.active {
-      background: color-mix(in srgb, var(--accent) 16%, var(--bg));
-      color: var(--text);
-      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
-    }
-    .sys-tab .sys-tab-ico { font-size: 14px; }
-
-    /* ── panels ── */
-    .sys-panel { display: none; animation: sys-fade .18s ease; }
-    .sys-panel.active { display: block; }
-    @keyframes sys-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-    .sys-panel .panel { margin: 0; border: 0; border-radius: 0; padding: 18px 24px; background: transparent; }
-    .sys-panel .section-title { margin-bottom: 12px; }
-    .sys-panel .section-title h2 { font-size: 15px; }
-    .llama-update-log:empty { display: none; }
-    .sys-foot { font-size: 11px; color: var(--muted); padding: 4px 24px 24px; }
-    @media (max-width: 900px) {
-      .sys-wrap { grid-template-columns: minmax(0, 1fr); align-content: start; }
-      .sys-rail { border-right: 0; border-bottom: 1px solid var(--line); }
-      .sys-tabs { flex-direction: row; overflow-x: auto; }
-      .sys-tab { flex: 1 1 0; justify-content: center; }
-    }
-    @media (max-width: 640px) {
-      .sys-stat { padding: 10px 16px; }
-      .sys-tab { padding: 8px 8px; font-size: 11.5px; }
-      .sys-tab .sys-tab-label { display: none; }
-      .sys-tab .sys-tab-ico { font-size: 17px; }
-    }
-  </style>
+  <link rel="stylesheet" href="/css/system-page.css">
 </head>
 <body data-t-page="system" data-t-state="loading" aria-busy="true">
   <script>
@@ -270,135 +145,8 @@
   </header>
   <!-- header:end -->
 
-  <div class="sys-wrap">
-    <aside class="sys-rail">
-    <div class="sys-title">
-      <h2><span aria-hidden="true"><span class="caravan-mark" style="--mark:var(--icon-system)" aria-hidden="true"></span></span> <span data-i18n="systemInfoTitle">System</span></h2>
-      <p data-i18n="sysSubtitle">Controller health, accounts and diagnostics — everything operational lives here.</p>
-    </div>
-
-    <nav class="sys-tabs" role="tablist" id="sysTabs">
-      <button class="sys-tab active" data-tab="controller" role="tab" aria-selected="true" data-t="system-tab-controller">
-        <span class="sys-tab-ico" aria-hidden="true"><span class="caravan-mark" style="--mark:var(--icon-controller)" aria-hidden="true"></span></span><span class="sys-tab-label" data-i18n="controllerSection">Controller</span>
-      </button>
-      <button class="sys-tab" data-tab="vllm" role="tab" aria-selected="false" data-t="system-tab-vllm">
-        <span class="sys-tab-ico" aria-hidden="true">⚡</span><span class="sys-tab-label">vLLM</span>
-      </button>
-      <button class="sys-tab" data-tab="driver" role="tab" aria-selected="false" data-t="system-tab-driver">
-        <span class="sys-tab-ico" aria-hidden="true"><span class="caravan-mark" style="--mark:var(--icon-driver)" aria-hidden="true"></span></span><span class="sys-tab-label" data-i18n="driverSection">GPU driver</span>
-      </button>
-      <button class="sys-tab" data-tab="security" role="tab" aria-selected="false" data-t="system-tab-security">
-        <span class="sys-tab-ico" aria-hidden="true"><span class="caravan-mark" style="--mark:var(--icon-security)" aria-hidden="true"></span></span><span class="sys-tab-label" data-i18n="securitySection">Security</span>
-      </button>
-      <button class="sys-tab" data-tab="settings" role="tab" aria-selected="false" data-t="system-tab-settings">
-        <span class="sys-tab-ico" aria-hidden="true"><span class="caravan-mark" style="--mark:var(--icon-backup)" aria-hidden="true"></span></span><span class="sys-tab-label" data-i18n="settingsBundleSection">Settings file</span>
-      </button>
-      <button class="sys-tab" data-tab="diag" role="tab" aria-selected="false" data-t="system-tab-diag">
-        <span class="sys-tab-ico" aria-hidden="true"><span class="caravan-mark" style="--mark:var(--icon-diagnostics)" aria-hidden="true"></span></span><span class="sys-tab-label" data-i18n="diagSection">Diagnostics</span>
-      </button>
-    </nav>
-
-    </aside>
-
-    <div class="sys-pane">
-    <div class="sys-hero-stats" id="sysHeroStats" data-t="system-hero-stats"></div>
-
-    <section class="sys-panel active" data-panel="controller">
-      <div class="panel controller-panel">
-        <div class="section-title">
-          <h2 class="title-with-tip"><span id="sysControllerHead" data-i18n="controllerSection">Controller</span><span id="controllerSectionTip"></span></h2>
-          <div class="button-row">
-            <button id="modelGcBtn" type="button" data-i18n="gcOpen" data-t="system-gc-open">Free up space…</button>
-          </div>
-        </div>
-        <div id="controllerInfo" class="llama-summary" data-t="system-controller-info" role="region" aria-labelledby="sysControllerHead"><span class="muted">…</span></div>
-      </div>
-    </section>
-
-    <section class="sys-panel" data-panel="vllm">
-      <div class="panel llama-panel">
-        <div class="vllm-head">
-          <h3 class="llama-builds-title" id="sysVllmHead" data-i18n="vllmRunnerTitle">vLLM runner</h3>
-          <label class="vllm-machine" hidden><span data-i18n="vllmMachine">Machine</span>
-            <select id="vllmHost" data-t="system-vllm-machine"></select></label>
-        </div>
-        <div id="vllmSummary" class="llama-builds-list" data-t="system-vllm-list" role="region" aria-labelledby="sysVllmHead"></div>
-        <pre id="llamaUpdateLog" class="llama-update-log" data-t="system-llama-update-log"></pre>
-      </div>
-    </section>
-
-    <section class="sys-panel" data-panel="driver">
-      <div class="panel llama-panel">
-        <div class="section-title">
-          <h2 class="title-with-tip"><span id="sysDriverHead" data-i18n="driverSection">GPU driver</span></h2>
-          <div class="button-row">
-            <span class="button-with-tip"><button id="driverCheckBtn" type="button" data-i18n="driverCheck" data-t="system-driver-check">Check</button></span>
-            <span class="button-with-tip"><button id="driverUpdateBtn" type="button" class="danger" data-i18n="driverUpdate" data-t="system-driver-update">Update driver</button></span>
-          </div>
-        </div>
-        <div id="driverSummary" class="llama-summary" data-t="system-driver-summary" role="region" aria-labelledby="sysDriverHead"></div>
-        <label class="settings-secrets-row">
-          <input type="checkbox" id="driverAutoCheck" data-t="system-driver-auto-check">
-          <span data-i18n="driverAutoCheck">Check for a newer driver on a schedule</span>
-        </label>
-        <label class="settings-secrets-row">
-          <input type="checkbox" id="driverAutoInstall" data-t="system-driver-auto-install">
-          <span data-i18n="driverAutoInstall">…and install it automatically (a reboot is still yours to press)</span>
-        </label>
-        <pre id="driverUpdateLog" class="llama-update-log" data-t="system-driver-log"></pre>
-      </div>
-    </section>
-
-    <section class="sys-panel" data-panel="security">
-      <div class="panel security-panel">
-        <div class="section-title">
-          <h2 class="title-with-tip"><span id="sysSecurityHead" data-i18n="securitySection">Security</span><span id="securitySectionTip"></span></h2>
-          <div class="button-row">
-            <span class="button-with-tip"><button id="authLogoutBtn" type="button" data-i18n="authLogout" hidden data-t="system-security-logout">Log out</button></span>
-          </div>
-        </div>
-        <div id="securityInfo" class="security-info" data-t="system-security-info" role="region" aria-labelledby="sysSecurityHead"><span class="muted">…</span></div>
-      </div>
-    </section>
-
-    <section class="sys-panel" data-panel="settings">
-      <div class="panel settings-bundle-panel">
-        <div class="section-title">
-          <h2 class="title-with-tip"><span id="sysSettingsHead" data-i18n="settingsBundleSection">Settings file</span><span id="settingsBundleTip"></span></h2>
-          <div class="button-row">
-            <span class="button-with-tip"><button id="settingsExportBtn" type="button" data-i18n="settingsExport" data-t="system-settings-export">Save all settings</button></span>
-            <span class="button-with-tip"><button id="settingsImportBtn" type="button" data-i18n="settingsImport" data-t="system-settings-import">Load from file</button></span>
-            <input type="file" id="settingsImportFile" accept="application/json,.json" hidden data-t="system-settings-file">
-          </div>
-        </div>
-        <label class="settings-secrets-row">
-          <input type="checkbox" id="settingsWithSecrets" data-t="system-settings-secrets">
-          <span data-i18n="settingsIncludeSecrets">Include secrets (API keys, HF token)</span>
-        </label>
-        <label class="settings-secrets-row" id="settingsPassRow" hidden>
-          <span data-i18n="settingsPassphrase">Passphrase for the credentials (optional)</span>
-          <input type="password" id="settingsPassphrase" autocomplete="new-password"
-                 data-t="system-settings-passphrase">
-        </label>
-        <div id="settingsBundleInfo" class="settings-bundle-info" data-t="system-settings-info" role="region" aria-labelledby="sysSettingsHead"></div>
-      </div>
-    </section>
-
-    <section class="sys-panel" data-panel="diag">
-      <div class="panel problems-panel">
-        <div class="section-title">
-          <h2 class="title-with-tip"><span id="sysDiagHead" data-i18n="diagSection">Diagnostics</span><span id="knownProblemsTip"></span></h2>
-          <div class="button-row">
-            <span class="button-with-tip"><button id="repairUserServiceBtn" type="button" data-i18n="repairUserService" data-t="system-diag-service-repair">Repair user service</button><span id="repairUserServiceTip"></span></span>
-          </div>
-        </div>
-        <div id="knownProblems" class="known-problems" data-t="system-diag-checks" role="region" aria-labelledby="sysDiagHead"></div>
-      </div>
-    </section>
-
-    <p class="sys-foot" id="sysFoot"></p>
-    </div>
-  </div>
+  <!-- The rows (#768): system-page.js draws them, each written over itself where it stands. -->
+  <main class="sys-page" data-t="system-page"><div id="systemRows"></div></main>
 
   <div id="confirmOverlay" class="modal-overlay" hidden data-t="confirm-overlay">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" data-tone="danger">
@@ -414,22 +162,6 @@
       <div class="modal-actions">
         <button id="confirmCancel" type="button" data-i18n="cancel" data-t="confirm-cancel">Cancel</button>
         <button id="confirmDelete" type="button" class="danger" data-i18n="deleteAction" data-t="confirm-accept">Delete</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="modelGcOverlay" class="modal-overlay" hidden data-t="system-gc-modal">
-    <div class="modal model-gc-modal" role="dialog" aria-modal="true" aria-label="Model cache cleanup">
-      <div class="modal-head-row">
-        <strong data-i18n="gcTitle">Models disk cleanup</strong>
-        <button class="icon-action compact" id="modelGcClose" aria-label="Close" data-t="system-gc-close"><span class="caravan-mark" style="--mark:var(--icon-close)" aria-hidden="true"></span></button>
-      </div>
-      <p class="muted" id="modelGcSummary" data-t="system-gc-summary">…</p>
-      <div id="modelGcList" class="model-gc-list" data-t="system-gc-list"></div>
-      <div class="button-row model-gc-foot">
-        <button id="modelGcSelectAll" type="button" data-i18n="gcSelectAll" data-t="system-gc-select-all">Select all unused</button>
-        <span id="modelGcSelected" class="muted" data-t="system-gc-selected"></span>
-        <button id="modelGcDelete" type="button" class="danger" data-i18n="gcDelete" data-t="system-gc-delete">Delete selected</button>
       </div>
     </div>
   </div>

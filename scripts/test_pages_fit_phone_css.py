@@ -9,7 +9,7 @@ actions never wrap (base.css, cards.css). On the main board the board itself did
 text (scripts/_css_rules.py), the rules at rest apart from the rules of each @media block. The claims, each with a positive
 and a negative pin:
 
-  the bar (static/css/base.css, cards.css, form.css; the pages' own styles in models.html and system.html)
+  the bar (static/css/base.css, cards.css, form.css; the own style of models.html and the sheet of /system)
   - at rest it is the desktop's bar: a grid of `1fr auto 1fr`, its actions on one line;
   - the bar folds before the compact SVG row runs out of room, with the actions at the end by a logical margin;
     below the fold even the actions alone may need a second line (#693);
@@ -140,7 +140,8 @@ class PhoneFit:
         self.board, self.machine = Sheet.of(css / "topology-board.css"), Sheet.of(css / "machine.css")
         self.machine_models = Sheet.of(css / "machine.css", at="container")
         self.ui = Sheet.of(css / "ui.css", at="container")
-        self.pages = {name: Sheet.inline(root / "static" / name) for name in ("models.html", "system.html")}
+        self.pages = {"models.html": Sheet.inline(root / "static" / "models.html")}
+        self.system = Sheet.of(css / "system-page.css")
         #: The block in which the bar folds, read from cards.css: the one where it is a row of flex. None for none, or for two.
         folds = self.cards.query_where(".topbar", "display", "flex")
         self.folds = folds
@@ -190,6 +191,9 @@ class PhoneFit:
         print("полосу не трогают те, кто грузится после:")
         check(".topbar" not in self.form.selectors(),
               "negative: form.css (после cards.css) не называет полосу — его старое правило ставило сложенную полосу столбцом")
+        named = [selector for selector in self.system.selectors() if "topbar" in selector]
+        check(self.system.selectors() and named == [] and "<style" not in (ROOT / "static" / "system.html").read_text(encoding="utf-8"),
+              f"negative: у /system свой файл стиля, и полосу он не называет (#768; получено {named})")
         for name, page in self.pages.items():
             own = page.at_rest(".topbar")
             check(own.get("z-index") == "30" and "position" not in own and "top" not in own,

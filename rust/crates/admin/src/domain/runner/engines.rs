@@ -1,7 +1,10 @@
 //! The voice-clone cell, a cell of a typed command, and a cell whose model runs inside an engine next to it.
 
 use super::launcher::LauncherRunners;
-use super::{BuildFields, PackageRefusal, PackageRunner, PackageShelf, Runner, RunnerDefaults, RunnerRow, TalkSpec};
+use super::{
+    BuildFields, PackageRefusal, PackageRunner, PackageShelf, Runner, RunnerDefaults, RunnerRegistry, RunnerRow, TalkSpec,
+};
+use crate::config::shown::ShownLine;
 use crate::domain::build_fields::Field;
 use rules::{AppError, Coerce, PyRepr, ShellWord};
 use serde_json::json;
@@ -11,7 +14,7 @@ pub struct CustomRunner;
 
 impl CustomRunner {
     const ROW: RunnerRow = RunnerRow {
-        id: "custom",
+        id: RunnerRegistry::OWN_COMMAND,
         icon: "\u{1f6e0}\u{fe0f}",
         label_key: "runnerCustom",
         benefits_key: "runnerCustomBenefits",
@@ -53,8 +56,9 @@ impl Runner for CustomRunner {
     }
 
     /// A custom cell has only the command, so the boilerplate goes, the interpreter, the home prefix, the `$PORT`, and what identifies it stays: `bash ~/run_tts.sh $PORT cosyvoice` reads as `run_tts.sh cosyvoice`.
+    /// Its keys are hidden as in every other shown line (#772).
     fn artifact_label(&self, config: &BuildFields, _quant_words: &[&str]) -> String {
-        let command = config.word(Field::COMMAND);
+        let command = ShownLine::text(&config.word(Field::COMMAND));
         if command.is_empty() {
             return String::new();
         }
@@ -183,5 +187,26 @@ impl OtherRunners {
                 default_port: 1234,
             }),
         ])
+    }
+}
+
+#[cfg(not(feature = "half_two"))]
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_own_command_is_labelled_by_its_first_letters_and_none_of_them_is_a_key_s() {
+        for (command, label) in [
+            ("bash ~/run_tts.sh $PORT cosyvoice", "run_tts.sh cosyvoice"),
+            ("exec env A=1 /opt/bin/serve --port $PORT --speed 2", "serve --port --speed 2"),
+            ("serve --api-key fake --speed 2", "serve --api-key •••• --speed 2"),
+            ("HF_TOKEN=fake serve", "HF_TOKEN=•••• serve"),
+            ("serve 'fake", "••••"),
+            ("", ""),
+        ] {
+            let config = BuildFields::of_value(&json!({"RUNNER": "custom", "COMMAND": command}));
+            assert_eq!(CustomRunner.artifact_label(&config, &[]), label, "{command}");
+        }
     }
 }

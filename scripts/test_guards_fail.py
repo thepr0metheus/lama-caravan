@@ -735,14 +735,56 @@ BREAKAGES = {
         ([], "scripts/check_test_halves.py", "    BOTH = {\n", '    BOTH = {\n        "cloud/pool_edits.rs::fixtures": "gone",\n'),
         # A file of tests that no `mod` names is never compiled.
         ([], "rust/crates/admin/src/cloud/pool_edits.rs", '#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod tests;\n', ""),
-        # The features: one is gone, one is on by default, both at once compile.
+        # A mark in the folder of the tests that only the first half builds: the test under it is in neither.
+        ([], "rust/crates/admin/tests/contract.rs", "#[test]\n", '#[cfg(not(feature = "half_one"))]\n#[test]\n'),
+        # A module of one half leads by `#[path]` to a file of the other, whose own module has the mark of its folder: every mark is as the rule
+        # says it, and neither half has those tests.
+        ([], [("rust/crates/admin/src/routes/journal.rs",
+               '#[cfg(not(feature = "half_one"))]\n#[cfg(test)]\n#[path = "journal_tests.rs"]\nmod tests;\n', ""),
+              ("rust/crates/admin/src/lib.rs", "pub mod app;\n",
+               '#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\n#[path = "routes/journal_tests.rs"]\nmod journal_tests;\npub mod app;\n')]),
+        # The same by main.rs: the second half is the library's tests, and the program is not in it.
+        ([], [("rust/crates/admin/src/fleet/mod.rs", "pub mod backups;\n", ""),
+              ("rust/crates/admin/src/main.rs", "use admin::app::{App, Outside};\n", '#[path = "fleet/backups.rs"]\nmod backups;\nuse admin::app::{App, Outside};\n')]),
+        # Tests that both halves run: a module whose `#[cfg(…)]` takes several lines, and a test right in a file of the program.
+        ([], "rust/crates/admin/src/cloud/pool_edits.rs", "mod accounts;\n",
+         'mod accounts;\n#[cfg(all(\n    test,\n    target_os = "linux"\n))]\nmod more_tests {\n}\n'),
+        ([], "rust/crates/admin/src/cloud/pool_edits.rs", "mod accounts;\n", "mod accounts;\n#[test]\nfn one_more() {}\n"),
+        ([], "rust/crates/admin/src/cloud/pool_edits.rs", "mod accounts;\n", "mod accounts;\n#[test] // why\nfn one_more() {}\n"),
+        # What compiles in each half and not in a build of both: a helper's file that a module of each half opens, an `impl` in the code of one half
+        # for a type of both, and a trait of both for a type that is nobody's.
+        ([], "rust/crates/admin/src/fleet/on_demand/tests.rs", "use super::*;\n",
+         'use super::*;\n#[path = "../../models/moves/tests.rs"]\nmod moves_tests;\n'),
+        ([], "rust/crates/admin/src/cloud/pool_edits/tests.rs", "use super::*;\n",
+         "use super::*;\nimpl TestFolder {\n    fn one_more(&self) {}\n}\n"),
+        ([], "rust/crates/admin/src/fleet/on_demand/tests.rs", "use super::*;\n",
+         "use super::*;\nimpl<T> From<T>\n    for TestFolder\nwhere\n    T: Into<String>,\n{\n}\n"),
+        ([], "rust/crates/admin/src/fleet/on_demand/tests.rs", "use super::*;\n",
+         "use super::*;\nimpl crate::store::base::Follower for u8 {}\n"),
+        # A module that does not end as `cargo fmt` writes it: what stands under its mark is not known.
+        ([], "rust/crates/admin/src/cloud/pool_edits.rs", "mod accounts;\n",
+         'mod accounts;\n#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod more_tests {\n    fn one_more() {\n}\n'),
+        # The features: one is gone, one is on by default, a test needs one, both at once compile.
         ([], "rust/crates/admin/Cargo.toml", "half_two = []\n", ""),
         ([], "rust/crates/admin/Cargo.toml", "half_two = []\n", 'half_two = []\ndefault = ["half_two"]\n'),
+        ([], "rust/crates/admin/Cargo.toml", "[features]\n", '[[test]]\nname = "contract"\nrequired-features = ["half_two"]\n\n[features]\n'),
         ([], "rust/crates/admin/src/lib.rs", "compile_error!(", "const _: &str = concat!("),
         # The controls: a new test in a module that has its mark needs no other, and a new module with its mark is let by.
         ([], AllowedEdits([("rust/crates/admin/src/cloud/pool_edits/tests.rs", "#[test]\n", "#[test]\nfn one_more() {}\n\n#[test]\n")])),
         ([], AllowedEdits([("rust/crates/admin/src/cloud/pool_edits.rs", "mod accounts;\n",
                             'mod accounts;\n#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod more_tests {\n}\n')])),
+        ([], AllowedEdits([("rust/crates/admin/src/cloud/pool_edits.rs", "mod accounts;\n",
+                            'mod accounts;\n#[cfg(not(feature = "half_two"))]\n#[cfg(all(\n    test,\n    target_os = "linux"\n))]\nmod more_tests {\n}\n')])),
+        # A `}` at the left edge of a string closes no module: the test after it is still under the mark.
+        ([], AllowedEdits([("rust/crates/admin/src/cloud/pool_edits.rs", "mod accounts;\n",
+                            'mod accounts;\n#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod more_tests {\n    const SAID: &str = r#"\n{\n}\n"#;\n\n'
+                            "    #[test]\n    fn one_more() {}\n}\n")])),
+        # An `impl` that names a type or a trait of its half has no like in the other: a type of its own, and a trait of its own for a type of both.
+        ([], AllowedEdits([("rust/crates/admin/src/fleet/on_demand/tests.rs", "use super::*;\n",
+                            "use super::*;\nstruct OneMore;\nimpl From<TestFolder> for OneMore {\n}\ntrait More {}\nimpl More for TestFolder {}\n")])),
+        # A `#[path]` that goes up and comes back names the same file.
+        ([], AllowedEdits([("rust/crates/admin/src/cloud/pool_edits.rs", '#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\nmod tests;\n',
+                            '#[cfg(not(feature = "half_two"))]\n#[cfg(test)]\n#[path = "../cloud/pool_edits/tests.rs"]\nmod tests;\n')])),
     ],
     "check_rust_contract": [
         # The same lock asked twice in one statement: the guard of the first is let go only at the statement's end, and the second
@@ -792,11 +834,65 @@ BREAKAGES = {
         ([], "deploy/nas/release_ship.py", 'IMAGE = "rust:1.99.1-slim-bookworm"', 'IMAGE = "rust:1.98.0-slim-bookworm"'),
         ([], "rust/rust-toolchain.toml", 'channel = "1.99.1"', 'channel = "stable"'),
     ],
+    # A helper that no test calls stops the check, though clippy reads the controller's tests in halves and each half leaves some helper of
+    # the other unused (#759). One way for each place such a thing can stand in, and a run of clippy that failed.
+    "test_ci_clippy": [
+        # What the two halves name is compared by its places, by what it is a part of, and by the lines it stands in: each part taken away.
+        (["Rule"], "scripts/ci_clippy.py", "any(at in shared[other] for at in (places, *one.parts_of)) or ", ""),
+        (["Rule"], "scripts/ci_clippy.py", "for at in (places, *one.parts_of)", "for at in (places,)"),
+        (["Rule"], "scripts/ci_clippy.py", " or any(self.inside(one, whole) for whole in shared[other])", ""),
+        # The lines of a thing without their end take its neighbours for its parts; without the call, what one macro wrote elsewhere; its first line
+        # is of its neighbours too.
+        (["Rule"], "scripts/ci_clippy.py", "first[1] <= at[1] <= self.lines(first[0]).last(first[1] - 1) + 1", "first[1] <= at[1]"),
+        (["Rule"], "scripts/ci_clippy.py", "[*one.places[step + 1:]] == calls and ", ""),
+        (["Rule"], "scripts/ci_clippy.py", "name[1] < at[1] and ", ""),
+        # What is inside of a thing that a call gives its name: of this thing and by this call, written by it or given to it, at any depth of calls; a
+        # part or what stands in a body, and not a thing beside.
+        (["Rule"], "scripts/ci_clippy.py", "self.on_lines_of(call, name) and ", ""),
+        (["Rule"], "scripts/ci_clippy.py", " and any(self.on_lines_of(call, at) for at in one.places)", ""),
+        (["Rule"], "scripts/ci_clippy.py", "any(self.on_lines_of(call, at) for at in one.places)", "call in one.places"),
+        (["Rule"], "scripts/ci_clippy.py", " for call in calls)", " for call in calls[:1])"),
+        (["Rule"], "scripts/ci_clippy.py", "return not own and any(", "return any("),
+        (["Rule"], "scripts/ci_clippy.py", "own = not one.parts_of and not ", "own = not "),
+        (["Rule"], "scripts/ci_clippy.py", " and not any(self.lines(file).in_a_body(line - 1) for file, line, _ in one.places)", ""),
+        # What the word of one run is enough for: by the half its call is in, in the programs, in another crate, and in a method of a trait for a type,
+        # by each of its places. In no other body, or a method that each half calls for itself is refused.
+        (["Rule"], "scripts/ci_clippy.py", "return half or any(", "return any("),
+        (["Rule"], "scripts/ci_clippy.py", "return half or any(self.lines(file).in_an_impl_for(line - 1) for file, line, _ in places)", "return half"),
+        (["Rule"], "scripts/ci_clippy.py", "in_an_impl_for(line - 1) for file, line, _ in places)", "in_an_impl_for(line - 1) for file, line, _ in places[:1])"),
+        (["Rule"], "scripts/ci_clippy.py", "in_an_impl_for(line - 1) for file, line, _ in places)", "in_an_impl_for(line - 1) for file, line, _ in places[-1:])"),
+        (["Rule"], "scripts/ci_clippy.py", "self.lines(file).in_an_impl_for(line - 1)", "self.lines(file).in_a_body(line - 1)"),
+        (["Rule"], "scripts/check_test_halves.py", ' and "for" in self.head(at)', ""),
+        (["Ends"], "scripts/check_test_halves.py", ' and line <= self.last(at) for at, text in enumerate(self.code[:line])', " for at, text in enumerate(self.code[:line])"),
+        (["Rule"], "scripts/ci_clippy.py", "file, line, _ = places[-1]", "file, line, _ = places[0]"),
+        (["Rule"], "scripts/ci_clippy.py", "if half is None:", "if False:"),
+        (["Rule"], "scripts/ci_clippy.py", "not library or ", ""),
+        # Two calls of one macro write two things.
+        (["Rule"], "scripts/ci_clippy.py", 'span = (span.get("expansion") or {}).get("span")', "span = None"),
+        # A run that cargo did not end well, or did not say so; a thing with no place; an end that is not seen.
+        (["Rule"], "scripts/ci_clippy.py", "passed = passed and done", "passed = True"),
+        (["Rule"], "scripts/ci_clippy.py", "return cargo.returncode == 0 and finished, unused", "return cargo.returncode == 0, unused"),
+        (["Rule"], "scripts/ci_clippy.py", "return cargo.returncode == 0 and finished, unused", "return finished, unused"),
+        (["Rule"], "scripts/ci_clippy.py", 'finished = said["success"] is True', "finished = True"),
+        (["Rule"], "scripts/ci_clippy.py", "if not at:", "if False:"),
+        (["Rule"], "scripts/check_test_halves.py", 'if sum(map(whole.count, "([{")) != sum(map(whole.count, ")]}")):', "if False:"),
+        # The half's place is told by the marks in the tree: a file that a marked `mod` leads to is lost.
+        (["Rule"], "scripts/check_test_halves.py", "halves = out[rel] & self.left_by_marks(rel, one.line)", "halves = out[rel]"),
+        # Where a thing ends: a bracket in a string or a comment counts, the indent of a line inside of a string does, a comment after a thing is
+        # its end, `where` begins the next thing, so does a bracket at the same indent, and a closure or a block after an end goes on with the last.
+        (["Ends"], "scripts/check_test_halves.py", r'join(" " * len(line) for line in found.group().split("\n"))', r'join(found.group().split("\n"))'),
+        (["Ends"], "scripts/check_test_halves.py", " and text[0] != self.INSIDE and (", " and ("),
+        (["Ends"], "scripts/check_test_halves.py", "if text.lstrip(self.INSIDE).strip():", "if text.strip():"),
+        (["Ends"], "scripts/check_test_halves.py", r"|->|where\b)", "|->)"),
+        (["Ends"], "scripts/check_test_halves.py", "[)\\]}>.]|", "[>.]|"),
+        (["Ends"], "scripts/check_test_halves.py", 'text[0] in "{|" and not self.code[last].rstrip().endswith((";", "}"))', 'text[0] in "{|"'),
+        (["Ends"], "scripts/check_test_halves.py", "(?:fn|const|static) ", "(?:fn) "),
+    ],
     # The protected branch relies on this MR's full run, with no second run after merge (#691).
     "check_ci_merge": [
         ([], ".gitlab-ci.yml", "    - python3 --version\n", "    - exit 0\n    - python3 --version\n"),
         ([], ".gitlab-ci.yml", "    CARGO_TERM_COLOR: never\n", '    CARGO_TERM_COLOR: never\n    "RUSTFLAGS": "-C debug-assertions=no"\n'),
-        ([], ".gitlab-ci.yml", "      prefix: rust-line-tables-scout-apart-64-parts-two-halves-light-release\n", "      prefix: rust-line-tables-scout-apart-64-parts-light-release\n"),
+        ([], ".gitlab-ci.yml", "      prefix: rust-scout-apart-64-parts-two-halves-light-release-bare-controller\n", "      prefix: rust-line-tables-scout-apart-64-parts-two-halves-light-release\n"),
         ([], ".gitlab-ci.yml", "workflow:\n  rules:\n", "workflow:\n  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n"),
         ([], ".gitlab-ci.yml", "workflow:\n  rules:\n", "workflow:\n  rules:\n    - when: never\n"),
         ([], ".gitlab-ci.yml", "checks:\n", "checks:\n  rules: [{changes: ['*.py']}]\n"),
@@ -822,24 +918,35 @@ BREAKAGES = {
          '        """Every script told; whether all of them passed."""\n        return True\n'),
         ([], ".gitlab-ci.yml", "    - python3 scripts/ci_checks.py\n", "    - python3 scripts/ci_checks.py || true\n"),
         ([], ".gitlab-ci.yml", "    - MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace "
-         "--features admin/half_one --config profile.test.package.admin.codegen-units=64\n", ""),
+         "--features admin/half_one --config profile.test.package.admin.codegen-units=64 --config profile.test.package.admin.debug=false\n", ""),
         # The controller's program built before its first half (#759): not at all, and with the half beside it.
         ([], ".gitlab-ci.yml", "    - MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace --no-run --test '*' "
-         "--features admin/half_one --config profile.test.package.admin.codegen-units=64\n", ""),
+         "--features admin/half_one --config profile.test.package.admin.codegen-units=64 --config profile.test.package.admin.debug=false\n", ""),
         ([], ".gitlab-ci.yml", "--no-run --test '*' --features admin/half_one", "--no-run --features admin/half_one"),
         # The controller's tests in two halves (#759): the second is not run, the first is run twice, the second is only built, the two at once.
         ([], ".gitlab-ci.yml", "    - MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked -p admin --lib "
-         "--features half_two --config profile.test.package.admin.codegen-units=64\n", ""),
+         "--features half_two --config profile.test.package.admin.codegen-units=64 --config profile.test.package.admin.debug=false\n", ""),
         ([], ".gitlab-ci.yml", "-p admin --lib --features half_two", "-p admin --lib --features half_one"),
         ([], ".gitlab-ci.yml", "-p admin --lib --features half_two", "-p admin --lib --no-run --features half_two"),
         ([], ".gitlab-ci.yml", "--workspace --features admin/half_one", "--workspace --features admin/half_one,admin/half_two"),
-        ([], ".gitlab-ci.yml", ".codegen-units=64\n", ".codegen-units=64 -- --skip admin\n"),
+        ([], ".gitlab-ci.yml", ".admin.debug=false\n", ".admin.debug=false -- --skip admin\n"),
         ([], ".gitlab-ci.yml", "CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo", "CARGO_PROFILE_TEST_DEBUG=0 cargo"),
-        # The three settings the tests fit their place's memory by (#759): each of them gone, and the parts back to the compiler's own number.
+        # The document says another number of the commands of tests than the job has, or the name of another cache (#759).
+        ([], "docs/rust-code.md", "The job's three `cargo test` commands carry", "The job's `cargo test` command carries"),
+        ([], "docs/rust-code.md", "Cache keys use `rust-scout-apart-", "Cache keys use `rust-line-tables-scout-apart-"),
+        # Clippy over the controller's tests in halves (#759): gone, one half alone, its check on the crate of a hand gone, and its program told
+        # to refuse nothing. `test_ci_clippy` above breaks what it does with an unused thing.
+        ([], ".gitlab-ci.yml", "    - python3 ../scripts/ci_clippy.py\n", ""),
+        ([], ".gitlab-ci.yml", "    - python3 ../scripts/ci_clippy.py\n",
+         "    - cargo clippy --locked --workspace --all-targets --features admin/half_one -- -D warnings\n"),
+        ([], ".gitlab-ci.yml", "    - python3 ../scripts/test_ci_clippy.py Compiler\n", ""),
+        ([], "scripts/ci_clippy.py", '"-D", "warnings", ', ""),
+        # The four settings the tests fit their place's memory by (#759): each of them gone, and the parts back to the compiler's own number.
         ([], ".gitlab-ci.yml", "MALLOC_ARENA_MAX=8 ", ""),
         ([], ".gitlab-ci.yml", "CARGO_PROFILE_TEST_DEBUG=line-tables-only ", ""),
         ([], ".gitlab-ci.yml", " --config profile.test.package.admin.codegen-units=64", ""),
         ([], ".gitlab-ci.yml", ".codegen-units=64", ".codegen-units=16"),
+        ([], ".gitlab-ci.yml", " --config profile.test.package.admin.debug=false", ""),
         # The light release builds of the checks (#759): one setting gone, a bare off, which YAML reads as false, the whole optimisation back,
         # and a third setting of the same profile.
         ([], ".gitlab-ci.yml", '    CARGO_PROFILE_RELEASE_LTO: "off"\n', ""),
@@ -1273,8 +1380,8 @@ BREAKAGES = {
     ],
     "check_i18n_calls": [
         ([], "static/js/system-page.js",
-         'function bindSettingsBundle() {',
-         'function bindSettingsBundle() {\n  const _leak = t("keyThatWasNeverDefined");'),
+         '  admin() { return this.role === "admin"; }',
+         '  admin() { t("keyThatWasNeverDefined"); return this.role === "admin"; }'),
         # A hover of several keys (issue #76): the second key undefined. Read as one word, such a value matched nothing and went unchecked.
         ([], "static/index.html",
          'data-title-i18n="topologyModelsLabel modelsPageSub"',
@@ -1709,8 +1816,8 @@ BREAKAGES = {
          "impl<'app> CellCommand<'app> {", """impl<'app> CellCommand<'app> { const X: &str = "OTHER_API_KEY=";"""),
         ([], "rust/crates/admin/src/routes/aliases.rs",
          'impl AliasRoutes {', 'impl AliasRoutes { const X: &str = "--api_key";'),
-        ([], "rust/crates/admin/src/config/shown.rs", '"--api-ke"', '"--api-"'),
-        ([], "rust/crates/admin/src/config/shown.rs", '"_API_KEY"', '"LLAMA_API_KEY"'),
+        ([], "rust/crates/admin/src/config/shown/key_mask.rs", '"--api-ke"', '"--api-"'),
+        ([], "rust/crates/admin/src/config/shown/secrets.rs", '"key",\n        "keys"', '"keys"'),
         ([], "rust/crates/admin/src/config/args/service.rs",
          '("--api-key", "API_KEY")', '("--host", "API_KEY")'),
         ([], "rust/crates/admin/src/config/args/migration.rs",
@@ -2407,6 +2514,7 @@ BREAKAGES = {
         ([], "static/js/run-strip.js", "run.cellId === light.cell && !run.of.another", "run.cellId === light.cell"),
         ([], "static/js/run-strip.js", "at < 0 && Number.isFinite(by) ? last : at + by", "at + by"),
         ([], "static/js/run-strip.js", "name = lit?.runs ? [...lit.runs][0].of.name : \"\"", "name = \"\""),
+        ([], "static/js/run-strip.js", "const name = HiddenWords.said(", "const name = String("),
         ([], "static/js/run-strip.js", "far(near) <= far(run)", "far(near) >= far(run)"),
         ([], "static/js/run-strips.js", "if (!host || !this.doc?.querySelector(MachineDrawer.BUILDS)) return;", "if (!host) return;"),
         ([], "static/js/run-strips.js", "this.asked !== wanted && ", ""),
@@ -2478,6 +2586,9 @@ BREAKAGES = {
         ([], "static/js/cell-log.js", "this.placeOf(cellId).drawn(view.querySelector(CellLog.LINES));", ""),
         ([], "static/js/cell-log.js", "if (pick) pick.value = CellLog.chosen(this.of(cellId));", ""),
         ([], "static/js/cell-log.js", 'if (inside && !view.contains(held)) view.querySelector("button")?.focus({ preventScroll: true });', ""),
+        # Issue #772. A log only an administrator reads is no failure: said in words, with no other try under it.
+        ([], "static/js/cell-log.js", 'isAdminsOnly(e?.data) ? {', 'false ? {'),
+        ([], "static/js/cell-log.js", ' || before.state === "closed"', ""),
     ],
     "test_js_power_step": [
         # Issue #676. A build that stands has no figures of now; a start on its way has no start button: the switch it reads would stop it.
@@ -3130,6 +3241,8 @@ def main():
     guards.append("test_js_llama_edit")
     # And the program that runs them all in CI: a check it loses is a check nobody runs (#759).
     guards.append("test_ci_checks")
+    # And the one that runs clippy in halves there: a helper no test calls has to stop it (#759).
+    guards.append("test_ci_clippy")
     # So is the mirror's: one rule read by the sync's greps and by check_public_leaks.py, and the pair has to
     # be watched parting (issue #236).
     guards.append("test_public_leaks_agree")

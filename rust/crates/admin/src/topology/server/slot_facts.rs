@@ -1,6 +1,7 @@
 //! What a slot says of itself: its model's size, its window, the notes on its card.
 
 use super::*;
+use crate::config::shown::ShownLine;
 use crate::domain::build_fields::Field;
 
 impl<'app> TopologyServer<'app> {
@@ -29,11 +30,11 @@ impl<'app> TopologyServer<'app> {
     }
 
     /// The line a command cell of build `slot` runs, its fields `config`: the one its start runs (`BuildLine::command`) — of its values
-    /// where it keeps them (#651 step 2), of its fields otherwise.
+    /// where it keeps them (#651 step 2), of its fields otherwise. The row shows it, so its keys are hidden as the preview hides them (#772).
     pub(super) fn saved_command(&self, slot: Option<&Value>, config: &BuildFields) -> String {
         let empty = Value::Null;
         // absent-ok: a runner of no command has none to show, and neither has a build whose line cannot be built.
-        BuildLine::of(self.app).command(slot.unwrap_or(&empty), config).unwrap_or_default()
+        ShownLine::text(&BuildLine::of(self.app).command(slot.unwrap_or(&empty), config).unwrap_or_default())
     }
 
     /// `name-00001-of-00003.gguf`, cut at its number: what its other parts share.

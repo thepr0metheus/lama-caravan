@@ -120,7 +120,7 @@ impl<'app> TopologyServer<'app> {
             // The last refusal of its start (issue #346): null when none is kept.
             "startRefusal": StartRefusal::kept(Some(slot)),
             "cacheModels": Coerce::truthy(slot.get("cacheModels")),
-            "commandHistory": slot.get("commandHistory").filter(|said| Coerce::truthy(Some(*said))).cloned().unwrap_or_else(|| json!([])),
+            "commandHistory": ServerCells::commands_before(Some(slot)),
             "savedCommand": if is_command { self.saved_command(Some(slot), &config) } else { String::new() },
             "bootEnabled": boot_enabled, "bootSupported": boot_supported,
             "pid": null, "lastError": "", "crash": null,
@@ -419,6 +419,82 @@ mod tests {
             assert_eq!(said("c22007", word), said("c22008", word), "{word}: {rows}");
         }
         assert_eq!(said("c22007", "modelPath"), json!("maker/Second"), "not the file of the engine before: {rows}");
+    }
+
+    /// Issue #772: of a start a machine names what was asked for, and of a command the first letters of its line. The row of a cell with a record names
+    /// the model of that record until the cell runs, and where the machine's words may be a line. The page calls a build of no model by its own command,
+    /// as it calls a parked one.
+    #[test]
+    fn a_cell_that_only_starts_names_the_model_of_its_record() {
+        let folder = TestFolder::new("row-of-a-start");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        let said = |running: bool, path: &str, config: &Value| {
+            app.admin.saving(|doc| {
+                let mut topology = Topology::of(doc);
+                let phase = if running { "running" } else { "error" };
+                let node = json!({"id": "c22007", "port": 22007, "phase": phase, "running": running, "modelPath": path});
+                topology.hosts().insert("box".to_string(), json!({"id": "box", "ip": "127.0.0.1", "llamaNodes": [node]}));
+                topology.put_slot("c22007", json!({"hostId": "box", "config": config}));
+            });
+            let rows = TopologyServer::of(&app).state()["llamaServers"].clone();
+            let row = rows.as_array().unwrap().iter().find(|row| row["cellId"] == "c22007").unwrap();
+            (row["model"].clone(), row["modelPath"].clone())
+        };
+        let vllm = json!({"RUNNER": "vllm", "VLLM_MODEL": "maker/Second"});
+        let own = json!({"RUNNER": "custom", "CELL_KIND": "command", "COMMAND": "/srv/run --threads 8"});
+        let (line, file) = ("/srv/run --threads 8", "/srv/hf/maker/Second");
+        for (running, path) in [(false, line), (false, file), (true, line)] {
+            assert_eq!(said(running, path, &vllm), (json!("Second"), json!("maker/Second")), "runs: {running}, {path}");
+            assert_eq!(said(running, path, &own), (json!(""), json!("")), "its record names no model, and neither does the row");
+        }
+        assert_eq!(said(true, file, &vllm), (json!("Second"), json!(file)), "negative: a run's file is the machine's to name");
+    }
+
+    /// Issue #772: a cell no record knows is called by what its machine names, and of a line no piece is cut out as out of a path.
+    #[test]
+    fn a_cell_no_record_knows_is_called_by_the_whole_of_a_line() {
+        let folder = TestFolder::new("row-of-a-stranger");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        for (said, model) in [
+            ("serve --pw ab/cd", "serve --pw ab/cd"),
+            ("/opt/serve --pw ab/cd", "/opt/serve --pw ab/cd"),
+            ("KEY=ab/cd", "KEY=ab/cd"),
+            ("maker/Second", "Second"),
+        ] {
+            app.admin.saving(|doc| {
+                let node = json!({"id": "c22007", "port": 22007, "phase": "error", "running": false, "modelPath": said});
+                let host = json!({"id": "box", "ip": "127.0.0.1", "llamaNodes": [node]});
+                Topology::of(doc).hosts().insert("box".to_string(), host);
+            });
+            let rows = TopologyServer::of(&app).state()["llamaServers"].clone();
+            let row = rows.as_array().unwrap().iter().find(|row| row["cellId"] == "c22007").unwrap();
+            assert_eq!((&row["model"], &row["modelPath"]), (&json!(model), &json!(said)), "{rows}");
+        }
+    }
+
+    /// Issue #772: a row shows the line its build starts with and the lines of before. Each has dots in the place of a key, whether the build runs or not.
+    #[test]
+    fn the_lines_a_row_shows_have_dots_in_the_place_of_a_key() {
+        let folder = TestFolder::new("row-lines");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        app.admin.saving(|doc| {
+            let mut topology = Topology::of(doc);
+            let node = json!({"id": "c22007", "port": 22007, "phase": "running", "running": true});
+            topology.hosts().insert("box".to_string(), json!({"id": "box", "ip": "127.0.0.1", "llamaNodes": [node]}));
+            let config =
+                json!({"RUNNER": "custom", "CELL_KIND": "command", "COMMAND": "HF_TOKEN=fake run --api-key fake --threads 8"});
+            let before = json!([{"command": "run --api-key fake", "ts": 100}]);
+            for id in ["c22007", "c22008"] {
+                topology.put_slot(id, json!({"hostId": "box", "config": config, "commandHistory": before}));
+            }
+        });
+        let rows = TopologyServer::of(&app).state()["llamaServers"].clone();
+        let shown = ["remote:c22007", "slot:c22008"].map(|id| {
+            let row = rows.as_array().unwrap().iter().find(|row| row["id"] == id).unwrap();
+            (row["savedCommand"].clone(), row["commandHistory"][0]["shown"].clone())
+        });
+        let told = (json!("HF_TOKEN=•••• run --api-key •••• --threads 8"), json!("run --api-key ••••"));
+        assert_eq!(shown, [told.clone(), told]);
     }
 
     /// Issue #516, the whole way: what a scout of 2.74 says a running cell maps of each of its model files reaches the machine's

@@ -6,7 +6,7 @@ import { t } from "./i18n.js";
 import { drawScriptPreview, effectiveRunnerId, runnerRegistry, usesLlamaConfig } from "./llama-edit.js";
 import { formBuild, formMachine } from "./remote-cells.js";
 import { state } from "./state.js";
-import { $, api, escapeHtml } from "./utils.js";
+import { $, api, escapeHtml, refusedLine } from "./utils.js";
 
 /** The models directory a config's files are read from — the rule of cell-config.js, named for the preview's reader. */
 export function effectiveModelsDir(config = {}) {
@@ -87,7 +87,7 @@ export async function controllerCommandOf(config, hostId, build = {}) {
       body: { config, runnerCommand: true, hostId, ...build },
     });
   } catch (error) {
-    return error.data?.ok === false ? error.data : null;
+    return refusedLine(error);
   }
 }
 

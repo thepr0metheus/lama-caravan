@@ -49,10 +49,11 @@ class MergeChecks:
             "python3 scripts/ci_rust_cache.py prepare",
             "cd rust",
             "cargo fmt --all -- --check",
-            "cargo clippy --locked --workspace --all-targets -- -D warnings",
-            "MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace --no-run --test '*' --features admin/half_one --config profile.test.package.admin.codegen-units=64",
-            "MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace --features admin/half_one --config profile.test.package.admin.codegen-units=64",
-            "MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked -p admin --lib --features half_two --config profile.test.package.admin.codegen-units=64",
+            "python3 ../scripts/test_ci_clippy.py Compiler",
+            "python3 ../scripts/ci_clippy.py",
+            "MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace --no-run --test '*' --features admin/half_one --config profile.test.package.admin.codegen-units=64 --config profile.test.package.admin.debug=false",
+            "MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace --features admin/half_one --config profile.test.package.admin.codegen-units=64 --config profile.test.package.admin.debug=false",
+            "MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked -p admin --lib --features half_two --config profile.test.package.admin.codegen-units=64 --config profile.test.package.admin.debug=false",
             "71a335d1e2d46afafd54ac522baa6fd813fb7ac9d2e4d99a0b2e680d50fb951c",
             "cargo fetch --locked",
             "python3 ../scripts/third_party_notices.py --check",
@@ -73,7 +74,13 @@ class MergeChecks:
     }
 
     # A step that is a program of its own: pinned whole too, for its one line of YAML says nothing of what it runs (#759).
-    PROGRAMS = {"scripts/ci_checks.py": "0769110dfa4faba685c54c40759428ff8e496c97c87b331d4c44c2334b7c0ef6"}
+    PROGRAMS = {
+        "scripts/ci_checks.py": "0769110dfa4faba685c54c40759428ff8e496c97c87b331d4c44c2334b7c0ef6",
+        "scripts/ci_clippy.py": "679ecfdefa0d0d54d63f6de505de44ffb4963d541d67b13200549b7c4d863f58",
+    }
+
+    #: The name of the cache of `rust`: a build that keeps other files starts a new one.
+    CACHE = "rust-scout-apart-64-parts-two-halves-light-release-bare-controller"
 
     def __init__(self, root):
         self.root = root
@@ -113,6 +120,19 @@ class MergeChecks:
         if sorted(self.ci.outline("mr-report").items.get(("needs",), [])) != sorted(set(self.STEPS) - {"mr-report"}):
             yield "mr-report: стартует последним из шести, иначе он ищет доклад раньше, чем доклад написан (#654): в needs — остальные пять"
         yield from self.cargo_problems()
+        yield from self.doc_problems()
+
+    #: What a person reads of the job `rust`, and the number of its commands of tests in words.
+    DOC = "docs/rust-code.md"
+    COUNT = {1: "one", 2: "two", 3: "three", 4: "four"}
+
+    def doc_problems(self):
+        """The document names the cache and counts the commands. The commands became three and the text went on about one (#759)."""
+        text = (self.root / self.DOC).read_text(encoding="utf-8")
+        tests = sum("cargo test " in step for step in self.STEPS["rust"])
+        for said in (f"The job's {self.COUNT[tests]} `cargo test` commands", f"Cache keys use `{self.CACHE}`"):
+            if said not in text:
+                yield f"{self.DOC}: документ отстал от задания rust, в нём нет слов «{said}»"
 
     #: The release builds of `rust` go without the last optimisation (#759): they are for the checks alone. The delivery builds by rust/Cargo.toml,
     #: whose profile is pinned below as it was.
@@ -120,8 +140,8 @@ class MergeChecks:
 
     def cargo_problems(self):
         rust = self.ci.outline("rust")
-        if rust.scalars.get(("cache", "key", "prefix")) != "rust-line-tables-scout-apart-64-parts-two-halves-light-release":
-            yield "rust: настройкам сборки тестов и отдельной папке сборки скаута нужен свой ключ кэша rust-line-tables-scout-apart-64-parts-two-halves-light-release"
+        if rust.scalars.get(("cache", "key", "prefix")) != self.CACHE:
+            yield f"rust: настройкам сборки тестов и отдельной папке сборки скаута нужен свой ключ кэша {self.CACHE}"
         # Read the raw keys too: quoted names, aliases and duplicate keys can hide a Cargo override.
         block = self.ci.jobs["rust"].text
         variables = []
@@ -188,7 +208,7 @@ if __name__ == "__main__":
         summary = f"все шесть заданий прошли в пайплайне {pipeline} для {sha}"
     else:
         errors = list(MergeChecks(Path(__file__).resolve().parent.parent).problems())
-        summary = "только MR, все шесть проверок обязательны, полный cargo test двумя половинами с его тремя настройками"
+        summary = "только MR, все шесть проверок обязательны, полный cargo test двумя половинами с его четырьмя настройками, clippy теми же половинами"
     if errors:
         print("ci merge: FAILED", *errors, sep="\n  - ", file=sys.stderr)
         sys.exit(1)

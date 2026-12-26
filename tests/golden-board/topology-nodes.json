@@ -316,6 +316,8 @@
 "fw_all_ignores_from": [["firewallBadge", 261, "5f5b0d1361aeb7ea"]],
 "err_empty": [["classifyLlamaError", 156, "153d57595d69f634"]],
 "err_undefined": [["classifyLlamaError", 156, "153d57595d69f634"]],
+"err_hidden_from_a_viewer": [["classifyLlamaError", 79, "527c088c5b6dbdbf"], ["classifyLlamaError", 79, "527c088c5b6dbdbf"], ["classifyLlamaError", 79, "527c088c5b6dbdbf"], ["classifyLlamaError", 60, "a564feef2eb00526"]],
+"a_failure_hidden_from_a_viewer_is_said_once_wherever_it_stands": [["nodeServerCardHtml", 5075, "cfdc703948d1d994"], ["nodeServerCardHtml", 3866, "691aeb5f546e875b"], ["nodeServerCardHtml", 3737, "25043ab0cdfc8218"], ["nodeServerCardHtml", 1316, "7d655a56ce09467d"]],
 "err_scout_exit_words": [["classifyLlamaError", 171, "6f8bce0cdbe36009"], ["classifyLlamaError", 171, "6f8bce0cdbe36009"], ["classifyLlamaError", 171, "0a335a5984f88900"], ["classifyLlamaError", 171, "0a335a5984f88900"], ["classifyLlamaError", 174, "a38061f68328a4ce"], ["classifyLlamaError", 174, "a38061f68328a4ce"], ["classifyLlamaError", 219, "bd71902a9ff690f1"], ["classifyLlamaError", 219, "bd71902a9ff690f1"]],
 "err_scout_exit_words_only_at_the_start": [["classifyLlamaError", 113, "bf835e4ca3908308"], ["classifyLlamaError", 146, "dc1689d07c43b424"]],
 "err_cause_in_the_crash_lines": [["classifyLlamaError", 306, "a75cdfa2c120cba6"], ["classifyLlamaError", 251, "e89e0bb1b182d53a"], ["classifyLlamaError", 266, "998f944f194aa416"]],

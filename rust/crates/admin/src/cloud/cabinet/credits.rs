@@ -4,7 +4,7 @@
 //! percentage with no total is still a reading, drawn as a percentage alone.
 
 use super::super::data::CloudData;
-use super::{Cabinet, Gateway, GatewayError, Probe, ProbeError};
+use super::{Cabinet, CabinetRefusal, Gateway, GatewayError, Probe, ProbeError};
 use crate::app::App;
 use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
@@ -199,7 +199,7 @@ impl<'app> CabinetCredits<'app> {
     fn ask(error: GatewayError) -> AppError {
         match error {
             GatewayError::Auth => AppError::with_status("the cabinet session expired — sign in again", 502),
-            GatewayError::Refused(words) => AppError::with_status(format!("QwenCloud refused the credits read: {words}"), 502),
+            GatewayError::Refused(words) => AppError::with_status(format!("{}{words}", CabinetRefusal::CREDITS), 502),
             GatewayError::Silent(words) => AppError::with_status(format!("QwenCloud did not answer: {words}"), 502),
         }
     }

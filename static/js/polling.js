@@ -9,11 +9,11 @@ import { Dating } from "./i18n-data.js";
 import { PollPace } from "./poll-pace.js";
 import { _nvidiaSmiSource } from "./remote-cells.js";
 import { setState, state, topology, ui } from "./state.js";
-import { renderProjectGitBranch } from "./system-panels.js";
 import { proxyTelemetrySummary, refreshTopologyActivityState } from "./topology-activity.js";
 import { topologyPointerDrag } from "./topology-dnd.js";
 import { activeView, applyTopologyUpdate, patchMachinePage, pressHeld, refreshTopology, renderAll } from "./topology-render.js";
 import { $, api, escapeHtml, toast } from "./utils.js";
+import { VersionChip } from "./version-chip.js";
 
 export let liveRefreshTimer = null;
 
@@ -82,7 +82,7 @@ export async function refreshLiveState() {
 // another tab (the page is shown again). Either return reads the chip once; the
 // two heard together are one reading, as a reading still on its way is.
 export class CheckoutChip {
-  constructor({ get = api, draw = renderProjectGitBranch, page = () => state, say = toast } = {}) {
+  constructor({ get = api, draw = () => VersionChip.show(), page = () => state, say = toast } = {}) {
     this.get = get;       // the read: GET of a path, its answer as a value
     this.draw = draw;     // the chip drawn again from the page's state
     this.page = page;     // the page's state, or null before /api/state came

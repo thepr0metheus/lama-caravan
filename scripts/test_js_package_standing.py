@@ -108,7 +108,7 @@ pin(chip('none').label==='⟦warn⟧ v1.1.0','the chip names the version to inst
 
 // The words, in every language: both name the version and neither promises the install of before.
 // The hints that say how a version comes to a machine: since #715 by an agent, asked through «Install an engine» (#714).
-const HOW=['enginesVerMissing','enginesVerNone','vllmNotInstalled','vllmPackageMove'];
+const HOW=['enginesVerMissing','enginesVerNone'];
 const BEFORE={en:/of before/i,zh:/以前/,es:/anterior/i,de:/früheren/i,ru:/прежн/i,ar:/السابق/};
 for(const lang of LANGS){
   const dict=(await import(`../static/js/i18n/${lang}.js`)).default;

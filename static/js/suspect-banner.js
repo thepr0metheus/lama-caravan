@@ -3,8 +3,8 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { InPlace } from "./in-place.js";
+import { RestoreBuildWindow } from "./restore-build-window.js";
 import { topology } from "./state.js";
-import { openRestoreBuildModal } from "./system-panels.js";
 import { $, api, escapeHtml, toast } from "./utils.js";
 
 /**
@@ -13,8 +13,8 @@ import { $, api, escapeHtml, toast } from "./utils.js";
  * (topology.hostSuspects, scout 2.6+). The controller's own row went with
  * its cells (step 6.9): its machine's cells run through that machine's
  * scout, whose verdict is one of these rows. A row offers the newest archived
- * build of another commit — restored only after the same confirmation the
- * System builds list uses, never by itself — and a dismissal the machine
+ * build of another commit — restored only after a confirmation
+ * (restore-build-window.js), never by itself — and a dismissal the machine
  * remembers for that build.
  *
  * A row the operator acted on in this page goes at once, before the
@@ -72,8 +72,8 @@ export class LlamaSuspectBanner {
   restore(row, el, topo) {
     this.forget(row, el, topo);
     const cand = row.restoreCandidate || null;
-    openRestoreBuildModal(String(cand?.id || ""), cand,
-      { hostId: row.hostId, name: row.name, version: row.llamaBinaryVersion || "" });
+    new RestoreBuildWindow({ id: String(cand?.id || ""), version: cand?.version, commit: cand?.commit },
+      { hostId: row.hostId, name: row.name, version: row.llamaBinaryVersion || "" }).open();
   }
 
   // The machine remembers it for this build; its next build starts clean. One that was not taken is said, and the row is back with the board's next reading.

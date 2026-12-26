@@ -14,11 +14,11 @@ import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { InPlace } from "./in-place.js";
 import { LogScroll } from "./log-scroll.js";
-import { api, escapeHtml } from "./utils.js";
+import { api, escapeHtml, isAdminsOnly } from "./utils.js";
 
 export class CellLog {
   /** The view's data-t names (docs/testability.md): the section, the button that reads the log, the one that reads it again,
-   *  the choice of a run and the lines. data-t-id = the cell's id; the section's data-t-state says idle, loading, ok, error. */
+   *  the choice of a run and the lines. data-t-id = the cell's id; the section's data-t-state says idle, loading, ok, error, closed. */
   static HOOKS = { view: "cell-log", show: "cell-log-show", refresh: "cell-log-refresh", run: "cell-log-run", lines: "cell-log-lines" };
   /** The log the page shows: it stands in the open tab of the launch block; a tab that is not open is not in the page. */
   static SHOWN = '[data-cell-details-live] [data-cell-window-panel="log"] [data-cell-log-view]';
@@ -81,6 +81,8 @@ export class CellLog {
       // Asked again after a refusal, the press stays where the hand is.
       return `${open}<p class="cw-empty"><span class="topology-spinner" aria-hidden="true"></span> ${escapeHtml(t("cwLogTailLoading"))}</p>${s.error ? retry : ""}</section>`;
     }
+    // The log is an administrator's to read (issue #772): the section stays and says so, with nothing to press.
+    if (s.state === "closed") return `${open}<p class="cw-empty">${escapeHtml(t("onlyAdminSees"))}</p></section>`;
     if (s.state === "error") return `${open}<p class="cw-tail-error" role="alert">${escapeHtml(s.error)}</p>${retry}</section>`;
     const options = s.runs.map((row) => `<option value="${escapeHtml(row.name)}"${row.name === CellLog.chosen(s) ? " selected" : ""}>`
       + `${escapeHtml(this.runWords(row))}</option>`).join("");
@@ -105,7 +107,7 @@ export class CellLog {
     const before = this.of(k);
     if (before.reading?.run === run) return before;
     const reading = { run, quiet };
-    this.cells.set(k, { ...before, reading, state: before.state === "ok" ? "ok" : "loading" });
+    this.cells.set(k, { ...before, reading, state: before.state === "ok" || before.state === "closed" ? before.state : "loading" });
     this.paint(doc, k);
     const query = new URLSearchParams({ cell: k, ...(run ? { run } : {}) });
     let next;
@@ -116,7 +118,7 @@ export class CellLog {
             lines: Array.isArray(got.lines) ? got.lines.map(String) : [], error: "" }
         : { ...before, state: "error", error: String(got?.error || t("cwLogTailNone")) };
     } catch (e) {
-      next = { ...before, state: "error", error: String(e?.message || e) };
+      next = isAdminsOnly(e?.data) ? { ...before, state: "closed", error: "" } : { ...before, state: "error", error: String(e?.message || e) };
     }
     if (this.of(k).reading !== reading) return this.of(k);
     this.cells.set(k, { ...next, at: this.now(), reading: null });

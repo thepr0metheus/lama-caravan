@@ -3,6 +3,7 @@
 use crate::app::App;
 use crate::routes::AllRoutes;
 use crate::store::agent_access::AgentAccess;
+use crate::store::topology::Topology;
 use crate::tests::{HandClock, TestApp, TestFolder};
 use crate::web::{RouteTable, server::ServedOnce};
 use serde_json::{Value, json};
@@ -477,4 +478,53 @@ fn a_delete_the_disk_did_not_take_leaves_the_agent_as_it_was() {
     stand.started_anew();
     assert_eq!((stand.accounts(), stand.journal(&id)), (Vec::new(), journal));
     stand.create("another");
+}
+
+/// The page gives a right to start an assembly by the assembly's name, and the right names a machine, an engine, a model and cards: the
+/// list says them as a start of that assembly works them out, so the page never guesses where one lands.
+#[test]
+fn the_kept_assemblies_are_listed_as_a_right_to_start_each_of_them_names_it() {
+    let stand = AgentStand::new("agent-access-assemblies");
+    let listed = || stand.call("GET", ACCOUNTS, &[("Cookie", &stand.admin)], None).1["resources"]["assemblies"].clone();
+    assert_eq!(listed(), json!([]), "a caravan that keeps no assembly says so");
+    let card = |index: &str, uuid: &str| json!({"index": index, "uuid": uuid, "name": "RTX"});
+    let on = |device: &str| json!({"MODEL_FILE": "m/q.gguf", "N_GPU_LAYERS": "99", "DEVICE": device});
+    stand.app.admin.saving(|doc| {
+        let mut topology = Topology::of(doc);
+        let gpus = [card("0", "GPU-a"), card("1", "GPU-b")];
+        topology.hosts().insert("box".into(), json!({"id": "box", "name": "Box", "lastSeen": 1_000, "gpus": gpus}));
+        let kept = [
+            ("c-every", json!({"hostId": "box", "config": on("")})),
+            ("c-one", json!({"hostId": "box", "config": on("CUDA1")})),
+            ("c-processor", json!({"hostId": "box", "config": {"MODEL_FILE": "m/q.gguf", "N_GPU_LAYERS": "0"}})),
+            ("d-missing-card", json!({"hostId": "box", "config": on("CUDA7")})),
+            ("d-missing-machine", json!({"hostId": "gone", "config": on("CUDA0")})),
+            ("e-no-settings", json!({"hostId": "box"})),
+        ];
+        for (cell, slot) in kept {
+            topology.slots().insert(cell.into(), slot);
+        }
+    });
+    let named = |cell: &str, model: &str, gpus: Value| json!({"cellId": cell, "hostId": "box", "engineId": "llama-server", "modelId": model, "gpuUuids": gpus});
+    let mut rows = listed().as_array().unwrap().clone();
+    rows.sort_by_key(|row| row["cellId"].to_string());
+    assert_eq!(
+        rows,
+        [
+            named("c-every", "m/q.gguf", json!(["GPU-a", "GPU-b"])),
+            named("c-one", "m/q.gguf", json!(["GPU-b"])),
+            named("c-processor", "m/q.gguf", json!([])),
+            json!({"cellId": "d-missing-card", "hostId": "box"}),
+            json!({"cellId": "d-missing-machine", "hostId": "gone"}),
+            named("e-no-settings", "", json!(["GPU-a", "GPU-b"])),
+        ],
+        "a card the report has not is never named, and an assembly of no model says none"
+    );
+
+    // What the list says of an assembly is a target the rights take as it stands.
+    let id = stand.create("Codex");
+    let grants =
+        json!([{"action": "assemblies.startAssigned", "target": rows[1]}, {"action": "assemblies.stop", "target": rows[3]}]);
+    let (status, said, _) = stand.change(json!({"action": "set-grants", "id": id, "revision": 1, "grants": grants}));
+    assert_eq!(status, 200, "{said}");
 }

@@ -61,7 +61,7 @@ impl<'app> LlamaNode<'app> {
         self.scout(&Coerce::text(body.get("hostId")))?.post("/api/llama-node/restore", &json!({"id": build_id}), 15)
     }
 
-    /// vLLM on the machines with a scout, for the System panel.
+    /// vLLM's venv of before on the machines with a scout. The page System showed it until #768: vLLM is put in on /engines.
     pub fn vllm(&self, host_id: &str) -> Result<Value, AppError> {
         let rows = FleetReads::of(self.app).hosts();
         let here = ControllerMachine::of(self.app);

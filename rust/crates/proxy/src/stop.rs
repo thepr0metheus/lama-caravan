@@ -89,6 +89,7 @@ impl Waited {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rules::OwnRefusal;
 
     #[test]
     fn a_bug_inside_a_request_is_an_ending_and_not_the_end_of_the_process() {
@@ -105,7 +106,11 @@ mod tests {
 
     #[test]
     fn a_failure_is_named_as_the_python_names_it() {
-        let kind = |kind: io::ErrorKind| UpstreamEnd::of(&io::Error::new(kind, "words")).kind;
+        let kind = |kind: io::ErrorKind| {
+            let named = UpstreamEnd::of(&io::Error::new(kind, "words")).kind;
+            assert!(OwnRefusal::names(named), "{named}: a word of the caravan's, for whoever reads no other server's");
+            named
+        };
         assert_eq!(kind(io::ErrorKind::ConnectionReset), "upstream_disconnected");
         assert_eq!(kind(io::ErrorKind::BrokenPipe), "upstream_disconnected");
         assert_eq!(kind(io::ErrorKind::UnexpectedEof), "upstream_disconnected");

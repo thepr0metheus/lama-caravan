@@ -180,8 +180,9 @@ fn agent_scopes_self_review_ban_viewer_restrictions_and_scout_asset_download() {
     assert_eq!(revs.iter().find(|r| r["rev"] == 2).unwrap()["reviewed"], false);
     assert_eq!(revs.iter().find(|r| r["rev"] == 3).unwrap()["reviewed"], false);
 
-    // Viewer can read adapter file on admin path, but cannot write.
-    assert_eq!(stand.as_viewer("GET", &format!("/api/engine-ids/adapter/file?number={num}&name=run.sh"), None).0, 200);
+    // Neither the file nor the mark is a viewer's.
+    let (status, refused) = stand.as_viewer("GET", &format!("/api/engine-ids/adapter/file?number={num}&name=run.sh"), None);
+    assert_eq!((status, &refused["key"]), (403, &json!("onlyAdminSees")), "#772: an adapter's file may hold a key");
     assert_eq!(stand.as_viewer("POST", "/api/engine-ids/adapter/review", Some(mark())).0, 403);
 
     // Scout fetches raw bytes with X-Asset-Sha256 under fleet token; unauthenticated request is 401.
@@ -193,6 +194,138 @@ fn agent_scopes_self_review_ban_viewer_restrictions_and_scout_asset_download() {
     assert_eq!(body, script);
     let want_sha = Sha256::of(script.as_bytes());
     assert!(head.contains(&format!("X-Asset-Sha256: {want_sha}")), "missing X-Asset-Sha256 in {head}");
+}
+
+/// Issue #772: an agent that writes engine IDs reads a line as it is, one that reviews them has its keys hidden, and any other reads the name of its program, in
+/// the list of engine IDs and in the one a search for aliases carries. An adapter's text is read whole by who writes it and by who reviews it, and by nobody else in any part.
+#[test]
+fn a_line_is_told_by_the_right_to_write_it_and_an_adapter_s_text_to_who_writes_or_reviews_it() {
+    let stand = Stand::new("agent-engine-ids-keys");
+    let reads = json!({"action": "params.read", "target": {"groupId": "tabContext"}});
+    let writer = stand.agent("Writer", json!([reads, {"action": "engine_ids.write", "target": {}}]));
+    let reviewer = stand.agent("Reviewer", json!([reads, {"action": "engine_ids.review", "target": {}}]));
+    let reader = stand.agent("Reader", json!([reads, {"action": "catalog.read", "target": {"hostId": "box"}}]));
+    let nobody = stand.agent("Nobody", json!([reads]));
+    let line = "{adapter}/run.sh --port {port} --hf-token zq7-line --env=API_KEY=zq7-variable --pw zq7-nameless";
+    let row = json!({"engine": "polystrata", "version": {"kind": "exact", "value": "v1"}, "launch": {"command": line, "health": "/zq7-ready"}});
+    let (status, created) = stand.as_agent(&writer, "POST", "/api/agent/engine-ids/put", Some(row));
+    assert_eq!(status, 200, "{created}");
+    let number = created["engineId"]["number"].as_str().unwrap().to_string();
+    let script = "#!/bin/sh\nexport HF_TOKEN=zq7-script\nexec serve --port \"$1\"\n";
+    let files = json!({"number": number, "files": [{"name": "run.sh", "content": script, "executable": true}, {"name": "NOTES", "content": "zq7-notes"}]});
+    assert_eq!(stand.as_agent(&writer, "POST", "/api/agent/engine-ids/adapter/save", Some(files)).0, 200);
+    let file = |token: &str, name: &str| {
+        stand.as_agent(token, "GET", &format!("/api/agent/engine-ids/adapter/file?number={number}&name={name}"), None)
+    };
+    let read = |token: &str| {
+        ["/api/agent/engine-ids", "/api/agent/aliases/find"].map(|path| {
+            let (_, listed) = stand.as_agent(token, "GET", path, None);
+            let row = listed["engineIds"].as_array().unwrap().iter().find(|row| row["number"] == json!(number)).cloned().unwrap();
+            (row["launch"]["command"].clone(), row["launch"]["health"].clone())
+        })
+    };
+    let both = |command: &str, health: &str| [(json!(command), json!(health)), (json!(command), json!(health))];
+    let hidden = "{adapter}/run.sh --port {port} --hf-token •••• --env=API_KEY=•••• --pw zq7-nameless";
+    assert_eq!(read(&writer), both(line, "/zq7-ready"), "who writes a line reads it whole");
+    assert_eq!(read(&reviewer), both(hidden, "••••"), "who reviews an adapter reads how it is started");
+    for other in [&reader, &nobody] {
+        assert_eq!(read(other), both("run.sh ••••", "••••"));
+    }
+    for whole in [&writer, &reviewer] {
+        let (status, told) = file(whole, "run.sh");
+        assert_eq!((status, &told["content"]), (200, &json!(script)));
+        assert_eq!(told.get("opensBy"), None, "negative: a text that is told needs no other right");
+    }
+    let closed = |name: &str, language: Value, size: usize| {
+        json!({"ok": true, "number": number, "rev": 1, "name": name, "size": size, "language": language,
+               "opensBy": ["engine_ids.write", "engine_ids.review"]})
+    };
+    assert_eq!(file(&reader, "run.sh"), (200, closed("run.sh", json!("shell"), script.len())));
+    assert_eq!(file(&reader, "NOTES"), (200, closed("NOTES", Value::Null, 9)), "a language nobody can tell is none");
+    assert_eq!(file(&nobody, "run.sh").0, 403);
+}
+
+/// Issue #772: an agent reads the commands of an alias as they are where it may change that alias. Any other reads them with the keys hidden: in the
+/// dictionary, in what is offered for the alias, and in the answer to a write of its own.
+#[test]
+fn an_agent_reads_the_commands_of_an_alias_it_may_not_change_with_the_keys_hidden() {
+    let stand = Stand::new("agent-alias-keys");
+    let grant = |action: &str, group: &str| json!({"action": action, "target": {"groupId": group}});
+    let (reads, writes_ids) = (grant("params.read", "tabMemory"), json!({"action": "engine_ids.write", "target": {}}));
+    let keeper = stand.agent("Keeper", json!([reads, writes_ids, grant("aliases.write", "tabMemory")]));
+    let neighbour = stand.agent("Neighbour", json!([reads, writes_ids, grant("aliases.write", "tabContext")]));
+    let row = json!({"engine": "polystrata", "version": {"kind": "exact", "value": "v1"},
+                     "launch": {"command": "{adapter}/run.sh --port {port} {commands}"}});
+    let (status, created) = stand.as_agent(&keeper, "POST", "/api/agent/engine-ids/put", Some(row));
+    assert_eq!(status, 200, "{created}");
+    let (number, key) = (created["engineId"]["number"].clone(), created["engineId"]["rowId"].clone());
+    let id = number.as_str().unwrap();
+    stand.app.admin.saving(|doc| {
+        let alias = |place: i64, name: &str, command: Value| {
+            json!({"id": name, "name": name, "comment": "What it is for.", "group": "tabMemory", "place": place, "role": null,
+                   "template": {"type": "text"}, "commands": {id: command}})
+        };
+        let mut entries = json!({"u-door": alias(1, "u-door", json!({"words": ["--api-key", "{v}"]})),
+                                 "u-word": alias(2, "u-word", json!({"words": ["--hf-token", "zq7-word", "--say", "{v}"]})),
+                                 "u-size": alias(3, "u-size", json!({"words": ["--size", "{v}"]}))});
+        entries["u-door"]["valueNotes"] = json!([{"value": "zq7-noted", "note": "For the night."}]);
+        entries["u-door"]["comment"] = json!("What it is for: sk-zq7-comment.");
+        entries["u-size"]["valueNotes"] = json!([{"value": "4", "note": "Enough."}]);
+        doc.insert("paramEntries".to_string(), entries);
+        let row = doc["engineIds"]["ids"].as_array_mut().unwrap().iter_mut().find(|row| row["number"] == number).unwrap();
+        let offer = |alias: &str, words: Value| json!({"alias": alias, "command": {"words": words}, "state": "waiting"});
+        row["commandOffers"] = json!([
+            offer("u-word", json!(["--hf-token=zq7-offered", "--say", "{v}"])),
+            offer("u-gone", json!(["--auth", "zq7-gone", "{v}"]))
+        ]);
+    });
+    let read = |token: &str| {
+        let (status, found) = stand.as_agent(token, "GET", "/api/agent/aliases/find", None);
+        assert_eq!(status, 200, "{found}");
+        let aliases = found["aliases"].as_array().unwrap();
+        let alias = |name: &str| aliases.iter().find(|row| row["id"] == json!(name)).cloned().unwrap();
+        let own = json!({"number": number, "rowId": key, "name": "A name"});
+        let (status, put) = stand.as_agent(token, "POST", "/api/agent/engine-ids/put", Some(own));
+        assert_eq!(status, 200, "{put}");
+        let (_, listed) = stand.as_agent(token, "GET", "/api/agent/engine-ids", None);
+        let offers =
+            |row: &Value| [&row["commandOffers"][0], &row["commandOffers"][1]].map(|offer| offer["command"]["words"].clone());
+        let of_list =
+            |said: &Value| offers(said["engineIds"].as_array().unwrap().iter().find(|row| row["number"] == number).unwrap());
+        assert_eq!(
+            (of_list(&found), of_list(&listed)),
+            (offers(&put["engineId"]), offers(&put["engineId"])),
+            "each answer tells them alike"
+        );
+        json!({"word": alias("u-word")["commands"][id]["words"], "door": alias("u-door")["valueNotes"], "size": alias("u-size"),
+               "comment": alias("u-door")["comment"],
+               "offers": offers(&put["engineId"])})
+    };
+    let kept = stand.as_admin("GET", "/api/aliases", None).1["aliases"].clone();
+    let (whole, hidden) = (read(&keeper), read(&neighbour));
+    assert_eq!(whole["word"], json!(["--hf-token", "zq7-word", "--say", "{v}"]), "who may change the alias reads it whole");
+    assert_eq!(whole["door"], json!([{"value": "zq7-noted", "note": "For the night."}]));
+    assert_eq!(whole["comment"], json!("What it is for: sk-zq7-comment."));
+    assert_eq!(
+        hidden["comment"],
+        json!("What it is for: ••••."),
+        "its words stay, and a key known by its first letters does not"
+    );
+    let gone = json!(["--auth", "••••", "{v}"]);
+    assert_eq!(
+        whole["offers"],
+        json!([["--hf-token=zq7-offered", "--say", "{v}"], gone]),
+        "an alias that is no more is nobody's to change"
+    );
+    assert_eq!(
+        hidden["word"],
+        json!(["--hf-token", "••••", "--say", "{v}"]),
+        "the right to change another group's aliases is not one to these"
+    );
+    assert_eq!(hidden["door"], json!([{"value": "••••", "note": "••••"}]), "the values of an alias that gives them to a key");
+    assert_eq!(hidden["offers"], json!([["--hf-token=••••", "--say", "{v}"], gone]));
+    assert_eq!(hidden["size"], whole["size"], "negative: an alias of no key is told whole");
+    assert_eq!(stand.as_admin("GET", "/api/aliases", None).1["aliases"], kept, "what is kept is as it was");
 }
 
 /// Issue #719 step 4: admin and agent `engine-ids/put` and `remove` immediately update `RunnerRegistry::weight_formats`,

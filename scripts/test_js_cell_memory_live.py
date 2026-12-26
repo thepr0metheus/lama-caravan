@@ -38,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _js_pins import run  # noqa: E402
 from cell_speed_cases import en  # noqa: E402
 
-STUBS = ("topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,system-panels,"
+STUBS = ("topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,"
          "onboarding,topology-dnd,canvas,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
 
 PREAMBLE = r"""

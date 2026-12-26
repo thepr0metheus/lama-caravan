@@ -81,7 +81,7 @@ def en(key, **kw):
 # the rest of the app in behind them, and canvas.js alone needs a browser
 # (MutationObserver at import time).
 STUBS = ("dialogs,dialog-llamas,polling,canvas,topology-dnd,topology-render,charts,cables,cloud,history,favorites,"
-         "config-locator,system-panels,onboarding,onboarding-tours,usage-stats,system-page,memory,command-preview,"
+         "config-locator,onboarding,onboarding-tours,usage-stats,system-page,memory,command-preview,"
          "llama-edit,remote-cells,topology-nodes,topology-modals,routers,topology-activity,topology-proxies,model-meta,form")
 
 PREAMBLE = r"""

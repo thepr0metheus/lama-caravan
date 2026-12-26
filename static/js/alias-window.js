@@ -11,6 +11,10 @@ export class AliasWindow {
 
   get isOpen() { return !!this.dialog?.open; }
 
+  /** `click` that hears one press of a double click. For a window with steps: the next one may draw its button where the pressed one stood, as in a low window, and the second press
+   *  would answer what nobody has read. */
+  static single(click) { return (target, event) => { if (!(event.detail > 1)) click(target, event); }; }
+
   /**
    * `title`: its words, `body`/`foot`: markup, `hook`: its `data-t` and `closeHook` the ✕'s (each written whole by the caller, so the registry of hooks finds it), `cls`: the caller's own class, `click(target, event)`, `change(target)`
    * and `input(target)`: what the caller does with a press, a finished change and a typed character inside the window,

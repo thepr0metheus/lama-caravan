@@ -4,7 +4,7 @@ use super::data::CloudData;
 use super::spend::{CloudLeg, JournalDays};
 use crate::app::App;
 use crate::common::misc::Ordered;
-use rules::Coerce;
+use rules::{Coerce, OwnRefusal};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -64,10 +64,10 @@ impl<'app> UpstreamErrors<'app> {
             row.last_at = at;
             let item = event.get("item");
             let said = item.and_then(|item| item.get("error")).filter(|said| Coerce::truthy(Some(*said)));
-            if let Some(said) = said.or_else(|| event.get("error").filter(|said| Coerce::truthy(Some(*said)))) {
-                row.error = Coerce::str_of(Some(said)).chars().take(200).collect();
-            }
-            if !kind.is_empty() {
+            let said = said.or_else(|| event.get("error").filter(|said| Coerce::truthy(Some(*said))));
+            // The kind says whose the words are, so the two are of one failure: one without words changes neither where words stand already.
+            if said.is_some() || (row.error.is_empty() && !kind.is_empty()) {
+                row.error = said.map_or_else(String::new, |said| Coerce::str_of(Some(said)).chars().take(200).collect());
                 row.kind = kind.chars().take(60).collect();
             }
         }
@@ -102,11 +102,7 @@ impl<'app> UpstreamErrors<'app> {
                 continue;
             }
             let model = if model.is_empty() { "?".to_string() } else { model };
-            let code = if CloudLeg::OWN_KINDS.contains(&kind.as_str()) || status < 400 {
-                kind.clone()
-            } else {
-                format!("HTTP {status}")
-            };
+            let code = if OwnRefusal::of_a_pool(&kind) || status < 400 { kind.clone() } else { format!("HTTP {status}") };
             Self::add_failure(&mut by_account, &account, event, (&model, &code, &kind), at);
         }
         let after = Self::success_after(&by_account, &events, cutoff);

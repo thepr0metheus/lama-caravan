@@ -1,6 +1,7 @@
 //! A running cell's card: what it says of itself, and what the board makes of it.
 
 use super::*;
+use crate::config::shown::ShownLine;
 
 /// One live cell's facts as they are read.
 pub(super) struct LiveRow<'row> {
@@ -137,10 +138,11 @@ impl<'app> TopologyServer<'app> {
         // The model as a stopped cell's card says it (`parked_row`): the record's own `model` may be of the engine the build was on before (#772).
         // absent-ok: a run nobody keeps a record of names none here.
         let slot_model = row.slot.map(|slot| SlotModel::path(self.app, slot)).unwrap_or_default();
-        let model_path = {
-            let said = Coerce::text(node.get("modelPath"));
-            if said.is_empty() { slot_model.clone() } else { said }
-        };
+        // A machine names the file of a run. Of a start it names what was asked for, and of a command the first letters of its line. The record of a cell
+        // says its model, or that it has none: it does so of a start, and wherever the machine's words may be a line.
+        let said = Coerce::text(node.get("modelPath"));
+        let of_the_record = row.slot.is_some() && (!row.running || ShownLine::may_be_line(&said));
+        let model_path = if said.is_empty() || of_the_record { slot_model.clone() } else { said };
         let mut health = self.live_health(row, is_command, way.as_ref());
         let (effective, note) = Self::live_phase(row, &health, is_command);
         let well = way.as_ref().filter(|_| health.word.as_deref() == Some("ok") && !is_command);
@@ -151,7 +153,11 @@ impl<'app> TopologyServer<'app> {
         let modalities =
             props.and_then(|props| props.words).or_else(|| Some(RemoteCells::normalize_modalities(node.get("modalities"))));
         let about = about.map_or_else(|| json!({}), |about| about.words);
-        let mut model_name = ModelCheckpoints::display_name(if slot_model.is_empty() { &model_path } else { &slot_model });
+        let mut model_name = match slot_model.is_empty() {
+            true if ShownLine::may_be_line(&model_path) => model_path.clone(),
+            true => ModelCheckpoints::display_name(&model_path),
+            false => ModelCheckpoints::display_name(&slot_model),
+        };
         if model_name.is_empty() {
             model_name = Coerce::text(about.get("model"));
         }
@@ -220,7 +226,6 @@ impl<'app> TopologyServer<'app> {
             .unwrap_or_else(|| self.slot_ctx_max(config, facts.trained));
         let last_error: String =
             if phase == "error" { Coerce::text(node.get("lastError")).chars().take(500).collect() } else { String::new() };
-        let kept_list = |key: &str| slot.and_then(|slot| slot.get(key)).filter(|said| Coerce::truthy(Some(*said))).cloned();
         json!({
             "modelReady": running.then(|| facts.health.word.as_deref() == Some("ok")),
             "downloadedBytes": count("downloadedBytes"),
@@ -254,7 +259,7 @@ impl<'app> TopologyServer<'app> {
             // The last refusal of its start (issue #346): a restart refused while it runs; null when none is kept.
             "startRefusal": StartRefusal::kept(*slot),
             "cacheModels": Coerce::truthy(slot.and_then(|slot| slot.get("cacheModels"))),
-            "commandHistory": kept_list("commandHistory").unwrap_or_else(|| json!([])),
+            "commandHistory": ServerCells::commands_before(*slot),
             "savedCommand": if facts.is_command { self.saved_command(*slot, config) } else { String::new() },
             "crash": facts.crash,
             "vllmStats": if running && RunnerRegistry::runner_id(config) == "vllm" { Self::vllm_stats(node) } else { Value::Null },

@@ -29,7 +29,8 @@ impl HttpError {
 impl std::fmt::Display for HttpError {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::BadAddress(address) => write!(out, "unknown url type: {address}"),
+            // Never the address itself: a password or a key may stand in it, and these words are read by more people than the address is.
+            Self::BadAddress(_) => write!(out, "the address does not read"),
             Self::Io(error) => write!(out, "{error}"),
             Self::Status(status, _) => write!(out, "HTTP Error {status}: {}", wire::Reply::reason_of(*status)),
         }
@@ -379,6 +380,18 @@ mod tests {
         let client = HttpClient::new();
         assert!(matches!(client.following(&format!("{address}/round"), TIMEOUT), Err(HttpError::Status(310, _))));
         assert!(matches!(client.following(&format!("{address}/out"), TIMEOUT), Err(HttpError::BadAddress(_))));
+    }
+
+    /// An address with a slash in its password: what stands before the slash is no host.
+    #[test]
+    fn an_address_that_does_not_read_is_not_said_in_the_words_of_its_failure() {
+        for address in ["http://me:pass/word@host/v1", "http://host:word/v1", "http:///word", "word"] {
+            let Err(error) = HttpClient::new().ask("GET", address, &[], b"", TIMEOUT) else {
+                panic!("{address} was asked");
+            };
+            assert!(matches!(&error, HttpError::BadAddress(said) if said == address), "{address}");
+            assert_eq!(error.to_string(), "the address does not read", "{address}");
+        }
     }
 
     #[test]

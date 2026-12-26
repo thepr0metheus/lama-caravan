@@ -327,7 +327,7 @@ def test_the_rule():
 def test_the_brand_whole():
     """Issue #89: in a full bar a machine's page wrapped «LAMA CARAVAN» onto two lines and cut the version chip to «v2.1.7 · b460eaa…»:
     the grid gave the brand less than it needs and the two boxes that could give, gave. The name's box does not give way now, and the chip
-    says the version alone (test_js_system_panels.py pins its words)."""
+    says the version alone (test_js_version_chip.py pins its words)."""
     print("the brand and the version, whole (issue #89):")
     from _css_rules import CssRules
     base = (ROOT / "static" / "css" / "base.css").read_text(encoding="utf-8")

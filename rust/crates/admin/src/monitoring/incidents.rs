@@ -3,7 +3,7 @@
 use crate::app::App;
 use files::AtomicFile;
 use rules::request_kind::RequestKind;
-use rules::{Coerce, PythonJson};
+use rules::{Coerce, OwnRefusal, PythonJson};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -182,7 +182,7 @@ impl<'app> IncidentLog<'app> {
             "upstreamType": item.get("upstreamType"), "upstreamPort": item.get("upstreamPort"),
             "exit": item.get("exit").filter(|said| Coerce::truthy(Some(*said))).cloned().unwrap_or_else(|| json!("")),
             "client": item.get("client"), "method": item.get("method"), "path": item.get("path"), "status": item.get("status"), "error": item.get("error"),
-            "errorKind": item.get("errorKind"), "chain": item.get("chain"), "cause": incident.get("cause"), "startedAt": item.get("startedAt"),
+            "errorKind": item.get("errorKind"), OwnRefusal::MARK: item.get(OwnRefusal::MARK), "chain": item.get("chain"), "cause": incident.get("cause"), "startedAt": item.get("startedAt"),
             "finishedAt": item.get("finishedAt"), "durationMs": item.get("durationMs"), "elapsedMs": item.get("elapsedMs"), "firstByteMs": item.get("firstByteMs"),
             "chunks": item.get("chunks"), "bytes": item.get("bytes"), "requestId": item.get("id"), "correlation": item.get("correlation"), "model": model,
         })

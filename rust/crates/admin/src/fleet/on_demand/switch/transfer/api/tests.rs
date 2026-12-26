@@ -1,5 +1,6 @@
 //! Panel contract through the session guard, route table and handlers on loopback (#734).
 use super::*;
+use crate::config::shown::viewer::ViewerSight;
 use crate::routes::AllRoutes;
 use crate::web::{RouteTable, server::ServedOnce};
 
@@ -45,8 +46,11 @@ impl<'a> Panel<'a> {
     fn post(&self, body: &Value, status: u16) -> Value {
         self.ask(&self.admin, POST, Some(body), status)
     }
+    /// The row as an administrator reads it.
     fn row(&self, id: &str, cell: &str) -> Value {
-        let groups = self.list();
+        Self::row_of(&self.ask(&self.admin, LIST, None, 200), id, cell)
+    }
+    fn row_of(groups: &Value, id: &str, cell: &str) -> Value {
         let group = groups["groups"].as_array().unwrap().iter().find(|g| g["id"] == id).unwrap();
         group["cells"].as_array().unwrap().iter().find(|c| c["cellId"] == cell).unwrap().clone()
     }
@@ -202,6 +206,12 @@ fn transfer_run_after_stop_and_start() {
     m.tick(0);
     let failed = p.row(B, SMALL)["run"].clone();
     assert_eq!(failed, json!({"revision":rev,"state":"failed","card":null,"error":"start refused"}));
+    let seen = Panel::row_of(&p.list(), B, SMALL)["run"].clone();
+    assert_eq!(
+        seen,
+        json!({"revision":rev,"state":"failed","card":null,"error":ViewerSight::MARK}),
+        "a viewer is told that it failed"
+    );
     m.stand.pass(1);
     cards::report(&m.stand, &[SMALL], 10.);
     p.app.admin.change(|doc| doc["topology"]["hosts"]["hotel"]["llamaNodes"][0]["ready"] = json!({"at":1005}));

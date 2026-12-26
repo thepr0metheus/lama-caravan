@@ -443,6 +443,21 @@ mod tests {
         assert!(reads.record(&report(2.0, "/a", "idle"), true).unwrap().is_some(), "a machine held is");
     }
 
+    /// Issue #772: of a command that only starts a machine names the first letters of its line in the place of a model.
+    #[test]
+    fn the_line_of_a_start_is_kept_without_its_keys() {
+        let kept = |said: &str| {
+            let report = json!({"host": {"id": "box"}, "llamaNodes": [{"id": "c1", "phase": "loading", "modelPath": said}]});
+            HostReport::of(&report, 100).unwrap()["llamaNodes"][0]["modelPath"].clone()
+        };
+        assert_eq!(kept("HF_TOKEN=fake serve --api-key fake --port 1"), json!("HF_TOKEN=•••• serve --api-key •••• --port 1"));
+        assert_eq!(kept("bash -c \"run --api-key fa"), json!("••••"), "cut in the middle, it is no line a shell would read");
+        assert_eq!(kept("HF_TOKEN=fake"), json!("HF_TOKEN=••••"), "a line of one word");
+        for path in ["maker/hf_long_name.gguf", "/srv/my models/a.gguf", ""] {
+            assert_eq!(kept(path), json!(path), "negative: a file's path");
+        }
+    }
+
     #[test]
     fn a_report_is_cleaned_for_its_record() {
         let record = HostReport::of(

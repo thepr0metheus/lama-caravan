@@ -48,7 +48,7 @@ impl AllRoutes {
     /// Every route. A path twice is said at the start.
     pub fn table() -> Result<RouteTable, String> {
         let mut table = RouteTable::default();
-        table.add_prefix("/api/monitor/", system::SystemRoutes::monitor);
+        table.add_prefix(system::SystemRoutes::MONITOR, system::SystemRoutes::monitor);
         table.add_files("/js/", pages::PageRoutes::static_subdir);
         table.add_files("/css/", pages::PageRoutes::static_subdir);
         for routes in [

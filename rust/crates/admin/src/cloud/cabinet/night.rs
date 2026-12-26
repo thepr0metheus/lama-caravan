@@ -4,7 +4,7 @@
 //! never read anything is told there is nothing. The countdowns are the browser's to draw from the windows here.
 
 use super::super::catalog::ModelCatalog;
-use super::{Gateway, GatewayError};
+use super::{CabinetRefusal, Gateway, GatewayError};
 use crate::app::App;
 use regex::Regex;
 use rules::{AppError, Coerce};
@@ -138,7 +138,7 @@ impl<'app> NightDiscounts<'app> {
     fn ask(error: GatewayError) -> AppError {
         match error {
             GatewayError::Auth => AppError::with_status("the model listing asked for a session", 502),
-            GatewayError::Refused(words) => AppError::with_status(format!("QwenCloud refused the model listing: {words}"), 502),
+            GatewayError::Refused(words) => AppError::with_status(format!("{}{words}", CabinetRefusal::LISTING), 502),
             GatewayError::Silent(words) => AppError::with_status(format!("QwenCloud did not answer: {words}"), 502),
         }
     }

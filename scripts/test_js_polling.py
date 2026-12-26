@@ -37,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 
-STUBS = ("charts,dialogs,form,llama-edit,remote-cells,system-panels,topology-activity,topology-dnd,topology-render,"
+STUBS = ("charts,dialogs,form,llama-edit,remote-cells,version-chip,topology-activity,topology-dnd,topology-render,"
          "canvas,cables,cloud,history,favorites,config-locator,onboarding,onboarding-tours,usage-stats,dialog-llamas,"
          "models-page,system-page,memory,command-preview,topology-nodes,topology-modals,routers,topology-proxies,model-meta")
 
@@ -66,8 +66,8 @@ const reset = () => { st.setState({ config: { MODEL_FILE: "keep.gguf" }, runtime
   globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {};
   globalThis.__stubReturns = { "charts.formatEventTime": (v) => (v ? "T" + v : ""), "charts.renderLlamaClientsInnerHtml": () => "<i>clients</i>", "form.readConfigForm": () => ({ MODEL_FILE: "form.gguf", THREADS: "8" }),
     "dialogs.appPrompt": async () => null, "llama-edit.closeConfirmModal": rec("closeConfirmModal"), "topology-activity.proxyTelemetrySummary": () => "tps 12", "topology-activity.refreshTopologyActivityState": rec("refreshTopologyActivityState"),
-    "topology-render.refreshTopology": async () => { globalThis.__calls.push(["refreshTopology", null]); }, "topology-render.renderAll": rec("renderAll"),
-    "system-panels.renderProjectGitBranch": rec("renderProjectGitBranch") }; };
+    "topology-render.refreshTopology": async () => { globalThis.__calls.push(["refreshTopology", null]); }, "topology-render.renderAll": rec("renderAll") };
+  globalThis.__stubSetters["version-chip.VersionChip"]({ show: rec("VersionChip.show") }); };
 reset();
 globalThis.document.querySelector = (sel) => (sel === ".topology-llama-clients-dynamic" ? (globalThis.__clientsDyn ||= mkEl()) : null);
 const named = () => globalThis.__calls.map((c) => c[0]);
@@ -376,7 +376,7 @@ PINS = [
      "negative: вкладку спрятали — чтения нет"),
     ("checkout_chip_reads_the_chip", 'globalThis.__fetchReply["/api/project-git"] = { branch: "release", head: "abc1234", dirtyCount: 0, ok: true };',
      'await (async () => { const chip = new m.CheckoutChip(); await chip.read(); return [calls().map((c) => c.path), st.state.projectGit.branch, named(), chip.reading]; })()',
-     '[["/api/project-git"],"release",["renderProjectGitBranch"],false]',
+     '[["/api/project-git"],"release",["VersionChip.show"],false]',
      "чтение чипа — один маленький запрос /api/project-git: ветка в состоянии страницы, чип перерисован, сторож снят"),
     ("checkout_chip_one_reading_at_a_time", 'globalThis.__fetchReply["/api/project-git"] = { branch: "release", ok: true };',
      'await (async () => { const chip = new m.CheckoutChip(); await Promise.all([chip.read(), chip.read()]); const both = calls().length; await chip.read(); return [both, calls().length]; })()',

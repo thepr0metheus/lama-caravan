@@ -34,6 +34,23 @@ impl AdapterFile {
             && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
     }
 
+    /// The language a file named `name` is written in, by the end of the name. `None` where the end says none: nobody guesses.
+    pub fn language(name: &str) -> Option<&'static str> {
+        const ENDS: [(&str, &str); 9] = [
+            ("py", "python"),
+            ("sh", "shell"),
+            ("bash", "shell"),
+            ("js", "javascript"),
+            ("rb", "ruby"),
+            ("json", "json"),
+            ("toml", "toml"),
+            ("yaml", "yaml"),
+            ("yml", "yaml"),
+        ];
+        let (_, end) = name.rsplit_once('.')?;
+        ENDS.iter().find(|(said, _)| *said == end).map(|(_, language)| *language)
+    }
+
     /// Whether `hex` is a 64-character lowercase SHA-256 digest.
     pub fn valid_sha256(hex: &str) -> bool {
         hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))

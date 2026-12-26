@@ -5,6 +5,8 @@
     {"status": 500, "body": "{\"error\":\"plain\"}", "reason": "plain", "kind": "http_500"},
     {"status": 503, "body": "{\"detail\":\"edge\",\"code\":\"x_circuit_open\"}", "reason": "edge", "kind": "x_circuit_open"},
     {"status": 503, "body": "{\"message\":\"m\"}", "reason": "m", "kind": "http_503"},
+    {"status": 401, "body": "{\"error\":{\"message\":\"m\",\"code\":\"stopped\"}}", "reason": "m", "kind": "http_401"},
+    {"status": 503, "body": "{\"error\":{\"message\":\"m\",\"type\":\"pool_unavailable\"}}", "reason": "m", "kind": "http_503"},
     {"status": 502, "body": "  <html>\n bad   gateway </html> ", "reason": "<html> bad gateway </html>", "kind": "http_502"},
     {"status": 502, "body": "", "reason": "", "kind": "http_502"},
     {"status": 502, "body": "{broken", "reason": "{broken", "kind": "http_502"},

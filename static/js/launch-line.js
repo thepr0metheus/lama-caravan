@@ -2,6 +2,7 @@ import { BuildLimit } from "./build-limit.js";
 import { CellLines } from "./cell-lines.js";
 import { t } from "./i18n.js";
 import { RamPlanAsk } from "./ram-plan.js";
+import { refusedLine } from "./utils.js";
 
 // What the controller says of the assembly a new build would start (issues #207, #752): its launch command, with the setting each word is of, and the
 // memory ceiling its start would be held to. Both are asked of the very config that start keeps (main.js `launchConfig`), so the step promises nothing the
@@ -56,7 +57,8 @@ export class LaunchLine {
       return await this.deps().preview(filled.config, filled.values ?? null, launch.engineId, launch.host);
     } catch (error) {
       // The controller's refusal comes whole; the page's own is words already said in the reader's language; anything else is no answer at all.
-      if (error.data?.ok === false) return error.data;
+      const refused = refusedLine(error);
+      if (refused) return refused;
       if (asked.memory === "asked") return null;
       asked.memory = "failed";
       return { ok: false, error: error.message };

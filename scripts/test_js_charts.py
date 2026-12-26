@@ -31,7 +31,7 @@ from _js_pins import emit  # noqa: E402
 from cell_speed_cases import HELP, LAST  # noqa: E402
 
 STUBS = ("polling,canvas,topology-dnd,topology-render,dialogs,cloud,cables,history,favorites,config-locator,"
-         "system-panels,onboarding,onboarding-tours,usage-stats,dialog-llamas,models-page,system-page,memory,"
+         "onboarding,onboarding-tours,usage-stats,dialog-llamas,models-page,system-page,memory,"
          "command-preview,llama-edit,remote-cells,topology-nodes,topology-modals,routers")
 
 PREAMBLE = r"""

@@ -12,12 +12,12 @@ export const escapeHtml = HtmlText.escape;
 /** Fill the header's version chip from /health.
  *
  *  The richer label — version PLUS git branch and dirty count — comes from
- *  renderProjectGitBranch(), which needs /api/state. Pages that never fetch
+ *  VersionChip.show() (version-chip.js), which needs /api/state. Pages that never fetch
  *  the fleet state (/models, the standalone Routing) were left showing the
  *  placeholder "branch n/a", which is worse than an empty chip: it reads as a
  *  fact about the checkout rather than as "nobody asked". /health is open and
  *  costs nothing, so those pages can at least say which build they are.
- *  Where state does arrive, renderProjectGitBranch() overwrites this.
+ *  Where state does arrive, VersionChip.show() overwrites this.
  */
 export function fillVersionChipFromHealth() {
   const el = $("projectGitBranch");
@@ -125,6 +125,17 @@ export async function api(path, options = {}) {
     throw new ApiRefusal(response, data);
   }
   return data;
+}
+
+/** Whether a refused `answer` says that only an administrator reads what the page asked for (issue #772, `Guard`, rust/crates/admin/src/web/server.rs). Asking
+ *  again gives the same: a page that offers another try offers none here. */
+export function isAdminsOnly(answer) { return answer?.key === "onlyAdminSees"; }
+
+/** What a refused question for the line of a build says, as the blocks of that line take it (`ok: false`): the controller's refusal of the line, or that
+ *  only an administrator reads it, which the door says without an `ok`. Null where the controller could not be asked. */
+export function refusedLine(error) {
+  const said = error?.data;
+  return said?.ok === false ? said : isAdminsOnly(said) ? { ...said, ok: false } : null;
 }
 
 /** Whether a refused `answer` is the one any change meets while a settings file of the caravan does not read, or was there and is gone (`Unread`,

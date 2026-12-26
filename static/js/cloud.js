@@ -434,7 +434,8 @@ export function openCloudAccountModal(accountId) {
     accountId: acct.id,
     type: acct.type || "openai",
     name: acct.name || "",
-    baseUrl: acct.baseUrl || "",
+    // `openedUrl`: the address the window was opened with. A viewer is told where the server is and no more of it, so only one the person typed is saved (issue #772).
+    baseUrl: acct.baseUrl || "", openedUrl: acct.baseUrl || "",
     authMode: acct.authMode || "apiKey",
     oauthConfig: {},
     apiKey: "",
@@ -841,10 +842,11 @@ export async function saveCloudAccount() {
       const typedCredit = String(f.creditUsd ?? "").trim();
       const storedCredit = stored.creditUsd === null || stored.creditUsd === undefined ? "" : String(stored.creditUsd);
       const creditChanged = f.creditUsd !== undefined && typedCredit !== storedCredit;
-      const changed = creditChanged || ["name", "baseUrl", "authMode"].some((k) => String(f[k] ?? "") !== String(stored[k] ?? ""));
+      const readdressed = String(f.baseUrl ?? "") !== String(f.openedUrl ?? "");
+      const changed = creditChanged || readdressed || ["name", "authMode"].some((k) => String(f[k] ?? "") !== String(stored[k] ?? ""));
       if (changed) {
-        if (!/^https?:\/\//.test(f.baseUrl || "")) { toast("base URL must be http(s)"); topologyCloudBusy = false; renderTopology(); return; }
-        const account = { id: accountId, type: f.type, name: f.name, baseUrl: f.baseUrl, authMode: f.authMode };
+        if (readdressed && !/^https?:\/\//.test(f.baseUrl || "")) { toast("base URL must be http(s)"); topologyCloudBusy = false; renderTopology(); return; }
+        const account = { id: accountId, type: f.type, name: f.name, ...(readdressed ? { baseUrl: f.baseUrl } : {}), authMode: f.authMode };
         if (creditChanged) account.creditUsd = typedCredit;
         const editRes = await api("/api/cloud-accounts/save", { method: "POST", body: JSON.stringify({ account }) });
         if (editRes.topology) setTopology(editRes.topology);
@@ -864,8 +866,7 @@ export async function saveCloudAccount() {
       if (acctRes.topology) setTopology(acctRes.topology);
       // Saved: the window edits this account from here on — a failed key below must not make a
       // second account on the next Save.
-      f.isNew = false;
-      f.accountId = accountId;
+      Object.assign(f, { isNew: false, accountId, openedUrl: f.baseUrl });
     }
     if ((f.apiKey || "").trim()) {
       const keyRes = await api("/api/cloud-accounts/key", {
@@ -911,10 +912,9 @@ export async function startCloudOauthLogin() {
       body: JSON.stringify({ account: { id: accountId, type: f.type, name: f.name, baseUrl: resolvedUrl, authMode: "oauth", accountType: preset.accountType || "", oauthConfig: f.oauthConfig || {} } }),
     });
     if (res.topology) setTopology(res.topology);
-    f.isNew = false;
+    Object.assign(f, { isNew: false, accountId, openedUrl: f.baseUrl });
     f.connecting = true;
     f.createdForSignIn = true;
-    f.accountId = accountId;
   }
   if (!accountId) { toast("pick or create an account"); return; }
   await startCloudDeviceLogin(f, accountId);

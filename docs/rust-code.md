@@ -44,17 +44,21 @@ substitutes for the MR. The optional manual scout recording is separate from the
    reviewed head, in that order. Compare `git rev-parse "$merge^{tree}" "$sha^{tree}"`. Require
    identical IDs and no push pipeline for the merge SHA on main. Stop further merges on a mismatch.
 
-The job's `cargo test --locked --workspace` carries three settings that no other build has, to stay
-inside the 4096 MiB of its place. Local builds and Clippy keep theirs. The full test selection and
-the default debug assertions stay. `check_ci_merge.py` pins the whole line. The most memory held,
-the file cache left out, measured on 2026-12-24 in a trial job of MR !1249, each row with the other
-two settings on:
+The job's three `cargo test` commands carry four settings that no other build has, to stay inside the
+4096 MiB of its place. Local builds and Clippy keep theirs. The full test selection and the default
+debug assertions stay. `check_ci_merge.py` pins the whole lines. The most memory held, the file cache
+left out. The first three rows were measured on 2026-12-24 in a trial job of MR !1249, each with the
+other two on; the fourth on 2026-12-25 in that of !1277, with the tests in two halves (below):
 
 | Setting | Why | Without it | With it |
 |---|---|---|---|
 | `CARGO_PROFILE_TEST_DEBUG=line-tables-only` | Of the debug information, source lines for backtraces are enough (#691) | the build: 3847 MiB | 3161 MiB |
 | `--config profile.test.package.admin.codegen-units=64` | The compiler has several parts of a crate in memory at once. The controller's are smaller in 64 than in the usual 16 (#759) | the build: 3872 MiB | 3161 MiB |
 | `MALLOC_ARENA_MAX=8` | The C library gives threads heaps of their own, up to 8 for each core, and keeps in each what a test freed (#759) | the controller's tests: 549 MiB | 392 MiB |
+| `--config profile.test.package.admin.debug=false` | The controller has the most lines, and only a backtrace reads them (#759) | the build: 2529 MiB | 2359 MiB |
+
+A test that fails names its `file:line` with the last setting too. What is gone is the line of each of the controller's functions
+in a backtrace, which the job prints only when `RUST_BACKTRACE` asks for one. A local `cargo test` has them.
 
 The build of the test programs grows with the controller's code and its tests: 3168 MiB for the code of
 2026-12-17 and 3827 MiB for that of 2026-12-24, both in 16 parts. 256 parts, `--jobs 2`, `--jobs 4` and a
@@ -72,8 +76,45 @@ memory held, the file cache left out, measured on 2026-12-25 in the trial job of
 | in two halves, the program beside the first | 3074 MiB | 42 s |
 | in two halves, the program before them | 2529 MiB | 61 s |
 
-In the same job Clippy held 2478 MiB. It reads all of the tests at once, so with the halves it grows the fastest of the
-job's steps. The two release builds held 2869 MiB, then still with the whole optimisation.
+In the same job Clippy held 2478 MiB over all of the tests at once, and the two release builds 2869 MiB, then still with
+the whole optimisation. The trial job of MR !1282, later that day, had both as they are now: Clippy in halves 1778 MiB, the
+release builds 2586 MiB. So the release builds hold the most of the job, and they grow with the program, not with its tests.
+
+Clippy reads the tests in the same halves (`scripts/ci_clippy.py`, #759): the programs, then every test with the
+controller's first half, then the second half. A helper that both halves are built with is unused in the one whose tests do
+not call it, 56 such things on that day, and the compiler sees one half at a time. So `dead_code`, `unused_imports` and
+`unused_macros` do not refuse there, every other lint does, and the script refuses what no test calls. The commands that
+build the halves print the same warnings and leave the word to the script. It refuses:
+
+- at once, where the word of one run is enough: in a program, in another crate, in a module with the mark of one half, and
+  in a method of a trait for a type (`impl … for …`), of which a half with no use for the type says nothing;
+- else when the other half names it too, or names what it is a part of, or a thing it stands inside of. The compiler names
+  the outermost thing that a half does not use and says nothing of what is inside. Inside is on the lines below the
+  first, as `cargo fmt` writes them, or in the call of a macro that gives the thing its name.
+
+What a macro writes stands where the macro is called: one macro, called in both halves, writes each its own. A run counts
+when cargo ended with 0 and said that the build is finished and succeeded. A thing whose end is not seen stops the job.
+
+So a helper nobody calls stops the job, as it did. `#[allow(dead_code)]` does not hide it: there is none in the workspace.
+`scripts/test_ci_clippy.py` holds this on a crate the size of a hand, in the job with its real compiler.
+
+Where the halves are not the whole. Locally `cargo clippy --locked --workspace --all-targets -- -D warnings` reads both at
+once. Beside that `allow` the job differs from it in six places, and the workspace has none of them today. The job says
+nothing, and the command does, of:
+
+- an `impl` for a type of both halves that one macro writes in each of them: the two together do not compile, and
+  `scripts/check_test_halves.py` does not read what a macro writes;
+- what nobody uses inside of a thing whose name begins with `_`, a part of it or a thing in its body: of such a name the
+  compiler says nothing;
+- a thing that nobody uses in a body that a call gives to a macro, when the macro writes the first line of the function
+  or of the `impl … for …`.
+
+The job refuses, and the command does not:
+
+- a field of a variant that one half makes and does not read, and the other reads and does not make;
+- a part that a macro writes and one half alone uses, when the same call names another thing that this half does not use;
+- what stands in a method of a trait for a type and one half alone uses, as a field of a type that the method returns
+  behind a trait.
 
 The features `half_one` and `half_two` of the `admin` crate each leave out the other half. With neither, as in a
 local build, every test is there; with both, the crate does not compile.
@@ -87,14 +128,21 @@ A module of tests says its half on the line over its `#[cfg(test)]`:
 - A new test in a module that is there needs nothing.
 - A new module gets its line from `python3 scripts/check_test_halves.py --fix`. Without the line it is in both
   halves and its tests run twice: nothing is lost, and the `checks` job names it.
+- A test that neither half would run stops the `checks` job: one under a mark in `admin/tests`, which the first half alone
+  builds, one that the crate's `Cargo.toml` ties to a half, or one in a file that a module of the other half opens by
+  `#[path]`. So does a test outside of any module of tests.
+- No command of the job reads both halves at once. So two things that only such a command would name stop the `checks` job:
+  one file that a module of each half opens, which clippy calls `duplicate_mod`, and an `impl` in the code of one half for a
+  type or a trait of both. With its like in the other half a local `cargo test` does not compile. Write a function that
+  takes the type, or move the `impl` to the code of both halves.
 - A helper that tests of both halves call is built in both. `BOTH` in that script names it, and `--fix` marks its
   own tests. A helper that is not named there breaks one half: `cargo check -p admin --tests --features half_one`,
   then the same with `half_two`, shows it before the job does.
 
-Cache keys use `rust-line-tables-scout-apart-64-parts-two-halves-light-release` with the same lock and toolchain
+Cache keys use `rust-scout-apart-64-parts-two-halves-light-release-bare-controller` with the same lock and toolchain
 files. The first build under a new key is cold so the archive does not carry what no build uses again: the test
-artifacts of before #691, those of the controller in 16 parts, some 680 MiB, the program with all of its tests, the
-release programs with the whole optimisation and the scout's old build folder. The existing `rust-` cleanup still covers
+artifacts of before #691, those of the controller in 16 parts, some 680 MiB, those with all of its tests or with their
+lines, the release programs with the whole optimisation and the scout's old build folder. The existing `rust-` cleanup still covers
 old keys. Compare warm runs separately. Cargo's test-profile time covers all compiling targets, not just admin. The
 container peak at its limit cannot measure memory demand: it counts the file cache.
 

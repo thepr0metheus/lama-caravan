@@ -1,6 +1,7 @@
 //! What an upstream's error says of itself.
 
 use crate::coerce::Coerce;
+use crate::own_refusal::OwnRefusal;
 use serde_json::Value;
 
 /// Providers put the reason in the body and each nests it differently: `{"error":{"message","code"}}`, a bare
@@ -49,7 +50,8 @@ impl UpstreamFailure {
             let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
             reason = Coerce::first_letters(&collapsed, 300).to_string();
         }
-        if kind.is_empty() {
+        // A server that names its refusal by a word of the caravan's is no caravan's refusal: the board tells whose the words are by it.
+        if kind.is_empty() || OwnRefusal::names(&kind) {
             kind = format!("http_{status}");
         }
         let kind = Coerce::first_letters(&kind, 60).to_string();

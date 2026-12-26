@@ -169,7 +169,7 @@ impl<'app> MachineDriver<'app> {
         Ok(StandingOffer { driver: self, package: package.to_string(), version: version.to_string(), _asking: asking })
     }
 
-    /// How the install `begun` stands now. That its job is over says half of it: under Secure Boot the scout's script goes on after an `apt` that failed and
+    /// How the install `begun` stands now. That its job is over says half of it: under Secure Boot an older scout's script goes on after an `apt` that failed and
     /// ends with the code of its last command, and a scout that started anew remembers no install. So the machine is looked at, and what it has decides.
     pub(super) fn how(&self, begun: &BegunInstall) -> Result<InstallStands, AppError> {
         let job = self.job()?;

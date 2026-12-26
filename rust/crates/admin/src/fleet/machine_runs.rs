@@ -9,6 +9,7 @@ use super::machine_cells::SlotModel;
 use super::on_demand::OnDemandGroups;
 use super::server_cells::{AssemblyRuns, ServerCells};
 use crate::app::App;
+use crate::config::shown::ShownLine;
 use crate::domain::machine_runs::{Process, Settled, Told};
 use crate::domain::run_lines::{End, Gap, Run};
 use crate::domain::run_record::RunRecord;
@@ -142,7 +143,8 @@ impl<'app> MachineRuns<'app> {
     }
 
     /// The last day of machine `hostId`: `runs`, the ones that ended in it and the ones that go on (`to` null), each with the cards it ran on
-    /// and what its assembly was called then (`former`: it runs another model since, and is called otherwise);
+    /// and what its assembly was called then (`kept`: by the caravan, which had a record of it, and not by its machine; `former`: it runs another model
+    /// since, and is called otherwise);
     /// `gaps`, the times the machine was not heard; `since`, from when on every run is known; `failed`: the journal is not read, and what was before
     /// this controller started is not known yet; `heard`, when the machine was last heard, and `speaks`, for how many seconds a report speaks:
     /// silence longer than that is a time with no data too.
@@ -189,16 +191,19 @@ impl<'app> MachineRuns<'app> {
     }
 
     /// What an assembly is called where no row of the page says it: its model as /models lists it — its folder of the library, or the name of a
-    /// repository of Hugging Face —, else as its machine's entry calls it. A cell no slot keeps is called by the model its scout says.
+    /// repository of Hugging Face —, else as its machine's entry calls it. A cell no slot keeps is called by the model its scout says, and by the whole of
+    /// its word where that, or the name in it, may be a piece of a line (`ShownLine::may_be_line`).
     fn name_of(app: &App, slot: Option<&Value>, node: Option<&Value>, cell: &str) -> String {
-        let said = || Coerce::stripped(node.and_then(|node| node.get("modelPath")));
-        let path = slot.map_or_else(said, |slot| SlotModel::path(app, slot));
+        let said = Coerce::text(node.and_then(|node| node.get("modelPath")));
+        let path = slot.map_or_else(|| Coerce::strip(&said).to_string(), |slot| SlotModel::path(app, slot));
         let repository = path.split_once('/').map(|(_, name)| name).filter(|name| {
             !path.starts_with('/') && !name.is_empty() && !name.contains('/') && !name.to_lowercase().ends_with(".gguf")
         });
         let folder = || ModelNotes::model_of(&path, &app.paths.default_models_dir.to_string_lossy());
         let listed = repository.map_or_else(folder, str::to_string);
-        if listed.is_empty() { ModelName::of(slot.and_then(|slot| slot.get("config")), &path, cell) } else { listed }
+        let name = if listed.is_empty() { ModelName::of(slot.and_then(|slot| slot.get("config")), &path, cell) } else { listed };
+        let doubtful = slot.is_none() && [&said, &name].into_iter().any(|word| ShownLine::may_be_line(word));
+        if doubtful { path } else { name }
     }
 }
 

@@ -1,6 +1,7 @@
 //! A scout's report in the shape the record keeps.
 
 use super::*;
+use crate::config::shown::ShownLine;
 use crate::domain::before_inventory::ReportedHomes;
 use rules::{ScoutTarget, Temperatures, TemperaturesUnread};
 
@@ -129,7 +130,7 @@ impl HostReport {
             "running": Coerce::truthy(raw.get("running")),
             // The port this run of the cell leased; none while it holds none.
             "port": raw.get("port"),
-            "modelPath": Self::cut_raw(raw.get("modelPath"), 300),
+            "modelPath": ShownLine::model(Self::cut_raw(raw.get("modelPath"), 300)), // a line of a start loses its keys (#772)
             "mmprojPath": Self::cut_raw(raw.get("mmprojPath"), 300),
             "specPath": Self::cut_raw(raw.get("specPath"), 300),
             "specType": Self::cut_raw(raw.get("specType"), 40),

@@ -7,7 +7,7 @@ cell id, outside the page, so a repaint of the lane keeps it; it is read when it
 stands there and grows (issue #676): the tab that is not open costs its machine nothing.
 
 Pinned by value with a fake call, a fake clock and a small page (scripts/_js_dom.mjs): the section in each state (never
-read, reading, read, refused) and what it escapes, the words of a run, what a read asks and keeps (a refusal's own words,
+read, reading, read, refused, an administrator's alone — issue #772) and what it escapes, the words of a run, what a read asks and keeps (a refusal's own words,
 a throw, a second read while one is under way, another run picked meanwhile), that no read names a machine or a port, the
 section written over itself where it stands — the reader kept at the end or at their line, the keyboard and the picked
 run kept —, when the page's log is read and when it is not, and the clicks and the choice of a run. The words come from
@@ -48,7 +48,8 @@ import { pathToFileURL } from "node:url";
 const root = process.env.JS_ROOT;
 const { CellLog } = await import(pathToFileURL(root + "/cell-log.js").href);
 const en = (await import(pathToFileURL(root + "/i18n/en.js").href)).default;
-const out = { en: Object.fromEntries(Object.entries(en).filter(([k]) => k.startsWith("cwLogTail"))) };
+const { ApiRefusal } = await import(pathToFileURL(root + "/utils.js").href);
+const out = { en: Object.fromEntries(Object.entries(en).filter(([k]) => k.startsWith("cwLogTail") || k === "onlyAdminSees")) };
 
 const RUNS = [{ name: "llama-server.c22001.log", bytes: 40, modifiedAt: 300 },
               { name: "llama-server.c22001.20261024-204735.log", bytes: 90, modifiedAt: 200 }];
@@ -100,6 +101,20 @@ answers.push({ ok: false });
 out.refusedBare = await log.load("c22001");
 answers.push(new Error("Network down"));
 out.thrown = await log.load("c22001");
+// A viewer's page (issue #772): the controller says who reads a log, and another refusal of the same status is still a refusal.
+answers.push(new ApiRefusal({ status: 403, statusText: "Forbidden" }, { error: "read-only account", key: "onlyAdminSees", params: { path: "/api/cell-log" } }));
+out.closed = [(await log.load("c22001")).state, log.html("c22001", { live: true })];
+{ // Asked again as the assembly starts or falls: the words stay where they are while the answer is on its way.
+  let answer;
+  const again = new CellLog({ call: () => new Promise((_, no) => { answer = no; }), now: () => clock, when: String });
+  const refusal = new ApiRefusal({ status: 403, statusText: "Forbidden" }, { error: "read-only account", key: "onlyAdminSees" });
+  let read = again.load("c22001"); answer(refusal); await read;
+  read = again.load("c22001", { quiet: true }); out.closedAgain = again.html("c22001"); answer(refusal); await read;
+}
+answers.push(new ApiRefusal({ status: 403, statusText: "Forbidden" }, { error: "read-only account" }));
+out.forbidden = [(await log.load("c22001")).state, log.html("c22001")];
+answers.push(OK);
+out.opensLater = (await log.load("c22001")).state;
 asked.splice(0);
 let release;
 const slow = new CellLog({ call: (url) => { asked.push(url); return new Promise((r) => { release = r; }); }, now: () => clock, when: (e) => `T${e}` });
@@ -355,6 +370,14 @@ def main():
           "отказ — его слова; negative: прочитанное раньше не стирается молча, состояние говорит «ошибка»")
     check(got["refusedBare"]["error"] == en["cwLogTailNone"], "отказ без слов — «The log could not be read», а не пусто")
     check(got["thrown"]["state"] == "error" and got["thrown"]["error"] == "Network down", "исключение — его текст, тоже ошибкой")
+    state, closed = got["closed"]
+    check(state == "closed" and 'data-t-state="closed"' in closed and f'<p class="cw-empty">{esc(en["onlyAdminSees"])}</p></section>' in closed
+          and "<button" not in closed and 'role="alert"' not in closed and "403" not in closed,
+          "журнал только для администратора (#772) — секция на месте и говорит это словами; negative: ни кнопки, ни тревоги, ни номера ответа")
+    check(got["closedAgain"] == closed.replace('data-cell-log-live="1"', 'data-cell-log-live=""'), "negative: новое чтение закрытого журнала не меняет слов на колесо ожидания")
+    state, forbidden = got["forbidden"]
+    check(state == "error" and "read-only account" in forbidden and f'>{en["cwLogTailRetry"]}</button>' in forbidden and got["opensLater"] == "ok",
+          "negative: другой отказ с тем же номером — по-прежнему отказ с «Try again»; ответ пришёл — журнал виден")
     check(got["during"]["state"] == "loading" and got["during"]["reading"] == {"run": "", "quiet": False} and got["second"]["reading"] == {"run": "", "quiet": False}
           and got["askedOnce"] == 1 and got["afterSlow"] == "ok",
           "negative: второе чтение того же, пока идёт первое, не уходит — один запрос; после ответа — прочитано")

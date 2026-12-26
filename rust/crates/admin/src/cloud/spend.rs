@@ -20,14 +20,6 @@ pub struct CloudLeg {
 impl CloudLeg {
     /// A refusal of a pool names no account: nothing went out.
     const POOL_KINDS: [&'static str; 2] = ["pool_unavailable", "pool_context_required"];
-    /// The kinds the caravan's own refusals have been recorded under; the last three are the names before pools of steps, still in the day of logs the board reads.
-    pub const OWN_KINDS: [&'static str; 5] = [
-        "pool_unavailable",
-        "pool_context_required",
-        "usage_reserve",
-        "subscription_pool_unavailable",
-        "subscription_pool_context_required",
-    ];
 
     /// The reading of `data`.
     pub fn new(data: &Value) -> Self {

@@ -88,7 +88,7 @@ impl<'app> Services<'app> {
             .map_or_else(|_| String::new(), |raw| Coerce::strip(&String::from_utf8_lossy(&raw).replace('\0', " ")).to_string())
     }
 
-    /// The System page's Diagnostics. `probe` asks the legacy port, only when its unit runs.
+    /// What the row «Caravan» of the page System says of the parts that must work. `probe` asks the legacy port, only when its unit runs.
     pub fn diagnostics(&self, service: &Value, probe: &dyn Fn() -> Value) -> Value {
         if self.app.paths.is_container {
             return self.container_diagnostics();

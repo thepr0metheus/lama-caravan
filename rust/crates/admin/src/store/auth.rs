@@ -258,7 +258,7 @@ impl AuthStore {
         })
     }
 
-    /// The accounts, as the Security panel lists them.
+    /// The accounts, as the row «People and sign-ins» of the page System lists them.
     pub fn list_users(&self) -> Result<Vec<Value>, AppError> {
         self.with(|doc| {
             Ok(Self::rows(doc, "users")

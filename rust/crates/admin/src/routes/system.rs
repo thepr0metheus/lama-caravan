@@ -23,6 +23,8 @@ use std::time::UNIX_EPOCH;
 pub struct SystemRoutes;
 
 impl SystemRoutes {
+    /// What the path of every snapshot begins with; the rest of it is the kind.
+    pub const MONITOR: &'static str = "/api/monitor/";
     const BACKUPS_SHOWN: usize = 20;
     const ASKED_MODELS_MOST: usize = 400;
     /// The API as OpenAPI 3.1, written out of the Python route tables and their docstrings while they stood; a test holds it to the table of routes.
@@ -34,6 +36,7 @@ impl SystemRoutes {
         get: &[
             ("/api/system-monitor", Self::system_monitor),
             ("/api/state", Self::state),
+            ("/api/monitor/btop", Self::monitor),
             ("/api/project-git", Self::project_git),
             ("/api/controller-info", Self::controller_info),
             ("/metrics", Self::metrics),
@@ -63,9 +66,10 @@ impl SystemRoutes {
         delete: &[],
     };
 
-    /// `/api/monitor/<kind>`: a terminal-style snapshot of the controller's machine, read through its scout.
+    /// `/api/monitor/<kind>`: a terminal-style snapshot of the controller's machine, read through its scout. The kind is all the rest of the path, for
+    /// the guard knows the one that is an administrator's by its one spelling.
     pub fn monitor(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        let kind = h.parsed.path.rsplit('/').next().map_or_else(String::new, str::to_string);
+        let kind = h.parsed.path.strip_prefix(Self::MONITOR).map_or_else(String::new, str::to_string);
         h.ok(&MachineState::of(app).snapshot(&kind)?);
         Ok(())
     }

@@ -1,5 +1,6 @@
 import { CaravanIcon } from "./caravan-icons.js";
 import { BoardEngines } from "./board-engines.js";
+import { CellError } from "./cell-error.js";
 import { CellMake } from "./cell-make.js";
 import { EngineMark } from "./engine-mark.js";
 import { EngineWords } from "./engine-words.js";
@@ -145,7 +146,7 @@ export class CellChips {
                                      reason: String(crash.reason || "?") })
                  // Why its machine does not bring it back (issue #755), beside what it died of.
                  + (crash.refused ? `\n\n${errorWords(crash.refused)}` : "")
-                 + (crash.tail ? `\n\n${crash.tail}` : ""), "cell-crashed")
+                 + (crash.tail ? `\n\n${CellError.lines(crash.tail)}` : ""), "cell-crashed")
       : "";
     const staleSrcChip = (s.cellMeta || {}).sourceState === "stale"
       ? mbadge("stale-src", `${CaravanIcon.html("newer")} ${escapeHtml(t("cellSourceStaleChip"))}`,

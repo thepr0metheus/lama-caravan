@@ -67,8 +67,7 @@ html.river-on .hfp-side,
 html.river-on .hfp-repo:not(:has(> .hfp-empty)) { background: var(--panel); }
 html.river-on .mdl-side,                                                           /* /models */
 html.river-on .mdl-main,
-html.river-on .sys-rail,                                                           /* /system */
-html.river-on .sys-pane,
+html.river-on .sys-page,                                                           /* /system */
 html.river-on .machine-main,                                                       /* a machine's page */
 html.river-on .machine-side,
 html.river-on .machine-page .ui-win-head { background: var(--panel); }
@@ -108,8 +107,7 @@ html.river-on .topology-cable { filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.85
 html.river-on .section-title h2,
 html.river-on .board-col-title h2,
 html.river-on .board-sub-title h2,
-html.river-on .cv-entry,                                                          /* the board */
-html.river-on .sys-foot { text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9); }   /* /system */
+html.river-on .cv-entry { text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9); }   /* the board */
 
 /* ── the dock: brightness, pause, sound — under the switch, opened by its ▾. No backdrop blur:
    the header blurs already, and a blur inside it sees only the header, not the water. ── */

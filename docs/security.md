@@ -13,11 +13,11 @@ all but the controller ([operations.md](operations.md)).
 
 **`/setup`**: every page of a fresh controller leads here — create the
 account; you are signed in and taken straight to the board. The **fleet
-token** is made with the account and waits in System → Security: adding a
+token** is made with the account and waits in System → Scouts: adding a
 scout from the board hands it over, so it is copied only for a scout set up
 by hand. (Once an account exists, `/setup` redirects to `/login` — the page
-works exactly once.) Further accounts, their roles and their passwords are the
-Security panel's (`POST /api/auth/users`).
+works exactly once.) Further accounts, their roles and their passwords are
+in System → People and sign-ins (`POST /api/auth/users`).
 
 There is no command line any more. A lost password of the only admin: stop the
 controller and take `state/auth.json` away, with an `auth.db` left beside it. The next
@@ -42,14 +42,15 @@ came by.
 paths, what each does, who may call it — and holds nothing about the fleet. Accounts have two roles:
 **admin** and **viewer**. The auth guard enforces the viewer's read-only access.
 The viewer can preview a parameter change and end its session. An administrator can save the change.
+A viewer reads no key and nothing that may hold one ([below](#who-reads-a-key)).
 Run monitors and test suites as a viewer. Accounts and sessions live in
 one JSON document (`state/auth.json` next to `state/admin.json`, chmod 0600) — no external
 database. An `auth.db` of the Python controller beside it is read once, at the first start,
 and stays as it was.
 
 - Passwords: PBKDF2-HMAC-SHA256, 200k iterations, per-user salt.
-- Sessions: HttpOnly SameSite=Lax cookie, 30-day TTL, revocable from the
-  Security panel; 5 failed logins from one IP → 60 s lockout.
+- Sessions: HttpOnly SameSite=Lax cookie, 30-day TTL, revocable in
+  System → People and sign-ins; 5 failed logins from one IP → 60 s lockout.
 - The list of sign-ins (`GET /api/auth/overview`) marks the one the request came
   from, names the device of each by its browser's own word, and says which are
   old: nobody came by for 7 days (#768). `POST /api/auth/sessions/revoke` with
@@ -72,7 +73,7 @@ and stays as it was.
 
 ## Agent access tokens
 
-An administrator manages accounts in System → Security → Agent accounts. They can
+An administrator manages accounts in System → Agents. They can
 create an account, issue a token with an expiration time, replace it, revoke it,
 grant or remove permissions for named resources, and delete the account. The screen uses
 `GET /api/auth/agents` and `POST /api/auth/agents`. A write uses the account's
@@ -94,7 +95,7 @@ Agent tokens are separate from operator sessions, fleet credentials and entry ke
 The controller stores token digests and the management journal in
 `state/agent-access.json` with permissions `0600`. The portable settings export
 omits that file. The administrator finds an event by account or operation ID, in
-Security or through `GET /api/auth/agent-audit`. The journal keeps account and permission changes
+System → Agents or through `GET /api/auth/agent-audit`. The journal keeps account and permission changes
 with the write. The 512 most recent permission checks and delegated save results share a separate retention limit.
 The controller saves them in batches after two minutes, or during a graceful stop.
 An abrupt stop can lose the current batch. [Agent access design](agent-access.md)
@@ -117,7 +118,7 @@ install; once it holds the token, its own API requires the same header too
 (its page, `/api/pairing` and `/api/health` stay open), including letting go
 (`/api/unpair`, the ✕ on its node) — only its controller can do that.
 
-Regenerating (Security panel) invalidates the old token immediately: every
+Regenerating (System → Scouts) invalidates the old token immediately: every
 scout's heartbeats are rejected (401) and its machine shows silent. Add each
 scout again on the board — the scout takes the new token once the controller
 accepts a heartbeat carrying it.
@@ -160,9 +161,45 @@ monitor now sends neither the config nor a key — the proxy's state goes out wi
 `keyTail` in each key's place (`KeyEntry.public_route`) — and the routes' file as
 stored (`GET /api/agent-proxies/raw`, the raw editor) answers an admin only.
 
-A port of the old kind keeps its key in its route's form, and the board shows
-that key in full there (and so to a viewer). That key opens nothing any more: make
+A port of the old kind keeps its key in its route, and an administrator reads that
+key there in full. That key opens nothing any more: make
 each old agent a client of the entry, and delete its route.
+
+## Who reads a key
+
+The settings of a build may hold a key: in `API_KEY`, in a variable of `ENV`, in a command of its own, in the value of an
+alias. So may the launch line of an engine ID, a line an engine wrote and the text of a request. One place says who reads
+what (`rust/crates/admin/src/config/shown/`, #772).
+
+- **An administrator** reads and changes a form's fields as they are. A line that is shown has dots (`••••`) in the place of each
+  key, and so has the copy the page makes of it: the launch line and the commands a build was saved with before.
+- **A viewer** gets the mark `‹hidden›` in the answer, and the page says it as «hidden» in the reader's language. Of `ENV` it reads the
+  names, and the values of the three variables that say a build's card (`CUDA_VISIBLE_DEVICES`, `TTS_DEVICE`, `DEVICE`). Of a command it
+  reads the name of the program. The path an engine is asked for its health at is hidden. It reads the value of an alias unless a command
+  of that alias gives it to a key. What a person wrote freely of a build, a model, an alias or an engine keeps its words, but for a key that is known by its
+  first letters. A setting of a build the caravan does not know is hidden, so a new one is, until `ViewerSight` lets it. Any other new field of an answer is
+  told as it is, and a test stops it: the fields a viewer reads words in are a list (`rust/crates/admin/tests/tables/viewer_fields.txt`), and the test does not pass until each
+  new one is decided on. What an engine wrote is hidden whole, and the text of a request is not
+  sent at all. So is hidden what another server said of a request, a provider, an engine or an engine beside the caravan's own: it may repeat whatever it was sent, in no spelling
+  that could be told. The status of its answer, the moment, the account and the model stay, and the refusals the caravan writes itself are read as they
+  are (`OwnRefusal`). The two addresses that ask a provider for its models answer an administrator only. Of a server's address, a cloud account's or a
+  repository's an engine was installed from, it reads the scheme, the host and the port: a name, a password and a key may stand in the rest. An address
+  that does not read is hidden whole, and why a request to it came to nothing is said without it, to an administrator too. The lines an installation prints keep all but the keys in them. A build's log, the launch line under the form, the files of an
+  adapter, a cloud account's sign-in and the `btop` snapshot answer an administrator only, and the page says so. Of a command that only starts, a machine says
+  the first letters of its line in the place of a model. A build the caravan keeps is named by its record. Of a cell with no record a viewer reads the model where
+  it is a path for sure, and of its past runs no name.
+- **What is shown in the place of a key is not taken back as a value.** A save, a person's or an agent's, with `‹hidden›` or `••••` anywhere in it is
+  refused whole and names the field (`hiddenSentBack`): the key that is kept stays. The page types nothing into a field that shows the word for a hidden value.
+  A machine's report, a password and a file of the settings are no such saves (`SentBack`, `RouteAccess::saves`).
+- **An agent** reads whole what it may change, and has dots in the place of the keys in the rest: the launch lines go by `engine_ids.write`, the commands of an
+  alias and those offered for it by `aliases.write` in the alias's group. A key known by its first letters is dots in the words of an alias too. Of a launch line
+  an agent with `engine_ids.review` reads all but the keys in it, and any other the name of the program, as a viewer does. The text of an adapter is a program, and where a key stands in one cannot be told: it goes whole
+  to an agent with `engine_ids.write` or `engine_ids.review`, and any other is told the file's name, language and size and which right opens it.
+
+A key is told by where it stands: after an option or a variable whose name says one (`key`, `token`, `secret`, `password`, `auth`, `cookie` and
+the like, `SecretSigns`), in an address (`//name:password@host`, `?token=…`), in a header, or by its first letters (`hf_`, `sk-`, `ghp_`, `glpat-`,
+`lcv1_`). A line inside a line (`bash -c "…"`) is read by the same rule, and a line no shell would split is hidden whole. A key under a
+name that says nothing (`--pw`, `curl -u name:secret`) cannot be told in the line an administrator is shown; a viewer gets no such line.
 
 ## What this does NOT cover
 

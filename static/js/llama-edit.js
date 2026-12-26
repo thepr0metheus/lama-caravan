@@ -30,6 +30,7 @@ import {
   syncToggleLabel,
   toggleChecked,
 } from "./form.js";
+import { HiddenWords } from "./hidden-words.js";
 import { fieldHelp, lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { ModelTable } from "./library-path.js";
@@ -220,7 +221,8 @@ export class PanelField {
   }
 }
 
-export function applyConfigToForm(config, pfx = "") {
+export function applyConfigToForm(record, pfx = "") {
+  const config = HiddenWords.fields(record);
   const row = runnerRegistry().find((entry) => entry.id === String(config.RUNNER ?? "").trim().toLowerCase());
   const pickedField = CellConfig.packageStart(row) && PackageFields.pickedField(row);
   [...modelFields, ModelCompanions.FIELD.draft].forEach((field) => {
@@ -268,18 +270,11 @@ export function applyConfigToForm(config, pfx = "") {
   }
   renderModelInsight(pfx);
   renderCommandPreview(pfx);
-  // Generic command cell fields + llama/command visibility.
-  const ckEl = $(pfx + "CELL_KIND");
-  if (ckEl) ckEl.value = config.CELL_KIND || "";
-  const runEl = $(pfx + "RUNNER");
-  if (runEl) runEl.value = config.RUNNER || "";
-  const cmdEl = $(pfx + "COMMAND");
-  if (cmdEl) cmdEl.value = config.COMMAND || "";
-  const hpEl = $(pfx + "HEALTH_PATH");
-  if (hpEl) hpEl.value = config.HEALTH_PATH || "";
-  // The model's name at the machine's entry (1.3.507): the cell's own, never another's left over.
-  const mnEl = $(pfx + "MODEL_NAME");
-  if (mnEl) mnEl.value = config.MODEL_NAME || "";
+  // Generic command cell fields + llama/command visibility, and the model's name at the machine's entry (1.3.507): the cell's own, never another's left over.
+  for (const field of ["CELL_KIND", "RUNNER", "COMMAND", "HEALTH_PATH", "MODEL_NAME"]) {
+    const el = $(pfx + field);
+    if (el) el.value = config[field] || "";
+  }
   // Basalt's image input on a build on fields keeps the word the build says and offers no other (#651 step 5.4c): the words a build may
   // choose are its alias's on its engine ID, in the form's values once the build stands on them. The page reads no meaning of the
   // dictionary for them; PanelField below puts the build's word in.
@@ -1201,7 +1196,7 @@ export class SavedCommand {
     return String((slot && (slot.savedCommand || (slot.slotConfig && slot.slotConfig.COMMAND))) || "").trim();
   }
 
-  /** The commands the cell was saved with before, newest first, as its row carries them. */
+  /** The commands the cell was saved with before, newest first: each whole for ↺ (`command`) and as the page draws it, its keys hidden (`shown`, issue #772). */
   get history() {
     return (this.slot && this.slot.commandHistory) || [];
   }
@@ -1271,10 +1266,8 @@ export class SavedCommand {
   }
 
   drawLine() {
-    const panel = $(this.pfx + "cmdCurrent");
-    if (!panel) return;
-    const text = this.line || t("cmdNotSavedYet");
-    if (panel.textContent !== text) panel.textContent = text;
+    const panel = $(this.pfx + "cmdCurrent"), text = HiddenWords.said(this.line || t("cmdNotSavedYet"));
+    if (panel && panel.textContent !== text) panel.textContent = text;
   }
 
   drawHistory() {
@@ -1284,7 +1277,7 @@ export class SavedCommand {
     const html = items.length
       ? items.map((h, i) => {
         const when = h.ts ? Dating.of(lang).dateTime(h.ts) : "";
-        return `<div class="cmd-history-item"><code class="cmd-history-cmd">${escapeHtml(h.command || "")}</code>`
+        return `<div class="cmd-history-item"><code class="cmd-history-cmd">${escapeHtml(h.shown || "")}</code>`
           + `<div class="cmd-history-row"><span class="cmd-history-when">${escapeHtml(when)}</span>`
           + `<button type="button" class="cmd-history-revert" data-cmd-revert="${i}">${CaravanIcon.html("undo")} ${escapeHtml(t("cmdHistoryRevert"))}</button></div></div>`;
       }).join("")

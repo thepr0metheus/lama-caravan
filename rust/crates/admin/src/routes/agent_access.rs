@@ -2,14 +2,17 @@
 
 use super::agent_tools::AgentTools;
 use crate::app::App;
+use crate::domain::agent_assembly::{FleetView, KeptAssembly};
 use crate::domain::engine_catalog::EngineCatalog;
 use crate::domain::param_groups::ParamGroups;
 use crate::fleet::reports::FleetReads;
 use crate::models::stores::StoreRegistry;
 use crate::store::agent_access::{AgentIdentity, AgentRequest, AuditQuery};
+use crate::store::topology::Topology;
 use crate::web::{Exchange, Routes};
-use rules::AppError;
+use rules::{AppError, Coerce};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 /// Agent access and account administration.
 pub struct AgentAccessRoutes;
@@ -55,9 +58,9 @@ impl AgentAccessRoutes {
     }
 
     fn resources(app: &App) -> Value {
-        let hosts = FleetReads::of(app)
-            .hosts()
-            .into_iter()
+        let machines = FleetReads::of(app).hosts();
+        let hosts = machines
+            .iter()
             .filter_map(|host| {
                 let id = host.get("id")?.as_str()?;
                 let gpus: Vec<Value> = host
@@ -87,7 +90,23 @@ impl AgentAccessRoutes {
             .into_iter()
             .map(|store| json!({"id": store.id, "name": store.name, "role": store.role}))
             .collect();
-        json!({"hosts": hosts, "engines": engines, "groups": groups, "stores": stores})
+        json!({"hosts": hosts, "engines": engines, "groups": groups, "stores": stores, "assemblies": Self::assemblies(app, machines)})
+    }
+
+    /// The kept assemblies, each as a grant to start it names it: its machine, engine, model and cards, worked out as a start works them
+    /// out (`KeptAssembly`), so that the page gives the right without guessing where an assembly lands. One whose cards cannot be told
+    /// says its machine and its cell alone: a right to stop it takes no more. The slots are copied out first, so that no reading of a
+    /// machine's cards waits under the lock of the settings.
+    fn assemblies(app: &App, machines: Vec<Value>) -> Vec<Value> {
+        let slots = app.admin.read(|doc| Topology::slots_in(doc).cloned()).unwrap_or_default(); // absent-ok: a document without slots keeps no assembly
+        let kept = slots.iter().filter(|(_, slot)| slot.is_object());
+        let cells: Vec<(String, String)> = kept.map(|(id, slot)| (id.clone(), Coerce::stripped(slot.get("hostId")))).collect();
+        let view = FleetView::new(machines, Arc::default(), slots);
+        let named = |(cell, host): (String, String)| match KeptAssembly::of(&view, &app.runners, &cell) {
+            Ok(kept) => kept.assigned(),
+            Err(_) => json!({"cellId": cell, "hostId": host}),
+        };
+        cells.into_iter().map(named).collect()
     }
 
     /// `agentId`, `operationId`, `engineId`, `hostId`: each one said narrows the journal to the events that name it (#390).

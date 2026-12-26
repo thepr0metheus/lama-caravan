@@ -310,7 +310,7 @@ fn without_the_grant_an_agent_has_no_model_tool_and_a_call_is_refused_in_words_b
     let (status, refused) = stand.as_agent(&token, "GET", &format!("{FILES}?storeId=local&repo={REPO}"), None);
     assert_eq!((status, refused["code"].clone()), (403, json!("insufficient_scope")));
     let words = refused["error"].as_str().unwrap();
-    assert!(words.contains("models.download") && words.contains("«local»") && words.contains("Agent accounts"), "{words}");
+    assert!(words.contains("models.download") && words.contains("«local»") && words.contains("System → Agents"), "{words}");
     let (status, refused) = stand.download(&token, "local", &["m-Q4_K_M.gguf"]);
     assert_eq!((status, refused["code"].clone()), (403, json!("insufficient_scope")));
     assert!(stand.hub.asked().is_empty(), "negative: a refused request asks the hub nothing: {:?}", stand.hub.asked());

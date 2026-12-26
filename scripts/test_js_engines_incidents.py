@@ -18,7 +18,7 @@ from _node import find_node, probe_args
 ROOT = Path(__file__).resolve().parent.parent
 
 STUBS = ("i18n,topology-nodes,topology-render,topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,"
-         "system-panels,onboarding,topology-dnd,canvas,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
+         "onboarding,topology-dnd,canvas,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
 
 
 class EnginesIncidentsPins:

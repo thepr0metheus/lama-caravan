@@ -47,7 +47,7 @@ class AgentToken:
         else:
             token = os.environ.get(cls.ENV, "").strip()
         if not token.startswith(cls.PREFIX):
-            raise ValueError("No agent token: pass --token-file or set CARAVAN_AGENT_TOKEN to the token System → Security issued.")
+            raise ValueError("No agent token: pass --token-file or set CARAVAN_AGENT_TOKEN to the token System → Agents issued.")
         return token
 
 

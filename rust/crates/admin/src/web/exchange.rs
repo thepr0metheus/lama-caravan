@@ -1,10 +1,13 @@
 //! One request and its answer. The answer is written to the socket as it is made: a body may be a file too large to hold.
 
 use super::gzip::Gzip;
+use super::held::Held;
 use super::parsed::Parsed;
+use crate::config::shown::viewer::ViewerSight;
 use crate::store::agent_access::AgentIdentity;
 use rules::{AppError, ClientAddress, Coerce, PythonJson};
 use serde_json::Value;
+use std::borrow::Cow;
 use std::io::{BufReader, ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::os::unix::fs::MetadataExt;
@@ -26,39 +29,10 @@ pub struct Exchange<'conn> {
     responded: bool,
     /// The agent proved by the HTTP guard for this request.
     pub(crate) agent: Option<AgentIdentity>,
+    /// What of an answer is hidden from the one who asks; none for who reads it whole. The guard says it, and until it has, much is (#772).
+    sight: Option<ViewerSight>,
     /// What the journal of actions keeps of this exchange: none for every request that is not one of its routes (issue #488).
     held: Option<Held>,
-}
-
-/// What the journal of actions keeps of one exchange: what the route was given, and what it answered. Both are needed because many of
-/// these routes answer 200 with `ok: false`: only the answer says whether the action went (issue #488).
-#[derive(Debug, Default)]
-pub struct Held {
-    /// The moment the request was asked: the journal's record is dated then, not when the answer was written — a job the request
-    /// started may have changed the clock, and its seconds are not the request's.
-    pub at: i64,
-    /// Only the public target of the request.
-    pub target: Value,
-    /// The status of the answer, where an answer started.
-    pub status: Option<u16>,
-    /// Only the outcome fields of a JSON answer.
-    pub answer: Option<Value>,
-}
-
-impl Held {
-    /// Only the outcome of an answer is recorded: whether it went, its job, and a refusal in one word — never a route's diagnostic.
-    pub(crate) fn capture(&mut self, payload: &Value) {
-        let mut public = serde_json::json!({});
-        for key in ["ok", "jobId"] {
-            if let Some(field) = payload.get(key) {
-                Coerce::put(&mut public, key, field.clone());
-            }
-        }
-        if payload.get("error").is_some_and(|error| !error.is_null()) {
-            Coerce::put(&mut public, "error", super::journal::Journalled::refusal(&self.target));
-        }
-        self.answer = Some(public);
-    }
 }
 
 impl<'conn> Exchange<'conn> {
@@ -74,7 +48,35 @@ impl<'conn> Exchange<'conn> {
         server_word: &'conn str,
     ) -> Self {
         let parsed = Parsed::of(&head.target);
-        Self { head, parsed, source, out, peer, now, server_word, close: false, responded: false, agent: None, held: None }
+        Self {
+            head,
+            parsed,
+            source,
+            out,
+            peer,
+            now,
+            server_word,
+            close: false,
+            responded: false,
+            agent: None,
+            sight: Some(ViewerSight::default()),
+            held: None,
+        }
+    }
+
+    /// What the one who asks reads of the answers, as the guard found it: every one whole (`None`), or this one with its secrets hidden.
+    pub(crate) fn reads_by(&mut self, sight: Option<ViewerSight>) {
+        self.sight = sight;
+    }
+
+    /// Whether something of the answer is hidden from the one who asks: the picture it holds is then another one, and has a version of its own.
+    pub(crate) fn reads_less(&self) -> bool {
+        self.sight.is_some()
+    }
+
+    /// `payload` as the one who asks reads it.
+    fn seen<'answer>(&self, payload: &'answer Value) -> Cow<'answer, Value> {
+        self.sight.as_ref().map_or(Cow::Borrowed(payload), |sight| Cow::Owned(sight.seen(payload)))
     }
 
     /// A field of the request's head, as text.
@@ -180,7 +182,7 @@ impl<'conn> Exchange<'conn> {
         if let Some(held) = &mut self.held {
             held.capture(payload);
         }
-        self.send_json_text(PythonJson::indented_letters(payload), status, &[]);
+        self.send_json_text(PythonJson::indented_letters(&self.seen(payload)), status, &[]);
     }
 
     /// A request to the agent API must prove a valid bearer token.
@@ -196,12 +198,12 @@ impl<'conn> Exchange<'conn> {
     /// A JSON answer of 200 with no indentation: for the board's picture, which a page reads every second and a half. Its indentation
     /// made 1.64 MB of the live 0.73 MB (2026-11-14, issue #85): built, zipped and parsed again on every read of every tab.
     pub fn ok_compact(&mut self, payload: &Value) {
-        self.send_json_text(PythonJson::compact_letters(payload), 200, &[]);
+        self.send_json_text(PythonJson::compact_letters(&self.seen(payload)), 200, &[]);
     }
 
     /// The same with its entity tag (`ETag`): a page that holds this version asks again with it, and is answered `not_modified`.
     pub fn ok_compact_tagged(&mut self, payload: &Value, tag: &str) {
-        self.send_json_text(PythonJson::compact_letters(payload), 200, &[("ETag", tag.to_string())]);
+        self.send_json_text(PythonJson::compact_letters(&self.seen(payload)), 200, &[("ETag", tag.to_string())]);
     }
 
     /// 304: what the asker holds under `tag` is what there is. No body; nothing is kept by a cache either way, for the page keeps its

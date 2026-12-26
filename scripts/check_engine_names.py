@@ -156,9 +156,9 @@ class Why:
                     "on the board and on /engines by the owner's word of 07.12.2026 (#425, #426 and #431 closed as not needed)")
     LLAMA_TREE = ("where llama.cpp's server lies in a version's folder and in PrismML's release: the format has no field for where a "
                   "version's server lies and gets none (#404 closed as not needed 06.12.2026), so the class says the path")
-    VLLM_BEFORE = ("the vLLM venv of before (~/vllm-venv), its update job, its routes (/api/vllm, /api/fleet/vllm) and its panel on "
-                   "/system: machines still run on it, and by the owner's word of 07.12.2026 the code serving them stays in the scout, "
-                   "on the controller and on /system (#425, #426 and #432 closed as not needed)")
+    VLLM_BEFORE = ("the vLLM venv of before (~/vllm-venv), its update job, its routes (/api/vllm, /api/fleet/vllm): machines "
+                   "still run on it, and by the owner's word of 07.12.2026 the code serving them stays in the scout and on the "
+                   "controller (#425, #426 and #432 closed as not needed). Its panel left /system with #768: vLLM is put in on /engines")
     PRISM_BEFORE = ("PrismML's runtime of before: the archive picked by platform, fetched at a cell's first start, the arguments checked "
                     "by its help — machines still run on it, and by the owner's word of 07.12.2026 the runtime stays in the scout and on "
                     "the controller (#425, #426 and #431 closed as not needed). The format gets no archive by platform: the owner closed "
@@ -358,7 +358,6 @@ STILL_NAMED = [
     StillNamed("static/js/model-disk.js", "strata", Why.STRATA_COPIES, at=('data-t="node-strata"',)),
     StillNamed("static/js/model-jobs.js", "llama-server", Why.DEFAULT, at=('? "custom" : "llama-server"',)),
     StillNamed("static/js/model-deletion.js", "strata", Why.STRATA_COPIES, at=("this.said.strata",), was="static/js/models-page.js"),
-    StillNamed("static/js/system-panels.js", "vllm", Why.VLLM_BEFORE),
     # The card of a cell was one function of topology-nodes.js (#687): its engine words stand in one class, `BoardEngines`, and the files of the card ask it.
     StillNamed("static/js/board-engines.js", "llama-server prism seamless translate vllm", Why.NODE, was="static/js/topology-nodes.js"),
 ]

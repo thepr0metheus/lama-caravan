@@ -41,7 +41,7 @@ from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 from _contract import Contract  # noqa: E402
 
-STUBS = ("topology-render,topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,system-panels,"
+STUBS = ("topology-render,topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,"
          "onboarding,topology-dnd,canvas,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
 
 PREAMBLE = r"""
@@ -932,6 +932,21 @@ PINS += [
      '["gemma-chat",""]',
      'MODEL_NAME (1.3.507) — имя ячейки на входе машины, у любого раннера; negative: у ячейки его нет — поле пустое, а не имя, '
      'оставшееся от другой ячейки, и не алиас'),
+    # Issue #772: the form writes a value into its field past the markup, where the page says every other hidden value.
+    ('a_viewer_s_form_says_hidden_in_the_reader_s_language',
+     ' const I = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href);',
+     'await (async () => { const box = (id) => ({ id: "tr-" + id, tagName: "INPUT", type: "text", value: "" }), names = ["API_KEY", "COMMAND", "ENV", "EXTRA_ARGS", "MODEL_NAME"];'
+     ' const open = (config) => { const boxes = Object.fromEntries(names.map((name) => ["tr-" + name, box(name)]));'
+     ' F({ ...boxes, "tr-envFields": { style: {}, querySelectorAll: () => [boxes["tr-API_KEY"], boxes["tr-EXTRA_ARGS"]] } });'
+     ' try { le.applyConfigToForm(config, "tr-"); } catch (e) {} return names.map((name) => boxes["tr-" + name].value); };'
+     ' const config = { API_KEY: "‹hidden›", COMMAND: "bash ‹hidden›", ENV: "HF_TOKEN=‹hidden›\\nDEVICE=cuda", EXTRA_ARGS: "‹hidden›", MODEL_NAME: "gemma-chat" }, held = { ...config };'
+     ' try { await I.setLang("ru"); return [open(config), JSON.stringify(config) === JSON.stringify(held), open({ API_KEY: "k", COMMAND: "bash a.sh", ENV: "A=1" })]; }'
+     ' finally { await I.setLang("en"); } })()',
+     json.dumps([["скрыто\u2063", "bash скрыто\u2063", "HF_TOKEN=скрыто\u2063\nDEVICE=cuda", "скрыто\u2063", "gemma-chat"], True, ["k", "bash a.sh", "A=1", "", ""]],
+                ensure_ascii=False),
+     "a hidden value stands in its field by the word of the page's language with the sign nobody sees behind it (HiddenWords.SIGN), and what may be read stands as it is; "
+     "the record itself is not written over; "
+     "negative: a form with nothing hidden is the build's own words"),
     # The speculation switch says whether the start speculates, by the builder's rule (cell-plan.js CellDraft, 2026-11-07).
     ('spec_switch_opens_as_the_start_speculates',
      '',
@@ -2088,16 +2103,34 @@ PINS += [
      json.dumps([_said("cmdNotSavedYet"), _said("cmdNotSavedYet")], ensure_ascii=False),
      "negative: a cell saved with no command, and a form of a cell the board shows no row of, say «not saved yet» — never a blank box"),
     ('saved_history_rows_with_their_revert_buttons_escaped',
-     _SAVED_PAGE + ' holds({ savedCommand: "x", commandHistory: [{ command: "bash a.sh && echo <b>", ts: 1700000000 }, { command: "bash b.sh" }] });',
+     _SAVED_PAGE + ' holds({ savedCommand: "x", commandHistory: [{ command: "bash a.sh && echo <b>", shown: "bash a.sh && echo <b>", ts: 1700000000 },'
+     ' { command: "bash b.sh", shown: "bash b.sh" }] });',
      '(() => { try { le.renderCommandCellPreview("tr-"); return [hist.innerHTML.includes("bash a.sh &amp;&amp; echo &lt;b&gt;"),'
      ' hist.innerHTML.includes("<b>"), (hist.innerHTML.match(/data-cmd-revert=/g) || []).length]; } finally { letGo(); } })()',
      json.dumps([True, False, 2]),
      "positive: every command of the history is a row with its own ⟦undo⟧ button (no date for a record that has none); negative: a command is "
      "escaped — its markup is text, not the page's"),
+    # Issue #772: a command of the history may hold a key. The row shows the line as the controller shows it, and ↺ puts the whole command back.
+    ('saved_history_shows_a_line_without_its_key_and_gives_the_command_back_whole',
+     _SAVED_PAGE + ' const press = []; hist.querySelectorAll = () => [{ dataset: { cmdRevert: "0" }, addEventListener: (_, go) => press.push(go) }];'
+     ' holds({ savedCommand: "x", commandHistory: [{ command: "run --api-key made-up", shown: "run --api-key ••••", env: "A=1", ts: 1700000000 }] });'
+     ' const typed = document.getElementById("tr-COMMAND");',
+     '(() => { try { le.renderCommandCellPreview("tr-"); const html = hist.innerHTML; press[0]();'
+     ' return [html.includes("run --api-key ••••"), html.includes("made-up"), typed.value]; } finally { letGo(); } })()',
+     json.dumps([True, False, "run --api-key made-up"], ensure_ascii=False),
+     "positive: the row shows the line with the dots in the key's place; negative: the key is not on the page; ↺ gives the form the command it was"),
+    ('saved_command_of_a_viewer_says_hidden_in_the_reader_s_language',
+     _SAVED_PAGE + ' holds({ savedCommand: "bash ‹hidden›", commandHistory: [{ command: "‹hidden›", shown: "‹hidden›", ts: 1700000000 }] });'
+     ' const I = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href);',
+     'await (async () => { try { await I.setLang("ru"); le.renderCommandCellPreview("tr-"); return [line.textContent, hist.innerHTML.includes(">скрыто\\u2063<"),'
+     ' hist.innerHTML.includes("hidden")]; } finally { await I.setLang("en"); letGo(); } })()',
+     json.dumps(["bash скрыто\u2063", True, False], ensure_ascii=False),
+     "a viewer's page says the hidden part of the saved command, and a row of the history, by a word of its language; negative: the mark itself is on "
+     "neither"),
     # A panel that is drawn only when what it says has changed must count the words among what it says: a history whose draw is known by its records alone would
     # keep «revert» in English on a page that went to Russian (the page redraws the aside on a language change).
     ('saved_history_is_drawn_again_in_the_language_the_page_changes_to',
-     _SAVED_PAGE + ' holds({ savedCommand: "x", commandHistory: [{ command: "bash a.sh", ts: 1700000000 }] });'
+     _SAVED_PAGE + ' holds({ savedCommand: "x", commandHistory: [{ command: "bash a.sh", shown: "bash a.sh", ts: 1700000000 }] });'
      ' const I = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href);',
      'await (async () => { try { le.renderCommandCellPreview("tr-"); const en = hist.innerHTML; await I.setLang("ru"); le.renderCommandCellPreview("tr-");'
      ' const ru = hist.innerHTML; return [en.includes("⟦undo⟧ " + ' + json.dumps(_said("cmdHistoryRevert")) + '), ru.includes("⟦undo⟧ " + I.t("cmdHistoryRevert")),'

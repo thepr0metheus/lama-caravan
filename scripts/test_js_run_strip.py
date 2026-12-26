@@ -14,7 +14,10 @@ How it looks and what the mouse, the keys and two minutes do to it in a browser:
 
 Run: python3 scripts/test_js_run_strip.py
 """
+import json
+
 from _js_pins import run
+from test_js_hidden_words import HIDDEN
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
@@ -231,6 +234,10 @@ PINS = [
     ("markup_escaped", "", """(() => { const strip = new RunStrip(dayOf({ runs: [ran('<i id="x">', at(1, 0), at(1, 5), { name: '<b>"n"</b>' })] }), { id: '"><u>', cards: [1], cells: [] }, { times: times() }), html = strip.html({ group: '"><u>', key: strip.marks[0].key });
          return [/<u>|<b>"|<i id/.test(html), html.includes("&lt;b&gt;&quot;n&quot;&lt;/b&gt;")]; })()""",
      '[false,true]', "имя из журнала и номера — текст, а не разметка"),
+    ("hidden_word", "", """await each(() => { const strip = new RunStrip(dayOf({ runs: [ran("gone", at(1, 0), at(1, 5), { name: "serve ‹hidden›" })] }), GROUP, { buildOf, times: times() }), light = { group: "g1", key: strip.marks[0].key }, el = drawn("g1");
+         strip.write(el, light); return [strip.runs[0].of.name, String(/‹hidden›/.test(strip.html(light) + el.querySelector(".run-line b").title + Object.values(el.attrs).join(" ")))]; })""",
+     json.dumps({lang: [f"serve {word}", "false"] for lang, word in HIDDEN.items()}, ensure_ascii=False, separators=(",", ":")),
+     "имя, часть которого видит только администратор: слово на языке страницы стоит и в строке, и в подсказке, и в словах для чтения вслух"),
     ("within_a_minute", "", """[at(22, 13, 0), at(22, 13, 59), at(22, 14, 0)].map((now) => stripOf(new RunDay({ answer: answer({ since: at(17, 30) }), at: now }, { ...HERE, lastSeen: now }, now)).parts(null)).map((parts, i, all) => parts === all[0])""",
      '[true,true,false]', "полоса двигается по целым минутам: внутри минуты её разметка та же, и писать нечего; левый край первого дня тоже стоит"),
 

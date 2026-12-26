@@ -17,8 +17,10 @@ use std::time::Duration;
 
 mod credits;
 mod night;
+mod refusal;
 pub use credits::CabinetCredits;
 pub use night::NightDiscounts;
+pub use refusal::CabinetRefusal;
 
 /// Where the cabinet's gateway stands, and where a session says who it belongs to.
 const GATEWAY_URL: &str =

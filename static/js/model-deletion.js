@@ -74,7 +74,10 @@ class DeletionAnswer {
 }
 
 export class ModelDeletion {
-  /** `page`: rows() — what is picked, as its list has it now; refresh() — reads that list again; ask({head, lines, paths}) — whether to go on;
+  /** What `ask` answers where what the question named is another by the answer: nobody agreed to that, so it is asked about again. */
+  static ANOTHER = "another";
+
+  /** `page`: rows() — what is picked, as its list has it now; refresh() — reads that list again; ask({head, lines, paths}) — whether to go on, or ANOTHER;
    *  tell({head, lines, paths, ok}) — a window with nothing to answer, until it is closed; toast(words); failed(error) — a request the controller refused; and
    *  `button`, the press the deletion was asked from. */
   constructor(page) { this.page = page; }
@@ -83,11 +86,14 @@ export class ModelDeletion {
     for (let head = ""; await this.once(head);) head = t("gcListChanged");
   }
 
-  /** One question and its request. True where the controller refused because of an assembly the question did not name: it is to be asked again. */
+  /** One question and its request. True where it is to be asked again: the controller refused because of an assembly the question did not name, or the page has seen that what it
+   *  named is another by now. */
   async once(head) {
     const plan = new DeletionPlan(this.page.rows());
     if (!plan.files.length) return void this.page.tell(plan.notice());
-    if (!(await this.page.ask(plan.question(head)))) return false;
+    const yes = await this.page.ask(plan.question(head));
+    if (yes === ModelDeletion.ANOTHER) return true;
+    if (!yes) return false;
     const { said, error } = await this.send(plan), drawn = this.page.refresh();
     if (said) new DeletionAnswer(said).say(this.page);
     else if (isUnanswered(error)) await this.unanswered(error);
@@ -116,7 +122,7 @@ export class ModelDeletion {
   }
 }
 
-/** The same in the window and the toast that /models and /system share; /hf has its own (hf-dialog.js). `rows`, `refresh` and `button` as above. */
+/** The same in the shared window and toast, for /models; /system and /hf have windows of their own (free-space-window.js, hf-dialog.js). `rows`, `refresh` and `button` as above. */
 export class DialogDeletion extends ModelDeletion {
   constructor({ rows, refresh, button }) {
     super({

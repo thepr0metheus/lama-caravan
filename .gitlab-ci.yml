@@ -155,8 +155,8 @@ rust:
       # A new lock or a new compiler starts a new cache: the old build is not restored into one it does not fit.
       # So does a new prefix, for a build that keeps its files elsewhere: every archive would carry the old ones for good, the test
       # artifacts of before #691, the scout's folder of before #759, the controller's test programs in the compiler's own 16 parts and the
-      # one with all of its tests, and the release programs with the whole optimisation (#759).
-      prefix: rust-line-tables-scout-apart-64-parts-two-halves-light-release
+      # one with all of its tests or with their lines, and the release programs with the whole optimisation (#759).
+      prefix: rust-scout-apart-64-parts-two-halves-light-release-bare-controller
       files:
         - rust/Cargo.lock
         - rust/rust-toolchain.toml
@@ -168,17 +168,20 @@ rust:
     - python3 scripts/ci_rust_cache.py prepare
     - cd rust
     - cargo fmt --all -- --check
-    - cargo clippy --locked --workspace --all-targets -- -D warnings
-    # Only these three commands change the test profile. Keep assertions and test selection intact. The three settings are for the 4 GiB of
-    # this job's place: no debug information but the source lines (#691), the controller compiled for its tests in 64 parts, not 16, and 8
-    # heaps for all the threads of its tests (#759). What each of them saves: docs/rust-code.md.
+    # Clippy reads the controller's tests in the same two halves as the commands below build them (#759), and refuses what no test of either
+    # calls: scripts/ci_clippy.py. First the program itself, on a crate the size of a hand: this compiler has to say what it counts on.
+    - python3 ../scripts/test_ci_clippy.py Compiler
+    - python3 ../scripts/ci_clippy.py
+    # Only these three commands change the test profile. Keep assertions and test selection intact. The four settings are for the 4 GiB of
+    # this job's place: no debug information but the source lines (#691), the controller compiled for its tests in 64 parts, not 16, with not
+    # even the lines, and 8 heaps for all the threads of its tests (#759). What each of them saves: docs/rust-code.md.
     # The controller's tests are built in two halves, never at the same time: one compiler holds the program and half of its tests, not all of
     # them (#759). The first command builds the program and runs nothing: left to the second, it would be compiled beside the first half, and the
     # two together hold more than either half alone. The second runs every other test too. That no test is in neither half:
     # scripts/check_test_halves.py.
-    - MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace --no-run --test '*' --features admin/half_one --config profile.test.package.admin.codegen-units=64
-    - MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace --features admin/half_one --config profile.test.package.admin.codegen-units=64
-    - MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked -p admin --lib --features half_two --config profile.test.package.admin.codegen-units=64
+    - MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace --no-run --test '*' --features admin/half_one --config profile.test.package.admin.codegen-units=64 --config profile.test.package.admin.debug=false
+    - MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace --features admin/half_one --config profile.test.package.admin.codegen-units=64 --config profile.test.package.admin.debug=false
+    - MALLOC_ARENA_MAX=8 CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked -p admin --lib --features half_two --config profile.test.package.admin.codegen-units=64 --config profile.test.package.admin.debug=false
     # The two release builds at the same time (#759): one after the other they took about 160 s and 45 s. Two cargo commands on one build
     # folder wait for each other, so the scout's has a folder of its own, inside the one the cache keeps. What it says stands whole after
     # the words of the other. Either one that failed fails the job, once both have ended.

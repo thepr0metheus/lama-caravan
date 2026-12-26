@@ -63,7 +63,7 @@ def ru(key, **kw):
     return _said(RU, key, kw)
 
 
-STUBS = ("topology-render,topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,system-panels,"
+STUBS = ("topology-render,topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,"
          "onboarding,topology-dnd,canvas,usage-stats,dialog-llamas,models-page,system-page,onboarding-tours")
 
 PREAMBLE = r"""
@@ -1713,7 +1713,7 @@ PINS += [
     ('aside_history_follows_the_board_row',
      _aside(),
      '(() => { const f = rc.CELL_FORM; board("bash run.sh a", []); f.followBoard(); const empty = [hist.html.includes("cmd-history-empty"), log.history.length];'
-     ' board("bash run.sh a", [{ command: "bash run.sh --old", ts: 1700000000 }]); f.followBoard(); const kept = log.history.length;'
+     ' board("bash run.sh a", [{ command: "bash run.sh --old", shown: "bash run.sh --old", ts: 1700000000 }]); f.followBoard(); const kept = log.history.length;'
      ' f.followBoard(); f.followBoard(); return [empty, hist.html.includes("bash run.sh --old"), hist.html.includes(\'data-cmd-revert="0"\'),'
      ' kept, log.history.length]; })()',
      json.dumps([[True, 1], True, True, 2, 2]),

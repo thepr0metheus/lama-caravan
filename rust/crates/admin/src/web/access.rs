@@ -50,12 +50,20 @@ impl RouteAccess {
     ];
     const MACHINE_POST: [&'static str; 1] = ["/api/topology/client-heartbeat"];
     const VIEWER_POST: [&'static str; 1] = ["/api/auth/logout"];
-    const ADMIN_GET: [&'static str; 7] = [
+    const LINE: &'static str = "/api/llama-command-preview";
+    const ADMIN_GET: [&'static str; 14] = [
         "/api/agent-proxies/raw",
         "/api/aliases/lines",
         "/api/cell-live",
+        "/api/cell-log",
         "/api/cell-talk/message",
+        "/api/cloud-accounts/cabinet-pair-status",
+        "/api/cloud-accounts/models",
+        "/api/cloud-accounts/oauth/status",
+        "/api/cloud-accounts/subscription-models",
+        "/api/engine-ids/adapter/file",
         "/api/journal",
+        "/api/monitor/btop",
         "/api/script-preview",
         "/api/settings/export",
     ];
@@ -124,13 +132,15 @@ impl RouteAccess {
         "/api/engine-ids/install-brief",
         "/api/engine-ids/preview",
         "/api/engine-moves/preview",
-        "/api/llama-command-preview",
+        Self::LINE,
         "/api/model-stores/moves/cancel",
         "/api/parse-extra-args",
         "/api/queue-thresholds/recalc",
         "/api/topology/scout/scan",
         "/api/topology/server-cell/same-assembly",
     ];
+    /// The addresses of the accounts and their passwords.
+    const ACCOUNTS: &'static str = "/api/auth/";
     /// The read-only role (`store::auth`): the one this table holds back.
     const VIEWER: &'static str = "viewer";
 
@@ -157,7 +167,8 @@ impl RouteAccess {
     }
 
     /// Whether a viewer account may call `method path`: it is read-only, and of the reads `ADMIN_GET` holds back some give keys away — the raw routes file
-    /// the clients', `/api/settings/export` all of them, the accounts too — and `/api/script-preview` the text of a file its caller names.
+    /// the clients', `/api/settings/export` all of them, the accounts too, the pairing of an account its code — and some a text that may hold one: a
+    /// build's log, an adapter's file, a file the caller names (`/api/script-preview`). What a viewer may read has its keys hidden (`ViewerSight`).
     pub fn viewer_may(method: &str, path: &str) -> bool {
         if matches!(Self::kind(method, path), Access::Admin | Access::Agent) {
             return false;
@@ -165,11 +176,22 @@ impl RouteAccess {
         (method == "GET" && !Self::ADMIN_GET.contains(&path)) || (method == "POST" && Self::VIEWER_POST.contains(&path))
     }
 
+    /// Whether `method path` asks for something to read: a `GET`, and the line of a build, which is asked for by a `POST` as the build is its body.
+    pub fn reads(method: &str, path: &str) -> bool {
+        method == "GET" || (method == "POST" && path == Self::LINE)
+    }
+
     /// Whether `method path` is a person's or an agent's edit: any request of theirs that is no GET, unless the table names it. A route the table
     /// does not know yet is an edit. A machine's report and what a caller without an account sends are none.
     pub fn edits(method: &str, path: &str) -> bool {
         let theirs = !matches!(Self::kind(method, path), Access::Public | Access::Machine);
         theirs && method != "GET" && !(method == "POST" && Self::NO_EDIT_POST.contains(&path))
+    }
+
+    /// Whether `method path` keeps what it is sent in the place of what its sender has read, so that a mark read in the place of a key may come back in it
+    /// (`SentBack`): an edit, but for the accounts', whose passwords are read by nobody and may be any words.
+    pub fn saves(method: &str, path: &str) -> bool {
+        Self::edits(method, path) && !path.starts_with(Self::ACCOUNTS)
     }
 
     /// Whether an account of `role` may call `method path` once its session is good: a viewer what `viewer_may` lets it, any other

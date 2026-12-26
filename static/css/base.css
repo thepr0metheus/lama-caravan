@@ -194,7 +194,7 @@ html:not([data-board-view="machine"]) .topbar-back[data-view-only="machine"] { d
 
 /* «LAMA CARAVAN» stays on one line, and its box does not give way (issue #89): in a full bar the grid gave the brand less than it needs
    and the two boxes that could give, the name and the version, gave — the name went onto two lines, the version was cut. Unshrinkable, the
-   brand is given its whole width; the version chip says the version alone (system-panels.js), so the brand needs 323 px on a machine's page,
+   brand is given its whole width; the version chip says the version alone (version-chip.js), so the brand needs 323 px on a machine's page,
    and every width measured on the stand keeps it whole with the document no wider than the window. */
 .brand-name-wrap {
   display: flex;
@@ -249,7 +249,6 @@ h2 {
 }
 
 .title-with-tip,
-.button-with-tip,
 .label-with-tip {
   display: inline-flex;
   align-items: center;
@@ -259,10 +258,6 @@ h2 {
 
 h2.title-with-tip {
   display: flex;
-}
-
-.button-with-tip {
-  gap: 5px;
 }
 
 .label-with-tip {

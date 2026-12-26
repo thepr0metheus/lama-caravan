@@ -10,7 +10,7 @@ use crate::proxies::stats::ProxyStats;
 use crate::proxies::token_history::TokenHistory;
 use files::AtomicFile;
 use plumbing::Ticking;
-use rules::{AppError, Coerce};
+use rules::{AppError, Coerce, OwnRefusal};
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -38,7 +38,7 @@ pub struct MonitorSampler<'app> {
 }
 
 impl<'app> MonitorSampler<'app> {
-    const SLIM_ITEM_FIELDS: [&'static str; 24] = [
+    const SLIM_ITEM_FIELDS: [&'static str; 25] = [
         "id",
         "label",
         "port",
@@ -56,6 +56,7 @@ impl<'app> MonitorSampler<'app> {
         "firstByteMs",
         "error",
         "errorKind",
+        OwnRefusal::MARK,
         "queuedMs",
         "upstream",
         "upstreamHost",

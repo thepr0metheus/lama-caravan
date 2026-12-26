@@ -142,7 +142,7 @@ fn one_model_after_another_on_a_card_are_two_runs() {
         "the first ended before the second began on its card"
     );
     let day = rig.day();
-    let first = json!({"cellId": "c1", "name": "Sierra-9B-GGUF", "cards": [0], "from": 99_400, "to": 100_050, "former": false});
+    let first = json!({"cellId": "c1", "name": "Sierra-9B-GGUF", "kept": true, "cards": [0], "from": 99_400, "to": 100_050, "former": false});
     assert_eq!(day["runs"][0], first);
     assert_eq!(day["runs"][1]["cards"], json!([0]), "not found on a card yet: where its settings put it");
     assert_eq!((&day["since"], &day["heard"], &day["speaks"]), (&json!(100_000), &json!(100_060), &json!(180)));
@@ -229,6 +229,8 @@ fn a_start_nobody_saw_run_is_a_run() {
 fn a_run_is_called_as_the_list_of_models_calls_its_model() {
     let rig = Rig::new("machine-runs-names");
     let node = json!({"modelPath": "Tango-4B-GGUF/Tango-4B-Q8_0.gguf"});
+    let line = |words: &str| json!({"modelPath": words});
+    let (one, rooted) = (line("serve --pw ab/cd"), line("/opt/serve --pw ab/cd"));
     let file = |path: &str| Some(json!({"config": {"RUNNER": "llama-server", "MODEL_FILE": path}}));
     let checkpoint = Some(json!({"config": {"RUNNER": "vllm", "VLLM_MODEL": "kestrel/Sierra-9B"}}));
     for (slot, node, name, why) in [
@@ -237,6 +239,8 @@ fn a_run_is_called_as_the_list_of_models_calls_its_model() {
         (file("kestrel/sierra.GGUF"), None, "kestrel", "negative: a file is no repository"),
         (file("/mnt/far/sierra.gguf"), None, "sierra", "a file outside the library"),
         (None, Some(&node), "Tango-4B-GGUF", "no slot: the model its scout says"),
+        (None, Some(&one), "serve --pw ab/cd", "the words of a command are no path: no piece of them stands alone"),
+        (None, Some(&rooted), "/opt/serve --pw ab/cd", "nor of one that begins with a path"),
         (None, None, "cell-c1", "nothing is said of it: its cell"),
     ] {
         assert_eq!(MachineRuns::name_of(&rig.app, slot.as_ref(), node, "c1"), name, "{why}");

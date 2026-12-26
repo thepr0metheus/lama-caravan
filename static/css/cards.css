@@ -1250,7 +1250,7 @@ button.danger {
   color: #fff;
 }
 
-.actions, .button-row {
+.actions {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;

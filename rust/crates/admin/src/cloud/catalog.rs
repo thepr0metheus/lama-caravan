@@ -6,6 +6,7 @@ use super::api::CloudApi;
 use super::call::UpstreamFailure;
 use crate::app::App;
 use files::AtomicFile;
+use plumbing::http_client::HttpError;
 use plumbing::log::Log;
 use regex::{Regex, RegexBuilder};
 use rules::{AppError, Coerce, PythonJson};
@@ -64,6 +65,8 @@ impl<'app> ModelCatalog<'app> {
     const NPM_LATEST_URL: &'static str = "https://registry.npmjs.org/@openai/codex/latest";
     const NPM_ENDPOINT: &'static str = "global:codex-npm";
     const VERSION_VARIABLE: &'static str = "CARAVAN_CODEX_CLIENT_VERSION";
+    /// How the failure of a request began, in a release before `HttpError` stopped saying the address that does not read: it stood behind these words.
+    const ADDRESS_SAID: &'static str = "unknown url type: ";
 
     /// The catalogue of `app`.
     pub fn of(app: &'app App) -> Self {
@@ -192,7 +195,10 @@ impl<'app> ModelCatalog<'app> {
 
     /// What the board says of an endpoint its breaker keeps closed.
     pub fn refusal_words(state: &Value) -> String {
-        let last: String = Coerce::text(state.get("lastError")).chars().take(120).collect();
+        let said = Coerce::text(state.get("lastError"));
+        // The file outlives a release, and these words are read by more people than an address is.
+        let said = if said.starts_with(Self::ADDRESS_SAID) { HttpError::BadAddress(said).to_string() } else { said };
+        let last: String = said.chars().take(120).collect();
         format!("{} failures: {last}", Self::int_of(state, "failCount"))
     }
 

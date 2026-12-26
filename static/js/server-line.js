@@ -205,13 +205,13 @@ export class ServerLine {
     // Said by the same reading as the ⚠ and the error block: the log's lines, not the kind a table of needles guessed from them (issue #161).
     const prevSaid = prevErr ? CellError.classify(prevErr.detail, prevErr.tail) : null;
     const winLog = [
-      failure ? { tone: "bad", title: t("cwLogFailed"), detail: failure.friendly, hint: failure.hint || "", raw: String(s.lastError || "") } : null,
+      failure ? { tone: "bad", title: t("cwLogFailed"), detail: failure.friendly, hint: failure.hint || "", raw: failure.raw } : null,
       isBroken ? { tone: "bad", title: t("cwStateBroken"), detail: "", raw: brokenText } : null,
       prevErr ? { tone: "bad", title: t("cellPrevAttempt"), detail: prevSaid.friendly, hint: prevSaid.hint || "",
-                  raw: String(prevErr.tail || prevErr.detail || "") } : null,
+                  raw: prevSaid.hidden ? "" : String(prevErr.tail || prevErr.detail || "") } : null,
       crash ? { tone: "bad", title: t("cellCrashedChip", { count: String(crash.count) }),
                 detail: t("cwCrashDetail", { at: String(crash.at || "?"), reason: String(crash.reason || "?") }),
-                hint: crash.refused ? errorWords(crash.refused) : "", raw: String(crash.tail || "") } : null,
+                hint: crash.refused ? errorWords(crash.refused) : "", raw: CellError.lines(crash.tail) } : null,
       // Issue #162: what the scout means to do next — which start, and how soon. Said while it is owed; nothing owed is nothing said.
       retryWait ? { tone: "bad", title: t("cwLogRetry"), detail: t("launchRetryTry", { n: String(retryWait.try) }) } : null,
     ].filter(Boolean);

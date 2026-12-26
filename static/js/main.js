@@ -98,7 +98,6 @@ function bindUserChip() {
     try { await api("/api/auth/logout", { method: "POST", body: "{}" }); } catch { /* ignore */ }
     window.location = "/login";
   };
-  $("authLogoutBtn")?.addEventListener("click", doLogout);
   new HeaderMachines({ get: api, words: t }).bind();
   new HeaderFit().start();
   // Header account chip: shown when sign-in is enabled; menu = Security / Log out.

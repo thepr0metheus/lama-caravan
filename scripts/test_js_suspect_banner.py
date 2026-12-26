@@ -40,6 +40,8 @@ import "./_js_globals.mjs";
 import { IconSnapshot } from "./_icon_snapshot.mjs";
 IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
+// The window of the question stands in for itself here: which build of which machine it was opened for (test_js_restore_build_window.py opens the real one).
+globalThis.__stubValues = { "restore-build-window.RestoreBuildWindow": class { constructor(build, host) { this.asked = [build, host]; } open() { globalThis.__opened.push(this.asked); } } };
 const sb = await import(pathToFileURL(process.env.JS_ROOT + "/suspect-banner.js").href);
 const { Page, seen } = await import("./_js_dom.mjs");
 const CAND = { id: "20260920-090000-def5678", commit: "def5678", version: "version: 9900 (def5678)", builtAt: 1789600000, sizeMb: 87 };
@@ -51,8 +53,7 @@ const HOST = { suspect: true, crashes15m: 3, builtAt: 1789996400, currentCommit:
 let page, banner, el;
 const reset = () => { page = new Page('<div id="llamaSuspectBanner" class="llama-suspect-banner" hidden data-t="board-llama-suspect-banner"></div>');
   banner = new sb.LlamaSuspectBanner(); el = page.getElementById("llamaSuspectBanner");
-  globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {}; globalThis.__opened = [];
-  globalThis.__stubReturns = { "system-panels.openRestoreBuildModal": (...a) => { globalThis.__opened.push(a); } }; };
+  globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {}; globalThis.__opened = []; };
 const keys = (rows) => rows.map((r) => [r.hostId, r.key]);
 const rowsOn = () => el.querySelectorAll("[data-t-id]").map((row) => row.dataset.tId);
 const buttons = () => el.querySelectorAll("button");
@@ -141,13 +142,12 @@ PINS = [
     ("restore_on_a_machine",
      "",
      "(() => { const topo = { hostSuspects: [HOST, { ...HOST, hostId: 'box-b', name: 'Box B' }] }; banner.render(el, topo); press(buttons()[0]); return [globalThis.__opened, rowsOn(), wire()]; })()",
-     json.dumps([[["20260920-090000-def5678", {"id": "20260920-090000-def5678", "commit": "def5678",
-                                              "version": "version: 9900 (def5678)", "builtAt": 1789600000, "sizeMb": 87},
+     json.dumps([[[{"id": "20260920-090000-def5678", "version": "version: 9900 (def5678)", "commit": "def5678"},
                    {"hostId": "box-a", "name": "Box A", "version": "version: 9947 (0a0a0a0)"}]], ["box-b"], []]),
-     "«Откатить» у машины — то же окно подтверждения, что в Системе, с машиной и её текущей сборкой; строка уходит сразу, строка другой машины остаётся; на провод ничего — откат только после подтверждения"),
+     "«Откатить» у машины — окно подтверждения с машиной, её текущей сборкой и той, что вернётся; строка уходит сразу, строка другой машины остаётся; на провод ничего — откат только после подтверждения"),
     ("restore_the_last_row",
      "",
-     "(() => { banner.render(el, { hostSuspects: [{ ...HOST, llamaBinaryVersion: undefined }] }); press(buttons()[0]); return [globalThis.__opened.map((a) => a[2]), el.hidden, el.childNodes.length]; })()",
+     "(() => { banner.render(el, { hostSuspects: [{ ...HOST, llamaBinaryVersion: undefined }] }); press(buttons()[0]); return [globalThis.__opened.map((a) => a[1]), el.hidden, el.childNodes.length]; })()",
      json.dumps([[{"hostId": "box-a", "name": "Box A", "version": ""}], True, 0]),
      "окно всегда с машиной — даже когда её версия не сообщена (пустая, а не «сам контроллер»); последняя строка ушла — баннер скрыт и пуст "
      "(живая проверка 2026-09-24: скрытый баннер держал строку, и поиск по data-t находил невидимое)"),
@@ -176,4 +176,4 @@ PINS = [
 
 if __name__ == "__main__":
     sys.exit(run("js suspect-banner", ".probe_js_suspect_banner.tmp.mjs", PREAMBLE, PINS,
-                 stubs="system-panels,topology-render,canvas,topology-dnd,topology-modals,cables,routers,cloud,dialogs"))
+                 stubs="restore-build-window,topology-render,canvas,topology-dnd,topology-modals,cables,routers,cloud,dialogs"))

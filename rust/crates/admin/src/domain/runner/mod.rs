@@ -781,6 +781,8 @@ pub struct RunnerRegistry {
 impl RunnerRegistry {
     /// The runner a config that names none runs on: `llama.cpp`'s own server, whose package is engines/llama-server (#229).
     pub const DEFAULT: &'static str = "llama-server";
+    /// The runner of a command its owner wrote: nothing of the build but that line says what runs.
+    pub const OWN_COMMAND: &'static str = "custom";
 
     /// The list, with the engines' catalog compiled into the program (docs/engine-packages.md). The patterns in it and the packages are
     /// this program's own text.
@@ -865,7 +867,7 @@ impl RunnerRegistry {
             return id;
         }
         let kind = BuildFields::word_in(fields, Field::CELL_KIND.name()).to_lowercase();
-        if kind == "command" { "custom".to_string() } else { Self::DEFAULT.to_string() }
+        if kind == "command" { Self::OWN_COMMAND.to_string() } else { Self::DEFAULT.to_string() }
     }
 
     /// The runner of the list with this id, else of a package added by link that a runner starts — a fork of llama.cpp (#322), a package

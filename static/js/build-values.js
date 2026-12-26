@@ -9,7 +9,7 @@ import { toggleFields } from "./constants.js";
 import { errorWords, t } from "./i18n.js";
 import { IsolatedWords } from "./isolated-words.js";
 import { OwnLine } from "./own-line.js";
-import { api } from "./utils.js";
+import { api, refusedLine } from "./utils.js";
 /** Whether a template takes a value, as the controller checks it (template.rs `check_value`): the same verdict for the same value, pinned
  *  by `contract/build_values.json` («checks»). A refusal is the key of its words and what they name; null is a value the template takes. */
 export class AliasValueCheck {
@@ -668,7 +668,7 @@ export class BuildLineSources {
     try {
       return await api("/api/llama-command-preview", { method: "POST", body });
     } catch (error) {
-      return error.data?.ok === false ? error.data : null;
+      return refusedLine(error);
     }
   }
 

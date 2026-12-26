@@ -140,7 +140,8 @@ that is over:
   (`Unread::no_word`): an empty list, or "no such build", would make its scout forget the build. A scout reads a 503 as a controller that does not
   answer, and goes by the last word it heard. No build is taken from the starts a scout keeps (`KeptCells::adopt_after`): its record is in the file;
 - of a machine's copy the word is `unknown` (`models/unpaired.rs`), and the lists of files say null for who needs a file (`ModelGc::unsay`), with
-  `ownersUnknown`, why. A page counts for unused only what is said to be, `referenced: false`;
+  `ownersUnknown`, why. A page counts for unused only what is said to be, `referenced: false`. `ownersUnknown` is said with no models folder too: the
+  System page hears there that the settings are unread (#768);
 - a move or a rename of files that was under way waits, whole (`Mover::settings_read`): who reads its source, and what names the path, is in the file.
   Its stop is no edit of the settings and is let through;
 - nothing goes by a schedule: those of the assemblies and of the machines' power are in the file.
@@ -259,7 +260,7 @@ board), or once one of them is a day ahead of what the file holds of that sessio
 power forgot them all, and a sign-in in use would have read as one nobody came by). So a plain request writes the file too, and a
 settings import holds the document's lock over both the file and the memory (`replace_document`): a request in between would put
 the accounts of before over the imported ones. There is no command line any more: `POST /api/auth/users`
-(the System page's Security panel) makes an account, changes its role or its password, and deletes it,
+(«People and sign-ins» of the System page) makes an account, changes its role or its password, and deletes it,
 and `POST /api/auth/fleet-token` gives or regenerates the token. The panel lists a session
 under the first 12 characters of its hash and ends one by exactly that id: an empty
 or partial id ends nothing (400 / 404). Each row says whether the request came from it, the device it was made on (`SignInDevice`,
@@ -316,6 +317,61 @@ auto-YaRN recipe from the header of the copy this controller has, `header_path`;
 aliases, #651), `build_local_llama_command` (absolute
 paths + binary), `model_paths` (the three files and a runner's own model folder — vLLM's `VLLM_MODEL` under the models root, or named by its place among the models), `placed_model` (that place when it is found there: the scout brings it, and an HF repo id of the same shape stays vLLM's to fetch), `run_config` (a start's config with that folder where it is now), `no_mmap_mode`, `parse_extra_args`, `is_command_cell`,
 `models_dir_from_config`.
+
+## `config/shown.rs`, `config/shown/`
+
+What the controller says of a line, of settings and of a log that may hold a key (#650, #670, #772; who reads what is in
+[security.md](security.md#who-reads-a-key)). One vocabulary, two readers.
+
+- `secrets.rs`, `SecretSigns` — the signs of a key: the words of a name (`names`), and the places inside a text (`covered`).
+- `key_mask.rs`, `KeyMask` — the same in a command line, word by word, the words a shell would make of it (`ShellSplit::scan`): the spelling and
+  the quotes of the other words stay. An API-key flag takes a list, `bash -c "…"` holds a line in a word.
+- `ShownLine` — dots in the place of each key: the words of a preview (`masked`), a line nobody built here (`text`), the words of an alias's command (`words`),
+  its commands with the values to choose from (`commands`). A line no shell would split is dots whole.
+- `viewer.rs`, `ViewerSight` — an answer as an account that may only read gets it, with `‹hidden›` (`MARK`) in the place of what may hold a key.
+  `ANSWERS` names the addresses, and `PROGRESS` how those of an installation's progress end. `field` is the table: the name of a field, and of the one it stands under, say how it is told. A field of a build's
+  settings that `ConfigFields` does not hold is hidden, but for two: the values by their roles (`roleWords`, which the pages draw a build by) and the cards
+  of its parts (`trainLayout`: numbers, and the mode of a pair). The value of an alias is told where the alias has a command and no word of any names a
+  key: under its id, under its role, and where the row of a build says the word of a role beside its settings (`specType`, `cellMeta.targetLang`).
+- What a person wrote freely (the notes of a build, of a model, of an engine and of the values of an alias, its comment) is told to the same account, but for a key
+  the vocabulary knows (`ShownLine::word`). The path of an engine's health is the mark whole: it may have a parameter that is a key.
+- Of an address (`cloudAccounts[].baseUrl`, the token address of a sign-in, the repository or the archive of an engine) the same account is told where its server is
+  (`BaseUrl::origin`: `https://host:port`), and nothing where that cannot be told for sure. An installation ends in the words of the programs it ran, so its `error` is
+  the mark whole.
+- `viewer/requests.rs`, `OthersWords` — what a request came to, for the same account. A server's words stand in the fields of the caravan's own (`error`,
+  `upstreamErrorBody`, `summary`, an output's `message`), and `rules::OwnRefusal` tells whose a row's are: by its kind, by its event, or by `ownWords`, which the monitor
+  puts beside the words of a request, for it keeps no kind there. The caravan's are told, but for a key in them, and another server's are the mark. A kind another server
+  gave is the mark too, and `UpstreamFailure::summary` gives a server that names its refusal by a word of the caravan's the kind of its status (`http_401`). The web
+  pages of a provider that the board reads the rest of a plan from refuse in the board's words, with the provider's after them: those are left out (`CabinetRefusal`).
+- What a machine names as the model of a run is a file's path, but of a command that only starts it is the first 80 letters of its line, cut wherever they
+  end. One rule tells a path from a piece of a line, `ShownLine::may_be_line`: whitespace, a letter of the shell, `NAME=`, `://`, the beginning of a key, or just as many
+  letters as a machine cuts at, unless the name is of a file of weights. What is not a path for sure is a line. The record of the machine and the journal of
+  the runs keep it with dots (`ShownLine::model`), and a value the cut fell in is dots to its end, whatever its name. The row of a cell the caravan keeps names
+  the model of the cell's own record until the cell runs, and wherever the machine's words may be a line (`TopologyServer::live_facts`). Where no record names a model,
+  neither the row nor a run cuts a name out of such words as out of a path, and a viewer is told the mark. The name of a run no record names is the mark for a viewer whatever it is: a
+  journal an older release wrote may hold a piece of a line there, which nobody can tell from a name.
+- `sent_back.rs`, `SentBack` — the way back. A save with a mark in any of its words is refused before its route is asked, by the path of the field
+  (`values.u-key`), so what is kept under the mark stays: `Server` asks it of each request `RouteAccess::saves` names, every edit but those of the accounts, whose
+  passwords may be any words. The marks are the viewer's, the dots, and the sign a page writes behind its own word for them (`SIGN`). A machine's report is no edit, and
+  the file of the settings goes out and comes back with whatever a release of before let into it.
+- An agent reads whole what its grants let it change, and dots in the place of the keys in the rest: a command offered for an alias by
+  `AgentAliases::may_change`, the commands and the comment of an alias by the same (`AgentAliases::find`). The launch of an engine ID is whole by
+  `engine_ids.write` (`EngineIds::read_by`). Without it a reviewer of adapters reads the line with dots (`ShownLine::text`), and any other agent its program
+  (`ShownLine::program`), as a viewer does. The text of an adapter's file is told whole or not at all (`AgentEngineIdRoutes::OPENS`): a program writes a key
+  down in more ways than a rule could tell.
+
+The door hides, not a route: `Exchange` asks the guard once who reads (`reads_by`) and passes the answer through `ViewerSight::seen` before it is
+written, so a route answers everybody alike, and the picture the readers share is never changed. The picture of `/api/topology` has a version of its own for a
+viewer (`topology/version.rs`, a letter at its end), so neither `304` nor what changed `since` ever mixes the two. `routes/viewer/tests.rs` puts a made-up
+key into every place that may hold one and asks each `GET` of the route table for it: a new address is asked too. The same tests hold the list of the fields
+a viewer reads otherwise than an administrator: a page draws by the rest, so nothing beside them may be hidden.
+`ViewerSight` tells a field it has no row for as it is, so a new one is a decision: open, hidden or told without its keys. `rust/crates/admin/tests/tables/viewer_fields.txt` is the list of
+the fields a viewer reads words in, «what it stands under.its name», one a line and by letters, so two branches that add a field each do not meet in it. A
+key of a table (a build, an alias, a client) is `*` there. The test reads them out of the answers of its own controller and of the kept answers of a whole caravan (`tests/frozen/admin.jsonl`), and does not
+pass on a field that is not in the list, or on a row of the list no answer has any more. After the decision the list is written by one command:
+`CARAVAN_VIEWER_FIELDS_WRITE=1 cargo test -p admin --lib viewer::tests::fields`.
+Owns: the words of a key's name, the first letters of keys, the viewer's table of answers and fields, the list of what it is told.
+Key names: `ShownLine` (`MASK`), `SecretSigns`, `ViewerSight` (`MARK`, `ANSWERS`), `SentBack` (`SIGN`).
 
 ## `domain/runner/`
 
@@ -1023,8 +1079,8 @@ The scout reads the facts (`GET /api/host/driver`) and runs the install; the con
 - An install of the watcher's is its last one (`lastInstall`) once the machine has the package, not when it began. The watcher
   asks about the job every 10 s, for an hour at most, and then looks at the packages (`MachineDriver::how`). If another
   machine answers, the watch ends immediately and leaves `lastInstall` unchanged. The job’s code
-  alone is no answer: under Secure Boot the scout's script goes on after an `apt` that failed and ends with the code of its
-  last command. The next pass comes an interval after that. A controller that starts anew meanwhile forgets the install, and
+  alone is no answer: under Secure Boot the script of an older scout goes on after an `apt` that failed and ends with the code of
+  its last command (`driver_packages.rs` of the scout ends with that of `apt` since #768). The next pass comes an interval after that. A controller that starts anew meanwhile forgets the install, and
   the last one stays the one of before.
 
 `GpuDriver` is the controller's own machine through `MachineScout`: what a request with no `hostId` asks, as before #768.
@@ -2546,7 +2602,9 @@ assembly, and the start a running one counts from. All three read one record, so
   is a line of its own with its owner: the machine's, or the controller's while it has not listened for as long as a report speaks.
 - **The name and the cards** are asked once, as the run begins: its settings may be changed or deleted by its end. The cards are the ones the machine finds the
   process on, all of them, and the ones its settings name until it does. A run of a cell its scout had before this controller kept a record of it
-  (`KeptCells::adopt_after`) is called by its model's file, and by the record from the first report after there is one.
+  (`KeptCells::adopt_after`) is called by its model's file, and by the record from the first report after there is one. Until then the answer says `kept` false: of a
+  command that only starts, a machine says the first letters of its line there. They are its name whole. Out of a report and out of the
+  journal alike the secrets among them are hidden (`ShownLine::model`), and a viewer is told no name of such a run (`ViewerSight`).
 - **The journal** is the copy of that memory for the next controller: `state/assembly-runs.jsonl` (`CARAVAN_RUN_JOURNAL`, 0600), one JSON object a line
   (`RunLine`). A line of a run says all that is known of it under its number — as it begins, as its machine finds it on another card, as it ends —, and the last of
   them holds: what goes on goes on after a restart with its name, its start and its cards, and nothing of it is asked of the settings anew. The other kinds are
@@ -2636,8 +2694,8 @@ with the first report; never stored). The controller asks every scout at once wh
 (`FleetReads::refresh_from_scouts` on a thread of its own), so a machine that answers waits a moment at most; it returns the machines in the
 board's order, by address as a number (`HostRecord.board_order`; a silent machine keeps its place,
 one without an IP goes last); `topology_clients` has none — a
-client's agents' traffic shows whether it works. `client_vllm` / `client_vllm_update` answer the System
-page's vLLM section per machine through its scout (2.9+): the machines, this controller's own by
+client's agents' traffic shows whether it works. `client_vllm` / `client_vllm_update` answer for the
+venv of before per machine through its scout (2.9+; the System page showed it until #768): the machines, this controller's own by
 default (`ControllerMachine`), and a legible refusal for an older scout.
 `refresh_hosts_from_scouts` pulls each scout's
 `/api/state` so the board stays current between heartbeats; it runs on the board's tick while a board
@@ -3311,8 +3369,8 @@ Key functions: `DefaultCellsRetired::migrate`, `DefaultCellsRetired::given_back`
 
 HTTP route tables and the request handling. A topic's routes are a `Routes` table in `routes/<topic>.rs`:
 `(path, function)` rows for GET, POST and DELETE. `AllRoutes::table` (`routes/mod.rs`) adds them, and a path
-twice stops the program at the start. Prefix routes are the only prefix matches — `/api/monitor/` and the
-`/js/`, `/css/` static subdirs (a name of letters, digits, `.`, `_`, `-`, no traversal) — checked before the
+twice stops the program at the start. Prefix routes are the only prefix matches — `/api/monitor/` (whose kind is all the rest of the path, so a closed
+one has one spelling) and the `/js/`, `/css/` static subdirs (a name of letters, digits, `.`, `_`, `-`, no traversal) — checked before the
 exact ones. A POST reads the body before the path lookup (empty → `{}`, anything but a JSON object → 400,
 chunked → 411); every verb answers with the status an `AppError` carries. `Exchange` provides `send_json`,
 `send_file` (mtime+size ETag with `Cache-Control: no-cache` — a new release shows up immediately, unchanged
@@ -3350,8 +3408,9 @@ takes, `/scout/install.sh` and `/scout/bundle.tar.gz` — the bundle of the kind
 the fleet token
 (`X-Caravan-Token`), `/metrics` on the fleet token as a header or a Bearer token or a session, and a
 session for everything else — a viewer account may call every GET but `ADMIN_GET` (the raw routes
-file, which holds the clients' keys, the settings file with or without its secrets, the text of a script a command names, and a talk with a cell, live or by messages, among them) and log out. The guard that enforces it is
-`Guard` (`web/server.rs`); the document that states it is `routes/openapi.json` (`security` and
+file, which holds the clients' keys, the settings file with or without its secrets, the text of a script a command names, a build's log, an adapter's file, a cloud account's sign-in, the models a provider lists, the `btop` snapshot, and a talk with a cell, live or by messages, among them) and log out. The guard that enforces it is
+`Guard` (`web/server.rs`): a viewer's `GET` of one is refused with the key `onlyAdminSees`, which every page says in its language, and so is the `POST` that
+reads the line of a build, `/api/llama-command-preview` (`RouteAccess::reads`). What the other answers hide from a viewer is `config/shown/`, above. The document that states who may call what is `routes/openapi.json` (`security` and
 `x-caravan-roles`), and `rust/crates/admin/tests/contract.rs` holds the file to the routes.
 Owns: the open and machine path sets.
 Key names: `RouteAccess` (`kind`, `viewer_may`), `Access`.

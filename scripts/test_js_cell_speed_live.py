@@ -28,7 +28,7 @@ from _js_pins import run  # noqa: E402
 from cell_speed_cases import CASES, HELP, LAST, en  # noqa: E402
 
 STUBS = ("topology-modals,cables,routers,charts,cloud,history,dialogs,"
-         "llama-edit,form,favorites,config-locator,system-panels,onboarding,topology-dnd,canvas,"
+         "llama-edit,form,favorites,config-locator,onboarding,topology-dnd,canvas,"
          "usage-stats,dialog-llamas,models-page,system-page,onboarding-tours,memory,command-preview,model-meta,"
          "hf,models,settings,auth,onboarding-strings")
 

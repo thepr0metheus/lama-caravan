@@ -520,5 +520,5 @@ if __name__ == "__main__":
            .replace("__LLAMA__", LLAMA).replace("__PORT__", PORT))
     sys.exit(run("js cell-previews", ".probe_js_cell_previews.tmp.mjs", pre, PINS,
                  stubs="topology-render,topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,"
-                       "system-panels,onboarding,topology-dnd,canvas,usage-stats,dialog-llamas,models-page,system-page,"
+                       "onboarding,topology-dnd,canvas,usage-stats,dialog-llamas,models-page,system-page,"
                        "onboarding-tours"))

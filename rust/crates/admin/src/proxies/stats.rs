@@ -6,7 +6,7 @@ use crate::cloud::spend::JournalDays;
 use crate::common::entry::EntryDoor;
 use os::LocalTime;
 use regex::Regex;
-use rules::{AppError, Coerce};
+use rules::{AppError, Coerce, OwnRefusal};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
@@ -185,7 +185,7 @@ impl<'app> ProxyStats<'app> {
             let moment = said("startedAt").or_else(|| said("finishedAt")).map_or_else(String::new, |at| Coerce::str_of(Some(at)));
             json!(format!("{label}:{}:{moment}", route_id.map_or_else(|| "None".to_string(), |id| Coerce::str_of(Some(id)))))
         });
-        json!({
+        let mut shown = json!({
             "id": id,
             "state": state,
             "label": label,
@@ -215,7 +215,12 @@ impl<'app> ProxyStats<'app> {
             "stream": object("stream"),
             "error": word("error", json!("")),
             "usageTokens": Self::usage_tokens(item),
-        })
+        });
+        // The monitor tells no kind of a refusal, so whose its words are is said beside them, for an account that may not read another server's (#772).
+        if let (Some(_), Some(fields)) = (said("error"), item.as_object()) {
+            Coerce::put(&mut shown, OwnRefusal::MARK, json!(OwnRefusal::told_in(fields)));
+        }
+        shown
     }
 
     /// Whether any client still has a request queued or running.

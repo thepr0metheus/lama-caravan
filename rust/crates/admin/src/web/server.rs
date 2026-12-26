@@ -7,7 +7,10 @@ use super::exchange::Exchange;
 use super::journal::Journalled;
 use super::table::RouteTable;
 use crate::app::App;
+use crate::config::shown::sent_back::SentBack;
+use crate::config::shown::viewer::ViewerSight;
 use crate::fleet::cell_page::CellPages;
+use crate::store::auth::SessionInfo;
 use net::Closing;
 use plumbing::Log;
 use rules::AppError;
@@ -185,6 +188,9 @@ impl<'server> Connection<'server> {
         // A POST's body is read before the path is looked up: a bad body on an unknown path is its own answer. And before the turn at
         // the intake: a client that left behind a body it sent is seen gone only once the body is read.
         let body = if method == "POST" { Some(exchange.read_body()?) } else { None };
+        if let Some(body) = body.as_ref().filter(|_| RouteAccess::saves(&method, &path)) {
+            SentBack::refuse(body)?;
+        }
         let turn = self.turn(exchange, &method, &path);
         if !turn.goes_on() {
             return Ok(());
@@ -249,10 +255,26 @@ impl Guard {
         Err(unread.refusal())
     }
 
+    /// The same of a signed-in account. A page that reads is told by a key why it shows nothing, and says it in its reader's language.
+    fn account_may(app: &App, exchange: &mut Exchange<'_>, session: &SessionInfo, path: &str, method: &str) -> bool {
+        if RouteAccess::role_may(&session.role, method, path) {
+            exchange.reads_by(if session.is_admin() { None } else { app.admin.read(|doc| ViewerSight::of(path, doc)) });
+            return true;
+        }
+        exchange.close = true;
+        let refusal = AppError::new("read-only account");
+        let refusal = if RouteAccess::reads(method, path) { refusal.said("onlyAdminSees", [("path", path)]) } else { refusal };
+        exchange.send_json(&refusal.answer(), 403);
+        false
+    }
+
+    /// Whether the one who asks may, and what of the answer it reads: a machine, an agent and an administrator the whole of it, any other account with
+    /// the secrets hidden (#772).
     fn allows(app: &App, exchange: &mut Exchange<'_>, path: &str, method: &str) -> Result<bool, AppError> {
         let first_run = !app.auth.enabled()?;
         let kind = RouteAccess::kind(method, path);
         if kind == Access::Public {
+            exchange.reads_by(None);
             return Ok(true);
         }
         if kind == Access::Metrics {
@@ -261,11 +283,13 @@ impl Guard {
             if app.auth.fleet_token_verify(&exchange.field_or_empty("X-Caravan-Token"))?
                 || app.auth.fleet_token_verify(&bearer)?
             {
+                exchange.reads_by(None);
                 return Ok(true);
             }
         }
         if kind == Access::Machine {
             if app.auth.fleet_token_verify(&exchange.field_or_empty("X-Caravan-Token"))? {
+                exchange.reads_by(None);
                 return Ok(true);
             }
             exchange.close = true;
@@ -277,19 +301,14 @@ impl Guard {
                 exchange.agent = app.agent_access.identify(&exchange.field_or_empty("Authorization"), app.now_whole())?;
             }
             if exchange.agent.is_some() {
+                exchange.reads_by(None);
                 return Ok(true);
             }
             exchange.agent_unauthenticated();
             return Ok(false);
         }
-        let session = app.session_of(exchange)?;
-        if let Some(session) = session {
-            if !RouteAccess::role_may(&session.role, method, path) {
-                exchange.close = true;
-                exchange.send_json(&json!({"error": "read-only account"}), 403);
-                return Ok(false);
-            }
-            return Ok(true);
+        if let Some(session) = app.session_of(exchange)? {
+            return Ok(Self::account_may(app, exchange, &session, path, method));
         }
         exchange.close = true;
         if method == "GET" && (path == "/" || !path.starts_with("/api/")) {

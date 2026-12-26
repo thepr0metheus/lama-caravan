@@ -190,6 +190,16 @@ impl ModelGc<'_> {
         }
     }
 
+    /// The list of a models folder that is not there. That the settings are unread it says too: the System page hears it in this list alone, and a
+    /// disk that is not mounted keeps nothing from it.
+    pub(super) fn no_folder(&self, models_dir: &Path) -> Value {
+        let mut said = json!({"ok": false, "path": models_dir.to_string_lossy(), "error": "models dir not found", "files": []});
+        if let Some(unread) = self.app.admin.store().unread() {
+            Coerce::put(&mut said, "ownersUnknown", unread.refusal().answer());
+        }
+        said
+    }
+
     /// The libraries' rows with who names each of their models (`Owners::name_libraries`), out of one reading of the saved cells.
     pub fn name_libraries(&self, libraries: &mut [Value]) {
         let mut shelf = Shelf::of(&self.app.models_dir());

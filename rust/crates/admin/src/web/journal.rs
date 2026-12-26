@@ -7,7 +7,8 @@
 //! package's text; of a token or a cookie it keeps nothing at all; of an address it keeps the scheme, the host and the path, and neither
 //! the credentials nor query or fragment. A refusal carries a category or a known public message rebuilt from safe fields.
 
-use super::exchange::{Exchange, Held};
+use super::exchange::Exchange;
+use super::held::Held;
 use crate::app::App;
 use crate::domain::author::Author;
 use crate::models::downloads::Downloads;
@@ -270,7 +271,7 @@ impl Journalled {
         let Some(text) = words else {
             return json!("[unreadable error]");
         };
-        // The HTTP client can report a malformed address without a scheme.
+        // Words that name a malformed address: with no scheme it is not found below.
         if let Some(address) = text.strip_prefix("unknown url type: ")
             && !address.contains("://")
             && address.contains(['@', '?', '#'])

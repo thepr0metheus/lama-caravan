@@ -33,7 +33,7 @@ from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 
 STUBS = ("polling,remote-cells,topology-render,dialogs,topology-dnd,canvas,charts,cables,history,favorites,"
-         "config-locator,system-panels,onboarding,onboarding-tours,dialog-llamas,models-page,system-page,memory,"
+         "config-locator,onboarding,onboarding-tours,dialog-llamas,models-page,system-page,memory,"
          "command-preview,llama-edit,topology-nodes,topology-modals,topology-activity,topology-proxies,routers")
 
 PREAMBLE = r"""
@@ -572,8 +572,17 @@ PINS = [
     ("save_account_edit_rename_saves",
      'm.openCloudAccountModal("ollama"); st.ui.topologyCloudForm.name = "Ollama (home)"; globalThis.__fetchReply["/api/cloud-accounts/save"] = { ok: true };',
      'await (async () => { await m.saveCloudAccount(); const c = calls(); return [c.map((x) => x.path), c[0].body.account, toastText() === en.cloudAccountSaved, st.ui.topologyCloudModalOpen]; })()',
-     '[["/api/cloud-accounts/save"],{"id":"ollama","type":"ollama","name":"Ollama (home)","baseUrl":"https://ollama.com","authMode":"apiKey"},true,false]',
-     "defect-history: правка имени уходит на сервер — раньше правка существующего аккаунта не отправляла ничего и всё равно говорила «saved»"),
+     '[["/api/cloud-accounts/save"],{"id":"ollama","type":"ollama","name":"Ollama (home)","authMode":"apiKey"},true,false]',
+     "defect-history: правка имени уходит на сервер — раньше правка существующего аккаунта не отправляла ничего и всё равно говорила «saved»; "
+     "адрес, которого человек не менял, не уходит: контроллер оставляет свой"),
+    ("save_account_edit_keeps_an_address_told_in_part",
+     'const T = TOPO(), of = (baseUrl) => TOPO({ cloudAccounts: T.cloudAccounts.map((a) => (a.id === "bare" ? { ...a, baseUrl } : a)) });'
+     ' st.setTopology(of("http://10.0.0.9:8000")); m.openCloudAccountModal("bare"); st.ui.topologyCloudForm.name = "Home"; st.setTopology(of("http://10.0.0.9:8000/v1"));'
+     ' globalThis.__fetchReply["/api/cloud-accounts/save"] = { ok: true };',
+     'await (async () => { await m.saveCloudAccount(); const said = [calls().map((x) => x.body.account)]; globalThis.__fetchCalls.length = 0;'
+     ' m.openCloudAccountModal("bare"); st.ui.topologyCloudForm.baseUrl = "http://10.0.0.9:9000/v1"; await m.saveCloudAccount(); return [...said, calls().map((x) => x.body.account)]; })()',
+     '[[{"id":"bare","type":"custom","name":"Home","authMode":"apiKey"}],[{"id":"bare","type":"custom","name":"Bare","baseUrl":"http://10.0.0.9:9000/v1","authMode":"apiKey"}]]',
+     "окно открыто, пока вкладка читала как зритель, и адрес показан без конца: правка имени адрес не трогает; negative: набранный адрес уходит"),
     ("save_account_edit_rename_and_key",
      'm.openCloudAccountModal("ollama"); st.ui.topologyCloudForm.name = "Ollama (home)"; st.ui.topologyCloudForm.apiKey = "k3";'
      ' globalThis.__fetchReply["/api/cloud-accounts/save"] = { ok: true }; globalThis.__fetchReply["/api/cloud-accounts/key"] = { ok: true };',
@@ -620,7 +629,7 @@ PINS = [
      'st.setTopology(TOPO({ cloudAccounts: ACCOUNTS() })); m.openCloudAccountModal("ollama"); st.ui.topologyCloudForm.creditUsd = " 200,5 ";'
      ' globalThis.__fetchReply["/api/cloud-accounts/save"] = { ok: true };',
      'await (async () => { await m.saveCloudAccount(); await settle(); const c = mine(); return [c.map((x) => x.path), c[0].body.account, toastText() === en.cloudAccountSaved, st.ui.topologyCloudModalOpen]; })()',
-     '[["/api/cloud-accounts/save","/api/cloud-accounts/proxy-spend"],{"id":"ollama","type":"ollama","name":"Ollama cloud","baseUrl":"https://ollama.com","authMode":"apiKey","creditUsd":"200,5"},true,false]',
+     '[["/api/cloud-accounts/save","/api/cloud-accounts/proxy-spend"],{"id":"ollama","type":"ollama","name":"Ollama cloud","authMode":"apiKey","creditUsd":"200,5"},true,false]',
      "сумма, вписанная в окно, уходит на сервер как набрана (обрезанной; запятую читает сервер) — одной правкой, без других полей; "
      "и расход читается заново сразу: чтение до этой суммы её не считает"),
     ("credit_save_unchanged_sends_nothing",
@@ -636,13 +645,13 @@ PINS = [
      'st.setTopology(TOPO({ cloudAccounts: CREDITED() })); m.openCloudAccountModal("ollama"); st.ui.topologyCloudForm.name = "Ollama (home)";'
      ' globalThis.__fetchReply["/api/cloud-accounts/save"] = { ok: true };',
      'await (async () => { await m.saveCloudAccount(); await settle(); const c = calls(); return [c.map((x) => x.path), Object.keys(c[0].body.account)]; })()',
-     '[["/api/cloud-accounts/save"],["id","type","name","baseUrl","authMode"]]',
+     '[["/api/cloud-accounts/save"],["id","type","name","authMode"]]',
      "negative: правка имени при той же сумме не шлёт суммы (иначе сервер сдвинул бы её момент) и не перечитывает расход"),
     ("credit_save_subscription_has_no_credit_to_send",
      'm.openCloudAccountModal("openai-subscription"); st.ui.topologyCloudForm.name = "Plus";'
      ' globalThis.__fetchReply["/api/cloud-accounts/save"] = { ok: true };',
      'await (async () => { await m.saveCloudAccount(); const c = calls(); return [c.map((x) => x.path), Object.keys(c[0].body.account)]; })()',
-     '[["/api/cloud-accounts/save"],["id","type","name","baseUrl","authMode"]]',
+     '[["/api/cloud-accounts/save"],["id","type","name","authMode"]]',
      "negative: у подписки суммы нет — её правка имени не шлёт поля «кредит» (сервер отказал бы: у подписки лимиты)"),
     ("credit_save_refused_keeps_the_window",
      'st.setTopology(TOPO({ cloudAccounts: ACCOUNTS() })); m.openCloudAccountModal("ollama"); st.ui.topologyCloudForm.creditUsd = "lots";'

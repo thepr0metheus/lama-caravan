@@ -1,6 +1,7 @@
 //! The scout of one machine. What it answers is kept in `tests/frozen`, by its table of paths (`routes.json`); how it is written: `docs/rust-code.md`.
 
 pub mod api;
+pub mod boot_pick;
 pub mod cells;
 pub use plumbing::commands;
 pub mod config;

@@ -12,6 +12,9 @@ pub(crate) struct PackCards {
     pub shares: Option<[f64; 2]>,
 }
 impl PackCards {
+    /// How a pair of cards may share a model.
+    pub const MODES: [&'static str; 3] = ["peer", "split", "auto"];
+
     /// An empty layout still means the single-card ENV path.
     pub fn read(config: &BuildFields) -> Result<Option<Self>, AppError> {
         let Some(layout) = config.get(CompanionCards::KEY) else { return Ok(None) };
@@ -29,7 +32,7 @@ impl PackCards {
         };
         let [a, b] = pair.cards;
         if a == b
-            || !matches!(pair.mode.as_str(), "peer" | "split" | "auto")
+            || !Self::MODES.contains(&pair.mode.as_str())
             || pair.shares.is_some_and(|[x, y]| {
                 pair.mode == "auto" || !(x > 0. && y > 0. && (x + y).is_finite() && x / (x + y) > 0. && y / (x + y) > 0.)
             })

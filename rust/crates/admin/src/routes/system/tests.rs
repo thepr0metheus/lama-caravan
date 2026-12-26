@@ -28,7 +28,7 @@ const AUTO: &str = "/api/gpu-driver/auto";
 enum Ends {
     /// With code 0, and the package is there.
     Well,
-    /// With this code, and the machine has the driver of before. That may be 0: under Secure Boot the scout's script goes on after an `apt` that failed.
+    /// With this code, and the machine has the driver of before. That may be 0: under Secure Boot an older scout's script goes on after an `apt` that failed.
     Badly(i64),
     /// The package is there, and the scout started anew: it remembers no install.
     Forgotten,
@@ -390,7 +390,7 @@ fn a_chosen_machine_says_its_driver_through_its_own_scout() {
     );
     assert_eq!(
         said["nextBoot"],
-        json!({"kernel": "7.0.0-11-generic", "kernelRunning": "7.0.0-10-generic", "secureBoot": true,
+        json!({"kernel": "7.0.0-11-generic", "loader": null, "kernelRunning": "7.0.0-10-generic", "secureBoot": true,
             "module": {"version": "700.10.01", "signer": "Somebody's kernel key"}, "warnings": []})
     );
     assert_eq!(said["job"], json!({"running": false, "startedAt": 0, "tag": "", "done": false, "rc": null, "error": ""}));

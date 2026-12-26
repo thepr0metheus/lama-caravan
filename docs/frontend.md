@@ -20,7 +20,7 @@ Six pages share the code:
 | `static/routing.html` | `/routing` (`/router` redirects) | `/js/main.js` | standalone router workspace; an inline classic script sets `window.ROUTER_STANDALONE = true` — it runs immediately, before the (deferred) module executes, so `main.js` sees the flag. Deep-link a router with `?id=<routerId>` (default `router:default`) |
 | `static/hf.html` | `/hf` | `/js/hf-page.js` | HuggingFace model browser: search and filters over the list on the left, the repository on the right, the selection and downloads in a dock along the bottom; imports only `utils.js` and `onboarding.js` from the shared code |
 | `static/models.html` | `/models` | `/js/models-page.js` | places (this disk, libraries), filters and the model tree in columns: what a model is for and its trained context, sizes here and in the library, cells, downloads, moves, cleanup |
-| `static/system.html` | `/system` | `/js/system-page.js` | Controller / vLLM / GPU driver / Security / Settings file / Diagnostics tabs (the former System modal) |
+| `static/system.html` | `/system` | `/js/system-page.js` | seven rows: Caravan, Scouts, Models' disk, Card driver, People and sign-ins, Agents, Settings file; each with a dot, a state and what opens under it (#768) |
 
 Serving: the controller (`rust/crates/admin/src/routes/pages.rs`) serves every static file through
 `Exchange::send_file`, which sets an mtime+size `ETag` and `Cache-Control: no-cache` — the browser
@@ -306,6 +306,35 @@ See "State model" above. 66 lines; read them.
 - Owns: `state`, `topology`, `ui`, and which reading of the topology the page holds (`TopologyReadings`, 1.3.691: a reading numbered as it sets out and older than what the page holds is dropped; `setTopology`, the answer to a write, outdates those on their way).
 - Key exports: `state`, `topology`, `setState`, `setTopology`, `TOPOLOGY_READINGS`, `ui`.
 
+## hidden-words.js / hidden-fields.js / escape-html.js
+
+What only an administrator reads comes to a viewer's page as the mark `‹hidden›` in the place of the value (`ViewerSight::MARK`,
+[backend-admin.md](backend-admin.md), issue #772). `HiddenWords.said(text)` puts the reader's word (`hiddenValue`: «hidden», «скрыто»…) in the place of
+every mark, and `HtmlText.escape` — `escapeHtml`, through which every text of a page passes — asks it first, so no place that draws a value
+has to know of the mark. The word is taken as the page draws and not as it reads the answer: it follows a change of the language, and a value that
+happens to read «hidden» is still itself. A sentence of the dictionary says it too (`t` of `i18n.js`), for a sentence also goes into a hover, a question or a
+toast. What is written past both (`textContent`, a `title` set by hand, the name of a build told by its command: `CellName`) asks `HiddenWords.said` itself, and
+the form of a build, which writes its fields by their `value`, takes the build's settings through `HiddenWords.fields`.
+
+Behind the word stands a letter nobody sees (`HiddenWords.SIGN`, U+2063): of what a field gives back it says in every language that a hidden value was there. An
+administrator's tab turns into a viewer's when another tab of the browser signs in, and turns back: `HiddenFields.watch` (hidden-fields.js), which `i18n.js` puts on every
+page, stops an edit of a field with that sign, the row of a setting whose value is hidden has no control (`SettingRow`), and the window of a set keeps
+such a value as words whatever its kind. So an untouched field takes the value itself as soon as it comes. A save that has the mark or the sign in it all the same is refused by the
+controller with the name of the field (`hiddenSentBack`). An account's address comes to a viewer without its end, and nothing in it says so: the
+window of an account sends the address only where the person changed it.
+
+A place that reads a cause out of an engine's words asks `HiddenWords.is` first: `CellError.classify` gives `hidden` and says «Only an administrator
+sees this» (`onlyAdminSees`) instead of a cause, and `CellError.lines` says the same in the place of a log's lines. An address closed to a viewer is
+refused with that key, so `api()` says it like any other refusal, and `isAdminsOnly(answer)` (utils.js) tells a page not to offer another try. The line a
+build starts with is closed to a viewer too: every block that shows one takes the refusal through `refusedLine(error)` (utils.js) and says those words.
+
+An administrator reads a build's settings as they are, and its line with dots in the place of the keys (`savedCommand`). The name of a build of a command
+of its own (`CellName.commandText`) is that line, so it has the dots too.
+
+- Owns: the mark, the page's side of it.
+- Key exports: `HiddenWords` (`MARK`, `SIGN`, `word`, `is`, `among`, `said`, `fields`), `HiddenFields`, `HtmlText`.
+- Pinned in `scripts/test_js_hidden_words.py`, which also holds the mark and the sign equal to the controller's.
+
 ## utils.js
 
 DOM/format/HTTP helpers with zero app-state and **zero i18n** dependencies: `$` (getElementById),
@@ -328,7 +357,7 @@ Unread settings have status 409, as a conflict does. A page that answers a confl
 answer as well: `agreed(answer)` makes an error of it, so that a page does not take it for a change made.
 
 - Owns: the function that translates refusals, supplied once by i18n.js.
-- Key exports: `$`, `escapeHtml`, `api`, `ApiRefusal`, `answerSaid`, `agreed`, `refusalSaid`, `sayRefusals`, `toast`, `heldMs`, `pill`, `isUnread`, `isConflict`, `isStale`, `isStaleCopy`, `formatMemoryMiB`, `formatSizeGb` (here since 1.3.634, from memory.js,
+- Key exports: `$`, `escapeHtml`, `api`, `ApiRefusal`, `answerSaid`, `agreed`, `refusalSaid`, `sayRefusals`, `toast`, `heldMs`, `pill`, `isAdminsOnly`, `refusedLine`, `isUnread`, `isConflict`, `isStale`, `isStaleCopy`, `formatMemoryMiB`, `formatSizeGb` (here since 1.3.634, from memory.js,
   which still re-exports it: the start rules that moved to placement.js write their bar's note with it), `bindTooltips`.
 
 ## ui-parts.js / ui.css
@@ -1650,6 +1679,8 @@ picked, as its list has it now —, `refresh()`, its window (`ask`, `tell`), its
   the controller's own launch config names: those stay, and are left out of the request. Where nothing of what was picked can go, it is a notice.
 - The request names the files and the assemblies of the question (`withCells`, a list). An assembly that came to name one of them after the page read
   its list refuses it whole (409, `stale`). The page then reads its list again and asks again under «The list has changed…», until the answer is yes or no.
+- A window that has read its list again while its question stood, and sees what the question named become another, answers `ModelDeletion.ANOTHER`: it is asked again the same
+  way, and nothing was requested.
 - Everything went: one toast in one line — the space, the assemblies, the copies of Strata on the machines. Something stayed: a window that waits
   for its reader: what went, each path that stayed with the reason under it, and the assemblies stopped for nothing, a paragraph each. An assembly may be
   stopped and stay with every file gone too, where its words mean another file as well (#768): the window says it, for its server is to be started.
@@ -1657,32 +1688,253 @@ picked, as its list has it now —, `refresh()`, its window (`ask`, `tell`), its
   than a gateway waits. The deletion goes on to its end all the same, so this is no failure: a window says that it is not known, and the list is read again when
   it is closed.
 
-`DialogDeletion` is the same in the shared window and toast (`/models`, `/system`). `/hf` gives it `HfDialog` (hf-dialog.js) and its own toast. The words come from
-the shared dictionary on all three. What `/hf` knows may be as old as the page, so before the first question it reads two things: the disk, and that dictionary in the
+`DialogDeletion` is the same in the shared window and toast (`/models`). `/system` gives it its own window (`FreeSpaceWindow`, free-space-window.js), `/hf` gives it `HfDialog`
+(hf-dialog.js) and its own toast. The words come from the shared dictionary on all three. What `/hf` knows may be as old as the page, so before the first question it reads two things: the disk, and that dictionary in the
 language it speaks by then (`initLanguage(code)`, i18n.js), for its tour changes the language without a reload.
 
 - Owns: nothing between two presses.
 - Key exports: `ModelDeletion`, `DialogDeletion`.
-- Pinned by `scripts/test_js_model_deletion.py`; how each page hands its rows over, by `test_js_models_page.py`, `test_js_system_panels.py` and
+- Pinned by `scripts/test_js_model_deletion.py`; how each page hands its rows over, by `test_js_models_page.py`, `test_js_free_space.py` and
   `test_js_hf_page.py`. How the controller deletes: `docs/backend-admin.md`, «How a model's file goes».
 
-## system-page.js / settings-load.js
+## system-page.js
 
-`/system` page entry: tabs over the Controller / vLLM / GPU driver / Security / Settings file /
-Diagnostics panels (the former System modal) plus a hero strip with the numbers an operator checks
-first. The section renderers are shared with `system-panels.js` — this file only orchestrates the
-page: it asks the vLLM section again on each refresh and on a change of language, for the section
-keeps no answer of its own to repaint from (it was asked from inside the controller's llama.cpp
-block until #433 took the block away).
+The page `/system`: how Caravan itself is (issue #768, the owner's choice «1 · Строки» of 2026-12-25). Rows one under another, each a dot, a name, a state in one
+line and the one thing to do with it; a press on the line opens the row where it stands. The six tabs of before, the figures over them and the version under them
+are gone.
 
-A settings file is looked at before it is loaded, and what the controller says of it is `SettingsLoad` (settings-load.js): the groups it replaces,
-and two warnings, in the question and in the panel (#769). A file that lacks a group the caravan does not read — its main settings, the clients, the
-pools, the keys — does not end the refusals of that group: `stillUnread` names each of them. After such a load that comes first, for "loaded" reads as
-"over". A secret the file has a placeholder for and the caravan no value
-of is empty after the load (`emptied`); the promise that loading keeps the keys counts the others alone.
+- `SystemPage` reads what the rows stand on, draws them and hears every press. One painter: whatever moved, the rows are written over themselves (`InPlace`), so an
+  opened row, the keyboard and a field being typed in outlive the drawing. `RowsKeyboard` sees to what a browser does not: a control that is barred while its change is saved has
+  the keyboard back afterwards, and one that went with its press leaves it on the control its row names in its place (`SystemRow.HEIRS`), else on the name of the row. The page
+  does not move for either. A question over the page (`SystemPage.ask`) takes the keyboard, and with the answer gives it back to the control it was asked from.
+- What the controller says is asked on loading, when the page is looked at again and every 30 s while it is looked at. A question that still waits for its answer is not asked
+  over at a beat (`Reading.due`): an answer slower than the beat would never be heard. A change does ask over it, for what was asked before the change knows nothing of it. Who
+  looks is asked first, every time: a person whose role was changed elsewhere has the controls of the new one from the next beat. The version in the header is drawn with the
+  rows, from the controller's state (`VersionChip`): after a release it says the number the row «Caravan» does. Each answer is a `Reading` (system-reading.js) with four states
+  of its own: not asked, being asked, read, refused. A refusal is said in the row, in the reader's language, and asked again at the next beat; an answer from before it is not
+  shown as today's. That only an administrator reads a thing the controller says itself, by the key every page has the words of (`onlyAdminSees`); to a press of such an account it says
+  it in English alone, and the page has its own words for that (`Reading.why`).
+- The same change asked for again before it is answered is one change (`SystemPage.call`): a button pressed twice does its work once, and either press hears how it went.
+- A row opened again says what holds in it: the words of a search stand in its field, a password is asked for anew, a token that was shown is out of sight. Nothing that was
+  typed acts from a field that stands empty.
+- `SystemAddress`: the row an address opens. `#security` — the link of the main board — opens «People and sign-ins», `#controller` and `#diag` open «Caravan»; `#vllm`
+  opens nothing: vLLM is installed on `/engines`.
+- Who may only look sees every row and no control that changes anything.
 
-- Owns: the tab state.
-- Key exports: none (page entry); `SettingsLoad`.
+- Owns: which rows are open, who looks, the readings.
+- Key exports: `SystemPage`, `SystemAddress`.
+- Pinned by `scripts/test_js_system_page.py`; the rows by the test of each, named beside it below. A made-up caravan answers them all: `scripts/_js_system.mjs`. The same caravan
+  answers a page in a real Chrome: `scripts/_js_system_serve.mjs` serves it, `scripts/_system_in_chrome.py` opens it and presses. On it `scripts/test_js_system_page_chrome.py`
+  looks at every row and window at four widths, in six languages and both themes, and goes through them with the mouse, the keys and a finger (AGENTS.md: when to run it).
+
+### The dots
+
+`SystemDots` (system-dots.js) holds the one table by which a row takes its dot and its words. The first case of a row that holds is its verdict. `scripts/test_js_system_dots.py`
+holds this table to the code's, line by line.
+
+| row | case | dot | when |
+|---|---|---|---|
+| `caravan` | `unread` | grey | the controller did not answer |
+| `caravan` | `proxy-down` | red | the agents' proxy is not running |
+| `caravan` | `data-shut` | red | the data folder cannot be written |
+| `caravan` | `settings-unread` | red | a file of the settings was not read: `admin.json` (`ownersUnknown` of the models' files), or one of the board's lists (`unreadLists`). While neither answer came the rule is silent |
+| `caravan` | `works` | green | otherwise; how many times the proxy was started again is said in words and moves no dot, for the count holds its replacements at a release too |
+| `scouts` | `unread` | grey | the machines were not read |
+| `scouts` | `settings-unread` | grey | the main file of the settings was not read, and the machines are in it: that there are none is not known |
+| `scouts` | `no-machines` | grey | no machine has a scout |
+| `scouts` | `silent` | red | a machine stopped answering |
+| `scouts` | `old` | yellow | a machine that answers runs a scout older than the controller carries |
+| `scouts` | `waiting` | grey | no report from a machine since the controller started |
+| `scouts` | `connected` | green | otherwise |
+| `disk` | `unread` | grey | the controller did not answer |
+| `disk` | `unmeasured` | grey | the disk of the models' folder could not be measured |
+| `disk` | `low` | red | less than 50 GB is free: the figure the page has always turned at |
+| `disk` | `room` | green | otherwise |
+| `driver` | `unread` | grey | the machines were not read |
+| `driver` | `settings-unread` | grey | the same: which machines there are is not known |
+| `driver` | `no-cards` | grey | no machine has an NVIDIA card |
+| `driver` | `silent` | grey | the machine does not answer: its driver cannot be read |
+| `driver` | `installing` | green | an install is under way: there is nothing for a person to do |
+| `driver` | `refused` | grey | the machine was asked and the controller refused: an old scout, another machine at its address |
+| `driver` | `asking` | grey | the machine is being asked |
+| `driver` | `failed` | red | the last install did not go through |
+| `driver` | `broken` | red | a card and no driver that runs, and a reboot would not help: Secure Boot refused it, or there is none and none is offered |
+| `driver` | `loses-cards` | yellow | the kernel the loader is set to start has no module of the driver, or one Secure Boot refuses: after a reboot the machine has no card. Said only where the scout reads the loader's choice (`nextBoot.loader`) |
+| `driver` | `reboot` | yellow | an installed driver waits for a reboot; one the system asks for by itself is said in words and moves no dot |
+| `driver` | `newer` | yellow | a newer driver is offered |
+| `driver` | `current` | green | otherwise |
+| `people` | `unread` | grey | the accounts were not read |
+| `people` | `no-accounts` | grey | the caravan has no accounts: it is open without a password |
+| `people` | `known` | green | otherwise; how many sign-ins are old is said in words and moves no dot |
+| `agents` | `viewer` | grey | who looks is no administrator: the controller shows the agents to nobody else |
+| `agents` | `unread` | grey | the agents, or who looks, were not read |
+| `agents` | `nobody` | grey | there are no agents |
+| `agents` | `expired` | yellow | an agent's token has expired |
+| `agents` | `known` | green | otherwise; a token that was taken back is said in words and moves no dot |
+| `settings` | `settings-unread` | red | the same rule: the controller makes no file of settings it has not read |
+| `settings` | `ready` | green | otherwise: the file is made when it is asked for |
+
+The row of several machines speaks of the one that needs a person most: red before yellow, yellow before grey, grey before green (`SystemDots.WORST`).
+
+## system-row.js
+
+What every row of `/system` is: `SystemRow`, a class the rows extend — `id`, `name`, `readings`, `facts()` for its dot, `line`, `action` and `body` as markup, `pressed` for
+what is pressed in it, `changed` for a field of it that was left, `typed` for one while it is typed in, `sent` for a form of it, `opened` for a row a person has just opened,
+`read` for what it asks by itself, `refuse` for a press the controller refused: the reason stands in the row until the next press, `HEIRS` for who takes the keyboard over from a
+control that went with its press. The row draws itself from those, says why there is nothing to show while one of its readings is not known, and ties its name, its button and
+what it opens for a screen reader. `SystemParts`: the dot with its words, the list of facts, a piece of code, a quiet line.
+
+A refused reading takes nothing of what a person has begun (`begun`: a form that is open, a right being chosen for, words in a search): the opened row stays as the last answer has
+it, with the fields, the keyboard and the caret in them, and the refusal is said over it. The dot is grey all the same. A row where nothing is begun shows the refusal alone.
+
+- Owns: nothing.
+- Key exports: `SystemRow`, `SystemParts`.
+
+## system-disk.js, disk-share.js, free-space.js, free-space-window.js
+
+`SystemDisk`: how much of the models' disk is free, and what the rest of it holds. `DiskShare` is that split in four parts — the files the assemblies need, those none needs,
+what is no model, what is free —, drawn as the row's bar, the opened row's legend and the window's bar. `SystemDisk.unknown` is the one place that asks whether the controller
+could tell whose the files are: a list whose owners are not known names no file as one that may go, and the row offers no window.
+
+`FreeSpace` (no screen) reads `GET /api/models/unused` as models — a name and an author, whatever variants and files of it are here — in three groups: no assembly, an assembly
+of another variant, needed. A file stands in exactly one of them, so the groups add up to the files. `DiskOwners` says who needs a model by the board's picture: so many
+assemblies on such machines, or the model of another name whose draft or projector it is.
+
+`FreeSpaceWindow`: the list with its search and its two orders, what is ticked and how much room that gives, the question, and what came of it where something stayed. The
+third group is closed until it is opened or something is looked for, and holds no boxes. What goes is asked and sent by `ModelDeletion` (model-deletion.js), the one door of
+the caravan's deletions.
+
+A tick is of the files a model had at the press, each with its size (`FreeTicks`), for the list moves while the window stands: a variant is downloaded, a folder grows. A file
+that came later was never ticked: the model's box is half ticked, as a group's is, and one more press takes everything there is by then. A file or a folder that is another by
+now, that went, or that an assembly has come to need is ticked no more, and its tick never comes back by itself. What is counted, asked about and sent is what is ticked. What the
+question named and the page has since seen change is not deleted by the answer: it is asked about again (`ModelDeletion.ANOTHER`).
+While a reading of the page is refused the window keeps its list, its search and its ticks as the last answer has them (`SystemDisk.listed`) and says the refusal over them.
+
+Closed while a deletion is under way, the window comes back with what there is to read: a file that stayed, a refusal, that no answer came, or the question again where the
+list changed meanwhile and nothing went. What it says stands until its reader presses «OK» or closes it: after no answer the list is read once more then, and not before.
+Opened while a deletion is under way, it says so. Of a double click it hears one press (`AliasWindow.single`): in a low window the
+question's button stands where the list had «Delete…», and a second press there would answer what nobody has read.
+
+- Owns: `FreeSpaceWindow` — what is ticked, looked for and opened while the window stands.
+- Key exports: `SystemDisk`; `DiskShare`; `FreeSpace`, `FreeTicks`, `DiskOwners`; `FreeSpaceWindow`.
+- Pinned by `scripts/test_js_system_disk.py` and `scripts/test_js_free_space.py`.
+
+## system-driver.js and driver-progress.js
+
+`SystemDriver`: the NVIDIA driver of every machine with a card (`GET /api/gpu-driver/machines`), each asked by its own id. The row's line speaks of the machine that needs a person
+most; opened, it shows that one or the one a person chose: what runs, what may be installed and of which series, an install as it goes, the two switches. The page asks for a look
+at every beat, so a machine that was rebooted says what came of it by itself. The controller keeps a look for two minutes, and the machine, which takes about a second over it, is
+asked no more often. Nothing waits for a look, one that is on its way is not asked for again, and none is asked for while an install is followed. What a press installs is exactly
+the version that was offered. The version that waits for a reboot is said apart from the one that runs. The system's own wish for a reboot is said in words and moves no dot.
+
+What a reboot does to the cards stands in a fact of its own, «If rebooted»: the kernel the loader is set to start, whose signature its module of the driver has, and what Secure
+Boot will do with it. It is drawn only where the scout read the loader's choice (`nextBoot.loader`, GRUB): the newest kernel on the disk is not always the one that starts. The
+words of a kernel that comes up without the driver are `DriverWarning` (driver-warning.js), one class for this row and for the machine's card on the board.
+
+`DriverProgress` (no screen) follows an install until it ends. A question the machine did not answer does not end the following: the page keeps what it heard last, says that the
+machine does not answer, and asks again, each time a little later. Another machine at that address (`driverOtherMachine`, #771) is an end: it knows nothing of the install.
+
+- Owns: `SystemDriver` — the looks, the machine and the offer chosen, the installs asked for here; `DriverProgress` — the installs under way.
+- Key exports: `SystemDriver`; `DriverProgress`; `DriverWarning`.
+- Pinned by `scripts/test_js_system_driver.py`.
+
+## system-caravan.js and system-scouts.js
+
+`SystemCaravan`: the controller, the agents' proxy and the data folder. It took what the tabs «Controller» and «Diagnostics» said, but for the disk; what to do about a
+part that does not work stands beside it. The single-server mode of before is said only while it is on, with the button that repairs its service.
+
+`SystemScouts`: the machines as the controller hears them, how long a silent one has been silent, which scouts are older than the release the controller carries
+(`ScoutRelease.offer`), and the one token the scouts are known by. The token is asked for by a press and put out of sight by the next.
+
+- Owns: `SystemScouts` — the token while it is shown.
+- Key exports: `SystemCaravan`; `SystemScouts`.
+- Pinned by `scripts/test_js_system_caravan.py` and `scripts/test_js_system_scouts.py`.
+
+## unread-settings.js
+
+`UnreadSettings` (no screen): the files of the settings the controller has not read, each in words that name the file, the cause and the way out. The pages that meet such a refusal
+send a person to `/system`, so its rows «Caravan» and «Settings file» are red and say it. «Scouts» and «Card driver» do not say that there are no machines then: the machines are
+in the main file, and the row names it (`machines`). Two answers name the files: `ownersUnknown` of `GET /api/models/unused` the main one,
+`unreadLists` of `GET /api/topology` the three of the board's lists (`UnreadLists`: the controller reads those again by itself, and their words ask for no restart). The page takes
+them from the last answer of each (`SystemPage.unreadSettings`): a question that was refused makes nothing red, and nothing green that was red. `saves(secrets)` — whether the
+controller would give the settings as a file: with one of them unread it gives none, and the file of the keys counts only for one that holds the keys. While it would not, the row
+«Settings file» has no «Save», says nothing of what the file would hold, and its button inside is shut with the reason on it; loading a file stays, for it is the way out.
+
+- Owns: nothing.
+- Key exports: `UnreadSettings`.
+- Pinned by `scripts/test_js_system_caravan.py`, `scripts/test_js_system_settings_file.py`, `scripts/test_js_system_scouts.py` and `scripts/test_js_system_driver.py`.
+
+## system-people.js, account-rules.js, password-window.js
+
+`SystemPeople`: who may open the caravan, and where each of them is signed in. A sign-in says its device, its address, when it was made and last used, and which one is this very
+browser. The ones nobody came by for a week stand apart, with one button for them all; how long is old and what a device is called, the controller says (`old`, `device` of
+`GET /api/auth/overview`). Before an account goes, the question says that its sign-ins close at once. A person changes neither the role of their own account nor deletes it.
+
+`AccountRules` says what the controller asks of a name and a password before anything is sent, in the page's language. `PasswordWindow` is the window of a new password: a field of
+dots with a button that shows them, and what is wrong under it. Shut while the change is on its way, it comes back with a refusal: nothing else says that the password is the old one.
+
+- Owns: `SystemPeople` — the form that adds a person, while it is open.
+- Key exports: `SystemPeople`; `AccountRules`; `PasswordWindow`.
+- Pinned by `scripts/test_js_system_people.py`.
+
+## system-agents.js and agent-*.js
+
+`SystemAgents`: the programs that work with the caravan by a token of their own (`GET /api/auth/agents`): until when each token holds, a switch for each right, and the journal of
+what the agent did, what it was refused and what a person changed of it. Every change goes with the `revision` of the account as it was shown: of a switch, the one that is drawn; of
+an open choice, a token's window or a question, the one it was opened over, whatever was read since. Where the account was changed elsewhere the page says so and sends nothing by
+itself: an open choice begins anew from the rights of now, the token's window says what stands by then, and the next press is about that. What the page itself changed while a choice
+stood open is no such change. One change of an account at a time: what would make another waits, barred, for the answer. The agent that stands open stays so whatever comes into the
+list. One deleted elsewhere closes with what was being chosen for it: a right is never given to the agent that stands open in its place.
+
+- `AgentRights` (agent-rights.js, no screen): the rights in words and in groups. Which rights there are and what limits each is the controller's own table (`actions[].fields`), so
+  a right it names and this page has no word for still has its switch, under its ID. A switch makes a whole new list of records, and every other right stays in it as it was.
+  `named` is a right as who gives it reads it: two of them open the text of an adapter to an agent, whole, and their names say so (`READS`; the test holds them equal to the
+  controller's two). `words` is the short form, which the journal tells an agent's own action by.
+- `AgentPlaces` (agent-places.js, no screen): what a right is limited to, by its names — machines, their cards, groups of parameters, engines, stores, models, assemblies. A thing
+  the caravan has no more keeps its ID and is said to be gone. While the main file of the settings does not read, the controller has no machine and no assembly to name: then
+  each thing stands by its ID alone, and an open choice says that its list was not read (#768). So it is with what the lists
+  have not while `GET /api/models/unused`, which says whether that file reads, is not answered.
+- `AgentPicker` (agent-picker.js): the choice of those, a press each, saved in one go; models and assemblies have a search. The target of a right to start a kept assembly comes from
+  the controller as it is (`resources.assemblies`): which cards an assembly lands on is worked out there, and nowhere else. An assembly with no model, or whose cards the controller
+  cannot name, is shown and cannot be chosen, with the reason. The names are as they were read last: models read after the form was opened are in it with the next
+  drawing, and until they are read the form says why, and not that nothing was found. A refusal since takes nothing out of the form: it is said beside the list.
+- `AgentJournal` (agent-journal.js, no screen): the events of `GET /api/auth/agent-audit` as lines. A change of rights says what was given and what was taken; the same event over
+  again is one line with its number; a refusal is a cause in words, and where a right was missing it has the button that gives exactly that right.
+- `AgentTokenWindow` (agent-token-window.js): for how long a token is given — a year unless said otherwise — and the token itself, once. Shut while the token is being made, it comes
+  back with it: the token of before has stopped by then. It has steps too, and hears one press of a double click.
+
+- Owns: `SystemAgents` — which agent is shown, the choice that is open, the journal that was read; `AgentPicker` — what is chosen until it is saved; `AgentTokenWindow` — the token
+  while its window stands.
+- Key exports: `SystemAgents`; `AgentRights`; `AgentPlaces`; `AgentPicker`; `AgentJournal`; `AgentTokenWindow`.
+- Pinned by `scripts/test_js_system_agents.py`.
+
+## system-settings-file.js, settings-file.js, settings-load.js
+
+`SystemSettingsFile`: everything the caravan is set to in one file, and back from it. The row reads the file (`GET /api/settings/export`) when it is opened and at every beat
+while it stands open, so what goes into it is counted from the file itself, as it is now, before it is saved; a switch adds the credentials, with a passphrase or without. A file
+chosen for loading is first asked of the controller with `dryRun`, and the row says section by section what will be replaced; nothing is written before the press that names how
+many. After a refusal the page reads everything anew. Only an administrator reads the file (403 for anybody else, with the keys in it or without): who may only look has both
+buttons shut, with the reason on them.
+
+`SettingsFile` (no screen): a bundle goes in, lines in words come out. A section the page has no word for is said by its name.
+
+`SettingsLoad` (settings-load.js): two warnings the controller gives of a load, said before the press and, the first of them, after it (#769). A file that lacks a group the
+caravan does not read — its main settings, the clients, the pools, the keys — does not end the refusals of that group: `stillUnread` names each of them, and after such a load
+that is said instead of "loaded", which reads as "over". A secret the file has a placeholder for and the caravan no value of is empty after the load (`emptied`): each is named.
+
+- Owns: `SystemSettingsFile` — the file that was chosen and what the controller said of it.
+- Key exports: `SystemSettingsFile`; `SettingsFile`; `SettingsLoad`.
+- Pinned by `scripts/test_js_system_settings_file.py`.
+
+## system-reading.js, system-ages.js, system-sizes.js
+
+`Reading`: one thing the page asks, and how that went. `SystemAges`: how long ago, in whole words of the language. `SystemSizes`: a size in whole gigabytes, a tenth under ten,
+never a naught for a file that is there. No screen and no state between two calls, but for what a `Reading` holds of its own question.
+
+A moment the controller gave is counted by the controller's clock (`BOARD_CLOCK`, board-clock.js), as on the board: how long a machine is silent, whether a sign-in is open now,
+how long an install goes, until when a new token holds. The computer the page is looked at from may be minutes off.
+
+- Key exports: `Reading`; `SystemAges`; `SystemSizes`.
 
 **Launch form**
 
@@ -2726,7 +2978,8 @@ ran, so the section carries the moment of the last fall besides (`fell`, `data-c
 the new reason stood over the lines of the fall before. With the talk open nothing is asked
 about it. Its buttons and the choice of a run read it too (`bind`, once, on the document). A read under
 way is not doubled; another run picked meanwhile is read at once, and the late answer of the one before
-is let go. A refusal keeps its own words.
+is let go. A refusal keeps its own words. A viewer's section stays as well and says that only an administrator sees the log (`closed`, issue #772),
+with nothing to press.
 
 The section is written over itself where it stands (`paint`, in-place.js), and nothing of it is shut while it is
 read: the keyboard and the list of runs stay in the hand. While the person's own read is under way the
@@ -3615,8 +3868,8 @@ The banner over the board when a fresh llama.cpp build crashes cells: `LlamaSusp
 one row per machine whose scout says so (`topology.hostSuspects`, scout 2.6+). The controller's
 own row went with its cells in step 6.9: its machine's verdict comes from that machine's scout,
 as one of these rows. A row offers the
-newest archived build of another commit through the restore window of `system-panels.js`
-(`openRestoreBuildModal(id, build, host)` — the machine's scout restores it; the window has no
+newest archived build of another commit through `RestoreBuildWindow` (restore-build-window.js:
+the build and its machine — the machine's scout restores it; the window has no
 restore of the controller's own since #428 and #433) and a dismissal the machine remembers for
 that build. A row the operator acted on goes at once and
 stays gone while its incident is the same (machine, build, candidate, minute of the last crash).
@@ -4797,7 +5050,7 @@ snapshots, and the classic single-server confirmations went with its cells in st
 
 The command aside's two panels that say what the cell has **saved** — «Current command» and the history of its commands — are
 `SavedCommand` (issue #377). They are read from the board's row of the cell (`slot.savedCommand`, falling back to the custom cell's
-`COMMAND`; `slot.commandHistory`), not from the form, so they follow the board: `renderCommandCellPreview` draws them on a typed field,
+`COMMAND`; `slot.commandHistory`, whose row is drawn by `shown`, with the keys hidden, while ↺ puts its `command` back whole, issue #772), not from the form, so they follow the board: `renderCommandCellPreview` draws them on a typed field,
 a pick and a language change, and `CellForm.followBoard` (remote-cells.js) draws them at every reading of the board, which
 `refreshTopology` tells it of — also while a focused field holds the board's own drawing back. Drawn only on a typed field they kept the
 line the cell had before an Apply until the page was reloaded (v2.1.140: Apply at 14:14, and at 14:26 the block still said
@@ -5991,25 +6244,21 @@ error, and "—" for a duration it never had, not "0ms".
 - Owns: `historyRows`, `historyEventRows`, `historyTab`, `historyCurrentDate`, the filter values.
 - Key exports: `openRequestHistory`, `closeRequestHistory`, `loadRequestHistory`, `renderHistoryTable`, `openHistoryDetailPopup`.
 
-## system-panels.js / fleet-token.js
+## version-chip.js, restore-build-window.js, board-tips.js
 
-The System page's sections: section tips, project git branch (an image build has none: the chip
-names its commit, `projectGit.baked` — it read "git: docker"), Known Problems, controller info,
-the GPU driver, security, the window «Free up space» with the files no assembly names (deleted through model-deletion.js) and the repair-user-service flow, and the window the
-board's crash banner opens to restore a machine's archived llama.cpp build (`openRestoreBuildModal`,
-always with the machine). (The controller's own service/runtime/CPU/GPU summaries and the
-start-server.sh revert went with its cells in step 6.9; its own llama.cpp — the build's chips, its
-archive, the check and the update window — with #433, after #428 took the build and its
-`/api/llamacpp*` routes.) The vLLM section picks a machine (`#vllmHost` — its value is the machine
-shown; empty asks for the controller's own) and shows, updates and rolls back the vLLM in that
-machine's venv of before through its scout (`/api/fleet/vllm*`). A machine that holds a version of
-vLLM's package whole gets one line instead — the version its assemblies start on — and a link to
-/engines, where its versions are chosen and deleted (#229; an agent installs them, #714); a machine still on its venv of
-before gets the line that vLLM comes from its package now under the old block.
-The machines' token is `FleetToken` (fleet-token.js): a press shows it, or makes a new one after a question.
+What the pages kept in the module of the old System tabs until #768, a class each.
 
-- Owns: nothing mutable.
-- Key exports: `renderControllerInfo`, `loadDriverPanel`, `loadVllmPanel`, `pollVllmUpdate`, `openRestoreBuildModal`, `renderKnownProblems`, `renderProjectGitBranch`.
+`VersionChip`: the chip beside the caravan's name — the version the controller runs, and in its hover the build: a branch of a checkout, or the commit an image was made of. A page
+that never reads the controller's state fills the chip from `/health` (`fillVersionChipFromHealth`, utils.js).
+
+`RestoreBuildWindow`: the question of the board's crash banner (suspect-banner.js) before a machine goes back to an earlier build of llama.cpp. It names its machine always; the
+machine's scout does the work.
+
+`BoardTips`: which place of the board says which help behind its «?».
+
+- Owns: nothing.
+- Key exports: `VersionChip`; `RestoreBuildWindow`; `BoardTips`.
+- Pinned by `scripts/test_js_version_chip.py`, `scripts/test_js_restore_build_window.py` and `scripts/test_js_board_tips.py`.
 
 ## polling.js
 
