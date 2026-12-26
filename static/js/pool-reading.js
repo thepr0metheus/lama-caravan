@@ -3,6 +3,7 @@
 // a pool's next request (pool-step.js), which pools name a model, who is blocked for it, and the measure of the bars. The page makes
 // a new one for every drawing and for every beat of the monitor, and hands it to the tiles, to the pools' rows and to the panel below: two parts of the
 // page that show one model read one word of it.
+import { ModelQueue } from "./model-queue.js";
 import { ModelRoom } from "./model-room.js";
 import { ModelStates } from "./model-state.js";
 import { OutputCells } from "./output-cells.js";
@@ -17,16 +18,18 @@ export class PoolReading {
    * @param router the router whose outputs the page draws
    * @param machines the machines of the Models column, each with its outputs (routers.js localOutputGroups)
    * @param said the reading of the on-demand groups as the polling holds it (state.js `latestOnDemand`)
-   * @param now the controller's moment, seconds
-   * @param queues a model's key → its queue (ModelQueue.of)
+   * @param heard the controller's moment that reading was taken at, seconds
+   * @param now the controller's moment, seconds; once it does not answer, the one it fell silent at (PoolBoard.controllerNow)
+   * @param queues a model's key → the queue of its requests as the monitor lists them (ModelQueue.of)
+   * @param slots a model's key → how many it serves at once, by the proxy's count; null — nobody said
    * @param uses a model's key → the names of the pools whose rows name it
    * @param closed a refusal's key → the names of the clients whose refusal it is
    * @param flow the cables a request runs through now (PoolFlow.of)
    */
-  constructor({ top, router, machines = [], said = null, now = null, queues = new Map(), uses = new Map(), closed = new Map(), flow = { active: new Set() } }) {
-    Object.assign(this, { top, machines, now, queues, uses, closed, flow });
+  constructor({ top, router, machines = [], said = null, heard = Infinity, now = null, queues = new Map(), slots = () => null, uses = new Map(), closed = new Map(), flow = { active: new Set() } }) {
+    Object.assign(this, { top, machines, now, queues, slots, uses, closed, flow });
     this.cells = new OutputCells(top, router);
-    this.states = new ModelStates({ cells: this.cells, said, now, waiting: (key) => queues.get(key)?.waiting.length > 0 });
+    this.states = new ModelStates({ cells: this.cells, said, heard, now, waiting: (key) => queues.get(key)?.waiting.length > 0 });
     this.rooms = new Map();
     this.pools = new Map();
   }
@@ -53,6 +56,14 @@ export class PoolReading {
   steps(pool) {
     if (!this.pools.has(pool)) this.pools.set(pool, new PoolSteps(pool, this));
     return this.pools.get(pool);
+  }
+
+  /** The queue of a model, whole: its requests and the messages of its machine's page; one with nobody in it, where there are none. */
+  queue(key) {
+    const queue = this.queues.get(key) || new ModelQueue(key, this.now * 1000);
+    queue.page = this.states.groups.fromPage(key);
+    queue.slots ??= this.slots(key);
+    return queue;
   }
 
   /** Whether the controller hears nothing of the proxy: then it is silent of every pool alike. */

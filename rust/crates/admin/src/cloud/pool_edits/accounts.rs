@@ -184,10 +184,9 @@ impl PoolDesk<'_> {
                 }
             }
             if !holders.is_empty() {
-                return Err(AppError::with_status(
-                    format!("{model}: a row of {} is cabled to it — take that cable away first", holders.join(", ")),
-                    409,
-                ));
+                let pools = holders.join(", ");
+                let words = format!("{model}: a row of {pools} is cabled to it — take that cable away first");
+                return Err(AppError::with_status(words, 409).said("poolModelCabled", [("model", &model), ("pools", &pools)]));
             }
             let mut added = AddedModels::new(data);
             if added.remove(&id, &model) {

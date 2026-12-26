@@ -32,6 +32,9 @@ ellipsis.
 And a grid of the strip whose column is as wide as its words ask for (issue #754): with two long names in «On the card now» the
 column grew past its place, and the model's phrase, whole a moment ago, was cut by the edge beside the queue's settings.
 
+And a strip too narrow for two of its columns in which an account's limits still flow in columns (issue #772): the second limit stood past the
+window's edge, and nothing scrolled to it — on a phone, and with the limits named in Russian on a larger one too.
+
 Run: python3 scripts/test_routing_dock_css.py
 """
 import re
@@ -145,6 +148,36 @@ class DockCss:
         return [f"{selector} is as wide as its longest name asks for: its grid names no columns" for selector, columns in grids.items() if not columns]
 
 
+    #: The limits of an account in the strip, the one part of it that flows on into the next column.
+    LEVELS = ".pb-dock-body > .pb-dock-levels"
+
+    @classmethod
+    def narrow_problems(cls, css):
+        """What stands past the window's edge where the strip has room for one of its columns alone."""
+        rest, blocks = CssRules.split(css, "container")
+        body = {}
+        for selector, declarations in CssRules.rules(rest):
+            if selector == ".pb-dock-body":
+                body.update(declarations)
+        column, gap = CssRules.px(body.get("column-width", "")), CssRules.px(body.get("column-gap", ""))
+        if column is None or gap is None:
+            return ["the strip's columns (column-width, column-gap of .pb-dock-body) are not in px: where the second one has no room cannot be measured"]
+        room, held, levels = 2 * column + gap, 0, {}
+        for query, text in blocks:
+            narrow = re.fullmatch(r"pb-dock-body \(max-width: (\d+)px\)", query)
+            said = {name: value for selector, declarations in CssRules.rules(text) if selector == cls.LEVELS for name, value in declarations.items()}
+            if narrow and said:
+                held, levels = int(narrow.group(1)), said
+        if held < room - 1:
+            return [f"an account's limits flow into a second column where the strip is narrower than {room:g}px: it stands past the window's edge"]
+        bad = []
+        if levels.get("column-span") != "all":
+            bad.append("the limits of a narrow strip still flow in its columns: no column-span: all")
+        if levels.get("max-height") != "100%" or "auto" not in (levels.get("overflow", ""), levels.get("overflow-y", "")):
+            bad.append("the limits of a narrow strip do not scroll in it: no max-height: 100% with overflow: auto")
+        return bad
+
+
 GOOD = """/* the board */
 .pb { position: relative; padding: 14px 20px 0; }
 /* the strip: in the flow under the columns, always shown */
@@ -254,6 +287,30 @@ def test_columns():
           "negative: без столбцов сетка шире своего места, названо")
 
 
+NARROW = """.pb-dock-body { flex: 1; container: pb-dock-body / inline-size; column-width: 230px; column-gap: 24px; overflow: hidden; }
+.pb-dock-body > .pb-dock-levels { min-width: 0; break-inside: auto; }
+@container pb-dock-body (max-width: 483px) {
+  .pb-dock-body > .pb-dock-levels { column-span: all; max-height: 100%; overflow: auto; }
+}
+@container pb-dock-body (max-width: 640px) { .pb-dock-side { margin: 0; } }"""
+
+
+def test_narrow():
+    print("лимиты учётной записи в узкой полосе — на своих образцах:")
+    check(DockCss.narrow_problems(NARROW) == [], "второй колонке места нет — лимиты стоят в одной и прокручиваются — без замечаний")
+    past = ["an account's limits flow into a second column where the strip is narrower than 484px: it stands past the window's edge"]
+    check(DockCss.narrow_problems(NARROW.split("@container")[0]) == past, "negative: правила для узкой полосы нет — второй лимит за краем окна, названо")
+    check(DockCss.narrow_problems(NARROW.replace("(max-width: 483px)", "(max-width: 400px)")) == past, "negative: правило начинается позже, чем кончается место, — названо")
+    check(DockCss.narrow_problems(NARROW.replace("pb-dock-body (max-width: 483px)", "pb-steps (max-width: 483px)")) == past, "negative: ширина другой коробки — не в счёт")
+    check(DockCss.narrow_problems(NARROW.replace("column-span: all; ", "")) == ["the limits of a narrow strip still flow in its columns: no column-span: all"],
+          "negative: лимиты всё ещё текут по колонкам — названо")
+    for lost in ("max-height: 100%; ", "overflow: auto; "):
+        check(DockCss.narrow_problems(NARROW.replace("max-height: 100%; overflow: auto; }", "max-height: 100%; overflow: auto; }".replace(lost, "")))
+              == ["the limits of a narrow strip do not scroll in it: no max-height: 100% with overflow: auto"], f"negative: без «{lost.strip()}» прокрутки нет — названо")
+    check(DockCss.narrow_problems(NARROW.replace("column-width: 230px;", "column-width: 20em;"))
+          == ["the strip's columns (column-width, column-gap of .pb-dock-body) are not in px: where the second one has no room cannot be measured"], "ширина колонки не в px — сказано, а не угадано")
+
+
 def test_the_board():
     print("доска (static/css/pool-board.css):")
     css = CSS.read_text(encoding="utf-8")
@@ -267,9 +324,11 @@ def test_the_board():
     check(fit == [], "строки полосы держат высоту, колонки не резервируют высоту полосы" + (f" — {'; '.join(fit)}" if fit else ""))
     columns = DockCss.column_problems(css)
     check(columns == [], "сетки полосы не шире своего места" + (f" — {'; '.join(columns)}" if columns else ""))
+    narrow = DockCss.narrow_problems(css)
+    check(narrow == [], "лимиты учётной записи прокручиваются там, где второй колонке нет места" + (f" — {'; '.join(narrow)}" if narrow else ""))
 
 
-for fn in (test_the_rule, test_flush, test_route, test_fit, test_columns, test_the_board):
+for fn in (test_the_rule, test_flush, test_route, test_fit, test_columns, test_narrow, test_the_board):
     fn()
 
 print()

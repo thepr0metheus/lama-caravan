@@ -1370,7 +1370,7 @@ fn a_page_asks_the_doors_as_an_admin() {
     let asked = format!("{MESSAGE}?id={}", id.as_str().unwrap());
     assert_eq!(page.over_http(&admin, &asked, None), (200, waits));
     let taken = json!({"id": id});
-    let refused = json!({"error": "read-only account"});
+    let refused = json!({"error": "read-only account", "key": "accountOnlyReads", "params": {}});
     let unread = json!({"error": "read-only account", "key": "onlyAdminSees", "params": {"path": MESSAGE}});
     for (target, body, said) in
         [(asked.as_str(), None, &unread), (MESSAGE, Some(&hello), &refused), (CANCEL, Some(&taken), &refused)]

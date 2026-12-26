@@ -4,7 +4,7 @@
 use super::*;
 use crate::clock::Clock;
 use rules::{CloudPools, Credentials, ModelCatalogue};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 pub(super) const NOW: f64 = 1_000_000.0;
 const CHAT: &str = "/v1/chat/completions";
@@ -34,15 +34,20 @@ impl Clock for HandClock {
 #[derive(Default)]
 pub(super) struct Page {
     pub(super) says: Mutex<Option<Value>>,
+    /// Whether nobody can connect to where it stands.
+    pub(super) unreached: AtomicBool,
     pub(super) asked: AtomicUsize,
 }
 
 struct SharedPage(Arc<Page>);
 
 impl UsagePages for SharedPage {
-    fn page(&self, _settings: &Settings, _provider: &CloudProvider) -> Option<Value> {
+    fn page(&self, _settings: &Settings, _provider: &CloudProvider) -> Result<Value, PageMiss> {
         self.0.asked.fetch_add(1, Ordering::SeqCst);
-        self.0.says.lock().unwrap().clone()
+        if self.0.unreached.load(Ordering::SeqCst) {
+            return Err(PageMiss::Unreached);
+        }
+        self.0.says.lock().unwrap().clone().ok_or(PageMiss::Unread)
     }
 }
 
@@ -724,4 +729,69 @@ fn an_assembly_of_an_on_demand_group_is_a_row_while_another_has_the_card() {
     assert_eq!(stand.first_reason(&[]), "busy", "negative: a 503 of its turn away is no verdict on it");
     let still = Stand::new(json!([on_machine("r", "still")]));
     assert_eq!(still.first_reason(&[]), "stopped", "negative: an assembly of no group that stands is refused, as it was");
+}
+
+#[test]
+fn a_provider_nobody_could_connect_to_is_asked_last() {
+    // Issue #772: every request waited for its connection in vain before it went on to the next row.
+    let stand = Stand::new(json!([on_account("a", "key", "m"), on_account("b", "other", "m"), on_machine("c", "free")]));
+    assert_eq!(stand.served(&[]), "a");
+    stand.steps.unreached.note(&stand.provider("key"));
+    assert_eq!(stand.served(&[]), "c", "the second account stands at the same address");
+    let said = stand.rows_said();
+    assert_eq!((&said[0]["reason"], &said[0]["eligible"]), (&json!("unreached"), &json!(true)));
+    assert_eq!(stand.served(&["row:c"]), "a", "with nothing else fit the provider is asked, as ever");
+    assert!(stand.can_go_on(true), "a row ready now is there");
+    stand.steps.unreached.clear(&stand.provider("other"));
+    assert_eq!(stand.served(&[]), "a", "it answered: the pool goes back up at once");
+
+    let alone = Stand::new(json!([on_account("a", "key", "m")]));
+    alone.steps.unreached.note(&alone.provider("key"));
+    assert!(alone.can_go_on(false) && !alone.can_go_on(true), "a way on, but nothing a request leaves a model's queue for");
+}
+
+#[test]
+fn a_busy_model_goes_before_a_provider_nobody_could_connect_to() {
+    for patience in [0, 60] {
+        let rows = json!([on_account("a", "key", "m"), on_machine("b", "full")]);
+        let mut stand = Stand::with_policy(rows, json!({"queueYieldSec": patience}));
+        stand.busy = vec!["full"];
+        stand.steps.unreached.note(&stand.provider("key"));
+        assert_eq!(stand.served(&[]), "b", "patience {patience}");
+    }
+}
+
+#[test]
+fn a_subscription_nobody_could_connect_to_is_judged_by_what_was_read() {
+    let ahead = Some(NOW as i64 + 9000);
+    // (used, read how long ago) -> the reason of its row, and who serves.
+    for (used, age, reason, serves) in [
+        (50, 10.0, "unreached", "b"),
+        (80, 10.0, "unreached", "b"),
+        (96, 10.0, "reserve", "b"),
+        (50, 300.0, "usage_unknown", "b"),
+    ] {
+        let stand = Stand::new(json!([on_account("a", "sub", "levelled"), on_machine("b", "free")]));
+        stand.clock.set(NOW - age);
+        stand.reads(used, ahead);
+        stand.clock.set(NOW);
+        stand.steps.unreached.note(&stand.provider("sub"));
+        assert_eq!((stand.first_reason(&[]).as_str(), stand.served(&[]).as_str()), (reason, serves), "{used} read {age} s ago");
+        assert_eq!(stand.page.asked.load(Ordering::SeqCst), 0, "its page stands at the same address: no request waits for it");
+    }
+}
+
+#[test]
+fn a_page_nobody_could_connect_to_holds_one_request_and_not_the_next() {
+    let stand = Stand::new(json!([on_account("a", "sub", "plain"), on_machine("b", "free")]));
+    stand.page.unreached.store(true, Ordering::SeqCst);
+    let asked = |at: f64| {
+        stand.clock.set(NOW + at);
+        assert_eq!((stand.served(&[]).as_str(), stand.first_reason(&[]).as_str()), ("b", "usage_unknown"), "at +{at}");
+        stand.page.asked.load(Ordering::SeqCst)
+    };
+    assert_eq!([0.0, 31.0, 62.0, 400.0].map(asked), [1, 1, 1, 1], "the first request waited for it, and nobody after it");
+    stand.steps.unreached.clear(&stand.provider("sub"));
+    stand.page.unreached.store(false, Ordering::SeqCst);
+    assert_eq!(asked(500.0), 2, "it is back, and is asked again");
 }

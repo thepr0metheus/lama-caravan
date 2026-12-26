@@ -48,13 +48,12 @@ answer = async () => { throw new Error("the controller's words"); };
 const none = await settings.save(refused, { clientName: NAME });
 const emptied = { value: "bad" };
 await settings.save(emptied, {});
-const held = [];
-let free;
-answer = (path, o) => { held.push(JSON.parse(o.body)); return new Promise((resolve) => { free = () => resolve({ ok: true }); }); };
-const first = settings.save({ value: "one" }, {});
+let refuse;
+answer = () => new Promise((_, no) => { refuse = () => no(new Error("the controller's words")); });
+const typedOn = { value: "one" }, first = settings.save(typedOn, { clientName: NAME });
 const whileSaving = settings.panelHtml({}).includes(" disabled");
-const second = await settings.save({ value: "two" }, {});
-free();
+typedOn.value = "one more";
+refuse();
 await first;
 const said = {
   pills: [ClientNameSettings.pill({}), ClientNameSettings.pill(null), ClientNameSettings.pill({ clientName: NAME })],
@@ -65,7 +64,7 @@ const said = {
   odd: odd.map((h) => h.includes(ODD)),
   saved: [calls, reply?.config?.policy, notes[0], field.value],
   refused: [none, refused.value, notes[1], emptied.value],
-  guard: [held, second, whileSaving, settings.saving],
+  meanwhile: [whileSaving, typedOn.value],
 };
 ''' + emit("said")
 
@@ -101,9 +100,8 @@ def main():
     none, refused, words, emptied = got["refused"]
     check(none is None and refused == name and words == "the controller's words" and emptied == "",
           "negative: отказ сервера сказан его словами, поле вернулось к тому, что он хранит (к пустому, если имени нет)")
-    held, second, while_saving, saving = got["guard"]
-    check(held == [{"policy": {"clientName": "one"}}] and second is None and while_saving is True and saving is False,
-          "negative: пока идёт сохранение, второе не уходит и поле закрыто; после него снято")
+    check(got["meanwhile"] == [False, "one more"],
+          "пока идёт сохранение, поле открыто: набранное за это время отказ прежнего не стирает; очередь сохранений — у доски (test_js_pool_board.py, #772)")
     print()
     if _fail:
         print(f"js client name FAILED ({len(_fail)}):")

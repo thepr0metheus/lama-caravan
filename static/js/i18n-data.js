@@ -66,6 +66,8 @@ export class Counting {
   }
 
   constructor(code) {
+    this.code = code;
+    this.spans = new Map();
     this.figures = new Intl.NumberFormat(code, { numberingSystem: "latn" });
     this.tenths = new Intl.NumberFormat(code, { minimumFractionDigits: 1, maximumFractionDigits: 1, numberingSystem: "latn" });
     this.forms = new Intl.PluralRules(code);
@@ -93,6 +95,14 @@ export class Counting {
   /** A share of a whole, written by the language: 0.437 → «43,7 %» in Russian, "43.7%" in English. */
   percent(part) {
     return this.shares.format(part);
+  }
+
+  /** A length of time in the language's shortest words: «5 ч», «7 д.», "5h", "7d", «5小时». `unit` is Intl's own word: "minute", "hour", "day". */
+  span(n, unit) {
+    if (!this.spans.has(unit)) {
+      this.spans.set(unit, new Intl.NumberFormat(this.code, { style: "unit", unit, unitDisplay: "narrow", numberingSystem: "latn" }));
+    }
+    return this.spans.get(unit).format(n);
   }
 
   /** The plural category the language gives `n`: "one", "two", "few", "many", "other"… */

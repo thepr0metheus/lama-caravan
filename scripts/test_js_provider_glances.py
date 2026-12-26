@@ -29,6 +29,7 @@ PROBE = r'''
 import assert from "node:assert/strict";
 const landed = new Set();
 globalThis.__stubValues = { "usage-stats.READING_LANDED": landed, "usage-stats.proxySpendData": null,
+  "limit-window.LimitWindow": { moment: (at) => `moment:${at}` },
   "cloud.CLOUD_PICKER_META": { "openai-subscription": { color: "#22c55e" }, openrouter: { color: "#a78bfa" } } };
 globalThis.__stubReturns = {
   "i18n.t": (k) => k,
@@ -36,9 +37,8 @@ globalThis.__stubReturns = {
   "cloud.cloudPickerTileIcon": (kind) => `<svg kind="${kind}"></svg>`,
   "cloud.cloudProviderName": (kind) => `name:${kind}`,
   "cloud.cloudApiIssuesHtml": (a) => (a.id === "bad" ? "<tripped/>" : ""),
-  "usage-stats.subscriptionUsageHtml": (owner, opts) => `<bars owner="${owner}" refresh="${opts?.refresh}" dated="${opts?.dated}"></bars>`,
-  "usage-stats.formatSubUsageMoment": (at) => `moment:${at}`,
-  "usage-stats.proxySpendHtml": (id, opts) => `<spend id="${id}" zero="${opts?.zero}"></spend>`,
+  "usage-stats.subscriptionUsageHtml": (owner, opts) => `<bars owner="${owner}" dated="${opts?.dated}"></bars>`,
+  "usage-stats.proxySpendHtml": (id, opts) => `<spend id="${id}" zero="${opts?.zero}"${opts?.subscription ? " covered" : ""}></spend>`,
 };
 import { IconSnapshot } from "./_icon_snapshot.mjs";
 IconSnapshot.useNames();
@@ -140,7 +140,7 @@ const row = (html, id) => {
   pin(subs.includes('data-provider-group-add="openai-subscription"') && subs.includes("⟦add⟧ providerAddSubscription") && !subs.includes("data-provider-remove"),
     "its «⟦add⟧ subscription» at the foot; negative: a block with accounts has no ⟦close⟧ — they go first");
   const s = row(html, "sub");
-  pin(s.includes('<bars owner="sub" refresh="false" dated="false"></bars>') && s.includes("<chip sub>") && s.includes("cloudConnected")
+  pin(s.includes('<bars owner="sub" dated="false"></bars>') && s.includes("<chip sub>") && s.includes("cloudConnected")
       && s.includes('data-t-state="ready"') && s.includes('data-provider-edit="sub"') && s.includes("Sub &lt;A>") && !s.includes("Sub <A>"),
     "a signed-in subscription's row: its windows as last read, no ⟦pending⟧, the banner over them without the moment (the status says it, issue #80); "
     + "the small ⟦undo⟧ of its saved resets; connected; ⟦settings⟧; its name escaped");
@@ -194,6 +194,14 @@ const row = (html, id) => {
   pin(bare.includes('data-t="credit-left"') && bare.includes('data-t-state="unread"') && !bare.includes("sub-meter") && !row(plain.html(top), "sub9").includes("credit-left"),
     "by default the credit is drawn by CreditLeft against the spend reading: before the first reading landed it says the spend is not read, "
     + "with no bar; a subscription still draws none");
+}
+
+// ── a flat monthly price: the count of its requests is no money spent, and the line's hover says so (issue #772) ──
+{
+  const plan = { id: "plan", name: "Plan", type: "kimi-code", hasCredential: true, plan: true }, pay = { id: "pay", name: "Pay", type: "deepseek", hasCredential: true, plan: false };
+  const html = make().glances.html({ cloudAccounts: [plan, pay], boardProviders: [{ kind: "kimi-code", accounts: ["plan"] }, { kind: "deepseek", accounts: ["pay"] }] });
+  pin(row(html, "plan").includes('<spend id="plan" zero="true" covered></spend>') && row(html, "pay").includes('<spend id="pay" zero="true"></spend>'),
+    "a plan's spend line is told that the plan covers it, as a subscription's is; negative: a key paid by the token is not");
 }
 
 // ── issue #80: the status says whether requests can go now, not only that the account is signed in ──
@@ -273,6 +281,20 @@ const row = (html, id) => {
   column.fn({ target: { closest: () => null }, stopPropagation() {} });
   pin(folded.length === 1 && after === 1, "negative: a click elsewhere folds nothing and draws nothing");
 }
+// ── «Retry» of a tripped endpoint on its account's row — no listener of this column knew it either (issue #772) ──
+{
+  const asked = [], waits = [];
+  const glances = new ProviderGlances({ readUsage() {}, readSpend() {}, resets: { read() {}, chipHtml: () => "" }, landed: new Set(), retry: (key) => { asked.push(key); return new Promise((done) => waits.push(done)); } });
+  const column = { dataset: {}, addEventListener(type, fn) { this.fn = fn; } };
+  glances.mount({ innerHTML: "", isConnected: true, parentElement: column }, TOP());
+  const button = { disabled: false, hasAttribute: (n) => n === "data-api-retry", dataset: { apiRetry: "bad:chat" } };
+  column.fn({ target: { closest: (selector) => (String(selector).includes("[data-api-retry]") ? button : null) }, stopPropagation() {} });
+  const waiting = button.disabled;
+  waits[0]();
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual([asked, waiting, button.disabled], [["bad:chat"], true, false]);
+  pin(true, "«Retry» asks the Caravan for its own endpoint, once a press: the button waits for the answer and may be pressed again after it");
+}
 for (const why of pass) console.log("  ok  " + why);
 console.log(`js provider-glances OK: ${pass.length} pins — where Routing's pools lead, each provider a block of its accounts, its ⟦add⟧ and ⟦close⟧, a reading draws again`);
 '''
@@ -288,7 +310,7 @@ def main():
         harness = ROOT / "scripts" / "_js_harness.mjs"
         result = subprocess.run(probe_args(node, harness, probe), cwd=ROOT,
                                 env={**os.environ, "JS_ROOT": str(ROOT / "static/js"),
-                                     "JS_STUBS": "i18n,utils,dialogs,cloud,usage-stats,topology-nodes,topology-render"},
+                                     "JS_STUBS": "i18n,utils,dialogs,cloud,limit-window,usage-stats,topology-nodes,topology-render"},
                                 capture_output=True, text=True, timeout=30)
         print(result.stdout, end="")
         print(result.stderr, end="", file=sys.stderr)

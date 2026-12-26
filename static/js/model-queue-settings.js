@@ -26,7 +26,6 @@ export class ModelQueueSettings {
     this.call = call;          // the controller (utils.api); its answer is the board's to apply
     this.notify = notify;      // a toast
     this.open = false;         // the fields under the button in the head of the Models column
-    this.saving = false;
   }
 
   // The policy as the controller keeps it (`topology.proxyPolicy`) → each field's value in seconds, within its bounds as the
@@ -91,7 +90,7 @@ export class ModelQueueSettings {
       + `<span>${escapeHtml(t(f.label))}</span>`
       + `<input type="number" min="${f.min / f.per}" max="${ModelQueueSettings.ceiling(f, v) / f.per}" step="${f.step}"`
       + ` inputmode="${f.step === 1 ? "numeric" : "decimal"}" value="${ModelQueueSettings.inUnit(f, v[f.key])}"`
-      + ` data-pb-queue-field="${f.key}" data-t="pb-queue-field" data-t-id="${f.key}"${this.saving ? " disabled" : ""}>`
+      + ` data-pb-queue-field="${f.key}" data-t="pb-queue-field" data-t-id="${f.key}">`
       + `<em>${escapeHtml(t(f.unit))}</em><small>${escapeHtml(t(f.hint))}</small></label>`).join("");
     return `<section class="pb-queue-panel" data-t="pb-queue-panel"><b>${escapeHtml(t("pbQueueSettingsTitle"))}</b>${fields}`
       + `<p class="pb-stated">${ModelQueueSettings.said(policy).map((x) => escapeHtml(x)).join(" ")}</p></section>`;
@@ -108,32 +107,29 @@ export class ModelQueueSettings {
       + `<div class="pb-queue-legend">${legend}</div></div>`;
   }
 
-  // A field let go: its value in its unit → seconds, saved as the proxy's policy. A value that is no step of the field or out of its
+  // A field let go: what was `typed` in it, in its unit → seconds, saved as the proxy's policy. A value that is no step of the field or out of its
   // bounds — the patience over a limit that is set, too — is refused before it is sent, with the bounds in the words; the field then
-  // shows what the controller keeps. A limit lowered under the patience takes the patience with it, on the controller's side.
-  async save(field, policy) {
+  // shows what the controller keeps, unless something else has been typed in it by then. A limit lowered under the patience takes the
+  // patience with it, on the controller's side. One is saved at a time: the board gives each its turn (PoolBoard.savePolicy).
+  async save(field, policy, typed = field?.value) {
     const f = ModelQueueSettings.FIELDS.find((x) => x.key === field?.dataset?.pbQueueField);
-    if (!f || this.saving) return null;
-    const typed = String(field.value ?? "").trim();
-    const value = Number(typed);
-    const kept = ModelQueueSettings.values(policy);
-    const top = ModelQueueSettings.ceiling(f, kept);
-    if (!typed || !Number.isInteger(value / f.step) || value * f.per < f.min || value * f.per > top) {
-      field.value = String(ModelQueueSettings.inUnit(f, kept[f.key]));
-      this.notify(t(f.invalid, { min: String(f.min / f.per), max: String(top / f.per) }));
+    if (!f) return null;
+    const text = String(typed ?? "").trim(), value = Number(text);
+    const kept = ModelQueueSettings.values(policy), top = ModelQueueSettings.ceiling(f, kept);
+    const refused = (words) => {
+      if (field.value === typed) field.value = String(ModelQueueSettings.inUnit(f, kept[f.key]));
+      this.notify(words);
       return null;
+    };
+    if (!text || !Number.isInteger(value / f.step) || value * f.per < f.min || value * f.per > top) {
+      return refused(t(f.invalid, { min: String(f.min / f.per), max: String(top / f.per) }));
     }
-    this.saving = true;
     try {
       const reply = await this.call("/api/agent-proxies/policy", { method: "POST", body: JSON.stringify({ policy: { [f.key]: value * f.per } }) });
       this.notify(t("pbQueueSaved"));
       return reply;
     } catch (err) {
-      field.value = String(ModelQueueSettings.inUnit(f, kept[f.key]));
-      this.notify(err.message);
-      return null;
-    } finally {
-      this.saving = false;
+      return refused(err.message);
     }
   }
 }

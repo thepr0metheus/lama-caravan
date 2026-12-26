@@ -1,8 +1,8 @@
 import { CaravanIcon } from "./caravan-icons.js";
 // Usage & spend statistics modal, pricing edits, provider cost fetches.
-import { renderTopologyCloudProviders } from "./cloud.js";
 import { lang, t } from "./i18n.js";
 import { Counting, Dating } from "./i18n-data.js";
+import { CreditWindow, LimitWindow } from "./limit-window.js";
 import { Money } from "./money.js";
 import { topology, ui } from "./state.js";
 import { renderTopology } from "./topology-render.js";
@@ -29,13 +29,12 @@ const FETCH_RETRY_MS = 60000;
  *  connection — poisoned the cache permanently, and since the renderer draws
  *  nothing when data is missing, a whole panel vanished from the card with no
  *  message and no way back short of reloading the page. */
-// Who draws again when a reading lands: the main board's cloud lane, and whoever else asked —
-// Routing's board (pool-board.js), which has no such lane. One call where each reading ends
-// (and where a reading starts again by hand, to show it being read); a read the guard below
-// skips calls nothing, so a drawing that asks for a reading cannot loop on itself.
+// Who draws again when a reading lands: whoever asked — Routing's board (pool-board.js), the glances at the
+// providers (provider-glances.js). One call where each reading ends (and where a reading starts again by hand,
+// to show it being read); a read the guard below skips calls nothing, so a drawing that asks for a reading
+// cannot loop on itself.
 export const READING_LANDED = new Set();
-export function readingLanded() {
-  renderTopologyCloudProviders();
+function readingLanded() {
   for (const drawAgain of READING_LANDED) {
     try { drawAgain(); } catch { /* a listener's own failure is not the reading's */ }
   }
@@ -225,8 +224,7 @@ export function compactCount(n) {
 // window — one line, the models behind it on a click. It stood as a block of
 // rows under a bare "$698.73" (2026-09-27, the operator: "it confuses"); for a
 // subscription the figure is not a bill, and the line says whose price it is.
-// "30 days via the caravan": one line, the account's total. Each step's model
-// has its share in the step's head (cloud.js, cloudStepSpend). On a
+// "30 days via the caravan": one line, the account's total. On a
 // subscription the line says whose price it is: the subscription covers it.
 // The sum is Money's (money.js): cents below a hundred dollars, and "<$0.01" for what cents cannot show — the line said "≈ $0" for $0.07 until 1.3.585.
 export function spendCost(s) { return Money.dollars(s?.total); }
@@ -271,11 +269,6 @@ export function proxySpendHtml(accountId, { subscription = false, zero = false }
     + `<span class="spend-line-count">${escapeHtml(t("spendReqTok", { req: compactCount(s.requests), tok: compactCount(tokens) }))}</span>`
     + `<strong class="spend-line-cost${cost.state === "priced" ? "" : " unpriced"}" data-t="spend-cost" data-t-state="${cost.state}">${escapeHtml(cost.text)}</strong>`
     + `</div></div>`;
-}
-
-// The account's 30-day spend record, or null — what the models' rows read.
-export function proxySpendOf(accountId) {
-  return (proxySpendData || {})[accountId] || null;
 }
 // ── Usage & spend statistics modal (cloud $ spent + local tokens × manual rate) ──
 export let usageStatsData = null, usageStatsLoading = false;
@@ -564,7 +557,7 @@ function panelOpen(cached, more = "") {
 
 // `dated`: false where the card's own status already says until when OpenAI refuses (the main board's account row, issue #80):
 // the banner over the bars then says who refuses and folds out what carries requests, and does not say the moment again.
-export function subscriptionUsageHtml(accountId, { refresh = true, step = null, dated = true } = {}) {
+export function subscriptionUsageHtml(accountId, { step = null, dated = true } = {}) {
   const cached = subscriptionUsageCache.get(accountId);
   if (!cached) return "";
   const note = readingNote(cached);
@@ -575,9 +568,7 @@ export function subscriptionUsageHtml(accountId, { refresh = true, step = null, 
   // What the two handles mean, once under the bars that carry them.
   const legend = step?.switchMax && limits.some((l) => Number(l.windowSeconds) > 0)
     ? `<div class="sub-usage-legend" data-t="pool-levels-legend">${levelsLegendHtml()}</div>` : "";
-  // A card that keeps the refresh button elsewhere (a pool rung puts it in its head) asks for none here.
-  const head = refresh ? `<div class="sub-usage-head">${subscriptionRefreshHtml(accountId)}</div>` : "";
-  return `<div ${panelOpen(cached)}>${subscriptionBannerHtml(cached.data, step, accountId, { dated })}${head}${rows}${legend}${creditsLineHtml(credits)}</div>`;
+  return `<div ${panelOpen(cached)}>${subscriptionBannerHtml(cached.data, step, accountId, { dated })}${rows}${legend}${creditsLineHtml(credits)}</div>`;
 }
 
 // Whether a subscription's requests can go now, as its last reading says (issue #80): OpenAI's own verdict (`limitReached`)
@@ -614,41 +605,41 @@ export function subscriptionVerdict(accountId) {
  *  bars of the strip below. The provider's banner and the credits stand as on the tall panel.
  *
  *  Another reading's cache draws through the same meters: the QwenCloud cabinet's credits (`cache`, `head` for its own ↻,
- *  `banner: false` — the banner above is OpenAI's own word, `single` — its figures need the whole width). */
-export function subscriptionMetersHtml(accountId, { stops = {}, cache = subscriptionUsageCache, head = "", banner = true, single = false } = {}) {
+ *  `banner: false` — the banner above is OpenAI's own word, `single` — its figures need the whole width, `named` — its windows are credits). */
+export function subscriptionMetersHtml(accountId, { stops = {}, cache = subscriptionUsageCache, head = "", banner = true, single = false, named = LimitWindow } = {}) {
   const cached = cache.get(accountId);
   if (!cached) return "";
   const note = readingNote(cached);
   if (note !== null) return note;
   const { limits = [], credits } = cached.data;
   if (!limits.length && credits == null) return "";
-  const meters = limits.map((lim) => limitMeterHtml(lim, stops)).join("");
+  const meters = limits.map((lim) => limitMeterHtml(lim, stops, named)).join("");
   const grid = meters ? `<div class="sub-meters${single || limits.length === 1 ? " single" : ""}" data-t="sub-meters">${meters}</div>` : "";
   const bannerHtml = banner ? subscriptionBannerHtml(cached.data, null, accountId) : "";
   return `<div ${panelOpen(cached, " sub-meters-panel")}>${bannerHtml}${head}${grid}${creditsLineHtml(credits)}</div>`;
 }
 
-/** One window as a meter: its label, its bar, what is left. What is left is the reading's `remainingPct`; a reading that
+/** One window as a meter: its name, its bar, what is left. What is left is the reading's `remainingPct`; a reading that
  *  does not say it draws a dash and an empty bar, never a 0% that reads as "nothing left". A reading that names both the
  *  credits left and their total (the QwenCloud cabinet's) says the figures in the percentage's place — the percentage
  *  stays in the hover — and the meter takes the credit-meter's wider words. */
-function limitMeterHtml(lim, stops) {
+function limitMeterHtml(lim, stops, named) {
   const share = limitShare(lim);
   const seconds = Number(lim.windowSeconds || 0);
   const ticks = (seconds > 0 ? stops?.[String(seconds)] || [] : []).map((level) => `<i class="sub-meter-stop" data-t="sub-meter-stop"`
     + ` style="left:${level}%" title="${escapeHtml(t("poolStopMark", { pct: String(level) }))}"></i>`).join("");
-  const label = String(lim.label || "");
+  const name = named.name(lim);
   const absolute = lim.remaining != null && lim.total != null && Number(lim.total) > 0;
   const figures = absolute ? `${Counting.of(lang).figure(Number(lim.remaining))} / ${Counting.of(lang).figure(Number(lim.total))}` : "";
   // The meter keeps its short number; its hover and its reader say the number is what is left (issue #81).
   const shareSaid = share.known ? t("usLimitLeft", { pct: String(share.pct) }) : "—";
-  const said = [`${label} ${shareSaid}`, figures, lim.resetsAt ? formatSubUsageReset(lim.resetsAt) : ""].filter(Boolean).join(" · ");
+  const said = [`${name} ${shareSaid}`, figures, lim.resetsAt ? LimitWindow.resets(lim.resetsAt) : ""].filter(Boolean).join(" · ");
   // A reader that does not see the bar hears the window and what is left of it; one with no number hears that it is not known.
   const aria = share.known ? ` role="meter" aria-label="${escapeHtml(said)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share.pct}"`
-    : ` role="img" aria-label="${escapeHtml(`${label}: ${t("unknown")}`)}"`;
+    : ` role="img" aria-label="${escapeHtml(`${name}: ${t("unknown")}`)}"`;
   const right = absolute ? escapeHtml(figures) : share.known ? `${share.pct}%` : "—";
-  return `<div class="sub-meter${absolute ? " credit-meter" : ""}" data-t="sub-meter" data-t-id="${escapeHtml(label)}" data-t-state="${share.known ? "known" : "unknown"}" title="${escapeHtml(said)}"${aria}>`
-    + `<span class="sub-meter-label">${escapeHtml(label)}</span>`
+  return `<div class="sub-meter${absolute ? " credit-meter" : ""}" data-t="sub-meter" data-t-id="${escapeHtml(lim.label || "")}" data-t-state="${share.known ? "known" : "unknown"}" title="${escapeHtml(said)}"${aria}>`
+    + `<span class="sub-meter-label">${escapeHtml(named.short(lim))}</span>`
     + `<span class="sub-meter-bar">${share.known ? `<i class="sub-meter-fill" style="width:${share.pct}%;background:${limitTone(share.pct)}"></i>` : ""}${ticks}</span>`
     + `<span class="sub-meter-pct">${right}</span></div>`;
 }
@@ -667,26 +658,13 @@ export function limitTone(pct) {
   return pct > 50 ? "#22c55e" : pct > 15 ? "#f59e0b" : "#ef4444";
 }
 
-/** The button that re-reads a reading, spinning while the read is under way. One button for every reading: `attr` names
- *  which one it is, `ready` says whether there is anything to re-read. It has its own function so that a card can put it
- *  where it wants: in the head of the limit panel by default, in the head of a pool rung. */
-function usageRefreshButton(cached, ready, attr, titleKey) {
-  if (!cached || !ready) return "";
-  const isLoading = cached.loading;
-  const title = escapeHtml(t(titleKey));
-  return `<button class="sub-usage-refresh icon-action compact${isLoading ? " spinning" : ""}" type="button" ${attr} title="${title}" aria-label="${title}" ${isLoading ? "disabled" : ""}>${CaravanIcon.html("refresh")}</button>`;
-}
-
-/** The subscription's ↻. Nothing has been read — nothing to read again. */
-export function subscriptionRefreshHtml(accountId) {
-  const cached = subscriptionUsageCache.get(accountId);
-  return usageRefreshButton(cached, !!cached?.data?.ok || !!cached?.error, `data-usage-refresh="${escapeHtml(accountId)}"`, "usTitleRereadLimits");
-}
-
-/** The cabinet's ↻. Any answer is worth re-reading — a sign-in asked for is read again once the owner has signed in. */
+/** The cabinet's ↻, spinning while the read is under way. Any answer is worth re-reading — a sign-in asked for is read again
+ *  once the owner has signed in. Nothing has been read — nothing to read again. */
 export function cabinetRefreshHtml(accountId) {
   const cached = cabinetCreditsCache.get(accountId);
-  return usageRefreshButton(cached, !!cached?.data || !!cached?.error, `data-cabinet-refresh="${escapeHtml(accountId)}"`, "usTitleRereadCredits");
+  if (!cached?.data && !cached?.error) return "";
+  const title = escapeHtml(t("usTitleRereadCredits"));
+  return `<button class="sub-usage-refresh icon-action compact${cached.loading ? " spinning" : ""}" type="button" data-cabinet-refresh="${escapeHtml(accountId)}" title="${title}" aria-label="${title}" ${cached.loading ? "disabled" : ""}>${CaravanIcon.html("refresh")}</button>`;
 }
 
 /** The plan's credits as the cabinet states them: the windows with what is left of each, or the sign-in the reading asks
@@ -705,7 +683,7 @@ export function cabinetCreditsHtml(accountId) {
     return `<div class="sub-usage-panel" data-t="cabinet-credits" data-t-state="empty">${head}`
       + `<div class="sub-usage-row"><span class="muted">${escapeHtml(t("cabinetNoData"))}</span></div></div>`;
   }
-  return subscriptionMetersHtml(accountId, { cache: cabinetCreditsCache, head, banner: false, single: true });
+  return subscriptionMetersHtml(accountId, { cache: cabinetCreditsCache, head, banner: false, single: true, named: CreditWindow });
 }
 
 // ── The QwenCloud night discounts: which models cost less at night, by how much each, and when ──
@@ -837,7 +815,7 @@ export function subscriptionLimitRowHtml(accountId, lim, step = null) {
     : `<span class="sub-usage-pct">—</span>`;
   const fill = share.known ? `<i style="width:${pct}%;background:${color}"></i>` : "";
   const resetsLine = lim.resetsAt
-    ? `<span class="sub-usage-resets">${escapeHtml(formatSubUsageReset(lim.resetsAt))}</span>` : "";
+    ? `<span class="sub-usage-resets">${escapeHtml(LimitWindow.resets(lim.resetsAt))}</span>` : "";
   const seconds = Number(lim.windowSeconds || 0);
   const max = Number(step?.switchMax || 0);
   const settable = !!step && seconds > 0 && max > 0;
@@ -848,11 +826,8 @@ export function subscriptionLimitRowHtml(accountId, lim, step = null) {
   const zones = settable
     ? `<b class="sub-usage-zone stop" style="width:${stop}%"></b><b class="sub-usage-zone switch" style="left:${stop}%;width:${next - stop}%"></b>` : "";
   // Whose levels a handle sets: a model's, by its account and model (Routing's right column,
-  // 1.3.486 — a model's levels hold in every pool that names it), or a pool's row, by the pool and
-  // the row (the main board's pool card).
-  const owner = step?.accountId && step?.model
-    ? `data-level-account="${escapeHtml(step.accountId)}" data-level-model="${escapeHtml(step.model)}"`
-    : `data-pool-switch="${escapeHtml(step?.poolId)}" data-step-id="${escapeHtml(step?.stepId)}"`;
+  // 1.3.486) — a model's levels hold in every pool that names it.
+  const owner = `data-level-account="${escapeHtml(step?.accountId)}" data-level-model="${escapeHtml(step?.model)}"`;
   const handle = (level, value, off) => `<input class="sub-usage-switch ${level}${off ? " is-off" : ""}" type="range" min="0" max="${max}" step="1" value="${value}"`
     + ` style="width:${max}%" ${owner} data-window-seconds="${seconds}" data-level="${level}" data-t="${LEVEL_HANDLES[level].hook}"`
     + ` aria-label="${escapeHtml(t(LEVEL_HANDLES[level].label))}" title="${escapeHtml(t(LEVEL_HANDLES[level].label))}">`;
@@ -860,7 +835,7 @@ export function subscriptionLimitRowHtml(accountId, lim, step = null) {
   return `
       <div class="sub-usage-row">
         <div class="sub-usage-meta">
-          <span class="sub-usage-label">${escapeHtml(lim.label)}</span>
+          <span class="sub-usage-label">${escapeHtml(LimitWindow.name(lim))}</span>
           ${said}
         </div>
         <div class="sub-usage-track${settable ? " leveled" : ""}"><div class="sub-usage-bar">${fill}${zones}</div>${handles}${marks}</div>
@@ -914,10 +889,10 @@ const LEVEL_MARKS = {
   },
 };
 
-/** Whether a switch-level slider is being dragged: the cloud lane must not be
+/** Whether a switch-level slider is being dragged: the board must not be
  *  rebuilt under the pointer, or the slider jumps back mid-gesture. Cleared on
  *  ANY release — a click that moves nothing fires no `change`, and a flag left
- *  up would keep the lane from ever rendering again. */
+ *  up would keep the board from ever being drawn again. */
 export const switchDrag = {
   active: false,
   deferred: false,
@@ -970,44 +945,20 @@ export function previewSwitchLevel(slider) {
   stopEl?.classList.toggle("is-off", !stop);
 }
 
-/** On release: save the step's level on that window — the handle says which, switch or stop —
+/** On release: save the model's level on that window — the handle says which, switch or stop —
  *  then draw the board the server answers with: a stop that took the switch along is the
- *  server's rule too, so one save carries both. A failed save is said, and the redraw puts the
- *  handle back where the saved value is — a handle left at an unsaved mark would read as a
- *  level the pool keeps. */
-export async function saveSwitchLevel(slider, apply = () => {}, failed = null) {
-  const owner = slider.dataset.levelAccount
-    ? { accountId: slider.dataset.levelAccount, model: slider.dataset.levelModel }
-    : { poolId: slider.dataset.poolSwitch, stepId: slider.dataset.stepId };
+ *  server's rule too, so one save carries both. A failed save is said, and `failed` draws the
+ *  page again: the handle goes back where the saved value is — a handle left at an unsaved mark
+ *  would read as a level the pool keeps. */
+export async function saveSwitchLevel(slider, apply, failed) {
   try {
     const res = await api("/api/pools/level", { method: "POST", body: JSON.stringify({
-      ...owner, level: slider.dataset.level, windowSeconds: Number(slider.dataset.windowSeconds), pct: Number(slider.value || 0) }) });
+      accountId: slider.dataset.levelAccount, model: slider.dataset.levelModel, level: slider.dataset.level, windowSeconds: Number(slider.dataset.windowSeconds), pct: Number(slider.value || 0) }) });
     apply(res.topology);
   } catch (err) {
     toast(t("poolSwitchSaveFailed", { error: String(err?.message || err) }));
-    // Put the slider back where the saved level is: the page that drew it draws it again.
-    if (failed) { failed(); return; }
-    ui._lastCloudProvidersKey = "";
-    renderTopologyCloudProviders();
+    failed();
   }
-}
-
-// The moment itself, without the "resets" word: the banner says "until {moment}".
-// `now` is a parameter: "today" read off the wall clock made the snapshot's
-// "time only" pin fail whenever it ran a minute before midnight.
-export function formatSubUsageMoment(resetsAt, now = new Date()) {
-  try {
-    const d = new Date(resetsAt);
-    if (isNaN(d)) return resetsAt;
-    const sameDay = d.toDateString() === now.toDateString();
-    if (sameDay) return Dating.of(lang).time(d);
-    return `${Dating.of(lang).day(d)} ${Dating.of(lang).time(d)}`;
-  } catch { return resetsAt; }
-}
-
-export function formatSubUsageReset(resetsAt, now = new Date()) {
-  const moment = formatSubUsageMoment(resetsAt, now);
-  return moment === resetsAt && isNaN(new Date(resetsAt)) ? resetsAt : `resets ${moment}`;
 }
 
 // What keeps requests going — or nothing — said ABOVE the bars. A weekly bar
@@ -1030,14 +981,14 @@ export function subscriptionBannerHtml(data, step = null, accountId = "", { date
   if (verdict.refused) {
     let keeps;
     if (ci.hasCredits) keeps = t("usBannerOnCredits", { balance: `$${data.credits ?? "?"}` });
-    else if (reserve) keeps = t("usBannerOnReserve", { label: reserve.label, pct: String(reserve.remainingPct) });
+    else if (reserve) keeps = t("usBannerOnReserve", { label: LimitWindow.name(reserve), pct: String(reserve.remainingPct) });
     else keeps = t("usBannerNothingLeft");
     const own = data.upsell?.title || data.upsell?.description
       ? `<div class="sub-usage-banner-own">${escapeHtml([data.upsell.title, data.upsell.description].filter(Boolean).join(" — "))}</div>`
       : "";
     const open = ui.subBannerOpen.has(accountId);
     // A refusal with no moment said is said without one: "until " and nothing after it read as a broken line.
-    const words = dated && verdict.until ? t("usBannerLimitReached", { reset: formatSubUsageMoment(verdict.until) }) : t("usBannerRefused");
+    const words = dated && verdict.until ? t("usBannerLimitReached", { reset: LimitWindow.moment(verdict.until) }) : t("usBannerRefused");
     return `<div class="sub-usage-banner blocked" data-t="sub-usage-banner">`
       + `<button class="sub-usage-banner-title" type="button" data-sub-banner-fold="${escapeHtml(accountId)}" aria-expanded="${open}"><span class="sub-usage-banner-caret" aria-hidden="true">${open ? CaravanIcon.html("down") : CaravanIcon.html("right")}</span>${CaravanIcon.html("blocked")} ${escapeHtml(words)}</button>`
       + (open ? `<div class="sub-usage-banner-keeps">${escapeHtml(keeps)}</div>${own}` : "")
@@ -1050,13 +1001,13 @@ export function subscriptionBannerHtml(data, step = null, accountId = "", { date
     : step?.switchReached?.resetAt ? ["reserve", step.switchReached, CaravanIcon.html("fallback"), "poolBannerSwitched"] : null;
   if (own) {
     const [look, kept, sign, key] = own;
-    const lim = limits.find((l) => Number(l.windowSeconds || 0) === Number(kept.windowSeconds));
-    const until = formatSubUsageMoment(new Date(Number(kept.resetAt) * 1000).toISOString());
+    const lim = limits.find((l) => Number(l.windowSeconds || 0) === Number(kept.windowSeconds)) || { windowSeconds: kept.windowSeconds };
+    const until = LimitWindow.moment(new Date(Number(kept.resetAt) * 1000).toISOString());
     return `<div class="sub-usage-banner ${look}" data-t="sub-usage-banner">${sign} ${escapeHtml(t(key, {
-      label: lim ? lim.label : "", remaining: String(kept.remainingPct), level: String(kept.reservePct), reset: until }))}</div>`;
+      label: LimitWindow.name(lim), remaining: String(kept.remainingPct), level: String(kept.reservePct), reset: until }))}</div>`;
   }
   if (exhausted.length) {
-    return `<div class="sub-usage-banner warn" data-t="sub-usage-banner">${CaravanIcon.html("warn")} ${escapeHtml(t("usBannerCounterFull", { label: exhausted[0].label }))}</div>`;
+    return `<div class="sub-usage-banner warn" data-t="sub-usage-banner">${CaravanIcon.html("warn")} ${escapeHtml(t("usBannerCounterFull", { label: LimitWindow.name(exhausted[0]) }))}</div>`;
   }
   return "";
 }
@@ -1106,7 +1057,7 @@ export function staleReadings(cache, now, minAgeMs = RETURN_REFRESH_MIN_AGE_MS) 
  *  while good data is held, but never past one already in flight. Until
  *  1.3.463 the entry was forgotten first, and the bars vanished from the card
  *  until the answer came (the operator, 2026-10-11: show that it is updating).
- *  The lane is drawn at once, so the mark does not wait for the next tick. */
+ *  Whoever draws the reading does so at once, so the mark does not wait for the next tick. */
 export function refreshUsageReading(kind, accountId) {
   const reading = USAGE_READINGS[kind];
   if (!reading || !accountId) return false;

@@ -1,7 +1,7 @@
 //! What a subscription's limits make of its row, and how they are learned: for a request, and for a look at the order of the rows.
 
 use super::rows::{Asked, RowState};
-use super::{PoolQuestion, PoolSteps};
+use super::{PageMiss, PoolQuestion, PoolSteps};
 use files::Settings;
 use rules::{CloudProvider, Coerce, UsageReserve, UsageWindow};
 use serde_json::{Value, json};
@@ -61,6 +61,8 @@ impl PoolSteps {
     ) -> RowState {
         let now = asked.now;
         let (windows, at, read) = match asked.limits {
+            // The account's page stands where its provider does: while nobody can connect there, a request learns no more than a look.
+            _ if self.unreached.holds(provider) => self.kept_reading(&provider.usage_account_id, reset_at, now),
             Limits::Fresh => self.reading(ask.settings, provider, reset_at, now),
             Limits::Last => self.last_reading(&provider.usage_account_id, reset_at, now),
         };
@@ -95,6 +97,13 @@ impl PoolSteps {
         }
     }
 
+    /// The last reading while it holds for a request, and nothing asked: one too old, or with a window over, does not read.
+    fn kept_reading(&self, owner: &str, reset_at: f64, now: f64) -> (Vec<UsageWindow>, Option<f64>, Read) {
+        let (windows, at) = self.usage.reading(owner);
+        let holds = at.is_some_and(|at| at >= reset_at && now - at < Self::FRESH_SEC) && !Self::over(&windows, now);
+        (windows, at, if holds { Read::Yes } else { Read::No })
+    }
+
     /// (windows, when they were read, whether they can be read at all): the last reading while it is fresh, or the account's usage page: a
     /// row held at its switch level gets no traffic, so no answer brings a new reading, and a reset that came early would stay unseen until
     /// the old reset time.
@@ -106,9 +115,9 @@ impl PoolSteps {
         now: f64,
     ) -> (Vec<UsageWindow>, Option<f64>, Read) {
         let owner = &provider.usage_account_id;
-        let (windows, at) = self.usage.reading(owner);
-        if at.is_some_and(|at| at >= reset_at && now - at < Self::FRESH_SEC) && !Self::over(&windows, now) {
-            return (windows, at, Read::Yes);
+        let kept = self.kept_reading(owner, reset_at, now);
+        if kept.2 == Read::Yes {
+            return kept;
         }
         let due = {
             let mut memory = self.memory();
@@ -118,18 +127,26 @@ impl PoolSteps {
             }
             due
         };
-        if due && let Some(page) = self.pages.page(settings, provider) {
-            let fresh = UsageWindow::from_usage_page(&page);
-            if !fresh.is_empty() {
-                self.usage.keep(owner, fresh.clone(), now);
-                return (fresh, Some(now), Read::Yes);
-            }
-            if Self::says_no_limits(&page) {
-                self.usage.keep_no_limits(owner, now);
-                return (Vec::new(), Some(now), Read::Yes);
-            }
+        if !due {
+            return kept;
         }
-        (windows, at, Read::No)
+        match self.pages.page(settings, provider) {
+            Ok(page) => {
+                let fresh = UsageWindow::from_usage_page(&page);
+                if !fresh.is_empty() {
+                    self.usage.keep(owner, fresh.clone(), now);
+                    return (fresh, Some(now), Read::Yes);
+                }
+                if Self::says_no_limits(&page) {
+                    self.usage.keep_no_limits(owner, now);
+                    return (Vec::new(), Some(now), Read::Yes);
+                }
+            }
+            // This request waited for it; the next ones do not.
+            Err(PageMiss::Unreached) => self.unreached.note(provider),
+            Err(PageMiss::Unread) => {}
+        }
+        kept
     }
 
     /// Whether a window of a reading ended since.

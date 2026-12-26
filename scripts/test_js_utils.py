@@ -65,6 +65,12 @@ PINS = [
      'await (async () => { const real = globalThis.fetch; const page = (status, statusText) => async () => new Response("<!DOCTYPE html><html><body>504 Gateway Time-out</body></html>", { status, statusText }); const said = async () => { try { await m.api("/api/cell-talk"); return "no throw"; } catch (e) { return [e.message, e.status, e.data]; } }; globalThis.fetch = page(504, "Gateway Time-out"); const a = await said(); globalThis.fetch = page(200, ""); const b = await said(); globalThis.fetch = real; return [a, b]; })()',
      '[["504 Gateway Time-out: not the caravan\'s answer — a gateway between this page and the controller answered instead, maybe because it stopped waiting",504,null],["200: not the caravan\'s answer — a gateway between this page and the controller answered instead, maybe because it stopped waiting",200,null]]',
      "страница шлюза вместо ответа каравана — так и сказано, с кодом; не «Unexpected token '<'» (окно разговора с ячейкой, 2026-11-03); negative: та же страница с кодом 200 — тоже не данные"),
+    ("api_says_that_nobody_answered", '',
+     'await (async () => { const real = globalThis.fetch, said = async (options) => { try { await m.api("/api/x", options); return "no throw"; } catch (e) { return [e.name, e.message, e.status ?? null, e.data === null]; } };'
+     ' try { globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); }; const down = await said(); globalThis.fetch = async (path, { signal }) => { signal.throwIfAborted(); };'
+     ' const late = await said({ signal: AbortSignal.abort(new DOMException("signal timed out", "TimeoutError")) }), loop = {}; loop.loop = loop; return [down, late, await said({ method: "POST", body: loop }).then((s) => [s[0], s[3]])]; } finally { globalThis.fetch = real; } })()',
+     '[["TypeError","Failed to fetch",null,true],["TimeoutError","signal timed out",null,true],["TypeError",false]]',
+     "связи нет или чтение брошено по времени — `data` пуста (null), как у страницы шлюза: из каравана никто не ответил; negative: ошибка самой страницы `data` не несёт"),
     ("api_error_carries_status_and_answer", 'globalThis.__fetchReply["/x"] = { __status: 409, error: "changed", stale: true, topology: { a: 1 } };',
      'await (async () => { try { await m.api("/x", { method: "POST", body: "{}" }); return "no throw"; } catch (e) { return [e.message, e.status, e.data.stale, e.data.topology.a]; } })()',
      '["changed",409,true,1]',

@@ -76,11 +76,7 @@ impl ScoutHands<'_> {
             return Some(Readiness::FellAgain(said(if fell.is_empty() { words } else { fell })));
         }
         if Coerce::text(node.get("phase")) == "error" || (!running && !words.is_empty()) {
-            // Its machine starts it again by itself: it said which start it owes, or saw the fall a moment ago and counts it at its next look, in
-            // two seconds. Until then its note, where it has one, is of the fall before: only `gaveUp` ends the tries.
-            let fallen = Coerce::truthy(node.get("crashed")) && !Coerce::truthy(crash("gaveUp"));
-            let owed = crash("retryTry").is_some() || fallen;
-            return Some(if owed { Readiness::NotYet } else { Readiness::Failed(said(words)) });
+            return Some(if AssemblyRuns::owed(node) { Readiness::NotYet } else { Readiness::Failed(said(words)) });
         }
         if running && node.get(MachineModels::LOADING) != Some(&Value::Bool(true)) {
             // Its scout did not see it start, and says neither that it loads nor that it got ready: it took it over after its own restart.

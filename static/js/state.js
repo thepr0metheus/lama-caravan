@@ -71,5 +71,4 @@ export const ui = {
   latestOnDemand: null,
   routeErrHour: null,
   _lastActivityFingerprint: "",
-  _lastCloudProvidersKey: "",
 };

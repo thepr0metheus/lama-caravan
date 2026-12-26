@@ -1,22 +1,18 @@
 #!/usr/bin/env python3
-"""Snapshot of static/js/cloud.js — the pools' lane, the accounts their steps stand on, the write paths.
+"""Snapshot of static/js/cloud.js — the accounts the pools' rows stand on, the write paths.
 
-The cloud under Model servers is the pools' cards (pools.js, pinned in test_js_pools.py) wired
-to this module's readings, and the accounts behind the steps: the provider picker, the account
+The accounts behind the rows: the provider picker, the account
 window and the sign-in by a one-time code. What's worth pinning by VALUE here: an account's id is
 derived from its name as a slug with a counted suffix; a new account is saved before its key, and
 a key the provider refuses stops the chain without a second account on the next Save; the
 account window gives a new account back to the step window that sent the operator there — on
-every exit, and only once; the lane draws a card per pool, a subscription step's limit bars with
-the step's own switch levels, the step's model share of the spend in its head, and waits while a
-slider or a rung is in the operator's hand; it redraws when the proxy's word changes, but not for
-the second a choice was made.
+every exit, and only once — and says what the key's provider says of it.
 
 The module is loaded FOR REAL (scripts/_js_harness.mjs). `usage-stats`, `pools`,
 `pool-step-dialog` and `subscription-resets` are real too: they export Map caches and classes, and
-the harness's stub turns any export into a function. Since issue #208 the lane's singletons
-(POOL_STEPS, POOL_CARDS, RESET_CARDS) are built in those owner modules, not here; cloud.js imports
-them and re-exports POOL_STEPS / POOL_CARDS under the same names. DOM-heavy neighbours are stubbed:
+the harness's stub turns any export into a function. Since issue #208 the step window's singleton
+(POOL_STEPS) is built in its owner module, not here; cloud.js imports
+it and re-exports it under the same name. DOM-heavy neighbours are stubbed:
 polling, remote-cells, topology-render, dialogs (`appConfirm`), canvas, and others.
 
 Run: python3 scripts/test_js_cloud.py
@@ -58,11 +54,7 @@ globalThis.__opened = []; globalThis.open = (u) => { globalThis.__opened.push(St
 globalThis.__timers = []; globalThis.setTimeout = (fn, ms) => { const s = String(fn); globalThis.__timers.push((s.includes("pollCloudOauth") ? "poll:" : s.includes("pollCloudCabinetPair") ? "cpoll:" : "other:") + (Number(ms) || 0)); return 0; };
 const toastEl = () => ({ textContent: "", classList: { add() {}, remove() {} } });
 const toastText = () => globalThis.__fields.toast.textContent;
-const laneEl = () => ({ innerHTML: "", dataset: {}, addEventListener() {}, querySelector: () => null });
-const lane = () => globalThis.__fields.topologyCloudProviders.innerHTML;
 const calls = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c.method, body: c.body === null ? null : JSON.parse(c.body) }));
-// A reading that lands draws the lane again, and the lane reads the subscriptions' limits: those calls are the lane's, not a save's.
-const mine = () => calls().filter((x) => !x.path.includes("subscription-usage"));
 const PRESETS = () => [
   { type: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", authModes: ["apiKey"] },
   { type: "openai-subscription", name: "ChatGPT Plus", baseUrl: "https://chatgpt.com/backend-api", authModes: ["oauth"], accountType: "openai-subscription", oauth: { clientId: "cid" }, deviceLogin: true },
@@ -93,11 +85,8 @@ const reset = () => {
   Object.keys(mm.modelPricing).forEach((k) => delete mm.modelPricing[k]);
   mm.modelPricing["gpt-5.6-terra"] = { inputPer1M: 10, outputPer1M: 30 };
   m.closeCloudProviderModal(); m.ACCOUNT_RETURN.after = null; m.POOL_STEPS.form = null;
-  m.POOL_CARDS.open.clear(); m.POOL_CARDS.shown.clear(); if (m.POOL_CARDS.carry) Object.assign(m.POOL_CARDS.carry, { phase: "idle", keyed: null });
-  us.switchDrag.active = false; us.switchDrag.deferred = false;
   us.subscriptionUsageCache.clear(); us.apiCostsCache.clear(); us.openrouterLimitsCache.clear(); us.deepseekBalanceCache.clear(); us.cabinetCreditsCache.clear();
-  st.ui._lastCloudProvidersKey = "";
-  globalThis.__fields = { toast: toastEl(), topologyCloudProviders: laneEl() }; globalThis.__q = {};
+  globalThis.__fields = { toast: toastEl() }; globalThis.__q = {};
   globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {}; globalThis.__opened.length = 0; globalThis.__timers.length = 0;
   globalThis.__stubReturns = { "dialogs.appConfirm": async () => true };
 };
@@ -119,19 +108,6 @@ const cabFigures = (h) => h.includes("199,420 / 200,000") || h.includes("199420 
 const en = (await import(pathToFileURL(process.env.JS_ROOT + "/i18n/en.js").href)).default;
 const fill = (s, v) => String(s).replace(/\{(\w+)\}/g, (_, k) => v[k]);
 const esc = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-// The saved resets live in subscription-resets.js's own card (RESET_CARDS, which cloud.js imports)
-// and outlive a pin: a pin that reads them uses an account of its own. The proxy's spend is read
-// once per 30 s: a pin draws once, so the record exists, and then fills it.
-const SUB = (id) => ({ ...ACCOUNTS()[0], id, name: `Plus ${id}`, usedIn: [] });
-const withSub = (id, extra = {}) => TOPO({ cloudAccounts: [...ACCOUNTS(), SUB(id)],
-  pools: [{ ...POOLS()[0], steps: [STEP(id, id, "gpt-5.6-terra", { switchAt: { "18000": 10 }, usageAccountId: id }), STEP("ollama", "ollama", "deepseek-v4-flash")] }], ...extra });
-const spendOf = async (rows) => { await drawn(); Object.keys(us.proxySpendData || {}).forEach((k) => delete us.proxySpendData[k]); Object.assign(us.proxySpendData, rows); };
-// The lane with its listeners kept, so a pin can fire them the way the browser does.
-const liveLane = () => { const l = { innerHTML: "", dataset: {}, handlers: {}, addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn); }, querySelector: () => null }; globalThis.__fields.topologyCloudProviders = l; return l; };
-const drawn = async () => { st.ui._lastCloudProvidersKey = ""; m.renderTopologyCloudProviders(); for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); st.ui._lastCloudProvidersKey = ""; m.renderTopologyCloudProviders(); return lane(); };
-// One step of the lane's HTML, by its id, in the card of `pool`; its head is what stands above its fold.
-const stepOf = (html, pool, id) => { const card = html.slice(html.indexOf(`data-pool-card="${pool}"`)); const at = card.indexOf(`data-pool-step="${id}"`); return at < 0 ? "" : card.slice(at, card.indexOf("</li>", at)); };
-const headOf = (step) => step.slice(0, step.indexOf(`class="pool-step-more"`));
 const out = {};
 """
 
@@ -294,127 +270,38 @@ PINS = [
      '[true,false,true,false]',
      "окно подписки называет план, который назвало последнее чтение лимитов (Plus); окно ключа OpenRouter — слово провайдера "
      "(до 2026-10-12 оно было под ⋯ Маршрутизации); negative: план не прочитан — слова нет, а не догадка; у Ollama слова провайдера нет"),
-    # ── the pools' lane ──
-    # 2026-09-28: while a switch-level slider on a limit bar is being dragged, the lane is not
-    # rebuilt under the pointer — the redraw waits for the release.
-    ("lane_waits_for_switch_drag",
-     'globalThis.__fields.topologyCloudProviders.innerHTML = "BEFORE"; us.switchDrag.active = true; us.switchDrag.deferred = false;',
-     '(() => { m.renderTopologyCloudProviders(); const held = [lane(), us.switchDrag.deferred]; us.switchDrag.active = false; us.switchDrag.deferred = false; m.renderTopologyCloudProviders(); return [...held, lane() === "BEFORE"]; })()',
-     '["BEFORE",true,false]', "ползунок уровня тянут — полосу не перерисовывают, перерисовка отложена; отпустили — рисуется"),
-    # 2026-10-11: a step is carried by its grip (step-carry.js, the home start page's way); while it is
-    # carried, lands or its new order is saved, the lane is not drawn over it.
-    ("lane_waits_for_a_carried_step", '',
-     'await (async () => { const l = liveLane(); m.renderTopologyCloudProviders(); l.innerHTML = "BEFORE"; st.ui._lastCloudProvidersKey = "";'
-     ' const carry = m.POOL_CARDS.carry; carry.phase = "carrying"; m.renderTopologyCloudProviders(); const held = l.innerHTML;'
-     ' carry.phase = "saving"; m.renderTopologyCloudProviders(); const saving = l.innerHTML;'
-     ' carry.phase = "idle"; m.renderTopologyCloudProviders();'
-     ' return [held, saving, l.innerHTML === "BEFORE", carry.root === l, ["dragstart", "dragover", "drop", "dragend"].some((type) => l.handlers[type]?.length)]; })()',
-     '["BEFORE","BEFORE",false,true,false]', "шаг несут или сохраняют его новый порядок — полосу не перерисовывают; отпустили и сохранили — рисуется; перевозчик привязан к самой полосе, жестов перетаскивания браузера нет"),
-    # 2026-12-24 (issue #764): the answer to the first save came while the hand was busy with the second carry — the lane is not drawn then, and its cards
-    # kept the order of the last drawing: the step carried back was «no change» and was never sent, without a word.
-    ("lane_second_carry_is_compared_with_the_answer_to_the_first", '',
-     'await (async () => { liveLane(); m.renderTopologyCloudProviders(); const carry = m.POOL_CARDS.carry; const [a, b] = POOLS()[0].steps, there = [b.id, a.id], back = [a.id, b.id];'
-     ' const kept = (...steps) => { globalThis.__fetchReply["/api/pools/save"] = { ok: true, topology: TOPO({ pools: [{ ...POOLS()[0], steps }, POOLS()[1]] }) }; };'
-     ' carry.phase = "carrying"; kept(b, a); await carry.onSort("work", there); kept(a, b); const second = await carry.onSort("work", back); const same = await carry.onSort("work", back); carry.phase = "idle";'
-     ' return [calls().filter((x) => x.path === "/api/pools/save").map((x) => x.body.pool.steps.map((s) => s.id).join()), second !== null, same]; })()',
-     '[["ollama,openai-subscription","openai-subscription,ollama"],true,null]',
-     "второй перенос сравнивают с ответом на первый, а не с последней отрисовкой: ступень вернули на место — новый порядок ушёл на контроллер; negative: тот же порядок ещё раз — ничего не послано"),
-    # 2026-12-24 (issue #762): the same rule on both pages — the order is laid over the pool's newest steps, and only while the others stand as the person saw them.
-    ("lane_carry_beside_another_window", '',
-     'await (async () => { liveLane(); m.renderTopologyCloudProviders(); const carry = m.POOL_CARDS.carry; const [a, b] = POOLS()[0].steps, c = { ...b, id: "theirs" }, seen = [];'
-     ' const page = globalThis.document.getElementById; const at = (...steps) => TOPO({ pools: [{ ...POOLS()[0], steps }, POOLS()[1]] });'
-     ' for (const [now, ids, from] of [[[c, a, b], [b.id, a.id], [a.id, b.id]], [[b, c, a], [c.id, a.id, b.id], [a.id, b.id, c.id]]]) { const before = calls().length; st.setTopology(at(...now)); carry.phase = "carrying";'
-     ' globalThis.__fetchReply["/api/pools/save"] = { ok: true, topology: st.topology }; const got = await carry.onSort("work", ids, from); carry.phase = "idle";'
-     ' seen.push([!!got, calls().slice(before).map((x) => x.body.pool.steps.map((s) => s.id).join())]); } return seen; })()',
-     '[[true,["theirs,ollama,openai-subscription"]],[false,[]]]', "ступень несли, а в другом окне добавили новую: порядок записан, новая стоит на своём месте; negative: остальные ступени переставили — порядок не записан"),
-    ("lane_one_card_per_pool", 'st.topology.proxies = [];',
-     '(() => { m.renderTopologyCloudProviders(); const h = lane(); return [(h.match(/data-pool-card="/g) || []).length, (h.match(/data-topology-cloud-input="1" data-pool-id="(work|night)"/g) || []).length,'
-     ' /data-server-card="cloud:work" style="order:\\d+"/.test(h), /<header class="pool-top">\\s*<span class="server-order">[^\\n]*data-t-id="cloud:work"[^\\n]*<\\/span><span class="cloud-account-icon pool-icon"/.test(h),'
-     ' h.includes(`data-pool-field="name" data-t="pool-name" value="Work"`), h.includes("pool-port")]; })()',
-     '[2,2,true,true,true,false]', "карточка на пул: своя ручка каната, своё место в списке Pools (ключ cloud:<id>), ↑ ↓ и значок пула в шапке, имя — заголовок; "
-     "negative: своих портов у пула нет (владелец, 2026-10-12)"),
-    ("lane_subscription_step_bars_carry_its_levels",
-     'us.subscriptionUsageCache.set("openai-subscription", { data: { ok: true, limits: [{ label: "5H LIMIT", remainingPct: 80, windowSeconds: 18000 }, { label: "WEEKLY", remainingPct: 50, windowSeconds: 604800 }, { label: "RESERVE", remainingPct: 100 }] }, fetchedAt: Date.now(), loading: false });',
-     '(() => { m.renderTopologyCloudProviders(); const h = lane(); const sub = stepOf(h, "work", "openai-subscription"), key = stepOf(h, "work", "ollama");'
-     ' const sliders = [...headOf(sub).matchAll(/data-pool-switch="([^"]*)" data-step-id="([^"]*)" data-window-seconds="(\\d+)"/g)].map((x) => x.slice(1).join("/"));'
-     ' const values = [...headOf(sub).matchAll(/class="sub-usage-switch (switch|stop)[^"]*" type="range" min="0" max="(\\d+)" step="1" value="(\\d+)"/g)].map((x) => `${x[1]}:${x[2]}:${x[3]}`);'
-     ' return [sliders, values, key.includes("sub-usage-panel"), sub.includes("data-usage-refresh") ? "head" : "none"]; })()',
-     '[["work/openai-subscription/18000","work/openai-subscription/18000","work/openai-subscription/604800","work/openai-subscription/604800"],["switch:90:30","stop:90:10","switch:90:20","stop:90:20"],false,"head"]',
-     "полосы подписки — над сгибом ступени, с порогами ЭТОГО шага: на 5H переключение 30% и стоп 10%, на неделе оба 20%, потолок сервера 90; у окна без длины ручек нет; у шага с ключом полос нет; ↻ прочитанных лимитов — в голове ступени"),
-    ("lane_step_reads_resets_and_its_model_spend", '',
-     'await (async () => { liveLane(); st.setTopology(withSub("r1")); us.subscriptionUsageCache.set("r1", { data: { ok: true, limits: [{ label: "5H LIMIT", remainingPct: 80, windowSeconds: 18000 }] }, fetchedAt: Date.now(), loading: false });'
-     ' globalThis.__fetchReply["/api/cloud-accounts/subscription-resets?id=r1"] = { availableCount: 3, credits: [], pending: [] };'
-     ' await spendOf({ r1: { total: 809, requests: 8200, promptTokens: 6, completionTokens: 1, windowDays: 30, byModel: [{ model: "GPT-5.6-terra", cost: 700, requests: 8000 }, { model: "other", cost: 109, requests: 200 }] } });'
-     ' const h = await drawn(); const sub = stepOf(h, "work", "r1"); const fold = sub.indexOf(`class="pool-step-more"`);'
-     ' return [headOf(sub).includes("⟦undo⟧ " + fill(en.resetCount, { count: "3" })), headOf(sub).includes("≈ " + esc(fill(en.cloudModelSpend, { cost: "$700", days: "30" }))), headOf(sub).includes("$809"),'
-     ' !sub.includes("subscription-resets") && !sub.includes("data-reset-use"), sub.indexOf("spend-line") > fold, sub.indexOf("$809") > fold]; })()',
-     '[true,true,false,true,true,true]',
-     "голова ступени — только числа: ↺ сбросов и доля ЕЁ модели в расходе (имя модели без учёта регистра, $700, а не $809 всей учётки); списка сбросов под сгибом нет — их выбирают в окне по ↺ (1.3.464); строка всей учётки — под сгибом"),
-    ("lane_alias_step_takes_the_original_resets", '',
-     'await (async () => { liveLane(); const alias = { ...SUB("r2"), id: "r2-test", name: "Plus test", testAliasOf: "r2" };'
-     ' st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), SUB("r2"), alias], pools: [{ ...POOLS()[0], steps: [STEP("r2-test", "r2-test", "gpt-5.6-terra", { usageAccountId: "r2" })] }] }));'
-     ' globalThis.__fetchReply["/api/cloud-accounts/subscription-resets?id=r2"] = { availableCount: 2, credits: [], pending: [] };'
-     ' await spendOf({ "r2-test": { total: 120, requests: 90, windowDays: 30, byModel: [{ model: "gpt-5.6-terra", cost: 120, requests: 90 }] } });'
-     ' const h = await drawn(); const head = headOf(stepOf(h, "work", "r2-test"));'
-     ' return [head.includes("⟦undo⟧ " + fill(en.resetCount, { count: "2" })), head.includes("$120"), h.includes(`data-pool-edit-account="r2"`), h.includes(`data-pool-resets="r2"`), h.includes(`data-pool-edit-account="r2-test"`)]; })()',
-     '[true,true,true,true,false]', "тестовый шаг берёт сбросы и ⚙ у исходной подписки, а расход — свой; negative: ⚙ на сам псевдоним не ведёт"),
-    ("lane_uncertain_reset_warns_in_its_head", '',
-     'await (async () => { liveLane(); st.setTopology(withSub("r3")); globalThis.__fetchReply["/api/cloud-accounts/subscription-resets?id=r3"] = { availableCount: 2, credits: [], pending: [{ creditId: "c1", idempotencyKey: "k1" }] };'
-     ' const h = await drawn(); const sub = stepOf(h, "work", "r3"), key = stepOf(h, "work", "ollama");'
-     ' return [headOf(sub).includes("pool-warn"), /class="pool-step[^"]* open" data-pool-step="r3"/.test(h), headOf(key).includes("pool-warn"), /class="pool-step[^"]* open" data-pool-step="ollama"/.test(h)]; })()',
-     '[true,false,false,false]', "незавершённый сброс: голова ступени предупреждает ⚠, окно по ↺ предложит повтор; ступень не раскрывается — под сгибом сбросов больше нет; negative: у шага с ключом — ни того, ни другого"),
-    ("lane_unread_resets_say_so", '',
-     'await (async () => { liveLane(); st.setTopology(withSub("r5")); globalThis.__fetchReply["/api/cloud-accounts/subscription-resets?id=r5"] = { __status: 500, error: "boom" };'
-     ' const h = await drawn(); const head = headOf(stepOf(h, "work", "r5"));'
-     ' return [head.includes(`<span class="pool-resets none" title="${esc(en.resetUnavailable)}">⟦undo⟧ ?</span>`), head.includes("data-pool-resets=")]; })()',
-     '[true,false]', "сбросы прочитать не удалось — в голове ступени «↺ ?» с причиной, а не пустота; кнопки выбора нет"),
-    ("lane_drawn_alone_marks_the_ends_of_the_list", '',
-     'await (async () => { const btn = () => ({ disabled: false }); const card = (key) => { const c = { dataset: { serverCard: key }, style: { order: "" }, up: btn(), down: btn() };'
-     ' c.querySelector = (sel) => (sel === \'[data-server-step="up"]\' ? c.up : sel === \'[data-server-step="down"]\' ? c.down : null); return c; };'
-     ' const cards = [card("node:a"), card("cloud:work")]; const keep = document.querySelectorAll;'
-     ' document.querySelectorAll = (sel) => (sel === "[data-server-card]" ? cards : []);'
-     ' try { m.renderTopologyCloudProviders(); return cards.map((c) => `${c.dataset.serverCard}:${c.up.disabled ? "-" : "↑"}${c.down.disabled ? "-" : "↓"}`); }'
-     ' finally { document.querySelectorAll = keep; } })()',
-     '["node:a:-↓","cloud:work:↑-"]',
-     "облачная полоса, перерисованная сама по себе, заново отмечает концы всего списка: у первой карточки (машины) нет ↑, у последней (пула) нет ↓"),
-    ("lane_step_refresh_sits_in_head",
-     'us.subscriptionUsageCache.set("openai-subscription", { data: { ok: true, limits: [{ label: "5H LIMIT", remainingPct: 80, windowSeconds: 18000 }] }, fetchedAt: Date.now(), loading: false });',
-     '(() => { m.renderTopologyCloudProviders(); const head = headOf(stepOf(lane(), "work", "openai-subscription")); const at = head.indexOf(`data-usage-refresh="openai-subscription"`); const panel = head.slice(head.indexOf(`class="sub-usage-panel"`));'
-     ' return [(lane().match(/data-usage-refresh="openai-subscription"/g) || []).length, at > head.indexOf(`class="pool-step-tools"`) && at < head.indexOf("data-pool-fold"), panel.includes("data-usage-refresh"), panel.includes("sub-usage-head")]; })()',
-     '[1,true,false,false]', "кнопка ↻ ступени — в её голове между числами и свёрткой, одна; в полосах её нет"),
-    ("lane_counter_opens_window_of_choice", '',
-     'await (async () => { const l = liveLane(); st.setTopology(withSub("r4")); const soon = new Date(Date.now() + 5 * 86400e3).toISOString(), late = new Date(Date.now() + 40 * 86400e3).toISOString();'
-     ' globalThis.__fetchReply["/api/cloud-accounts/subscription-resets?id=r4"] = { availableCount: 4, credits: [{ id: "late", resetType: "codex_rate_limits", usable: true, expiresAt: late }, { id: "soon", resetType: "codex_rate_limits", usable: true, expiresAt: soon }, { id: "spent", resetType: "codex_rate_limits", usable: false, expiresAt: soon }], pending: [] };'
-     ' const h = await drawn(); let asked = null; globalThis.__stubReturns["dialogs.appConfirmChoice"] = async (message, opts) => { asked = [message, opts]; return null; };'
-     ' const chip = { dataset: { poolResets: "r4" }, disabled: false, matches: () => false, hasAttribute: (a) => a === "data-pool-resets", closest: (sel) => (sel.includes("data-pool-resets") ? chip : null) };'
-     ' await l.handlers.click[0]({ type: "click", target: chip, stopPropagation() {} }); const posts = calls().filter((c) => c.method === "POST" && c.path.includes("subscription-reset"));'
-     ' return [h.includes(`data-pool-resets="r4"`), asked && asked[1].choices.map((c) => c.value), !!asked && asked[0].includes("Plus r4"), posts.length]; })()',
-     '[true,["soon","late"],true,0]', "счётчик сбросов в голове ступени — кнопка; открывает окно выбора: только то, что можно потратить, ближайший срок первым, и ничего не отправляет"),
-    ("lane_key_account_usage_under_the_fold", '',
-     'await (async () => { liveLane(); st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), { id: "or", type: "openrouter", name: "Router", hasCredential: true, usedIn: [] }, { id: "api", type: "openai", name: "API", baseUrl: "https://api.openai.com/v1", hasCredential: true, usedIn: [] }],'
-     ' pools: [{ ...POOLS()[1], steps: [STEP("or", "or", "m1"), STEP("api", "api", "m2"), STEP("ollama", "ollama", "m3")] }] }));'
-     ' await drawn(); const paths = calls().map((c) => c.path).filter((p) => p.includes("openrouter-limits") || p.includes("api-costs")).sort(); const h = lane();'
-     ' const fold = (id) => { const s = stepOf(h, "night", id); return s.slice(s.indexOf(`class="pool-step-more"`)); };'
-     ' return [paths, fold("or").includes("data-or-limits-refresh"), fold("api").includes("data-api-costs-refresh"), fold("ollama").includes("sub-usage-head")]; })()',
-     '[["/api/cloud-accounts/api-costs?id=api","/api/cloud-accounts/openrouter-limits?id=or"],true,true,false]',
-     "шаг учётки с ключом: под сгибом то, что говорит провайдер, — OpenRouter свои лимиты ключа, OpenAI API свой расход; negative: у остальных (Ollama) ничего не спрашивается"),
-    ("deepseek_says_its_balance",
-     '',
-     'await (async () => { liveLane(); st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), { id: "ds", type: "deepseek", name: "DS", baseUrl: "https://api.deepseek.com", hasCredential: true, usedIn: [] },'
-     ' { id: "hand", type: "custom", name: "Hand", baseUrl: "https://api.deepseek.com/", hasCredential: true, usedIn: [] }, { id: "dry", type: "deepseek", name: "Dry", baseUrl: "https://api.deepseek.com", hasCredential: false, usedIn: [] }],'
-     ' pools: [{ ...POOLS()[1], steps: [STEP("ds", "ds", "deepseek-flash"), STEP("hand", "hand", "m2"), STEP("dry", "dry", "m3")] }] }));'
-     ' await drawn(); const paths = calls().map((c) => c.path).filter((p) => p.includes("deepseek-balance")).sort(); const h = lane();'
-     ' const fold = (id) => { const s = stepOf(h, "night", id); return s.slice(s.indexOf(`class="pool-step-more"`)); };'
-     ' return [paths, fold("ds").includes("data-ds-balance-refresh"), fold("hand").includes("data-ds-balance-refresh"), fold("dry").includes("data-ds-balance-refresh")]; })()',
-     '[["/api/cloud-accounts/deepseek-balance?id=ds","/api/cloud-accounts/deepseek-balance?id=hand"],true,true,false]',
-     "учётка DeepSeek говорит свой баланс, и учётка «свой адрес», стоящая на его адресе, тоже; negative: без ключа его не спрашивают и не рисуют"),
-    ("deepseek_reading_moves_the_lane",
-     '',
-     'await (async () => { liveLane(); st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), { id: "ds", type: "deepseek", name: "DS", hasCredential: false, usedIn: [] }] })); await drawn(); m.renderTopologyCloudProviders(); const before = st.ui._lastCloudProvidersKey;'
-     ' m.renderTopologyCloudProviders(); const same = st.ui._lastCloudProvidersKey === before; us.deepseekBalanceCache.set("ds", { data: { ok: true, balances: [] }, fetchedAt: 123 }); m.renderTopologyCloudProviders();'
-     ' return [same, st.ui._lastCloudProvidersKey !== before]; })()',
-     '[true,true]',
-     "пришедший баланс DeepSeek перерисовывает полосу; negative: без нового чтения ключ полосы прежний"),
+    ("window_says_what_its_provider_says",
+     'const at = (id, type, baseUrl, more = {}) => ({ id, type, name: id, baseUrl, authMode: "apiKey", hasCredential: true, usedIn: [], ...more });'
+     ' st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), at("or", "openrouter", "https://openrouter.ai/api/v1"), at("api", "openai", "https://api.openai.com/v1"), at("ds", "deepseek", "https://api.deepseek.com"),'
+     ' at("hand", "custom", "https://api.deepseek.com/"), at("dry", "deepseek", "https://api.deepseek.com", { hasCredential: false })] }));',
+     """await (async () => { const said = [];
+       for (const id of ["or", "api", "ds", "hand", "dry", "ollama"]) {
+         globalThis.__fetchCalls.length = 0; m.openCloudAccountModal(id); const h = m.renderTopologyCloudAccountModal(); m.closeCloudProviderModal();
+         said.push([id, calls().map((c) => c.path).filter((path) => path.includes("?id=")).map((path) => path.split("/").pop()), (h.match(/data-[a-z-]+-refresh/g) || []).join()]);
+       } await settle(); return said; })()""",
+     '[["or",["openrouter-limits?id=or"],"data-or-limits-refresh"],["api",["api-costs?id=api"],"data-api-costs-refresh"],["ds",["deepseek-balance?id=ds"],"data-ds-balance-refresh"],'
+     '["hand",["deepseek-balance?id=hand"],"data-ds-balance-refresh"],["dry",[],""],["ollama",[],""]]',
+     "окно учётки с ключом: OpenRouter — лимиты ключа, OpenAI API — расход, DeepSeek — баланс, и учётка «свой адрес» на адресе DeepSeek тоже; "
+     "negative: без ключа и у остальных (Ollama) ничего не спрашивается и не рисуется"),
+    # #772: the window is drawn with the page, and nothing drew the page when a reading landed: it said «loading limits…» until something else moved.
+    ("a_reading_that_lands_is_shown_in_the_open_window",
+     'globalThis.__drawn = 0; globalThis.__held = 0; globalThis.__inHand = false; Object.assign(globalThis.__stubReturns, { "topology-render.renderTopology": () => { globalThis.__drawn += 1; },'
+     ' "topology-render.markTopologyRenderPending": () => { globalThis.__held += 1; }, "topology-render.topologyInteractionActive": () => globalThis.__inHand });'
+     ' st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), { id: "or", type: "openrouter", name: "Router", baseUrl: "https://openrouter.ai/api/v1", authMode: "apiKey", hasCredential: true, usedIn: [] }] }));'
+     ' globalThis.__fetchReply["/api/cloud-accounts/openrouter-limits?id=or"] = { ok: true, usage: 1, limit: 10, limitRemaining: 9 };',
+     """await (async () => { const count = () => { const was = [globalThis.__drawn, globalThis.__held]; globalThis.__drawn = 0; globalThis.__held = 0; return was; };
+       m.openCloudAccountModal("or"); count(); const first = m.renderTopologyCloudAccountModal(); await settle(); const landed = count(), then = m.renderTopologyCloudAccountModal();
+       globalThis.__inHand = true; us.refreshUsageReading("openrouter", "or"); await settle(); const held = count(); globalThis.__inHand = false;
+       m.closeCloudProviderModal(); count(); us.refreshUsageReading("openrouter", "or"); await settle();
+       return [first.includes(en.usLoadingLimits), landed, then.includes(en.usLoadingLimits), then.includes("data-or-limits-refresh"), held, count()]; })()""",
+     '[true,[1,0],false,true,[0,2],[0,0]]',
+     "окно учётки открыто, и ответ провайдера пришёл — страница рисуется, и окно показывает его; поле в руках — рисование ждёт; negative: окно закрыто — рисовать нечего"),
+    ("retry_of_a_tripped_endpoint",
+     'globalThis.__fetchReply["/api/cloud-api-health/retry"] = { ok: true, topology: { of: "retry" } };',
+     """await (async () => { await m.retryCloudApi("or:chat"); const taken = [calls(), st.topology.of, toastText()];
+       globalThis.__fetchReply["/api/cloud-api-health/retry"] = { __status: 409, error: "not now" }; await m.retryCloudApi("or:chat"); return [taken, st.topology.of, toastText()]; })()""",
+     '[[[{"path":"/api/cloud-api-health/retry","method":"POST","body":{"key":"or:chat"}}],"retry",""],"retry","not now"]',
+     "«Повторить» просит Караван снова звать адрес, и доска рисуется по ответу; negative: отказ сказан, доска прежняя"),
     ("deepseek_new_key_forgets_the_balance",
      'const T = TOPO(); st.setTopology({ ...T, cloudProviderPresets: [...(T.cloudProviderPresets || []), { type: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com", model: "deepseek-flash", authModes: ["apiKey"] }] });'
      ' m.openCloudPicker(() => {}); m.selectCloudProviderType("deepseek"); st.ui.topologyCloudForm.name = "DS"; st.ui.topologyCloudForm.apiKey = "sk-x"; globalThis.__fetchReply["/api/cloud-accounts/key"] = { ok: true };',
@@ -445,12 +332,6 @@ PINS = [
      ' return [plan.includes(\'data-cloud-field="creditUsd"\'), pay.includes(\'data-cloud-field="creditUsd"\'), plan.includes(\'data-t="cloud-provider-note"\'), pay.includes(\'data-t="cloud-provider-note"\')]; })()',
      '[false,true,true,false]',
      "у плана цена фиксированная: долларового кредита не спрашиваем, а условия остаются и после ключа; negative: у учётки с оплатой за токены кредит есть, условий плана нет"),
-    ("a_plans_count_is_no_money_spent",
-     'globalThis.__fetchReply["/api/cloud-accounts/proxy-spend"] = { ok: true, spend: { kimi: { total: 9, requests: 3, windowDays: 30 }, pay: { total: 9, requests: 3, windowDays: 30 } } };',
-     'await (async () => { liveLane(); await us.refreshProxySpend(); m.renderTopologyCloudProviders(); const plan = m.POOL_CARDS.spend({ id: "kimi", plan: true }), pay = m.POOL_CARDS.spend({ id: "pay", plan: false });'
-     ' return [plan.includes(esc(en.spendSubscriptionNote)), pay.includes(esc(en.spendSubscriptionNote)), pay.includes("spend-line")]; })()',
-     '[true,false,true]',
-     "счёт плана подписан как у подписки: цена по API, а не деньги, которые ушли; negative: у учётки с оплатой за токены этих слов нет"),
     ("deepseek_in_the_picker",
      '',
      '(() => { const words = [m.CLOUD_PICKER_META.deepseek.group, m.cloudProviderName("deepseek")]; st.setTopology(TOPO({ cloudProviderPresets: [{ type: "openai-subscription", name: "Sub" }, { type: "deepseek", name: "DeepSeek" }], boardProviders: [] }));'
@@ -458,93 +339,24 @@ PINS = [
      ' return [words, at > 0, h.includes(en.cloudDescDeepseek)]; })()',
      '[["key","DeepSeek"],true,true]',
      "DeepSeek — плитка окна выбора, с именем и строкой о том, что это; negative: среди провайдеров по ключу: подписки у него нет"),
-    ("lane_without_pools",
-     'st.setTopology(TOPO({ pools: [] }));',
-     '(() => { m.renderTopologyCloudProviders(); const h = lane(); return [h.includes(esc(en.poolNone)), h.includes("data-pool-new"), (h.match(/data-pool-card=/g) || []).length, (h.match(/data-t="pool-loose-account"/g) || []).length]; })()',
-     '[true,true,0,3]', "пулов нет — сказано, что такое пул, и есть «＋ Новый пул»; подключённые учётки не пропадают с доски: они в полосе «вне пулов»"),
-    ("lane_redraws_for_the_proxy_word_not_its_second", '',
-     '(() => { const rt = (at, reason = "ready") => ({ available: true, pools: { work: { selectedStepId: "ollama", decidedAt: at, steps: [{ stepId: "ollama", reason }] } }, events: [] });'
-     ' return [m.poolsRuntimeKey(rt(1000020)) === m.poolsRuntimeKey(rt(1000050)), m.poolsRuntimeKey(rt(1000020)) === m.poolsRuntimeKey(rt(1000080)), m.poolsRuntimeKey(rt(1000020)) === m.poolsRuntimeKey(rt(1000020, "quota")),'
-     ' m.poolsRuntimeKey({ available: false, pools: { work: {} } }), m.poolsRuntimeKey(undefined)]; })()',
-     '[true,false,false,"silent","silent"]', "полоса перерисовывается от слова прокси (другая причина, другая минута последнего выбора), но не от его секунды — иначе на каждом запросе пропадала бы подсказка под курсором; прокси молчит — одно состояние"),
-    ("usage_refresh_once_per_click_after_renders",
-     '',
-     'await (async () => { const lane = { innerHTML: "", dataset: {}, handlers: [], addEventListener(type, fn) { if (type === "click") this.handlers.push(fn); }, querySelector: () => null };'
-     ' globalThis.__fields.topologyCloudProviders = lane;'
-     ' for (let i = 0; i < 3; i++) { st.ui._lastCloudProvidersKey = ""; m.renderTopologyCloudProviders(); }'
-     ' await settle(); globalThis.__fetchCalls.length = 0; let sp = 0;'
-     ' const ev = (sel, data) => ({ stopPropagation: () => sp++, target: { closest: (s) => (s === sel ? { dataset: data } : null) } });'
-     ' for (const [sel, data] of [["[data-usage-refresh]", { usageRefresh: "openai-subscription" }], ["[data-api-costs-refresh]", { apiCostsRefresh: "ollama" }],'
-     '   ["[data-or-limits-refresh]", { orLimitsRefresh: "bare" }], ["[data-ds-balance-refresh]", { dsBalanceRefresh: "whale" }], ["nothing", {}]]) { for (const h of lane.handlers) await h(ev(sel, data)); }'
-     ' await settle(); return [lane.handlers.length, sp, calls().map((c) => c.path)]; })()',
-     '[1,4,["/api/cloud-accounts/subscription-usage?id=openai-subscription","/api/cloud-accounts/api-costs?id=ollama","/api/cloud-accounts/openrouter-limits?id=bare","/api/cloud-accounts/deepseek-balance?id=whale"]]',
-     "defect-history: три перерисовки — один делегат на лейне, один ↻ после первых чтений — один запрос своего вида (было: делегат на каждой перерисовке, K запросов в chatgpt.com); щелчок мимо кнопок — ничего"),
-    ("upstream_fold_unfolds_the_list",
-     '',
-     'await (async () => { const l = liveLane(); st.ui.upstreamErrorsOpen.clear();'
-     ' m.renderTopologyCloudProviders(); await settle(); l.innerHTML = "WIPED";'
-     ' let sp = 0; const before = st.ui.upstreamErrorsOpen.has("ollama");'
-     ' const ev = { stopPropagation: () => sp++, target: { closest: (s) => (s === "[data-upstream-fold]" ? { dataset: { upstreamFold: "ollama" } } : null) } };'
-     ' for (const h of (l.handlers.click || [])) await h(ev);'
-     ' const opened = st.ui.upstreamErrorsOpen.has("ollama"); const redrawn = l.innerHTML !== "WIPED";'
-     ' for (const h of (l.handlers.click || [])) await h(ev);'
-     ' const closed = st.ui.upstreamErrorsOpen.has("ollama");'
-     ' return [before, opened, closed, redrawn, sp, (l.handlers.click || []).length]; })()',
-     '[false,true,false,true,2,1]',
-     "щелчок по строке ошибок облака за 24ч (issue #9) доходит до складки: список разворачивается, лейна перерисовывается, второй щелчок складывает обратно; "
-     "один делегат на лейне, событие остановлено; negative: до щелчка складки нет — строка сложена по умолчанию"),
-    ("sub_banner_fold_unfolds_the_details",
-     '',
-     'await (async () => { const l = liveLane(); st.ui.subBannerOpen.clear();'
-     ' m.renderTopologyCloudProviders(); await settle(); l.innerHTML = "WIPED";'
-     ' let sp = 0; const before = st.ui.subBannerOpen.has("ollama");'
-     ' const ev = { stopPropagation: () => sp++, target: { closest: (s) => (s === "[data-sub-banner-fold]" ? { dataset: { subBannerFold: "ollama" } } : null) } };'
-     ' for (const h of (l.handlers.click || [])) await h(ev);'
-     ' const opened = st.ui.subBannerOpen.has("ollama"); const redrawn = l.innerHTML !== "WIPED";'
-     ' for (const h of (l.handlers.click || [])) await h(ev);'
-     ' const closed = st.ui.subBannerOpen.has("ollama");'
-     ' return [before, opened, closed, redrawn, sp, (l.handlers.click || []).length]; })()',
-     '[false,true,false,true,2,1]',
-     "щелчок по красному баннеру подписки (issue #24) доходит до складки: детали разворачиваются, лейна перерисовывается, второй щелчок складывает обратно; "
-     "один делегат на лейне, событие остановлено; negative: до щелчка складки нет — баннер компактный по умолчанию"),
-    ("lane_left_with_an_edit_that_would_be_lost",
-     '',
-     'await (async () => { const heard = [], was = globalThis.addEventListener; globalThis.addEventListener = (type, hear) => { if (type === "beforeunload") heard.push(hear); };'
-     ' liveLane(); m.renderTopologyCloudProviders(); st.ui._lastCloudProvidersKey = ""; m.renderTopologyCloudProviders(); globalThis.addEventListener = was;'
-     ' const leaves = () => { let asks = 0; heard.forEach((hear) => hear({ preventDefault: () => { asks += 1; } })); return asks; }, saves = () => calls().filter((x) => x.path === "/api/pools/save").length;'
-     ' const none = leaves(), edits = [m.POOL_CARDS.save("work", () => ({ name: "A" })), m.POOL_CARDS.save("night", () => ({ name: "B" }))], two = leaves(); await Promise.all(edits); const answered = [leaves(), saves()];'
-     ' const ids = POOLS()[0].steps.map((s) => s.id); m.POOL_CARDS.carry.keyed = { owner: "work", before: ids, after: [...ids].reverse(), moved: true }; const keyed = leaves(); await settle(); return [none, two, answered, keyed, saves(), leaves()]; })()',
-     '[0,1,[0,2],0,3,0]',
-     "с полосы пулов уходят: одна правка ждёт ответа на другую — браузер спросит, и ровно один раз, хотя полосу рисовали дважды; порядок, который клавиши ещё держат у себя, сначала уходит на контроллер "
-     "и один вопроса не вызывает; negative: правок нет или на все ответили — вопроса нет"),
-    ("lane_memoised_by_key", '',
-     'await (async () => { m.renderTopologyCloudProviders(); await settle(); m.renderTopologyCloudProviders(); globalThis.__fields.topologyCloudProviders.innerHTML = "WIPED"; m.renderTopologyCloudProviders(); const a = lane();'
-     ' st.ui._lastCloudProvidersKey = ""; m.renderTopologyCloudProviders(); return [a, lane().includes("pool-card")]; })()',
-     '["WIPED",true]', "тот же ключ — лейна не перерисовывается; сброс ключа — перерисовывается (первые чтения лимитов сами меняют ключ — они дочитаны до проверки)"),
-    ("lane_no_element_is_noop",
-     'delete globalThis.__fields.topologyCloudProviders;',
-     '(() => { m.renderTopologyCloudProviders(); return st.ui._lastCloudProvidersKey.length > 0; })()',
-     'true', "negative: элемента лейны нет — без исключения"),
-    ("price_money_and_step_spend",
+    ("price_of_a_model",
      'mm.modelPricing["x"] = { inputPer1M: 0, outputPer1M: 0 };',
-     '(() => { const spend = (id, model) => m.cloudStepSpend(id, model).cost; us.proxySpendData && Object.keys(us.proxySpendData).forEach((k) => delete us.proxySpendData[k]);'
-     ' return [m.cloudPrice("gpt-5.6-terra"), m.cloudPrice("a:free"), m.cloudPrice("x"), m.cloudPrice(""), m.cloudMoney(1234.5), m.cloudMoney(0.5), m.cloudMoney(0.004), m.cloudMoney(undefined), spend("nobody", "m")]; })()',
-     '["$10 · $30","FREE","","","$1,235","$0.50","<$0.01","<$0.01",""]',
-     "цена модели за 1M — вход · выход; :free — FREE; цена из нулей и неизвестная — пусто, а не «$0»; деньги — целыми от доллара, центами ниже, «<$0.01» вместо $0; расхода нет — пусто"),
+     '[m.cloudPrice("gpt-5.6-terra"), m.cloudPrice("a:free"), m.cloudPrice("x"), m.cloudPrice("")]',
+     '["$10 · $30","FREE","",""]',
+     "цена модели за 1M — вход · выход; :free — FREE; цена из нулей и неизвестная — пусто, а не «$0»"),
     ("codex_version_under_the_gear",
      'st.setTopology(TOPO({ cloudApiHealth: { codexClientVersion: { value: "0.160.0", source: "floor" } } }));',
      '(() => { const line = (h) => (h.match(/cloud-api-version"[^>]*>([^<]*)</) || [])[1] || null;'
      ' m.openCloudAccountModal("openai-subscription"); const sub = line(m.renderTopologyCloudAccountModal()); m.closeCloudProviderModal();'
      ' m.openCloudAccountModal("ollama"); const other = line(m.renderTopologyCloudAccountModal()); m.closeCloudProviderModal();'
-     ' m.renderTopologyCloudProviders(); const card = lane().includes("cloud-api-version");'
      ' st.setTopology(TOPO()); m.openCloudAccountModal("openai-subscription"); const none = line(m.renderTopologyCloudAccountModal()); m.closeCloudProviderModal();'
      ' st.setTopology(TOPO({ cloudApiHealth: { codexClientVersion: { value: "0.161.0" } } })); m.openCloudAccountModal("openai-subscription");'
      ' const noSource = line(m.renderTopologyCloudAccountModal()); m.closeCloudProviderModal();'
-     ' return [sub, other, card, none, noSource, m.isSubscriptionAccount({ baseUrl: "https://chatgpt.com/backend-api" }),'
+     ' return [sub, other, none, noSource, m.isSubscriptionAccount({ baseUrl: "https://chatgpt.com/backend-api" }),'
      ' m.isSubscriptionAccount({ accountType: "openai-subscription" }), m.isSubscriptionAccount({ accountType: "openai", baseUrl: "https://api.openai.com/v1" }),'
      ' m.isSubscriptionAccount(null)]; })()',
-     '["codex client_version: 0.160.0 · floor",null,false,null,"codex client_version: 0.161.0",true,true,false,false]',
-     "версия Codex — под ⚙, в окне аккаунта подписки (решение оператора, вариант A), а не на карточке; "
+     '["codex client_version: 0.160.0 · floor",null,null,"codex client_version: 0.161.0",true,true,false,false]',
+     "версия Codex — под ⚙, в окне аккаунта подписки (решение оператора, вариант A); "
      "negative: у другого провайдера её нет; версия неизвестна — строки нет (а не «undefined»); без источника — без « · »"),
     # ── saveCloudAccount ──
     ("save_account_rejects_bad_url",
@@ -628,7 +440,7 @@ PINS = [
     ("credit_save_posts_the_typed_figure_and_reads_the_meter_again",
      'st.setTopology(TOPO({ cloudAccounts: ACCOUNTS() })); m.openCloudAccountModal("ollama"); st.ui.topologyCloudForm.creditUsd = " 200,5 ";'
      ' globalThis.__fetchReply["/api/cloud-accounts/save"] = { ok: true };',
-     'await (async () => { await m.saveCloudAccount(); await settle(); const c = mine(); return [c.map((x) => x.path), c[0].body.account, toastText() === en.cloudAccountSaved, st.ui.topologyCloudModalOpen]; })()',
+     'await (async () => { await m.saveCloudAccount(); await settle(); const c = calls(); return [c.map((x) => x.path), c[0].body.account, toastText() === en.cloudAccountSaved, st.ui.topologyCloudModalOpen]; })()',
      '[["/api/cloud-accounts/save","/api/cloud-accounts/proxy-spend"],{"id":"ollama","type":"ollama","name":"Ollama cloud","authMode":"apiKey","creditUsd":"200,5"},true,false]',
      "сумма, вписанная в окно, уходит на сервер как набрана (обрезанной; запятую читает сервер) — одной правкой, без других полей; "
      "и расход читается заново сразу: чтение до этой суммы её не считает"),
@@ -639,7 +451,7 @@ PINS = [
     ("credit_save_blank_takes_it_away",
      'st.setTopology(TOPO({ cloudAccounts: CREDITED() })); m.openCloudAccountModal("ollama"); st.ui.topologyCloudForm.creditUsd = "  ";'
      ' globalThis.__fetchReply["/api/cloud-accounts/save"] = { ok: true };',
-     'await (async () => { await m.saveCloudAccount(); await settle(); const c = mine(); return [c.map((x) => x.path), c[0].body.account.creditUsd]; })()',
+     'await (async () => { await m.saveCloudAccount(); await settle(); const c = calls(); return [c.map((x) => x.path), c[0].body.account.creditUsd]; })()',
      '[["/api/cloud-accounts/save","/api/cloud-accounts/proxy-spend"],""]', "пустое поле вместо сохранённой суммы — на сервер уходит пустая строка: кредит снимается"),
     ("credit_save_rename_sends_no_credit",
      'st.setTopology(TOPO({ cloudAccounts: CREDITED() })); m.openCloudAccountModal("ollama"); st.ui.topologyCloudForm.name = "Ollama (home)";'
@@ -913,7 +725,7 @@ def main():
         return 1
     both = json.loads(run.stdout.strip().splitlines()[-1])
     got, rev = both["out"], both["rev"]
-    print("облако: полоса пулов, учётки шагов и пути записи:")
+    print("облако: учётки строк и пути записи:")
     for pid, _s, _e, expected, msg in PINS:
         want, have = json.loads(expected), got.get(pid, "\0missing")
         check(have == want, msg if have == want else

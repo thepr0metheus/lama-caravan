@@ -80,8 +80,6 @@ globalThis.__stubReturns = {
     : `[usage ${owner}]`),
   // The account's small meters (the card's limits, 1.3.541) with the stop levels the card gives them — the red ticks on its bars.
   "usage-stats.subscriptionMetersHtml": (owner, { stops } = {}) => `[meters ${owner} stops=${JSON.stringify(stops)}]`,
-  // The ⟳ the account's head had until 2026-10-12, drawn as itself: a card that draws it again shows it.
-  "usage-stats.subscriptionRefreshHtml": (owner) => `<button data-usage-refresh="${owner}">⟦pending⟧</button>`,
   "usage-stats.upstreamErrorsHtml": (id) => (globalThis.__errs && globalThis.__errs[id]) || "",
   "usage-stats.proxySpendHtml": (id) => `[spend ${id}]`,
   "usage-stats.openRouterLimitsHtml": (id) => `[limits ${id}]`,
@@ -200,6 +198,7 @@ const board = (over = {}) => {
     doc: { elementFromPoint: (x, y) => (over.at ? over.at(x, y) : null) },
     agents: over.agents || (() => undefined),   // the monitor's rows of requests, by client id
     slots: over.slots || (() => undefined),     // the slots the proxy counted, by upstream group
+    silence: over.silence,                      // whether the controller answers, and since when it does not
     // the on-demand groups the monitor last read: what a local model does, and why its requests wait. Read, and none, until a pin says otherwise
     onDemand: over.onDemand || (() => ({ answer: { ok: true, groups: [] }, at: 1000000 })),
     now: over.now || (() => 1000000),           // 1000 s: a request that finished at 998 finished 2 s ago
@@ -1358,7 +1357,7 @@ PINS = [
      "пустой уровень клиентов; клиент, который ничего не звал, — только он сам, остальные уровни пусты (не выдумка); модель, которой нет на доске (mm:lost), названа тем, что в строке"),
     ("dock_takes_the_pointer_only_when_pinned",
      '',
-     r'''(() => { const [b] = board(); const aside = (h) => h.match(/<aside[^>]*>/)[0]; const inert = (h) => / inert[ >]/.test(aside(h));
+     r'''(() => { const [b] = board(); const aside = (h) => h.match(/<aside[^>]*>/)[0]; const inert = (h) => / inert[ >]/.test(h.match(/<div class="pb-dock-in"[^>]*>/)[0]) && !/ inert[ >]/.test(aside(h));
        const idle = b.dockHtml(); b.trace = { key: "pool:std", pinned: false }; const pointed = b.dockHtml(); b.trace = { key: "pool:std", pinned: true }; const pinned = b.dockHtml();
        b.trace = null; const after = b.dockHtml(); b.trace = { key: "pool:std", pinned: false }; b.hover({ target: node({}, node({ "data-pb-dock": "" })) }); const onStrip = b.trace;
        b.trace = { key: "pool:std", pinned: false }; b.hover({ target: node({}) });
@@ -1571,9 +1570,32 @@ PINS = [
        await b.release({ type: "pointerup", pointerId: 2, clientX: 40, clientY: 10 });
        const ev = { stopped: 0, prevented: 0, preventDefault() { this.prevented += 1; }, stopPropagation() { this.stopped += 1; } }; added[0]?.[0](ev);
        return [afterClick, added.length, added[0]?.[1], ev.prevented, ev.stopped]; })()''',
-     '[0,1,{"capture":true,"once":true},1,1]',
+     '[0,1,true,1,1]',
      "щелчок, которым кончился перенесённый канат, — его собственный: он перехвачен один раз, до всех, и список мест над только что "
      "проведённым канатом не открывается; negative: простой щелчок ничего не перехватывает — он и открывает список"),
+    ("a_drawing_waits_for_a_button_that_is_down",
+     '',
+     r"""(() => { const [b] = board(), looks = [], drawn = [], down = (is) => { globalThis.__stubReturns["topology-render.pressHeld"] = () => is; };
+       try {
+         DRAWS(() => { drawn.push(st.topology.pools[0].name); }); b.mount(BOX()); b._apply = null; b.win.setTimeout = (look, ms) => { looks.push([look, ms]); return looks.length; };
+         const top = (name) => { const now = TOPO(); now.pools[0].name = name; return now; }, look = () => looks.shift()?.[0]();
+         down(true); b.applied(top("first")); b.applied(top("second")); const held = [drawn.length, looks.map(([, ms]) => ms), b.top.pools[0].name]; look();
+         const still = [drawn.length, looks.length]; down(false); look(); const free = [[...drawn], looks.length, b.pending];
+         b.applied(top("third")); return [held, still, free, [...drawn]];
+       } finally { DRAWS(() => {}); delete globalThis.__stubReturns["topology-render.pressHeld"]; } })()""",
+     '[[0,[60],"second"],[0,1],[["second"],0,false],["second","third"]]',
+     "#772: ответ на правку пришёл, пока кнопка нажата, — страница его знает и не рисует: перерисованная кнопка — другой элемент, и щелчок пропал бы; через 60 мс "
+     "смотрит ещё раз, отпустили — рисует один раз, новейшее; negative: ничего не нажато — рисует сразу"),
+    ("the_boards_own_drawing_waits_for_a_button_that_is_down",
+     '',
+     r"""(() => { const [b] = board(), looks = [], el = node({ "data-pb-root": "" }, null, { querySelector: () => null, querySelectorAll: () => [] }), down = (is) => { globalThis.__stubReturns["topology-render.pressHeld"] = () => is; };
+       try {
+         DRAWS(() => { el.innerHTML = "the page"; }); b.top = TOPO(); b.root = { querySelector: () => el, querySelectorAll: () => [] }; el.innerHTML = "as it was"; b.inner = () => "the board";
+         b.win.setTimeout = (look) => { looks.push(look); return looks.length; };
+         down(true); b.redraw(); const held = [el.innerHTML, b.pending, looks.length]; down(false); looks.shift()(); const free = [el.innerHTML, b.pending]; b.redraw(); return [held, free, el.innerHTML];
+       } finally { DRAWS(() => {}); delete globalThis.__stubReturns["topology-render.pressHeld"]; } })()""",
+     '[["as it was",true,1],["the page",false],"the board"]',
+     "#772: и своё чтение доски (пришли лимиты, раскрыта карточка) под нажатой кнопкой её не рисует, а ждёт руки; negative: ничего не нажато — рисует сразу"),
     ("source_place_ask",
      '',
      '''(() => { const S = m.PoolBoard.source, A = m.PoolBoard.ask, P = m.PoolBoard.placeOf;
@@ -2384,6 +2406,35 @@ PINS = [
      "#743, ревью !1221 (M1): полоса считает по часам контроллера, а не компьютера человека: часы страницы отстают на 30 с, спешат на 30 с или на "
      "час — «через 3:12», как по верным. Контроллер говорит своё время с каждой картиной доски (`BOARD_CLOCK`). negative: доска времени ещё не "
      "слышала — счёт по часам страницы, 3:42"),
+    ("the_groups_reading_is_of_the_controllers_moment",
+     '',
+     r"""(() => { const heard = (off) => { BOARD_CLOCK.offset = -off;   // read 3 s ago, by a clock that is off by `off` seconds
+         const [b] = board({ onDemand: () => ({ answer: { ok: true, groups: [] }, at: (997 + off) * 1000 }), now: () => (1000 + off) * 1000 }); return b.reading().states.heard; };
+       return [heard(3600), heard(-30), heard(0)]; })()""",
+     "[997,997,997]",
+     "Когда страница спросила группы, сказано по часам Каравана: по ним же сказано, когда сборка начала работать (#772)"),
+    ("queue_and_cables_count_by_the_controllers_clock",
+     '',
+     r"""(() => { const words = (h) => unesc(h.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+       // The proxy's moment is 1000 s in each row; the page's own clock is off by `off` seconds, and the board has heard the controller's.
+       const seen = (off, heard = true) => { BOARD_CLOCK.offset = heard ? -off : 0; const now = () => (1000 + off) * 1000;
+         const [b] = board({ agents: () => QA(), now }), strip = b.modelDetailsHtml("out:mm:coder"), [ended] = board({ agents: () => SAW({ cloudPoolId: "std", poolStepId: "r1", finishedAt: 998 }), now });
+         return { queue: [...strip.matchAll(/<span class="pb-queue-time[^"]*">(.*?)<\/span>/g)].map((x) => words(x[1])), row: b.queues().get("out:mm:coder").rowWait("std", "r1"),
+           lit: [...ended.flowNow().recent] }; };
+       return { right: seen(0), behind: seen(-300), ahead: seen(300), notHeardYet: seen(300, false) }; })()""",
+     json.dumps({**{when: {"queue": ["running 2:10 · end unknown", "waited 1:05 · 25 s left"], "row": "waiting · 25 s left",
+                           "lit": ["client:client-hermes/std", "row:std/r1"]} for when in ("right", "behind", "ahead")},
+                 "notHeardYet": {"queue": ["running 7:10 · end unknown", "waited 6:05 · 0 s left"], "row": "waiting · 0 s left", "lit": []}}),
+     "#772: очередь модели, строка пула и канат отвеченного запроса считают по часам контроллера: часы компьютера отстают или спешат на 5 минут — «ждёт 1:05, "
+     "осталось 25 с» и канат ещё светит, как по верным. Было: «ждёт 0:00, осталось 5:25». negative: доска времени ещё не слышала — счёт по часам страницы"),
+    ("the_page_stands_at_the_moment_the_controller_fell_silent",
+     '',
+     r"""(() => { const words = (h) => unesc(h.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+       const seen = (since) => { const [b] = board({ agents: () => QA(), now: () => 1060 * 1000, silence: { since } });
+         return [...b.modelDetailsHtml("out:mm:coder").matchAll(/<span class="pb-queue-time[^"]*">(.*?)<\/span>/g)].map((x) => words(x[1])); };
+       return [seen(1000 * 1000), seen(null)]; })()""",
+     json.dumps([["running 2:10 · end unknown", "waited 1:05 · 25 s left"], ["running 3:10 · end unknown", "waited 2:05 · 0 s left"]]),
+     "#772: Караван не отвечает минуту — ожидания стоят, как в миг, когда он замолчал: что было потом, странице не известно; negative: он отвечает — секунды идут"),
     ("queue_names_a_message_of_the_machines_page",
      'st.topology.routers[0].outputs[0].slotGroup = "10.0.0.5:8092/Coder";',
      r"""(() => { const RUN = { state: "measured", at: 700, healthSeconds: 23.7, vramMiB: [{ card: 1, mib: 20480 }], ramMiB: 4096 };
@@ -2472,6 +2523,23 @@ PINS = [
      '[[["/api/agent-proxies/policy",{"policy":{"queueYieldSec":30}}]],[{"queueYieldSec":30,"queueLimitSec":1500}],[],"25",["A whole number from 0 to 60"]]',
      "поле очереди, отпущенное, сохраняется в политику прокси, и доска рисуется с политикой, которую хранит контроллер; "
      "negative: 61 мин не отправлены — поле вернулось к 25, сказано, в каких границах"),
+    ("two_fields_of_the_policy_let_go_in_a_row",
+     'st.topology.proxyPolicy = { queueYieldSec: 60, queueLimitSec: 1500, clientName: "" };',
+     r"""await (async () => { const kept = { ...st.topology.proxyPolicy }, shown = [], limitThen = [];
+       const { b, log } = typist({ answer: async (path, { calls }) => { const [, { policy }] = calls.at(-1); limitThen.push(limit.value); await new Promise((free) => setImmediate(free));
+         if (policy.clientName === "no") throw new Error("must be up to 80 printable Latin characters"); Object.assign(kept, policy); return { ok: true, config: { policy: { ...kept } } }; } });
+       DRAWS(() => shown.push(st.topology.proxyPolicy.queueLimitSec / 60));
+       const field = (attrs, value) => node(attrs, null, { value }), queue = (key, value) => field({ "data-pb-queue-field": key }, value);
+       const limit = queue("queueLimitSec", "40"), late = queue("queueYieldSec", "41"), wrong = field({ "data-pb-client-name": "" }, "no"), name = field({ "data-pb-client-name": "" }, "pi");
+       await Promise.all([queue("queueYieldSec", "3"), limit, late, wrong, name].map((one) => b.change({ target: one })));
+       return { calls: log.calls.map(([, { policy }]) => policy), limitThen, kept, shown, fields: [limit.value, late.value, wrong.value, name.value], notes: log.notes, pending: b.pending }; })()""",
+     json.dumps({"calls": [{"queueYieldSec": 180}, {"queueLimitSec": 2400}, {"clientName": "no"}, {"clientName": "pi"}],
+                 "limitThen": ["40"] * 4, "kept": {"queueYieldSec": 180, "queueLimitSec": 2400, "clientName": "pi"}, "shown": [40], "fields": ["40", "3", "", "pi"],
+                 "notes": ["Saved: the models' queue", "Saved: the models' queue", "From 0 to 40 min in half-minute steps, and no longer than the wait with nowhere to go",
+                           "must be up to 80 printable Latin characters", "Saved: the name providers see"], "pending": False}),
+     "#772: поля, отпущенные одно за другим, пока сохраняется первое, уходят все, по одному и по порядку, каждое — по настройкам, которые контроллер хранит к своей "
+     "очереди: 41 мин терпения сверено с новым пределом 40, а не с прежним 25. Страница нарисована один раз, ответом на последнее: раньше второе поле показало бы прежнее "
+     "число. Было: второе поле молчало, а «Сохранено» говорило о первом. negative: отказ возвращает своё поле к тому, что хранит контроллер, и следующего не держит"),
     ("queue_idle_strip_says_its_slots",
      'st.topology.routers[0].outputs[1].slotGroup = "10.0.0.5:8092/Gemma";'
      ' for (const [name, id, port] of [["Gemma", "c3f9a02b1", 22009], ["Big", "c22010", 22010]]) { const [box] = st.topology.nodes, one = box.entryModels.find((x) => x.id === name);'
@@ -2652,13 +2720,20 @@ PINS = [
     # board, 2026-11-06, the cable sent the field without the pool around it, and the door answered `unknown pool: None`.
     ("the_reader_body_is_the_name_under_reader",
      '',
-     '(() => { const cases = %s; return cases.map((c) => { const body = c.through ? ReaderBlock.body(c.build.reader, c.build.bypass) : c.build;'
-     ' return [body, body.reader ?? null]; }); })()' % json.dumps(SAVE),
-     json.dumps([[c["body"], c["read"]] for c in SAVE]),
-     "корпус двери читателя — имя под ключом `reader`, сказанный один раз в `ReaderBlock.body`, и тот же ключ читает дверь "
-     "(`EntryModels::READER_FIELD`), поэтому страница и дверь не могут назвать его по-разному; тумблер (issue #283) едет "
-     "рядом с именем только когда он boolean — срез каната не сбрасывает его; negative: третья строка — корпус, "
-     "собранный без модуля: страница его построить не может, и дверь читает из него ничего, поэтому он назван отсутствием"),
+     '(() => { const cases = %s; return cases.map((c) => (c.through ? ReaderBlock[c.through](Object.values(c.build)[0]) : c.build)); })()' % json.dumps(SAVE),
+     json.dumps([c["body"] for c in SAVE]),
+     "два корпуса двери читателя, каждый сказан один раз: имя под ключом `reader` (`ReaderBlock.body`) и тумблер под `readerBypass` "
+     "(`ReaderBlock.switched`) — ключи те, что читает дверь (`EntryModels::READER_FIELD`, `READER_BYPASS_FIELD`); что доска держит после каждого, "
+     "по той же таблице проверяет дверь (rust/crates/admin/src/cloud/pool_edits/tests.rs); negative: строка вместо тумблера и пустое тело — их страница не строит"),
+    ("the_bypass_switch_says_nothing_of_the_name",
+     '',
+     """await (async () => { const [b, log] = board(); st.setTopology({ ...TOPO(), reader: { name: "old", answer: "reads", bypass: true } }); b.know(st.topology);
+       await b.click({ target: node({ "data-pb-bypass": "" }), stopPropagation() {} });
+       st.setTopology({ ...TOPO(), reader: { name: "old", answer: "reads", bypass: false } }); b.know(st.topology); await b.click({ target: node({ "data-pb-bypass": "" }), stopPropagation() {} });
+       return log.calls; })()""",
+     '[["/api/board/reader",{"readerBypass":false}],["/api/board/reader",{"readerBypass":true}]]',
+     "#772: щелчок по переключателю обходного пути меняет только его. Было: вместе с ним уходило имя читателя, которое держит страница, и читатель, "
+     "которого уже сменили в другом окне, возвращался прежний"),
     # What a client is closed to (1.3.675, option А): chips on its card and the window "＋ Close" opens.
     ("deny_labels",
      '',
@@ -2710,6 +2785,25 @@ PINS = [
      '[[["/api/consumers/deny",{"routeId":"client-bot","deny":["pool:eco","model:mm:coder"]}],["/api/consumers/deny",{"routeId":"client-bot","deny":[]}]],2,null,2,null,["controller is down"]]',
      "галка в окне сохраняется сразу: запреты клиента с этим ключом или без него (/api/consumers/deny), доска рисуется с ответом; negative: окно закрыто — ничего; "
      "отказ контроллера — тост с его словами"),
+    ("two_boxes_ticked_in_a_row_stand_both",
+     '',
+     r"""await (async () => { const kept = { deny: ["pool:eco"], refuses: false }, drawn = [], top = () => { const one = TOPO(); one.proxies[1].deny = kept.deny; return one; };
+       const { b, log } = typist({ answer: async (path, { calls }) => { const [, { deny }] = calls.at(-1); await new Promise((free) => setImmediate(free));
+         if (kept.refuses) throw new Error("controller is down"); kept.deny = deny; return { ok: true, topology: top() }; } });
+       const closed = () => [...b.denyHtml().matchAll(/data-t-id="([^"]+)" data-t-state="closed"/g)].map((x) => x[1]).sort().join(" ");
+       DRAWS(() => { b.know(st.topology); drawn.push(closed()); });
+       const tick = (key, checked) => b.change({ target: node({ "data-pb-deny-key": key }, null, { checked }) }), open = () => { b.denying = { id: "client-bot", query: "" }; };
+       open(); const both = [tick("pool:std", true), tick("model:mm:coder", true)], meant = closed(); await Promise.all(both); const stand = kept.deny;
+       // The window shut while the boxes wait: the edits are of the client they were ticked for.
+       const late = [tick("pool:eco", false), tick("model:mm:coder", false)]; b.denying = null; await Promise.all(late); const left = kept.deny;
+       open(); kept.refuses = true; const said = await tick("model:mm:coder", true);
+       return { calls: log.calls.map(([, { deny }]) => deny), meant, drawn, stand, left, refused: [said, closed(), log.notes] }; })()""",
+     json.dumps({"calls": [["pool:eco", "pool:std"], ["pool:eco", "pool:std", "model:mm:coder"], ["pool:std", "model:mm:coder"], ["pool:std"], ["pool:std", "model:mm:coder"]],
+                 "meant": "model:mm:coder pool:eco pool:std", "drawn": ["model:mm:coder pool:eco pool:std"] * 2 + ["", ""],
+                 "stand": ["pool:eco", "pool:std", "model:mm:coder"], "left": ["pool:std"], "refused": [None, "pool:std", ["controller is down"]]}),
+     "#772: две галочки, поставленные быстрее ответа, сохраняются обе: список запретов собирается, когда до галочки дошла очередь, из того, что у клиента есть к этому "
+     "мигу. Окно до ответа рисует галочки так, как их оставил человек, — вторая не гаснет от ответа на первую. Было: вторая стирала первую без слов. negative: окно закрыто, "
+     "пока галочка ждёт, — правка всё равно того клиента; отказ контроллера галочку снимает"),
     ("deny_window_opens_and_closes",
      '',
      r"""await (async () => { const [b] = board(); const card = node({ "data-pb-client": "client-bot" });

@@ -21,7 +21,9 @@ keeps the orders it is told (`Keeper`):
   * `away`: the button let go outside the window, and where the page could not hear it;
   * `esc`: Esc gives the row back;
   * `scrolls`: a row held at the lower edge of its column: the column scrolls to its end and the row is the last one;
-  * `lone`: one row and one card have no order to change.
+  * `lone`: one row and one card have no order to change;
+  * `next`: a click made at once after a carry is the person's, not the carry's own (#772);
+  * `button`: the answer to a carry comes while a card is pressed: nothing is drawn under the hand, and its click is heard (#772).
 
 Needs Google Chrome (or Chromium): without one it prints «SKIPPED: Chrome not found» and ends with 0. CI's images have none, so it is not named
 in .github/workflows/ci.yml (scripts/check_ci_coverage.py EXEMPT); AGENTS.md says when to run it.
@@ -97,7 +99,7 @@ class CarryCases(HandCases):
     #: The hand is empty and the controller has answered: `busy` of the board itself.
     REST = "import('/js/pool-board.js').then((page) => !page.POOL_BOARD.busy)"
     TOAST = "(() => { const said = document.querySelector('#toast'); return said.classList.contains('show') && said.textContent.trim(); })()"
-    WALKS = ("fifty", "clicks", "cards", "again", "finger", "pen", "slow", "polls", "other", "same", "refused", "away", "esc", "scrolls", "lone")
+    WALKS = ("fifty", "clicks", "cards", "again", "finger", "pen", "slow", "polls", "other", "same", "refused", "away", "esc", "scrolls", "lone", "next", "button")
 
     def run(self, only=()):
         for walk in only or self.WALKS:
@@ -382,6 +384,42 @@ class CarryCases(HandCases):
         self.expect("one card of a column stays where it is", [person.read(self.REST), person.read("document.body.classList.contains('step-carrying')")], [True, False])
         person.mouse(only["x"], only["y"] + 200, "mouseReleased")
         self.kept("one card of a column", person, world)
+
+    #: A client's card, and whether the panel below keeps to it: it does once the card was clicked.
+    CLIENT = "document.querySelector('[data-pb-list=\"clients\"] [data-pb-client]')"
+    CHOSEN = "((dock) => [dock.dataset.tState, !dock.querySelector(':scope > [inert]')])(document.querySelector('[data-pb-dock]'))"
+
+    def next(self):
+        for pause in (0, .06, .15, .3):
+            world = Keeper()
+            person = self.page(world)
+            first, second, *_ = self.places(person)
+            a, b, *others = world.rows
+            x, y = person.middle(self.CLIENT)
+            self.fling(person, first, second)
+            time.sleep(pause)
+            for kind, held in (("mouseMoved", False), ("mousePressed", True), ("mouseReleased", False)):
+                person.mouse(x, y, kind, held=held)
+            self.comes(person, f"a click {pause} s after a carry chooses the card", self.CHOSEN, ["client", True], seconds=2)
+            self.kept(f"a carry with a click {pause} s after it", person, world, [b, a, *others])
+
+    def button(self):
+        world = Keeper(late=.4)
+        person = self.page(world)
+        first, second, *_ = self.places(person)
+        a, b, *others = world.rows
+        x, y = person.middle(self.CLIENT)
+        person.read(self.MARK)
+        self.fling(person, first, second)
+        time.sleep(.4)   # it stands in its place, its order is on the way
+        person.mouse(x, y)
+        person.mouse(x, y, "mousePressed", held=True)
+        self.kept("the answer comes while a card is pressed", person, world, [b, a, *others])
+        time.sleep(.3)
+        self.expect("nothing was drawn under the hand", person.read(self.STOOD))
+        person.mouse(x, y, "mouseReleased")
+        self.comes(person, "the click is heard", self.CHOSEN, ["client", True], seconds=2)
+        self.comes(person, "the card is let go: the page is drawn", self.STOOD, False)
 
 
 def main():

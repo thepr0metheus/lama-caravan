@@ -22,6 +22,8 @@ const pick = async (w, key) => { await w.board.click({ target: at(w, key), preve
 const point = (w, el) => { w.board.hover({ target: el, clientX: 5, clientY: 5 }); return w; };
 const one = (w, hook) => all(dock(w), hook)[0];
 const state = (w) => dock(w).getAttribute("data-t-state");
+// Whether what the panel says of a card is out of reach of the pointer and the keyboard.
+const shut = (w) => one(w, "pb-dock-in").hasAttribute("inert");
 // The model's part: its mark, the phrase, the lines under it, the facts by name, the button, the queue under them.
 const told = (w) => { const el = one(w, "pb-dock-cell"); return el ? [el.getAttribute("data-t-state"), text(all(el, "pb-dock-say")[0]), ...all(el, "pb-dock-why").map(text)] : null; };
 const facts = (w) => Object.fromEntries(all(dock(w), "pb-dock-fact").map((el) => [text(el.children[0]), text(el.children[1]).replaceAll(" ,", ",")]));
@@ -143,12 +145,16 @@ PINS = [
     ("an_account_s_levels", "",
      '''(async () => { const levels = { max: 90, default: { stopAt: { 604800: 5 }, switchAt: { 604800: 10, 18000: 30 } } }, w = page({ accounts: [ACCOUNT("plan", "Plan")], pools: [["pool", "", "@plan/sol"]], next: [TAKES(2)] });
         w.top.modelLevels = levels; return [await plan("ready", {}, undefined, { levels }), await plan("ready", {}, [TAKES(1)], { levels: { max: 90, default: { stopAt: {}, switchAt: {} } } }), await phrases(w)]; })()''',
-     json.dumps([["возьмёт следующий запрос · дальше, когда останется 30% (5h) · 10% (7d)", "возьмёт запрос, если строка 2 не ответит"], ["возьмёт следующий запрос"], ["без каната: пул её пропускает", "возьмёт следующий запрос"]], ensure_ascii=False),
+     json.dumps([["возьмёт следующий запрос · дальше, когда останется 30% (5 ч) · 10% (7 д.)", "возьмёт запрос, если строка 2 не ответит"], ["возьмёт следующий запрос"], ["без каната: пул её пропускает", "возьмёт следующий запрос"]], ensure_ascii=False),
      "«Дальше, когда останется …» — у строки, что возьмёт запрос; нет уровней или нет следующей строки — слов нет"),
     ("a_key_has_no_levels", "", '''plan("ready", { subscription: false, accountType: "openrouter" }, [TAKES(1)], { levels: { max: 90, default: { stopAt: { 604800: 5 }, switchAt: { 604800: 10 } } } })''',
      json.dumps(["возьмёт следующий запрос"], ensure_ascii=False), "Аккаунт с ключом: уровней переключения у него нет, и слов о них тоже"),
     ("an_account_at_its_switch_level", "", '''plan("switch")''', json.dumps(["лимита осталось мало, но другие строки не могут: возьмёт запрос", "лимита осталось мало: возьмёт запрос, если другие строки не могут"], ensure_ascii=False),
      "Подписка на уровне переключения"),
+    # Issue #772: nobody could connect to its provider a moment ago. The pool asks the row last, and does not pass it over for good.
+    ("an_account_whose_provider_took_no_connection", "", '''(async () => [(await plan("unreached", {}, [TAKES(2, { r1: "unreached" })]))[0], (await plan("unreached", { subscription: false, accountType: "openrouter" }, [TAKES(1, { r1: "unreached" })]))[0]])()''',
+     json.dumps(["возьмёт запрос, если строка 2 не ответит", "возьмёт следующий запрос"], ensure_ascii=False),
+     "Провайдер не принял соединение: запрос дойдёт до его строки, если другие не ответят; другой строки нет — она и возьмёт"),
     ("an_account_the_pool_passes_over", "",
      '''(async () => { const out = {}; for (const reason of ["reserve", "quota", "payment", "auth_rejected", "model_unavailable", "format_unsupported", "usage_unknown", "something_new"]) out[reason] = (await plan(reason, {}, [TAKES(2, { r1: reason })]))[0];
         out.login = (await plan("credential_missing", { hasCredential: false }, [TAKES(2, { r1: "credential_missing" })]))[0];
@@ -284,6 +290,15 @@ PINS = [
                  ["dead", "Не встаёт: сама не запустится, пулы её пропускают", "Ни одна карта группы не берёт эту модель: a needs # GiB of a card, and no card of the group takes it."],
                  ["dead", "Не встаёт: сама не запустится, пулы её пропускают"], True, True], ensure_ascii=False),
      "Сама не запустится: ни одна карта не вмещает — словами страницы машины, карта за картой (слова сервера только там, где он не назвал ни одной); упала вне группы — тоже её словами"),
+    ("the_one_that_fell_of_two", "",
+     '''(async () => { const fell = { phase: "error", crash: { count: 4, gaveUp: true, reason: "CUDA error: out of memory" }, error: "crashed 4 times in 10 minutes — not restarting it: CUDA error: out of memory" }, off = { phase: "stopped" };
+        const why = async (cells) => (await tell({ word: "failed", cells }, null))[2]; return [await why({ "c-1": off, "c-2": fell }), await why({ "c-1": fell, "c-2": off })]; })()''',
+     json.dumps(["не стартует: Недостаточно VRAM"] * 2, ensure_ascii=False),
+     "У модели две сборки, одна выключена, другая не встаёт (#772): причина — той, что упала, где бы она ни стояла в списке"),
+    ("a_live_model_whose_requests_the_group_holds", "",
+     '''(async () => { const w = alone({ word: "running", mem: { 0: 9000 } }, { card: 0, goes: { card: 0, reason: "on" }, queue: { waiting: 1, waitingSince: NOW - 3, running: 1, lastDoneAt: null } }); return (await model(w)).slice(0, 2); })()''',
+     json.dumps(["down", "Уступает карту и станет заглушённой"], ensure_ascii=False),
+     "Модель отвечала на другой карте, и её взяли в группу (#772): новый запрос ждёт, и «отвечает сразу» о ней не пишем"),
     ("a_model_its_machine_leaves_down", "",
      '''(async () => { const refused = { error: "the on-demand group g1 has no place for a now", key: "onDemandStartAfterFall", params: { cell: "a", group: "g1" } }, fell = { word: "failed", crash: { count: 1, gaveUp: true, reason: "exited (code 1)", refused }, error: "exited (code 1) \u2014 not restarting it: the on-demand group g1 has no place for a now" };
         const said = await tell(fell, {}); return [said.slice(0, 2), said[2] === I.t("onDemandWhyFailed", { why: I.t("llamaErrUnknown") }), await says(fell, {})]; })()''',
@@ -358,6 +373,19 @@ PINS = [
         await press(w, '[data-t="pb-dock-switch"]'); return [told(w).slice(2), all(dock(w), "pb-dock-switch").length, dock(w).querySelectorAll("[data-od-list-press]").length, host(w).querySelectorAll('[data-od-list-press="take-and-switch"]').length]; })()''',
      json.dumps([["Карту держит сборка вне группы (GPU 1 — b)."], 0, 0, 1], ensure_ascii=False), "Отказ «Включить группу» сказан и в панели; два выхода — на плитке карты"),
 
+    ("the_controller_does_not_answer", "",
+     '''(async () => { const w = alone({}, { queue: { waiting: 1, waitingSince: NOW - 9, running: 0 }, waits: { reason: "no-room", card: 1 } }), old = one(w, "pb-dock-old"), seen = [];
+        const at = (ago, since) => { w.now = NOW + ago; w.silentSince = since; w.beat(); }, look = () => seen.push([text(old), all(dock(w), "pb-dock-empty").map((el) => el.children.length)[0] ?? null, all(dock(w), "pb-dock-foot").map(text)[0] ?? null]);
+        look(); at(60, NOW * 1000); look(); at(90, null); look(); await model(w); at(150, (NOW + 90) * 1000); look(); const said = told(w), whole = !!old.querySelector("p > bdi"); at(86400, (NOW + 90) * 1000); look(); at(86400, null); look();
+        const inside = one(w, "pb-dock-in"); return [seen, said, whole, old.getAttribute("role"), one(w, "pb-dock-old") === old, dock(w).children[0] === old, inside.closest('[role="status"]') === null, dock(w).hasAttribute("inert")]; })()''',
+     json.dumps([[["", 2, None], ["Караван не отвечает с 10:04. На странице то, что он сказал последним.", 1, None], ["", 2, None],
+                  ["Караван не отвечает с 10:05. На странице то, что он сказал последним.", None, "Закреплено. Щёлкните ещё раз или нажмите Esc, чтобы отпустить."],
+                  ["Караван не отвечает с 23.12, 10:05. На странице то, что он сказал последним.", None, "Закреплено. Щёлкните ещё раз или нажмите Esc, чтобы отпустить."],
+                  ["", None, "Закреплено. Щёлкните ещё раз или нажмите Esc, чтобы отпустить."]],
+                 ["ask", "Заглушена: запрос уже ждёт, встанет сама"], True, "status", True, True, True, False], ensure_ascii=False),
+     "Караван не отвечает (#772): строка об этом стоит первой в панели, над подробностями модели, и всё в них на месте; она идёт в сторону своего языка (`bdi`); пока ничего не выбрано, она стоит вместо подсказки, "
+     "ключ к значкам — под ней; замолчал не сегодня — названо и число; место строки есть всегда и не inert — экранная читалка её услышит; negative: ответил — строки нет, подсказка вернулась"),
+
     # ── nothing is chosen
     ("the_hint_and_the_key", "",
      '''(() => { const w = OWNER(), key = one(w, "pb-marks-key"); return [state(w), text(one(w, "pb-dock-empty").children[0]), key.children.map((el) => [el.querySelector(".pb-mark")?.getAttribute("data-look") || el.children[0].classes[0], text(el)]), key.querySelectorAll('[role="img"]').length]; })()''',
@@ -377,10 +405,10 @@ PINS = [
      '''(() => { const w = OWNER(), time = clock(w), ground = w.root.hit("[data-pb-cols]"); for (const key of ["pool:p3", "model:out:mm:north"]) { point(w, at(w, key)); point(w, ground); } return time.waits(); })()''',
      "[300]", "Мышь прошла две карточки подряд: срок считается заново от последней, прежний не гасит её раньше"),
     ("the_panel_is_let_go", "",
-     '''(async () => { const w = OWNER(), time = clock(w), seen = [], look = () => seen.push([state(w), dock(w).hasAttribute("inert")]); await pick(w, "pool:p3"); look(); time.pass(300); look(); w.board.escape({ key: "Escape", preventDefault() {} }); look(); time.pass(300); look(); return seen; })()''',
+     '''(async () => { const w = OWNER(), time = clock(w), seen = [], look = () => seen.push([state(w), shut(w)]); await pick(w, "pool:p3"); look(); time.pass(300); look(); w.board.escape({ key: "Escape", preventDefault() {} }); look(); time.pass(300); look(); return seen; })()''',
      '''[["pool", false], ["pool", false], ["pool", true], ["empty", true]]''', "Закреплённая карточка остаётся в панели, пока её не отпустят; Esc — и подсказка вернулась"),
     ("the_pinned_card_stays", "",
-     '''(async () => { const w = OWNER(), time = clock(w), look = () => [state(w), text(dock(w).hit(".pb-dock-name")), dock(w).hasAttribute("inert")], seen = []; await pick(w, "pool:p3");
+     '''(async () => { const w = OWNER(), time = clock(w), look = () => [state(w), text(dock(w).hit(".pb-dock-name")), shut(w)], seen = []; await pick(w, "pool:p3");
         point(w, at(w, "model:out:mm:north")); seen.push(look()); point(w, w.root.hit("[data-pb-cols]")); time.pass(300); seen.push(look()); await pick(w, "model:out:mm:north"); seen.push(look()); await pick(w, "model:out:mm:north"); seen.push(look()); return seen; })()''',
      '''[["pool", "coder", false], ["pool", "coder", false], ["model", "north", false], ["model", "north", true]]''',
      "Закреплена карточка: мышь над другой панель не меняет, щелчок по другой закрепляет её, второй щелчок отпускает"),

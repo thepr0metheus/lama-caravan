@@ -35,12 +35,14 @@ const lane = (card, ...holders) => ({ card, state: "steady", holders: holders.ma
 const group = (id, cards, cells, over = {}) => ({ id, hostId: "hotel", cards, sliceMinutes: 1, waitSeconds: 10, on: true, heldBy: [], admits: [], cells,
   switch: { state: "steady", holders: [], next: null, since: null, history: [], lanes: cards.map((card) => lane(card, ...cells.filter((c) => c.card === card).map((c) => c.name))) }, ...over });
 
-// A machine: its models by name — what the scout says of each (`word`) and of its assemblies (`cells`: what it holds on each card, how it fell).
+// A machine: its models by name — what the scout says of each (`word`) and of its assemblies (`cells`: what it holds on each card, how it fell). Of a model that failed
+// its assembly says `error`: the two lists of one report have words of their own (issue #772).
+const PHASE = { failed: "error" };
 const machine = (models, over = {}) => {
   const node = { id: "hotel", name: "sabre", ip: "10.0.0.5", online: true, lastSeen: NOW - 1, gpus: GPUS, engines: [], ...over };
   const cellsOf = (id, m) => Object.entries(m.cells || { ["c-" + id]: m });
   node.entryModels ??= Object.entries(models).map(([id, m]) => ({ id, state: m.word || "stopped", loading: !!m.loading, slots: 1, copies: cellsOf(id, m).map(([c]) => ({ id: c, slots: 1, busy: 0 })) }));
-  node.servers ??= Object.entries(models).flatMap(([id, m]) => cellsOf(id, m).map(([c, s]) => ({ cellId: c, phase: s.phase || m.word || "stopped", gpuIndexes: Object.keys(s.mem || {}).map(Number), gpuMem: s.mem || {}, crash: s.crash || null, lastError: s.error || null })));
+  node.servers ??= Object.entries(models).flatMap(([id, m]) => cellsOf(id, m).map(([c, s]) => ({ cellId: c, phase: s.phase || PHASE[m.word] || m.word || "stopped", gpuIndexes: Object.keys(s.mem || {}).map(Number), gpuMem: s.mem || {}, crash: s.crash || null, lastError: s.error || null })));
   return { node, outs: Object.entries(models).map(([id, m]) => ({ id: "mm:" + id, upstreamType: "machine", upstreamHost: node.ip, upstreamPort: 8092, upstreamModel: id, label: id, hostId: node.id, jobs: m.jobs || ["llm"] })) };
 };
 
@@ -68,6 +70,8 @@ const page = ({ machines = [], groups = [], said, pools = [], next = [], account
   const world = { top, log, said: said === undefined ? { answer: { ok: true, groups }, at: 1 } : said, refuse, requests, now };
   const doc = new Page("");
   world.board = new PoolBoard({ notify: () => {}, confirm: async () => true, apply: () => {}, win: globalThis, doc, slots: () => ({}), now: () => world.now * 1000, onDemand: () => world.said,
+    // `world.silentSince` — since when the controller does not answer, ms.
+    silence: { get since() { return world.silentSince ?? null; } },
     agents: () => ({ client: { routeId: "client", active: world.requests.filter((one) => !one.finishedAt), recent: world.requests.filter((one) => one.finishedAt) } }),
     call: async (path, o) => { log.calls.push(o?.body === undefined ? [path] : [path, typeof o.body === "string" ? JSON.parse(o.body) : o.body]);
       if (world.refuse) throw Object.assign(new Error(world.refuse.error), { data: world.refuse }); return { ok: true, answer: world.said?.answer }; } });

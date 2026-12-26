@@ -72,7 +72,7 @@ export class PoolStep extends PoolTarget {
   static AMISS = ["reserve", "stop", "login", "off-cell", "missing"];
 
   /** The controller's words on a row a request may go to (docs/pools.md): every other one is why the pool passes the row over. */
-  static FIT = ["ready", "busy", "switch", "probe", "unread"];
+  static FIT = ["ready", "busy", "switch", "probe", "unread", "unreached"];
 
   /** @param steps the pool's rows together (PoolSteps), with the controller's answer */
   constructor(row, steps) {

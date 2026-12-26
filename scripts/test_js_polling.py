@@ -72,6 +72,32 @@ reset();
 globalThis.document.querySelector = (sel) => (sel === ".topology-llama-clients-dynamic" ? (globalThis.__clientsDyn ||= mkEl()) : null);
 const named = () => globalThis.__calls.map((c) => c[0]);
 const MON = (over = {}) => ({ time: 1000, retentionSeconds: 600, incidentRetentionSeconds: 86400, newestSample: 1000, samples: [{ time: 990 }, { time: 1000 }], incidents: [{ time: 500 }, { time: 1640 }], latest: {}, ...over });
+// Routing's own loops over a clock of the test's own. The caravan answers but for `away` ms from the moment `left`: nobody is at its address then. What comes of it, in ms
+// from `left`: from when to when the page says that nobody answers, and when each of its three questions had its first answer after.
+const routingAway = async (left, away) => {
+  const real = Object.fromEntries(["setTimeout", "setInterval", "clearTimeout", "clearInterval", "fetch"].map((name) => [name, globalThis[name]])), clock = Date.now, route = window.ROUTER_STANDALONE;
+  const jobs = new Map(), said = [], back = {}, till = left + away + 40000;
+  const at = (fn, ms, every) => { const id = {}; jobs.set(id, { when: __paceNow + Math.max(0, ms), fn, every }); return id; };  // no number: the page clears timers of the pins before
+  const forget = (id) => { jobs.delete(id); };
+  const answer = (kind, value) => new Promise((done, fail) => { const gone = __paceNow >= left && __paceNow < left + away;
+    at(() => { if (gone) return fail(Object.assign(new TypeError("Failed to fetch"), { data: null })); if (__paceNow > left) back[kind] ??= __paceNow - left; done(value); }, gone ? 5 : 60); });
+  try {
+    reset(); st.ui.latestOnDemand = null; window.ROUTER_STANDALONE = true; __paceNow = 0; Date.now = () => __paceNow;
+    Object.assign(globalThis, { setTimeout: (fn, ms) => at(fn, ms), setInterval: (fn, ms) => at(fn, ms, ms), clearTimeout: forget, clearInterval: forget,
+      fetch: (url) => { const groups = String(url).startsWith("/api/on-demand"); return answer(groups ? "groups" : "monitor", { ok: true, status: 200, text: async () => JSON.stringify(groups ? { groups: [] } : MON({ newestSample: 0 })) }); } });
+    __stubReturns["topology-render.refreshTopology"] = () => answer("topology", {});
+    m.startTopologyMonitor(); m.scheduleLiveRefresh(m.LIVE_REFRESH_MS, m.refreshRoutingState);
+    while (jobs.size) {
+      const [id, job] = [...jobs].reduce((first, one) => (one[1].when < first[1].when ? one : first));
+      __paceNow = job.when; if (job.every) job.when += job.every; else jobs.delete(id);
+      job.fn(); for (let turn = 0; turn < 4; turn += 1) await new Promise((done) => setImmediate(done));
+      const silent = m.CONTROLLER_SILENCE.since !== null;
+      if (silent !== (said.at(-1)?.length === 1)) { if (silent) said.push([__paceNow - left]); else said.at(-1).push(__paceNow - left); }
+      if (__paceNow >= till) { m.stopTopologyMonitor(); clearTimeout(m.liveRefreshTimer); }  // what is on its way still comes, or the next page would wait for it
+    }
+    return { said, back };
+  } finally { Object.assign(globalThis, real); Date.now = clock; window.ROUTER_STANDALONE = route; st.ui.latestOnDemand = null; reset(); }
+};
 const out = {};
 """
 
@@ -399,6 +425,44 @@ PINS = [
      '["controller is down",0,1,1500]',
      "negative: отказ сказан тостом; следующий такт ждёт вдвое дольше (#735: медленный контроллер не засыпают вопросами), "
      "после ожидания читает снова — отказ не оставляет чтение занятым, ответ возвращает такт 1,5 с"),
+    ("routing_says_since_when_nobody_answers", '', '''await (async () => {
+      const route = window.ROUTER_STANDALONE, nobody = async () => { throw Object.assign(new TypeError("Failed to fetch"), { data: null }); }, { CONTROLLER_SILENCE } = m;
+      const drawn = () => named().filter((name) => name === "refreshTopologyActivityState").length;
+      const beat = async (ms) => { __paceNow += ms; await m.refreshRoutingState(); await m.refreshTopologyMonitor(); return [CONTROLLER_SILENCE.since, drawn()]; };
+      try {
+        window.ROUTER_STANDALONE = true; __fetchReply = { "/api/system-monitor": MON({ newestSample: 0 }), "/api/on-demand/groups": { groups: [] } };
+        const well = await beat(0), fetch = globalThis.fetch;
+        __stubReturns["topology-render.refreshTopology"] = nobody; globalThis.fetch = nobody;
+        const silent = [];
+        try { for (const ms of [1000, 10000, 9999, 12001, 1000]) silent.push(await beat(ms)); } finally { globalThis.fetch = fetch; }
+        const toast = F().toast.textContent, due = m.MONITOR_PACE.due();
+        __stubReturns["topology-render.refreshTopology"] = async () => {};
+        m.TOPOLOGY_PACE.wake(); await m.refreshRoutingState(); const first = CONTROLLER_SILENCE.since, missed = m.MONITOR_PACE.misses; await m.refreshTopologyMonitor();
+        return [well, silent, toast, due, first, missed, m.MONITOR_PACE.misses];
+      } finally { window.ROUTER_STANDALONE = route; st.ui.latestOnDemand = null; reset(); }
+    })()''', '[[null,1],[[null,1],[null,1],[null,1],[2000,2],[2000,3]],"",false,null,4,0]',
+     "#772: контроллер не отвечает дольше 20 с — Маршрутизация знает, с какого вопроса, и рисует себя своим тактом; слова браузера «Failed to fetch» поверх страницы не всплывают; "
+     "он ответил о доске — тишины нет, а нагрузку читают на следующем же такте; negative: 10 и 19,999 с тишины — ещё не тишина, а срок чтения нагрузки без этого не вышел бы"),
+    ("routing_says_nothing_of_a_short_absence", '', '''await (async () => { const seen = {};
+      for (const away of [9, 13, 15, 17, 19, 25]) { const pages = []; for (const left of [10000, 10700, 11400]) pages.push(await routingAway(left, away * 1000));
+        seen[away] = [pages.map(({ said }) => said.map((span) => span.map((ms) => Math.floor(ms / 1000)))), pages.every(({ back }) => Math.max(...Object.values(back)) - Math.min(...Object.values(back)) < 1500)]; }
+      return seen; })()''', '{"9":[[[],[],[]],false],"13":[[[],[],[]],true],"15":[[[],[],[]],true],"17":[[[],[],[]],true],"19":[[[],[],[]],true],"25":[[[[21,34]],[[21,33]],[[22,33]]],true]}',
+     "#772: Караван не отвечал 9, 13, 15, 17 и 19 с, с трёх разных моментов такта, — Маршрутизация об этом не говорит ни до его первого ответа, ни после; не отвечал 25 с — говорит, "
+     "когда и через 20 с вопрос остался без ответа, и до первого ответа; после 10 с тишины первый ответ приносит остальные два за 1,5 с; negative: после 9 с они ждут свой срок"),
+    ("an_answer_to_a_press_is_the_controller's_too", '', '''await (async () => { const route = window.ROUTER_STANDALONE;
+      const pressed = async (ms) => { reset(); st.ui.latestOnDemand = null; __fetchReply = { "/api/on-demand/groups": { groups: [] } };
+        for (const wait of [0, 3000, 6000]) { __paceNow += wait; await m.TOPOLOGY_PACE.poll(async () => { throw new Error("gone"); }).catch(() => {}); }
+        __paceNow += ms; const before = m.TOPOLOGY_PACE.due(); await m.refreshOnDemand(true); return [before, m.TOPOLOGY_PACE.due()]; };
+      try { window.ROUTER_STANDALONE = true; return [await pressed(1000), await pressed(999)]; } finally { window.ROUTER_STANDALONE = route; st.ui.latestOnDemand = null; reset(); }
+    })()''', '[[false,true],[false,false]]',
+     "#772: 10 с тишины, и Караван ответил на нажатие, которое перечитало группы, — доску читают сразу; negative: тишина была короче — она ждёт свой срок"),
+    ("the_board_is_read_at_once_when_the_controller_is_back", '', '''await (async () => {
+      const real = globalThis.setTimeout, waits = []; globalThis.setTimeout = (fn, ms) => { waits.push(ms); return 0; };
+      const back = async (ms) => { reset(); waits.length = 0; m.scheduleLiveRefresh(30000, async () => {}); await m.MONITOR_PACE.poll(async () => { throw new Error("gone"); }).catch(() => {});
+        __paceNow += ms; await m.MONITOR_PACE.poll(async () => ({})); return [...waits]; };
+      try { return [await back(25000), await back(10000), await back(9999)]; } finally { globalThis.setTimeout = real; reset(); }
+    })()''', '[[30000,0],[30000,0],[30000]]',
+     "#772: после 10 с тишины и дольше первым ответило чтение нагрузки — доска, что ждала бы ещё до 30 с, читается сразу; negative: тишина была короче — она ждёт свой срок"),
     ("routing_beat_one_reading_at_a_time", 'globalThis.__topologyReads = 0; globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { globalThis.__topologyReads++; };',
      'await (async () => { const first = m.refreshRoutingState(); const second = m.refreshRoutingState(); await Promise.all([first, second]); const both = globalThis.__topologyReads; await m.refreshRoutingState(); return [both, globalThis.__topologyReads]; })()', '[1,2]',
      "пока чтение в пути, второе не выходит (медленный контроллер не копит очередь); negative: следующее после него читает"),

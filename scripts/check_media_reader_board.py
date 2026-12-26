@@ -41,11 +41,14 @@ The rule, held here:
    block, the line about a silent proxy, the pool cards. Nothing in that column pins itself — Direct is simply the first block (the owner, 2026-11-06) — so a
    part has no `position:` of its own, and the pin `the_reader_block_sits_below_direct` runs the group, including the parts it
    names as not drawn.
-9. Two bodies, each said once: `PoolCards.body(pool)` puts the pool under `pool` for the pool's door, and
-   `ReaderBlock.body(reader)` puts the name under `reader` for the board's reader door. The door reads the body under
-   `EntryModels::READER_FIELD`, the same word the module writes, so the page and the door cannot name the key differently;
-   and the writing keeps nothing named as nothing, not as an empty name. A cable that lands and a cable that is cut both go
-   through `ReaderBlock.body`; a body built in the page is the shape said a second way.
+9. The bodies, each said once: `PoolCards.body(pool)` puts the pool under `pool` for the pool's door,
+   `ReaderBlock.body(reader)` puts the name under `reader` for the board's reader door, and `ReaderBlock.switched(on)` the
+   bypass switch under `readerBypass` for the same door. The door reads them under `EntryModels::READER_FIELD` and
+   `READER_BYPASS_FIELD`, the same words the module writes, so the page and the door cannot name a key differently; and the
+   writing keeps nothing named as nothing, not as an empty name. A cable that lands and a cable that is cut both go
+   through `ReaderBlock.body`; a body built in the page is the shape said a second way. What a body does not name the door
+   leaves as it stands (issue #772): the switch sent beside the name the page had read put back a reader another window had
+   changed since. The door's own test runs the table's `save` group, so the page and the door are held to one table.
 10. The names a test finds the block by are the names published in `scripts/testability_names.py`, including the `data-t-id`
     the row names itself by — `reader`, because the row is the board's and has no pool's id — and
     `scripts/test_js_reader_block.py` runs the table.
@@ -55,11 +58,11 @@ The rule, held here:
     its pins and the door all agree. That is what the merge request that made the reader the board's fact shipped on
     2026-11-06: `PoolDesk::reader` was written and called by nobody.
 12. The bypass switch (issue #283) is one fact from the file to the entry and the page: the entry gates the reading by it
-    (`media()`), the door writes it only when the body names it as a boolean (a cut must not reset it), the board's row
+    (`media()`), the door writes it only as a boolean (a string is no decision), the board's row
     carries it beside the name and the promise (`PoolDesk::reader`), and the file keeps `false` (`Shape::Flag`) — a switch
     off is a decision, not an absence. The page reads it (`ReaderBlock.bypassOn`) and never works it out of the name or the
-    answer; the body carries it only as a boolean (`ReaderBlock.body`); the table's `bypass` group holds both states and the
-    absence, and the `save` group holds the switch travelling beside the name — and a save that leaves it unnamed.
+    answer; its body is itself alone (`ReaderBlock.switched`); the table's `bypass` group holds both states and the
+    absence, and the `save` group holds the switch saved without the name — and the name without the switch.
 
 Run: python3 scripts/check_media_reader_board.py
 """
@@ -88,6 +91,7 @@ HOOKS = "scripts/testability_names.py"
 RUNNER = "rust/crates/rules/tests/contract.rs"
 TOPOLOGY = "rust/crates/admin/src/topology/mod.rs"
 STATE = "rust/crates/admin/src/cloud/pool_state.rs"
+DOOR_TEST = "rust/crates/admin/src/cloud/pool_edits/tests.rs"
 #: Where the board's answer gets the row the block reads, and what that row is built from: the reading the answer reads.
 TOPOLOGY_SAYS = '"reader": live.map(PoolDesk::reader),'
 STATE_SAYS = "pub fn reader(named: &EntryModels) -> Value {"
@@ -96,6 +100,8 @@ STATE_SAYS = "pub fn reader(named: &EntryModels) -> Value {"
 #: is a decision, not an absence, so it survives the read that drops every other empty value.
 GATE_SAYS = "if self.reader_bypass() { wired.clone() } else { Wired::Nothing }"
 EDITS_BYPASS = "supplied.get(EntryModels::READER_BYPASS_FIELD).and_then(Value::as_bool)"
+#: The name is written only when the body names it: an absence of the name is not the name cut (`null` is).
+EDITS_NAME = "if let Some(name) = supplied.get(EntryModels::READER_FIELD) {"
 STATE_BYPASS = '"bypass": named.reader_bypass()'
 FLAG_KEPT = "matches!(shape, Shape::Flag) || Coerce::truthy(Some(*said))"
 MISC = "rust/crates/admin/src/common/misc.rs"
@@ -116,16 +122,15 @@ BLOCK_SAYS = ["static HOOKS = { block: \"pb-reader-block\", row: \"pb-reader\", 
               "static PREFIX = \"reader\"", "static WORDS = {", "static label(word)",
               "static rowFacts(reader)", "const facts = ReaderBlock.rowFacts(reader);", "reader?.answer",
               "static key()", "return ReaderBlock.PREFIX;", "static wiredKeys(reader)",
-              "static state(reader)", "return reader?.name ? \"named\" : \"quiet\";", "static body(reader, bypass)",
-              "const out = { reader: reader ?? null };",
+              "static state(reader)", "return reader?.name ? \"named\" : \"quiet\";", "static body(reader)",
+              "return { reader: reader ?? null };", "static switched(on)", "return { readerBypass: on };",
               "static html(reader)",
               "data-t-state=\"${escapeHtml(facts.state)}\"", "data-t-id=\"${ReaderBlock.HOOKS.id}\"",
               "t(\"pbReaderNotNamed\")",
               # The bypass switch (issue #283): the state is read from the board (`top.reader.bypass`), never worked out of
-              # the name or the answer; the body carries it only when it is a boolean; the note names both outcomes.
+              # the name or the answer; its body is itself alone; the note names both outcomes.
               "static bypassOn(reader)", "return reader?.bypass !== false;",
-              "data-bypass=\"${on ? \"on\" : \"off\"}\"", "static noteHtml()", "t(\"pbReaderBypassNote\")",
-              'if (typeof bypass === "boolean") out.readerBypass = bypass;']
+              "data-bypass=\"${on ? \"on\" : \"off\"}\"", "static noteHtml()", "t(\"pbReaderBypassNote\")"]
 
 #: What the block may not say: a state worked out of a name, a state named by hand, a pool's field read on the board's row,
 #: or a word taken from the module's own table instead of the rule's.
@@ -423,17 +428,18 @@ def main() -> int:
     if 'Contract.table("media_reader_board")["column"]' not in pins:
         problems.append(f"{COLUMN_TEST}: the pin reads an order of its own, not the table's `column`")
 
-    # 9. two bodies, each said once. `PoolCards.body` puts the pool under `pool` for the pool's door; `ReaderBlock.body` puts
-    # the name under `reader` for the board's reader door, and the door reads the body under the rule's own name. Nothing
-    # named is written as nothing, not as an empty name.
+    # 9. the bodies, each said once. `PoolCards.body` puts the pool under `pool` for the pool's door; `ReaderBlock.body` puts
+    # the name under `reader` for the board's reader door and `ReaderBlock.switched` the switch, and the door reads each under
+    # the rule's own name. Nothing named is written as nothing, not as an empty name; what is not named stays as it stands.
     pools_text = (ROOT / POOL_MODULE).read_text(encoding="utf-8")
     for phrase in ("static body(pool)", "return { pool: pool };", "PoolEdits.from(pool, PoolCards.body(PoolCards.payload(next)))"):
         if phrase not in pools_text:
             problems.append(f"{POOL_MODULE}: the shape of the save body is no longer said here — {phrase!r}")
-    for phrase in ("ReaderBlock.body(to.entry || PoolBoard.key(to.target))", "ReaderBlock.body(null)"):
+    for phrase in ("ReaderBlock.body(to.entry || PoolBoard.key(to.target))", "ReaderBlock.body(null)",
+                   '"/api/board/reader", ReaderBlock.switched(!ReaderBlock.bypassOn(this.top?.reader)))'):
         if phrase not in board_text:
-            problems.append(f"{BOARD}: the reader cable builds its own body instead of going through `ReaderBlock.body` — "
-                            f"{phrase!r}")
+            problems.append(f"{BOARD}: the reader's cable or its switch builds a body of its own instead of going through "
+                            f"`ReaderBlock` — {phrase!r}")
     if re.search(r'"/api/pools/save", \{', board_text):
         problems.append(f'{BOARD}: a save body is built here (`"/api/pools/save", {{...`), which is the shape said a second '
                         "way; the page cannot know what the door takes")
@@ -444,9 +450,10 @@ def main() -> int:
         problems.append(f"{DOOR}: the board's reader has no door of its own — a fact of the board cannot be saved through a "
                         "pool's door")
     edits = (ROOT / EDITS).read_text(encoding="utf-8")
-    if "supplied.get(EntryModels::READER_FIELD)" not in edits:
-        problems.append(f"{EDITS}: the writing reads the body under a name of its own instead of `EntryModels::READER_FIELD` — "
-                        "the page and the door would name the same key differently")
+    if EDITS_NAME not in edits:
+        problems.append(f"{EDITS}: the name is not read under `EntryModels::READER_FIELD`, or is written when the body does not "
+                        "name it — the page and the door would name the key differently, or the bypass switch would clear the "
+                        "reader it says nothing of")
     if "if named.is_empty() { Value::Null } else { json!(named) }" not in edits:
         problems.append(f"{EDITS}: nothing named is written as an empty name instead of as nothing — the wiring would read as "
                         "a reader called nothing")
@@ -455,15 +462,18 @@ def main() -> int:
         problems.append("contract/media_reader_board.json: no `save` cases")
     if any(not case.get("why") for case in save_cases):
         problems.append("contract/media_reader_board.json: a `save` case with no `why`")
-    if not any(case.get("read") is None and case.get("through") is False for case in save_cases):
-        problems.append("contract/media_reader_board.json: no `save` case named as nothing without `ReaderBlock.body` — the "
-                        "body the page cannot build is the negative case, and without it the table says nothing about the "
-                        "shape the door reads")
+    if not any(case.get("body") == {} and case.get("holds", {}).get("reader") for case in save_cases):
+        problems.append("contract/media_reader_board.json: no `save` case that names nothing and leaves the reader as it stands — "
+                        "the negative case: without it an absence of the name and the name cut are one thing")
     if 'Contract.table("media_reader_board")["save"]' not in pins:
         problems.append(f"{COLUMN_TEST}: the pin that runs the `save` group is gone — the shape would be held only by the guard")
-    if "ReaderBlock.body" not in pins:
-        problems.append(f"{COLUMN_TEST}: the pin that runs the `save` group does not go through `ReaderBlock.body` — the body "
+    if "ReaderBlock[c.through]" not in pins:
+        problems.append(f"{COLUMN_TEST}: the pin that runs the `save` group does not build its bodies by `ReaderBlock` — they "
                         "would be held only by the guard")
+    door_test = (ROOT / DOOR_TEST).read_text(encoding="utf-8")
+    if 'contract/media_reader_board.json");' not in door_test or 'table["save"]' not in door_test:
+        problems.append(f"{DOOR_TEST}: the door's test does not run the table's `save` group — the page would be held to a table "
+                        "the door never reads")
 
     # 10. the names a test finds the block by, and the test that runs the table.
     hook_line = re.search(r"static HOOKS = \{([^}]*)\}", block_text)
@@ -532,8 +542,8 @@ def main() -> int:
     if not any(case.get("reader") is None or "bypass" not in (case.get("reader") or {}) for case in bypass_cases):
         problems.append("contract/media_reader_board.json: no `bypass` case named as the absence — a table that only holds "
                         "named switches cannot say what the page reads when the board never named one")
-    if not any(case.get("through") and case.get("body", {}).get("readerBypass") is False for case in save_cases):
-        problems.append("contract/media_reader_board.json: no `save` case carries the switch off beside the name — the body "
+    if not any(case.get("through") and case.get("body") == {"readerBypass": False} for case in save_cases):
+        problems.append("contract/media_reader_board.json: no `save` case says the switch off and nothing of the name — the body "
                         "that keeps the name while it stops the reading is not held")
     if not any(case.get("through") and "readerBypass" not in case.get("body", {}) for case in save_cases):
         problems.append("contract/media_reader_board.json: no `save` case leaves the switch unnamed — a cut that resets the "
@@ -544,14 +554,11 @@ def main() -> int:
     flag_key = re.search(r"pub const READER_BYPASS_FIELD: &'static str = \"(\w+)\";", rule)
     if not flag_key:
         problems.append(f"{RULE}: the file's key for the bypass is not named once — `READER_BYPASS_FIELD`")
-    elif f"out.{flag_key.group(1)} = bypass;" not in block_text:
+    elif f"return {{ {flag_key.group(1)}: on }};" not in block_text:
         problems.append(f"{BLOCK}: the body names the switch a key of its own, not the rule's {flag_key.group(1)!r} — the "
                         "door reads the rule's word, and a body that names it differently writes nothing")
     if 'TABLE["bypass"]' not in (ROOT / SNAPSHOT).read_text(encoding="utf-8"):
         problems.append(f"{SNAPSHOT}: it does not run the table's `bypass` group — the switch would be held only by the guard")
-    if "ReaderBlock.body(c.build.reader, c.build.bypass)" not in pins:
-        problems.append(f"{COLUMN_TEST}: the save pin does not pass the switch to `ReaderBlock.body` — the body's second "
-                        "argument would be held only by the guard")
 
     if problems:
         print("media reader board: FAILED", file=sys.stderr)

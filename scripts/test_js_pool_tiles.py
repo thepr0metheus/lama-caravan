@@ -21,6 +21,9 @@ const row = (el) => [el.hit(".pb-mark").getAttribute("aria-label"), text(el.hit(
 const tile = (el) => { const notes = all(el, "pb-tile-note").map(text), buttons = el.querySelectorAll("button").filter((one) => !one.closest(".pb-model")).map(text), rows = all(el, "pb-model").map(row);
   return { name: el.getAttribute("aria-label"), heads: all(el, "pb-tile-card").map(text), ...(notes.length ? { notes } : {}), ...(buttons.length ? { buttons } : {}), rows }; };
 const count = (w, at = 0) => text(all(host(w, at), "pb-machine-cells")[0]);
+// Which way a browser writes a line of `dir="auto"`: by its first letter, those in a <bdi> aside.
+const letters = (el) => el.childNodes.map((one) => (one.nodeType === 3 ? one.data : one.tag === "bdi" || one.hasAttribute("dir") ? "" : letters(one))).join("");
+const way = (el) => { const first = letters(el).match(/\p{L}/u)?.[0]; return el.getAttribute("dir") !== "auto" || !first ? null : /[\u0590-\u08ff]/.test(first) ? "rtl" : "ltr"; };
 const tiles = (w, at = 0) => all(host(w, at), "pb-tile").map(tile);
 const shown = (w) => ({ count: count(w), tiles: tiles(w) });
 const heads = (w, at = 0) => tiles(w, at).map((x) => [x.name, ...x.heads]);
@@ -106,6 +109,15 @@ PINS = [
         return [chip(up, { mark: "open", card: 1 }), chip({ word: "starting", mem: { 1: 900 } }, { mark: "open", card: 1 }), chip({ word: "starting" }, null), chip(up, null, foreign), chip(up, null, foreign, [waits, runs])]; })()''',
      '''["0 из ? · ждут 1", "ждёт 1", "ждёт 1", "ждёт 1", "1 из ? · ждут 1"]''',
      "Стартующая и чужая сборка на карте запросов ещё не берут: сказано, сколько ждут, без «0 из ?», как на картинке «Смена»"),
+    ("a_message_of_the_machines_page_waits_as_a_request_does", "",
+     '''(() => { const runs = { ...ask("p0/r1", "a"), id: "runs" }, up = { word: "running", mem: { 1: 9000 } }, page = (running, waiting) => ({ running, waiting, waitingSince: waiting ? NOW - 12 : null });
+        const chip = (model, member, queue, requests) => { const el = all(host(ONE({ a: model }, [cell("a", { ...member, queue: { waiting: queue.waiting, waitingSince: queue.waitingSince, running: 0, page: queue } })], {}, { requests })), "pb-queue-chip")[0]; return el ? [text(el), el.getAttribute("title")] : null; };
+        const stopped = [{}, {}], open = [up, { mark: "open", card: 1 }];
+        return [chip(...stopped, page(0, 2), []), chip(...stopped, page(0, 2), [ask("p0/r1", "a", QUEUED(2994))]), chip(...open, page(1, 0), []), chip(...open, page(1, 1), [runs]), chip(...stopped, page(0, 0), []), chip(...open, page(0, 0), [runs])]; })()''',
+     json.dumps([["ждут 2", "Запросов в очереди модели: 2. Из них сообщений со страницы машины: 2"], ["ждут 3", "Запросов в очереди модели: 3. Из них сообщений со страницы машины: 2"],
+                 ["1 из ?", "Очередь модели: занято слотов 1 из ?, ждут 0"], ["2 из ? · ждут 1", "Очередь модели: занято слотов 2 из ?, ждут 1. Из них сообщений со страницы машины: 1"], None,
+                 ["1 из ?", "Очередь модели: занято слотов 1 из ?, ждут 0"]], ensure_ascii=False),
+     "#772: сообщения со страницы машины сосчитаны на карточке вместе с запросами программ, как в панели; сколько их — в подсказке; отвечает на сообщение — место занято; negative: сообщений нет — число прежнее"),
 
     # ── the special cases of the issue
     ("a_group_of_two_cards", "",
@@ -310,6 +322,14 @@ PINS = [
      "#763: «Взять её в группу и включить» нажато, а машина ещё ищет место: плитка говорит, что сборка ждёт и что группа включится потом. Отказ стоит там же и "
      "выделен цветом. negative: ожидание не выделено, никто не ждёт — слов нет"),
 
+    ("the_line_of_one_that_waits_reads_its_languages_way", "",
+     '''await (async () => { const row = { cellId: "c-x", name: "north-35b-it-q4_k_m", state: "coming", switchOn: false, checking: null, why: null, refused: null }, said = {};
+        for (const lang of ["ru", "ar"]) { await I.setLang(lang); const w = ONE({ a: {} }, [cell("a")], { joining: [row, { ...row, state: "refused", refused: { error: "no", key: "modelLibrarySilent", params: {} } }] });
+          said[lang] = all(host(w), "pb-tile-note").filter((el) => text(el).startsWith(row.name)).map((el) => [text(el).startsWith(row.name + ": "), way(el)]); }
+        await I.setLang("ru"); return said; })()''',
+     '{"ru":[[true,"ltr"],[true,"ltr"]],"ar":[[true,"rtl"],[true,"rtl"]]}',
+     "Сборка ждёт входа в группу: строка начинается с её имени, а идёт так, как пишут на языке страницы: по-арабски справа налево (#772)"),
+
     ("a_refusal_ends_with_its_cause", "",
      '''await (async () => { const refuse = { key: "onDemandCardsHeld", params: { group: "g1", held: "GPU 1 — x" }, error: "held" }, models = { a: {}, x: { word: "running", mem: { 1: 25190 } } };
         const off = (over) => group("g1", [1], [cell("a", { mark: "off" })], { on: false, admits: [{ cellId: "c-x", may: true, error: null, key: null, params: null }], ...over });
@@ -344,7 +364,24 @@ PINS = [
      '''(() => { const w = ONE({ a: {}, x: { word: "running", mem: { 1: 25190 } } }, [cell("a", { mark: "off" })], { on: false, ...HELD("x") }, { admin: false }), t1 = tiles(w)[1]; return [t1.heads, t1.buttons || [], t1.rows.length]; })()''',
      '''[["GPU 1 RTX 5090 группа выключена"], [], 2]''', "Человек без прав администратора видит всё, кроме кнопок"),
 
+    ("a_press_that_may_not_be_made", "",
+     '''await (async () => { const said = {}, off = [cell("a", { mark: "off" })];
+        const tries = async (why, spoil) => { const w = ONE({ a: {} }, off, { on: false }), el = host(w).hit('[data-t="on-demand-list-switch"]'); spoil(w, el);
+          await w.board.click({ target: el, preventDefault() {}, stopPropagation() {} }); await settle(); said[why] = [w.log.calls.length, w.root.doc.activeElement.getAttribute("data-t-id")]; st.ui.accountRole = "admin"; };
+        await tries("may", () => {}); await tries("viewer", () => { st.ui.accountRole = "viewer"; }); await tries("grey", (_, el) => { el.disabled = true; });
+        await tries("gone", (w) => { w.said = { answer: { ok: true, groups: [] }, at: 2 }; }); return said; })()''',
+     '{"may":[1,"g1"],"viewer":[0,null],"grey":[0,null],"gone":[0,null]}',
+     "«Включить» ещё стоит, а нажать её уже нельзя: права забрали, она серая или группы больше нет — Каравану ничего не уходит, клавиатура стоит, где стояла (#772); "
+     "negative: можно — уходит один приказ, клавиатура на кнопке группы"),
+
     # ── the beat: what changed is written in place
+    ("the_rings_turn_as_one", "",
+     '''(() => { const w = OWNER(), moves = [["pb-mark-turn", 40], ["pb-mark-turn", 7], ["launch-path-line", 9]].map(([animationName, startTime]) => ({ animationName, startTime })), at = () => moves.map((one) => one.startTime);
+        w.root.getAnimations = ({ subtree }) => (subtree ? moves : []); w.board.paintLive(); const still = at();
+        w.said = { answer: { ok: true, groups: [SMALL(), BIG({}, { south: { waits: { reason: "starting", card: 1, since: NOW, expectSeconds: 24 } } })] }, at: 2 };
+        w.board.paintLive(); const beat = at(); moves[1].startTime = 31; w.board.settle(""); return [still, beat, at()]; })()''',
+     "[[40,7,9],[0,0,9],[0,0,9]]", "Кольца ожидания: перерисована одна строка или вся страница — все считают оборот от одного мига и крутятся вместе, имя под мышью едет как ехало (#772); "
+     "negative: ничего не перерисовано — ход колец не тронут"),
     ("a_beat_writes_only_what_changed", "",
      '''(() => { const w = OWNER(), before = all(host(w), "pb-model"), more = host(w).hit('[data-t="pb-more"]'), count0 = count(w);
         more.focus(); const quiet = w.board.paintLive();

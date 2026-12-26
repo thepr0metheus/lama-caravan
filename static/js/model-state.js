@@ -33,10 +33,11 @@ export class ModelState {
    * @param group, cell the group that has it and its row there; null — it is no group's
    * @param holder what a switched-on group says of it, where it stands on that group's card and is none of its assemblies (`heldBy`)
    * @param unread why the groups of its machine are not known (ModelStates.groupsOf); "" — they are
+   * @param heard the controller's moment the groups were read at, seconds
    * @param waits whether a request waits in its queue, as the monitor says
    */
-  constructor({ out = null, node = null, word = "unknown", servers = [], group = null, cell = null, holder = null, unread = "", waits = false } = {}) {
-    Object.assign(this, { out, node, word, servers, group, cell, holder, unread, waits });
+  constructor({ out = null, node = null, word = "unknown", servers = [], group = null, cell = null, holder = null, unread = "", heard = Infinity, waits = false } = {}) {
+    Object.assign(this, { out, node, word, servers, group, cell, holder, unread, heard, waits });
     this.look = this.decide();
   }
 
@@ -53,7 +54,7 @@ export class ModelState {
     // The groups may say it a moment before the board does (issue #761).
     if (reason === "silent") return "lost";
     if (reason === "leaving" || this.leavesItsLane) return "down";
-    if (word === "running") return "live";
+    if (word === "running" && cell.mark !== "failed") return this.standing;
     // It stays failed until it stands: the controller keeps the reason through the next try too.
     if (group.failed(cell) || this.fitsNoCard) return this.refusal;
     const fell = word === "failed";
@@ -64,6 +65,17 @@ export class ModelState {
     // Its machine does not raise a fallen one by itself where the group has no place for it; a request does (issue #755).
     return fell ? "again" : "held";
   }
+
+  /** One of a group whose engine answers. Its requests reach it only while the group's mark is `open` (issue #772). Held, it has just come up, and the group's next
+   *  look opens it; or it gives its card up — the card outside the group it was added from as well, which no lane of the group names. */
+  get standing() {
+    if (this.cell.mark === "open") return "live";
+    return this.unheard || ["starting", "failed"].includes(this.cell.waits?.reason) ? "up" : "down";
+  }
+
+  /** Whether it began after the groups were read: a small model is up before their next reading, and they know nothing of its start yet. A run says its
+   *  moment in whole seconds. */
+  get unheard() { return this.servers.find((one) => String(one.cellId) === String(this.cell.cellId))?.startedAt + 1 > this.heard; }
 
   /** An assembly of no group: nobody starts it but a person, or its machine after a fall. */
   alone() {
@@ -92,8 +104,12 @@ export class ModelState {
     return cell.mark === "failed" && !(until <= group.now) ? "bad" : "again";
   }
 
-  /** Whether its machine starts it again by itself after a fall. */
-  get raised() { return this.servers.some((server) => server.crash?.retryTry); }
+  /** Whether its machine starts it again by itself after a fall: it said which start it owes, or has not looked at the fall yet (`justFell`: it looks every 2 s, and
+   *  leaves down only what fell time after time, issue #772) — and may not have said the fall itself, while the row of the assembly still has the process that fell. */
+  get raised() { return this.servers.some(({ crash, justFell, pid }) => crash?.retryTry || justFell || pid); }
+
+  /** The assembly that fell, as its machine reports it; null — none says so. */
+  get fallen() { return this.servers.find(({ phase }) => phase === "error") || null; }
 
   get stands() { return ModelState.STANDS.includes(this.look); }
   /** Whether its places can be counted: one on its way up has none yet, and an outsider on a group's card takes no requests. */
@@ -115,11 +131,12 @@ export class ModelStates {
   /**
    * @param cells the machines and what their scouts say (OutputCells)
    * @param said the reading of the groups as the polling holds it (state.js `latestOnDemand`)
+   * @param heard the controller's moment that reading was taken at, seconds
    * @param now the page's clock, seconds
    * @param waiting (output id's queue key) → whether a request waits there (ModelQueue)
    */
-  constructor({ cells, said = null, now = null, waiting = () => false }) {
-    Object.assign(this, { cells, said, waiting });
+  constructor({ cells, said = null, heard = Infinity, now = null, waiting = () => false }) {
+    Object.assign(this, { cells, said, heard, waiting });
     this.groups = OnDemand.of(said?.answer, now);
     this.machines = new Map();
     this.states = new Map();
@@ -159,6 +176,6 @@ export class ModelStates {
     const { group = null, cell = null } = rows.find((row) => row.cell.mark === "open") || rows[0] || {};
     const holder = groups.flatMap((one) => one.heldBy).find((one) => one.barred && copies.includes(String(one.cellId)));
     return new ModelState({ out, node, word: cells.state(out), servers: (node?.servers || []).filter((server) => copies.includes(String(server.cellId))),
-      group, cell, holder: holder || null, unread, waits: this.waiting(`out:${id}`) });
+      group, cell, holder: holder || null, unread, heard: this.heard, waits: this.waiting(`out:${id}`) });
   }
 }

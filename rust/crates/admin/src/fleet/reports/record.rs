@@ -165,7 +165,7 @@ impl HostReport {
             "launchDiskNewer": raw.get("launchDiskNewer").and_then(Value::as_array).map(|said| LaunchFiles::disk_newer(said)),
         });
         let node = MachineModels::with_loading(node, raw.get(MachineModels::LOADING));
-        PeakKeep::said_in(Self::with_ready(node, raw), raw)
+        PeakKeep::said_in(AssemblyRuns::said_in(Self::with_ready(node, raw), raw), raw)
     }
 
     /// What the run took to get ready, where its scout measured it (`ready`, issue #301, `RunMeasure`): no word at all from a scout that

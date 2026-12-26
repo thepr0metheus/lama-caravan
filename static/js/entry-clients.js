@@ -1,4 +1,4 @@
-// Which of the entry's clients are the caravan's own, and what a client sees: one rule for the main board's cards
+// Which of the entry's clients are the caravan's own, what a client sees and what it is refused: one rule for the main board's cards
 // (consumers.js), its cables (cables.js) and Routing's cards (pool-board.js).
 //
 // The owner, 2026-10-27: Open WebUI is a client the caravan makes itself — first among the clients; then, of opencode: "let it
@@ -36,5 +36,27 @@ export class EntryClients {
     if (!Array.isArray(p?.models) || !Array.isArray(all)) return "unknown";
     if (!p.models.length) return "none";
     return p.models.length < all.length ? "some" : "all";
+  }
+
+  // What a client is refused (ClientDeny): the keys of its refusals. `ticks` are the boxes ticked in the window and not answered yet, {id, key, on}: with them the
+  // window draws every box of its client as the person left it, before the controller has answered too.
+  static denied(p, ticks = []) {
+    const closed = new Set((Array.isArray(p.deny) ? p.deny : []).map(String));
+    for (const { id, key, on } of ticks) if (id === String(p.id)) closed[on ? "add" : "delete"](key);
+    return [...closed];
+  }
+
+  // Who is blocked for what: a refusal's key → the names of the clients whose refusal it is, in the clients' order. The
+  // models and their sources say it on themselves (the owner, 2026-10-27, of the mockups: "blocked for: SpiderMonkey"), where the
+  // marks of the built-in clients stood until 1.3.675: every client sees every model now, and a mark for each would say nothing.
+  static closedBy(clients) {
+    const map = new Map();
+    for (const p of clients || []) {
+      for (const key of EntryClients.denied(p)) {
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push(String(p.label || ""));
+      }
+    }
+    return map;
   }
 }

@@ -176,10 +176,9 @@ impl PoolDesk<'_> {
         let wanted: Option<Vec<String>> =
             ids.and_then(Value::as_array).map(|ids| ids.iter().map(|id| Coerce::str_of(Some(id))).collect());
         let changed =
-            AppError::with_status("the pools changed since the board was drawn — draw it again and move the card again", 409);
-        let Some(wanted) = wanted else {
-            return Err(changed);
-        };
+            AppError::with_status("the pools changed since the board was drawn — draw it again and move the card again", 409)
+                .said("staleCopyNotSaved", std::iter::empty::<(&str, &str)>());
+        let Some(wanted) = wanted else { return Err(changed) };
         self.cloud().change(|data| {
             let mut by_id: Map<String, Value> = Map::new();
             for pool in data.get("pools").and_then(Value::as_array).into_iter().flatten().filter(|row| row.is_object()) {

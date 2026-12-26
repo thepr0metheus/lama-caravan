@@ -145,23 +145,27 @@ impl PoolDesk<'_> {
     ///
     /// The key is the rule's name (`EntryModels::READER_FIELD`), so the door that writes it and the reading that reads it
     /// say one word. Nothing named is written as nothing, not as an empty name: the absence is kept as the absence it is.
+    ///
+    /// What the body does not name stays as it is: a cable says the name and nothing of the bypass switch (issue #283), the
+    /// switch says itself and nothing of the name, which another window may have changed since (issue #772). The answer is
+    /// the name the board holds now.
     pub fn set_reader(&self, supplied: &Value) -> Result<Value, AppError> {
         if !supplied.is_object() {
             return Err(AppError::new("body must be an object"));
         }
         self.cloud().change(|data| {
-            let named = Coerce::word(supplied.get(EntryModels::READER_FIELD));
-            if let Some(refusal) = self.cloud().board_names(data)?.can_write(&named) {
-                return Err(AppError::with_status(refusal.error.message, refusal.error.status));
+            if let Some(name) = supplied.get(EntryModels::READER_FIELD) {
+                let named = Coerce::word(Some(name));
+                if let Some(refusal) = self.cloud().board_names(data)?.can_write(&named) {
+                    return Err(AppError::with_status(refusal.error.message, refusal.error.status));
+                }
+                Coerce::put(data, EntryModels::READER_FIELD, if named.is_empty() { Value::Null } else { json!(named) });
             }
-            let said = if named.is_empty() { Value::Null } else { json!(named) };
-            Coerce::put(data, EntryModels::READER_FIELD, said.clone());
-            // The bypass switch (issue #283) is written only when the body names it as a boolean: cutting the cable sends a name
-            // (or nothing) and must not reset the switch, and toggling sends the switch beside the name so the name is kept.
+            // A switch that is no boolean is no decision: it is not written.
             if let Some(flag) = supplied.get(EntryModels::READER_BYPASS_FIELD).and_then(Value::as_bool) {
                 Coerce::put(data, EntryModels::READER_BYPASS_FIELD, json!(flag));
             }
-            Ok(said)
+            Ok(data.get(EntryModels::READER_FIELD).cloned().unwrap_or(Value::Null))
         })
     }
 }

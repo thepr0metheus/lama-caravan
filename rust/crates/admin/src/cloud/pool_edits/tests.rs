@@ -1,4 +1,4 @@
-//! The reader door's bypass switch (issue #283): written only when the body names it as a boolean, so a cut cannot reset it.
+//! The reader door: what a body names is written, and what it does not name stays as the board holds it (issues #283 and #772).
 use super::*;
 use crate::common::stale_copy::StaleCopy;
 use crate::fleet::machine_models::MachineOutputs;
@@ -23,7 +23,7 @@ fn board() -> (TestFolder, std::sync::Arc<crate::app::App>) {
     let document = json!({
         "accounts": [{"id": "chatgpt-subscription", "accountType": "openai-subscription"}],
         "pools": [],
-        "addedModels": {"chatgpt-subscription": ["gpt-6-luna"]},
+        "addedModels": {"chatgpt-subscription": ["gpt-6-luna", "gpt-6-nova"]},
     });
     put_down(&app.paths.cloud_providers_file, &document);
     put_down(&app.paths.provider_secrets_file, &json!({"chatgpt-subscription": "key"}));
@@ -34,24 +34,28 @@ fn held(app: &crate::app::App) -> Value {
     app.cloud_file.look().document.map_or_else(|| json!({}), |document| (*document).clone())
 }
 
+/// The bodies of the door and what the board holds after each, from the table the page builds them by (`save`).
+const TABLE: &str = include_str!("../../../../../../contract/media_reader_board.json");
+
 #[test]
-fn the_switch_is_written_only_when_the_body_names_it_as_a_boolean() {
+fn what_a_body_does_not_name_stays_as_the_board_holds_it() {
     let (_folder, app) = board();
     let desk = PoolDesk::of(&app);
-    // Toggling sends the switch beside the name (issue #283): both are written, so the name is kept while the reading stops.
-    desk.set_reader(&json!({"reader": "gpt-6-luna", "readerBypass": false})).unwrap();
-    assert_eq!(held(&app)["reader"], json!("gpt-6-luna"));
-    assert_eq!(held(&app)["readerBypass"], json!(false));
-    // Cutting the cable sends a name (or nothing) alone: a save that does not name the switch must not reset it.
-    desk.set_reader(&json!({"reader": null})).unwrap();
-    assert!(held(&app).get("reader").is_none(), "nothing named is written as nothing");
-    assert_eq!(held(&app)["readerBypass"], json!(false), "the switch survives a cut it was not part of");
-    // Turning it back on needs no re-naming: the name is still the one the operator gave.
-    desk.set_reader(&json!({"reader": "gpt-6-luna", "readerBypass": true})).unwrap();
-    assert_eq!(held(&app)["readerBypass"], json!(true));
-    // Negative: a non-boolean is not the board's decision and is not written — the file keeps booleans only.
-    desk.set_reader(&json!({"reader": "gpt-6-luna", "readerBypass": "false"})).unwrap();
-    assert_eq!(held(&app)["readerBypass"], json!(true), "a string is not a switch");
+    let table: Value = serde_json::from_str(TABLE).unwrap();
+    let cases = table["save"].as_array().unwrap();
+    assert!(
+        cases.iter().any(|case| case["body"].get("reader").is_none()),
+        "a table that names the reader in every body holds nothing here"
+    );
+    for case in cases {
+        // Another window has named this reader and turned the reading off since the page that sends the body read the board.
+        desk.set_reader(&json!({"reader": "gpt-6-nova", "readerBypass": false})).unwrap();
+        let answered = desk.set_reader(&case["body"]).unwrap();
+        let file = held(&app);
+        assert_eq!(file.get("reader").unwrap_or(&Value::Null), &case["holds"]["reader"], "{case}");
+        assert_eq!(file["readerBypass"], case["holds"]["bypass"], "{case}");
+        assert_eq!(answered, case["holds"]["reader"], "the answer is the name the board holds: {case}");
+    }
 }
 
 // The row's place in a pool: before or after the one named, and the end when neither is said.
@@ -238,6 +242,24 @@ fn an_edit_that_changes_nothing_writes_nothing_and_a_report_with_nothing_new_kee
     assert_ne!(moved.1, before.1, "negative: a report that renames a model is written");
     let copy = moved.0.iter().find(|(name, _)| name.contains(".bak-machine-rows-")).map(|(_, held)| held);
     assert!(copy == before.0.get("cloud-providers.json"), "negative: and the file is kept beside it as it was");
+}
+
+/// What a person meets on Routing is said in the page's language: the refusal names the key of its words and what stands in them.
+#[test]
+fn a_refusal_met_on_routing_names_the_key_of_its_words() {
+    let folder = TestFolder::new("pools-refused-words");
+    let app = two_pools(&folder);
+    let desk = PoolDesk::of(&app);
+    let said = |refused: AppError| {
+        let answer = refused.answer();
+        (answer["key"].clone(), answer["params"].clone())
+    };
+    let taken = desk.save_pool(&json!({"id": "std", "name": "Eco"}), None).unwrap_err();
+    assert_eq!(said(taken), (json!("poolNameTaken"), json!({"name": "Eco"})));
+    let cabled = desk.remove_model("key", Some(&json!("two"))).unwrap_err();
+    assert_eq!(said(cabled), (json!("poolModelCabled"), json!({"model": "two", "pools": "Std"})));
+    let carried = desk.order(Some(&json!(["std"])), None).unwrap_err();
+    assert_eq!(said(carried), (json!("staleCopyNotSaved"), json!({})));
 }
 
 #[test]

@@ -1,10 +1,9 @@
 import { CaravanIcon } from "./caravan-icons.js";
 // Model name parsing, bench/AA-score caches, pricing and daily stats fetches.
-import { renderTopologyCloudProviders } from "./cloud.js";
 import { renderModelSelects } from "./form.js";
 import { HfQuant } from "./hf-repo-view.js";
 import { t } from "./i18n.js";
-import { topology, ui } from "./state.js";
+import { topology } from "./state.js";
 import { _topologyRenderPending, markTopologyRenderPending, renderTopology, topologyInteractionActive } from "./topology-render.js";
 import { $, api } from "./utils.js";
 
@@ -213,8 +212,6 @@ export async function fetchModelPricing() {
     const data = await api("/api/model-pricing");
     if (data?.pricing && typeof data.pricing === "object") {
       modelPricing = data.pricing;
-      ui._lastCloudProvidersKey = "";  // force cloud panel re-render
-      if (topology) renderTopologyCloudProviders();
     }
   } catch (_) { /* non-critical */ }
 }

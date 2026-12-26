@@ -36,6 +36,8 @@ pub struct AssemblyRuns;
 
 impl AssemblyRuns {
     const FIELD: &'static str = "runs";
+    /// What a scout says of a cell whose process ended by a fall.
+    const CRASHED: &'static str = "crashed";
     /// The phases of a start on its way: a cell in one of them has a run as surely as a running one (the scout's cells/view.rs).
     const STARTING: [&'static str; 3] = ["resolving", "downloading", "loading"];
 
@@ -88,6 +90,29 @@ impl AssemblyRuns {
         let said = |key: &str| node.get("crash").and_then(|crash| crash.get(key)).and_then(Value::as_i64);
         // absent-ok: a node of no crash fell at no start.
         said("failedInRow").or_else(|| said("retryTry").map(|start| start - 1)).unwrap_or(0)
+    }
+
+    /// A report's `node` with the word that its process ended by a fall, where its scout says so in `raw`: no word at all of any other, as before there
+    /// was one.
+    pub fn said_in(mut node: Value, raw: &Value) -> Value {
+        if Coerce::truthy(raw.get(Self::CRASHED)) {
+            Coerce::put(&mut node, Self::CRASHED, json!(true));
+        }
+        node
+    }
+
+    /// Whether the process of this node died a moment ago and its scout has not looked at that yet: its watchdog looks every 2 s, and says only then
+    /// which start it owes the cell (`crash.retryTry`), or that it leaves the cell down (`gaveUp`). Until then the note, where there is one, is of the
+    /// fall before. A start that came to no process crashed nowhere, and nobody owes it another.
+    pub fn just_fell(node: &Value) -> bool {
+        let ruled = |key: &str| node.get("crash").is_some_and(|note| Coerce::truthy(note.get(key)));
+        Coerce::truthy(node.get(Self::CRASHED)) && !ruled("retryTry") && !ruled("gaveUp")
+    }
+
+    /// Whether the machine of this node starts it again by itself after a fall: it said which start it owes, or is yet to look at the fall. The groups
+    /// wait for that start, and the board says that it comes up (issue #772).
+    pub fn owed(node: &Value) -> bool {
+        node.get("crash").is_some_and(|note| Coerce::truthy(note.get("retryTry"))) || Self::just_fell(node)
     }
 
     /// Each cell a report names with a run, by its id: up or failed. A cell it names with neither has none.

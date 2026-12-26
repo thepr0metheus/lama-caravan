@@ -39,14 +39,16 @@ const group = (cells, over = {}) => ({ id: "g1", hostId: "hotel", cards: [1], sl
   switch: { state: "steady", holders: [], next: null, since: null, history: [], lanes: [{ card: 1, state: "steady", holders: [], next: null, since: null }] }, ...over });
 const read = (...groups) => ({ answer: { ok: true, groups }, at: 1 });
 
-// The machine: each model by its id — what the scout says of it (`word`), and of its assemblies (`cells`: phase, memory by card, crash).
-const world = ({ models = {}, said = read(), node = {}, waiting = [] } = {}) => {
+// The machine: each model by its id — what the scout says of it (`word`), and of its assemblies (`cells`: phase, memory by card, crash, the process). Of a model that
+// failed its assembly says `error`.
+const PHASE = { failed: "error" };
+const world = ({ models = {}, said = read(), heard, node = {}, waiting = [] } = {}) => {
   const host = { id: "hotel", name: "sabre", online: true, gpus: GPUS, engines: [],
     entryModels: Object.entries(models).map(([id, m]) => ({ id, state: m.word || "stopped", loading: !!m.loading, copies: Object.keys(m.cells || { [id]: 1 }).map((c) => ({ id: c })) })),
-    servers: Object.entries(models).flatMap(([id, m]) => Object.entries(m.cells || { [id]: m }).map(([c, s]) => ({ cellId: c, phase: s.phase || m.word || "stopped",
-      gpuIndexes: Object.keys(s.mem || {}).map(Number), gpuMem: s.mem || {}, crash: s.crash || null }))), ...node };
+    servers: Object.entries(models).flatMap(([id, m]) => Object.entries(m.cells || { [id]: m }).map(([c, s]) => ({ cellId: c, phase: s.phase || PHASE[m.word] || m.word || "stopped",
+      gpuIndexes: Object.keys(s.mem || {}).map(Number), gpuMem: s.mem || {}, crash: s.crash || null, pid: s.pid ?? null, startedAt: s.startedAt ?? null, ...(s.justFell ? { justFell: true } : {}) }))), ...node };
   const cells = new OutputCells({ nodes: [host] });
-  const states = new ModelStates({ cells, said, now: NOW, waiting: (key) => waiting.includes(key) });
+  const states = new ModelStates({ cells, said, heard, now: NOW, waiting: (key) => waiting.includes(key) });
   const out = (id) => ({ id: "mm:" + id, upstreamType: "machine", hostId: "hotel", upstreamModel: id });
   return { states, host, of: (id) => states.of(out(id)), room: (id) => new ModelRoom(states.of(out(id))), out };
 };
@@ -78,6 +80,26 @@ PINS = [
         "asks_while_others_leave": "ask", "asks_a_held_card": "ask", "starts_by_the_group": "up", "starts_by_the_scout": "up", "loads": "up",
         "leaves": "down", "leaves_its_lane": "down"}''',
      "Модель включённой группы: живая, заглушена, запрос ждёт, встаёт, уступает карту"),
+
+    ("the_group_holds_a_standing_one", "",
+     '''({ taken_into_the_group_from_another_card: look(member("running", { card: 0, goes: { card: 0, reason: "on" }, queue: { waiting: 1, waitingSince: 990, running: 1 } })),
+          its_stop_is_sent: look(member("running", { waits: { reason: "free", card: 1, expectSeconds: 25 } })), its_card_is_given_up: look(member("running")),
+          it_has_just_come_up: look(member("running", { card: 1, waits: { reason: "starting", card: 1, since: 995, expectSeconds: 25 } })),
+          it_came_up_after_a_failed_start: look(member("running", { waits: { reason: "failed", error: "out of memory" } })),
+          its_requests_are_refused: look(member("running", { mark: "failed", waits: { reason: "failed", error: "out of memory" } })) })''',
+     '''{"taken_into_the_group_from_another_card": "down", "its_stop_is_sent": "down", "its_card_is_given_up": "down", "it_has_just_come_up": "up",
+        "it_came_up_after_a_failed_start": "up", "its_requests_are_refused": "bad"}''',
+     "Движок отвечает, а группа запросы держит: сразу он не ответит никому (#772) — уступает карту, и ту, что вне группы, или только что встал"),
+
+    # The groups were read at 997.4 s, and the reading is not of the start yet: «free» is what they said of a card about to take the model.
+    ("a_model_up_before_the_groups_are_read_again", "",
+     '''(() => { const said = { waits: { reason: "free", card: 1, expectSeconds: 2 } }, seen = (startedAt, over = {}) => look({ ...member("running", said, {}, { startedAt }), heard: 997.4, ...over });
+          return { it_began_after_the_reading: seen(998), in_the_second_of_the_reading: seen(997), it_stood_before_it: seen(996), nobody_said_when_it_began: seen(null),
+            another_assembly_of_the_model_began: look({ ...member("running", said, {}, { cells: { a: { startedAt: 990 }, "a-2": { startedAt: 998 } } }), heard: 997.4 }),
+            nobody_knows_when_they_were_read: seen(998, { heard: undefined }) }; })()''',
+     '''{"it_began_after_the_reading": "up", "in_the_second_of_the_reading": "up", "it_stood_before_it": "down", "nobody_said_when_it_began": "down",
+        "another_assembly_of_the_model_began": "down", "nobody_knows_when_they_were_read": "down"}''',
+     "Маленькая модель встала раньше, чем страница снова спросила группы (раз в 5 с): она «встаёт», а не «уступает карту» (#772)"),
 
     ("group_switched_off", "",
      '''({ stands: look(member("running", { mark: "off" }, { on: false })), loads: look(member("starting", { mark: "off" }, { on: false })),
@@ -114,6 +136,15 @@ PINS = [
      '''{"stands": "live", "stopped": "off", "starts": "up", "loads": "up", "crashed": "dead", "its_machine_raises_it": "up", "failed_with_no_word": "dead",
         "takes_no_requests": "bar", "takes_none_and_loads": "bar", "holds_the_card_of_a_group_that_is_off": "live", "not_said": "untold"}''',
      "Вне групп: живая, выключена, чужая на карте включённой группы, упавшая и та, о которой машина не сказала"),
+
+    ("a_fall_the_machine_has_not_looked_at_yet", "",
+     '''(() => { const alone = (more, over = {}) => look({ models: { a: { word: "failed", ...more } }, ...over }), again = { count: 1, reason: "exited (code 1)" };
+        return { fell_for_the_first_time: alone({ justFell: true }), fell_again: alone({ justFell: true, crash: again }), its_row_still_has_the_process: alone({ phase: "starting", pid: 49405 }),
+          the_groups_did_not_read: alone({ justFell: true }, { said: null }), of_a_group: look(member("failed", {}, {}, { justFell: true })), of_a_group_that_refuses: look(member("failed", { mark: "failed" }, {}, { justFell: true })),
+          the_machine_gave_up: alone({ crash: { ...again, count: 4, gaveUp: true } }), the_start_came_to_no_process: alone({}) }; })()''',
+     '''{"fell_for_the_first_time": "up", "fell_again": "up", "its_row_still_has_the_process": "up", "the_groups_did_not_read": "up", "of_a_group": "up", "of_a_group_that_refuses": "bad",
+        "the_machine_gave_up": "dead", "the_start_came_to_no_process": "dead"}''',
+     "Упала только что (#772): машина ещё не сказала, что поднимет её снова, — «сама не запустится» не пишем, пока машина не сдалась"),
 
     ("machine_or_groups_not_known", "",
      '''(() => { const one = (over) => look({ models: { a: { word: "stopped" } }, ...over }), stands = (over) => look({ models: { a: { word: "running" } }, ...over });

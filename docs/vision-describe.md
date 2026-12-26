@@ -163,8 +163,10 @@ read it does not go, and the client gets a refusal. The switch is the board's fa
 - Absent reads as on — the bypass is what the board has always done. Only an explicit `false` stops the reading; a non-boolean
   is not a decision and is dropped (`CloudFileKeys::Shape::Flag` keeps `false`, unlike every other shape: a switch off is a
   decision, not an absence).
-- Turning it off keeps the name. The door (`PoolDesk::set_reader`) writes the switch only when the body names it as a boolean,
-  so a cable cut — a save that does not name the switch — cannot reset it, and turning the bypass back on needs no re-naming.
+- Turning it off keeps the name, and a cable cut keeps the switch: the door (`PoolDesk::set_reader`) writes what the body names
+  and leaves the rest as it stands. The switch's body is itself alone, `{"readerBypass":false}`; until issue #772 the page sent
+  the name it had read beside it, and a reader named in another window since was put back. `null` cuts the cable, an absence of
+  the name does not; a switch that is no boolean is not written.
 - The entry gates the reading by the same fact the block draws (`PoolDesk::reader` puts `bypass` beside `name` and `answer`),
   so the toggle and what a client gets cannot part. The row's promise word stays the reader's own even with the bypass off:
   the line under the row, not the row, says what will happen (the owner's variant B, 2026-11-28).
@@ -172,9 +174,9 @@ read it does not go, and the client gets a refusal. The switch is the board's fa
   refusal of its own: one answer for one fact, whichever path asked it. A row that reads pictures itself is untouched by the
   switch: it gets them as they came.
 
-The page reads the fact (`ReaderBlock.bypassOn`) and never works it out of the name or the answer; the body carries the switch
-only as a boolean (`ReaderBlock.body`). The cases are in `contract/media_reader_board.json` (`bypass`, `save`) and
-`contract/entry_models.json` (`media`), held by `scripts/check_media_reader_board.py` rule 12, with breakages in
+The page reads the fact (`ReaderBlock.bypassOn`) and never works it out of the name or the answer; the two bodies are
+`ReaderBlock.body` and `ReaderBlock.switched`. The cases are in `contract/media_reader_board.json` (`bypass`, and `save`, which the
+page and the door both run) and `contract/entry_models.json` (`media`), held by `scripts/check_media_reader_board.py` rules 9 and 12, with breakages in
 `scripts/test_guards_fail.py`.
 
 ## Future: an explicit describe node

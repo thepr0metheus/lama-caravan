@@ -20,7 +20,6 @@ import {
   renderPoolStepDialog,
   renderTopologyCloudAccountModal,
   renderTopologyCloudPicker,
-  renderTopologyCloudProviders,
 } from "./cloud.js";
 import { CONSUMER_CARDS, ConsumerCards } from "./consumers.js";
 import { appConfirmTyped } from "./dialogs.js";
@@ -368,9 +367,6 @@ export function renderTopology() {
   const gpusEl = $("topologyGpus");
   if (gpusEl) gpusEl.innerHTML = remoteGpuCards.join("") ||
     `<article class="topology-card"><div class="topology-muted">${escapeHtml(t("topologyNoGpusDetected"))}</div></article>`;
-  renderTopologyCloudProviders();
-  // The cloud lane skips a repaint when nothing in it changed, and its cards keep the
-  // place they were drawn with: a new order puts them where it says.
   SERVER_ORDER.apply();
   bindTopologyDragAndDrop();
 
@@ -519,7 +515,6 @@ export function renderTopology() {
   // Invalidate per-tick caches — full DOM was just rebuilt, next tick must re-sync
   _lastRuntimePanelHtml = {};
   ui._lastActivityFingerprint = "";
-  ui._lastCloudProvidersKey = "";
   // Record the structure we just rendered so background ticks can tell whether
   // they need another full rebuild or just a live patch.
   _lastStructureFingerprint = topologyStructureFingerprint();
@@ -755,9 +750,9 @@ export function topologyStructureParts() {
   // the card even when the server-side topology has not moved yet.
   const pendingCells = `${[..._pendingCellActions.keys()].sort().join("+")}:${[..._stoppingCells].sort().join("+")}`;
   const modals = `${topologyQueuePriorityModalOpen ? 1 : 0}:${topologyRouteDetail?.proxyId || ""}`;
-  // The order of the server cards: Routing's Servers panel is built in that
-  // order, and a new order — from this page or another — rebuilds it (server-order.js).
-  const order = SERVER_ORDER.current().join(",");
+  // The order of the cards: of the servers (server-order.js), of the clients and of the pools. The parts above are sorted, so an order stands here alone, and
+  // a new one — from this page or another — rebuilds the columns. The clients' and the pools' stayed as they were until something else moved (issue #772).
+  const order = [SERVER_ORDER.current(), topology.layout?.clientOrder || [], (topology.pools || []).map((p) => p.id)].map((ids) => ids.join(",")).join("|");
   return { clients, hosts, nodeSrv, gpus, engines, prox, entry, cloud, levels, providers, decided, llamaVer, notes, models, loads, falls, view, pendingCells, modals, order };
 }
 
@@ -819,9 +814,6 @@ export function _liveLoad(root, s, phase) {
 
 export function syncTopologyLive() {
   if (!topology) return;
-  // The pools' cards say which step serves and why the others wait: the proxy's word changes
-  // between structural renders. The lane draws itself only when its own key moved.
-  renderTopologyCloudProviders();
 
   const updatedEl = $("topologyUpdated");
   if (updatedEl && topology.time) {

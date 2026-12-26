@@ -148,7 +148,8 @@ fn a_refused_edit_ends_its_connection() {
 fn nobody_without_the_right_to_edit_hears_of_the_file() {
     let stand = Stand::new("unread-no-right");
     let edit = json!({"paths": ["m.gguf"], "withCells": []});
-    assert_eq!(stand.call(&stand.viewer, "POST", "/api/models/gc", &edit), (403, json!({"error": "read-only account"})));
+    let refusal = json!({"error": "read-only account", "key": "accountOnlyReads", "params": {}});
+    assert_eq!(stand.call(&stand.viewer, "POST", "/api/models/gc", &edit), (403, refusal));
     assert_eq!(stand.call("", "POST", "/api/models/gc", &edit).0, 401);
     assert_eq!(stand.call("", "POST", "/api/agent/drafts/save", &edit).0, 401);
 }

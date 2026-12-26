@@ -14,12 +14,16 @@ still finds nothing, it says where it looked.
 Every node a test or a guard starts is started through `node_args` (or
 `probe_args`, for a probe served by the stub loader): what every start needs
 (`NODE_FLAGS`) is said here once, and check_node_start.py turns red on a
-command line built anywhere else. The module stays functions, not a class: it
-holds two rules without state — where node lives and the line it is started
-with — and a class would only wrap them.
+command line built anywhere else. These two rules stay functions, not a class:
+where node lives and the line it is started with have no state, and a class
+would only wrap them. What a run holds while it goes is `OneRun`.
 """
+import fcntl
 import os
 import shutil
+import sys
+import threading
+import time
 from pathlib import Path
 
 # Version managers that put node somewhere other than the system PATH.
@@ -45,6 +49,49 @@ _VERSION_MANAGER_GLOBS = (
 NODE_FLAGS = ("--single-threaded",)
 
 
+class OneRun:
+    """One run of a script at a time in one tree (issue #772).
+
+    A page test writes its probe into scripts/ under a name of its own and
+    removes it at the end. Of two runs of one test begun together the first
+    took the file from the second: "Cannot find module …/.probe_….tmp.mjs" in
+    10 runs of 28, for nothing in the code. Two hundred tests name such a file,
+    and each asks for node before it writes: there the second run waits until
+    the first is over.
+
+    What is held is the script's own file, by a lock of the kernel: nothing is
+    left in the tree, and the lock goes with the process, however that ends. A
+    copy of the tree has a file of its own and waits for nobody.
+    """
+
+    #: Seconds. The longest page test takes about a minute: who holds its script for ten hangs, and the next run says so.
+    MOST = 600
+
+    def __init__(self):
+        self.held = None
+        self.asking = threading.Lock()  # a test may ask for node from several threads, and once is enough
+
+    def take(self):
+        script = getattr(sys.modules["__main__"], "__file__", None)
+        with self.asking:
+            if self.held or not script:  # words given to `python -c` are no file, and write no probe
+                return
+            file, till = open(script, "rb"), time.monotonic() + self.MOST
+            while True:
+                try:
+                    fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() > till:
+                        raise SystemExit(f"{script}: another run of it has not ended for {self.MOST} s") from None
+                    time.sleep(.05)
+            self.held = file
+
+
+#: This process's.
+RUN = OneRun()
+
+
 def node_search_paths():
     """Where we look, in order of preference. For the failure message."""
     places = ["PATH"]
@@ -54,7 +101,8 @@ def node_search_paths():
 
 
 def find_node():
-    """Path to a usable node, or None."""
+    """Path to a usable node, or None. From here on the script is this run's alone (`OneRun`)."""
+    RUN.take()
     on_path = shutil.which("node")
     if on_path:
         return on_path

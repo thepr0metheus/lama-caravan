@@ -28,7 +28,7 @@ exclusively through files under the data folder:
 
 | File | What it holds |
 |---|---|
-| `main.rs` | The start: the settings, the listener, the state writer and the two watches. |
+| `main.rs` | The start: the settings, the listener, the state writer and the three watches. |
 | `config.rs` | `ProxyConfig`: where it listens and where its files are, from the environment, once. |
 | `proxy.rs` | `Proxy`: the parts together, what every request shares; the state file's one writer. |
 | `listener.rs` | The entry's socket: a thread for each connection, the look-out for a new version. |
@@ -40,6 +40,7 @@ exclusively through files under the data folder:
 | `pool_watch.rs` | `PoolWatch`: a pool that was edited is decided again at once. |
 | `output_health.rs` | `OutputHealth`: what each output's answers said of it. |
 | `subscription_usage.rs` | `SubscriptionUsage`: what each subscription account last said of its windows. |
+| `unreached.rs` | `Unreached`, `UnreachedWatch`: the providers no connection could be made to, and how one is found to be back. |
 | `admission.rs`, `queue.rs` | `Admission`: one request's wait. `ModelQueue`, `Seat`, `Slot`: the queue of each model, a place as an object. |
 | `places.rs` | `MachinePlaces`, `PlacesWatch`: how many requests a model takes at once. |
 | `upstream.rs`, `entry_wait.rs` | `UpstreamCall`: a request on its way to a machine's model or a cell; its `DIAL`: how long any connection of a request may take. `EntryWait`: the wait for a machine's entry that does not take the request. |
@@ -168,7 +169,8 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
      again on a fresh connection, once (`upstream_reconnect` in the journal).
    - *A row that fails.* A provider that refuses the row for its limit before any output — 429, 402, 401 — rests the
      row's account (`PoolSteps::failed`) and the request goes on to the next row. A failed connection or a 5xx before the
-     first byte goes on too, while a row could still serve (`pool_retry`). With none left the client is told the failure it
+     first byte goes on too, while a row could still serve (`pool_retry`). A connection that could not be made is remembered by its
+     address (`Unreached`, issue #772), and the requests after it do not wait for one there (`unreached`, below). With none left the client is told the failure it
      met. Anything else is not the pool's to handle.
    - The attempt is logged as `upstream_started`, the answer as `upstream_response` (an error's body, up to 4 KB, as
      `upstreamErrorBody`). The reason a provider gives for an error it answered goes into the request's record too —
@@ -416,6 +418,25 @@ is not read.
 - Key names: `PoolSteps` (`resolve`, `can_go_on`, `failed`, `snapshot`), `RowChoice`, `MachineRow`, `CloudRow`, `PoolRefusal`
   (`rust/crates/rules/src/pool_refusal.rs`), `OutputHealth` (`output_health.rs`: a verdict comes from traffic, holds five minutes,
   and a 400 is that request's problem).
+
+## `unreached.rs`
+
+The providers no connection could be made to (issue #772). A request learns it by waiting — 10 s where nobody answers at the address, or
+answers and says nothing of the TLS handshake —, and until #772 each request to the pool learned it anew. `Unreached` keeps the address
+(scheme, host, port: `ProviderRequest::target_of`), so two accounts of one provider are silent together. Who writes it: a leg whose
+connection was not made (`Miss::Unreached`; a connection that broke off later is no such thing), and the question to a subscription's
+usage page (`PageMiss::Unreached`). While an address is there, a row that goes to it is fit with the word `unreached` and is the pool's last
+resort, as `probe` is (`PoolSteps::pick`): with no other row fit the request is sent there as ever, and an answer clears the address. The
+usage page is not asked meanwhile, for it stands at the same address: a reading that is no longer fresh is `usage_unknown`.
+
+`UnreachedWatch` finds out that a provider is back, so that no request has to: a thread of its own dials each address, one after another,
+rests ten seconds and dials again: a provider that is back while another says nothing is found after twenty at the most. It only opens the
+connection and sends nothing. An address no row of a pool goes to any more is forgotten; of settings that have not read since the start nobody
+knows the rows, and the watch waits for them. A file that stops reading later leaves its last rows in force (#769), and the watch goes by those.
+Nothing of this outlives the process.
+
+- Owns: the addresses, under a lock.
+- Key names: `Unreached` (`note`, `clear`, `holds`), `UnreachedWatch`, `ProviderAccess::dial`.
 
 ## `pool_watch.rs`
 

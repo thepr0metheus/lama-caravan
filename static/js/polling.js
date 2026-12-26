@@ -6,7 +6,7 @@ import { dirtyOptionalToggles } from "./constants.js";
 import { appPrompt } from "./dialogs.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
-import { PollPace } from "./poll-pace.js";
+import { ControllerSilence, PollPace } from "./poll-pace.js";
 import { _nvidiaSmiSource } from "./remote-cells.js";
 import { setState, state, topology, ui } from "./state.js";
 import { proxyTelemetrySummary, refreshTopologyActivityState } from "./topology-activity.js";
@@ -53,6 +53,9 @@ export const ON_DEMAND_BEAT_MS = 5000;
 export const MONITOR_PACE = new PollPace(MONITOR_BEAT_MS);
 export const TOPOLOGY_PACE = new PollPace(LIVE_REFRESH_MS);
 export const ON_DEMAND_PACE = new PollPace(ON_DEMAND_BEAT_MS);
+
+// Whether the controller answers what Routing asks of it, and since when it does not (issue #772): the panel under the board says so (pool-dock.js).
+export const CONTROLLER_SILENCE = new ControllerSilence([TOPOLOGY_PACE, MONITOR_PACE, ON_DEMAND_PACE], { ask: () => liveAgain?.() });
 
 /** A reading nobody pressed for failed, and the page says so in `words`, where nothing else is being said: the answer of a press stood there for a second
  *  before the words of a beat took its place (issue #772). The beat goes on, and its next failure says them. */
@@ -119,17 +122,20 @@ export const CHECKOUT_CHIP = new CheckoutChip();
 // with while the cables showed the requests moving on, after a row carried up or a limit reached alike (the owner, 2026-10-31: the words stay
 // on the row until the page is reloaded). A reading that moves nothing the board draws redraws nothing (applyTopologyUpdate): 19 readings over
 // 30 s on the live board, 129 ms each at the median, redrew it not once.
+// That nobody answers the panel says, for as long as it is so (CONTROLLER_SILENCE): no word of the browser's passes by for it.
 export async function refreshRoutingState() {
   try {
     await TOPOLOGY_PACE.poll(refreshTopology);
   } catch (err) {
-    sayMissed(err.message);
+    if (err.data !== null) sayMissed(err.message);
   }
 }
 
 // The next reading comes the picture's pace after this one: the beat after an answer, longer after a failure.
+let liveAgain = null;   // sets the next reading for now, whatever wait it stands in
 export function scheduleLiveRefresh(delay = LIVE_REFRESH_MS, read = refreshLiveState) {
   clearTimeout(liveRefreshTimer);
+  liveAgain = () => scheduleLiveRefresh(0, read);
   liveRefreshTimer = setTimeout(async () => {
     await read();
     scheduleLiveRefresh(TOPOLOGY_PACE.delay(), read);
@@ -427,7 +433,7 @@ class GroupRead {
     try {
       // A gesture or a write waits for the previous request, but skips the automatic retry delay.
       const answer = force ? await this.fetch() : await ON_DEMAND_PACE.poll(() => this.fetch());
-      if (force) ON_DEMAND_PACE.reset();
+      if (force) ON_DEMAND_PACE.answered();
       const seen = topology?.nodes?.find(node => node.id === this.host)?.lastSeen;
       this.retain(answer, held, seen);
       result = { answer, seen, extended: this.extended };
@@ -459,6 +465,8 @@ export function stopSystemMonitor() {
 
 export async function refreshTopologyMonitor() {
   if (activeView !== "topology" || systemMonitorTimer) return;
+  // Of a controller that does not answer nothing comes to draw the page by: it says so by its own beat.
+  if (window.ROUTER_STANDALONE && CONTROLLER_SILENCE.since !== null) refreshTopologyActivityState();
   try {
     await monitorBeat(() => { if (topology && !topologyPointerDrag) refreshTopologyActivityState(); });
   } catch (err) {

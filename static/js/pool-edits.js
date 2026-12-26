@@ -10,6 +10,7 @@
 // One edit is on its way at a time and the next is made from the answer to it: two sent at once, the page would refuse its own second.
 // So a page left with an edit in that line would lose it, and has the browser ask the person before (`askBeforeLeaving`).
 import { t } from "./i18n.js";
+import { OutputCells } from "./output-cells.js";
 import { ServerOrder } from "./server-order.js";
 import { setTopology, topology } from "./state.js";
 import { isStaleCopy } from "./utils.js";
@@ -72,16 +73,31 @@ export class PoolEdits {
     return [row, this.own.get(PoolEdits.key(pool.id, row))].some((seen) => seen && PoolEdits.still(pool, seen));
   }
 
+  /** The rows `steps` as a person sees them on the board `board`, each with the assemblies behind the model it leads to: they are what stays of a model its
+   *  machine gives another name. */
+  static seen(steps, board) { return steps.map((row) => ({ ...row, cells: PoolEdits.cells(row.output, board) })); }
+
+  static outputs(board) { return (board?.routers || []).flatMap((router) => router.outputs || []); }
+
+  static cells(output, board) {
+    const out = PoolEdits.outputs(board).find(({ id }) => id === output);
+    return (new OutputCells(board).modelOf(out)?.copies || []).map(({ id }) => String(id));
+  }
+
   /** What the rows of `pool` are to a person who saw them as `seen`: each its number, and a row that is another one by now, itself. The number of a row taken away
-   *  goes to the next one added, so a row that leads elsewhere is not the one carried — unless the model it led to is on the board no more: its machine has
-   *  renamed it, and the row followed. */
+   *  goes to the next one added, so a row that leads elsewhere is not the one carried — unless its machine has renamed the model it led to, and the row followed. */
   rows(pool, seen) {
-    const there = (topology?.routers || []).flatMap((router) => router.outputs || []);
-    const renamed = ({ output }) => !!output && !there.some(({ id }) => id === output);
     return pool.steps.map((row) => {
       const was = seen.find(({ id }) => id === row.id);
-      return !was || this.stands(pool, was) || renamed(was) ? row.id : row;
+      return !was || this.stands(pool, was) || PoolEdits.renamed(was, row) ? row.id : row;
     });
+  }
+
+  /** Whether the row seen as `was` leads by now to the same model under another name, by the controller's own rule (machine_rows.rs): the board has the former
+   *  name no more, and every assembly of it serves the new one. A model deleted, whose row another hand gave to another model, is no renamed one (issue #772). */
+  static renamed(was, now) {
+    const serves = PoolEdits.cells(now.output, topology);
+    return !!was.cells?.length && was.cells.every((id) => serves.includes(id)) && !PoolEdits.outputs(topology).some(({ id }) => id === was.output);
   }
 
   /** Whether the pool has `row` still, leading where it led: put onto another model since, it is another hand's work, and not what the person meant. */

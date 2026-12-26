@@ -78,8 +78,8 @@ Setters that exist for exactly this reason:
 The `ui` object (also in `state.js`) holds ~20 flags historically rebound from several features:
 modal open/close flags (`usageStatsModalOpen`, `topologyCloudModalOpen`, `topologyProxyFormOpen`,
 ...), the canvas router ids (`topologyCanvasRouterId`, `topologyRouterDetailId`), usage-stats
-scope/days/edits, `pendingConfirm`, `latestSystemMonitor`, and the per-tick fingerprint caches
-(`_lastActivityFingerprint`, `_lastCloudProvidersKey`). Property writes need no setters. **New
+scope/days/edits, `pendingConfirm`, `latestSystemMonitor`, and the per-tick fingerprint cache
+(`_lastActivityFingerprint`). Property writes need no setters. **New
 flags written from more than one module go here.**
 
 Everything else follows one convention: module-local mutable state lives in the module of its
@@ -118,7 +118,8 @@ history filters in history, the account window's busy flag in cloud.
 
 The fingerprint covers graph identity only: which cards/handles/cables exist and how they connect
 (clients and their agents, hosts and whether their scouts answer, servers with their **phase**,
-GPUs, proxies, the pools with their steps and ports, the stamp of the models list the page holds,
+GPUs, proxies, the pools with their steps and ports, the order the servers', the clients' and the pools' cards stand in (issue #772: the
+last two were only ever sorted here, and an order made in another window was not drawn), the stamp of the models list the page holds,
 on a machine's page what the engines' catalogue calls the engines its models are marked for (issue #760),
 view mode, open modals), and one thing more: what each cell of the machine whose page is open says of its
 failure (`falls`, `CellError.fingerprint` of cell-error.js, issue #764). A scout starts a fallen cell again by
@@ -167,6 +168,20 @@ every loop that takes it (`polling.js`): `MONITOR_PACE` (the board's drawer and 
 Routing, a machine's page, the start watch), `ON_DEMAND_PACE`. A poll that asks only once its last answer came keeps one request on
 its way and has none. A beat of the picture that failed says so (`sayMissed`) only while the page says nothing else: the answer of a press
 stays on the screen, and the next failure says it (issue #772).
+
+**A controller that does not answer** (issue #772). Routing reads three things at three paces, and an answer to any of them is the
+controller's: how long the others go without theirs counts anew from it (`ControllerSilence`, `PollPace.recount`; `polling.js`
+`CONTROLLER_SILENCE`). So a silence is of all of them, `SILENT_MS` (20 s) in a row: a restart of the controller is over sooner, and no
+page says a word of it. A question has to say so — one refused, or a whole beat on its way, 20 s after the first one left without its
+answer (`unheardUntil`): between two questions the controller may be back, and nobody knows. The panel under the board then says since
+when. It is said there alone — a line over the pools would move all of them down, and up again once the controller answers. The page
+stands at the moment the controller fell silent (`PoolBoard.controllerNow`): its marks stay as they were said, and a wait counted on
+would be a guess. Until #772 the marks and the seconds went on as if somebody answered, and only the browser's own «Failed to fetch»
+passed by. The first answer after 10 s of silence (`AWAY_MS`) wakes the other questions, whatever wait their failures brought them to
+(`heard`), or what stands beside it would be old for up to half a minute more; while something is answered all along, what is not keeps
+its wait (#735). One question left without its answer while the others have theirs gives no word of its own.
+That nobody of the caravan answered — no connection, a reading given up, a gateway's page — `api` says by `data: null` on the error; a
+refusal carries its answer, and is said in passing as before.
 
 How a config save becomes visible: POST responses may carry fresh state, and callers tolerate
 both shapes.
@@ -4696,7 +4711,9 @@ off"). The model never says how long its answer is, so the bar ends where the cl
 without a deadline keeps the stripes with no end. A model no request is on finds its slots by the name of its queue on its output (`slotGroup`, which
 the controller gives each output of a cell or of a machine's model — `capacity.slot_groups`; `PoolBoard.slotsOf`): before 1.3.664 an idle
 model's strip said "0 of ?". `chip()` is the model's line ("1 of 1 · 2 waiting", amber while someone waits, nothing while nothing
-happens); `rowWait(pool, row)` the words of a pool's row whose request waits ("waiting · 25 s left"); `html(rowOf)` the queue in
+happens). Every moment in these rows is the proxy's, so the board counts from the controller's clock (`PoolBoard.controllerNow`, `BOARD_CLOCK`), and not
+from the computer's (issue #772): by a clock five minutes behind, a request that leaves in 25 s read "waited 0:00 · 5:25 left". The cables are lit by the same
+clock (`flowNow`). `rowWait(pool, row)` are the words of a pool's row whose request waits ("waiting · 25 s left"); `html(rowOf)` the queue in
 the model's strip — the slots on their clients' scales, each waiting request with its position, "next for the slot" on
 the first, how long it waited and how long is left, a bar on a scale of round steps (`QueueScale`: ticks and labels, minutes or seconds,
 the unit at the end) and a mark of its end — "→ row 2" by the number of the pool's next ready row (`PoolBoard.rowOf`, from the proxy's word
@@ -4707,10 +4724,11 @@ and the facts of the model leave it (pool-board.css): the list
 was a scroller of its own, 112px high — the second of two waiting requests was cut in half over an empty foot, and a scroll went back to
 the top with every reading (1.3.670). A model on no card has no places, and the head «Busy 1 of 1» does not stand over its queue (`stands`, issue #754). Pinned by `test_js_model_queue.py` and `test_js_pool_board.py`.
 
-The messages a person writes on the machine's page (issue #746) are no requests of the entry, so the monitor has no rows of them: `html(…, page)`
-takes what the group's answer says of them (`OnDemand.fromPage`). One being answered is a slot taken — never more than there are — with a row of
-its own, `pb-queue-slot` `data-t-state` = `page`; those that wait are said over the strip, in the place of «Nobody waits» or beside the
-programs' count. The line on the model's card (`chip`) counts the programs' requests alone.
+The messages a person writes on the machine's page (issue #746) are no requests of the entry, so the monitor has no rows of them: the queue takes
+what the group's answer says of them (`page`, `OnDemand.fromPage`; `PoolReading.queue` puts the two together, and the proxy's count of the slots). One
+being answered is a slot taken — never more than there are (`busy`) — with a row of its own, `pb-queue-slot` `data-t-state` = `page`; those that wait
+are said over the strip, in the place of «Nobody waits» or beside the programs' count. The line on the model's card (`chip`) counts both alike (`waits`),
+and its hover says how many of them are messages: until issue #772 it counted the programs' requests alone, and a model two messages waited for said nothing.
 
 - Owns: nothing; the board's `queueDrawn` keeps what each mark holds.
 - Key exports: `ModelQueue`, `QueueScale`, `QueueTime`.
@@ -4721,8 +4739,9 @@ programs' count. The line on the model's card (`chip`) counts the programs' requ
 them"). The head of Routing's Clients column carries `buttonHtml` ("Seen as: own names", or the name that is set), which opens `panelHtml` at the top of the column: the field, and what filling it means. A field
 let go is saved as the proxy's policy (`POST /api/agent-proxies/policy`, `clientName`) as it was typed: the rule of what can be a name is the server's alone (`rust/crates/rules/src/client_name.rs`), so what it refuses
 comes back in its words and the field goes back to what it keeps. The field holds the board's drawing while typed in (`PoolBoard.typing`).
+Saves take turns with those of the queue's fields, for the policy is one (`PoolBoard.savePolicy`).
 
-- Owns: `open` (the field shown), `saving`.
+- Owns: `open` (the field shown).
 - Key exports: `ClientNameSettings`.
 
 ## model-queue-settings.js
@@ -4743,20 +4762,20 @@ the same fields. The words end with how long the clients wait — the timeout to
 queue (`.pb-queue-main`), 340px wide, in a strip 204px tall: measured on the live strip in all twenty languages, the tallest (French)
 ends 14px above the strip's foot, Russian 17px, English 49px. A field let go is saved as the proxy's policy (`POST /api/agent-proxies/policy`), refused before it is sent when it is
 no whole number in bounds; the board then draws with the policy the controller keeps. The fields hold the board's drawing while typed
-in (`PoolBoard.typing`).
+in (`PoolBoard.typing`). Fields let go faster than the answers are saved one after another (`PoolBoard.savePolicy`, issue #772): each when its turn comes, held
+to the bounds of the policy kept by then, and the page is drawn by the answer to the last. Until then the second field was not sent at all, under the first's «Saved».
 
-- Owns: `open` (the fields shown), `saving`.
+- Owns: `open` (the fields shown).
 - Key exports: `ModelQueueSettings`.
 
 
 ## server-order.js
 
-The server cards — the machines and the pools — are one list in the operator's order (2026-10-04;
+The server cards — the machines and the cloud accounts — are one list in the operator's order (2026-10-04;
 until then the machines always stood above the cloud). Since 2026-10-11 the main board shows the
 machines apart, under Machines (board-view.js), and since 2026-10-12 the pools stand in Routing
 (pool-board.js) in their own order: the main board has no list under Pools, and nothing binds this
-class on it any more. What follows about the pools' cards, `#topologyCloudProviders` and
-`#boardServerCards` describes code no page draws until it is removed with the old Routing. `ServerOrder`
+class on it any more. The column of the pools' cards went with their code (#772). `ServerOrder`
 keeps that order and places by it. The order lives on the controller (`POST
 /api/topology/server-order`, read back as `topology.layout` — `serverOrder` and `serverOrderRev`,
 `rust/crates/admin/src/board_layout.rs`), so every browser and account sees the same board.
@@ -4767,30 +4786,23 @@ corner of the only card read as a broken control (2026-10-08).
 - One rule places everything: `rank(key)` is a card's index in the stored order, and a card the order
   does not name stands after the named ones, in the order the lanes draw it (the machines as their
   scouts came, then the cloud). Nothing stored — every card ranks the same, and the board looks as it
-  did before. The board's cards and Routing's Servers groups (`renderServersBlockHtml`, routers.js)
-  are both placed by it; a pool's row in Routing stands where its card stands (the key is
-  `cloud:<pool id>`).
-- The two lanes stay two containers (`#topologyLlamaServers`, `#topologyCloudProviders`): their
-  listeners, delegates and tests address them. The list is `#boardServerCards`, a flex column over
-  both with `display: contents` on the lanes; a card's place is its inline `order`
-  (`attrs(key)` — `data-server-card` and `style="order:N"`, stamped by the renderers; `apply()` moves
-  the cards a new order names without a repaint). What is not a card — the "no pool yet" card,
-  the strip of accounts in no pool — stands after the cards (`PoolCards.LAST`; "+ New pool" is in
-  the lane's head, the lane's main action). Named deviation: Tab and a
-  screen reader follow the DOM (the machines, then the cloud), not the order on screen.
+  did before. The machines' cards and Routing's Servers groups (`renderServersBlockHtml`, routers.js)
+  are both placed by it (the keys are `node:<machine>` and `cloud:<account>`).
+- A card's place is its inline `order` (`attrs(key)` — `data-server-card` and `style="order:N"`, stamped by the
+  renderers; `apply()` moves the cards a new order names without a repaint). Named deviation: Tab and a
+  screen reader follow the DOM, not the order on screen.
 - A card moves by the ↑ and ↓ buttons first in its head (`controls(key, name)`), one place a click,
   and the page scrolls with the card so the button stays under the pointer for the next click. There
   is no drag: the operator could not reach a place a screen away (neither a wheel nor a trackpad
   scrolls while the browser drags) and said the arrows are enough (2026-10-04). `apply()` disables the
-  first card's ↑ and the last card's ↓, and a lane drawn on its own asks for it again. A step saves
+  first card's ↑ and the last card's ↓. A step saves
   the whole list as it will stand. A save shows the order at once and sends it; while one is on its
   way the newest order waits for it; a refusal (a viewer account) is said in a toast and the cards go
   back to what the controller holds. The revision keeps a poll that left before a save from putting
   the old order back.
 - The order is part of the board's structure fingerprint, so a new order rebuilds Routing's
   panel.
-- Owns: `SERVER_ORDER` (held order and revision, the order on screen ahead of the controller). Bound
-  once in main.js on the static list.
+- Owns: `SERVER_ORDER` (held order and revision, the order on screen ahead of the controller).
 - Key exports: `ServerOrder` (`key`, `clean`, `moved`, `stepped`, `rank`, `sorted`, `attrs`, `controls`,
   `apply`, `save`, `step`, `bind`), `SERVER_ORDER`.
 
@@ -5245,11 +5257,10 @@ head through `machinePageView` with the board's owners) and `scripts/test_js_rem
 
 ## cloud.js
 
-The cloud under Pools: the pools' lane (drawn by `PoolCards`, pools.js), the window that adds
-a step or a pool (`PoolStepDialog`, pool-step-dialog.js), and the accounts their steps stand on — the
-provider picker, the account window and the sign-in by a one-time code. Since 2026-10-12 the main
-board has no Pools lane: `renderTopologyCloudProviders` finds no lane and draws nothing, and no page
-opens the step window. The provider picker and the account window serve the main board's providers
+The cloud accounts the pools' rows stand on — the provider picker, the account window and the sign-in by a
+one-time code — and the window that adds a step or a pool (`PoolStepDialog`, pool-step-dialog.js), which no page
+opens since 2026-10-12. That day the pools left the main board for Routing; the lane they stood in there, a card
+for each pool, was drawn into a place no page had until #772 took its code away. The provider picker and the account window serve the main board's providers
 (provider-glances.js): "＋ Add cloud provider" opens the picker, whose tile puts a provider on the board
 as an empty block (`pickCloudProvider` → `addBoardProvider`, `POST /api/board-providers/add`); the
 "＋" in a block connects an account of it (`connectAccount`: a subscription goes straight to its
@@ -5258,19 +5269,12 @@ until renamed — a key provider opens the new key's window); an empty block's �
 (`removeBoardProvider`, 409 while an account stands under it); ⚙ opens an account's window. Routing
 sets no account up (2026-10-12).
 
-`renderTopologyCloudProviders` hands the pools, accounts, the proxy's word (`topology.poolsRuntime`)
-and the ports to `POOL_CARDS`, and wires the pieces only this module reads: a step's limit bars with
-the step's own switch levels (`subscriptionUsageHtml(owner, { step })`, usage-stats.js), the saved
-resets (`SubscriptionResetCards`), the step model's share of the spend (`cloudStepSpend` — the cost
-at API prices, `cloudMoney`, or the request count, never "$0"), what a key account's provider says
-about it (OpenRouter its key's limits, the OpenAI API its spend, DeepSeek its balance: `KEY_REPORTS`), the breaker's tripped endpoints and
-the routed errors. The lane redraws when its key moves: the accounts, the pools, the readings, the
-ports — and the proxy's word as `poolsRuntimeKey` says it, which drops the second a choice was made
-(a lane redrawn on every request took the tooltip from under the pointer). Live sync calls it on
-every tick (topology-render.js), so "Serving now" and the reasons follow the proxy between full
-renders. It waits while a switch-level slider (`switchDrag`) or a rung (`POOL_CARDS.inFlight()`) is
-in the operator's hand, and while the pool's name or window field has the focus. Its clicks and
-changes are delegated from the lane's permanent container (`bindCloudCardDelegates`), once.
+What a key account's provider says about it (OpenRouter its key's limits, the OpenAI API its spend, DeepSeek its
+balance: `KEY_REPORTS`) stands in the account's window, each with a ↻ that reads it again (topology-dnd.js, `refreshUsageReading`).
+The window is drawn with the page, so a reading that lands while it is open draws the page (`READING_LANDED`), or
+waits for the field in the hand; until #772 the window said "loading limits…" until something else moved, and its ↻
+were heard by the pools' lane alone. The breaker's tripped endpoints (`cloudApiIssuesHtml`) stand on the account's row and
+on its card in Routing; "retry" on the row is `retryCloudApi`, and on the card the Routing page's own save.
 
 "+ New pool" in the head of Pools opened the step window for a pool that did not exist yet, and
 "+ Add step" on a card for that pool; both went with the lane (2026-10-12). Connecting a new
@@ -5324,11 +5328,10 @@ The codex `client_version` the caravan sends to chatgpt.com (and where it came f
 ⚙ — in a subscription account's window (`codexVersionHtml`), not on the card (variant A); no line
 when it is unknown. `isSubscriptionAccount` is the one test for a ChatGPT subscription account.
 
-- Owns: `topologyCloudBusy`, `ACCOUNT_RETURN`. The lane's singletons moved to their owners (issue
-  #208): `POOL_STEPS` in pool-step-dialog.js, `POOL_CARDS` in pools.js, `RESET_CARDS` in
-  subscription-resets.js — cloud.js imports them and re-exports `POOL_STEPS` / `POOL_CARDS` under the
-  same names, so the page calls them where it always did.
-- Key exports: `renderTopologyCloudProviders`, `renderPoolStepDialog`, `poolsRuntimeKey`, `POOL_CARDS` (re-export), `POOL_STEPS` (re-export), `ACCOUNT_RETURN`, `AccountWindowReturn`, `openCloudPicker`, `openCloudAccountModal`, `finishCloudAccountWindow`, `closeCloudProviderModal`, `cloudAccountWindowState`, `cloudProviderName`, `cloudAccountIconHtml`, `cloudDeleteWords`, `cloudPrice`, `cloudMoney`, `cloudStepSpend`, `saveCloudAccount`, `startCloudOauthLogin`, `pollCloudOauth`, `cancelCloudAccountWindow`, `deleteCloudAccount`, `isSubscriptionAccount`, `codexVersionHtml`, `drawLane`, `drawBoard`.
+- Owns: `topologyCloudBusy`, `ACCOUNT_RETURN`. The step window's singleton stands with its class (issue #208):
+  `POOL_STEPS` in pool-step-dialog.js — cloud.js imports it and re-exports it under the
+  same name, so the page calls it where it always did.
+- Key exports: `renderPoolStepDialog`, `POOL_STEPS` (re-export), `ACCOUNT_RETURN`, `AccountWindowReturn`, `openCloudPicker`, `openCloudAccountModal`, `finishCloudAccountWindow`, `closeCloudProviderModal`, `cloudAccountWindowState`, `cloudProviderName`, `cloudAccountIconHtml`, `cloudApiIssuesHtml`, `retryCloudApi`, `cloudDeleteWords`, `cloudPrice`, `saveCloudAccount`, `startCloudOauthLogin`, `pollCloudOauth`, `cancelCloudAccountWindow`, `deleteCloudAccount`, `isSubscriptionAccount`, `codexVersionHtml`, `drawBoard`.
 
 ## unread-lists.js
 
@@ -5366,13 +5369,15 @@ many accounts; each account a row — its name and whether it can serve, a signe
 small "↺ N" (`SubscriptionResetCards.chipHtml`, a button while a saved reset can be spent: the window
 of choice is the one place one is spent) and ⚙, then its windows as last read — no ⟳: they are read
 when the page loads and again when it is come back to after a minute — or an API key's spend through
-the caravan — and, under it, the credit left when the operator typed one (`CreditLeft`, credit-left.js, below) —
+the caravan (a plan with a flat monthly price says in the hover that the plan covers it, as a subscription's does) — and,
+under it, the credit left when the operator typed one (`CreditLeft`, credit-left.js, below) —
 and a tripped endpoint when there is one ("API issues", `cloudApiIssuesHtml`: the endpoint, its state, the reason said
-whole — under the name when the card is narrow, "retry" at the end of the line; 1.3.571, the owner: "on an error the
+whole — under the name when the card is narrow, "retry" at the end of the line, which lets the endpoint be called again:
+`retryCloudApi`; 1.3.571, the owner: "on an error the
 labels run off to the right, past the screen" — the grid of cards has one column that may shrink, `minmax(0, 1fr)`,
 and the reason may break anywhere: test_board_cards_fit_css.py). The rest about an account stands in its window
 (cloud.js). Never its models: Routing has them. No provider — the line that says so.
-`mount(container)` draws into `#boardProviderCards`, binds the "＋"s, ✕, ↺, ⚙ and the plan-limit banner's ▸ once on the column,
+`mount(container)` draws into `#boardProviderCards`, binds the "＋"s, ✕, ↺, ⚙, "retry" and the plan-limit banner's ▸ once on the column,
 and registers once on `READING_LANDED`: a reading that lands draws the blocks again, then the cables
 (their ends moved when a block grew).
 A row's status says whether the account can serve now (`stateOf`, issue #80): a subscription whose last reading says OpenAI
@@ -5463,8 +5468,9 @@ reading and works out nothing of its own; `POOL_BOARD` is the page's one board, 
   source blocks is ticked and cannot be unblocked by itself ("blocked with Box"). A model blocked for the client that one
   of its pools still calls says so ("Its pools still call it: …"): the pool works whole (the owner's choice "а"). A key
   the board no longer has stands apart, to be taken off. Each tick is saved at once (`toggleDeny`,
-  `POST /api/consumers/deny`, the whole list), the board drawn with the answer and the box keeping the keyboard's focus;
-  not read — the window says so, not an empty list.
+  `POST /api/consumers/deny`, the whole list), the board drawn with the answer and the box keeping the keyboard's focus.
+  The list is made when the edit's turn comes, from the one the client has by then, so of two boxes ticked faster than the answers both stand (issue #772);
+  a box not answered yet is drawn as it was left (`ticks`). Not read — the window says so, not an empty list.
 - **«Напрямую»** (`StraightBlock`, pool-rows.js; `data-pb-direct-block`; option В2) — the first block of the pools' column, and not pinned
   there (the owner, 2026-11-06: it is always the top block, and the reader block stands directly below it): a row for each
   model a client calls by its own name, without a pool, while such a request runs or ran
@@ -5494,7 +5500,8 @@ reading and works out nothing of its own; `POOL_BOARD` is the page's one board, 
   card wears the marks, or a quiet "?" while nobody said it (`workChipHtml`). A subscription's and an
   Anthropic key's or a DeepSeek key's models — their type says it (`modelJobs.fixed`) — and a controller that says
   nothing of words get neither.
-- **Pools** — each pool a card (`PoolCard`, pool-rows.js): its name in place (saved on change, the pool cards' `save`), ✕ for its
+- **Pools** — with none, how to make one, and how to cable it where there is a model to cable it to (`modelsThere`, issue #772: a new Caravan
+  advised to carry a model from a column that had none); each pool a card (`PoolCard`, pool-rows.js): its name in place (saved on change, the pool cards' `save`), ✕ for its
   deletion (the pool cards' `remove`: what holds it, where it goes); its last switches (🕘 until 1.3.532),
   its settings and its "＋ row" are in the panel below (1.3.533, pool-panel.js). Its rows in order (`pool-ladder`, carried by ⠿ — StepCarry, the order saved by the
   pool cards' `sort`), each of three kinds: a subscription's model with its account, a machine's model or an engine's
@@ -5519,7 +5526,7 @@ reading and works out nothing of its own; `POOL_BOARD` is the page's one board, 
 - **Models** — the accounts' and machines' cards, each in its seat with a grip, in the order `topology.layout.serverOrder` keeps for them
   (1.3.683: `PoolBoard.sources`, a `ServerOrder` of its own, read at every drawing so a poll older than a save does not put the old order
   back; `ORDERS.models` merges the carried order into the whole list, and the cards the column does not show keep their places). A model or a source blocked for some clients says for whom, in the colour of a refusal: "⊘ Bot" on a
-  machine's model or an account's model (`closedBy`, `PoolParts.closedHtml`, `PoolParts.denyKey`: `out:<output>` → `model:<output>`, `acc:<a>/<m>` →
+  machine's model or an account's model (`EntryClients.closedBy`, `PoolParts.closedHtml`, `PoolParts.denyKey`: `out:<output>` → `model:<output>`, `acc:<a>/<m>` →
   `model:acc:<a>/<m>`), on an account's or a machine's head for the source whole (`PoolParts.hostsOf`: the machine a card's outputs
   stand on), the clients named in its hover (the owner, 2026-10-27, of the mockups: "closed to: SpiderMonkey"). Until
   1.3.675 the models a built-in client sees carried its kind's mark (OW, OC); every client sees every model now, and a mark
@@ -5584,7 +5591,7 @@ a place asks of the controller one rule (`PoolBoard.ask`), the same for a cable 
 along as `nameAfter` — a pool under the board's name takes it (`rust/crates/admin/src/cloud/pool_edits.rs`). A "＋" row (`data-pb-grab`) is pressed
 anywhere: its cable leaves from its dot all the same. Near an edge of the board's box the cable leans on it (`edgeLean`,
 56 px) and the board scrolls under it frame by frame (`lean`, `scrollStep`), the page when the board is at its end. Dropped
-elsewhere, cancelled or let go by Esc, it sends nothing; the click that ends a carried cable is swallowed (`swallowClick`). A
+elsewhere, cancelled or let go by Esc, it sends nothing; the click that ends a carried cable is swallowed (`OwnClick`, step-carry.js). A
 press that does not travel is a click: a click on an output opens **the chooser** (`openChooser`) — the places its cable can
 go (`choices`: a row's models — `targets`, the accounts' models on their cards and every machine's cells — a model's own new
 pool first, then the pools), each with its line; where a cable goes now — for a row, every model its pool holds — ticked and
@@ -5592,6 +5599,11 @@ disabled; a search over them (`found`, at most 60, the rest counted); Enter pick
 it. It stands under the output in the board's scrolled box (upward when there is more room above), put in without drawing the
 board anew (`showChooser`). A cable that cannot be placed is named in `drops`; one whose end is missing for a known reason —
 a row whose model is gone (said on the row), a port that is no client of the entry — is not (`quiet`).
+
+A drawing never lands under a hand that holds something: a cable, a card, a level's handle, a field typed in (`busy`, `unsent`) — and, since
+issue #772, any button of the page that is down (`pressed`). The answer to a carry comes a moment after it, and by then the person may be
+pressing the next button: drawn anew, that button was another element when it was let go, and its click never came. The page knows the
+answer at once (`know`) and draws it when the hand is empty (`rested`); nothing says of every press that it ended, so it looks again every 60 ms.
 
 The panel below (1.3.532, `pool-dock.js`, `PoolDock`; of three mockups the owner chose "details in a
 strip below", 2026-10-13): the last thing in the board's box, under the columns in the flow, of one height whatever it says and always
@@ -5603,8 +5615,10 @@ details (`dockDetailsHtml`). It is one of the parts of the page that live (pool-
 `lightPath` and on the monitor's beat, and one that would read the same is left alone, so a field typed in it keeps its focus. A pointer that left
 the cards leaves the last one's words there for 300 ms (`point`, `PoolDock.LINGER`): the gap between two cards does not flash the hint. With nothing
 chosen it says what to do and, on a line under it, what the marks of the page mean (`PoolDock.KEY`, issue #754); a board with no machine and no account
-says where to begin. Only a pinned panel takes the pointer: any other is `inert`. To use a
-control in it, click the card first (it pins; Esc lets go). A client's details are its two GET questions, "Test as the client" and
+says where to begin. While the controller does not answer, a line over all the panel says so, and since when (`oldHtml`, issue #772): the panel keeps
+its height and the line takes its room inside; with nothing chosen it stands instead of what to do, or a phone would have no room for the marks.
+Only what the panel says of a pinned card takes the pointer: of any other it is `inert`. The place of that line never is, so a screen reader is told
+when its words come. To use a control in the panel, click the card first (it pins; Esc lets go). A client's details are its two GET questions, "Test as the client" and
 its errors, in one wrapper that carries its id (`display: contents`), so every handler finds the client
 by `closest("[data-pb-client]")` as it did on its card. A pool's and a machine's model's are drawn by modules of their own (pool-panel.js,
 model-panel.js, below). An empty pool keeps its "＋" on its card: it is all it needs there. A row of «Напрямую»
@@ -5612,7 +5626,8 @@ is about its model (`PoolDock.aim`: `direct:<pool>` → the model's details). A 
 (1.3.534, `modelDetailsHtml`) has the account's two limit bars with the model's own
 levels and their handles — pressing a handle in the panel holds the board still as it did on the card
 (`switchDrag`) — and, under each bar, when its window resets (1.3.541: the card's meters say it in their hover only); one of an
-account with no limits to read, its state in words. A client's card is a name, a key, how many models it sees
+account with no limits to read, its state in words. Where the panel has no room for a second column of them (issue #772) the limits stand in one
+column and it scrolls. A client's card is a name, a key, how many models it sees
 and a badge "⚠ N" (`missBadge`: how many times the lines it keeps say it was refused, "+" when lines were
 cut off); the entry's address stands once under the column's head (`entryHtml`, with its ⧉).
 
@@ -5737,19 +5752,22 @@ alone, and said «assembly off» of a model that starts by itself and of one tha
 
 `ModelState.look` is decided from three voices: the machine's scout (output-cells.js: its process stands, starts, failed, is stopped), the answer of
 the on-demand groups (on-demand.js: whether a request brings it up) and the monitor (who waits in its queue, a few seconds before the groups' answer).
+That its process stands is the scout's word; that a request reaches it is the group's: `live` is a standing one whose mark is `open`. Held by its group, it
+gives its card up — also the card outside the group it was added from, which no lane of the group names — or has just come up (issue #772). The groups
+are read every 5 s, and a small model is up sooner: a run that began after that reading (`heard`) has just come up, whatever they said before it.
 
 | look | when | what a request gets |
 |---|---|---|
 | `live` | it stands on its card | an answer at once |
 | `held` | parked: its group is on, it is off the cards | it comes up by itself |
 | `ask` | parked, and a request waits for it already | the same |
-| `up` | it is on its way to the card | waits for it, in a group; outside one its engine may refuse until it is loaded |
-| `down` | it gives its card up to another of its group | waits, it is parked next |
+| `up` | it is on its way to the card; or it fell, and its machine starts it again: it said so (`crash.retryTry`), or has not looked at the fall yet (`justFell`, 2 s) | waits for it, in a group; outside one its engine may refuse until it is loaded |
+| `down` | it gives its card up: to another of its group, or a card outside the group it was added to | waits, it is parked next |
 | `ending` | its group was switched off, it still ends its answers | a refusal |
 | `bar` | it is outside the group on whose card it stands, and the group is on | a refusal |
 | `bad` | its start failed, and requests are refused for a while (`waits.retryAt`) | a refusal |
 | `again` | the same, and the while is over; or it fell, and its machine does not raise it by itself: its group has no place for it now (`crash.refused`, #755) | it is tried again |
-| `dead` | nobody tries it again by itself: `retryAt` is null (`place.why` `failed`), no card takes it (`cardFit.words`), or it fell outside every group and its machine gave up | a refusal |
+| `dead` | nobody tries it again by itself: `retryAt` is null (`place.why` `failed`), no card takes it (`cardFit.words`), or it fell outside every group and its machine gave up, or its start came to no process | a refusal |
 | `unsure` | it fell, its machine does not raise it, and the groups did not read: one of them may raise it by a request | nobody knows |
 | `goff` | its group is off | a refusal |
 | `off` | it is in no group and does not run | a refusal |
@@ -5780,7 +5798,8 @@ names stand in it always, the rest fold under one button. A silent machine has i
 «Включить» of a group that is off is the press of the machine's page (`GroupSwitches` over on-demand-view.js `switchGroup`), with its refusal and the two
 ways out of one that an assembly outside the group caused (`OnDemandList.recover`): the drawer of the machine's page draws neither since #737. A refusal is
 over once the group came on, by whoever's press. An assembly taken in from here may wait for its machine first, or be refused at the end of that wait (#763):
-the tile says it by its name in the words of the machine page's row (`OnDemandJoin`), and the press that ends it is on that page. Pinned by `test_js_pool_tiles.py`.
+the tile says it by its name in the words of the machine page's row (`OnDemandJoin`), and the press that ends it is on that page. The name stands in a
+`<bdi>`: the line begins with it, and an Arabic one is still written from the right (#772). Pinned by `test_js_pool_tiles.py`.
 
 - Owns: `GroupSwitches.views` — a view of the groups for each machine: the press on the wire, its refusal, its ways out.
 - Key exports: `MachineTiles`, `CardTile`, `ModelRow`, `TileCard`, `GroupSwitches`.
@@ -5794,7 +5813,8 @@ triangle (`next`), the mark, the card it stands on (its machine too where the pa
 neither live nor parked. One that does not start says nothing but its red mark (#737). `PoolTarget` is the same without a row: a model of «Напрямую».
 
 `PoolCard` draws the pool, `StraightBlock` «Напрямую», `ProxyLine` the line over the pools while the proxy is silent: then nobody knows who answers and
-no triangle stands. A pool that nobody would answer says so in its head. Pinned by `test_js_pool_rows.py`.
+no triangle stands. Of a controller that does not answer nothing is said here (issue #772): the panel says it, and the marks and the triangles stay as they
+were said last. A pool that nobody would answer says so in its head. Pinned by `test_js_pool_rows.py`.
 
 - Owns: nothing.
 - Key exports: `PoolTarget`, `PoolStep`, `PoolSteps`, `PoolCard`, `StraightBlock`, `ProxyLine`.
@@ -5810,8 +5830,9 @@ answers (`ModelState.serves`), as the model's tile does. While the proxy is sile
 
 `PoolPanel`: each row of the pool with its mark, its name, its card and one phrase of what the pool's next request does here (`RowPhrase`): it takes it,
 the request comes here if row N refuses, the pool passes it over and why. Beside the rows a new row to pull onto a model, the pool's settings and the
-history of its switches. The controller's words on a row — `ready`, `busy`, `switch`, `probe`, `unread` — let a request go there; every other one is why
-it is passed over (`PoolStep.FIT`). Both are pinned by `test_js_pool_panel.py`.
+history of its switches. The controller's words on a row — `ready`, `busy`, `switch`, `probe`, `unread`, `unreached` — let a request go there; every other
+one is why it is passed over (`PoolStep.FIT`). A row whose provider takes no connection (`unreached`, #772) says «Unavailable», and in the panel that a
+request comes to it if the row before it does not answer. Both are pinned by `test_js_pool_panel.py`.
 
 - Owns: nothing.
 - Key exports: `ModelPanel`, `PoolPanel`, `RowPhrase`.
@@ -5841,47 +5862,11 @@ A pool is what an agent's cable goes to (the operator, 2026-10-10): an ordered c
 one account with ONE model and, on a ChatGPT subscription, its own switch levels on the 5H and WEEKLY
 windows. The proxy takes the first step that fits and moves on for limits only — the step's level,
 429, 402, 401 (`rust/crates/proxy/src/pool_steps/mod.rs`), and on a failure before the first byte (a 5xx, a failed connection). Another
-model is another pool. `PoolCards` draws each pool as its own card under Pools and acts on it.
+model is another pool. `PoolCards` is what is done to a pool: saved, put in another order, deleted. Routing's board draws the pools
+(pool-board.js) and asks it. It has its name from the cards it drew on the main board until 2026-10-12.
 
-The card owns its whole top (`head()`): the card's ↑ ↓ in the list under Pools and the pool's mark
-(stacked layers — a pool is not one provider), the pool's **name as the title itself** (an input that
-reads as text, saved on change), and beside it on the same line the last request (`lastHtml`:
-"Last request: <account> · <model> · HH:MM"; the pool's own refusal with its time, "refused — no step fits"; "No request yet" when the
-proxy has no word for the pool; "The proxy is silent" without its fresh word). There is no mode
-switch — the pool serves by its order alone — and no fold: the card is always open (the operator,
-2026-10-11, both). Then the steps: one `rung()` per step, a card of its own ringed when it serves,
-joined by a slim line "Next, when this step reaches its switch level or a limit". A rung's head is
-its number (inside the step: the column of numbered circles on a spine beside the cards went the
-same day, for room), the grip, the account (its icon, name and the status pill), the model on its own line with its price, a ⚠ when the
-provider no longer lists it, the account's mailbox; and the tools: the saved resets as a button
-(`chooseReset` — the one door to a spend; `↺ ?` with the reason when the count could not be read,
-`meta()`), the step model's spend, the limits' ↻ and the fold. A subscription with a sign-in draws
-its limit bars under the head with the step's own levels; one without reads nothing — a read would
-only draw "unavailable". A step shows its bars — the serving one too — only while the pointer is
-on it, a control in it has focus or it is opened (a CSS rule in modals.css, pinned by
-test_js_pools.py; the operator, 2026-10-11). Under the fold: Enabled (off takes the step out of the
-order), ↑ ↓, ⚙ (the account's window — the original's for a legacy TEST alias) and ✕ (`removeStep`,
-asked first; the account stays connected), then what a key's provider says, the account's 30-day
-spend line and its errors. The saved resets are no longer listed there (1.3.464): the counter's
-window lists them.
-
-The status pill (`status()`): serving only on the proxy's word; an account without its sign-in or key
-says so before the proxy does;
-otherwise the proxy's reason through `REASONS` — every reason `rust/crates/proxy/src/pool_steps/rows.rs` gives has its words, and
-an unknown one is "unavailable", never a guess. The word follows an edit (1.3.547; the owner, 2026-10-14:
-he carried luna above sol and "did not see it become the active one"): the proxy decides a pool again within
-a second of its file changing (`PoolWatch`, docs/backend-proxy.md), so the step carried to the top is the one
-marked serving at the board's next beat (1.5 s) — with no request, and still on the proxy's word.
-
-The foot (`foot()`): "+ Add step" across the card, dashed — an empty place at the end of the order —
-then one bar with the switches of two parts shut until opened (`partHead`, `shown`) — **Pool settings**
-and, once the proxy has switched the pool's steps, **Switch history** — each opening as a panel under
-the bar: the window the pool states to its clients, blank for "not stated", "use the smallest window
-its steps' models report" (`contextAuto`) and **Delete pool**; the last five switches (`events()`).
-These cards are not drawn since 1.3.486: Routing's pool card opens the same settings (pool-board.js). An empty pool draws only what it is and its two ways on:
-"+ Add a step" and "Delete pool". No pool at all: one card that says what a pool is, with "+ New
-pool". Accounts that stand in no step are listed after the pools (`looseHtml`) with their ⚙ — never
-out of sight.
+`REASONS` are the words of the proxy's reasons and their looks: every reason `rust/crates/proxy/src/pool_steps/rows.rs` gives has its words, and
+an unknown one is "unavailable", never a guess (pool-step.js says them on a row).
 
 `remove(poolId)` reads what leads to the pool from the controller (`GET /api/pools/refs`); when it
 cannot say, the pool stays. With nothing leading there the question is plain; with cables or rules
@@ -5894,16 +5879,11 @@ settings or of its rows' order is `save(poolId, change)`: `POST /api/pools/save`
 (`PoolCards.payload`: the level reached, the ports, the reading's time stay on the board) and, beside it, its version.
 `change(pool)` says the fields of the pool as it stands when the edit's turn comes, or null where the edit means nothing there
 any more; a pool that says all of it already (`PoolCards.says`) is not sent. The order changes by carrying a step by its grip
-(step-carry.js; `sort(poolId, ids, from)`: the order the carry left, and the one it began from) or by ↑ ↓; the pools' own
-order is `sortPools(ids, from)`. While a step is carried, lands or its order is
-saved, the lane is not rebuilt (`inFlight()` asks the carrier). The lane's own pieces — the lead, a
-provider's icon, the bars, resets, the spend — are callbacks set by cloud.js, so the card does not
-know where they are read. The card's CSS (modals.css, `.subscription-pool`, `.pool-*`) sets every
-size itself: the global control sizes made the earlier card heavy.
+(step-carry.js; `sort(poolId, ids, from)`: the order the carry left, and the one it began from); the pools' own
+order is `sortPools(ids, from)`.
 
-- Owns: the open steps (`open`), the open parts (`shown`); `carry` is the lane's StepCarry; `edits` its one PoolEdits; the lane's
-  one `POOL_CARDS` singleton, built here after the class (issue #208) and re-exported by cloud.js.
-- Key exports: `PoolCards`, `POOL_CARDS`.
+- Owns: `edits`, its one PoolEdits; the pools as last read (`pools`, `board`).
+- Key exports: `PoolCards`.
 
 ## pool-edits.js
 
@@ -5921,7 +5901,9 @@ pool over what had come since, without a word.
   nothing is said, and the answer is this word, not null: null puts a carried row back, and the carry after it would be counted from an
   order nobody keeps.
 - **Or not at all** (`staleCopyNotSaved`): the pool or the row is gone, the row leads elsewhere, the rows stand in another order,
-  or the second try is refused as stale too. The page draws what there is. Any other refusal is said in the controller's words.
+  or the second try is refused as stale too. The page draws what there is. Any other refusal is said in the reader's language where the
+  controller names a key with it (utils.js `refusalSaid`), else in the controller's own words. Those a person meets on Routing have their
+  keys (issue #772): a name taken, a model a cable leads to, a viewer's account.
 - **A page left too soon has the browser ask** (`askBeforeLeaving(win, hands)`, `beforeunload`; the words are the browser's own): an
   edit that waits for its turn is lost with the page. It is asked about where one waits — here (`unanswered`) or in a hand that carries,
   which first sends what it still held back (`StepCarry.leave`) — and where the one on its way has had no answer for longer than `LATE`
@@ -5940,8 +5922,11 @@ bring another window's order while the card is in the hand: the page then says t
 
 A row's number is not the row: the controller gives the number of a row taken away to the next one added. So `rows(pool, seen)` asks
 where each row leads before an order is laid on them: one that leads elsewhere than the person saw is another row — it keeps its place
-as one that came since, and a carry of it is not saved. A model its machine renamed is the same row still: the board has the model it
-led to no more.
+as one that came since, and a carry of it is not saved. A model its machine renamed is the same row still, and it is known as the
+controller knows it (`MachineRows::renames`): the board has the model the row led to no more, and the model it leads to now serves every
+assembly the former one had. So what is remembered of a row the person saw is where it led and which assemblies served it then
+(`PoolEdits.seen(steps, board)`). A model that is gone says nothing of itself: a model deleted, its row given to another one, was taken
+for a renamed one until issue #772, and the carry went to a row nobody carried. Where no assembly was known, the row is another one.
 
 - Owns: the turn (`last`), how many edits have no answer (`unanswered`), when the request of the one on its way went (`sentAt`) and the
   rows this page has cabled (`own`).
@@ -5984,6 +5969,9 @@ A quick hand's carry counts as any other (issue #764; 50 quick carries of a row 
   where, not the list it made). The words of the refusal are the caller's; a throw is named in the console besides.
 - **A finger** carries by a grip that says `touch-action: none` in its styles: without it the browser takes the finger for
   scrolling and cancels the carry.
+- **A click made at once after a carry is the person's** (issue #772; `OwnClick`, for a card as for a cable). A browser may send a click
+  of its own as the pointer is let go: it comes with that or not at all, so the next press ends the wait for it, and a click no pointer
+  made is never taken for it. Until then the first click within 0.4 s of a carry was lost, whatever it was on.
 - **The page is left** (`leave()`, issue #762): what was let go is told at once, not when the glide or the keyboard's 700 ms are over, and
   the answer is whether an order still waits in `changes` for its turn. That one is lost with the page, so its caller has the browser ask
   (pool-edits.js).
@@ -6000,7 +5988,7 @@ waits: there the caller draws what it held back. The module imports nothing, and
 ## pool-step-dialog.js
 
 "+ Add step" and "+ New pool": one window, two errands (`PoolStepDialog`). First the account — one
-already connected (each says how it signs in, or that it does not), or "+ Connect a new account",
+already connected (each says how it signs in, that it does not, or that the keys are not read), or "+ Connect a new account",
 which steps the window aside (`away`) while the account window is open and brings it back with the
 new account chosen (`connectNew` / `back`). Then ONE model, from the list the controller last fetched
 (`GET /api/cloud-accounts/catalogue`): chat models first, the rest under their own line, a window
@@ -6182,17 +6170,21 @@ the bars as last read and marks them as being read — a light runs along them, 
 `aria-busy` on the panel — until the answer lands; it is forced past the "good data held" refusal but
 never past a read in flight. The first read, with nothing to show, draws a spinner and "loading
 limits…" (`sub-usage-loading`). Until 1.3.463 a refresh forgot the reading first, and the bars
-vanished from the card until the answer came. A step's fold carries its account's "⇄ 30 days via the caravan" line
+vanished from the card until the answer came. An account's row carries its "⇄ 30 days via the caravan" line
 (`proxySpendHtml`): requests, tokens and the total at API prices (cents below a hundred dollars, `Money.dollars`, money.js — it used to be whole
 dollars, and said "≈ $0" for $0.07), its hover saying on a
 subscription that the subscription covers it. A model the price table does not know is named, never added in as $0
 (`SpendCost`, issue #79): "API price unknown: <models>" when no request had a price, "≈ $12 at API prices, without
 <models>: price unknown" when some had — the controller counts each model's requests with no price (`byModel[].unpriced`).
-The step's own model share stands in the step's head
-(`proxySpendOf` → `cloudStepSpend`, cloud.js). A limit bar's number says it is what is left, "49% left" (issue #81).
+A limit bar's number says it is what is left, "49% left" (issue #81).
+A window is named by the page, in its language (`LimitWindow`, limit-window.js, #772): in full where there is room — "Weekly limit",
+"5h limit", "resets Jan 29 10:00 AM" on a model's bars, in the hovers and in the banners — and by its length alone on a small meter and in
+the levels' words, "5h", "7d", in the language's own short units (`Counting.span`). The controller's answer carries the same name as one
+English line, `label`: it is a meter's `data-t-id` and is never shown. Only a window of exactly seven days is weekly. The QwenCloud
+cabinet's windows are credits, named by `CreditWindow` beside it.
 
-A subscription step's limit bars carry the step's two levels (`subscriptionLimitRowHtml(id, lim,
-step)`; the operator, 2026-10-11): ▲ the stop under the bar, red, and ▼ the switch over it, yellow
+The limit bars of a subscription's model in Routing carry the model's two levels (`subscriptionLimitRowHtml(id, lim,
+step)`; the operator, 2026-10-11; one level in every pool that names the model since 1.3.486): ▲ the stop under the bar, red, and ▼ the switch over it, yellow
 (the owner, 2026-10-12, in place of the emoji of the day before) — each a triangle pointing at the bar,
 worn as a range input's thumb (an SVG in modals.css, filled with the level's colour — `--level-stop`,
 `--level-switch`, which the hatching, the names and the legend's signs read too), keyed by
@@ -6202,27 +6194,23 @@ under the stop, amber between the stop and the switch. Only a flag's thumb takes
 two can stand on one mark and both be grabbed. Each level is named beside its own flag, on the flag's
 side of the bar (`LEVEL_MARKS`: the switch only above the stop, the stop only when there is one) —
 right of it, or left of it past the middle, where the name would run into the reset time; `place`
-reads the flag's width from `--level-thumb` (modals.css), the one place it is said. A pool step's
-bar is one line: the window's name left of it, when it resets and what is left right of it (the
-owner, 2026-10-11: compacter; the names used to stand in a line of their own). The step's bars share
-the panel's grid (subgrid): the names stand in one column, every bar starts and ends at the same
-place, and the reset times end at one edge; the level names are in a softened hue of their handle. The hooks and hovers come from
+reads the flag's width from `--level-thumb` (modals.css), the one place it is said. The level names are in a softened hue of their handle. The hooks and hovers come from
 `LEVEL_HANDLES`, which also holds each level's sign, and one line under the bars says what ▼ and ▲
 mean — the same signs in every language, in their handles' colours (`levelsLegendHtml`; pinned by
-test_js_usage_stats.py). A bar outside a step, a window
+test_js_usage_stats.py). A bar that is no model's, a window
 without a length and a reading without the ceiling get no flags: a setting that does nothing is not
-drawn. Each step has its own levels — one subscription may stand in two pools and leave one earlier.
+drawn.
 While a flag moves (`previewSwitchLevel`) the stop pushes the switch up and the switch rests on the
 stop, as the server keeps them. Letting go saves that level (`saveSwitchLevel` → `POST
 /api/pools/level` with `level`, the board drawn from the answer); a failed save is said in a toast and
-the flag goes back to the saved level. While the pointer holds a flag the lane is not rebuilt
-(`switchDrag`); it is redrawn on release. When the step's stop is reached (`step.stopReached`), a red
-banner says the step does not serve until the reset; below its switch (`step.switchReached`), a banner
+the flag goes back to the saved level. While the pointer holds a flag the page is not rebuilt
+(`switchDrag`); it is redrawn on release. When the model's stop is reached (`step.stopReached`), a red
+banner says it does not serve until the reset; below its switch (`step.switchReached`), a banner
 says until when the pool sends requests to its next steps first — the controller's reading by the
 proxy's rule. OpenAI's own limit banner comes first.
 
 - Owns: `usageStatsData`, `apiCostsCache`, `openrouterLimitsCache`, `proxySpendData`, `subscriptionUsageCache`, `usageStatsApiPriceEdit`, `switchDrag`.
-- Key exports: `openUsageStatsModal`, `renderUsageStatsModal`, `fetchUsageStats`, `fetchApiCosts`, `saveApiPrice`, `saveLocalPricing`, `proxySpendHtml`, `proxySpendOf`, `subscriptionLimitRowHtml`, `saveSwitchLevel`, `previewSwitchLevel`, `switchDrag`.
+- Key exports: `openUsageStatsModal`, `renderUsageStatsModal`, `fetchUsageStats`, `fetchApiCosts`, `saveApiPrice`, `saveLocalPricing`, `proxySpendHtml`, `subscriptionLimitRowHtml`, `saveSwitchLevel`, `previewSwitchLevel`, `switchDrag`.
 
 ## history.js
 
@@ -6265,7 +6253,7 @@ machine's scout does the work.
 State loading and every polling loop: `loadState()` against `/api/state`; the self-rescheduling
 live-refresh chain (every `LIVE_REFRESH_MS`, 1.5 s — the board's topology; it read the header's checkout chip from
 `/api/project-git` too until issue #84, and the whole `/api/state` for that chip until step 6.9; on Routing the topology as well,
-`refreshRoutingState`); the checkout chip read again when the page comes back into view (`CheckoutChip`); the
+`refreshRoutingState`, and whether the controller answers at all, `CONTROLLER_SILENCE`); the checkout chip read again when the page comes back into view (`CheckoutChip`); the
 hover-driven monitor drawer (nvidia-smi with a localStorage-persisted interval, routable to a
 remote client); and the 1 s system/topology monitors that feed `ui.latestSystemMonitor` (which in
 turn drives activity classes, runtime panels and Routing queue nodes). A partial monitor answer

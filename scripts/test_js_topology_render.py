@@ -395,19 +395,6 @@ PINS += [
      json.dumps(["", None, "", None]),
      "negative: в отчёте другая ячейка на том же порту, что держит прогон нарисованной — тик не трогает чужую карточку и строку: "
      "ячейку ищут по её имени, а не по порту (до 2026-11-08 нашли бы по data-llama-port)"),
-    # 2026-10-11: the pools' cards say which step serves and why the others wait — the proxy's word
-    # changes between structural renders, so every live tick asks the lane, which draws itself only
-    # when its own key moved (cloud.js).
-    ("live_tick_asks_the_pools_lane",
-     'globalThis.__lane = 0; globalThis.__stubReturns = { ...(globalThis.__stubReturns || {}),'
-     ' "cloud.renderTopologyCloudProviders": () => { globalThis.__lane += 1; } };',
-     '(() => { try { m.syncTopologyLive(); m.syncTopologyLive(); const ticks = globalThis.__lane;'
-     ' st.setTopology(null); m.syncTopologyLive(); return [ticks, globalThis.__lane]; }'
-     ' finally { delete globalThis.__stubReturns["cloud.renderTopologyCloudProviders"];'
-     ' st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} }); } })()',
-     '[2, 2]',
-     "живой тик доски просит полосу пулов перерисоваться (она сама решает по своему ключу) — иначе «Serving now» и причины шагов "
-     "ждали бы структурной перерисовки; negative: топологии нет — не просит"),
     ("a_field_that_survives_render_does_not_hold_the_board",
      'globalThis.__ae = document.activeElement;'
      ' document.activeElement = { matches: () => true,'
@@ -669,6 +656,14 @@ PINS += [
      ' moved(() => { delete top.modelRatings; })]; })()',
      '[true,true,false]',
      "a like or a dislike set from another tab redraws the cards at the next answer; negative: no marks and an answer without the field are the same (none)"),
+    ("fingerprint_follows_the_order_of_the_cards",
+     'st.setTopology({ ...st.topology, layout: { clientOrder: ["one", "two"] }, pools: [{ id: "std", name: "Std" }, { id: "eco", name: "Eco" }], proxies: [{ id: "one", kind: "consumer" }, { id: "two", kind: "consumer" }] });',
+     '(() => { const moved = (change) => { const before = m.topologyStructureParts(); change(); const now = m.topologyStructureParts(); return Object.keys(now).filter((part) => now[part] !== before[part]); };'
+     ' const top = st.topology; return [moved(() => { top.layout = { clientOrder: ["two", "one"] }; }), moved(() => { top.pools = [...top.pools].reverse(); }),'
+     ' moved(() => { top.proxies = [...top.proxies].reverse(); }), moved(() => { top.layout = { clientOrder: ["two", "one"] }; })]; })()',
+     '[["order"],["order"],[],[]]',
+     "#772: пулы или клиентов переставили в другом окне — доска рисуется заново: части отпечатка отсортированы, порядок стоит в нём отдельно; negative: порядок записей в файле "
+     "клиентов карточек не двигает, и тот же порядок — та же доска"),
     ("fingerprint_parts_are_named_in_one_place",
      'st.setTopology({ ...st.topology, nodes: [{ id: "h1", online: true }] });',
      '[Object.keys(m.topologyStructureParts()),'
@@ -784,7 +779,7 @@ PINS += [
      ' const same = m.topologyStructureFingerprint() === fa;'
      ' st.setTopology({ ...st.topology, layout: { serverOrder: ["node:a", "cloud:p"], serverOrderRev: 3 } }); so.read(st.topology);'
      ' return [a, same, m.topologyStructureParts().order, m.topologyStructureFingerprint() !== fa]; } finally { ' + _SO_DONE + ' } })()',
-     '["cloud:p,node:a", true, "node:a,cloud:p", true]',
+     '["cloud:p,node:a||", true, "node:a,cloud:p||", true]',
      "порядок карточек Model servers — часть структуры: новый порядок (с этой страницы или с другой) перестраивает "
      "панель «Серверы» Маршрутизации, которая собрана в этом порядке; negative: тот же порядок на следующем опросе — нет"),
     ("server_order_is_read_before_the_update_decides",

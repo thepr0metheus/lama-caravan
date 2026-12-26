@@ -8,7 +8,8 @@ use crate::stop::{Ending, UpstreamEnd};
 use files::{AuthField, Settings};
 use net::Target;
 use rules::{
-    BaseUrl, ChatToAnthropic, ChatToResponses, Credentials, EffortSwap, ProviderBodyWords, RequestFields, ResponsesPassthrough,
+    BaseUrl, ChatToAnthropic, ChatToResponses, CloudProvider, Credentials, EffortSwap, ProviderBodyWords, RequestFields,
+    ResponsesPassthrough,
 };
 use serde_json::{Value, json};
 use std::collections::hash_map::RandomState;
@@ -109,7 +110,7 @@ impl ProviderRequest {
         draft.say("Content-Length", body.len().to_string().as_bytes());
         draft.say("Accept-Encoding", b"identity");
         Ok(Self {
-            target: Target { tls: place.tls, host: place.host.clone(), port: place.port },
+            target: Self::target(&place),
             path: send_path,
             fields: draft.fields,
             body,
@@ -117,6 +118,15 @@ impl ProviderRequest {
             swap,
             host: place.host.clone(),
         })
+    }
+
+    /// Where `provider` is, as a connection is opened and kept by it; `None` for an address that does not read.
+    pub fn target_of(provider: &CloudProvider) -> Option<Target> {
+        BaseUrl::read(&provider.base_url).map(|place| Self::target(&place))
+    }
+
+    fn target(place: &BaseUrl) -> Target {
+        Target { tls: place.tls, host: place.host.clone(), port: place.port }
     }
 
     fn failure(words: &str) -> Ending {

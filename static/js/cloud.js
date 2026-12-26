@@ -1,20 +1,16 @@
 import { CaravanIcon } from "./caravan-icons.js";
-// The cloud under Pools: the pools' cards (pools.js), the window that adds a step or a
-// pool (pool-step-dialog.js), and the accounts their steps stand on — the provider picker, the
-// account window and the sign-in by a one-time code.
+// The cloud accounts the pools' rows stand on: the provider picker, the account window and the
+// sign-in by a one-time code; and the window that adds a row or a pool (pool-step-dialog.js).
 import { CreditLeft } from "./credit-left.js";
 import { POOL_STEPS } from "./pool-step-dialog.js";
-import { PoolCards, POOL_CARDS } from "./pools.js";
-import { SERVER_ORDER, ServerOrder } from "./server-order.js";
-import { RESET_CARDS } from "./subscription-resets.js";
-import { StepCarry } from "./step-carry.js";
+import { PoolCards } from "./pools.js";
 import { lang, t } from "./i18n.js";
-import { Counting, Dating } from "./i18n-data.js";
+import { Dating } from "./i18n-data.js";
 import { formatPricePer1M, modelPricing } from "./model-meta.js";
 import { setTopology, topology, ui } from "./state.js";
-import { renderTopology } from "./topology-render.js";
+import { markTopologyRenderPending, renderTopology, topologyInteractionActive } from "./topology-render.js";
 import {
-  apiCostsCache,
+  READING_LANDED,
   apiCostsHtml,
   cabinetCreditsCache,
   cabinetCreditsHtml,
@@ -25,32 +21,14 @@ import {
   fetchQwenNight,
   deepseekBalanceCache,
   deepseekBalanceHtml,
-  fetchModelSpeeds,
   fetchProxySpend,
   fetchSubscriptionUsage,
-  fetchUpstreamErrors,
-  modelSpeedFetchedAt,
-  modelSpeedHtml,
   openrouterLimitsCache,
   openRouterLimitsHtml,
-  previewSwitchLevel,
   proxySpendData,
-  proxySpendFetchedAt,
-  proxySpendHtml,
-  proxySpendOf,
-  qwenNightFetchedAt,
   qwenNightHtml,
   refreshProxySpend,
-  refreshUsageReading,
-  saveSwitchLevel,
-  subscriptionRefreshHtml,
   subscriptionUsageCache,
-  subscriptionUsageHtml,
-  switchDrag,
-  toggleSubBanner,
-  toggleUpstreamErrors,
-  upstreamErrFetchedAt,
-  upstreamErrorsHtml,
 } from "./usage-stats.js";
 import { $, api, copyText, escapeHtml, toast } from "./utils.js";
 export let topologyCloudBusy = false;
@@ -71,34 +49,14 @@ export class AccountWindowReturn {
 }
 export const ACCOUNT_RETURN = new AccountWindowReturn();
 
-// The lane's two redraws, exported for the singletons' hooks: the owners' modules close over
-// them (a closure reads this module when it is CALLED, not while that module evaluates).
-export const drawLane = () => { ui._lastCloudProvidersKey = ""; renderTopologyCloudProviders(); };
-export const drawBoard = (top) => { if (top) setTopology(top); ui._lastCloudProvidersKey = ""; renderTopology(); };
-// The cards over what the page knows now: a carried step's order is compared with it and not with the last drawing, which waits for the hand (issue #764).
-export const knowPools = () => POOL_CARDS.set({ pools: topology?.pools || [], accounts: topology?.cloudAccounts || [], runtime: topology?.poolsRuntime || {} });
+// The controller's answer → the board, drawn anew.
+export const drawBoard = (top) => { if (top) setTopology(top); renderTopology(); };
 
-// The lane's singletons live where their classes live (issue #208): pool-step-dialog.js builds
-// POOL_STEPS, pools.js builds POOL_CARDS, subscription-resets.js builds RESET_CARDS — each after
-// its own class is declared. This module used to build all three while it itself evaluated, and
-// that read the class bindings of modules which had been entered but not finished: the graph
-// died when it was entered from their side — the same defect as the board's outage of
-// 2026-11-20. A lazy `get` was not the fix here: there is no `this` to hang it on while the
-// module evaluates, so the construction moved to the owner instead. The page-visible names stay
-// exported here — imported as live bindings (read only inside this module's functions, never at
-// its evaluation) and re-exported, so the page calls them where it always did.
-export { POOL_STEPS, POOL_CARDS };
-
-// The ↻ buttons on a step. One table instead of three identical blocks: each was
-// `cache.delete(id); fetch(id)` under a different attribute, and the tab-return refresher
-// (usage-stats.js) would have made it a fourth copy of the same two lines.
-const USAGE_REFRESH_BUTTONS = [
-  ["data-usage-refresh", "usageRefresh", "subscription"],
-  ["data-api-costs-refresh", "apiCostsRefresh", "apiCosts"],
-  ["data-or-limits-refresh", "orLimitsRefresh", "openrouter"],
-  ["data-ds-balance-refresh", "dsBalanceRefresh", "deepseek"],
-  ["data-cabinet-refresh", "cabinetRefresh", "cabinet"],
-];
+// The step window lives where its class lives (issue #208): pool-step-dialog.js builds POOL_STEPS after the class is declared. This module
+// used to build it while it itself evaluated, and that read the class binding of a module which had been entered but not finished: the graph
+// died when it was entered from its side — the same defect as the board's outage of 2026-11-20. The name stays exported here, so the page
+// calls it where it always did.
+export { POOL_STEPS };
 
 // What a key's provider says about it: OpenRouter its key's limits, the OpenAI API its spend (only api.openai.com has the Costs
 // API; elsewhere it 404s), DeepSeek its balance. One table: an account's row and its window (the owner, 2026-10-12: the window
@@ -121,157 +79,11 @@ function keyReportHtml(account) {
   return report.html(account.id);
 }
 
-function bindCloudCardDelegates(cpEl) {
-  if (cpEl.dataset.delegated) return;
-  cpEl.dataset.delegated = "1";
-  // The switch level on a subscription step's limit bar: dragging moves the hatched share at once, letting go saves it, and the lane waits for the
-  // release before it redraws (usage-stats.js, switchDrag).
-  cpEl.addEventListener("pointerdown", (e) => {
-    if (!e.target.closest("[data-pool-switch]")) return;
-    switchDrag.begin(drawLane);
-  });
-  cpEl.addEventListener("input", (e) => {
-    const slider = e.target.closest("[data-pool-switch]");
-    if (slider) previewSwitchLevel(slider);
-  });
-  // A pool's step is carried by its grip (step-carry.js); the pool card saves the order it leaves behind. One carrier per lane, on its permanent container.
-  POOL_CARDS.carry = new StepCarry(cpEl, { onSort: (poolId, ids, from) => POOL_CARDS.sort(poolId, ids, from) }); POOL_CARDS.edits.askBeforeLeaving(globalThis, [POOL_CARDS.carry]);
-  cpEl.addEventListener("change", async (e) => {
-    const slider = e.target.closest("[data-pool-switch]");
-    if (slider) { saveSwitchLevel(slider, drawBoard); return; }
-    await POOL_CARDS.handle(e, drawLane);
-  });
-  cpEl.addEventListener("click", async (e) => {
-    if (await POOL_CARDS.handle(e, drawLane)) return;
-    // The 24h cloud-error line unfolds its list (issue #9); the fold is per account (ui.upstreamErrorsOpen), so the redraw keeps it.
-    const foldBtn = e.target.closest("[data-upstream-fold]");
-    if (foldBtn) {
-      e.stopPropagation();
-      toggleUpstreamErrors(foldBtn.dataset.upstreamFold);
-      drawLane();
-      return;
-    }
-    // The red plan-limit banner unfolds its details (issue #24); the fold is per account (ui.subBannerOpen), so the redraw keeps it.
-    const bannerBtn = e.target.closest("[data-sub-banner-fold]");
-    if (bannerBtn) {
-      e.stopPropagation();
-      toggleSubBanner(bannerBtn.dataset.subBannerFold);
-      drawLane();
-      return;
-    }
-    for (const [attr, dataKey, kind] of USAGE_REFRESH_BUTTONS) {
-      const btn = e.target.closest(`[${attr}]`);
-      if (!btn) continue;
-      e.stopPropagation();
-      refreshUsageReading(kind, btn.dataset[dataKey]);
-      return;
-    }
-    const retryBtn = e.target.closest("[data-api-retry]");
-    if (retryBtn) {
-      e.stopPropagation();
-      retryBtn.disabled = true;
-      try {
-        const res = await api("/api/cloud-api-health/retry", { method: "POST", body: JSON.stringify({ key: retryBtn.dataset.apiRetry }) });
-        drawBoard(res.topology);
-      } catch (err) { toast(err.message); retryBtn.disabled = false; }
-    }
-  });
-}
-
-// A model's price per 1M tokens as a step and the step window say it, or "".
+// A model's price per 1M tokens as the step window says it, or "".
 export function cloudPrice(model) {
   if (String(model || "").endsWith(":free")) return "FREE";
   const p = modelPricing[model || ""];
   return p && (p.inputPer1M || p.outputPer1M) ? `${formatPricePer1M(p.inputPer1M)} · ${formatPricePer1M(p.outputPer1M)}` : "";
-}
-
-// Dollars as a step's head says them: whole from a dollar up, cents below, and a share too
-// small to show said so rather than as $0.
-export function cloudMoney(cost) {
-  const c = Number(cost) || 0;
-  if (c >= 1) return `$${Counting.of(lang).figure(Math.round(c))}`;
-  if (c >= 0.01) return `$${c.toFixed(2)}`;
-  return "<$0.01";
-}
-
-// What one step's model cost through the caravan, from its account's 30 days: the cost at API
-// prices, or — no price known — how many requests, never "$0". Empty when nothing went to it.
-export function cloudStepSpend(accountId, model) {
-  const spend = proxySpendOf(accountId);
-  const key = String(model || "").toLowerCase();
-  const row = (spend?.byModel || []).find((m) => String(m.model || "").toLowerCase() === key);
-  if (!row || !(Number(row.requests) > 0 || Number(row.cost) > 0)) return { cost: "", costTitle: "" };
-  const days = String(spend.windowDays || 30), req = String(Number(row.requests) || 0);
-  return {
-    cost: Number(row.cost) > 0 ? t("cloudModelSpend", { cost: cloudMoney(row.cost), days }) : t("cloudModelSpendReq", { req, days }),
-    costTitle: t("cloudModelSpendTitle", { days, req }),
-  };
-}
-
-export function renderTopologyCloudProviders() {
-  const accounts = topology?.cloudAccounts || [];
-  const pools = topology?.pools || [];
-  // Skip re-render when the pools, their readings and the usage caches haven't changed.
-  const usageKeys = accounts.map((a) => {
-    const c = subscriptionUsageCache.get(a.id) || apiCostsCache.get(a.id) || openrouterLimitsCache.get(a.id) || deepseekBalanceCache.get(a.id) || cabinetCreditsCache.get(a.id);
-    return c ? `${a.id}:${c.fetchedAt || 0}:${c.loading ? 1 : 0}` : `${a.id}:0`;
-  }).join("|");
-  const pricingKey = pools.flatMap((p) => p.steps || []).map((s) => {
-    const price = modelPricing[s.model || ""];
-    return price ? `${s.model}:${price.inputPer1M}:${price.outputPer1M}` : s.model || "";
-  }).join("|");
-  const key = poolsRuntimeKey(topology?.poolsRuntime) + JSON.stringify(accounts) + JSON.stringify(pools) + usageKeys + pricingKey
-    + `:ps${proxySpendFetchedAt}:ah${JSON.stringify(topology?.cloudApiHealth || {})}:ue${upstreamErrFetchedAt}:qn${qwenNightFetchedAt}:ms${modelSpeedFetchedAt}`
-    + `:so${SERVER_ORDER.current().join(",")}`;
-  if (key === ui._lastCloudProvidersKey) return;
-  if (switchDrag.active) {
-    switchDrag.deferred = true;   // redrawn when the pointer lets go
-    return;
-  }
-  if (typeof document !== "undefined" && document.activeElement?.matches?.('[data-pool-field="name"], [data-pool-field="contextLength"]')) return;
-  if (POOL_CARDS.inFlight()) return;   // a pool's rung is being dragged: the next tick draws what changed
-  ui._lastCloudProvidersKey = key;
-  const cpEl = $("topologyCloudProviders");
-  if (!cpEl) return;
-  bindCloudCardDelegates(cpEl);
-  const accountOf = (id) => accounts.find((a) => a.id === id) || { id };
-  knowPools();
-  // One card of the list under Pools: its place is the operator's
-  // (server-order.js), and the controls that move it lead its head, before the icon.
-  POOL_CARDS.lead = (pool) => `${SERVER_ORDER.controls(ServerOrder.key("cloud", pool.id), pool.name || pool.id)}<span class="cloud-account-icon pool-icon" aria-hidden="true">${POOL_ICON}</span>`;
-  POOL_CARDS.attrs = (pool) => SERVER_ORDER.attrs(ServerOrder.key("cloud", pool.id));
-  POOL_CARDS.icon = (account) => cloudAccountIconHtml(account);
-  POOL_CARDS.price = (model) => cloudPrice(model);
-  // The proxy's own measured speed of a step's model, under its name (issue #30).
-  POOL_CARDS.speed = (model) => modelSpeedHtml(model);
-  // A subscription step's limit bars, with the step's own switch levels on them.
-  POOL_CARDS.limits = (pool, step, owner) => {
-    fetchSubscriptionUsage(owner);
-    return subscriptionUsageHtml(owner, { refresh: false, step: { poolId: pool.id, stepId: step.id, switchAt: step.switchAt || {},
-      stopAt: step.stopAt || {}, switchMax: pool.switchMax, switchReached: step.switchReached || null,
-      stopReached: step.stopReached || null } });
-  };
-  POOL_CARDS.refresh = (owner) => subscriptionRefreshHtml(owner);
-  POOL_CARDS.chooseReset = (owner) => RESET_CARDS.choose(accountOf(owner));
-  // Resets belong to the credential (a TEST step shows its original's); the spend to the step's
-  // account and model.
-  POOL_CARDS.summary = (owner, accountId, model) => {
-    const subscription = PoolCards.subscription(accountOf(accountId));
-    if (subscription) RESET_CARDS.read(accountOf(owner));   // the counter reads its own resets, at most once a minute
-    return { ...(subscription ? { resets: RESET_CARDS.count(accountOf(owner)), pending: RESET_CARDS.pending(accountOf(owner)),
-      resetsFailed: RESET_CARDS.failed(accountOf(owner)) } : {}), ...cloudStepSpend(accountId, model) };
-  };
-  POOL_CARDS.usage = keyReportHtml;
-  // The account's 30 days through the caravan, all its models: the head of a step says its own model's share.
-  POOL_CARDS.spend = (account) => proxySpendHtml(account.id, { subscription: PoolCards.subscription(account) || !!account.plan });
-  // Tripped upstream endpoints (breaker), then the routed traffic that came back 4xx/5xx over 24h.
-  POOL_CARDS.issues = (account) => { fetchUpstreamErrors(); return cloudApiIssuesHtml(account, PoolCards.subscription(account)) + upstreamErrorsHtml(account.id); };
-  fetchProxySpend();
-  fetchModelSpeeds();
-  cpEl.innerHTML = POOL_CARDS.html();
-  // The lane is drawn anew on its own (a usage read coming back): its cards' ↑ ↓ learn again
-  // which of them stands first or last in the whole list.
-  SERVER_ORDER.apply();
 }
 
 // The step window among the board's windows: it reads the accounts and pools of this render.
@@ -279,20 +91,6 @@ export function renderPoolStepDialog() {
   POOL_STEPS.set({ accounts: topology?.cloudAccounts || [], pools: topology?.pools || [] });
   return POOL_STEPS.html();
 }
-
-// The proxy's word on the pools, as much of it as the cards draw: which step serves, why each
-// other one waits, and the minute of the last choice. The second it was made at moves with every
-// request, and a lane redrawn on each would take the tooltip from under the pointer.
-export function poolsRuntimeKey(runtime) {
-  if (!runtime?.available) return "silent";
-  const pools = Object.entries(runtime.pools || {}).sort(([a], [b]) => a.localeCompare(b)).map(([id, st]) =>
-    `${id}:${st.selectedStepId || ""}:${Math.floor(Number(st.decidedAt || 0) / 60)}:${(st.steps || []).map((r) => `${r.stepId}=${r.reason}`).join("+")}`);
-  const events = runtime.events || [];
-  return `${pools.join("|")}#${events.length}:${events.length ? events[events.length - 1].at : 0}`;
-}
-
-// A pool's mark in its head: stacked layers, unlike any provider's — a pool is not one provider.
-const POOL_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/></svg>`;
 
 // A ChatGPT subscription account: its models answer through chatgpt.com, which gates them by
 // the codex client_version the caravan sends.
@@ -337,6 +135,13 @@ export function cloudApiIssuesHtml(acct, isSubscription) {
       </div>`;
   }).join("");
   return `<div class="cloud-api-issues"><div class="cloud-api-issues-title">${CaravanIcon.html("warn")} ${escapeHtml(t("cloudApiIssuesTitle"))}</div>${rows}</div>`;
+}
+
+// «Retry» on one of them: the breaker lets it be called again, and the answer draws the board. Refused — said, and the button may be pressed again.
+export async function retryCloudApi(key) {
+  try {
+    drawBoard((await api("/api/cloud-api-health/retry", { method: "POST", body: JSON.stringify({ key }) })).topology);
+  } catch (err) { toast(err.message); }
 }
 
 export function topologyCloudPresetByType(type) {
@@ -755,8 +560,17 @@ function cloudUsedInHtml(acct) {
   return `<p class="cloud-hint" data-t="cloud-account-pools">${escapeHtml(t("cloudInPools", { pools: pools.join(", ") }))}</p>`;
 }
 
+// A reading that lands while the account's window is open is shown in it: the window is drawn with the page, and what else hears of a reading (READING_LANDED)
+// draws its own cards alone. A field in the hand waits, as everywhere.
+function windowRead() {
+  if (!ui.topologyCloudModalOpen) return;
+  if (topologyInteractionActive()) markTopologyRenderPending();
+  else renderTopology();
+}
+
 export function renderTopologyCloudAccountModal() {
   if (!ui.topologyCloudModalOpen || !ui.topologyCloudForm) return "";
+  READING_LANDED.add(windowRead);
   const f = ui.topologyCloudForm;
   const acct = f.isNew ? null : (topology?.cloudAccounts || []).find((a) => a.id === f.accountId);
   const state = cloudAccountWindowState(f, acct);

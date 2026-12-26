@@ -6,6 +6,7 @@ use proxy::log::Log;
 use proxy::places::PlacesWatch;
 use proxy::pool_watch::PoolWatch;
 use proxy::proxy::Proxy;
+use proxy::unreached::UnreachedWatch;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -30,6 +31,7 @@ fn main() -> ExitCode {
             proxy.start_state_writer();
             PoolWatch::start(&proxy);
             PlacesWatch::start(&proxy);
+            UnreachedWatch::start(&proxy);
             listener.serve()
         }
         Err(words) => {

@@ -40,6 +40,7 @@ import { cloudApiIssuesHtml } from "./cloud.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { GroupSwitches } from "./group-switches.js";
+import { LimitWindow } from "./limit-window.js";
 import { OutputCells } from "./output-cells.js";
 import { PoolCards } from "./pools.js";
 import { PoolDock } from "./pool-dock.js";
@@ -61,9 +62,9 @@ import { ModelQueueSettings } from "./model-queue-settings.js";
 import { localOutputGroups } from "./routers.js";
 import { ServerOrder } from "./server-order.js";
 import { setTopology, topology, ui } from "./state.js";
-import { StepCarry } from "./step-carry.js";
+import { OwnClick, StepCarry } from "./step-carry.js";
 import { ACTIVITY_SEEN } from "./topology-activity.js";
-import { flushPendingTopologyRender, renderTopology } from "./topology-render.js";
+import { flushPendingTopologyRender, pressHeld, renderTopology } from "./topology-render.js";
 import {
   READING_LANDED,
   fetchModelSpeeds,
@@ -85,13 +86,14 @@ export class PoolBoard {
   constructor({ call = api, notify = toast, confirm = appConfirm, apply = null, copy = copyText, win = globalThis, doc = globalThis.document,
     agents = () => ui.latestSystemMonitor?.latest?.agentProxies?.agents, now = () => Date.now(),
     slots = () => ui.latestSystemMonitor?.latest?.agentProxies?.slotTotals,
-    onDemand = () => ui.latestOnDemand, refresh = async () => {}, reread = async () => {} } = {}) {
+    onDemand = () => ui.latestOnDemand, refresh = async () => {}, reread = async () => {}, silence = { since: null } } = {}) {
     this.call = call;
     this.agents = agents;          // the monitor's rows of requests, by client id: what the cables' drops are read from (pool-flow.js)
     this.slots = slots;            // the slots the proxy counted for each upstream, by its group: how many a model's queue serves at once
     this.onDemand = onDemand;      // the last reading of the on-demand groups: why a local model's requests wait (issue #304)
     this.refresh = refresh;        // the groups read again, and the machines: after a group was switched on from here (main.js binds both)
     this.reread = reread;
+    this.silence = silence;        // whether the controller answers, and since when it does not (poll-pace.js ControllerSilence, bound by main.js)
     this.now = now;
     this.notify = notify;
     this.copy = copy;
@@ -121,9 +123,11 @@ export class PoolBoard {
     this.left = null;              // the card the pointer has just left: the panel below still tells of it for a moment (`point`)
     this.leftTimer = 0;
     this.chooser = null;           // the targets a click on an output lists: {kind, from, query, x, y}
-    this.denying = null;           // the window of what is blocked for a client: {port, query}
+    this.denying = null;           // the window of what is blocked for a client: {id, query}
+    this.ticks = [];               // its boxes ticked and not answered yet, in their order: {id, key, on}
     this.moveKept = new Set();     // the twins the window of the move keeps, by id: unticked, they are not deleted
     this.pending = false;          // a drawing asked for while something was held
+    this.pressWait = null;         // the next look whether the button that is down was let go (`pressed`)
     this.told = new WeakMap();     // a field of the page → what it held when it was sent last
     this._dock = null;             // the panel below the columns (see `get dock`)
     this.revealTimer = 0;          // the wait before the board follows the path of the card the pointer rests on (pool-reveal.js)
@@ -136,6 +140,7 @@ export class PoolBoard {
     // The models' queue: its two settings, one for every model (model-queue-settings.js).
     this._queue = null;
     this._clientName = null;
+    this.policySaved = Promise.resolve();   // the last of the fields let go that are saved as the proxy's policy (`savePolicy`)
     this._live = null;             // the parts of the page the monitor's beat writes over in their place (pool-live.js)
     this._switches = null;         // «Switch on» of the on-demand groups on the cards' tiles (group-switches.js)
     this.ends = [];                // where the ends of the drawn cables stood: [the dot, its left, its top]
@@ -172,18 +177,35 @@ export class PoolBoard {
     return !!this.drag || !!this.carry?.busy || !!this.cardCarry?.busy || !!switchDrag.active;
   }
 
+  // Whether a button of the page is down. Drawn anew, it is another element when the hand lets go, and the click never comes: so the drawing waits for the hand, the
+  // answer's as the beats' (topology-render.js; issue #772). Nothing says of every press that it ended: the page looks again, every PRESS_LOOK ms.
+  static PRESS_LOOK = 60;
+  pressed() {
+    if (!pressHeld()) return false;
+    this.pressWait ??= (this.win?.setTimeout?.bind(this.win) || setTimeout)(() => { this.pressWait = null; this.rested(); }, PoolBoard.PRESS_LOOK);
+    return true;
+  }
+
   // The controller's answer → the page, which knows at once what it says, and draws itself anew: now, or once nothing is held or typed, by the newest it knows then.
   applied(top) {
     if (this._apply) { this._apply(top); return; }
     if (top) setTopology(top);
-    if (this.busy || this.unsent()) { this.know(topology); this.pending = true; } else renderTopology();
+    this.pending = this.busy || this.unsent() || this.pressed();
+    if (this.pending) this.know(topology); else renderTopology();
+  }
+
+  // The hand is empty and every order answered: what waited is drawn once, by the newest known.
+  rested() {
+    if (this.pressed()) return;
+    if (this.pending && !this.busy && !this.typing()) { this.pending = false; renderTopology(); }
+    this.settled();
   }
 
   // The one picture the board draws and its cards' actions save from: with one of their own, behind a page written in place, a carried order was lost (issue #764).
   know(top) {
     this.top = top || {};
     this.sources.read(this.top);
-    this.actions.set({ pools: this.top.pools || [], accounts: this.top.cloudAccounts || [], runtime: this.top.poolsRuntime || {} });
+    this.actions.set({ pools: this.top.pools || [], board: this.top });
   }
 
   // ── what the drawing reads ──────────────────────────────────────────
@@ -309,8 +331,8 @@ export class PoolBoard {
 
   // What one drawing of the page, or one beat of it, reads of the machines and their models (pool-reading.js).
   reading() {
-    return new PoolReading({ top: this.top, router: this.router(), machines: this.machines(), said: this.onDemand(), now: this.controllerNow(),
-      queues: this.queues(), uses: PoolBoard.uses(this.top?.pools || []), closed: PoolBoard.closedBy(ConsumerCards.of(this.top)),
+    return new PoolReading({ top: this.top, router: this.router(), machines: this.machines(), said: this.onDemand(), heard: this.controllerNow(this.onDemand()?.at), now: this.controllerNow(),
+      queues: this.queues(), slots: (key) => this.slotsOf(key), uses: PoolBoard.uses(this.top?.pools || []), closed: EntryClients.closedBy(ConsumerCards.of(this.top)),
       flow: this.flowNow() });
   }
 
@@ -323,8 +345,9 @@ export class PoolBoard {
       ...reading.machines.map((group) => [MachineTiles.live(group), () => this.machineHtml(group, reading)])]);
   }
 
-  // The controller's moment, seconds: the groups' and the machines' moments are its own, and the page's clock may be off (`BOARD_CLOCK`).
-  controllerNow(now = this.now()) { return Number(now) / 1000 + BOARD_CLOCK.offset; }
+  // The controller's moment, seconds: the groups', the machines' and the proxy's moments are its own, and the page's clock may be off (`BOARD_CLOCK`). Once it
+  // does not answer, that is the moment it fell silent at (issue #772): what stands on the page is of then, and no wait is counted on.
+  controllerNow(at = this.silence.since ?? this.now()) { return at / 1000 + BOARD_CLOCK.offset; }
 
   // ── reading what the drawing needs ──────────────────────────────────
 
@@ -433,7 +456,7 @@ export class PoolBoard {
     const paused = ["paused", "drain"].includes(String(c.mode || "open"));
     const missed = PoolBoard.missBadge(c);
     const badge = missed ? `<span class="pb-miss-badge" data-t="pb-client-misses-badge" title="${escapeHtml(t("pbClientMisses"))}">${CaravanIcon.html("warn")} ${escapeHtml(missed)}</span>` : "";
-    const deny = Array.isArray(c.deny) ? c.deny.map(String) : [];
+    const deny = EntryClients.denied(c);
     const sees = EntryClients.sees(c, this.top?.entryModels);
     const name = escapeHtml(String(c.label || ""));
     const chips = deny.map((key) => {
@@ -718,7 +741,7 @@ export class PoolBoard {
   denyBodyHtml(client) {
     const choices = this.top?.denyChoices;
     if (!choices) return `<p class="pb-picker-note" data-t="pb-deny-unread">${escapeHtml(t("pbDenyUnread"))}</p>`;
-    const closed = new Set((Array.isArray(client.deny) ? client.deny : []).map(String));
+    const closed = new Set(EntryClients.denied(client, this.ticks));
     const want = String(this.denying?.query || "").trim().toLowerCase();
     const hit = (...texts) => !want || texts.some((text) => String(text || "").toLowerCase().includes(want));
     const box = ({ key, name, hint = "", note = "", by = "", head = false }) => {
@@ -769,18 +792,17 @@ export class PoolBoard {
     if (client && body) body.innerHTML = this.denyBodyHtml(client);
   }
 
-  // A box ticked: the client's refusals with that key or without it, saved at once (POST /api/consumers/deny). The board is
-  // drawn with the answer, and the box keeps the keyboard's focus. Refused — the toast says why, and the board is drawn from
-  // what the controller keeps.
+  // A box ticked: the client's refusals with that key or without it, saved at once (POST /api/consumers/deny). The list is made from the one the client has when
+  // the edit's turn comes: of two boxes ticked faster than the answers, each keeps the other (issue #772). The board is drawn with the answer, and the keyboard
+  // is on the box still. Refused — the toast says why, and the board is drawn from what the controller keeps.
   async toggleDeny(key, on) {
-    const client = this.denying ? ConsumerCards.of(this.top).find((c) => String(c.id) === this.denying.id) : null;
-    if (!client || !key) return null;
-    const was = (Array.isArray(client.deny) ? client.deny : []).map(String);
-    const deny = on ? [...was.filter((k) => k !== key), key] : was.filter((k) => k !== key);
-    const res = await this.send("/api/consumers/deny", { routeId: String(client.id), deny });
-    if (!res) { this.redraw(); return null; }
-    const esc = (v) => (globalThis.CSS?.escape ? globalThis.CSS.escape(String(v)) : String(v));
-    this.root?.querySelector?.(`[data-pb-deny] [data-pb-deny-key="${esc(key)}"]`)?.focus?.();
+    const id = this.denying?.id, client = () => ConsumerCards.of(this.top).find((c) => String(c.id) === id), tick = { id, key, on };
+    if (!key || !client()) return null;
+    this.ticks.push(tick);
+    const res = await this.actions.edits.send("/api/consumers/deny", () => client() && { routeId: id, deny: EntryClients.denied(client(), [tick]) });
+    this.ticks = this.ticks.filter((one) => one !== tick);
+    if (!res) this.redraw();
+    else if (this.root) PoolLive.focus(this.root, `[data-pb-deny] [data-pb-deny-key="${globalThis.CSS.escape(key)}"]`);
     return res;
   }
 
@@ -863,13 +885,15 @@ export class PoolBoard {
     const head = this.head(t("pbPoolsSection"),
       `<span class="pb-head-tools"><button class="pb-add" type="button" data-pb-arrange data-t="pb-arrange" title="${escapeHtml(t("pbArrangeTitle"))}">${CaravanIcon.html("reorder")} ${escapeHtml(t("pbArrange"))}</button>`
       + `<button class="pb-add" type="button" data-pb-add-pool data-t="pb-add-pool">${CaravanIcon.html("add")} ${escapeHtml(t("poolNew"))}</button></span>`);
-    const pools = this.top?.pools || [];
-    const parts = this.parts(this.reading()), put = (id) => this.live.keep(id, parts.get(id)());
+    const pools = this.top?.pools || [], reading = this.reading();
+    const parts = this.parts(reading), put = (id) => this.live.keep(id, parts.get(id)());
     const direct = put(StraightBlock.LIVE);
     // Null — the controller does not know what its reader answers: one of the files it is worked out of has not read (unread-lists.js).
     const block = this.top?.reader === null ? "" : ReaderBlock.html(this.top?.reader);
     const proxy = put(ProxyLine.LIVE);
-    const empty = this.unread.over("pools", pools.length ? "" : `<p class="pb-empty" data-t="pb-no-pools">${escapeHtml(t("pbNoPools"))}</p>`);
+    // How to cable to a model is said where there is one: a new Caravan has none (issue #772).
+    const words = ["pbNoPools", ...(this.modelsThere(reading) ? ["pbNoPoolsCable"] : [])].map((key) => t(key)).join(" ");
+    const empty = this.unread.over("pools", pools.length ? "" : `<p class="pb-empty" data-t="pb-no-pools">${escapeHtml(words)}</p>`);
     const cards = pools.map((pool) => PoolBoard.seat(pool.id, put(PoolCard.live(pool)))).join("");
     return PoolBoard.column("pools", head, [direct, block, proxy, empty, cards].join(""));
   }
@@ -885,7 +909,7 @@ export class PoolBoard {
   // that row. Each {pool, name, target, clients, state: live | ended | recent, count}: its name and its model on the board
   // (`target`, null — nobody names it) come from `liveCatalog`. A call of three days to a model the board no longer knows makes no
   // row — there is no model to cable it to; a request that runs now does, named by its pool's id.
-  directRows(now = this.now()) {
+  directRows() {
     const catalog = new Map((this.top?.liveCatalog || []).map((m) => [String(m.pool), m]));
     const rows = new Map();
     const add = (pool, id, state, count = 0) => {
@@ -897,7 +921,7 @@ export class PoolBoard {
       if (state === "live" || (state === "ended" && row.state === "recent")) row.state = state;
       row.count += count;
     };
-    for (const [pool, ways] of this.flowNow(now).direct) for (const way of ways) add(pool, way.id, way.active ? "live" : "ended");
+    for (const [pool, ways] of this.flowNow().direct) for (const way of ways) add(pool, way.id, way.active ? "live" : "ended");
     const pinned = this.trace?.pinned ? String(this.trace.key) : "";
     const clients = ConsumerCards.of(this.top);
     const called = (pool) => {
@@ -920,10 +944,9 @@ export class PoolBoard {
   // Switch levels in words: each window's share left, the shortest window first — "30% (5h) · 20% (7d)". No level — nothing: the
   // pool goes on only when the row refuses.
   static levelsText(levels) {
-    const span = (seconds) => (seconds < 172800 ? `${Math.round(seconds / 3600)}h` : `${Math.round(seconds / 86400)}d`);
     return Object.entries(levels || {}).map(([seconds, pct]) => [Number(seconds), Number(pct)])
       .filter(([seconds, pct]) => seconds > 0 && pct > 0).sort((a, b) => a[0] - b[0])
-      .map(([seconds, pct]) => `${pct}% (${span(seconds)})`).join(" · ");
+      .map(([seconds, pct]) => `${pct}% (${LimitWindow.span(seconds)})`).join(" · ");
   }
 
   // "Pool settings" under the rows, shut until opened (the owner, 2026-10-12: back on the pool's
@@ -994,20 +1017,6 @@ export class PoolBoard {
     return new MachineTiles({ group, reading, page, open: this.expanded.has(MachineTiles.live(group)) }).html();
   }
 
-  // Who is blocked for what (ClientDeny): a refusal's key → the names of the clients whose refusal it is, in the clients' order. The
-  // models and their sources say it on themselves (the owner, 2026-10-27, of the mockups: "blocked for: SpiderMonkey"), where the
-  // marks of the built-in clients stood until 1.3.675: every client sees every model now, and a mark for each would say nothing.
-  static closedBy(clients) {
-    const map = new Map();
-    for (const c of clients || []) {
-      for (const key of Array.isArray(c.deny) ? c.deny : []) {
-        if (!map.has(key)) map.set(key, []);
-        map.get(key).push(String(c.label || ""));
-      }
-    }
-    return map;
-  }
-
   // An account's card, as the mockup draws it (the owner, 2026-10-14): its name, and at the right what it says of itself — a lamp
   // lit while it is connected, amber while it waits for a sign-in or a key —; a subscription's limits as one line of meters;
   // a row for each model. The "＋ model" stands in the head, quiet until the card is pointed at; opened, its list takes
@@ -1047,6 +1056,11 @@ export class PoolBoard {
       }
     }
     return PoolBoard.shown(this.top?.addedModels?.[account.id] || [], named);
+  }
+
+  // Whether the Models column has a model a cable may go to: a machine's, or one an account's card shows.
+  modelsThere(reading) {
+    return reading.machines.length > 0 || (this.top?.cloudAccounts || []).some((account) => this.shownOf(account).length > 0);
   }
 
   // "＋ model" in an account's head: it opens the account's list in place (pickerHtml).
@@ -1132,7 +1146,7 @@ export class PoolBoard {
   levelsHtml(account, owner, model) {
     const levels = this.levelsOf(account.id, model);
     const step = this.stepOf(account.id, model);
-    return subscriptionUsageHtml(owner, { refresh: false, step: { accountId: account.id, model,
+    return subscriptionUsageHtml(owner, { step: { accountId: account.id, model,
       switchAt: levels.switchAt || {}, stopAt: levels.stopAt || {}, switchMax: levels.max,
       switchReached: step.switchReached || null, stopReached: step.stopReached || null } });
   }
@@ -1210,9 +1224,9 @@ export class PoolBoard {
 
   // ── the cables ──────────────────────────────────────────────────────
 
-  // The cables a request runs through now, or ran through a moment ago, read from the monitor's rows (pool-flow.js).
-  flowNow(now = this.now()) {
-    return PoolFlow.of({ pools: this.top?.pools }, this.agents(), now);
+  // The cables a request runs through now, or ran through a moment ago, read from the monitor's rows (pool-flow.js) by the clock that stamped them.
+  flowNow() {
+    return PoolFlow.of({ pools: this.top?.pools }, this.agents(), this.controllerNow() * 1000);
   }
 
   // The drops on the cables follow the monitor, which is read a few times a second: a reading that would light the same
@@ -1225,9 +1239,9 @@ export class PoolBoard {
 
   // ── the models' queues (model-queue.js) ─────────────────────────────
 
-  // Each model's queue now, from the monitor's rows of requests: who holds its slots, who waits and until when.
-  queues(now = this.now()) {
-    return ModelQueue.of(this.agents(), (item) => this.queueKey(item), (group) => (this.slots() || {})[group], now);
+  // Each model's queue now, from the monitor's rows of requests: who holds its slots, who waits and until when — by the clock that stamped them.
+  queues() {
+    return ModelQueue.of(this.agents(), (item) => this.queueKey(item), (group) => (this.slots() || {})[group], this.controllerNow() * 1000);
   }
 
   // The local model a request is on now, by its key on the board: the queues' own rule (ModelQueue.keyOf), which a machine's page reads too.
@@ -1242,9 +1256,8 @@ export class PoolBoard {
   // #743); and it names the messages of its machine's page (issue #746). `why` — whether that line is told here: the phrase over the queue may have said
   // it; `serves` — whether the model's engine answers and has places to count (model-panel.js).
   queueLiveHtml(key, reading = this.reading(), { serves = true, why = true } = {}) {
-    const { queues, states: { groups } } = reading, queue = queues.get(key) || new ModelQueue(key, this.now()), swap = groups.swap(key);
-    if (queue.slots === null) queue.slots = this.slotsOf(key);
-    return queue.html((request) => this.rowOf(request), (id) => this.poolName(id), why ? groups.reason(key) : "", swap?.html() || "", groups.fromPage(key), serves);
+    const { groups } = reading.states, swap = groups.swap(key);
+    return reading.queue(key).html((request) => this.rowOf(request), (id) => this.poolName(id), why ? groups.reason(key) : "", swap?.html() || "", serves);
   }
 
   // The name a pool is shown by — its id while it has none, as everywhere on the board. A model a client calls straight is a pool
@@ -1290,14 +1303,19 @@ export class PoolBoard {
     return painted;
   }
 
-  // A field of the queue let go, or the one name for the cloud providers: saved as the proxy's policy; the board then reads the policy the controller keeps.
-  // Refused, the field holds that already.
-  async savePolicy(settings, field) {
-    this.told.set(field, field.value);
-    const reply = await settings.save(field, this.top?.proxyPolicy);
-    if (reply?.config?.policy) this.applied({ ...this.top, proxyPolicy: reply.config.policy });
-    else this.told.set(field, field.value);
-    return reply;
+  // A field of the queue let go, or the one name for the cloud providers: saved as the proxy's policy when its turn comes, by the policy the controller keeps by
+  // then (issue #772). The page is drawn by the answer to the last of them: drawn by an earlier one, a field let go since would show what it held before.
+  // A field has told what it holds at its turn, as a pool's has (`saveField`); refused, it holds what the controller keeps already.
+  savePolicy(settings, field) {
+    const { value } = field, mine = this.policySaved = this.policySaved.catch(() => null).then(async () => {
+      this.told.set(field, value);
+      const reply = await settings.save(field, this.top?.proxyPolicy, value), proxyPolicy = reply?.config?.policy;
+      if (!reply) this.told.set(field, field.value);
+      if (proxyPolicy) { setTopology({ ...topology, proxyPolicy }); this.know(topology); this.pending = true; }
+      if (this.pending && this.policySaved === mine) this.applied(topology);
+      return reply;
+    });
+    return mine;
   }
 
   // The cables the board shows (the owner, 2026-10-27: "the cables only when we draw them, OR when a block is selected, OR when
@@ -1317,7 +1335,7 @@ export class PoolBoard {
     if (!cols || !svg || !this.top) { this.lightPath(said); return 0; }
     const reading = said || this.reading(), now = this.now();
     this.paintDirect(reading);
-    const flow = this.flowNow(now);
+    const flow = this.flowNow();
     const path = this.trace?.pinned ? PoolBoard.path(this.top, this.trace.key) : null;
     const ringed = new Set();
     CableFlow.round("pb:");    // the drops of a cable this drawing does not carry go down, not off (cable-flow.js); its own keys only
@@ -1516,7 +1534,8 @@ export class PoolBoard {
   dockHtml(reading = this.reading()) {
     // With no machine and the accounts' file not read (unread-lists.js) nobody knows that there is no account: the panel does not say to connect the first one.
     const bare = !this.unread.isUnknown("pools") && !reading.machines.length && !(this.top?.cloudAccounts || []).length;
-    return this.dock.html(this.dockReader(reading), bare);
+    const { since } = this.silence, silence = since === null ? null : { since: this.controllerNow(since), now: this.controllerNow(this.now()) };
+    return this.dock.html(this.dockReader(reading), bare, silence);
   }
 
   // The panel written over where it stands: what reads the same stays the same element, so a field typed in it keeps its focus and its words.
@@ -1798,10 +1817,9 @@ export class PoolBoard {
     if (!container.dataset.pbBound) {
       container.dataset.pbBound = "1";
       // The columns scroll, each on its own (1.3.548): a carry that leans on the edge of its column scrolls it, and moves the cables of what it carries. A card
-      // sways only a little: a column cuts what stands out of it. The hand empty and every order answered, what waited is drawn once, by the newest known.
+      // sways only a little: a column cuts what stands out of it.
       const scroller = (list) => list?.closest?.("[data-pb-scroll]") || container.querySelector?.("[data-pb-root]");
-      const carried = { win: this.win, doc: this.doc, scroller, sway: PoolBoard.SWAY, onMove: () => this.drawCables(),
-        onRest: () => { if (this.pending && !this.busy && !this.typing()) { this.pending = false; renderTopology(); } this.settled(); } };
+      const carried = { win: this.win, doc: this.doc, scroller, sway: PoolBoard.SWAY, onMove: () => this.drawCables(), onRest: () => this.rested() };
       this.carry = new StepCarry(container, { ...carried, onSort: (poolId, ids, from) => this.sortRows(poolId, ids, from) });
       this.cardCarry = new StepCarry(container, { ...carried, parts: PoolBoard.CARDS, onSort: (kind, ids, from) => this.saveOrder(kind, ids, from) });
       this.actions.edits.askBeforeLeaving(this.win, [this.carry, this.cardCarry]);
@@ -1852,7 +1870,6 @@ export class PoolBoard {
       // The monitor read: the cables that carry a request now run their drops (pool-flow.js), and every part that reads otherwise is written over.
       ACTIVITY_SEEN.add(() => { this.paintFlow(); this.paintLive(); });
     }
-    this.actions.stepName = (row) => this.rowName(row);
     const box = container.querySelector?.("[data-pb-root]");
     if (box && this.scroll) {
       box.scrollTop = this.scroll.top;
@@ -1881,7 +1898,7 @@ export class PoolBoard {
   // The board alone drawn anew — a reading landed, a card opened. While something is held the
   // drawing waits for its release (settled), and a level's handle is told to wait for it too.
   redraw() {
-    if (this.busy || this.typing()) {
+    if (this.busy || this.typing() || this.pressed()) {
       this.pending = true;
       if (switchDrag.active) switchDrag.deferred = true;
       return;
@@ -1943,7 +1960,7 @@ export class PoolBoard {
 
   async click(event) {
     // A click on an output lists where its cable can go. The click that ends a carried cable never
-    // comes here (swallowClick).
+    // comes here (`OwnClick`).
     const opener = PoolBoard.opener(event.target);
     if (opener) {
       event.stopPropagation?.();
@@ -2230,11 +2247,10 @@ export class PoolBoard {
     return null;
   }
 
-  // The reader's bypass switch (issue #283): flip the board's fact and keep the name. The body carries the name beside the
-  // switch so the door writes both in one save; the answer's topology redraws the block from the board, not from a guess.
+  // The reader's bypass switch (issue #283): flip the board's fact, and say nothing of the name — another window may have named another reader since this page
+  // read it (issue #772). The answer's topology redraws the block from the board, not from a guess.
   async toggleBypass() {
-    const reader = this.top?.reader;
-    return this.send("/api/board/reader", ReaderBlock.body(reader?.name ?? null, !ReaderBlock.bypassOn(reader)));
+    return this.send("/api/board/reader", ReaderBlock.switched(!ReaderBlock.bypassOn(this.top?.reader)));
   }
 
   // ── carrying a cable ────────────────────────────────────────────────
@@ -2505,7 +2521,8 @@ export class PoolBoard {
       this.endDrag();
       return null;
     }
-    this.swallowClick();
+    // The click that ends a carried cable is the cable's: on the output it left, it would open the chooser over the cable just drawn.
+    OwnClick.swallow(this.win);
     // What the cable lands on is read before the board is let go: letting go may draw it anew.
     // A pool's new row comes cabled in one write (/api/pools/add-row with its target): there is
     // no open row left behind when the cable is not drawn.
@@ -2513,14 +2530,6 @@ export class PoolBoard {
     const ask = target ? PoolBoard.ask(drag.kind, drag.from, PoolBoard.placeOf(target, event.clientY)) : null;
     this.endDrag();
     return ask ? this.send(...ask) : null;
-  }
-
-  // The click that ends a carried cable is the cable's: on the output it left, it would open the
-  // chooser over the cable just drawn.
-  swallowClick() {
-    const swallow = (event) => { event.preventDefault?.(); event.stopPropagation?.(); };
-    this.win.addEventListener?.("click", swallow, { capture: true, once: true });
-    (this.win?.setTimeout?.bind(this.win) || setTimeout)(() => this.win.removeEventListener?.("click", swallow, { capture: true }), 400);
   }
 
   endDrag() {

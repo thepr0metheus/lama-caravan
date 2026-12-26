@@ -24,9 +24,11 @@ import {
   openCloudAccountModal,
   openCloudPicker,
   removeBoardProvider,
+  retryCloudApi,
 } from "./cloud.js";
 import { CreditLeft } from "./credit-left.js";
 import { t } from "./i18n.js";
+import { LimitWindow } from "./limit-window.js";
 import { PoolCards } from "./pools.js";
 import { topology } from "./state.js";
 import { SubscriptionResetCards } from "./subscription-resets.js";
@@ -35,7 +37,6 @@ import {
   READING_LANDED,
   fetchProxySpend,
   fetchSubscriptionUsage,
-  formatSubUsageMoment,
   proxySpendData,
   proxySpendHtml,
   refreshUsageReading,
@@ -97,7 +98,7 @@ export class ProviderGlances {
     readSpend = () => Promise.resolve(fetchProxySpend()).catch(() => {}),
     credit = (account) => CreditLeft.html(account, proxySpendData),
     verdict = (owner) => subscriptionVerdict(owner), fold = (owner) => toggleSubBanner(owner),
-    edit = null, add = () => openCloudPicker(), connect = null, remove = null,
+    edit = null, add = () => openCloudPicker(), connect = null, remove = null, retry = null,
     resets = null, landed = null } = {}) {
     this.readUsage = readUsage;
     this.readSpend = readSpend;
@@ -105,14 +106,14 @@ export class ProviderGlances {
     this.verdict = verdict;   // whether a subscription's requests can go now, by its last reading (usage-stats.js SubscriptionVerdict)
     this.fold = fold;         // the plan-limit banner's fold, per account (usage-stats.js toggleSubBanner)
     this.add = add;           // "＋ Add cloud provider": the picker
-    // What the block hands to cloud.js — the account's window, "＋" of a block, ✕ of an empty provider, the page's one set of
+    // What the block hands to cloud.js — the account's window, "＋" of a block, ✕ of an empty provider, «Retry» of a tripped endpoint, the page's one set of
     // readings that landed, the window of saved resets. Each is kept as it was handed in (`given`), and the page's own is asked
     // for through the accessors below, at the moment a click or a drawing needs it — never while this class is built.
     // `PROVIDER_GLANCES` is built as its module evaluates, and every name below stands across the import ring that leads back
     // into it (`usage-stats.js`, `cloud.js`): read here, it is a read of a binding the ring has entered but not finished, and the
     // module that entered the ring first dies with "Cannot access 'READING_LANDED' before initialization" — the trap that killed
     // the board on 2026-11-20 (93d2bcae, issue #206).
-    this.given = { edit, connect, remove, landed, resets };
+    this.given = { edit, connect, remove, retry, landed, resets };
     // The saved resets of the subscriptions: the small "↺ N" on a row opens their window (the owner,
     // 2026-10-12: the button on the board's card, the rest in the account's window).
     this._resets = null;
@@ -130,6 +131,8 @@ export class ProviderGlances {
   get connect() { return this.given.connect ?? connectAccount; }
 
   get remove() { return this.given.remove ?? removeBoardProvider; }
+
+  get retry() { return this.given.retry ?? retryCloudApi; }
 
   /// The page's one set of "a reading landed" (usage-stats.js READING_LANDED): the board starts listening to it on mount, and the
   /// set is one for the whole page — asked for late, it is the very set usage-stats.js notifies, not a copy of it.
@@ -214,7 +217,7 @@ export class ProviderGlances {
     if (!account.hasCredential) return { words: PoolCards.unsigned(account), look: "waiting", title: "" };
     const verdict = subscription ? this.verdict(owner) : null;
     if (verdict?.refused) {
-      const words = verdict.until ? t("cloudLimitUntil", { reset: formatSubUsageMoment(verdict.until) }) : t("cloudLimitReached");
+      const words = verdict.until ? t("cloudLimitUntil", { reset: LimitWindow.moment(verdict.until) }) : t("cloudLimitReached");
       return { words, look: "limited", title: t("cloudLimitTitle") };
     }
     return { words: t("cloudConnected"), look: "ready", title: "" };
@@ -237,10 +240,11 @@ export class ProviderGlances {
       this.resets.read(account);
       resets = this.resets.chipHtml(account);
       // The status says until when OpenAI refuses: the banner over the bars does not say it again (issue #80).
-      body = subscriptionUsageHtml(owner, { refresh: false, dated: false });
+      body = subscriptionUsageHtml(owner, { dated: false });
     } else if (ready) {
       this.readSpend();
-      body = proxySpendHtml(account.id, { zero: true }) + this.credit(account);
+      // A flat monthly price covers it: the sum at API prices is no money spent, as on a subscription.
+      body = proxySpendHtml(account.id, { zero: true, subscription: !!account.plan }) + this.credit(account);
     }
     const state = this.stateOf(account, owner);
     const issues = cloudApiIssuesHtml(account, subscription);
@@ -257,13 +261,13 @@ export class ProviderGlances {
         </div>`;
   }
 
-  // ⚙, the "＋"s, ✕, "↺ N" and the plan-limit banner's fold, delegated from the column, which outlives every drawing. The
-  // banner's ▸ did nothing on this board: no listener here knew it (issue #80).
+  // ⚙, the "＋"s, ✕, "↺ N", «Retry» and the plan-limit banner's fold, delegated from the column, which outlives every drawing. The
+  // banner's ▸ did nothing on this board: no listener here knew it (issue #80). Neither did «Retry» (issue #772).
   bind(column) {
     if (!column || column.dataset.providersBound) return;
     column.dataset.providersBound = "1";
     column.addEventListener("click", (event) => {
-      const el = event.target.closest?.("[data-provider-edit],[data-provider-add],[data-provider-group-add],[data-provider-remove],[data-pool-resets],[data-sub-banner-fold]");
+      const el = event.target.closest?.("[data-provider-edit],[data-provider-add],[data-provider-group-add],[data-provider-remove],[data-pool-resets],[data-sub-banner-fold],[data-api-retry]");
       if (!el) return;
       event.stopPropagation();
       if (el.hasAttribute("data-sub-banner-fold")) {
@@ -271,12 +275,20 @@ export class ProviderGlances {
         if (this.redraw()) this.after();
         return;
       }
-      if (el.hasAttribute("data-provider-add")) this.add();
+      if (el.hasAttribute("data-api-retry")) this.again(el);
+      else if (el.hasAttribute("data-provider-add")) this.add();
       else if (el.hasAttribute("data-provider-group-add")) this.connect(el.dataset.providerGroupAdd);
       else if (el.hasAttribute("data-provider-remove")) this.remove(el.dataset.providerRemove);
       else if (el.hasAttribute("data-pool-resets")) this.resets.choose(this.account(el.dataset.poolResets) || { id: el.dataset.poolResets });
       else this.edit(el.dataset.providerEdit);
     });
+  }
+
+  // One press asks once: the button waits for the answer, which draws the blocks anew without it, or for a refusal.
+  async again(button) {
+    button.disabled = true;
+    await this.retry(button.dataset.apiRetry);
+    button.disabled = false;
   }
 }
 

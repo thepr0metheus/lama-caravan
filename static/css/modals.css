@@ -830,61 +830,6 @@ button.topology-detail-action.danger:focus {
   opacity: 0.9;
 }
 
-.cloud-account-card {
-  --pool-border: color-mix(in srgb, var(--accent, #46bba6) 30%, transparent);
-  padding: 0;
-  overflow: visible;
-}
-
-/* ── The subscription pool card: a priority ladder ──
-   The card owns its top: the pool's icon, its name — the title itself, edited where it stands —
-   and the last decision under it, with the mode switch at the right. Below, the members in
-   priority order, one numbered rung each, joined by a spine; the rung that serves is ringed in
-   the accent and its number filled. A rung shows its two limit bars, one under the other; what
-   is touched rarely opens under its head. Sizes are the cloud lane's own — names 0.88–1rem,
-   notes 11–12px, controls 20–28px — not the global form and modal ones (input/select 42px,
-   button 34px, checkbox 22px in the browser's blue), which made every control the biggest
-   thing on the card. `.ghost-action` is also the modals' ordinary button, so its compact size
-   is set here, for the card's own buttons only. */
-.subscription-pool { --pool-hair: color-mix(in srgb, var(--line) 70%, transparent); padding: 14px 16px 16px; font-size: 12px; }
-/* The icon takes the rank circles' column and the title the rungs' left edge: one axis down the card. */
-.pool-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
-.pool-top > .cloud-account-icon { box-sizing: border-box; width: 28px; height: 28px; padding: 5px; }
-/* The name and the last request on one line (the operator, 2026-10-11: two lines were too much);
-   a narrow card wraps the request under the name. */
-.pool-ident { flex: 1 1 240px; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
-.pool-name { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
-.pool-name-input {
-  width: auto; max-width: 100%; height: 28px; min-height: 0; margin: 0 0 0 -7px; padding: 0 6px;
-  border: 1px solid transparent; border-radius: 7px; background: transparent;
-  color: var(--text); font: inherit; font-size: 1rem; font-weight: 650; text-overflow: ellipsis;
-  field-sizing: content;
-}
-.pool-name-input:hover { border-color: var(--pool-hair); }
-.pool-name-input:focus { outline: none; border-color: var(--accent); background: var(--field); }
-.pool-name-pen { color: var(--muted); font-size: 12px; opacity: 0; transition: opacity .15s; }
-.pool-name:hover .pool-name-pen, .pool-name:focus-within .pool-name-pen { opacity: .9; }
-/* Beside the pool's name: whom the last request went to, and when (HH:MM). */
-.pool-last { flex: 1 1 220px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pool-last strong { color: var(--text); font-weight: 600; }
-/* Every yes/no on the card is a small switch, not the browser's 22px blue box. */
-.pool-check { display: inline-flex; flex-direction: row; gap: 8px; align-items: center; font-size: 12px; color: var(--text); cursor: pointer; }
-.subscription-pool input[type="checkbox"] {
-  -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 26px; height: 15px; min-height: 0; margin: 0; padding: 0;
-  border: 0; border-radius: 999px; background: color-mix(in srgb, var(--muted) 38%, transparent); cursor: pointer; transition: background .15s;
-}
-.subscription-pool input[type="checkbox"]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; transition: transform .15s; }
-.subscription-pool input[type="checkbox"]:checked { background: var(--accent); }
-.subscription-pool input[type="checkbox"]:checked::after { transform: translateX(11px); }
-.subscription-pool input[type="checkbox"]:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
-.subscription-pool input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
-/* The steps: one card each, its number inside it — the spine of numbered circles beside the cards
-   took a column of its own (the operator, 2026-10-11). */
-.pool-ladder { list-style: none; margin: 14px 0 0; padding: 0; }
-.pool-step { position: relative; padding: 12px 14px 14px; border: 1px solid var(--pool-hair); border-radius: 10px; background: color-mix(in srgb, var(--field) 42%, transparent); }
-.pool-step.serving { border-color: color-mix(in srgb, var(--accent) 78%, transparent); background: color-mix(in srgb, var(--accent) 7%, var(--field)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent); }
-.pool-step.off .pool-step-name { color: var(--muted); }
-.pool-step.missing { padding: 10px 14px; border-style: dashed; color: var(--muted); }
 /* Carrying a step to another place in its order (step-carry.js), the home start page's way: the card
    rises and follows the pointer with an accent frame and a deep shadow; its seat stays as a dashed empty
    place of its own size; the other steps slide aside. */
@@ -900,161 +845,15 @@ body.step-carrying, body.step-carrying * { cursor: grabbing !important; -webkit-
   background: color-mix(in srgb, var(--field) 42%, var(--panel));   /* opaque: the steps it passes do not show through */
   box-shadow: 0 0 0 1px var(--accent), 0 30px 60px -22px rgba(0, 0, 0, .7);
 }
-.pool-ladder.sorting .pool-link { visibility: hidden; }
-.pool-rank {
-  flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-top: 1px; box-sizing: border-box;
-  border-radius: 50%; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
-  border: 1.5px solid color-mix(in srgb, var(--muted) 55%, transparent); color: var(--muted);
-}
-.pool-step.serving .pool-rank { background: var(--accent); border-color: var(--accent); color: #fff; }
-.pool-step.missing .pool-rank { margin-top: 0; border-style: dashed; }
-/* A rung's head: the grip, who it is (name, state, mailbox), and what it says and does at the right. */
-.pool-step-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
-.pool-grip { flex: none; margin-top: 3px; cursor: grab; color: var(--muted); opacity: .55; line-height: 1; user-select: none; touch-action: none; border-radius: 4px; }
-.pool-grip:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; opacity: 1; }
-.pool-grip:hover { color: var(--accent); opacity: 1; }
-.pool-step-id { flex: 1 1 0; min-width: 0; }
-.pool-step-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 22px; }
-.pool-step-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.92rem; font-weight: 600; }
-.pool-step-mail { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
-.pool-step-tools { flex: none; display: flex; align-items: center; gap: 4px; min-height: 22px; }
-.pool-step-tools .icon-action { border-color: transparent; background: transparent; }
-.pool-step-tools .icon-action:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 68%, var(--line)); background: color-mix(in srgb, var(--accent) 13%, var(--field)); }
-.pool-step-meta { display: inline-flex; align-items: center; gap: 10px; margin-right: 4px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* The number of saved resets is a button — it opens the window that asks which one to spend — and looks like
-   one: a chip. The refresh icon beside it is a bare icon, and only reads. */
+/* The number of saved resets of a subscription is a button — it opens the window that asks which one to spend —
+   and looks like one: a chip. */
 .pool-resets { display: inline-flex; align-items: center; gap: 4px; min-height: 0; height: 22px; padding: 0 9px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--accent-strong); font: inherit; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
 .pool-resets:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .pool-resets:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
-.pool-resets.none { border-style: dashed; border-color: var(--pool-hair); background: none; color: var(--muted); font-weight: 400; cursor: default; }
+.pool-resets.none { border-style: dashed; border-color: currentcolor; background: none; color: var(--muted); font-weight: 400; cursor: default; }
 .pool-warn { color: #d9a441; cursor: help; }
-.pool-status { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 1px 9px 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 500; white-space: nowrap; background: color-mix(in srgb, var(--muted) 15%, transparent); color: var(--muted); }
-.pool-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--dot, currentColor); }
-.pool-status.serving { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-strong); }
-.pool-status.ready { --dot: var(--good); }
-.pool-status.reserve, .pool-status.login { background: color-mix(in srgb, #d9a441 20%, transparent); color: #d9a441; }
-.pool-status.stop { background: color-mix(in srgb, #ef5f5f 18%, transparent); color: #f28b8b; }
-.pool-status.off::before, .pool-status.unknown::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
-.pool-test { color: #f6b45e; border: 1px dashed currentColor; border-radius: 4px; padding: 1px 5px; font-size: 10px; }
-.pool-step-tools .icon-action svg { width: 12px; height: 12px; }
-/* The fold holds the saved resets and the spend: its chevron is drawn, not a 12px glyph that vanished at the edge. */
-.pool-fold { color: color-mix(in srgb, var(--text) 80%, var(--muted)); }
-.pool-fold::before { content: ""; width: 6px; height: 6px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
-.pool-step.open .pool-fold::before { transform: translateY(2px) rotate(-135deg); }
-/* The limit bars, one under the other, each one line (the owner, 2026-10-11: compacter): the window's
-   name left of the bar, when it resets and what is left right of it; each level's name rides beside its
-   handle, over the bar or under it (modals.css, .sub-usage-track .sub-usage-level). */
-/* One grid for the step's bars (the owner, 2026-10-11: neater): each bar's row takes the panel's
-   columns (subgrid), so the names stand in one column and every bar starts and ends at the same
-   place, whatever the window's name or the reset time; the reset times end at one edge. What is
-   not a bar — the banner, the head, the legend — spans the width. */
-.pool-step > .sub-usage-panel {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content max-content;
-  column-gap: 12px;
-  row-gap: 8px;
-  margin-top: 12px;
-  padding: 12px 0 0;
-  border-top: 1px solid var(--pool-hair);
-}
-.pool-step > .sub-usage-panel > * { grid-column: 1 / -1; }
-/* A step shows its limit bars while the pointer is on it, a control in it has focus (a handle being
-   dragged keeps them), or it is opened — the step that serves too (the operator, 2026-10-11: first
-   only the others folded, then every step). Its status pill still says how it stands. */
-.pool-step:not(.open):not(:hover):not(:focus-within) > .sub-usage-panel { display: none; }
-.pool-step .sub-usage-row { display: grid; grid-template-columns: subgrid; align-items: center; }
-.pool-step .sub-usage-meta { display: contents; }
-.pool-step .sub-usage-label { grid-area: 1 / 1; white-space: nowrap; }
-.pool-step .sub-usage-track { grid-area: 1 / 2; }
-.pool-step .sub-usage-resets { grid-area: 1 / 3; justify-self: end; white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; }
-.pool-step .sub-usage-pct { grid-area: 1 / 4; min-width: 4ch; text-align: right; font-size: 12px; }
-.pool-step .sub-usage-legend { margin-top: 4px; }
-.pool-step .sub-usage-bar { height: 6px; border-radius: 3px; }
-.pool-step .sub-usage-bar i { border-radius: 3px; }
-/* What is touched rarely, under the head. */
-.pool-step-more { display: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--pool-hair); }
-.pool-step.open .pool-step-more { display: block; }
-.pool-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 0 0 2px; }
-.pool-actions [data-pool-move="-1"] { margin-left: auto; }
-.pool-step-more .muted { font-size: 11px; }
-.pool-step-more .spend-panel { padding: 6px 0 0; border-top: 0; }
-/* "Next, when this step reaches its switch level or a limit": a slim line between two steps, its
-   arrow under the steps' numbers. */
-.pool-link { display: flex; align-items: center; gap: 7px; padding: 4px 0 4px 21px; font-size: 11px; color: var(--muted); }
-/* The pool whose last subscription was deleted: what it is, and the two ways on. */
-.pool-empty { display: grid; gap: 12px; margin: 16px 0 0; padding: 16px; border: 1px dashed var(--pool-hair); border-radius: 12px; }
-.pool-empty-note { margin: 0; color: var(--muted); }
-.pool-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.subscription-pool .pool-empty-actions .primary-mini-action,
-.subscription-pool .pool-empty-actions .ghost-action { min-height: 0; height: 32px; padding: 0 14px; border-radius: 8px; }
-.subscription-pool .ghost-action, .pool-actions .ghost-action {
-  min-height: 0; height: 26px; padding: 0 12px; border-radius: 7px; white-space: nowrap;
-  border: 1px solid var(--line); background: color-mix(in srgb, var(--field) 84%, transparent);
-  color: var(--text); font-size: 12px; font-weight: 500; line-height: 1;
-}
-.subscription-pool .ghost-action:hover:not(:disabled),
-.pool-actions .ghost-action:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 68%, var(--line)); color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 13%, var(--field));
-}
-.subscription-pool .ghost-action:disabled { opacity: .45; cursor: default; }
-/* Beside the usage panels of a card that is no pool member the card's own edge is 0: they take its 12px. */
-.cloud-account-card > .pool-actions { padding: 8px 12px 10px; }
-.pool-event { padding: 7px 0; border-bottom: 1px solid var(--pool-hair); }
-.pool-event:last-child { border-bottom: 0; }
-.pool-event time { color: var(--muted); font-variant-numeric: tabular-nums; }
-.pool-event small { display: block; color: var(--muted, #9cabb2); }
-@media (prefers-reduced-motion: reduce) { .subscription-pool *, .subscription-pool *::after, .subscription-pool *::before { transition: none; } }
-
-/* ── A pool of steps (pools.js, 2026-10-10) ──
-   The ladder above carries over: a rung is a step now — an account with ONE model — and the
-   model stands on its own line under the account's name. What is set rarely (the window, the
-   deletion) and the switch history open under the foot. */
-.pool-top > .pool-icon { color: var(--accent); }
-.pool-last strong.pool-last-refused { color: #d9a441; }
-.pool-step-title > .cloud-account-icon { width: 14px; height: 14px; }
-.pool-step-model { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-top: 2px; min-width: 0; font-size: 11px; color: var(--muted); }
-.pool-step-model code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 11.5px; }
-.pool-step-model .pool-step-mail { display: inline; margin: 0; }
-.pool-step-price { font-variant-numeric: tabular-nums; }
-/* The proxy's measured speed of the step's model (issue #30): a quiet line under the name, never a zero for what was not measured. */
-.pool-step-speed { margin-top: 2px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* A model that its account's provider no longer lists. */
 .pool-step-unlisted { color: #d9a441; cursor: help; }
-.pool-step-gone { flex: 1; min-width: 0; }
-.pool-step.missing { display: flex; align-items: center; gap: 8px; }
-.pool-status.login::before { background: #d9a441; }
-/* Under the steps (pools.js, foot): "+ Add step" across the card — an empty place at the end of the
-   order — then one bar: the pool's own ports at the left, the switches of its two parts at the
-   right, and the part opened under it (the operator, 2026-10-11). */
-.pool-foot { display: grid; gap: 10px; margin-top: 10px; }
-.subscription-pool .pool-add-step {
-  width: 100%; min-height: 0; height: 34px; justify-content: center; border: 1px dashed color-mix(in srgb, var(--muted) 45%, transparent);
-  border-radius: 10px; background: none; color: var(--muted);
-}
-.subscription-pool .pool-add-step:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.pool-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 10px; border-top: 1px solid var(--pool-hair); }
-.pool-parts { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
-/* A part's switch is a small pill with a chevron; the part opened is a quiet panel under the bar. */
-.subscription-pool .pool-part-head {
-  display: inline-flex; align-items: center; gap: 7px; min-height: 0; height: 26px; padding: 0 11px; border: 1px solid var(--pool-hair);
-  border-radius: 999px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
-}
-.pool-part-head::after { content: ""; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
-.pool-part-head.open::after { transform: translateY(1px) rotate(-135deg); }
-.subscription-pool .pool-part-head:hover, .subscription-pool .pool-part-head.open { color: var(--text); border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
-.subscription-pool .pool-part-head.open { background: color-mix(in srgb, var(--accent) 9%, transparent); }
-.pool-panel { padding: 12px 14px; border: 1px solid var(--pool-hair); border-radius: 10px; background: color-mix(in srgb, var(--field) 35%, transparent); font-size: 12px; }
-.pool-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
-.pool-settings [data-pool-delete] { margin-left: auto; }
-.pool-window { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
-.subscription-pool .pool-window input { width: 110px; min-height: 0; height: 26px; padding: 0 8px; font-size: 12px; }
-.pool-loose { display: grid; gap: 6px; padding: 12px 16px; font-size: 12px; }
-.pool-loose-title { font-weight: 600; }
-.pool-loose-hint { margin: 0; color: var(--muted); }
-.pool-loose-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.pool-loose-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pool-none { display: grid; justify-items: start; gap: 10px; padding: 14px 16px; }
-.pool-none p { margin: 0; }
 
 /* The step window: the accounts as a list to choose from, then the account's models. Long
    lists scroll inside the window, the window does not grow past the screen. */
@@ -1079,10 +878,9 @@ body.step-carrying, body.step-carrying * { cursor: grabbing !important; -webkit-
 .cloud-window .pool-step-model-row.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .pool-step-model-row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pool-step-model-row .pool-step-ctx { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.pool-step-model-row .pool-step-price { font-size: 11px; color: var(--muted); }
+.pool-step-model-row .pool-step-price { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pool-step-other { margin: 8px 0 2px; font-size: 11px; color: var(--muted); }
 .pool-step-window .cloud-window-foot button:disabled { opacity: .45; cursor: default; }
-@media (prefers-reduced-motion: reduce) { .pool-part-head::after { transition: none; } }
 
 .cloud-account-icon {
   width: 16px;
@@ -1413,14 +1211,6 @@ body.step-carrying, body.step-carrying * { cursor: grabbing !important; -webkit-
   background: color-mix(in srgb, var(--line) 30%, transparent); border: 1px solid var(--line); border-radius: 6px;
 }
 
-/* One cable handle per pool, on its card. */
-.cloud-account-card { position: relative; }
-/* Attach the cloud cable to the card HEADER, not its vertical middle. Needs all three
-   classes to out-specify the dot's `top: 50%; transform: …` (cables.css). */
-.topology-handle.server-input.cloud-account-input {
-  top: 25px;
-  transform: none;
-}
 .cloud-modal {
   min-width: 420px;
   max-width: 560px;

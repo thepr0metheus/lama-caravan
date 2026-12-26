@@ -10,7 +10,6 @@ export class ClientNameSettings {
     this.call = call;
     this.notify = notify;
     this.open = false;
-    this.saving = false;
   }
 
   static kept(policy) {
@@ -31,24 +30,22 @@ export class ClientNameSettings {
     if (!this.open) return "";
     return `<section class="pb-queue-panel" data-t="pb-client-name-panel"><label class="pb-name-field"><b>${escapeHtml(t("pbClientNameLabel"))}</b>`
       + `<input type="text" autocomplete="off" spellcheck="false" value="${escapeHtml(ClientNameSettings.kept(policy))}"`
-      + ` placeholder="${escapeHtml(t("pbClientNameEmpty"))}" data-pb-client-name data-t="pb-client-name"${this.saving ? " disabled" : ""}>`
+      + ` placeholder="${escapeHtml(t("pbClientNameEmpty"))}" data-pb-client-name data-t="pb-client-name">`
       + `<small>${escapeHtml(t("pbClientNameHint"))}</small></label></section>`;
   }
 
-  // The field let go: saved as it is typed. A refusal says why, and the field goes back to what the controller keeps.
-  async save(field, policy) {
-    if (!field || this.saving) return null;
-    this.saving = true;
+  // The field let go: saved as it was `typed`. A refusal says why, and the field goes back to what the controller keeps, unless something else has been
+  // typed in it by then. One is saved at a time: the board gives each its turn (PoolBoard.savePolicy).
+  async save(field, policy, typed = field?.value) {
+    if (!field) return null;
     try {
-      const reply = await this.call("/api/agent-proxies/policy", { method: "POST", body: JSON.stringify({ policy: { clientName: String(field.value ?? "") } }) });
+      const reply = await this.call("/api/agent-proxies/policy", { method: "POST", body: JSON.stringify({ policy: { clientName: String(typed ?? "") } }) });
       this.notify(t("pbClientNameSaved"));
       return reply;
     } catch (err) {
-      field.value = ClientNameSettings.kept(policy);
+      if (field.value === typed) field.value = ClientNameSettings.kept(policy);
       this.notify(err.message);
       return null;
-    } finally {
-      this.saving = false;
     }
   }
 }

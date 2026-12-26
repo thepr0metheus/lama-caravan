@@ -334,9 +334,9 @@ BREAKAGES = {
          "        if answer.writes() {\n            return None;\n        }",
          "        if !reader.is_empty() {\n            return None;\n        }"),
         ([], "rust/crates/admin/src/cloud/pool_state.rs",
-         "            if let Some(refusal) = self.cloud().board_names(data)?.can_write(&named) {\n"
-         "                return Err(AppError::with_status(refusal.error.message, refusal.error.status));\n            }",
-         "            if named.is_empty() {\n                return Err(AppError::new(\"the reader is not named\"));\n            }"),
+         "                if let Some(refusal) = self.cloud().board_names(data)?.can_write(&named) {\n"
+         "                    return Err(AppError::with_status(refusal.error.message, refusal.error.status));\n                }",
+         "                if named.is_empty() {\n                    return Err(AppError::new(\"the reader is not named\"));\n                }"),
         # The word a reader is wired for is named once: `audio` is not this rule's, and `text` needs no reader.
         ([], "rust/crates/rules/src/media_reader.rs",
          "    pub const READER_WORD: &'static str = \"image\";",
@@ -530,29 +530,44 @@ BREAKAGES = {
         ([], "rust/crates/admin/src/routes/pools.rs",
           'body.get("pool")',
           'body.get("id")'),
-        # A body that names no pool stops saying so: the operator gets an answer that is not the answer the door gave.
+        # The door reads the name under a word of its own: the page and the door part, and the cable names nothing.
         ([], "rust/crates/admin/src/cloud/pool_state.rs",
-          'supplied.get(EntryModels::READER_FIELD)',
-          'supplied.get("name")'),
-        # The negative case names a door that reads the body anyway: a table that can answer every case it names cannot say
-        # what it does when the body is not a pool.
+          'if let Some(name) = supplied.get(EntryModels::READER_FIELD) {',
+          'if let Some(name) = supplied.get("name") {'),
+        # The door writes the name when the body does not name it: the bypass switch, pressed, clears the reader (issue #772).
+        ([], "rust/crates/admin/src/cloud/pool_state.rs",
+          'if let Some(name) = supplied.get(EntryModels::READER_FIELD) {',
+          'if let Some(name) = supplied.get(EntryModels::READER_FIELD).or(Some(&Value::Null)) {'),
+        # The negative case says the reader is cut by a body that does not name it: an absence and a cut become one thing.
         ([], "contract/media_reader_board.json",
-          '"through": false, "body": {}, "read": null',
-          '"through": false, "body": {}, "read": "qwen-vl"'),
+          '"through": null, "body": {}, "holds": {"reader": "gpt-6-nova"',
+          '"through": null, "body": {}, "holds": {"reader": null'),
+        # The door's own test stops running the table: the page is held to a table the door never reads.
+        ([], "rust/crates/admin/src/cloud/pool_edits/tests.rs",
+          'let cases = table["save"].as_array().unwrap();',
+          'let cases = table["bypass"].as_array().unwrap();'),
         # The bypass worked out of the answer on the page (issue #283): the toggle would say one thing while the entry,
         # gating by the board's fact, does another — the defect the switch exists to stop, moved to the page.
         ([], "static/js/reader-block.js",
           "    return reader?.bypass !== false;",
           '    return reader?.answer === "reads";'),
-        # The body carries the switch even when it was not named: a cable cut would reset the operator's decision.
+        # The name's body carries the switch too: a cable cut would reset the operator's decision.
         ([], "static/js/reader-block.js",
-          '    if (typeof bypass === "boolean") out.readerBypass = bypass;',
-          "    out.readerBypass = bypass ?? true;"),
-        # The body names the switch a key of its own: the door reads the rule's word and writes nothing — the switch never
+          "    return { reader: reader ?? null };",
+          "    return { reader: reader ?? null, readerBypass: true };"),
+        # The switch's body names it a key of its own: the door reads the rule's word and writes nothing — the switch never
         # moves while the page draws it flipped (the live stand of 2026-11-28).
         ([], "static/js/reader-block.js",
-          '    if (typeof bypass === "boolean") out.readerBypass = bypass;',
-          '    if (typeof bypass === "boolean") out.bypass = bypass;'),
+          "    return { readerBypass: on };",
+          "    return { bypass: on };"),
+        # The switch sends the name the page had read beside itself: a reader another window has changed since comes back (issue #772).
+        ([], "static/js/pool-board.js",
+          "ReaderBlock.switched(!ReaderBlock.bypassOn(this.top?.reader))",
+          "{ ...ReaderBlock.body(this.top?.reader?.name), ...ReaderBlock.switched(!ReaderBlock.bypassOn(this.top?.reader)) }"),
+        # The table stops holding the switch saved alone: the body that keeps the name while it stops the reading is not held.
+        ([], "contract/media_reader_board.json",
+          '"through": "switched", "body": {"readerBypass": false}',
+          '"through": "switched", "body": {"reader": "gpt-6-nova", "readerBypass": false}'),
         # The door writes the switch without asking whether the body named it as a boolean: a cut resets the switch.
         ([], "rust/crates/admin/src/cloud/pool_state.rs",
           "supplied.get(EntryModels::READER_BYPASS_FIELD).and_then(Value::as_bool)",
@@ -573,10 +588,10 @@ BREAKAGES = {
         ([], "contract/media_reader_board.json",
           '"reader": {"name": "qwen-vl", "bypass": false}, "on": false',
           '"reader": {"name": "qwen-vl", "bypass": false}, "on": true'),
-        # The save pin stops passing the switch to the body: the second argument is held only by the guard.
+        # The save pin builds the bodies by hand: the module's own two are held only by the guard.
         ([], "scripts/test_js_pool_board.py",
-          "ReaderBlock.body(c.build.reader, c.build.bypass)",
-          "ReaderBlock.body(c.build.reader)"),
+          "ReaderBlock[c.through](Object.values(c.build)[0])",
+          "c.body"),
     ],
     # What a diagram in diagrams/ says about a rule, and the guard it still points at. A diagram the README does not
     # name is a diagram nobody reads; a number that is not the number the guard checks the rule at is the defect the
@@ -1152,7 +1167,7 @@ BREAKAGES = {
     ],
     "check_subscription_resets": [
         ([], "rust/crates/admin/src/routes/system.rs", "    /// The API document the controller serves", '    fn spend(app: &App) { drop(SubscriptionResetDesk::of(app).consume("a", "credit", "key", true)); }\n\n    /// The API document the controller serves'),
-        ([], "static/js/pools.js", 'import { lang, t } from "./i18n.js";', 'const _automaticReset = "/api/cloud-accounts/subscription-reset";\nimport { lang, t } from "./i18n.js";'),
+        ([], "static/js/pools.js", 'import { t } from "./i18n.js";', 'const _automaticReset = "/api/cloud-accounts/subscription-reset";\nimport { t } from "./i18n.js";'),
     ],
     "check_oauth_owner": [
         ([], "rust/crates/proxy/src/connection.rs", "/// A client's connection.", 'const _DUPLICATE: [(&str, &str); 1] = [("grant_type", "refresh_token")];\n\n/// A client\'s connection.'),
@@ -1600,8 +1615,8 @@ BREAKAGES = {
         ([], "static/js/pool-board.js", "    this._sources = null;          //",
          "    this._sources = new ServerOrder();  //"),
         # The page's one set of landed readings read at construction (the defect of issue #206 in provider-glances.js).
-        ([], "static/js/provider-glances.js", "    this.given = { edit, connect, remove, landed, resets };",
-         "    this.given = { edit, connect, remove, landed: landed ?? READING_LANDED, resets };"),
+        ([], "static/js/provider-glances.js", "    this.given = { edit, connect, remove, retry, landed, resets };",
+         "    this.given = { edit, connect, remove, retry, landed: landed ?? READING_LANDED, resets };"),
         # The builder builds its settings panel as its module evaluates: `launch-settings.js` dies.
         ([], "static/js/machine-build.js", "    this.assembly = new LaunchAssembly();\n",
          "    this.assembly = new LaunchAssembly();\n    this._panel = new LaunchSettingsPanel(this);\n"),
@@ -1620,8 +1635,7 @@ BREAKAGES = {
          'import { PoolStepDialog } from "./pool-step-dialog.js";\nconst POOL_STEPS = new PoolStepDialog();'),
         # A page-visible name broken by the move: cloud.js stops re-exporting POOL_STEPS, and the page's own import of it
         # (topology-dnd.js) no longer links. The singleton still lives in its owner; only the name the page calls is gone.
-        ([], "static/js/cloud.js", 'export { POOL_STEPS, POOL_CARDS };',
-         'export { POOL_CARDS };'),
+        ([], "static/js/cloud.js", 'export { POOL_STEPS };\n', ''),
     ],
     # The bar of every page is the template's, and the way back to the main board is in it (1.3.552): a page edited by hand, the
     # machine's window without its link (the defect that started this), a second bar, a stylesheet that takes the link away

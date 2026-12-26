@@ -27,7 +27,8 @@
 // The head carries the bypass switch (issue #283, variant B) and a line under the row names what each state does to a
 // picture. The switch is the board's fact (`top.reader.bypass`, kept beside the name in the cloud file): the page reads it
 // (`bypassOn`) and never works it out, and the entry gates the reading by the same fact, so the toggle and what a client
-// gets cannot part. Off keeps the name; the body carries the switch only as a boolean, so a cut cannot reset it.
+// gets cannot part. The switch and the name are saved apart: each body says one of the two, and the door leaves the other
+// as it stands.
 import { t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
 import { Switch } from "./ui-parts.js";
@@ -138,15 +139,18 @@ export class ReaderBlock {
       + `<b>${escapeHtml(t("pbReaderBypassOff"))}</b> ${escapeHtml(t("pbReaderBypassOffWhat"))}</p>`;
   }
 
-  // The body the board's reader door takes: the name, under `reader` — `rust/crates/admin/src/routes/pools.rs` reads the body
-  // there and nowhere else, and the key is the rule's own name (`EntryModels::READER_FIELD`). Said once, for the row and for
-  // the cable. Nothing named is sent as nothing, not as an empty name, so the wiring stays the absence it is.
-  static body(reader, bypass) {
-    const out = { reader: reader ?? null };
-    // The switch travels beside the name only when it is a boolean (issue #283), under the file's own key
-    // (`EntryModels::READER_BYPASS_FIELD`, the same word the door reads): toggling sends it so the name is kept, while
-    // cutting the cable sends a name (or nothing) alone and must not reset the switch.
-    if (typeof bypass === "boolean") out.readerBypass = bypass;
-    return out;
+  // The body the board's reader door takes from a cable that lands or is cut: the name, under `reader` — the rule's own name
+  // for it (`EntryModels::READER_FIELD`), read by `rust/crates/admin/src/cloud/pool_state.rs`. Said once, for the row and for
+  // the cable. Nothing named is sent as nothing, not as an empty name, so the wiring stays the absence it is. The switch is not
+  // named, and the door leaves it as it stands.
+  static body(reader) {
+    return { reader: reader ?? null };
+  }
+
+  // The body the same door takes from the bypass switch (issue #283): the switch alone, under the file's own key
+  // (`EntryModels::READER_BYPASS_FIELD`, the same word the door reads). The name is not named, and the door leaves it as it
+  // stands: sent beside the switch, the name this page had read put back a reader changed in another window since (issue #772).
+  static switched(on) {
+    return { readerBypass: on };
   }
 }

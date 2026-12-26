@@ -3,9 +3,10 @@
 
 use crate::clock::Clock;
 use crate::log::Log;
-use crate::pool_steps::UsagePages;
+use crate::pool_steps::{PageMiss, UsagePages};
+use crate::upstream::UpstreamCall;
 use files::{AuthField, CredentialVault, FollowedFile, Settings};
-use net::{Dial, Stream, TlsError, TrustedRoots};
+use net::{Dial, Stream, Target, TlsError, TrustedRoots};
 use rules::{BaseUrl, CloudProvider, Credentials};
 use serde_json::Value;
 use std::io::{self, BufReader, Read, Write};
@@ -41,8 +42,17 @@ impl ProviderAccess {
         Self { vault: CredentialVault::over(secrets), roots, clock }
     }
 
+    /// A connection to `target` for a request, over TLS where its address says so, within the time any connection of a request may take.
+    /// `look_around` runs at each turn of a wait: it says whether to go on.
+    pub fn dial<E: From<io::Error>>(&self, target: &Target, look_around: &mut dyn FnMut() -> Result<(), E>) -> Result<Stream, E> {
+        if target.tls {
+            return UpstreamCall::DIAL.secured(self.roots()?, &target.host, target.port, look_around);
+        }
+        UpstreamCall::DIAL.open(&target.host, target.port, look_around).map(Stream::Plain)
+    }
+
     /// The certificates a provider's is checked against.
-    pub fn roots(&self) -> io::Result<&TrustedRoots> {
+    fn roots(&self) -> io::Result<&TrustedRoots> {
         self.roots.as_ref().map_err(|error| io::Error::new(io::ErrorKind::NotFound, error.0.clone()))
     }
 
@@ -57,33 +67,36 @@ impl ProviderAccess {
         let body: Vec<String> = form.iter().map(|(name, value)| format!("{name}={}", Percent::encode(value))).collect();
         let fields =
             [("Content-Type", "application/x-www-form-urlencoded".to_string()), ("Accept", "application/json".to_string())];
-        let (status, answer) = self.ask(&place, "POST", &place.path, &fields, body.join("&").as_bytes(), Self::RENEW_TIMEOUT)?;
+        let stream = self.connect(&place, Self::RENEW_TIMEOUT)?;
+        let (status, answer) = Self::ask(stream, &place, "POST", &place.path, &fields, body.join("&").as_bytes())?;
         if status >= 400 {
             return Err(io::Error::other(format!("the renewal was refused: {status}")));
         }
         serde_json::from_slice(&answer).map_err(io::Error::other)
     }
 
-    /// One question and its whole answer, on a connection of its own.
+    /// A connection of one question's own, each wait on it `timeout` long at the most.
+    fn connect(&self, place: &BaseUrl, timeout: Duration) -> io::Result<Stream> {
+        let socket = Dial { turn: timeout, limit: timeout }.open::<io::Error>(&place.host, place.port, &mut || Ok(()))?;
+        socket.set_read_timeout(Some(timeout))?;
+        socket.set_write_timeout(Some(timeout))?;
+        if place.tls {
+            return self.roots()?.wrap::<io::Error>(socket, &place.host, &mut || {
+                Err(io::Error::new(io::ErrorKind::TimedOut, "the handshake timed out"))
+            });
+        }
+        Ok(Stream::Plain(socket))
+    }
+
+    /// One question on `stream`, and its whole answer.
     fn ask(
-        &self,
+        mut stream: Stream,
         place: &BaseUrl,
         method: &str,
         path: &str,
         fields: &[(&str, String)],
         body: &[u8],
-        timeout: Duration,
     ) -> io::Result<(u16, Vec<u8>)> {
-        let socket = Dial { turn: timeout, limit: timeout }.open::<io::Error>(&place.host, place.port, &mut || Ok(()))?;
-        socket.set_read_timeout(Some(timeout))?;
-        socket.set_write_timeout(Some(timeout))?;
-        let mut stream = if place.tls {
-            self.roots()?.wrap::<io::Error>(socket, &place.host, &mut || {
-                Err(io::Error::new(io::ErrorKind::TimedOut, "the handshake timed out"))
-            })?
-        } else {
-            Stream::Plain(socket)
-        };
         let mut head =
             format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nAccept-Encoding: identity\r\n", place.netloc);
         for (name, value) in fields {
@@ -105,9 +118,9 @@ impl ProviderAccess {
 }
 
 impl UsagePages for ProviderAccess {
-    fn page(&self, settings: &Settings, provider: &CloudProvider) -> Option<Value> {
-        let (_, auth) = self.field_for(provider)?;
-        let place = BaseUrl::read(&provider.base_url)?;
+    fn page(&self, settings: &Settings, provider: &CloudProvider) -> Result<Value, PageMiss> {
+        let (_, auth) = self.field_for(provider).ok_or(PageMiss::Unread)?;
+        let place = BaseUrl::read(&provider.base_url).ok_or(PageMiss::Unread)?;
         // absent-ok: a token that names no account goes with an empty field.
         let account = auth.strip_prefix("Bearer ").and_then(Credentials::account_claim).unwrap_or_default();
         let mut fields = vec![
@@ -119,11 +132,12 @@ impl UsagePages for ProviderAccess {
         if let Some(name) = settings.client_name.word() {
             fields.push(("User-Agent", name.to_string()));
         }
-        let (status, answer) = self.ask(&place, "GET", Self::USAGE_PATH, &fields, &[], Self::PAGE_TIMEOUT).ok()?;
+        let stream = self.connect(&place, Self::PAGE_TIMEOUT).map_err(|_| PageMiss::Unreached)?;
+        let (status, answer) = Self::ask(stream, &place, "GET", Self::USAGE_PATH, &fields, &[]).map_err(|_| PageMiss::Unread)?;
         if status >= 400 {
-            return None;
+            return Err(PageMiss::Unread);
         }
-        serde_json::from_slice(&answer).ok()
+        serde_json::from_slice(&answer).map_err(|_| PageMiss::Unread)
     }
 }
 
@@ -131,7 +145,7 @@ impl UsagePages for ProviderAccess {
 pub struct SharedAccess(pub Arc<ProviderAccess>);
 
 impl UsagePages for SharedAccess {
-    fn page(&self, settings: &Settings, provider: &CloudProvider) -> Option<Value> {
+    fn page(&self, settings: &Settings, provider: &CloudProvider) -> Result<Value, PageMiss> {
         self.0.page(settings, provider)
     }
 }

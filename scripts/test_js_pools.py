@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Actual pools.js and pool-step-dialog.js: a pool's card with its steps, the step window.
+"""Actual pools.js and pool-step-dialog.js: what is done to a pool, the step window.
 
-A pool is what an agent's cable goes to (the operator, 2026-10-10): an ordered chain of steps,
-each one account with ONE model. The card draws the ladder, says which step serves and why the
-others wait — on the proxy's word, or that the proxy is silent — and writes the pool whole
-(POST /api/pools/save) with only what the pool keeps. Deleting a pool asks where its cables go;
-a step leaves by its own ✕; a pool has no port of its own (1.3.487). The step window
+A pool is what an agent's cable goes to (the operator, 2026-10-10): an ordered chain of rows,
+each one account with ONE model, or a model of a machine. Routing's board draws the pools (test_js_pool_rows.py,
+test_js_pool_board.py) and asks pools.js for an edit: the pool goes whole (POST /api/pools/save) with only what the pool
+keeps, the order a carry left behind goes the same way, and deleting a pool asks where its cables go. The words of the
+proxy's reasons are pinned here against the proxy's own source. The step window
 chooses an account — or connects a new one and comes back with it — and ONE of its models, from
 a list that is said to be unread rather than drawn as empty.
 
 The modules are loaded FOR REAL; i18n, utils, dialogs, cloud and topology-render are stubbed: a key
-stands for its words, and every write is recorded. Since issue #208 each module also builds its own
-lane singleton (POOL_CARDS / POOL_STEPS) at its foot; the pins test the classes on their own instances.
+stands for its words, and every write is recorded. pool-step-dialog.js builds its own singleton (POOL_STEPS)
+at its foot; the pins test the classes on their own instances.
 
 Run: python3 scripts/test_js_pools.py
 """
@@ -51,135 +51,19 @@ const step = (id, accountId, model, extra = {}) => ({ id, accountId, model, enab
 const POOL = () => ({ id: "work", name: "Work", contextAuto: true,
   switchMax: 90, steps: [step("sub", "sub", "gpt-6", { switchAt: { "18000": 10 }, usageAccountId: "sub", switchReached: null, readAt: 5 }),
     step("or", "or", "deepseek-v4", { unlisted: true })] });
-const cardsWith = (over = {}, data = {}) => {
+const cardsWith = (over = {}, pools = [POOL()]) => {
   const c = new PoolCards({ apply: (top) => applied.push(top), ...over });
-  c.set({ pools: [POOL()], accounts: [sub, key, bare, alias], runtime: { available: true, pools: {}, events: [] }, ...data });
+  c.set({ pools });
   return c;
 };
 const count = (html, re) => (html.match(re) || []).length;
 
-// ── the card ──
-{
-  const cards = cardsWith({}, { runtime: { available: true, pools: { work: { selectedStepId: "sub", decidedAt: 0,
-    steps: [{ stepId: "sub", reason: "ready" }, { stepId: "or", reason: "quota" }] } }, events: [] } });
-  cards.limits = (pool, s, owner) => `<bars pool="${pool.id}" step="${s.id}" owner="${owner}"></bars>`;
-  cards.icon = (a) => `<i icon="${a.id}"></i>`;
-  cards.price = (m) => (m === "gpt-6" ? "$1 · $3" : "");
-  const html = cards.html();
-  assert.ok(html.includes('data-topology-cloud-input="1" data-pool-id="work"'), "the cable lands on the pool's card");
-  assert.ok(html.includes('data-pool-card="work"') && html.includes('data-t="pool-card"'));
-  // The operator, 2026-10-11: the folded view is not needed — the card is always open.
-  const article = html.slice(html.indexOf("<article"), html.indexOf(">", html.indexOf("<article")) + 1);
-  assert.ok(!article.includes("data-t-state") && !html.includes("data-pool-card-fold") && !html.includes("pool-brief") && html.includes("pool-ladder"),
-    "always open: no fold switch, no folded list, the steps drawn");
-  // ... and each step carries its number inside it: no column of numbered circles beside the cards.
-  assert.ok(/<div class="pool-step-head">\s*<span class="pool-rank" aria-hidden="true">1<\/span>/.test(html)
-    && /<div class="pool-step-head">\s*<span class="pool-rank" aria-hidden="true">2<\/span>/.test(html), "the step's number leads its own head");
-  // The foot: "+ Add step" across the card, then one bar with the parts' switches.
-  assert.ok(html.includes('class="ghost-action pool-add-step"') && /class="pool-bar">\s*<div class="pool-parts">/.test(html)
-    && /<div class="pool-parts"><button class="pool-part-head" type="button" data-pool-part="work:settings" aria-expanded="false">/.test(html),
-    "the foot: the add button, then the bar with the settings switch");
-  assert.ok(!html.includes('data-pool-part="work:history"'), "negative: no switches yet — no history switch");
-  assert.ok(html.includes("Sub &lt;A>") && !html.includes("Sub <A>"), "names are escaped");
-  assert.ok(html.includes("<code title=\"gpt-6\">gpt-6</code>") && html.includes("deepseek-v4"), "each step names its model");
-  assert.equal(count(html, /data-pool-step="(sub|or)"/g), 2);
-  assert.ok(html.includes('<bars pool="work" step="sub" owner="sub">'), "a subscription step draws its limit bars with the step's own levels");
-  assert.ok(!html.includes('<bars pool="work" step="or"'), "negative: a key account's step has no subscription bars");
-  assert.ok(html.includes('data-t-state="serving"') && html.includes("poolServing"), "the step the proxy chose serves");
-  assert.ok(html.includes('class="pool-status reserve"') && html.includes("poolQuota"), "a step resting for its limit says so");
-  assert.ok(html.includes('pool-step-unlisted'), "a model the provider no longer lists is marked");
-  assert.ok(html.includes("$1 · $3"), "the model's price stands on its line");
-  assert.ok(html.includes("poolLast: <strong>Sub &lt;A> · gpt-6</strong>"), "the last request names the step: account · model");
-  // The operator, 2026-10-11: a pool always goes by the order set — nothing on the card picks a step by hand.
-  assert.ok(!html.includes("data-pool-mode=") && !html.includes("pool-modes") && !html.includes("data-pool-field=\"manualDuration\""),
-    "no mode switch and no 'until' in the head");
-  assert.ok(!html.includes("data-pool-use=") && !html.includes('data-step-field="automatic"'),
-    "no 'Use this step' and no 'Automatic selection' under a step");
-  assert.equal(count(html, /data-step-field="enabled"/g), 2, "each step keeps its Enabled switch: off takes it out of the order");
-  assert.equal(count(html, /<span class="pool-grip" data-pool-grip tabindex="0" role="button" /g), 2,
-    "a step is carried by its grip, which the keyboard reaches too (Alt+⟦move-up⟧/↓)");
-  assert.ok(!html.includes("draggable="), "negative: no drag of the browser's own — step-carry.js carries the step");
-  assert.ok(!html.includes("pool-port") && !html.includes("data-pool-port-") && html.includes('data-pool-add-step="work"'),
-    "negative: a pool has no port of its own any more (the owner, 2026-10-12) — no row, no ⟦copy⟧, ⟦close⟧ or ⟦add⟧ port");
-  assert.ok(!html.includes("data-pool-delete="), "a pool with steps is deleted from its settings, shut by default");
-}
-// the proxy's measured speed of a step's model (issue #30): a quiet line under the name, nothing when unmeasured
-{
-  const cards = cardsWith();
-  cards.speed = (m) => (m === "gpt-6" ? '<span class="cloud-model-speed">≈ 42.5 tok/s</span>' : "");
-  const html = cards.html();
-  const rung = html.slice(html.indexOf('data-pool-step="sub"'), html.indexOf('data-pool-step="or"'));
-  assert.ok(rung.includes('<div class="pool-step-speed"><span class="cloud-model-speed">≈ 42.5 tok/s</span></div>'),
-    "the measured speed stands under the model's name");
-  assert.ok(rung.indexOf("pool-step-model") < rung.indexOf("pool-step-speed"), "the speed line follows the model line");
-  const other = html.slice(html.indexOf('data-pool-step="or"'));
-  assert.ok(!other.includes("pool-step-speed"), "negative: a model nothing measured gets no line — no zero drawn as speed");
-  assert.ok(!cardsWith().html().includes("pool-step-speed"), "negative: no speed reading asked for — no line");
-}
-// a subscription nobody signed into: no limits are asked for, and the step says why it waits
-{
-  const cards = cardsWith();
-  const asked = [];
-  cards.limits = (pool, s, owner) => { asked.push(owner); return "<bars></bars>"; };
-  cards.refresh = (owner) => `<refresh ${owner}>`;
-  cards.set({ pools: [{ ...POOL(), steps: [step("sub", "sub", "gpt-6")] }], accounts: [{ ...sub, hasCredential: false }], runtime: { available: true, pools: {} } });
-  const html = cards.html();
-  assert.deepEqual([asked, html.includes("<refresh"), html.includes("poolLoginNeeded")], [[], false, true],
-    "negative: no sign-in, no reading — a read would only draw 'unavailable' under the step");
-}
-// the account's ⚙ is the original's for a TEST step, and the TEST mark shows
-{
-  const cards = cardsWith();
-  cards.set({ pools: [{ ...POOL(), steps: [step("sub-test", "sub-test", "gpt-6")] }], accounts: [sub, alias], runtime: { available: false } });
-  const html = cards.html();
-  assert.ok(html.includes('data-pool-edit-account="sub"') && !html.includes('data-pool-edit-account="sub-test"'));
-  assert.ok(html.includes(">TEST<") && html.includes("poolAliasHint"));
-  assert.ok(html.includes("poolLast: <strong>poolProxySilent</strong>"), "a silent proxy is said, not drawn as 'no request'");
-}
-// the last request refused by the pool itself: said with its time, not drawn as "no request yet"
-{
-  const cards = cardsWith({}, { runtime: { available: true, pools: { work: { selectedStepId: null, decidedAt: 1000000,
-    steps: [{ stepId: "sub", reason: "reserve" }, { stepId: "or", reason: "quota" }] } }, events: [] } });
-  const html = cards.html();
-  assert.ok(html.includes('poolLast: <strong class="pool-last-refused">poolLastRefused</strong> · '), "a refusal is the last request's fate, with its time");
-  assert.ok(!html.includes("poolNoRequest"), "negative: a pool refusing every request is not 'never called'");
-  cards.runtime = { available: true, pools: {}, events: [] };
-  assert.ok(cards.html().includes("poolLast: <strong>poolNoRequest</strong>"), "no state for the pool: no request since the proxy started");
-}
-// status: the proxy's word, a sign-in missing, nothing known — and no word for a hand pick
-{
-  const cards = cardsWith();
-  const pool = POOL();
-  const st = (rows, extra = {}) => ({ selectedStepId: "", steps: rows, ...extra });
-  assert.deepEqual(cards.status(pool, pool.steps[0], st([{ stepId: "sub", reason: "ready" }], { selectedStepId: "sub" })).look, "serving");
-  assert.deepEqual(cards.status(pool, pool.steps[0], st([{ stepId: "sub", reason: "reserve" }], { selectedStepId: "sub" })).text, "poolStopReached",
-    "negative: the step chosen last but now at its stop is not 'serving'");
-  // Below its switch a step gives way (2026-10-11): it still serves when no step above its own switch is fit.
-  const giving = cards.status(pool, pool.steps[0], st([{ stepId: "sub", reason: "switch", eligible: true }], { selectedStepId: "sub" }));
-  assert.deepEqual([giving.look, giving.text, giving.title], ["serving", "poolServing", "poolSwitchReached"],
-    "a step giving way that serves says it serves, and why it was given way to, in its hover");
-  const waiting = cards.status(pool, pool.steps[0], st([{ stepId: "sub", reason: "switch", eligible: true }], { selectedStepId: "or" }));
-  assert.deepEqual([waiting.look, waiting.text], ["reserve", "poolSwitchReached"], "one giving way while another serves says so, in amber");
-  assert.equal(cards.status(pool, pool.steps[0], st([{ stepId: "sub", reason: "reserve" }])).look, "stop", "a step at its stop — in the stop's red");
-  // A hand pick kept from before 1.3.463 draws nothing: the proxy does not obey it. Until then a picked
-  // step at its level stood green "Manual selection" while the pool refused every request.
-  const kept = { ...pool, mode: "manual", manualStepId: "sub", manualUntil: 4102444800 };
-  assert.equal(cards.status(kept, kept.steps[0], st([{ stepId: "sub", reason: "reserve" }])).look, "stop",
-    "negative: a once-picked step at its stop is not drawn as serving");
-  assert.equal(cards.status(kept, kept.steps[0], st([])).text, "poolNoRequest", "negative: nor before the proxy said a word");
-  assert.equal(cards.status(pool, step("b", "bare", "m"), null).text, "cloudNoKeyYet", "a key account without its key says so before the proxy");
-  assert.equal(cards.status(pool, step("s", "sub", "m"), st([])).text, "poolNoRequest");
-  assert.equal(cards.status(pool, step("s", "sub", "m"), st([{ stepId: "s", reason: "mystery" }])).text, "poolUnavailable", "an unknown reason is not guessed");
-  const standing = cards.status(pool, { id: "r1", kind: "output", output: "srv:22020", enabled: true }, st([{ stepId: "r1", reason: "stopped" }]));
-  assert.deepEqual([standing.look, standing.text, standing.title], ["off-cell", "poolCellOff", "stopped"],
-    "a row the proxy passed by because the board knows its cell stands still (1.3.645) — 'cell off', as one found dead says");
-  cards.runtime = { available: false };
-  assert.equal(cards.status(pool, step("s", "sub", "m"), null).text, "poolProxySilent");
-  const looks = Object.fromEntries(Object.entries(PoolCards.REASONS).map(([r, [k, look]]) => [r, look]));
-  assert.deepEqual(Object.keys(looks).sort(), __PROXY_REASONS__,
-    "every reason the proxy gives (rust/crates/proxy/src/pool_steps) has its words, and no word stands for a reason it never gives");
-}
-// what goes back to the server: only what the pool keeps
+// ── the words of the proxy's reasons, and what goes back to the server ──
+assert.deepEqual(Object.keys(PoolCards.REASONS).sort(), __PROXY_REASONS__,
+  "every reason the proxy gives (rust/crates/proxy/src/pool_steps) has its words, and no word stands for a reason it never gives");
+assert.deepEqual([PoolCards.subscription(sub), PoolCards.subscription(key), PoolCards.subscription({ baseUrl: "https://chatgpt.com/backend-api/codex" }), PoolCards.subscription(null)],
+  [true, false, true, false], "a subscription is known by its type or its address; no account is none");
+// only what the pool keeps
 {
   const out = PoolCards.payload({ ...POOL(), mode: "manual", manualStepId: "sub", manualUntil: 5 });
   assert.deepEqual(Object.keys(out).sort(), ["contextAuto", "contextLength", "id", "name", "steps"],
@@ -195,122 +79,30 @@ const count = (html, re) => (html.match(re) || []).length;
     "negative: the level reached, the reading's time and the marks stay on the board");
   assert.equal(out.contextLength, "", "no window stated is sent as blank, not as zero");
 }
-// ── acting on the card ──
-function event(dataset, { type = "click", stepId = "sub", poolId = "work", value = "", checked = false, input = false } = {}) {
-  const e = { dataset, disabled: false, value, checked, type: input ? "checkbox" : "button",
-    matches: (selector) => input ? selector === "input, select" : selector === "button",
-    hasAttribute: (attribute) => Object.hasOwn(dataset, attribute.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())),
-    closest: (selector) => selector === "[data-pool-id]" ? { dataset: { poolId } } : selector === "[data-pool-step]" ? { dataset: { poolStep: stepId } } : e };
-  return { type, target: e, stopPropagation() {} };
-}
+// ── a field of a pool, saved ──
 {
-  const cards = cardsWith();
-  const saved = () => calls.at(-1)[1].pool;
-  const before = calls.length;
-  for (const gone of [{ poolUse: "or" }, { poolMode: "manual" }, { poolField: "manualDuration" }, { stepField: "automatic" }]) {
-    await cards.handle(event(gone, gone.poolField || gone.stepField ? { type: "change", input: true, value: "3600" } : {}));
-  }
-  assert.equal(calls.length, before, "negative: the controls of the hand pick, should an old page send them, save nothing");
-  await cards.handle(event({ stepField: "enabled" }, { type: "change", input: true, stepId: "or", checked: false }));
-  assert.deepEqual([calls.at(-1)[0], saved().steps[1].enabled], ["/api/pools/save", false]);
-  assert.equal(cards.pools[0].steps[1].enabled, true, "the board's copy is not edited in place");
-  await cards.handle(event({ poolMove: "-1" }, { stepId: "or" }));
-  assert.deepEqual(saved().steps.map((s) => s.id), ["or", "sub"]);
+  const cards = cardsWith(), field = (fields) => cards.save("work", () => fields);
+  const answer = await field({ name: "Night" });
+  assert.deepEqual([calls.at(-1)[0], calls.at(-1)[1].pool.name, calls.at(-1)[1].pool.steps.length], ["/api/pools/save", "Night", 2], "the pool goes whole, with its one field changed");
+  assert.deepEqual([answer, applied.at(-1)], [{ topology: { saved: "/api/pools/save" } }, { saved: "/api/pools/save" }], "the board is drawn from the controller's answer");
+  assert.equal(cards.pools[0].name, "Work", "the board's copy is not edited in place");
   const n = calls.length;
-  await cards.handle(event({ poolMove: "-1" }, { stepId: "sub" }));
-  assert.equal(calls.length, n, "the first step has no step above it");
-  const same = event({ poolField: "name" }, { type: "change", input: true, value: "  Work  " });
-  await cards.handle(same);
-  assert.deepEqual([calls.length, same.target.disabled], [n, false], "an unchanged name saves nothing, and its field is not left switched off");
-  await cards.handle(event({ poolField: "name" }, { type: "change", input: true, value: "  " }));
-  assert.equal(calls.length, n, "a blank name is no name: the pool keeps the one it has");
-  await cards.handle(event({ poolField: "name" }, { type: "change", input: true, value: "Night" }));
-  assert.equal(saved().name, "Night");
-  const kept = calls.length;
-  await cards.handle(event({ poolField: "contextLength" }, { type: "change", input: true, value: " " }));
-  assert.equal(calls.length, kept, "a window cleared where none is stated saves nothing");
-  cards.set({ pools: [{ ...POOL(), contextLength: 8192 }], accounts: [sub, key], runtime: {} });
-  await cards.handle(event({ poolField: "contextLength" }, { type: "change", input: true, value: "8192" }));
-  assert.equal(calls.length, kept, "nor does the number the pool states already: typed as text, kept as a number");
-  await cards.handle(event({ poolField: "contextLength" }, { type: "change", input: true, value: " " }));
-  assert.equal(saved().contextLength, "", "a cleared window is sent blank: the server drops it");
-  await cards.handle(event({ poolField: "contextAuto" }, { type: "change", input: true, checked: false }));
-  assert.equal(saved().contextAuto, false);
-  const m = calls.length;
-  await cards.handle(event({ stepField: "enabled" }, { input: true }));
-  assert.equal(calls.length, m, "a click on a checkbox does not save its old value");
+  assert.deepEqual([await field({ name: "Work" }), await field({ contextAuto: true }), await field({ contextLength: "" }), calls.length], [PoolEdits.NOTHING, PoolEdits.NOTHING, PoolEdits.NOTHING, n],
+    "what the pool says already saves nothing: a window cleared where none is stated is such a one");
+  assert.deepEqual([await cards.save("nope", () => ({ name: "Night" })), await cards.save("work", () => null), calls.length], [null, null, n], "negative: no pool, or a change that can be made no more — nothing is sent");
+  cards.set({ pools: [{ ...POOL(), contextLength: 8192 }] });
+  assert.deepEqual([await field({ contextLength: "8192" }), calls.length], [PoolEdits.NOTHING, n], "nor does the number the pool states already: typed as text, kept as a number");
+  await field({ contextLength: "" });
+  assert.equal(calls.at(-1)[1].pool.contextLength, "", "a cleared window is sent blank: the server drops it");
   reply = async () => { throw new Error("save failed"); };
-  const failed = event({ poolMove: "1" }, { stepId: "sub" });
-  await cards.handle(failed);
-  assert.equal(failed.target.disabled, false);
-  assert.equal(notices.at(-1), "save failed");
+  assert.deepEqual([await field({ name: "Night" }), notices.at(-1)], [null, "save failed"], "a refused save is said, and answers null");
   reply = async (path) => ({ topology: { saved: path } });
-  assert.deepEqual(applied.at(-1), { saved: "/api/pools/save" }, "the board is drawn from the controller's answer");
-}
-// the window doors: "+ Add step", "+ New pool", ⚙ — and no write
-{
-  const opened = [], edited = [];
-  const cards = cardsWith({ addStep: (id) => opened.push(id), editAccount: (id) => edited.push(id) });
-  const n = calls.length;
-  await cards.handle(event({ poolAddStep: "work" }));
-  await cards.handle(event({ poolNew: "" }));
-  await cards.handle(event({ poolEditAccount: "or" }));
-  assert.deepEqual([opened, edited, calls.length], [["work", ""], ["or"], n]);
-}
-// folding: a step opens in place; the card itself does not fold
-{
-  let redraws = 0;
-  const cards = new PoolCards({});
-  cards.set({ pools: [POOL()], accounts: [sub, key], runtime: { available: true, pools: {}, events: [] } });
-  const n = calls.length;
-  await cards.handle(event({ poolCardFold: "" }), () => { redraws += 1; });
-  assert.deepEqual([redraws, calls.length, cards.html().includes("pool-ladder")], [0, n, true],
-    "negative: the card's old fold switch, should a stale page send it, folds nothing and saves nothing");
-  const stepEl = { dataset: { poolStep: "or" }, classes: new Set(), classList: { toggle(c, on) { on ? stepEl.classes.add(c) : stepEl.classes.delete(c); } },
-    querySelector: () => ({ attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } }) };
-  const button = { closest: (sel) => (sel === "[data-pool-step]" ? stepEl : { dataset: { poolId: "work" } }) };
-  cards.foldStep(button);
-  assert.ok(cards.open.has("work/or") && stepEl.classes.has("open"), "a step opens in place and is remembered by pool and step");
-  cards.foldStep(button);
-  assert.ok(!cards.open.has("work/or") && !stepEl.classes.has("open"));
-}
-// the pool's parts that open under its foot: settings (the window, the deletion) and the history
-{
-  const cards = cardsWith({}, { runtime: { available: true, pools: {}, events: [
-    { poolId: "work", from: "sub", to: "or", at: 10, mode: "manual", reasons: [{ stepId: "sub", reason: "reserve" }] },
-    { poolId: "other", from: "x", to: "y", at: 11, reasons: [] }] } });
-  let html = cards.html();
-  assert.ok(html.includes('data-pool-part="work:settings"') && html.includes('data-pool-part="work:history"'));
-  assert.ok(!html.includes('data-t="pool-settings"') && !html.includes('class="pool-event"'), "both shut until opened");
-  await cards.handle(event({ poolPart: "work:settings" }), () => {});
-  await cards.handle(event({ poolPart: "work:history" }), () => {});
-  html = cards.html();
-  assert.ok(html.includes('data-pool-field="contextLength"') && html.includes('data-pool-delete="work"'));
-  assert.equal(count(html, /class="pool-event"/g), 1, "only this pool's switches");
-  assert.ok(html.includes("Sub &lt;A> · gpt-6 → Router · deepseek-v4") && html.includes("<small>Sub &lt;A> · gpt-6: reserve</small>"),
-    "a switch says its steps and reasons — not the mode an older proxy wrote beside them");
-}
-// an empty pool, no pool at all, and the accounts no step uses
-{
-  const cards = cardsWith();
-  cards.set({ pools: [{ ...POOL(), steps: [] }], accounts: [sub, key, alias], runtime: { available: true } });
-  let html = cards.html();
-  assert.ok(html.includes('data-t="pool-empty"') && html.includes('data-pool-add-step="work"') && html.includes('data-pool-delete="work"'));
-  assert.ok(!html.includes("data-pool-mode=") && !html.includes("pool-last"), "nothing to choose between: no modes, no last request");
-  assert.ok(html.includes('data-t="pool-loose"') && html.includes('data-t-id="sub"') && html.includes('data-t-id="or"'),
-    "accounts no step uses are listed, never left out of sight");
-  assert.ok(!html.includes('data-t-id="sub-test"'), "negative: a legacy alias is not an account of its own");
-  cards.set({ pools: [], accounts: [], runtime: {} });
-  html = cards.html();
-  assert.ok(html.includes('data-t="pool-none"') && html.includes("data-pool-new") && !html.includes("pool-loose"));
-  cards.set({ pools: [POOL()], accounts: [sub, key], runtime: {} });
-  assert.ok(!cards.html().includes("pool-loose"), "every account in a step: no strip");
 }
 // deleting a pool: the controller says what leads to it; with nothing, a plain question
 {
   const asked = [];
   const cards = cardsWith({ confirm: async (msg, opts) => { asked.push([msg, opts.title]); return true; } });
-  cards.set({ pools: [POOL(), { ...POOL(), id: "night", name: "Night" }], accounts: [sub, key], runtime: {} });
+  cards.set({ pools: [POOL(), { ...POOL(), id: "night", name: "Night" }] });
   reply = async (path) => path.startsWith("/api/pools/refs")
     ? { held: { cables: 0, rules: [] }, refs: {} } : { deleted: "work", topology: { t: 1 } };
   calls.length = 0;
@@ -357,29 +149,9 @@ function event(dataset, { type = "click", stepId = "sub", poolId = "work", value
   assert.equal(notices.at(-1), "refs down");
   reply = async (path) => ({ topology: { saved: path } });
 }
-// a step leaves by its ✕; the card opens and closes no port (the owner, 2026-10-12)
-{
-  let ok = false;
-  const cards = cardsWith({ confirm: async () => ok });
-  calls.length = 0;
-  assert.equal(await cards.removeStep("work", "or"), null);
-  assert.equal(calls.length, 0, "cancelled: the step stays");
-  ok = true;
-  await cards.removeStep("work", "or");
-  assert.deepEqual(calls.at(-1), ["/api/pools/remove-step", { poolId: "work", stepId: "or" }]);
-  assert.equal(await cards.removeStep("work", "ghost"), null, "a step the pool does not have asks nothing");
-  assert.ok(cards.openPort === undefined && cards.closePort === undefined && PoolCards.address === undefined,
-    "negative: no port is opened, closed or addressed from a pool's card — every client comes in through the entry");
-  reply = async (path) => ({ topology: { saved: path } });
-}
-// a carried step's order is saved (step-carry.js carries it); the lane waits while the carrier is busy
+// a carried step's order is saved (step-carry.js carries it)
 {
   const cards = cardsWith();
-  assert.equal(cards.inFlight(), false, "no carrier yet: nothing in flight");
-  cards.carry = { busy: true };
-  assert.equal(cards.inFlight(), true, "a step carried, landing or being saved holds the lane");
-  cards.carry.busy = false;
-  assert.equal(cards.inFlight(), false);
   calls.length = 0;
   const saved = await cards.sort("work", ["or", "sub"]);
   assert.deepEqual([calls.at(-1)[0], calls.at(-1)[1].pool.steps.map((s) => s.id)], ["/api/pools/save", ["or", "sub"]]);
@@ -404,15 +176,19 @@ function event(dataset, { type = "click", stepId = "sub", poolId = "work", value
   globalThis.__stubReturns["utils.isStaleCopy"] = (error) => !!error.data?.topology;
   const local = (output) => ({ id: "r1", kind: "output", output, enabled: true });
   const at = (revision, more = {}) => ({ ...POOL(), steps: [...POOL().steps, local("mm:old")], revision, ...more });
-  // A window that knows the pool as version 1 while the controller holds `theirs`, version 2, and the board has the models `outputs`: what `act` makes it send and say.
-  const beside = async (theirs, act, over = {}, outputs = []) => {
-    const cards = cardsWith({ read: () => cards.set({ pools: st.topology.pools, accounts: [sub, key] }), confirm: async () => true, ...over });
-    st.setTopology({ pools: [at("v1")] });
+  // The machine: each model by its output, with its assemblies.
+  const machine = (models) => ({ routers: [{ outputs: Object.keys(models).map((id) => ({ id, upstreamType: "machine", hostId: "hotel", upstreamModel: id })) }],
+    nodes: [{ id: "hotel", entryModels: Object.entries(models).map(([id, cells]) => ({ id, copies: cells.map((cell) => ({ id: cell })) })) }] });
+  const was = { "mm:old": ["c1"] };
+  // A window that knows the pool as version 1 while the controller holds `theirs`, version 2, and the board has the models `models` by now: what `act` makes it send and say.
+  const beside = async (theirs, act, models = was) => {
+    const cards = cardsWith({ read: () => cards.set({ pools: st.topology.pools, board: st.topology }) });
+    st.setTopology({ pools: [at("v1")], ...machine(was) });
     cards.read();
     calls.length = 0; notices.length = 0;
     let stale = true;
     reply = async (path) => {
-      const board = { pools: [at("v2", theirs)], routers: [{ outputs: outputs.map((id) => ({ id })) }] };
+      const board = { pools: [at("v2", theirs)], ...machine(models) };
       if (stale) { stale = false; throw Object.assign(new Error("changed since"), { data: { topology: board } }); }
       return { topology: st.topology, saved: path };
     };
@@ -420,19 +196,22 @@ function event(dataset, { type = "click", stepId = "sub", poolId = "work", value
     reply = async (path) => ({ topology: { saved: path } });
     return [!!answer, calls.map(([, body]) => body), [...notices]];
   };
-  const typed = (field, value) => (cards) => cards.handle(event({ poolField: field }, { type: "change", input: true, value }));
   {
-    const [, [first, second], said] = await beside({ contextLength: 8192, contextAuto: false }, typed("name", "Night"));
+    const [, [first, second], said] = await beside({ contextLength: 8192, contextAuto: false }, (cards) => cards.save("work", () => ({ name: "Night" })));
     assert.deepEqual([first.revision, first.pool.contextAuto, second.revision, second.pool.name, second.pool.contextLength, second.pool.contextAuto, said],
       ["v1", true, "v2", "Night", 8192, false, ["staleCopyRetried"]],
       "the name typed here and the window set elsewhere both stand: the pool goes whole, and is the controller's own with one field changed");
   }
   {
     const theirs = { name: "Theirs", steps: [...POOL().steps, local("mm:new"), { id: "r2", kind: "open", enabled: true }] };
-    const [kept, [first, second], said] = await beside(theirs, (cards) => cards.sort("work", ["r1", "sub", "or"], ["sub", "or", "r1"]));
+    const carry = (cards) => cards.sort("work", ["r1", "sub", "or"], ["sub", "or", "r1"]);
+    const [kept, [first, second], said] = await beside(theirs, carry, { "mm:new": ["c1"] });
     assert.deepEqual([kept, first.pool.steps.map((s) => s.id), second.pool.steps.map((s) => s.id), second.pool.name, said],
       [true, ["r1", "sub", "or"], ["r1", "sub", "or", "r2"], "Theirs", ["staleCopyRetried"]],
       "a row carried here while a machine's report renamed its model and another window named the pool and added a row: all of it stands");
+    const [stranger, bodies, words] = await beside(theirs, carry, { "mm:new": ["c2"] });
+    assert.deepEqual([stranger, bodies.length, words], [false, 1, ["staleCopyNotSaved"]],
+      "negative: the model carried was deleted, and another window put another one under its number (issue #772): it is not carried in its place");
   }
   {
     const theirs = { steps: [local("mm:old"), ...POOL().steps] };
@@ -441,43 +220,24 @@ function event(dataset, { type = "click", stepId = "sub", poolId = "work", value
     assert.deepEqual([kept, bodies.length, said], [false, 1, ["staleCopyNotSaved"]], "negative: the rows stand in another order now: the place means nothing there, and the order is not saved");
     const [bare, sent, words] = await beside(theirs, carry());
     assert.deepEqual([bare, sent.length, words], [false, 1, ["staleCopyNotSaved"]], "an order said without the one it was carried from is made from the rows as they stood");
-    const press = (cards) => cards.handle(event({ poolMove: "-1" }, { stepId: "or" }));
-    const [up, , told] = await beside(theirs, press);
-    assert.deepEqual([up, told], [true, ["staleCopyNotSaved"]], "the ↑ ↓ of a step hold to the same");
-    const [, none, learnt] = await beside({}, (cards) => { st.setTopology({ pools: [at("v2", theirs)] }); return press(cards); });
-    assert.deepEqual([none, learnt], [[], ["staleCopyNotSaved"]], "and to the order the lane was drawn in: the page has read another one since, and nothing is sent");
+    const [, none, learnt] = await beside({}, (cards) => {
+      st.setTopology({ pools: [at("v2", theirs)] });
+      return carry(["sub", "or", "r1"])(cards);
+    });
+    assert.deepEqual([none, learnt], [[], ["staleCopyNotSaved"]], "and so is an order the page has learnt of since the row was taken in the hand: nothing is sent");
   }
   {
     // A row taken away sets its number free, and the next one added gets it.
-    const carry = (...ids) => (cards) => cards.sort("work", ids, ["sub", "or", "r1"]), board = ["mm:old", "mm:other"];
+    const carry = (...ids) => (cards) => cards.sort("work", ids, ["sub", "or", "r1"]), board = { ...was, "mm:other": ["c2"] };
     const [first, second] = POOL().steps, cell = { steps: [first, second, local("mm:other")] }, cloud = { steps: [first, { ...second, model: "gpt-large" }, local("mm:old")] };
     for (const [theirs, ids] of [[cell, ["r1", "sub", "or"]], [cloud, ["or", "sub", "r1"]], [cloud, ["sub", "r1", "or"]]]) {
-      const [kept, bodies, said] = await beside(theirs, carry(...ids), {}, board);
+      const [kept, bodies, said] = await beside(theirs, carry(...ids), board);
       assert.deepEqual([kept, bodies.length, said], [false, 1, ["staleCopyNotSaved"]],
         `the row carried is another one by now under the same number (${ids.join(" ")}): it does not take the place the first one was carried to`);
     }
-    const [kept, [, again], said] = await beside(cloud, carry("r1", "sub", "or"), {}, board);
+    const [kept, [, again], said] = await beside(cloud, carry("r1", "sub", "or"), board);
     assert.deepEqual([kept, again.pool.steps.map((s) => s.id), said], [true, ["r1", "or", "sub"], ["staleCopyRetried"]],
       "another row than the carried one is new under a number set free: the carry stands, and the new row keeps its place as every new one does");
-  }
-  {
-    const off = (cards) => cards.handle(event({ stepField: "enabled" }, { type: "change", input: true, stepId: "r1", checked: false }));
-    const theirs = { name: "Theirs", steps: [...POOL().steps, local("mm:old"), { id: "r2", kind: "open", enabled: true }] };
-    const [, [, second], said] = await beside(theirs, off);
-    assert.deepEqual([second.pool.steps.map((s) => s.enabled), second.pool.name, said], [[true, true, false, true], "Theirs", ["staleCopyRetried"]],
-      "a step switched off beside a name and a row of another window: all of it stands");
-    const [, bodies, words] = await beside({ steps: [...POOL().steps, local("mm:other")] }, off);
-    assert.deepEqual([bodies.length, words], [1, ["staleCopyNotSaved"]], "negative: the step leads to another model now: it is not the one that was switched off");
-  }
-  {
-    const remove = (cards) => cards.removeStep("work", "r1");
-    const [kept, [, second], said] = await beside({ name: "Theirs" }, remove);
-    assert.deepEqual([kept, second, said], [true, { poolId: "work", stepId: "r1", revision: "v2" }, ["staleCopyRetried"]]);
-    const [left, bodies, words] = await beside({ steps: [...POOL().steps, local("mm:other")] }, remove);
-    assert.deepEqual([left, bodies.length, words], [false, 1, ["staleCopyNotSaved"]], "negative: the question named one model, the step leads to another now: it stays");
-    const learnt = async () => { st.setTopology({ pools: [at("v2", { steps: [...POOL().steps, local("mm:other")] })] }); return true; };
-    const [stays, sent, told] = await beside({}, remove, { confirm: learnt });
-    assert.deepEqual([stays, sent, told], [false, [], ["staleCopyNotSaved"]], "negative: the page learnt of it while the question stood: nothing is sent at all");
   }
   delete globalThis.__stubReturns["utils.isStaleCopy"];
   st.setTopology(null);
@@ -503,6 +263,19 @@ const dialog = (over = {}) => {
     "each account says how it signs in, or that it does not");
   d.open("");
   assert.ok(d.html().includes("poolNewTitle") && d.html().includes(" disabled>poolCreate<"));
+}
+// the keys' file does not read: whether an account has a key nobody knows, and the window does not send the person to enter it again (#769, #772)
+{
+  const [d] = dialog(), unread = (one) => ({ ...one, hasCredential: false, oauthEmail: undefined, credentialUnread: true });
+  d.set({ accounts: [unread(sub), unread(bare)], pools: [POOL()] });
+  d.open("work");
+  calls.length = 0;
+  for (const id of ["sub", "bare"]) {
+    d.pick(id);
+    assert.deepEqual([...d.html().matchAll(/pool-step-(?:account-sign|note)"[^>]*>([^<]*)</g)].map((x) => x[1]), ["cloudKeysUnread", "cloudKeysUnread", "cloudKeysUnread"],
+      "both accounts and the list of the chosen one say that the keys are not read, and none that it has no key");
+  }
+  assert.equal(calls.length, 0, "negative: no list is asked for");
 }
 // choosing an account reads its list — fetched from the provider first when never read
 {
@@ -637,29 +410,8 @@ const dialog = (over = {}) => {
   d.click({ target: inside });
   assert.notEqual(d.form, null, "negative: a click inside the window does not close it");
 }
-console.log("pools UI OK: the card and its steps, statuses on the proxy's word, writes of what the pool keeps, a step's fold on an always-open card, the foot's bar and parts, the empty pool and none, accounts in no pool, deletion with its cables, a step's removal, no own ports, the order a carried step leaves; the step window: accounts, lists read or said unread, search, add and create, connecting a new account");
+console.log("pools UI OK: the words of the proxy's reasons, writes of what the pool keeps, a field saved or left as it is, deletion with its cables, the order a carried step leaves, an edit beside another window's; the step window: accounts, lists read or said unread, search, add and create, connecting a new account");
 '''
-
-
-def css_rules():
-    """What the card's look rests on in modals.css — the parts a value test of the markup cannot see.
-
-    The operator, 2026-10-11: a step shows its limit bars only while the pointer is on it, a control
-    in it has focus, or it is opened — the step that serves as well — and the pool's name and its last
-    request stand on one line. A rule lost from the CSS would bring the old card back unnoticed."""
-    css = (ROOT / "static" / "css" / "modals.css").read_text(encoding="utf-8")
-    wanted = {
-        ".pool-step:not(.open):not(:hover):not(:focus-within) > .sub-usage-panel { display: none; }":
-            "every step's bars, the serving one's too, are hidden until hover, focus or opening",
-        ".pool-ident { flex: 1 1 240px; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline;":
-            "the pool's name and its last request share one line",
-        ".pool-step-speed { margin-top: 2px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }":
-            "the measured speed is a quiet line under the model's name (issue #30)",
-    }
-    missing = [why for rule, why in wanted.items() if rule not in css]
-    for why in wanted.values():
-        print(("  ok  " if why not in missing else " FAIL ") + why)
-    return not missing
 
 
 def proxy_reasons():
@@ -669,7 +421,11 @@ def proxy_reasons():
     — or words kept for a reason the proxy no longer gives — turns this snapshot red."""
     folder = ROOT / "rust" / "crates" / "proxy" / "src" / "pool_steps"
     src = "".join(path.read_text(encoding="utf-8") for path in folder.glob("*.rs") if path.name != "tests.rs")
-    words = {word for call in re.findall(r'\b(?:un)?fit\((.*)', src) for word in re.findall(r'"([a-z_]+)"', call)}
+    calls = re.findall(r'\b(?:un)?fit\((.*)', src)
+    words = {word for call in calls for word in re.findall(r'"([a-z_]+)"', call)}
+    # So is a reason said by a constant (issue #772). Two of these are a look's own (`nextRows`): what the last request found is never said with them.
+    constants = dict(re.findall(r'const ([A-Z_]+): &\'static str = "([a-z_]+)";', src))
+    words |= {constants[name] for call in calls for name in re.findall(r'Self::([A-Z_]+)', call) if name in constants} - {"unread", "turned_away"}
     words |= set(re.findall(r'\d{3} => \("([a-z_]+)", ', src))
     # A reason chosen in a helper and handed to `unfit(reason)` is the same fact as a literal in the
     # call: the picture rule answers `Sight::Blind("media_unsupported")` from `sight` (it answered
@@ -684,8 +440,6 @@ def main():
     node = find_node()
     if not node:
         raise SystemExit("node required")
-    if not css_rules():
-        raise SystemExit("pools UI FAILED: the card's CSS lost a rule it rests on")
     reasons = proxy_reasons()
     if len(reasons) < 10:
         raise SystemExit(f"pools UI FAILED: the proxy's reasons could not be read from pool_steps.py ({reasons})")

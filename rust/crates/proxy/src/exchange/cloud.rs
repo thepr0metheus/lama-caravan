@@ -28,8 +28,13 @@ impl Exchange<'_> {
         let mut answer = match call.ask(&mut self.clock, &mut self.watch, &mut self.client) {
             Ok(answer) => answer,
             Err(Miss::Ended(ending)) => return Err(ending),
+            Err(Miss::Unreached(error)) => {
+                self.proxy.pools.unreached.note(&row.provider);
+                return self.provider_failed(&error, &request, &row, row_key, walk);
+            }
             Err(Miss::Socket(error)) => return self.provider_failed(&error, &request, &row, row_key, walk),
         };
+        self.proxy.pools.unreached.clear(&row.provider);
         let now = self.proxy.clock.epoch();
         if row.provider.subscription {
             self.proxy.pools.usage.keep(&row.provider.usage_account_id, AnswerWindows::of(&answer.head.headers), now);

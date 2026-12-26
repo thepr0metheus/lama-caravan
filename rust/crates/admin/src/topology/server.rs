@@ -20,7 +20,7 @@ use crate::fleet::launch_files::LaunchFiles;
 use crate::fleet::machine_cells::SlotModel;
 use crate::fleet::machine_runs::LastStops;
 use crate::fleet::remote_cells::RemoteCells;
-use crate::fleet::server_cells::{RunEngine, ServerCells};
+use crate::fleet::server_cells::{AssemblyRuns, RunEngine, ServerCells};
 use crate::fleet::set_provenance::SetProvenance;
 use crate::fleet::start_refusal::StartRefusal;
 use crate::models::checkpoints::ModelCheckpoints;
@@ -596,6 +596,49 @@ mod tests {
         ] {
             let (kept, progress) = row_of(said.clone());
             assert_eq!((&kept["expertCells"], &progress["expertCells"]), (&Value::Null, &Value::Null), "{said}");
+        }
+    }
+
+    /// Issue #772, the whole way: a scout says that a process fell (`crashed`) up to two seconds before its watchdog says what comes next — the start it
+    /// owes (`retryTry`), or that it leaves the cell down (`gaveUp`). The row says that moment by a word of its own, and only that moment. A start that
+    /// came to no process crashed nowhere: nobody looks at it, and its row says no such word.
+    #[test]
+    fn a_fall_its_machine_has_not_looked_at_yet_is_said_apart() {
+        let folder = TestFolder::new("row-just-fell");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        let row_of = |said: Value| {
+            let mut node = json!({"id": "cc052d78b", "running": false, "phase": "error", "lastError": "out of memory"});
+            node.as_object_mut().unwrap().extend(said.as_object().unwrap().clone());
+            let report = json!({"host": {"id": "box", "ip": "127.0.0.1"}, "llamaNodes": [node]});
+            let mut record = crate::fleet::reports::HostReport::of(&report, 1000).unwrap();
+            Coerce::put(&mut record, "ip", json!("127.0.0.1"));
+            app.admin.change(|doc| doc["topology"] = json!({"hosts": {"box": record}}));
+            TopologyServer::of(&app).fleet_servers(&BuildFields::new()).0.remove(0)
+        };
+        let note = |more: Value| {
+            let mut note = json!({"count": 1, "reason": "out of memory", "failedInRow": 1});
+            note.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            note
+        };
+        for (said, why) in [
+            (json!({"crashed": true}), "the first fall: no note yet"),
+            (json!({"crashed": true, "crash": note(json!({}))}), "the note is of the fall before, and its cell got ready since"),
+        ] {
+            let row = row_of(said);
+            assert_eq!(
+                (&row["cellId"], &row["phase"], &row["justFell"]),
+                (&json!("cc052d78b"), &json!("error"), &json!(true)),
+                "{why}"
+            );
+        }
+        for (said, why) in [
+            (json!({"crashed": true, "crash": note(json!({"retryTry": 2}))}), "it says which start it owes"),
+            (json!({"crashed": true, "crash": note(json!({"gaveUp": true}))}), "it leaves the cell down"),
+            (json!({}), "the start came to no process"),
+            (json!({"crashed": false}), "it ended by itself"),
+        ] {
+            let row = row_of(said);
+            assert_eq!((&row["cellId"], row.get("justFell")), (&json!("cc052d78b"), None), "negative: {why}");
         }
     }
 

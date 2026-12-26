@@ -39,6 +39,7 @@ import { pathToFileURL } from "node:url";
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/usage-stats.js").href);
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 const i18n = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href);
+const { LimitWindow } = await import(pathToFileURL(process.env.JS_ROOT + "/limit-window.js").href);
 const S = {
   cloud: { total: 12.3456, requests: 7, promptTokens: 1000, completionTokens: 500,
            byModel: [{model: "gpt-x", cost: 12.3456}, {model: "<b>evil</b>", cost: 0.5},
@@ -59,17 +60,12 @@ const out = {
 };
 st.ui.usageStatsRateEdit = { inputPer1M: 3.5, outputPer1M: "junk" };
 out.detail_edit = m.usageStatsLocalDetail(S);
-out.reset_bad = m.formatSubUsageReset("nonsense");
-// "Today" is the given clock's day, local time — not the wall clock's.
-const CLOCK = new Date(2031, 0, 10, 12, 0, 0);
-out.reset_today = m.formatSubUsageReset(new Date(2031, 0, 10, 23, 30).toISOString(), CLOCK);
-out.reset_far = m.formatSubUsageReset("2031-03-15T10:20:00Z", CLOCK);
-out.reset_midnight = m.formatSubUsageReset(new Date(2031, 0, 11, 0, 0, 30).toISOString(), new Date(2031, 0, 10, 23, 59, 30));
 // The banner above the bars.
-const LIM = (weekly, extra = []) => [{ label: "5h limit", name: "", remainingPct: 99, resetsAt: "2031-03-15T10:20:00Z" }, { label: "Weekly limit", name: "", remainingPct: weekly, resetsAt: "2031-03-15T10:20:00Z" }, ...extra];
+const LIM = (weekly, extra = []) => [{ label: "5h limit", name: "", remainingPct: 99, resetsAt: "2031-03-15T10:20:00Z", windowSeconds: 18000 },
+  { label: "Weekly limit", name: "", remainingPct: weekly, resetsAt: "2031-03-15T10:20:00Z", windowSeconds: 604800 }, ...extra];
 out.banner_blocked = m.subscriptionBannerHtml({ ok: true, limits: LIM(0), credits: null, limitReached: true, creditsInfo: { hasCredits: false }, upsell: { title: "You’re out", description: "Use your banked reset", ctas: ["Reset usage"] } }, null, "acc-blocked");
 out.banner_credits = m.subscriptionBannerHtml({ ok: true, limits: LIM(0), credits: 395, limitReached: true, creditsInfo: { hasCredits: true }, upsell: null }, null, "acc-credits");
-out.banner_reserve = m.subscriptionBannerHtml({ ok: true, limits: LIM(0, [{ label: "gpt-reserve · Weekly limit", name: "gpt-reserve", remainingPct: 80, resetsAt: "" }]), credits: null, limitReached: true, creditsInfo: { hasCredits: false }, upsell: null }, null, "acc-reserve");
+out.banner_reserve = m.subscriptionBannerHtml({ ok: true, limits: LIM(0, [{ label: "gpt-reserve · Weekly limit", name: "gpt-reserve", remainingPct: 80, resetsAt: "", windowSeconds: 604800 }]), credits: null, limitReached: true, creditsInfo: { hasCredits: false }, upsell: null }, null, "acc-reserve");
 out.banner_warn = m.subscriptionBannerHtml({ ok: true, limits: LIM(0), credits: null, limitReached: false, creditsInfo: { hasCredits: false }, upsell: null });
 out.banner_none = m.subscriptionBannerHtml({ ok: true, limits: LIM(40), credits: null, limitReached: false, creditsInfo: {}, upsell: null });
 out.banner_notok = m.subscriptionBannerHtml({ ok: false });
@@ -82,30 +78,11 @@ out.banner_toggle = [bannerOpened, bannerClosed, m.subscriptionBannerHtml(banner
 m.toggleSubBanner("acc-credits");
 out.banner_credits_open = m.subscriptionBannerHtml({ ok: true, limits: LIM(0), credits: 395, limitReached: true, creditsInfo: { hasCredits: true }, upsell: null }, null, "acc-credits");
 m.toggleSubBanner("acc-reserve");
-out.banner_reserve_open = m.subscriptionBannerHtml({ ok: true, limits: LIM(0, [{ label: "gpt-reserve · Weekly limit", name: "gpt-reserve", remainingPct: 80, resetsAt: "" }]), credits: null, limitReached: true, creditsInfo: { hasCredits: false }, upsell: null }, null, "acc-reserve");
+out.banner_reserve_open = m.subscriptionBannerHtml({ ok: true, limits: LIM(0, [{ label: "gpt-reserve · Weekly limit", name: "gpt-reserve", remainingPct: 80, resetsAt: "", windowSeconds: 604800 }]), credits: null, limitReached: true, creditsInfo: { hasCredits: false }, upsell: null }, null, "acc-reserve");
 m.subscriptionUsageCache.set("acc", { data: { ok: true, limits: LIM(0), credits: null, limitReached: true, creditsInfo: { hasCredits: false }, upsell: null }, fetchedAt: 1 });
 const panel = m.subscriptionUsageHtml("acc");
 out.banner_order = [panel.indexOf("sub-usage-banner"), panel.indexOf("sub-usage-row")];
-// The refresh button: in the panel's head by default; a card that keeps it elsewhere (a pool rung) asks for none
-// here and takes it from subscriptionRefreshHtml.
-const noBtn = m.subscriptionUsageHtml("acc", { refresh: false });
-out.refresh_panel = [panel.includes('class="sub-usage-head"') && panel.includes('data-usage-refresh="acc"'), noBtn.includes("data-usage-refresh"), noBtn.includes("sub-usage-head"), noBtn.includes("sub-usage-row") && noBtn.includes("sub-usage-banner")];
 m.subscriptionUsageCache.set("r-ok", { data: { ok: true, limits: LIM(50) }, fetchedAt: 1 });
-m.subscriptionUsageCache.set("r-busy", { data: { ok: true, limits: LIM(50) }, fetchedAt: 1, loading: true });
-m.subscriptionUsageCache.set("r-failed", { data: null, error: "boom", fetchedAt: 1 });
-m.subscriptionUsageCache.set("r-empty", { data: { ok: false }, fetchedAt: 1 });
-m.subscriptionUsageCache.set('r"q', { data: { ok: true, limits: LIM(50) }, fetchedAt: 1 });
-const btnOf = (id) => m.subscriptionRefreshHtml(id);
-out.refresh_button = {
-  ok: [btnOf("r-ok").includes('data-usage-refresh="r-ok"'), btnOf("r-ok").includes("spinning"), btnOf("r-ok").includes("disabled"), btnOf("r-ok").startsWith("<button"), btnOf("r-ok").includes("⟦refresh⟧")],
-  busy: [btnOf("r-busy").includes("spinning"), btnOf("r-busy").includes("disabled")],
-  failed: btnOf("r-failed").includes('data-usage-refresh="r-failed"'),
-  empty: btnOf("r-empty"), none: btnOf("never-read"), quoted: btnOf('r"q').includes('data-usage-refresh="r&quot;q"'),
-  panelSame: m.subscriptionUsageHtml("r-busy").includes(btnOf("r-busy")),
-};
-// What the button says it does: it only reads. "Refresh" read as "renew" to the one who pressed it.
-const said = i18n.t("usTitleRereadLimits");
-out.refresh_words = [said !== "usTitleRereadLimits", said !== i18n.t("usTitleRefreshLimits"), btnOf("r-ok").includes(`title="${said}"`), btnOf("r-ok").includes(`aria-label="${said}"`), btnOf("r-ok").includes(i18n.t("usTitleRefreshLimits"))];
 
 // ── «30 дней через караван»: одна строка; доли моделей — в их строках (cloud-models.js) ──
 out.compact = [0, 999, 1000, 1500, 359627986, 1e9, 12345678901, null].map(m.compactCount);
@@ -116,7 +93,6 @@ await m.fetchProxySpend();
 out.spend = { api: m.proxySpendHtml("sub"), sub: m.proxySpendHtml("sub", { subscription: true }),
   asked: m.proxySpendHtml("sub", { open: true, subscription: true }), none: m.proxySpendHtml("other"),
   zero: m.proxySpendHtml("other", { zero: true }), zeroOwn: m.proxySpendHtml("sub", { zero: true }) === m.proxySpendHtml("sub"),
-  of: m.proxySpendOf("sub")?.byModel?.[0]?.model || null, ofNone: m.proxySpendOf("other"),
   cost: [{ total: 698.73 }, { total: 0 }, { total: 1234567.4 }, { total: 0.4 }, null, {}, { total: "12.5" },
     { total: 0.004 }, { total: 0.005 }, { total: 12 }, { total: 99.999 }, { total: 100 }, { total: 0.07 }, { total: 1.22 }].map(m.spendCost) };
 
@@ -169,10 +145,8 @@ out.refresh_unknown_kind = m.refreshUsageReading("sorcery", "gone");
 out.refresh_no_id = m.refreshUsageReading("subscription", "");
 // ── два порога шага пула на полосках лимитов (2026-09-28, шаги — 2026-10-10, два порога — 2026-10-11) ──
 const LIMR = { label: "5h limit", name: "", remainingPct: 15, resetsAt: "2031-03-15T10:20:00Z", windowSeconds: 18000 };
-const STEPR = (switchAt, stopAt, extra = {}) => ({ poolId: "p<1>", stepId: "s<1>", switchAt, stopAt, switchMax: 90, ...extra });
+const STEPR = (switchAt, stopAt, extra = {}) => ({ accountId: "sub<1>", model: "gpt<1>", switchAt, stopAt, switchMax: 90, ...extra });
 out.row_two = m.subscriptionLimitRowHtml("acc<1>", LIMR, STEPR({ "18000": 40 }, { "18000": 10 }));
-// Routing's model (1.3.486): the handles name the model by its account and model, not a pool's row.
-out.row_model = m.subscriptionLimitRowHtml("acc<1>", LIMR, { accountId: "sub<1>", model: "gpt<1>", switchAt: { "18000": 40 }, stopAt: { "18000": 10 }, switchMax: 90 });
 out.row_same = m.subscriptionLimitRowHtml("acc", LIMR, STEPR({ "18000": 20 }, { "18000": 20 }));
 out.row_below = m.subscriptionLimitRowHtml("acc", LIMR, STEPR({ "18000": 5 }, { "18000": 30 }));
 out.row_off = m.subscriptionLimitRowHtml("acc", LIMR, STEPR({}, {}));
@@ -214,24 +188,21 @@ out.banner_no_step = m.subscriptionBannerHtml({ ok: true, limits: [LIMR], credit
 globalThis.__fetchReply["/api/pools/level"] = { ok: true, switchAt: { "18000": 30 }, stopAt: { "18000": 30 }, topology: { pools: ["after"] } };
 const applied = [];
 const calls0 = globalThis.__fetchCalls.length;
-await m.saveSwitchLevel({ value: "30", dataset: { poolSwitch: "work", stepId: "sub", windowSeconds: "18000", level: "stop" } }, (top) => applied.push(top));
+const putBack = [];
+await m.saveSwitchLevel({ value: "30", dataset: { levelAccount: "sub", levelModel: "gpt-6-sol", windowSeconds: "18000", level: "stop" } }, (top) => applied.push(top), () => putBack.push("taken"));
 const sent = globalThis.__fetchCalls.slice(calls0).find((c) => c.path === "/api/pools/level");
 out.saved = [applied, sent ? JSON.parse(sent.body) : null, sent?.method || null];
-const calls1 = globalThis.__fetchCalls.length;
-await m.saveSwitchLevel({ value: "20", dataset: { levelAccount: "sub", levelModel: "gpt-6-sol", windowSeconds: "604800", level: "switch" } }, () => {});
-const sentModel = globalThis.__fetchCalls.slice(calls1).find((c) => c.path === "/api/pools/level");
-out.saved_model = sentModel ? JSON.parse(sentModel.body) : null;
 globalThis.__fetchReply["/api/pools/level"] = { __status: 400, ok: false, error: "pct must be 0..90" };
 const toastEl = { textContent: "", classList: { add() {}, remove() {} } };
 const keepGet = document.getElementById;
 document.getElementById = (id) => (id === "toast" ? toastEl : keepGet.call(document, id));
 const appliedAfterFail = [];
 try {
-  await m.saveSwitchLevel({ value: "95", dataset: { poolSwitch: "work", stepId: "sub", windowSeconds: "18000", level: "switch" } }, (top) => appliedAfterFail.push(top));
+  await m.saveSwitchLevel({ value: "95", dataset: { levelAccount: "sub", levelModel: "gpt-6-sol", windowSeconds: "18000", level: "switch" } }, (top) => appliedAfterFail.push(top), () => putBack.push("refused"));
 } finally {
   document.getElementById = keepGet;
 }
-out.saved_failed = [appliedAfterFail, toastEl.textContent];
+out.saved_failed = [appliedAfterFail, toastEl.textContent, putBack];
 // The two prices of the statistics' window: one the controller did not take is said and stays typed in its field, one it took is read again with the figures.
 out.prices = {};
 document.getElementById = (id) => (id === "toast" ? toastEl : keepGet.call(document, id));
@@ -285,6 +256,22 @@ out.meters = {
   sameNotes: [MT("mt-first") === m.subscriptionUsageHtml("mt-first"), MT("mt-failed") === m.subscriptionUsageHtml("mt-failed"), MT("mt-notread") === m.subscriptionUsageHtml("mt-notread")],
   tall_unknown: m.subscriptionLimitRowHtml("acc", LIMW("5h limit", null, 18000)),
 };
+// ── issue #772: on a Russian page the windows read «Weekly limit осталось 40% resets 29 дек.» — everything that names a window, in Russian ──
+const shown = (html) => [...html.matchAll(/ (?:title|aria-label)="([^"]*)"|>([^<]+)</g)].map(([, hover, text]) => (hover ?? text).replace(/\s+/g, " ").trim()).filter(Boolean);
+const PLAN = [LIMW("5h limit", 49, 18000), LIMW("Weekly limit", 40, 604800)], CREDITS = [{ label: "Monthly credits", remainingPct: 60, resetsAt: "2031-03-15T10:20:00Z" }];
+READ("ru", { ok: true, limits: PLAN });
+m.cabinetCreditsCache.set("ru", { data: { ok: true, limits: CREDITS }, fetchedAt: 1 });
+const HELD = { ...KEPT, windowSeconds: 604800 }, spent = [LIMW("5h limit", 49, 18000), LIMW("Weekly limit", 0, 604800)];
+st.ui.subBannerOpen.add("ru");
+await i18n.setLang("ru");
+out.ru = {
+  card: shown(MT("ru")), strip: shown(m.subscriptionLimitRowHtml("ru", PLAN[1])), cabinet: shown(m.cabinetCreditsHtml("ru")),
+  spent: shown(m.subscriptionBannerHtml({ ok: true, limits: spent, limitReached: false })),
+  reserve: shown(m.subscriptionBannerHtml({ ok: true, limitReached: true, limits: [...spent, { ...LIMW("gpt-reserve · Weekly limit", 80, 604800), name: "gpt-reserve" }] }, null, "ru")),
+  held: shown(m.subscriptionBannerHtml({ ok: true, limits: PLAN }, { switchReached: HELD })), unread: shown(m.subscriptionBannerHtml({ ok: true, limits: [] }, { stopReached: HELD })),
+};
+st.ui.subBannerOpen.delete("ru");
+await i18n.setLang("en");
 // ── issue #79: a month that went only to a model the price table does not know said "≈ $0 at API prices" ──
 globalThis.__fetchReply["/api/cloud-accounts/proxy-spend"] = { spend: {
   qwen: { windowDays: 30, total: 0, requests: 7000, unpriced: 7000, promptTokens: 1900000000, completionTokens: 0,
@@ -315,7 +302,7 @@ out.banner_undated = m.subscriptionBannerHtml({ ok: true, limits: VLIM(0), limit
 out.banner_no_moment = m.subscriptionBannerHtml({ ok: true, limits: VLIM(40), limitReached: true, creditsInfo: {} }, null, "v2");
 out.panel_undated = m.subscriptionUsageHtml("v-blocked", { refresh: false, dated: false });
 out.panel_dated = m.subscriptionUsageHtml("v-blocked", { refresh: false });
-out.panel_moment = m.formatSubUsageMoment("2031-03-17T20:11:00Z");
+out.panel_moment = LimitWindow.moment("2031-03-17T20:11:00Z");
 // ── issue #81: "5h limit 100%" in green beside "Weekly limit 0%" in red did not say used or left ──
 out.left = { full: m.subscriptionLimitRowHtml("acc", LIMW("5h limit", 100, 18000)), none: m.subscriptionLimitRowHtml("acc", LIMW("Weekly limit", 0, 604800)),
   unknown: m.subscriptionLimitRowHtml("acc", LIMW("5h limit", null, 18000)) };
@@ -426,15 +413,6 @@ check('value="3.5" data-usage-stats-rate="inputPer1M"' in got["detail_edit"], "�
 check('value="0" data-usage-stats-rate="outputPer1M"' in got["detail_edit"], "мусор в правке → 0, не «junk» в поле")
 check("$0.012</b>" in got["detail_saved"], "«стоило бы» в деталях с тем же округлением")
 
-print("formatSubUsageReset:")
-check(got["reset_bad"] == "nonsense", f"нечитаемая дата возвращается как есть ({got['reset_bad']!r})")
-check(got["reset_today"].startswith("resets ") and not any(mo in got["reset_today"] for mo in ("Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec")),
-      f"сегодня — только время, без даты ({got['reset_today']!r})")
-check(got["reset_far"].startswith("resets ") and "Mar" in got["reset_far"] and "15" in got["reset_far"],
-      f"другой день — с датой ({got['reset_far']!r})")
-check(got["reset_midnight"].startswith("resets Jan 11"),
-      f"negative: сброс через минуту, но уже за полночью — с датой ({got['reset_midnight']!r})")
-
 print("баннер над шкалами:")
 b = got["banner_blocked"]
 check(b.startswith('<div class="sub-usage-banner blocked" data-t="sub-usage-banner"><button class="sub-usage-banner-title"'),
@@ -500,26 +478,14 @@ check(fr[2:] == [False, False], "negative: прочитанное и не чит
 check(got["refresh_unknown_kind"] is False and got["refresh_no_id"] is False,
       "negative: неизвестный вид чтения или пустой id — ничего не делаем и говорим об этом false")
 check(0 <= got["banner_order"][0] < got["banner_order"][1], f"в панели баннер стоит ВЫШЕ шкал (получено {got['banner_order']})")
-check(got["refresh_panel"] == [True, False, False, True],
-      f"кнопка ↻ по умолчанию в голове панели; panel(refresh=false) — без кнопки и без головы, шкалы и баннер на месте (получено {got['refresh_panel']})")
-rb = got["refresh_button"]
-check(rb["ok"] == [True, False, False, True, True],
-      f"subscriptionRefreshHtml: кнопка со значком, знает аккаунт, не крутится и не заблокирована (получено {rb['ok']})")
-check(rb["busy"] == [True, True], "пока читается — крутится и заблокирована (повторный щелчок не плодит запросов)")
-check(rb["failed"] is True, "после неудачного чтения кнопка есть: повторить можно (в панели сбоя её нет, на ступени пула — есть)")
-check(rb["empty"] == "" and rb["none"] == "", "negative: нечего перечитывать — ни ответа, ни ошибки, ни записи — кнопки нет")
-check(rb["quoted"] is True, "идентификатор в атрибуте экранирован")
-check(rb["panelSame"] is True, "одна кнопка на оба места: панель вставляет ту же разметку, что и ступень пула")
-check(got["refresh_words"] == [True, True, True, True, False],
-      f"подсказка кнопки ↻ говорит, что она только читает («Re-read … changes nothing»), а не «Refresh»: слово переведено, не равно старому, стоит и в title, и в aria-label (получено {got['refresh_words']})")
 
 print("два порога шага на полосках (2026-10-11):")
 row = got["row_two"]
 check('class="sub-usage-switch switch" type="range" min="0" max="90" step="1" value="40" style="width:90%"' in row
       and 'class="sub-usage-switch stop" type="range" min="0" max="90" step="1" value="10" style="width:90%"' in row
-      and row.count('data-pool-switch="p&lt;1&gt;" data-step-id="s&lt;1&gt;" data-window-seconds="18000"') == 2
+      and row.count('data-level-account="sub&lt;1&gt;" data-level-model="gpt&lt;1&gt;" data-window-seconds="18000"') == 2
       and 'data-level="switch" data-t="pool-switch"' in row and 'data-level="stop" data-t="pool-stop"' in row,
-      "две ручки на полоске: ▼ переключение на 40 и ▲ стоп на 10, от 0 до потолка сервера, каждая знает окно, пул и шаг (экранированные)")
+      "две ручки на полоске: ▼ переключение на 40 и ▲ стоп на 10, от 0 до потолка сервера, каждая знает окно, аккаунт и модель (экранированные): уровень модели — один на все пулы, где она стоит (1.3.486)")
 check('<b class="sub-usage-zone stop" style="width:10%"></b><b class="sub-usage-zone switch" style="left:10%;width:30%"></b>' in row,
       "под стопом — своя штриховка от левого края, между стопом и переключением — своя")
 check('data-level-mark="switch" style="left:calc(40% + var(--level-thumb) * 0.556 + 3px)">switch at 40%<' in row
@@ -597,17 +563,6 @@ thumb_rule = re.search(r"\.sub-usage-switch::-webkit-slider-thumb \{([^}]*)\}", 
 check(re.search(r"\.sub-usage-track \{[^}]*--level-thumb: 16px;", css) is not None and "width: var(--level-thumb);" in thumb_rule
       and "height: var(--level-thumb);" in thumb_rule,
       "ширина ручки сказана один раз (--level-thumb) — по ней и ручка, и место подписи; negative: числа 16px в правиле ручки нет")
-areas = {name: re.search(r"^\.pool-step \.sub-usage-" + name + r" \{ grid-area: ([^;]+);", css, re.M) for name in ("label", "track", "resets", "pct")}
-check({k: v.group(1) if v else None for k, v in areas.items()} == {"label": "1 / 1", "track": "1 / 2", "resets": "1 / 3", "pct": "1 / 4"},
-      f"полоска шага — одна строка: название слева, полоска, справа сброс и остаток (2026-10-11, компактнее) (получено {areas})")
-panel = re.search(r"^\.pool-step > \.sub-usage-panel \{([^}]*)\}", css, re.M)
-row = re.search(r"^\.pool-step \.sub-usage-row \{([^}]*)\}", css, re.M)
-check(panel is not None and "grid-template-columns: max-content minmax(0, 1fr) max-content max-content;" in panel.group(1)
-      and row is not None and "grid-template-columns: subgrid;" in row.group(1)
-      and re.search(r"^\.pool-step \.sub-usage-resets \{[^}]*justify-self: end;", css, re.M) is not None,
-      "полоски шага — на одной сетке панели: названия в одном столбце, каждая полоска начинается и кончается в одном месте, "
-      "время сброса — у одного края (2026-10-11, аккуратнее); negative: у строки своей сетки нет — иначе длина полоски "
-      "зависела бы от длины названия и времени сброса")
 kept = got["banner_kept"]
 check(kept.startswith('<div class="sub-usage-banner reserve" data-t="sub-usage-banner">⟦fallback⟧ 5h limit: 15% left, the switch level is 20%. Until Mar 15'),
       f"шаг ниже переключения — своя плашка: окно, остаток, порог и до какого срока пул шлёт сначала в следующие шаги (получено {kept[:140]!r})")
@@ -618,16 +573,10 @@ check(got["banner_kept_blocked"].startswith('<div class="sub-usage-banner blocke
       "OpenAI уже отказывает — главная плашка его, не наша")
 check(got["banner_kept_noreset"] == "", "negative: у вердикта нет срока — плашки нет (не знаем до когда — не пишем)")
 check(got["banner_no_step"] == "", "negative: старое поле учётки (reserveKept) больше ничего не рисует — уровень у шага, а не у учётки")
-check(got["saved_model"] == {"accountId": "sub", "model": "gpt-6-sol", "level": "switch", "windowSeconds": 604800, "pct": 20},
-      f"ручка модели (Маршрутизация, 1.3.486) сохраняет уровень модели — аккаунт и модель, без пула и строки (получено {got['saved_model']})")
-rm = got["row_model"]
-check(rm.count('data-level-account="sub&lt;1&gt;" data-level-model="gpt&lt;1&gt;" data-window-seconds="18000"') == 2
-      and "data-pool-switch" not in rm and "data-step-id" not in rm,
-      "две ручки модели называют аккаунт и модель (экранированные); negative: ни пула, ни строки у них нет")
 applied, sent_body, method = got["saved"]
-check(applied == [{"pools": ["after"]}] and sent_body == {"poolId": "work", "stepId": "sub", "level": "stop", "windowSeconds": 18000, "pct": 30}
+check(applied == [{"pools": ["after"]}] and sent_body == {"accountId": "sub", "model": "gpt-6-sol", "level": "stop", "windowSeconds": 18000, "pct": 30}
       and method == "POST",
-      f"отпустили — ушёл POST с пулом, шагом, порогом ручки, окном и процентом, доска нарисована из ответа сервера (получено {got['saved']})")
+      f"отпустили — ушёл POST с аккаунтом, моделью, порогом ручки, окном и процентом, доска нарисована из ответа сервера (получено {got['saved']})")
 for name in ("api", "local"):
     refused, taken = got["prices"][name]
     check(refused[0].startswith("The caravan did not read its settings file admin.json: the file is empty.") and refused[1:] == [0, [3, 4]],
@@ -635,34 +584,45 @@ for name in ("api", "local"):
     check(taken == ["", 1, [None, None]], f"negative: взял — слов нет, цифры перечитаны, поле снова показывает цену Каравана (получено {taken})")
 check(got["saved_failed"][0] == [] and got["saved_failed"][1].startswith("The level was not saved: "),
       f"negative: сохранение не удалось — сказано, ответа нет и доска не подменена (получено {got['saved_failed']})")
+check(got["saved_failed"][2] == ["refused"],
+      f"не сохранилось — страницу просят нарисовать заново, и ручка возвращается к тому, что сохранено; сохранилось — рисует ответ (получено {got['saved_failed'][2]})")
 check(got["drag"] == [True, False, 1, 0, 0],
       f"флаг перетаскивания снимается на отпускании, отложенная перерисовка — один раз, слушатели убраны (получено {got['drag']})")
 check(got["drag_cancel_no_defer"] == [False, 1],
       "отмена жеста тоже снимает флаг; перерисовки не просили — её и нет")
 
 print("the limits drawn small (1.3.541; Routing's account card):")
+ru = {part: [re.sub(r"\d\d:\d\d", "ЧЧ:ММ", one) for one in words] for part, words in got["ru"].items()}  # the time is the computer's zone's
+english = re.compile(r"limit|resets|credit|weekly|monthly", re.I)
+check(not [one for words in ru.values() for one in words if english.search(one)],
+      f"issue #772: на русской странице имена окон и «обновится» — по-русски: на карточке, в панели модели, в баннерах, у кабинета ({[one for words in ru.values() for one in words if english.search(one)]})")
+check(ru["card"][:4] == ["Лимит на 5 ч осталось 49% · обновится 15 мар. ЧЧ:ММ"] * 2 + ["5 ч", "49%"]
+      and ru["strip"] == ["Недельный лимит", "Сколько осталось от этого окна по счётчику OpenAI: 100% — ещё ничего не израсходовано, 0% — израсходовано всё", "осталось 40%", "обновится 15 мар. ЧЧ:ММ"],
+      f"карточка: короткое имя окна, полное — в подсказке; панель модели: полное имя и когда обновится ({ru['card'][:4]}, {ru['strip']})")
+check(ru["unread"][-1].startswith("⟦stop⟧ Недельный лимит: осталось 15%"),
+      f"окна, о котором говорит порог, в чтении лимитов ещё нет — оно всё равно названо, а не «: осталось 15%» ({ru['unread']})")
 mt = got["meters"]
 two = mt["two"]
 check(two.count('<div class="sub-meter" ') == 2 and two.count('class="sub-meters"') == 1 and 'data-t="sub-meters"' in two and "sub-usage-row" not in two,
       "два окна — две строки-шкалы в одной сетке, высоких строк нет")
-check('<span class="sub-meter-label">5H</span><span class="sub-meter-bar"><i class="sub-meter-fill" style="width:49%;background:#f59e0b"></i>'
+check('<span class="sub-meter-label">5h</span><span class="sub-meter-bar"><i class="sub-meter-fill" style="width:49%;background:#f59e0b"></i>'
       '<i class="sub-meter-stop" data-t="sub-meter-stop" style="left:10%" title="stop at 10%"></i><i class="sub-meter-stop" data-t="sub-meter-stop" style="left:20%" title="stop at 20%"></i>'
       '</span><span class="sub-meter-pct">49%</span>' in two,
-      "5H: подпись, полоска с заливкой по остатку (49% — янтарная) и по красной риске на каждом уровне остановки моделей карточки, проценты")
-check('<span class="sub-meter-label">WEEKLY</span><span class="sub-meter-bar"><i class="sub-meter-fill" style="width:89%;background:#22c55e"></i>'
+      "5h: подпись, полоска с заливкой по остатку (49% — янтарная) и по красной риске на каждом уровне остановки моделей карточки, проценты")
+check('<span class="sub-meter-label">7d</span><span class="sub-meter-bar"><i class="sub-meter-fill" style="width:89%;background:#22c55e"></i>'
       '<i class="sub-meter-stop" data-t="sub-meter-stop" style="left:10%" title="stop at 10%"></i></span><span class="sub-meter-pct">89%</span>' in two,
-      "WEEKLY: свои уровни, у каждого окна — только его (окно распознаётся по длине в секундах)")
-check('role="meter" aria-label="5H 49% left · resets ' in two and 'aria-valuemin="0" aria-valuemax="100" aria-valuenow="49"' in two and 'aria-valuenow="89"' in two,
-      "для чтеца с экрана окно — «meter» с остатком, как в подсказке: одной строкой «5H 49% left · resets …» (issue #81: сказано, что это остаток)")
-check(re.search(r'title="5H 49% left · resets [^"]*Mar[^"]*15[^"]*"', two) is not None and 'class="sub-usage-panel sub-meters-panel"' in two,
+      "7d: свои уровни, у каждого окна — только его (окно распознаётся по длине в секундах)")
+check('role="meter" aria-label="5h limit 49% left · resets ' in two and 'aria-valuemin="0" aria-valuemax="100" aria-valuenow="49"' in two and 'aria-valuenow="89"' in two,
+      "для чтеца с экрана окно — «meter» с остатком, как в подсказке: полным именем окна, одной строкой «5h limit 49% left · resets …» (issue #81: сказано, что это остаток)")
+check(re.search(r'title="5h limit 49% left · resets [^"]*Mar[^"]*15[^"]*"', two) is not None and 'class="sub-usage-panel sub-meters-panel"' in two,
       "когда сбрасывается окно — в подсказке шкалы, одной строкой с остатком; панель — та же, что у высоких полосок (читаются её правила)")
 check('class="sub-meters single"' in mt["one"] and mt["one"].count('<div class="sub-meter" ') == 1 and "sub-meter-stop" not in mt["one"],
       "одно окно — на всю ширину («single»); negative: уровней не дали — рисок нет")
 check("sub-meter-stop" not in mt["nolen"],
       "negative: окно без длины в секундах рисок не получает, что бы ни дали: уровень на безымянном окне — настройка, которая ничего не делает")
 unk = mt["unknown"]
-check(unk.count('role="img" aria-label="') == 4 and "aria-valuenow" not in unk and 'aria-label="5H: unknown"' in unk,
-      "negative: без числа — не «meter» с нулём (экранный чтец прочёл бы «0»), а картинка «5H: unknown»")
+check(unk.count('role="img" aria-label="') == 4 and "aria-valuenow" not in unk and 'aria-label="5h limit: unknown"' in unk,
+      "negative: без числа — не «meter» с нулём (экранный чтец прочёл бы «0»), а картинка «5h limit: unknown»")
 check(unk.count('<span class="sub-meter-pct">—</span>') == 4 and "sub-meter-fill" not in unk and unk.count('data-t-state="unknown"') == 4 and unk.count('data-t-state="known"') == 0,
       "negative: чтение не назвало остаток (null, undefined, пусто, не число) — прочерк и пустая полоска, а не красный «0%», который читается как «ничего не осталось»")
 tones = {label: (width, color) for label, width, color in re.findall(r'data-t-id="(\w)"[^>]*>.*?style="width:(\d+%);background:(#\w+)"', mt["tones"])}
@@ -694,12 +654,6 @@ check(all("data-spend-toggle" not in v and "aria-expanded" not in v and "GPT-5.6
       "стоит в её строке в списке моделей; negative: и по-старому (open) она не раскрывается")
 check("The subscription covers this" in sp["sub"] and "The subscription covers this" not in sp["api"],
       "у подписки подсказка строки говорит, чья это цена (подписка это покрывает); negative: у ключа API — нет")
-check(sp["of"] == "GPT-5.6-TERRA" and sp["ofNone"] is None,
-      "строки моделей читают запись аккаунта; negative: трафика не было — null, а не пустая запись")
-check(sp["none"] == "", "negative: трафика не было — строки нет")
-check("0 req · 0 tok" in sp["zero"] and "30 days via the caravan" in sp["zero"] and sp["zeroOwn"] is True,
-      "где строка — всё, что есть (складка аккаунта в Маршрутизации), месяц без трафика сказан нулём, когда расход прочитан; "
-      "negative: у аккаунта с трафиком строка та же")
 check(got["spend_unread"] == "", "negative: расход ещё не прочитан — нуля нет: не знаем, а не «ничего»")
 check(sp["cost"] == ["$699", "$0", "$1,234,567", "$0.40", "$0", "$0", "$12.50", "<$0.01", "$0.01", "$12", "$100", "$100", "$0.07", "$1.22"],
       f"сумма пишется одним способом (1.3.585) — от ста долларов целые, тысячи через запятую; меньше ста — с центами, без «.00»; "

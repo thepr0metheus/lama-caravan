@@ -33,6 +33,8 @@ from test_rust_conformance import KEY, Binary, Client, Data, FakeMachine, a_pict
 GIVEN_UP = 14
 #: The most a connection may take, seconds: every address of the name, and a provider's handshake (`UpstreamCall::DIAL`, issue #761).
 CONNECTED_IN = 10
+#: The rest between two looks at the providers that took no connection, seconds (`UnreachedWatch::BEAT`, issue #772). They are looked at one by one.
+LOOKED_IN = 10
 #: The issue's own bound: what changed is told in this many seconds.
 TOLD_IN = 5
 
@@ -154,7 +156,7 @@ class World:
     ROWS = {"switched-off": {"output": "mm:switched-off-2", "enabled": False}, "no-cable": {}, "model-gone": {"output": "mm:nothing-here"},
             "account-gone": {"accountId": "nobody", "model": "m"}}
     #: The accounts of a key, and what a request finds there.
-    KEYS = ("key", "signed-out", "not-listed", "account-of-hours", "refused-429", "refused-401", "refused-402", "no-handshake")
+    KEYS = ("key", "signed-out", "not-listed", "account-of-hours", "refused-429", "refused-401", "refused-402", "no-handshake", "provider-gone")
     #: The subscriptions, by what their page says is used (`Providers.USED`).
     SUBSCRIPTIONS = ("plenty", "switch", "stop", "spent", "reset")
 
@@ -165,7 +167,7 @@ class World:
             (self.folder / name).mkdir(parents=True)
         self.state_file = self.folder / "state" / "agent-proxy-state.json"
         self.providers, self.silent, self.no_handshake, self.off = Providers(), SilentPage(), SilentPage(), DeafAddress()
-        self.entry, self.down_port = free_port(), free_port()
+        self.entry, self.down_port, self.gone_port = free_port(), free_port(), free_port()
         self.outputs = {}
         for state, said in self.MACHINE.items():
             port = {"down": self.down_port, "machine-off": self.off.port}.get(state, self.providers.port)
@@ -199,7 +201,7 @@ class World:
     def write_cloud(self):
         origin = f"http://127.0.0.1:{self.providers.port}"
         subscription = lambda id_, there: {"id": id_, "name": id_, "type": "openai-subscription", "accountType": "openai-subscription", "baseUrl": f"{there}/backend-api", "authMode": "oauth"}
-        there = {"no-handshake": f"https://127.0.0.1:{self.no_handshake.port}/v1"}
+        there = {"no-handshake": f"https://127.0.0.1:{self.no_handshake.port}/v1", "provider-gone": f"http://127.0.0.1:{self.gone_port}/v1"}
         accounts = [{"id": id_, "name": id_, "type": "custom", "baseUrl": there.get(id_, f"{origin}/provider/v1"), "authMode": "apiKey"} for id_ in self.KEYS]
         accounts += [subscription(id_, origin) for id_ in self.SUBSCRIPTIONS] + [subscription("silent", f"http://127.0.0.1:{self.silent.port}")]
         first = {**{state: {"output": f"mm:{state}-1"} for state in self.MACHINE}, **self.ROWS,
@@ -424,6 +426,20 @@ class Checks:
         self.connected[state] = took = time.monotonic() - since
         self.hold(f"{state}: the request went on to {served} after {took:.1f} s", served == "r2" and CONNECTED_IN - 1 < took < CONNECTED_IN + 3)
 
+    def provider_is_asked_last(self):
+        """A provider no connection could be made to (issue #772): the request after the one that found it out goes past it and does not wait. Nobody's
+        request finds out that it is back: once its address takes a connection, its row is named again."""
+        since = time.monotonic()
+        self.compare("no handshake a moment ago", "r2", pool="no-handshake")
+        took = time.monotonic() - since
+        self.hold(f"no-handshake: the next request waited too, {took:.1f} s", took < CONNECTED_IN / 2)
+        self.hold("provider-gone: the first request goes on", (self.world.named("provider-gone"), self.world.ask("provider-gone")) == ("r1", "r2"))
+        self.compare("its provider refused a connection", "r2", pool="provider-gone")
+        with socket.create_server(("127.0.0.1", self.world.gone_port)):
+            back = lambda state: state["nextRows"]["provider-gone"]["order"] == ["r1", "r2"]
+            # The provider that says no word of the handshake is looked at in the same round, and holds it for as long as a connection may take.
+            self.back_took = self.world.until(back, "the row of the provider that is back is named again", LOOKED_IN + CONNECTED_IN + TOLD_IN)
+
     def machine_goes_down(self):
         """A model whose machine refuses connections: the first request finds it out and goes on, the next one is told."""
         self.hold("down: nobody knows of it before a request", self.world.named("down") == "r1")
@@ -546,6 +562,7 @@ class Checks:
             one.join()
         self.compare("its machine is switched off", "r2", pool="machine-off")
         self.quiet()
+        self.provider_is_asked_last()
         self.machine_comes_back()
         self.retries()
         self.new_version()
@@ -574,7 +591,7 @@ def main():
     shutil.rmtree(world.folder)
     print(f"rust next row: ok, {len(checks.rows)} requests went where they were said to; a machine that refuses is left after {checks.down_took:.1f} s, "
           f"a group's machine that falls silent after {checks.unheard_took:.1f} s, one switched off after {checks.connected['machine-off']:.1f} s, "
-          f"a provider with no handshake after {checks.connected['no-handshake']:.1f} s, "
+          f"a provider with no handshake after {checks.connected['no-handshake']:.1f} s, one that is back is named after {checks.back_took:.1f} s, "
           f"a change is told in {checks.silent_took:.1f} s beside a silent page")
     return 0
 

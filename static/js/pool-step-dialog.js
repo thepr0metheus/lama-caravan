@@ -11,6 +11,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { cloudAccountIconHtml, cloudPrice, drawBoard, openCloudPicker } from "./cloud.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
+import { PoolCards } from "./pools.js";
 import { renderTopology } from "./topology-render.js";
 import { api, escapeHtml, toast } from "./utils.js";
 
@@ -174,7 +175,7 @@ export class PoolStepDialog {
       const on = a.id === f.accountId;
       const sign = a.hasCredential
         ? (a.oauthEmail || (a.keyLast4 ? t("cloudKeyShort", { last4: a.keyLast4 }) : t("cloudConnected")))
-        : t(a.subscription ? "poolLoginNeeded" : "cloudNoKeyYet");
+        : PoolCards.unsigned(a);
       return `<button type="button" role="radio" aria-checked="${on}" class="pool-step-account${on ? " on" : ""}${a.hasCredential ? "" : " unsigned"}" data-pool-step-account="${escapeHtml(a.id)}" data-t="pool-step-account" data-t-id="${escapeHtml(a.id)}">
           ${this.icon(a)}<span class="pool-step-account-name">${escapeHtml(a.name || a.id)}</span><span class="pool-step-account-sign">${escapeHtml(sign)}</span>
         </button>`;
@@ -192,7 +193,8 @@ export class PoolStepDialog {
     const f = this.form;
     const list = this.catalogues.get(account.id);
     const checked = account.modelsCheckedAt || list?.fetchedAt;
-    const state = !account.hasCredential ? t("poolStepUnsigned")
+    const state = account.credentialUnread ? PoolCards.unsigned(account)
+      : !account.hasCredential ? t("poolStepUnsigned")
       : list?.loading ? t("poolStepLoading")
       : list?.error ? t("poolStepListFailed", { error: list.error })
       : checked ? t("poolStepChecked", { when: Dating.of(lang).moment(Number(checked)) })
@@ -293,7 +295,7 @@ export class PoolStepDialog {
 // "+ Add step" and "+ New pool". Connecting a new account from it opens the provider picker; the
 // account window brings the new account back to it.
 //
-// The lane's one window is built HERE, where its class lives (issue #208). cloud.js used to build
+// The window is built HERE, where its class lives (issue #208). cloud.js used to build
 // it while cloud.js itself evaluated: that read this module's class binding before this module had
 // run, and the graph died when it was entered from this side — the same defect as the board's
 // outage of 2026-11-20. The hooks are closures: they read cloud.js and topology-render.js when

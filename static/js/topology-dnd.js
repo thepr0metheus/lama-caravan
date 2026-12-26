@@ -123,11 +123,8 @@ export function bindTopologyDragAndDrop() {
   });
   // Incidents modal
   bindIncidentsModal();
-  // Pool-card controls (steps, ports, the switch levels) live on a DELEGATED
-  // listener owned by cloud.js, and the step window's on one owned by
-  // pool-step-dialog.js — the lane's children are replaced by callback-path
-  // re-renders that never come back through this binder, so per-node
-  // listeners here ended up dead.
+  // The step window's controls live on a DELEGATED listener owned by pool-step-dialog.js, on
+  // the container that outlives every drawing: it draws itself anew without coming through here.
   POOL_STEPS.bind($("topologyProxies"));
   // account modal
   // ×, Cancel and the backdrop take back an account this window made for a
@@ -201,11 +198,11 @@ export function bindTopologyDragAndDrop() {
   cabinetCode?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); copyCloudCabinetCode(); }
   });
-  // The credits' ↻ inside the account window: the lane's delegate holds its own, the window's is bound here
-  // (scoped to the window, so the lane's button is not bound twice).
-  document.querySelector(".cloud-window [data-cabinet-refresh]")?.addEventListener("click", (e) => {
-    refreshUsageReading("cabinet", e.currentTarget.dataset.cabinetRefresh);
-  });
+  // The ↻ of what the key's provider says, in the account's window (cloud.js KEY_REPORTS): its attribute names the reading and holds the account.
+  for (const [attribute, kind] of [["data-or-limits-refresh", "openrouter"], ["data-api-costs-refresh", "apiCosts"], ["data-ds-balance-refresh", "deepseek"], ["data-cabinet-refresh", "cabinet"]]) {
+    const button = document.querySelector(`.cloud-window [${attribute}]`);
+    button?.addEventListener("click", () => refreshUsageReading(kind, button.getAttribute(attribute)));
+  }
   // picker
   document.querySelector("[data-cloud-picker-close]")?.addEventListener("click", closeCloudProviderModal);
   document.querySelector("[data-cloud-picker-overlay]")?.addEventListener("click", (event) => {

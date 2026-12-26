@@ -210,10 +210,8 @@ impl<'app> PoolDesk<'app> {
     /// `name`, when no other pool carries it: consumers call a pool by its name.
     pub(super) fn unique(&self, data: &Value, name: &str, but: Option<&str>) -> Result<String, AppError> {
         if self.cloud().board_names(data)?.taken(name, but) {
-            return Err(AppError::with_status(
-                format!("a pool named {name} exists — consumers call a pool by its name, so give this one another"),
-                409,
-            ));
+            let words = format!("a pool named {name} exists — consumers call a pool by its name, so give this one another");
+            return Err(AppError::with_status(words, 409).said("poolNameTaken", [("name", name)]));
         }
         Ok(name.to_string())
     }

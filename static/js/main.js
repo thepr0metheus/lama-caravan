@@ -44,7 +44,7 @@ import { closeConfirmModal, runnerRegistry } from "./llama-edit.js";
 import { cellRunnerId } from "./model-jobs.js";
 import { fetchModelPricing, fetchProxyDailyStats } from "./model-meta.js";
 import { initOnboarding } from "./onboarding-tours.js";
-import { bindMonitorDrawer, CHECKOUT_CHIP, formatTps, LIVE_REFRESH_MS, loadState, refreshOnDemand, refreshRoutingState, scheduleLiveRefresh, startTopologyMonitor } from "./polling.js";
+import { bindMonitorDrawer, CHECKOUT_CHIP, CONTROLLER_SILENCE, formatTps, LIVE_REFRESH_MS, loadState, refreshOnDemand, refreshRoutingState, scheduleLiveRefresh, startTopologyMonitor } from "./polling.js";
 import { refreshRouteErrBadges } from "./topology-activity.js";
 import { CELL_FORM, cellConfigChecked, cellServiceAction, purgeRemoteModelCache } from "./remote-cells.js";
 import { RoomScroll } from "./room-scroll.js";
@@ -77,7 +77,7 @@ function initRouterStandalonePage() {
   });
   PATH_LINE.bind(document);   // a model's long name goes under the hand
   // A group switched on from a card's tile: the groups and the machines are read again at once, not on their beat (group-switches.js).
-  Object.assign(POOL_BOARD, { refresh: () => refreshOnDemand(true), reread: () => refreshTopology().catch(() => {}) });
+  Object.assign(POOL_BOARD, { refresh: () => refreshOnDemand(true), reread: () => refreshTopology().catch(() => {}), silence: CONTROLLER_SILENCE });
   // Routing page is the pools' board (pool-board.js): it draws what the topology says, the live beat keeps the topology
   // fresh, and the monitor runs the drops along its cables. A `?id=` from the routers' days names nothing any more.
   BootStep.waitsFor("/api/topology");

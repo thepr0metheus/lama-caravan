@@ -25,12 +25,12 @@ class PageController(http.server.ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self, page, said, file=None):
+    def __init__(self, page, said, port=0, file=None):
         self.page = page
         self.file = file or f"{page}.html"
         self.said = {"/health": {"ok": True, "version": "0"}, "/api/auth/me": {"enabled": False}, **said}
         self.asked = []
-        super().__init__(("127.0.0.1", 0), PageAnswer)
+        super().__init__(("127.0.0.1", port), PageAnswer)
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
     @property
@@ -40,6 +40,11 @@ class PageController(http.server.ThreadingHTTPServer):
     def answer(self, path, query):
         said = self.said.get(path)
         return said(query) if callable(said) else said
+
+    def leave(self):
+        """Nobody answers at its address any more. Another one can be started there, at its `server_port`."""
+        self.shutdown()
+        self.server_close()
 
 
 class PageAnswer(http.server.BaseHTTPRequestHandler):

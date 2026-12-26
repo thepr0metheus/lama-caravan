@@ -458,5 +458,5 @@ fn what_may_hold_a_key_whole_is_an_administrator_s() {
         (Door::status(&head), serde_json::from_str::<Value>(&body).unwrap().get("key").cloned())
     };
     assert_eq!(key("/api/llama-command-preview"), (403, Some(json!("onlyAdminSees"))), "the line of a build is read too");
-    assert_eq!(key("/api/aliases/put"), (403, None), "negative: a change is refused as before");
+    assert_eq!(key("/api/aliases/put"), (403, Some(json!("accountOnlyReads"))), "negative: a change has words of its own");
 }

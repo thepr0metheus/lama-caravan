@@ -21,16 +21,21 @@ what an eye and a hand meet, on the page itself over a made-up controller (`Cara
   * a pool's name typed while the last one's is being saved stays as it is typed, and Enter shows its own answer at once (issue #762);
   * a request waits, its model starts, answers and is done: the words follow, every ring of the page turns as one;
   * the page asks the controller for what it asked for before the tiles, and no oftener.
+`--only silence`: the controller goes away and comes back (issue #772), at 1432 × 900 and on a phone of 390 × 844:
+  * after 10 s without an answer the page says nothing of it; after 25 s the panel does, over the details of the chosen model, which stay whole;
+  * the line of the panel moves nothing: every pool, every tile and the panel itself stand where they stood; it is whole in six languages;
+  * the controller answers again: the line is gone, and what came in between is on the page.
 
 Needs Google Chrome (or Chromium): without one it prints «SKIPPED: Chrome not found» and ends with 0. CI's images have none, so it is not named
 in .github/workflows/ci.yml (scripts/check_ci_coverage.py EXEMPT); AGENTS.md says when to run it.
 
-Run: python3 scripts/test_js_routing_chrome.py [--only eye|hand] [--shots DIR]
+Run: python3 scripts/test_js_routing_chrome.py [--only eye|hand|silence] [--shots DIR]
 """
 import argparse
 import base64
 import itertools
 import json
+import re
 import sys
 import time
 from collections import Counter
@@ -408,6 +413,15 @@ class Cases:
         if got != want:
             self.problems.append(f"{what}: {got!r}, expected {want!r}")
 
+    def comes(self, person, what, script, want=True, seconds=9):
+        """What the page says once its next reading is over: the groups are read every 5 s."""
+        for _ in range(int(seconds / .05)):
+            got = person.read(script)
+            if got == want:
+                return
+            time.sleep(.05)
+        self.expect(what, got, want)
+
 
 class EyeCases(Cases):
     """What lies where, in every window and language."""
@@ -529,15 +543,6 @@ class HandCases(Cases):
             except RuntimeError as error:
                 self.problems.append(f"{walk.__name__}: {error}")
         return self.problems
-
-    def comes(self, person, what, script, want=True, seconds=9):
-        """What the page says once its next reading is over: the groups are read every 5 s."""
-        for _ in range(int(seconds / .05)):
-            got = person.read(script)
-            if got == want:
-                return
-            time.sleep(.05)
-        self.expect(what, got, want)
 
     def anew(self, person):
         """A pool was given another name: the page is drawn as a whole, and none of its elements is the one that stood there."""
@@ -741,9 +746,73 @@ class HandCases(Cases):
         self.expect("… and no oftener than it did before the tiles", {path: n for path, n in asked.items() if n > most.get(path, 0)}, {})
 
 
+class SilentCases(EyeCases):
+    """The controller goes away for longer than a restart takes, and comes back. One page, looked at as on a desk and as on a phone."""
+
+    WINDOWS = ((1432, 900), (390, 844))
+    #: Seconds since the controller went: a restart of it is over by the first moment, and by the second the page has waited for an answer long enough.
+    SHORT, LONG = 10, 25
+    LINE = "eye.words(document.querySelector('.pb-dock-old'))"
+    SAID = r"Караван не отвечает с \d\d:\d\d\. На странице то, что он сказал последним\."
+    #: Where every card of the page stands, from where its columns begin, and between which lines the panel does.
+    STANDS = """(() => { const from = eye.at(".pb-cols").left, at = (el) => { const r = eye.box(el); return [r.left - from, r.top, r.right - from, r.bottom].map(Math.round); };
+        return [...eye.all(".pb-col, .pb-client, .pb-direct, .pb-pool, .pb-row, .pb-tile, .pb-model").map((el) => [el.dataset.t || el.className, ...at(el)]), ["the panel", eye.at(".pb-dock").top, eye.at(".pb-dock").bottom]]; })()"""
+    #: The line as it lies in the panel: how many of its words are out of sight, by how much the first thing under it begins above its end, and which way it is read.
+    LIES = """(() => { const line = document.querySelector(".pb-dock-old > p"), under = document.querySelector(".pb-dock-in > *"), dock = eye.at(".pb-dock"), at = eye.at(line);
+        const words = eye.ink(line), top = Math.min(...eye.texts(under).map((text) => eye.ink(text.parentElement).top));
+        return { cut: Math.max(0, dock.left - words.left, words.right - Math.min(dock.right, innerWidth), words.bottom - dock.bottom), over: Math.max(0, at.bottom - top), way: getComputedStyle(line.firstElementChild).direction }; })()"""
+
+    def run(self):
+        world = self.quiet()
+        person = self.person(world)
+        for language in LANGUAGES:  # a language is a file of the controller's: once it is away there is nobody to ask for one
+            person.read(f"import('/js/i18n/{language}.js').then(() => true)")
+        person.press(Person.name(SOUTH), .3)
+        person.wait("document.querySelector('.pb-dock-phrase')")
+        person.aside()
+        stood = self.looks(person)
+        self.expect("the controller answers: no word of it", [said for said, _ in stood.values()], ["", ""])
+        port, gone = person.controller.server_port, time.monotonic()
+        person.controller.leave()
+        time.sleep(max(0, gone + self.SHORT - time.monotonic()))
+        self.expect(f"{self.SHORT} s without an answer: no word of it, and all of the page stands where it stood", self.looks(person), stood)
+        time.sleep(max(0, gone + self.LONG - time.monotonic()))
+        self.silent(person, "a model is chosen", stood)
+        person.key("Escape", 27)
+        person.wait("document.querySelector('.pb-dock-empty')")
+        self.silent(person, "nothing is chosen", stood)
+        world.pools[1]["name"] = "night shift"
+        person.controller = PageController("routing", world.said, port)
+        self.comes(person, "the controller answers again: the line is gone, and the page says what is new",
+                   f"[{self.LINE}, document.querySelector('[data-pb-pool=\"p1\"] .pb-pool-name').value]", ["", "night shift"], seconds=40)
+        self.expect("… and nothing of the page has moved", {wide: stands for wide, (_, stands) in self.looks(person).items()}, {wide: stands for wide, (_, stands) in stood.items()})
+        return self.problems
+
+    def looks(self, person):
+        """What the panel's line says and where all of the page stands, in each window."""
+        seen = {}
+        for wide, high in self.WINDOWS:
+            person.window(wide, high)
+            seen[wide] = person.read(f"eye.still().then(() => [{self.LINE}, {self.STANDS}])")
+        return seen
+
+    def silent(self, person, when, stood):
+        """The controller has been silent for long: the panel says so over what it said before, whole in every language, and nothing over the panel has moved."""
+        where = f"{self.LONG} s without an answer, {when}"
+        for wide, (said, stands) in self.looks(person).items():
+            self.expect(f"{where}, {wide} px: the words", said if re.fullmatch(self.SAID, said) else [said], said)
+            self.expect(f"{where}, {wide} px: what has moved", [[was, now] for was, now in zip(stood[wide][1], stands) if was != now], [])
+        for wide, high in self.WINDOWS:
+            person.window(wide, high)
+            for language in reversed(LANGUAGES):  # the page's own language last
+                person.read(f"import('/js/i18n.js').then(({{ setLang }}) => setLang('{language}')).then(eye.still)")
+                self.expect(f"{where}, {wide} px, {language}: the line is whole and lies on nothing", person.read(self.LIES), {"cut": 0, "over": 0, "way": "rtl" if language == "ar" else "ltr"})
+                self.shoot(person, "silence", when, language, str(wide))
+
+
 def main():
     asked = argparse.ArgumentParser()
-    asked.add_argument("--only", choices=("eye", "hand"))
+    asked.add_argument("--only", choices=("eye", "hand", "silence"))
     asked.add_argument("--shots", type=Path)
     said = asked.parse_args()
     binary = Chrome.find()
@@ -751,7 +820,7 @@ def main():
         print("SKIPPED: Chrome not found")
         return 0
     problems = []
-    for name, cases in {"eye": EyeCases, "hand": HandCases}.items():
+    for name, cases in {"eye": EyeCases, "hand": HandCases, "silence": SilentCases}.items():
         if said.only in (None, name):
             chrome = Chrome(binary)
             try:

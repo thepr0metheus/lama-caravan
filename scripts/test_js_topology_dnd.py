@@ -114,8 +114,13 @@ PINS = [
      '["words:acct","words:undefined"]', "подтверждение удаления говорит словами cloudDeleteWords (они проверены значениями в снимке cloud.js); negative: учётки нет — слова всё равно спрошены, без неё"),
     ("step_window_listens_on_the_board_container", '', '(() => { F().topologyProxies = mkEl(); bind(); bind(); return V("cloud.POOL_STEPS").bound.map((r) => r === F().topologyProxies); })()',
      '[true,true]', "окно шага слушает постоянный контейнер доски — привязка просится на каждой перерисовке, а повтор окно отбрасывает само (снимок pools)"),
-    ("usage_refresh_not_bound_per_render", '', '(() => { const lane = mkEl(); F().topologyCloudProviders = lane; bind(); bind(); return Object.keys(lane.listeners || {}); })()',
-     '[]', "defect-history: ↻ облачной карточки больше не привязывается здесь — bind() идёт на каждой полной перерисовке, и после K перерисовок один ↻ спрашивал провайдера K раз; делегат живёт в cloud.js и привязывается один раз (пин — в снимке cloud.js)"),
+    # #772: of the four only the cabinet's was heard: the others waited for a listener of the pools' lane, and no page had that lane.
+    ("the_reading_buttons_of_the_account_window", '',
+     '(() => { const made = [["data-or-limits-refresh", "or"], ["data-api-costs-refresh", "api"], ["data-ds-balance-refresh", "ds"], ["data-cabinet-refresh", "qwen"]]'
+     ' .map(([name, id]) => one(`.cloud-window [${name}]`, { getAttribute: (asked) => (asked === name ? id : null) })); bind(); made.forEach((button) => fire(button, "click"));'
+     ' return calls().filter((c) => c[0] === "refreshUsageReading").map((c) => c.slice(1)); })()',
+     '[["openrouter","or"],["apiCosts","api"],["deepseek","ds"],["cabinet","qwen"]]',
+     "↻ в окне учётки перечитывает то, что говорит её провайдер: лимиты ключа OpenRouter, расход OpenAI API, баланс DeepSeek, кредиты кабинета — каждый своё чтение и свою учётку"),
     ("device_code_copies_on_its_own_click", '',
      '(() => { const code = one("[data-cloud-device-code]"); bind(); const ev = (key) => ({ key, held: false, preventDefault() { this.held = true; } }); const keys = [ev("Enter"), ev(" "), ev("Tab"), ev("a")]; fire(code, "click"); keys.forEach((k) => fire(code, "keydown", k)); return [names().filter((n) => n === "copyCloudDeviceCode").length, keys.map((k) => k.held)]; })()',
      '[3,[true,true,false,false]]', "клик по самому коду копирует его, Enter и пробел — тоже, без прокрутки страницы пробелом; negative: Tab и буква не копируют и фокус не держат"),

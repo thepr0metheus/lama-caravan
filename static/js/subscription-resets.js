@@ -5,11 +5,9 @@ import { CaravanIcon } from "./caravan-icons.js";
 // resets that can be spent and asks which, its own button being the confirmation. Opening it, or
 // choosing in it, spends nothing. Until 1.3.464 a second door — the same list as rows under a rung's
 // fold — drew what the window already shows (the operator, 2026-10-11: "лишнее").
-import { drawLane } from "./cloud.js";
 import { appConfirmChoice } from "./dialogs.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
-import { refreshUsageReading } from "./usage-stats.js";
 import { api, escapeHtml, toast } from "./utils.js";
 
 export class SubscriptionResetCards {
@@ -155,13 +153,3 @@ export class SubscriptionResetCards {
     return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
   }
 }
-
-// The lane's saved-reset counter, built HERE where the class lives (issue #208). cloud.js used to
-// build it while cloud.js itself evaluated, reading this module's class binding before this module
-// had run — the same defect as the board's outage of 2026-11-20. The hooks are closures: they read
-// cloud.js and usage-stats.js when CALLED, not while this module evaluates. cloud.js imports
-// RESET_CARDS back for the lane's summary; the name is unchanged.
-export const RESET_CARDS = new SubscriptionResetCards({
-  redraw: () => drawLane(),
-  refreshed: (id) => refreshUsageReading("subscription", id),
-});

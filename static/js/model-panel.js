@@ -111,9 +111,9 @@ export class ModelPanel {
     const { state, group, cell } = this;
     if (state.fitsNoCard) return OnDemandTalk.of(group, cell).unfit;
     if (group?.failed(cell)) return group.whyWords(cell);
-    const server = state.servers.find((one) => one.phase === "failed") || state.servers[0], { crash } = server || {};
+    const { crash, lastError } = state.fallen || {};
     // What it died of alone: behind it the machine writes why it does not raise it by itself, and the phrase above says who does.
-    return t("onDemandWhyFailed", { why: CellError.classify(crash?.refused ? crash.reason : server?.lastError, crash?.tail).friendly });
+    return t("onDemandWhyFailed", { why: CellError.classify(crash?.refused ? crash.reason : lastError, crash?.tail).friendly });
   }
 
   // ── the facts, each `[its name's key, markup, class]` ───────────────

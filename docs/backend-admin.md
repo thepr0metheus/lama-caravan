@@ -2575,6 +2575,11 @@ know the moment of a later stop of the slot, which is then the last one and has 
 came to no process, which the switch of an on-demand card goes by. A run heard to begin (running or on its way, not failed) also
 erases the slot's last refusal of a start (`StartRefusal::erase`, issue #346): one place for every start, the machine's own watchdog's too.
 
+`AssemblyRuns` also reads from the machine's word whether it starts a fallen run again by itself (`owed`, issue #772). It does while it says which
+start it owes (`crash.retryTry`), and while its watchdog, which looks every 2 s, has not looked at the fall yet (`just_fell`: `crashed`, and neither
+`retryTry` nor `gaveUp`). A start that came to no process crashed nowhere, and nobody owes it another. The groups wait for that start (`on_demand/hands.rs`),
+and the cell's row says the moment before the watchdog's look as `justFell`: Routing says then that the model comes up, not that nobody starts it.
+
 ## `fleet/machine_runs.rs`, `domain/machine_runs.rs`, `domain/run_record.rs`, `domain/run_lines.rs`, `store/run_journal.rs`, `store/json_lines.rs`
 
 Which assembly ran when and on which card (issue #737): the strip of the last day under the cards of an on-demand group, the last run in the row of an

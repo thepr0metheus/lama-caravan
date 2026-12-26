@@ -51,7 +51,7 @@ export class ModelRow {
   /** @param page what is the page's own: `entryName(key)` the name the entry knows it by */
   constructor(out, reading, page) {
     const key = ModelQueue.outputKey(out.id);
-    Object.assign(this, { out, key, reading, page, state: reading.state(out), room: reading.room(out), queue: reading.queues.get(key) || null });
+    Object.assign(this, { out, key, reading, page, state: reading.state(out), room: reading.room(out), queue: reading.queue(key) });
     this.name = reading.cells.name(out);
   }
 
@@ -77,7 +77,7 @@ export class ModelRow {
 
   /** Who waits for the model and how many it answers; of one that answers nobody, only who waits. */
   queueHtml() {
-    const chip = this.queue?.chip(this.state.serves) || null;
+    const chip = this.queue.chip(this.state.serves);
     return chip ? `<span class="pb-queue-chip${chip.waiting ? " waiting" : ""}" data-t="pb-queue-chip" title="${escapeHtml(chip.title)}">${escapeHtml(chip.text)}</span>` : "";
   }
 }
@@ -122,11 +122,13 @@ class CardTile {
     const { group, rows, guests, cards, machine } = this, { switches } = machine.page;
     if (machine.silent) return "";
     const refusal = group ? switches.refusal(group) : "";
-    const note = (words, more = "") => `<p class="pb-tile-note${more ? " warn" : ""}" dir="auto" data-t="pb-tile-note"${more}>${escapeHtml(words)}</p>`;
+    const line = (html, more = "") => `<p class="pb-tile-note${more ? " warn" : ""}" dir="auto" data-t="pb-tile-note"${more}>${html}</p>`, note = (words, more) => line(escapeHtml(words), more);
     // One of two cards that is drawn on the first: this card has it too. A card's line that names it says so already.
     const away = guests.filter((row) => !rows.includes(row) && row.look !== "bar" && cards.some((card) => row.room.cards.includes(card.index)));
-    // Taken in from here, an assembly may wait for its machine first (issue #763): the group is as it was, and the press did not fail.
-    const joins = (group?.joins || []).map((row) => new OnDemandJoin(row)).map((one) => note(`${one.name}: ${one.words}`, one.refused ? ' data-t-state="refused"' : ""));
+    // Taken in from here, an assembly may wait for its machine first (issue #763): the group is as it was, and the press did not fail. Its name stands
+    // apart: the line's direction is its words' and not the first letter's, or an Arabic line that begins with a Latin name is written from the left (#772).
+    const joins = (group?.joins || []).map((row) => new OnDemandJoin(row))
+      .map((one) => line(`<bdi>${escapeHtml(one.name)}</bdi>: ${escapeHtml(one.words)}`, one.refused ? ' data-t-state="refused"' : ""));
     return (refusal ? note(refusal, ' role="alert"') + switches.waysHtml(group) : "") + joins.join("") + away.map((row) => note(t("pbTileHeld", { name: row.name }))).join("")
       + (rows.length || guests.length ? "" : note(t(group ? "pbTileEmpty" : "pbTileNobody")));
   }

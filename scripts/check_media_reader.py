@@ -127,7 +127,8 @@ READERS = {
     "rust/crates/admin/src/cloud/pool_state.rs": ("the word the board draws for its reader, and the save's answer asked before the write",
         ["named.wired(&operator, None)", "named.reader()", "answer.word()",
          "self.cloud().board_names(data)?.can_write(&named)",
-         'let named = Coerce::word(supplied.get(EntryModels::READER_FIELD));',
+         # A body that does not name the reader leaves it as it is (issue #772): the switch, pressed, clears nobody's name.
+         'if let Some(name) = supplied.get(EntryModels::READER_FIELD) {', 'let named = Coerce::word(Some(name));',
          'if named.is_empty() { Value::Null } else { json!(named) }']),
     # The entry is asked for the request it took: it does not decide the part by itself.
     "rust/crates/proxy/src/front.rs": ("the entry's answer for a request",

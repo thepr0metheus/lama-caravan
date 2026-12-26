@@ -62,7 +62,7 @@ fn transfer_contract() {
     let p = Panel::new(&m);
     let body = m.request(A, B);
     assert_eq!(p.ask("", POST, Some(&body), 401), json!({"error":"authentication required"}));
-    assert_eq!(p.ask(&p.viewer, POST, Some(&body), 403), json!({"error":"read-only account"}));
+    assert_eq!(p.ask(&p.viewer, POST, Some(&body), 403)["error"], "read-only account");
     let before = p.list();
     assert_eq!(before["transferVersion"], 1);
     let target = &before["groups"][1];

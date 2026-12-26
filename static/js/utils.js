@@ -95,10 +95,11 @@ export async function api(path, options = {}) {
   const body = options.body;
   const encoded = (body === undefined || body === null || _isWireBody(body))
     ? options : { ...options, body: JSON.stringify(body) };
+  // Nobody of the caravan answered — no connection, a reading given up, a gateway's own page below: `data` is null. A fault of the page has no `data` at all.
   const response = await fetch(path, {
     headers: { "Content-Type": "application/json" },
     ...encoded,
-  });
+  }).catch((err) => { err.data = null; throw err; });
   // 304: what the caller holds under the tag it asked with (`If-None-Match`) is what there is — no body, nothing new: null.
   // Only a caller that sends a tag gets one (the board's read of its picture, issue #85).
   if (response.status === 304) return null;

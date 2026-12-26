@@ -12,9 +12,7 @@ import { api, escapeHtml, toast } from "./utils.js";
  * back as topology.layout), so every browser and account sees the same board, and the
  * Routing's Servers panel follows it.
  *
- * The two lanes stay two containers: every binding and test of a lane addresses its own.
- * The list they make is one CSS flex column over both (`display: contents` takes their
- * boxes away), and a card's place is its `order`. A card the stored list names stands at
+ * A card's place is its CSS `order`. A card the stored list names stands at
  * its index; a card it does not name — a new machine, a new provider, every card while
  * nothing is stored — stands after them, in the order the lanes draw them: the machines
  * as their scouts came, then the cloud. One rule, `rank`, places the board's cards and
@@ -26,9 +24,7 @@ import { api, escapeHtml, toast } from "./utils.js";
  * place a screen away — neither a wheel nor a trackpad scrolls while the browser drags —
  * so the drag went and the buttons stayed (2026-10-04, the operator: "the arrows are enough").
  *
- * Named deviation: Tab and a screen reader follow the DOM — the machines, then the cloud
- * — and not the order on screen. Moving the cards in the DOM would take them out of the
- * lanes whose listeners and tests address them.
+ * Named deviation: Tab and a screen reader follow the DOM and not the order on screen.
  *
  * Since 2026-10-11 the main board shows its machines apart, each at a glance, in a section of
  * their own (board-view.js), and the list under Pools held the pools only. A pool moved there

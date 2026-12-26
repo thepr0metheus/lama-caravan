@@ -11,6 +11,7 @@
 // (PoolBoard.path): client:<client id>, pool:<id>, row:<pool>/<row>, direct:<pool of one row> (a row of «Напрямую», 1.3.675), model:<key>.
 import { t } from "./i18n.js";
 import { ModelMark } from "./model-mark.js";
+import { OnDemandWaits } from "./on-demand.js";
 import { escapeHtml } from "./utils.js";
 
 export class PoolDock {
@@ -33,10 +34,19 @@ export class PoolDock {
   }
 
   /** The whole panel. `reader` — {aim, pinned, name, subHtml, route, detailsHtml} of what is pointed at, or null; `bare` — the page has neither a machine
-   *  nor an account. Only a pinned one takes the pointer: any other is `inert`, and a card under it can still be pointed at. */
-  html(reader, bare) {
-    return `<aside class="pb-dock" data-pb-dock data-pb-live="${PoolDock.LIVE}" data-t="pb-dock" data-t-state="${reader ? reader.aim.kind : "empty"}"${reader?.pinned ? "" : " inert"}>`
-      + `${reader ? PoolDock.cardHtml(reader) : PoolDock.emptyHtml(bare)}</aside>`;
+   *  nor an account; `silence` — that the controller does not answer (`oldHtml`). What the panel says of a card takes the pointer and the keyboard only
+   *  while the card is pinned: else it is `inert`. */
+  html(reader, bare, silence = null) {
+    return `<aside class="pb-dock" data-pb-dock data-pb-live="${PoolDock.LIVE}" data-t="pb-dock" data-t-state="${reader ? reader.aim.kind : "empty"}">${PoolDock.oldHtml(silence)}`
+      + `<div class="pb-dock-in" data-t="pb-dock-in"${reader?.pinned ? "" : " inert"}>${reader ? PoolDock.cardHtml(reader) : PoolDock.emptyHtml(bare, !!silence)}</div></aside>`;
+  }
+
+  /** A line over all the panel says, while the controller does not answer: `silence` — {since, now}, its moments, seconds; null — it answers. What stands on
+   *  the page is what it said last (issue #772). The panel keeps its height, and the columns over it their place. The line's own place is always there, so that
+   *  a screen reader is told when the words come. The sentence runs its language's way (`bdi`): the Arabic one holds a Latin name and a time. */
+  static oldHtml(silence) {
+    const words = silence && `<p><bdi>${escapeHtml(t("pbCaravanSilent", { time: OnDemandWaits.heard(silence.since, silence.now) }))}</bdi></p>`;
+    return `<div class="pb-dock-old" data-t="pb-dock-old" role="status">${words || ""}</div>`;
   }
 
   /** The parts carry the card's id: of another card they are other elements, and what was typed for one is not left in a field of the next. A level of the
@@ -50,10 +60,12 @@ export class PoolDock {
       + `</div><div class="pb-dock-body" data-t="pb-dock-body" data-t-id="${id}">${detailsHtml}</div>`;
   }
 
-  /** Nothing is pointed at or pinned: what to do, and the key to the marks. A page with nothing on it says where to begin, and has no marks to explain. */
-  static emptyHtml(bare) {
+  /** Nothing is pointed at or pinned: what to do, and the key to the marks. A page with nothing on it says where to begin, and has no marks to explain. Of an
+   *  `old` page the panel says that instead of what to do: on a phone the marks leave no room for both. */
+  static emptyHtml(bare, old) {
     const item = (mark, words) => `<li>${mark}${escapeHtml(t(words))}</li>`;
     const key = PoolDock.KEY.map(([look, words]) => item(ModelMark.html(look, { beside: true }), words)).join("") + item('<i class="pb-next" aria-hidden="true"></i>', "pbKeyNext");
-    return `<div class="pb-dock-empty" data-t="pb-dock-empty"><p>${escapeHtml(t(bare ? "pbDockStart" : "pbDockEmpty"))}</p>${bare ? "" : `<ul class="pb-marks-key" data-t="pb-marks-key">${key}</ul>`}</div>`;
+    const todo = old ? "" : `<p>${escapeHtml(t(bare ? "pbDockStart" : "pbDockEmpty"))}</p>`;
+    return `<div class="pb-dock-empty" data-t="pb-dock-empty">${todo}${bare ? "" : `<ul class="pb-marks-key" data-t="pb-marks-key">${key}</ul>`}</div>`;
   }
 }

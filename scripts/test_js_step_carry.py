@@ -465,6 +465,22 @@ assert.deepEqual([h.now(), h.carry.phase], ["bac", "landing"], "a move with no b
 tick();
 assert.deepEqual(h.sent, ["bac"]);
 
+// the click a carry ends with is nobody's: it comes with the letting go or not at all. A click made by hand has a press of its own first, and one no pointer made
+// has none (`detail` 0): both are the person's, however soon after the carry they come (issue #772)
+const stopped = (fields) => { let times = 0; fire("click", { detail: 1, ...fields, preventDefault() {}, stopPropagation() { times += 1; } }); return times; };
+const carried = () => { h = hand(); h.down("a", 120); h.to(170); h.up(170); };
+carried();
+fire("pointerdown", {});
+assert.equal(stopped(), 0, "a click made at once after a carry, with a press of its own, is heard");
+carried();
+assert.deepEqual([stopped(), stopped()], [1, 0], "the carry's own click is stopped, and one click alone");
+carried();
+assert.deepEqual([stopped({ detail: 0 }), stopped()], [0, 1], "so is a click of the keyboard, and the carry's own is waited for still");
+carried();
+tick();
+assert.equal(stopped(), 0, "negative: no click came with the letting go, and nobody waits for it any longer");
+for (const type of ["click", "pointerdown"]) assert.equal((win.listeners[type] || []).length, 0, `nothing is left listening to ${type}`);
+
 // Slide: what moved slides from where it was seen; what did not move does not
 build(["a", "b"]);
 const [ra, rb] = page.list.children;

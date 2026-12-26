@@ -633,9 +633,17 @@
    the columns end above it and scroll inside themselves. Its height is fixed, so pointing at a card moves nothing; sticky only
    across, so a window narrower than the columns keeps it in view — from its own edge: the browser counts the board's padding in. */
 .pb-dock {
-  position: sticky; left: -20px; z-index: 20; display: flex; flex: none; box-sizing: border-box; height: 204px;
+  position: sticky; left: -20px; z-index: 20; display: flex; flex-direction: column; flex: none; box-sizing: border-box; height: 204px;
   margin: 0 -20px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 94%, #000); overflow: hidden;
 }
+/* The controller does not answer (issue #772): a line over all the strip says, in the colour of the line over the pools that the proxy is silent. The strip
+   keeps its height, or the columns would move with every restart that lasts; the line takes its room from the edge over the parts, and they scroll. */
+.pb-dock-in { display: flex; flex: 1; min-height: 0; }
+.pb-dock-old > p {
+  margin: 0; padding: 4px 16px 3px; border-bottom: 1px solid color-mix(in srgb, var(--warn, #f59e0b) 35%, var(--line));
+  background: color-mix(in srgb, var(--warn, #f59e0b) 9%, transparent); color: var(--warn, #f59e0b); font-size: 12px; line-height: 1.25; text-align: start;
+}
+.pb-dock-old:not(:empty) + .pb-dock-in > * { padding-top: 3px; }
 /* Nothing pointed at, nothing pinned: the strip stays, and says what to do (pool-dock.js emptyHtml). The mark is kept for the
    reader and the tests; it hides nothing — a hidden strip here is the old decision #8 replaced. */
 .pb-dock-empty {
@@ -875,6 +883,12 @@
 }
 @media (prefers-reduced-motion: reduce) { .pb-queue-bar > i { transition: none; } }
 
+/* No room for a second column of an account's limits (issue #772): what did not fit the first one stood past the window's edge, where nothing scrolls to it.
+   One column, and it scrolls. */
+@container pb-dock-body (max-width: 483px) {
+  .pb-dock-body > .pb-dock-levels { column-span: all; box-sizing: border-box; max-height: 100%; margin: 0; padding-bottom: 10px; overflow: auto; scrollbar-width: thin; }
+  .pb-dock-levels .sub-usage-meta { flex-wrap: wrap; column-gap: 8px; }
+}
 /* A window with no room for the strip's two columns side by side, of a pool or of a model: one stands under the other, and they scroll as one. */
 @container pb-dock-body (max-width: 640px) {
   .pb-dock-body > .pb-dock-pool, .pb-dock-body > .pb-queue-wrap {

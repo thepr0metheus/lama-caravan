@@ -7,7 +7,7 @@ use crate::provider_request::ProviderRequest;
 use crate::proxy::Proxy;
 use crate::record::RequestRecord;
 use crate::stop::{Ending, Waited};
-use crate::upstream::{Answer, UpstreamCall};
+use crate::upstream::Answer;
 use crate::watch::Watch;
 use net::Stream;
 use serde_json::json;
@@ -17,10 +17,22 @@ use wire::{AnswerBody, AnswerHead, AnswerHeadReader, Headers};
 
 /// What failed on the way to a provider.
 pub enum Miss {
+    /// No connection could be made: nothing was sent, and the next request would wait for one as long (`Unreached`, issue #772).
+    Unreached(io::Error),
     /// The socket failed: the pool's next row may serve.
     Socket(io::Error),
     /// The request ended meanwhile.
     Ended(Ending),
+}
+
+impl Miss {
+    /// A failure of the dialling itself.
+    fn of_dialling(self) -> Self {
+        match self {
+            Self::Socket(error) => Self::Unreached(error),
+            other => other,
+        }
+    }
 }
 
 impl From<Ending> for Miss {
@@ -82,13 +94,8 @@ impl<'a> ProviderCall<'a> {
     }
 
     fn connect(&self, watch: &mut Watch, client: &mut ClientSide) -> Result<Stream, Miss> {
-        let (target, dial) = (&self.request.target, UpstreamCall::DIAL);
         let mut look_around = || watch.turn(client).map_err(Miss::Ended);
-        let stream = if target.tls {
-            dial.secured::<Miss>(self.proxy.access.roots()?, &target.host, target.port, &mut look_around)?
-        } else {
-            Stream::Plain(dial.open::<Miss>(&target.host, target.port, &mut look_around)?)
-        };
+        let stream = self.proxy.access.dial::<Miss>(&self.request.target, &mut look_around).map_err(Miss::of_dialling)?;
         stream.set_nodelay()?;
         stream.set_write_timeout(Some(Duration::from_secs_f64(Self::SOCKET_LIMIT)))?;
         Ok(stream)

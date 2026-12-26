@@ -4,7 +4,7 @@
 // behind as a dashed empty place, and the other steps slide aside as the place moves. Letting go
 // glides the card into the place; Esc gives it back. Alt+↑/↓ on a focused grip moves the step one
 // place. Only elements move here: what the new order means — the save — is the caller's (`onSort`),
-// and until the save answers, the lane is not drawn over the carried order (`busy`).
+// and until the save answers, the page is not drawn over the carried order (`busy`).
 //
 // The hand does not wait for the save (issue #764): the next step is taken while the last one glides or its order is being
 // saved — such a press was dropped without a word. The orders are saved one after another, each with its answer; one the
@@ -48,6 +48,26 @@ export class Slide {
         { duration: Slide.DURATION, easing: Slide.EASING });
       if (slide) slide.id = Slide.ID;
     }
+  }
+}
+
+// The click a carry ends with, of a card as of a cable. Letting go of the pointer, a browser may send a click to what lies under it then, and the person
+// pressed nothing there. It comes with the letting go or not at all, so the person's next press ends the wait for it: a click made at once after a carry was
+// taken for the carry's own until issue #772. A click no pointer made (`detail` 0: the keyboard, a screen reader) is the person's always.
+export class OwnClick {
+  static WAIT = 400;   // ms
+
+  static swallow(win) {
+    const over = () => { win.removeEventListener?.("click", swallow, true); win.removeEventListener?.("pointerdown", over, true); };
+    const swallow = (event) => {
+      if (event.detail === 0) return;
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      over();
+    };
+    win.addEventListener?.("click", swallow, true);
+    win.addEventListener?.("pointerdown", over, true);
+    (win.setTimeout?.bind(win) || setTimeout)(over, OwnClick.WAIT);
   }
 }
 
@@ -128,7 +148,7 @@ export class StepCarry {
     root.addEventListener("keydown", (event) => this.key(event));
   }
 
-  // While a step is carried, landing, being saved or waiting for the keyboard's save, the lane must not
+  // While a step is carried, landing, being saved or waiting for the keyboard's save, the page must not
   // be drawn anew: the drawing would put back the order the controller still holds.
   get busy() {
     return this.phase !== "idle" || !!this.keyed || this.changes.length > 0;
@@ -196,7 +216,7 @@ export class StepCarry {
     // Where the pointer is let go decides, however few moves were heard before it: a quick hand, or a busy page, sends one or none.
     if (!cancelled && Number.isFinite(event.clientX)) this.pointer = { x: event.clientX, y: event.clientY };
     if (this.phase === "pending" && !cancelled && this.travelled) this.lift();
-    // Never carried — a plain press —, or the lane was drawn over it: nothing to land.
+    // Never carried — a plain press —, or the page was drawn over it: nothing to land.
     if (this.phase !== "carrying" || !this.rung.isConnected) { this.reset(); this.rest(); return; }
     if (cancelled) this.home(); else this.settle();
     this.land(cancelled);
@@ -295,10 +315,7 @@ export class StepCarry {
   land(cancelled) {
     this.phase = "landing";
     this.scrolling = 0;
-    // The click that follows a carry is the carry's own, not a press on what lies under the pointer.
-    const swallow = (event) => { event.preventDefault(); event.stopPropagation(); };
-    this.win.addEventListener("click", swallow, { capture: true, once: true });
-    this.win.setTimeout(() => this.win.removeEventListener("click", swallow, { capture: true }), 400);
+    OwnClick.swallow(this.win);
     const card = this.card();
     const from = card.style.transform || "none";
     const glide = Slide.reduced() ? null : card.animate?.([{ transform: from }, { transform: "translate(0px, 0px)" }],
@@ -372,7 +389,7 @@ export class StepCarry {
     return this.changes.length > 1;
   }
 
-  // On every way out the lane is free to draw again, once the event that ended the carry is over: a click may follow it.
+  // On every way out the page is free to draw again, once the event that ended the carry is over: a click may follow it.
   rest() {
     this.win.setTimeout(() => { if (!this.busy) this.onRest(); }, 0);
   }

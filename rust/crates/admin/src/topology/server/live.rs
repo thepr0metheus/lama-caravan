@@ -48,6 +48,10 @@ impl<'app> TopologyServer<'app> {
         let facts = self.live_facts(row, reading);
         let mut out = self.live_card(row, &facts, reading);
         Coerce::extend(&mut out, &self.live_progress(row, &facts));
+        // Said only while it is so (issue #772): `crash` says nothing of this fall yet, neither that the machine starts the cell again nor that it does not.
+        if AssemblyRuns::just_fell(row.node) {
+            Coerce::put(&mut out, "justFell", json!(true));
+        }
         // One that fell stands as a parked one does: when its last run ended is its place among the others of its group (issue #737).
         if let Some(slot) = row.slot.filter(|_| facts.effective == "error") {
             Coerce::put(&mut out, "lastStop", reading.runs.word(&row.cell, slot));

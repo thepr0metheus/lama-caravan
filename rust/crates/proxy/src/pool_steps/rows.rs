@@ -203,7 +203,11 @@ impl PoolSteps {
         self.by_account(ask, row, provider, model, reset_at, asked)
     }
 
-    /// A row that may serve, by what its account is: a subscription by its windows, a key ready now.
+    /// Nobody could connect to the row's provider: a request that goes there waits in vain, so the row is asked last (issue #772).
+    pub(super) const UNREACHED: &'static str = "unreached";
+
+    /// A row that may serve, by what its account is: a subscription by its windows, a key ready now. Either is the pool's last resort while its
+    /// provider takes no connection.
     fn by_account(
         &self,
         ask: &PoolQuestion<'_>,
@@ -213,11 +217,12 @@ impl PoolSteps {
         reset_at: f64,
         asked: &Asked<'_>,
     ) -> RowState {
-        let mut row = if provider.subscription {
+        let row = if provider.subscription {
             self.subscription_row(ask, row, &provider, model, reset_at, asked)
         } else {
             row.fit("ready")
         };
+        let mut row = if row.eligible && self.unreached.holds(&provider) { row.fit(Self::UNREACHED) } else { row };
         row.provider = Some(provider);
         row
     }

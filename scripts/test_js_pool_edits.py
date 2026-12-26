@@ -25,11 +25,15 @@ const load = (name) => import(pathToFileURL(`${process.env.JS_ROOT}/${name}`).hr
 const { PoolEdits } = await load("pool-edits.js");
 const st = await load("state.js");
 const { setLang } = await load("i18n.js");
+const { ApiRefusal } = await load("utils.js");
 setLang("en");
 // The controller: one pool with a version of what it holds. `meanwhile` — what another hand does to it before the next request is read;
-// `refuse` — the next answers that are refusals of its own; `there` — the models of the machines that are on the board; `way` — what its answers wait for.
+// `refuse` — the next answers that are refusals of its own; `there` — the models of the machine that are on the board, each with its assemblies; `way` — what its
+// answers wait for.
 let held, version, meanwhile, refuse, there, sent, said, drawn, way, clock;
-const board = () => ({ pools: held ? [{ ...held, steps: held.steps.map((row) => ({ ...row })), revision: `v${version}` }] : [], routers: [{ outputs: there.map((id) => ({ id })) }] });
+const board = () => ({ pools: held ? [{ ...held, steps: held.steps.map((row) => ({ ...row })), revision: `v${version}` }] : [],
+  routers: [{ outputs: Object.keys(there).map((id) => ({ id, upstreamType: "machine", hostId: "hotel", upstreamModel: id.slice(3) })) }],
+  nodes: [{ id: "hotel", entryModels: Object.entries(there).map(([id, cells]) => ({ id: id.slice(3), copies: cells.map((cell) => ({ id: cell })) })) }] });
 const other = (change) => { change(held); version += 1; };
 const controller = async (path, options) => {
   const body = JSON.parse(options.body);
@@ -37,7 +41,7 @@ const controller = async (path, options) => {
   if (sent.length > 20) throw new Error("the edits have no end");
   await way;
   meanwhile.shift()?.();
-  if (refuse.length) throw Object.assign(new Error(refuse[0]), { status: 400, data: { error: refuse.shift() } });
+  if (refuse.length) { const words = refuse.shift(); throw new ApiRefusal({ status: 400, statusText: "Bad Request" }, words.error ? words : { error: words }); }
   if (body.revision && body.revision !== board().pools[0]?.revision) {
     throw Object.assign(new Error("changed since this page read them"), { status: 409, data: { stale: true, topology: board() } });
   }
@@ -56,7 +60,7 @@ const page = () => {
 const row = (id, output, more = {}) => ({ id, kind: "output", output, ...more });
 const reset = () => {
   held = { id: "std", name: "Standart", steps: [row("r1", "mm:a"), row("r2", "mm:b"), row("r3", "mm:c")] };
-  version = 1; meanwhile = []; refuse = []; there = ["mm:a", "mm:b", "mm:c", "mm:x"]; sent = []; said = []; drawn = []; way = null; clock = 0;
+  version = 1; meanwhile = []; refuse = []; there = { "mm:a": ["c1"], "mm:b": ["c2", "c3"], "mm:c": ["c4"], "mm:x": ["c5"] }; sent = []; said = []; drawn = []; way = null; clock = 0;
   st.setTopology(board());
 };
 // The answers held until the returned word; and a beat, in which what was sent is under way.
@@ -106,6 +110,12 @@ PINS = [
         [False, [["/save", "Night", "v1"], ["/save", "Night", "v2"]], ["the name is taken"], ["A: r1 r2 r3"]]]),
      "отказ другого рода сказан своими словами, и правка не повторяется; negative: без новой доски рисовать нечего, а после «версия старая» страница "
      "рисует доску из того отказа"),
+    ("a_refusal_with_a_key_is_said_in_the_readers_language",
+     "",
+     '''await (async () => { const taken = { error: "a pool named Night exists", key: "poolNameTaken", params: { name: "Night" } }, unknown = { error: "a word of a newer controller", key: "noSuchWords", params: {} };
+       try { await setLang("ru"); refuse = [taken, unknown]; const pool = page(); await pool.name("Night"); await pool.name("Night"); return said; } finally { await setLang("en"); } })()''',
+     J(["Пул «Night» уже есть. Клиенты зовут пул по имени: дайте этому другое.", "a word of a newer controller"]),
+     "отказ, у которого есть ключ слов, сказан на языке страницы (#772); negative: слов под этим ключом у страницы нет — сказано то, что пришло"),
     ("nothing_to_change_is_neither_sent_nor_said",
      "",
      '''await (async () => { const same = (known) => known.edits.pool("std", "/save", (pool) => (pool.name === "Night" ? PoolEdits.NOTHING : PoolEdits.from(pool, { name: "Night" })));
@@ -181,15 +191,18 @@ PINS = [
     ("a_row_is_known_by_where_it_leads_and_not_by_its_number_alone",
      "",
      '''await (async () => { const known = page(), names = (seen) => { const [pool] = st.topology.pools; return known.edits.rows(pool, seen).map((one) => (one.id ? `another ${one.id}` : one)).join(" "); };
-       const since = (change) => { reset(); const seen = st.topology.pools[0].steps; other(change); st.setTopology(board()); return names(seen); }, second = (change) => since((pool) => Object.assign(pool.steps[1], change));
-       const plan = (change) => { reset(); held.steps[1] = { id: "r2", kind: "account", accountId: "plan", model: "gpt" }; st.setTopology(board()); const seen = st.topology.pools[0].steps;
+       const shown = () => PoolEdits.seen(st.topology.pools[0].steps, st.topology);
+       const since = (change) => { reset(); const seen = shown(); other(change); st.setTopology(board()); return names(seen); }, second = (change) => since((pool) => Object.assign(pool.steps[1], change));
+       const without_b = (more, output) => since((pool) => { pool.steps[1].output = output; delete there["mm:b"]; Object.assign(there, more); });
+       const plan = (change) => { reset(); held.steps[1] = { id: "r2", kind: "account", accountId: "plan", model: "gpt" }; st.setTopology(board()); const seen = shown();
          other((pool) => Object.assign(pool.steps[1], change)); st.setTopology(board()); return names(seen); };
        const said = [since(() => {}), second({ output: "mm:x" }), second({ output: undefined }), second({ kind: "account", output: undefined, accountId: "plan", model: "gpt" }), plan({ model: "gpt-small" }), plan({ accountId: "key" }), plan({ enabled: false }),
-         since((pool) => { pool.steps.push(row("r4", "mm:x")); }), since((pool) => { pool.steps[1].output = "mm:new"; there = ["mm:a", "mm:new", "mm:c"]; })];
-       reset(); const seen = st.topology.pools[0].steps; await known.edits.row("std", seen[1], "/connect-row", { poolId: "std", rowId: "r2", target: { output: "mm:x" } }); return [...said, names(seen)]; })()''',
-     J(["r1 r2 r3", "r1 another r2 r3", "r1 another r2 r3", "r1 another r2 r3", "r1 another r2 r3", "r1 another r2 r3", "r1 r2 r3", "r1 r2 r3 r4", "r1 r2 r3", "r1 r2 r3"]),
-     "номер убранной строки достаётся следующей новой: строка, которая ведёт к другой модели, — другая, хотя номер тот же; negative: её только выключили, модель переименовала "
-     "машина (прежней на доске больше нет) или канат провела сама эта страница — строка та же"),
+         since((pool) => { pool.steps.push(row("r4", "mm:x")); }), without_b({ "mm:new": ["c2", "c3"] }, "mm:new"), without_b({}, "mm:x"), without_b({ "mm:new": ["c9"] }, "mm:new"), without_b({ "mm:new": ["c2"], "mm:other": ["c3"] }, "mm:new")];
+       reset(); const seen = shown(); await known.edits.row("std", seen[1], "/connect-row", { poolId: "std", rowId: "r2", target: { output: "mm:x" } }); return [...said, names(seen)]; })()''',
+     J(["r1 r2 r3", "r1 another r2 r3", "r1 another r2 r3", "r1 another r2 r3", "r1 another r2 r3", "r1 another r2 r3", "r1 r2 r3", "r1 r2 r3 r4", "r1 r2 r3", "r1 another r2 r3", "r1 another r2 r3", "r1 another r2 r3", "r1 r2 r3"]),
+     "номер убранной строки достаётся следующей новой: строка, которая ведёт к другой модели, — другая, хотя номер тот же, и тогда, когда прежняя модель удалена (#772), а на её месте "
+     "другая, прежняя или новая, или одна из её сборок; negative: её только выключили, модель переименовала машина (прежней на доске нет, сборки те же) или канат провела сама эта "
+     "страница — строка та же"),
     ("a_page_is_left_with_an_edit_that_would_be_lost",
      "",
      '''await (async () => { const known = page(), leaves = leaver(known.edits), none = leaves(), at = (ms) => { clock = ms; return leaves(); };

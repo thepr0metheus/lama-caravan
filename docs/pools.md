@@ -247,7 +247,11 @@ group fits off its card too: the request brings it up and waits for it. A busy m
 waits in its queue, and goes on to a later row that is ready when it has waited as long as the queue's
 settings let it (`queueYieldSec`; 0 — at once); while no later row is ready, it waits on. The pool takes
 the **first** row that fits: when an earlier row fits again, the next request goes back to it. A row
-below its switch level still fits but gives way.
+below its switch level still fits but gives way. A row whose provider took no connection when a request last went there is the pool's
+last resort (#772): a request goes to it only when no other row fits, and the rest go on at once instead of waiting for the connection
+in their turn. That holds for every account at the same address, and a subscription's limits are not asked of its page meanwhile: a
+reading older than five minutes counts as one that cannot be read. The proxy tries the address itself, with no request and ten seconds'
+rest between two tries, and once it takes a connection the pool goes back up to the row.
 
 A request moves on to the next row that can take it when a row fails it before the first byte: a
 limit (429, 402, 401), a connect error, a 5xx. A client's own error (4xx) is relayed as it came; a
@@ -263,8 +267,8 @@ chosen when the pool has more than one row: the conversation lives with one acco
 
 The proxy publishes its last choice per pool, every row's reason and the last 50 switches in `pools`
 in its state file; switches also enter the proxy's event journal. A restart clears the choices and
-the rests: a provider that refused a request for its limit, its payment or its sign-in is asked again
-by the next one. It keeps what was read of the limits (#754): a row at its stop level, or with a limit
+the rests: a provider that refused a request for its limit, its payment or its sign-in, or that took no
+connection, is asked again by the next one. It keeps what was read of the limits (#754): a row at its stop level, or with a limit
 that is spent, is passed over as before.
 
 ### Who takes the next request (#754)
@@ -279,6 +283,7 @@ file, docs/backend-proxy.md) and leaves nothing behind — no model wakes, no sw
 | a row that serves or that a request waits for: its model is on the card, comes onto it, stands in its group, is busy for as long as requests wait for a busy model | that row |
 | a row that turns it away at once: its start failed and its group does not try again yet, its group is switched off, its group does not hear its machine, no copy of it runs, no card of its group takes it | the next row |
 | a row that does not serve: switched off, open, its limit at the stop level or spent, no sign-in, refused by its provider a moment ago | the next row |
+| a row whose provider took no connection a moment ago | the next row; that row where no other fits |
 | a model outside every group whose machine is silent: the request tries it in vain and goes on, after 10 s at the most where nobody answers at the address and after 15 s where the machine is up and its scout does not run | the next row |
 | a subscription whose limit was never read | not known, unless a row before it serves |
 | a proxy silent for more than 15 s | not known |
@@ -295,8 +300,8 @@ was named:
   to 2 s to a round. What the caravan does itself — a start, a change of the model on a card, a switch — is said within half a second.
 - A model outside every group, on its way up, is named. llama.cpp says that it loads, and the request waits for it; an engine that opens its port only
   when the model is loaded (vLLM) refuses the request, and the request goes on at once. In a group the request waits with either.
-- A provider that answers 500 or does not connect is named each time, for each request tries it first: the proxy remembers a refusal for a limit, a
-  payment or a sign-in (429, 402, 401), and no other.
+- A provider that answers 500 is named each time, for each request tries it first: the proxy remembers a refusal for a limit, a payment or a sign-in
+  (429, 402, 401) and a connection that could not be made (#772), and nothing else.
 - A reading of a limit of any age counts here; a real request reads one older than five minutes anew, and may learn otherwise.
 
 ## The file

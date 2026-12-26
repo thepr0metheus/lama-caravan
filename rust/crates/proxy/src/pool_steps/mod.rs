@@ -9,6 +9,7 @@
 use crate::clock::Clock;
 use crate::output_health::OutputHealth;
 use crate::subscription_usage::SubscriptionUsage;
+use crate::unreached::Unreached;
 use files::Settings;
 use limits::Limits;
 pub use order::RowsOrder;
@@ -108,10 +109,19 @@ struct Memory {
     events: VecDeque<Value>,
 }
 
+/// Why an account's usage page says nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageMiss {
+    /// No connection could be made to its provider.
+    Unreached,
+    /// No sign-in to ask with, or an answer that is no page.
+    Unread,
+}
+
 /// The usage page of an account, asked without spending a share of any window.
 pub trait UsagePages: Send + Sync {
-    /// The page's JSON, or `None`.
-    fn page(&self, settings: &Settings, provider: &CloudProvider) -> Option<Value>;
+    /// The page's JSON, or why there is none.
+    fn page(&self, settings: &Settings, provider: &CloudProvider) -> Result<Value, PageMiss>;
 }
 
 /// The pools' state: fresh limit readings, refusals and a bounded journal of switches. The controller edits the chain and draws the decisions.
@@ -122,6 +132,8 @@ pub struct PoolSteps {
     pub usage: SubscriptionUsage,
     /// What each output's answers said of it.
     pub health: OutputHealth,
+    /// The providers no connection could be made to.
+    pub unreached: Unreached,
     memory: Mutex<Memory>,
 }
 
@@ -135,6 +147,7 @@ impl PoolSteps {
             pages,
             usage: SubscriptionUsage::default(),
             health: OutputHealth::default(),
+            unreached: Unreached::default(),
             memory: Mutex::new(Memory::default()),
         }
     }

@@ -3,10 +3,12 @@
 
 On 2026-12-21 the controller on the NAS hung under the pages' polls: a page gave a reading up after 4 s and asked again a second
 later. A pace holds one reading at a time, waits twice as long after each failure in a row, 30 s at the most, and is back at its
-beat after an answer. The clock is the test's.
+beat after an answer. And whether the controller answers a page that asks it several things, each at its own pace (issue #772).
+The clock is the test's.
 
 Run: python3 scripts/test_js_poll_pace.py
 """
+import json
 import sys
 from pathlib import Path
 
@@ -16,7 +18,7 @@ from _js_pins import run  # noqa: E402
 PREAMBLE = r"""
 import "./_js_globals.mjs";
 import { pathToFileURL } from "node:url";
-const { PollPace } = await import(pathToFileURL(process.env.JS_ROOT + "/poll-pace.js").href);
+const { ControllerSilence, PollPace } = await import(pathToFileURL(process.env.JS_ROOT + "/poll-pace.js").href);
 let now = 0;
 const clock = { now: () => now };
 const fail = async () => { throw new Error("busy"); };
@@ -71,6 +73,33 @@ PINS = [
      r"""await waits(new PollPace(60000, clock), 2)""",
      "[60000,60000]",
      "такт длиннее 30 с не укорачивается: потолок — сам такт"),
+
+    ("nobody_answers_and_since_when", "",
+     r"""await (async () => { const pace = new PollPace(1000, clock), silence = new ControllerSilence([pace]), said = [], at = (moment) => { now = moment; said.push(silence.since); };
+        const lost = () => pace.poll(fail).catch(() => {});
+        at(500); await lost(); at(20499); await lost(); at(20499); at(40000); await lost(); at(40000); at(49000); await pace.poll(answer); at(60000);
+        let release; const slow = pace.poll(() => new Promise((done) => { release = done; })); at(79999); at(80000); release("late"); await slow; at(85000);
+        await lost(); pace.reset(); at(120000); return said; })()""",
+     "[null,null,null,null,500,500,null,null,60000,null,null]",
+     "вопрос через 20 с после первого тоже без ответа — отказан он или ещё в пути: никто не отвечает, и сказано, с какого вопроса; negative: вопрос был раньше, а с тех пор никто не "
+     "спрашивал — о тишине не говорится; после ответа и после сброса её нет"),
+
+    ("an_answer_to_one_question_is_the_controller's", "",
+     r"""await (async () => { const [a, b] = [new PollPace(1000, clock), new PollPace(5000, clock)], silence = new ControllerSilence([a, b]), said = [];
+        for (now = 1000; now <= 90000; now += 1000) { await a.poll(fail).catch(() => {}); if (now % 5000 === 0) await b.poll(now <= 45000 ? answer : fail).catch(() => {}); said.push([now, silence.since, a.misses]); }
+        const told = said.filter(([, since]) => since !== null); return [told[0], told.at(-1), told.length]; })()""",
+     "[[80000,45000,6],[90000,45000,6],11]",
+     "страница спрашивает о двух вещах: одна 45 с без ответа, на вторую Караван отвечает — он не молчит, и о первой его не спрашивают чаще (#735); замолчал совсем — тишина считается "
+     "с последнего ответа, а не с первого вопроса без него"),
+
+    ("the_first_answer_after_a_silence_wakes_the_rest", "",
+     r"""await (async () => { const back = async (length, answers) => { let asked = 0; const [a, b, c] = [1, 2, 3].map(() => new PollPace(1000, clock)); new ControllerSilence([a, b, c], { ask: () => { asked += 1; } });
+          for (now = 1000; now <= length; now += 1000) for (const one of [a, b, c]) await one.poll(one === a && answers ? answer : fail).catch(() => {});
+          a.wake(); await a.poll(answer); return [asked, b.due(), c.due(), b.misses]; };
+        return [await back(25000), await back(10000), await back(9000), await back(25000, true)]; })()""",
+     "[[1,true,true,4],[1,true,true,3],[0,false,false,3],[0,false,false,4]]",
+     "10 с и дольше не отвечал никто — первый ответ зовёт остальных сразу, отказы их сосчитаны и дальше; negative: тишина была короче, или одно чтение отвечало всё время "
+     "(#735: зависшее не спрашивают чаще) — остальные ждут свой срок"),
 
     ("reset_is_the_start", "",
      r"""await (async () => { const pace = new PollPace(1000, clock); await waits(pace, 3); pace.reset(); return [pace.misses, pace.delay(), pace.due()]; })()""",

@@ -43,6 +43,8 @@ const says = (models, said, over = {}, more = {}) => {
 """
 
 ROPELESS = "без каната — потяните от точки к модели"
+NO_POOLS = "Пулов пока нет: «+ Новый пул» создаёт пустой пул."
+CABLE = " Добавьте в него строки и проведите от каждой строки канат к модели справа. Или перетащите модель справа сюда: получится пул из неё."
 
 PINS = [
     # ── the pools of 2026-12-22, with the row of each that the controller names
@@ -182,18 +184,24 @@ PINS = [
      json.dumps(["Прокси молчит: кто ответит на запрос, не известно. Значки моделей верны, их сообщает машина.", 0, None, 4, True], ensure_ascii=False),
      "Прокси замолчал и заговорил: строка приходит и уходит на такте, место для неё стоит всегда — экранная читалка её услышит"),
 
+    ("the_controller_does_not_answer", "",
+     '''(() => { const w = OWNER(), box = all(w.root, "pb-proxy")[0], at = (since) => { w.silentSince = since; w.beat(); return [silence(w), triangles(w)]; };
+        const said = [at(NOW * 1000 - 60000), at(null)]; w.beat(POOLS.map(() => UNKNOWN("proxy_silent"))); return [...said, at(NOW * 1000 - 60000)[0].split(":")[0], all(w.root, "pb-proxy")[0] === box]; })()''',
+     json.dumps([[None, 4], [None, 4], "Прокси молчит", True], ensure_ascii=False),
+     "Караван не отвечает (#772): над пулами об этом ни слова, треугольники и пулы стоят как были — говорит панель внизу; что он сказал о прокси последним, стоит и дальше"),
+
     # ── the rows that lead to an account
     ("the_words_of_an_account", "",
      '''(() => { const at = (reason, over = {}) => { const w = ONE({ b: { word: "running", mem: { 1: 4096 } } }, [cell("b", { mark: "open", card: 1 })], {}, { pools: [["pool", "@plan/sol", "b"]], accounts: [ACCOUNT("plan", "Plan", over)], next: [TAKES(2, reason ? { r1: reason } : {})] });
           return [word(line(w, "pool", 1)), all(line(w, "pool", 1), "pb-row-word")[0]?.getAttribute("data-t-state") ?? null, line(w, "pool", 1).getAttribute("data-t-state")]; };
         const keyed = { accountType: "", subscription: false };
-        return Object.fromEntries([["", {}], ["ready", {}], ["switch", {}], ["reserve", {}], ["quota", {}], ["payment", {}], ["auth_rejected", {}], ["credential_missing", {}], ["model_unavailable", {}], ["usage_unknown", {}], ["unread", {}], ["format_unsupported", {}],
+        return Object.fromEntries([["", {}], ["ready", {}], ["switch", {}], ["reserve", {}], ["quota", {}], ["payment", {}], ["auth_rejected", {}], ["credential_missing", {}], ["model_unavailable", {}], ["usage_unknown", {}], ["unread", {}], ["unreached", {}], ["format_unsupported", {}],
           ["some_new_word", {}], ["no sign-in", { hasCredential: false }], ["no key", { hasCredential: false, ...keyed }],
           ["keys unread", { hasCredential: false, credentialUnread: true }], ["its key unread", { hasCredential: false, credentialUnread: true, ...keyed }]].map(([reason, over]) => [reason, at(reason, over)])); })()''',
      json.dumps({"": ["", None, "ready"], "ready": ["", None, "ready"], **{reason: [said, tone, reason] for reason, said, tone in (
                      ("switch", "Уровень переключения достигнут", "warn"), ("reserve", "Порог остановки достигнут", "warn"), ("quota", "Лимит исчерпан", "warn"), ("payment", "Нужна оплата", "warn"),
                      ("auth_rejected", "Вход отклонён", "warn"), ("credential_missing", "Требуется вход", "warn"), ("model_unavailable", "Модели нет в списке", "warn"), ("usage_unknown", "Лимиты неизвестны", "mute"),
-                     ("unread", "Лимиты неизвестны", "mute"), ("format_unsupported", "Только чат", "mute"), ("some_new_word", "Недоступен", "mute"))},
+                     ("unread", "Лимиты неизвестны", "mute"), ("unreached", "Недоступен", "mute"), ("format_unsupported", "Только чат", "mute"), ("some_new_word", "Недоступен", "mute"))},
                  "no sign-in": ["Требуется вход", "warn", "login"], "no key": ["Ключа пока нет", "warn", "login"],
                  "keys unread": ["Ключи не прочитаны", "warn", "login"], "its key unread": ["Ключи не прочитаны", "warn", "login"]}, ensure_ascii=False),
      "Слова отказов у подписок и ключей прежние; у готовой строки слов нет; файл ключей не прочитан (#769) — «Ключи не прочитаны», а не «Требуется вход» и не «Ключа пока нет»"),
@@ -279,9 +287,10 @@ PINS = [
 
     # ── what stays as it was
     ("no_pools", "",
-     '''(() => { const w = OWNER({ pools: [], next: [] }), empty = ONE({}, [], {}, { machines: [], groups: [], pools: [] }); return [w, empty].map((one) => text(all(one.root, "pb-no-pools")[0])); })()''',
-     json.dumps(["Пулов пока нет: «+ Новый пул» создаёт пустой пул. Добавьте в него строки и проведите от каждой строки канат к модели справа. Или перетащите модель справа сюда: получится пул из неё."] * 2, ensure_ascii=False),
-     "Пулов нет: к прежним словам добавлено, что модель можно перетащить"),
+     '''(() => { const bare = { machines: [], groups: [], pools: [], next: [] }, plan = [ACCOUNT("plan", "Plan")], said = (over) => { const w = page({ ...bare, ...over }); if (over.added) { w.top.addedModels = over.added; w.draw(); } return text(all(w.root, "pb-no-pools")[0]); };
+        return [text(all(OWNER({ pools: [], next: [] }).root, "pb-no-pools")[0]), said({ accounts: plan, added: { plan: ["sol"] } }), said({ accounts: plan }), said({}), all(OWNER().root, "pb-no-pools").length]; })()''',
+     json.dumps([NO_POOLS + CABLE, NO_POOLS + CABLE, NO_POOLS, NO_POOLS, 0], ensure_ascii=False),
+     "Пулов нет: сказано, как завести пул. Как вести к модели канат и что её можно перетащить, сказано там, где справа есть хоть одна модель — машины или аккаунта (#772); negative: аккаунт без моделей и новый Караван — этих слов нет"),
 
     ("a_row_is_still_carried_and_cabled", "",
      '''(() => { const el = line(OWNER(), "coder", 1), said = (name) => el.getAttribute(name), open = line(OWNER(), "agents", 1), one = line(OWNER(), "hearing", 1);

@@ -125,21 +125,6 @@ html:not([data-board-view="machine"]) .topology-lanes > section:first-child { al
   min-width: 0;
 }
 
-/* ── Pools: one list in the operator's order ──
-   Kept on the controller (server-order.js). The pools' lane lends its cards to this
-   column: `display: contents` takes its own box away, and each card's inline `order`
-   places it. The machines stand apart, in their own section (Machines, below). What is not a card — a lane's "nothing here" line — stands after
-   the cards. */
-.server-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-.server-cards > .topology-stack { display: contents; }
-.server-cards > .topology-stack > * { min-width: 0; }
-.server-cards > .topology-stack > :not([data-server-card]) { order: 100000; }
-
 /* What a card is moved by, first in its head: ↑ ↓, one place a click. Sized here, not by the
    global button (34 px tall, padded), which would make them the biggest thing in the head. */
 .server-order {
@@ -166,7 +151,6 @@ html:not([data-board-view="machine"]) .topology-lanes > section:first-child { al
 .server-order .server-step:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
 .server-order .server-step:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .server-order .server-step:disabled { opacity: .25; cursor: default; }
-.pool-top > .server-order { align-self: flex-start; margin-top: 4px; }
 
 .topology-lanes {
   display: grid;

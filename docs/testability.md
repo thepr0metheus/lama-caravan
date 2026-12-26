@@ -1590,7 +1590,9 @@ themselves.
 - `pb-dock-facts`
 - `pb-dock-foot`
 - `pb-dock-id`
+- `pb-dock-in`
 - `pb-dock-levels`
+- `pb-dock-old`
 - `pb-dock-pool`
 - `pb-dock-say`
 - `pb-dock-side`
@@ -1679,19 +1681,8 @@ themselves.
 - `pb-tile-note`
 
 **pool**
-- `pool-add-step`
 - `pool-board`
-- `pool-card`
-- `pool-delete`
-- `pool-empty`
 - `pool-levels-legend`
-- `pool-loose`
-- `pool-loose-account`
-- `pool-name`
-- `pool-new-first`
-- `pool-none`
-- `pool-settings`
-- `pool-step`
 - `pool-step-account`
 - `pool-step-cancel`
 - `pool-step-check`
@@ -1701,7 +1692,6 @@ themselves.
 - `pool-step-model`
 - `pool-step-name`
 - `pool-step-query`
-- `pool-step-remove`
 - `pool-step-submit`
 - `pool-step-window`
 - `pool-stop`
@@ -2143,7 +2133,8 @@ On Routing's MODELS column an account's card (`pb-account`, `data-t-id` = the ac
 only the models added to it, each a `pb-model` (`data-t-id` = `acc:<account>/<model>`); none
 added — `pb-models-none`. The card's head says what the account says of itself: `pb-account-state`
 (`data-t-state` = `connected` or `waiting` for a sign-in or a key). Its limits stand once, in `pb-limits`, as
-`sub-meters`: a `sub-meter` for each window (`data-t-id` = its label, `data-t-state` = `known` or
+`sub-meters`: a `sub-meter` for each window (`data-t-id` = the controller's English name of it, "Weekly limit", the same in every
+language of the page, `data-t-state` = `known` or
 `unknown` — a reading that gave no number draws a dash, not 0%), and a `sub-meter-stop` tick on it for
 each level at which a model of the card stops. On a model's line: `pb-model-work` (what a key's model does,
 1.3.631: `data-t-state` = `said`, its jobs' marks, or `unsaid`, a "?" — none for a subscription's or an

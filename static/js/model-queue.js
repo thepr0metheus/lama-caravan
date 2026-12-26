@@ -93,9 +93,11 @@ export class ModelQueue {
     return queues;
   }
 
-  constructor(key, now) {
+  // `page` — the messages of the machine's page for the model (`OnDemand.fromPage`, issue #746), or null: they go past the proxy, so the monitor has no row of them.
+  constructor(key, now, page = null) {
     this.key = key;
     this.now = Number(now) / 1000;   // seconds, as the proxy says its times
+    this.page = page;
     this.running = [];
     this.waiting = [];
     this.slots = null;               // the model's slots as the proxy counted them; null — nobody said
@@ -152,14 +154,24 @@ export class ModelQueue {
     return this.slots ? String(this.slots) : "?";
   }
 
-  // The model's line on its card: "1 of 1", and with a queue "1 of 1 · 2 wait" — nothing while it serves none and none waits.
-  // `serves` — whether its engine answers (model-state.js): one that does not has no places to count, and says only who waits (issue #754).
+  // How many of its slots are taken. One is as busy with a page's message as with a request; what is over the slots waits inside the model's own server.
+  get busy() {
+    const answers = this.page?.running || 0;
+    return answers ? Math.min(this.running.length + answers, this.slots || Infinity) : this.running.length;
+  }
+
+  // How many wait for the model: the programs' requests and the page's messages alike (issue #772: its card said one figure, the panel two).
+  get waits() { return this.waiting.length + (this.page?.waiting || 0); }
+
+  // The model's line on its card: "1 of 1", and with a queue "1 of 1 · 2 wait" — nothing while it serves none and none waits. The hover says how many of
+  // them are the page's messages. `serves` — whether its engine answers (model-state.js): one that does not has no places to count, and says only who waits
+  // (issue #754).
   chip(serves = true) {
-    const n = this.waiting.length;
-    if (!this.running.length && !n) return null;
-    const vars = { busy: String(this.running.length), slots: this.slotsText, n: String(n) };
-    if (!serves && !this.running.length) return { text: t("pbQueueChipOnly", { n }), title: t("pbQueueChipOnlyTitle", { n }), waiting: true };
-    return { text: t(n ? "pbQueueChipWaiting" : "pbQueueChip", vars), title: t("pbQueueChipTitle", vars), waiting: n > 0 };
+    const { busy, waits: n, page } = this;
+    if (!busy && !n) return null;
+    const vars = { busy: String(busy), slots: this.slotsText, n: String(n) }, told = (title) => [title, page?.waiting ? t("pbQueueChipPage", { n: String(page.waiting) }) : ""].filter(Boolean).join(". ");
+    if (!serves && !busy) return { text: t("pbQueueChipOnly", { n }), title: told(t("pbQueueChipOnlyTitle", { n })), waiting: true };
+    return { text: t(n ? "pbQueueChipWaiting" : "pbQueueChip", vars), title: told(t("pbQueueChipTitle", vars)), waiting: n > 0 };
   }
 
   // A pool's row whose requests wait in this queue: how many, and how long until the first of them leaves. A row is always a
@@ -181,24 +193,20 @@ export class ModelQueue {
   // read as the model the request was for (the owner's strip, 2026-10-26). `why` says, in the page's words, why the requests of this
   // model wait at all — the controller says the reason of an assembly of an on-demand group (issue #304), and only the page has the
   // six languages for it; "" — the model is none of the groups' and the queue says its own lengths. `swap` — the markup of the strip
-  // that counts down to the card coming to the model (on-demand.js, OnDemandSwap, issue #743): it stands in the place of `why`. `page` —
-  // the messages of the machine's page (`OnDemand.fromPage`, issue #746), or null: they go past the proxy, so the monitor has no row of them.
+  // that counts down to the card coming to the model (on-demand.js, OnDemandSwap, issue #743): it stands in the place of `why`.
   // `serves` — whether the model's engine answers: one that does not has no places to count (issue #754), as on its tile (`chip`).
-  html(rowOf = () => null, poolName = (id) => id, why = "", swap = "", page = null, serves = true) {
-    // A slot is as busy with a page's message as with a request; what is over the slots waits inside the model's own server.
-    const answers = page?.running || 0;
-    const held = answers ? Math.min(this.running.length + answers, this.slots || Infinity) : this.running.length;
+  html(rowOf = () => null, poolName = (id) => id, why = "", swap = "", serves = true) {
     const running = this.running.map((r) => `<div class="pb-queue-slot" data-t="pb-queue-slot">`
       + `<span class="pb-queue-who"><b>${escapeHtml(r.client)}</b>${r.pool ? ` · ${escapeHtml(poolName(r.pool))}` : ""}</span>`
       + `<span class="pb-queue-time run">${escapeHtml(this.runningWords(r))}</span>${this.runHtml(r)}</div>`).join("")
       + (`<div class="pb-queue-slot" data-t="pb-queue-slot" data-t-state="page"><span class="pb-queue-page">${escapeHtml(t("pbQueuePageRuns"))}</span>`
-        + `${this.runHtml({})}</div>`).repeat(answers);
+        + `${this.runHtml({})}</div>`).repeat(this.page?.running || 0);
     const waits = this.waiting.map((w, i) => this.waitHtml(w, i, rowOf, poolName)).join("");
-    const asks = ModelQueue.pageHead(page);
+    const asks = ModelQueue.pageHead(this.page);
     const waiting = this.waiting.length > 0 || !!asks;
     const heads = [this.waiting.length || !asks ? this.waitingHead() : "", asks].filter(Boolean);
     return `<div class="pb-queue" data-t="pb-queue" data-t-state="${waiting ? "waiting" : running ? "busy" : "idle"}">`
-      + (serves || running ? `<div class="pb-queue-head">${escapeHtml(t("pbQueueBusy", { busy: String(held), slots: this.slotsText }))}</div>${running}` : "")
+      + (serves || running ? `<div class="pb-queue-head">${escapeHtml(t("pbQueueBusy", { busy: String(this.busy), slots: this.slotsText }))}</div>${running}` : "")
       + heads.map((head) => `<div class="pb-queue-head${waiting ? " waiting" : ""}">${escapeHtml(head)}</div>`).join("")
       + `${swap || (why ? `<div class="pb-queue-why" data-t="pb-queue-why">${escapeHtml(why)}</div>` : "")}${waits}</div>`;
   }
