@@ -36,6 +36,20 @@ pub struct Demand {
     pub outputs: BTreeMap<String, OutputDemand>,
     /// What the machines' pages ask of the assemblies of the groups, by the assembly's cell, as of this reading (`PageMessages::demand`).
     pub pages: BTreeMap<String, OutputDemand>,
+    /// The share of the checks of the nominations (#778), by the assembly's cell: a pass gives it (`wish_turn.rs`), and no reading of the proxy has it.
+    pub(super) checks: BTreeMap<String, OutputDemand>,
+}
+
+impl OutputDemand {
+    /// What both ask, in one queue.
+    fn with(self, other: Self) -> Self {
+        Self {
+            waiting: self.waiting + other.waiting,
+            waiting_since: self.waiting_since.into_iter().chain(other.waiting_since).min_by(f64::total_cmp),
+            running: self.running + other.running,
+            last_done: self.last_done.into_iter().chain(other.last_done).max_by(f64::total_cmp),
+        }
+    }
 }
 
 impl Demand {
@@ -79,11 +93,11 @@ impl Demand {
                 row.last_done = Some(row.last_done.map_or(done, |kept| kept.max(done)));
             }
         }
-        Some(Self { at, outputs, pages: BTreeMap::new() })
+        Some(Self { at, outputs, ..Self::default() })
     }
 
     /// One request of the assembly `cell` more, which came at `now`.
-    pub(super) fn asks(&mut self, cell: &str, now: f64) {
+    pub(crate) fn asks(&mut self, cell: &str, now: f64) {
         let said = self.pages.entry(cell.to_string()).or_default();
         said.waiting += 1;
         said.waiting_since.get_or_insert(now);
@@ -105,15 +119,15 @@ impl Demand {
         self.pages.get(cell).cloned().unwrap_or_default()
     }
 
-    /// The requests of a group's assembly: the programs' and the pages' in one queue.
+    /// The requests of a group's assembly: the programs' and the pages' in one queue, and a check's behind them.
     pub fn of_cell(&self, cell: &CellView) -> OutputDemand {
-        let (programs, pages) = (self.of_output(&cell.output), self.of_page(&cell.cell));
-        OutputDemand {
-            waiting: programs.waiting + pages.waiting,
-            waiting_since: programs.waiting_since.into_iter().chain(pages.waiting_since).min_by(f64::total_cmp),
-            running: programs.running + pages.running,
-            last_done: programs.last_done.into_iter().chain(pages.last_done).max_by(f64::total_cmp),
-        }
+        // absent-ok: most assemblies are asked for by no check.
+        self.live(cell).with(self.checks.get(&cell.cell).cloned().unwrap_or_default())
+    }
+
+    /// Those of them that somebody who works with the models sent: the programs' and the pages', and no check's.
+    pub(super) fn live(&self, cell: &CellView) -> OutputDemand {
+        self.of_output(&cell.output).with(self.of_page(&cell.cell))
     }
 }
 

@@ -76,7 +76,6 @@ pub(crate) struct Answers<'app> {
 }
 
 /// What the check of the models calls: the next work of #778.
-#[cfg(test)]
 impl Answers<'_> {
     /// How much of one answer is kept, in bytes: half from its beginning and half from its end, where a model says what it came to.
     const MOST: usize = 32 * 1024;
@@ -275,6 +274,15 @@ impl<'app> Answers<'app> {
         self.file().store.read(|doc| json!({"lock": lock, "kept": Self::kept(doc, book), "texts": Self::rows(doc).count()}))
     }
 
+    /// Whether the pending mark has its own answer. A text left from a previous mark cannot go to the judges.
+    pub(super) fn current(&self, book: &Value, person: &str, task: &str) -> bool {
+        let Some(question) = Book::asked(book, task) else { return false };
+        self.file().store.read(|doc| {
+            doc.get(Self::TEXTS).is_some_and(|rows| rows[person][&question].is_string())
+                && !Self::remarked(doc, person, &question)
+        })
+    }
+
     fn kept(doc: &Document, book: &Value) -> Value {
         let mut kept = Map::new();
         for (person, question, _) in Self::rows(doc) {
@@ -322,13 +330,19 @@ impl<'app> Answers<'app> {
     /// the change put anew or took back stay, and say so when they are opened: they do not stand behind the mark there is now. Where the disk does not take
     /// the file the log says it, and the next write brings it all.
     pub(crate) fn follow(&self, said: &Value) {
-        let revision = &said["revision"];
+        let change = said["change"].get("id").unwrap_or(&said["revision"]);
         let Ok(book) = Book::read(&self.app.nominations) else { return };
         let gone = Book::erased(&book);
         let store = &self.file().store;
         let remarked = |doc: &Document| -> Vec<(String, String)> {
             let marked = |person: &str, question: &str| {
-                Book::number(&book, question).is_some_and(|task| Book::marked(&book, revision, person, task))
+                Book::number(&book, question).is_some_and(|task| {
+                    if let Some(pair) = said.get("checked") {
+                        pair[0] == person && pair[1] == task
+                    } else {
+                        Book::marked(&book, change, person, task)
+                    }
+                })
             };
             let new = Self::rows(doc)
                 .filter(|(person, question, _)| marked(person, question) && !Self::remarked(doc, person, question));

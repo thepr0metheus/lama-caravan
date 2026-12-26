@@ -35,9 +35,9 @@ export class PoolEdits {
 
   /** The controller's answer to `path`; or NOTHING, or null: it was not saved. `make` says the body when the edit's turn comes — or NOTHING, or null: it can be
    *  made no more. */
-  send(path, make) {
+  send(path, make, conflict) {
     this.unanswered += 1;
-    const turn = this.last.then(() => this.made(path, make)).finally(() => { this.unanswered -= 1; this.sentAt = null; });
+    const turn = this.last.then(() => this.made(path, make, conflict)).finally(() => { this.unanswered -= 1; this.sentAt = null; });
     this.last = turn.catch(() => {});
     return turn;
   }
@@ -120,7 +120,7 @@ export class PoolEdits {
     return moved && same(here(from), now.filter((id) => from.includes(id))) ? next : null;
   }
 
-  async made(path, make) {
+  async made(path, make, conflict) {
     for (const again of [false, true]) {
       this.read();
       const body = make();
@@ -136,7 +136,7 @@ export class PoolEdits {
         this.apply(answer?.topology);
         return answer;
       } catch (error) {
-        if (!isStaleCopy(error)) return this.left(again, error.message);
+        if (!isStaleCopy(error)) return this.left(again, error.status === 409 && conflict ? t(conflict) : error.message);
         setTopology(error.data.topology);   // drawn with the answer to the second try: a name just typed would blink as the old one
       }
     }

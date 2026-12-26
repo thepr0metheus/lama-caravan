@@ -1,6 +1,7 @@
 import { t } from "./i18n.js";
 import { CaravanIcon } from "./caravan-icons.js";
 import { escapeHtml as esc } from "./utils.js";
+import { NominationCheck } from "./nomination-check.js";
 import { NominationList } from "./nomination-list.js";
 import { NominationWords } from "./nomination-words.js";
 
@@ -12,6 +13,7 @@ export class NominationRows {
     this.data = page.data;
     this.list = new NominationList(page.data, page.mode);
     this.words = new NominationWords(page.engines);
+    this.check = new NominationCheck(this);
   }
 
   button(action, label, value = "", attributes = "") {
@@ -30,6 +32,7 @@ export class NominationRows {
     const old = stale.length ? " · " + t("nomOld", { n: stale.length, engines:engines.join(", ") }) : "";
     const empty = !Object.keys(this.data.tasks).length && !Object.keys(this.data.participants).length;
     return `<div class="nm-flex nm-toolbar"><div class="nm-flex">${modes}</div>${this.actions()}</div>
+      ${this.check.bar()}
       <p class="nm-muted" data-t="nom-summary">${esc(empty ? t("nomStart") : checked + old)}</p>${page.answers.refused()}
       ${list.rows.map(r => this.row(r)).join("")}
       ${list.omitted ? `<p class="nm-muted">${t("nomOmitted", {n:list.omitted})}</p>` : ""}
@@ -37,7 +40,7 @@ export class NominationRows {
   }
 
   actions() {
-    return this.page.admin ? `<div class="nm-flex">${this.button("people",t("nomPeople"))}${this.button("create",t("nomCreate"))}</div>` : "";
+    return this.page.admin ? `<div class="nm-flex">${this.button("people",t("nomPeople"))}${this.button("create",t("nomCreate"))}${this.check.start()}</div>` : "";
   }
 
   hidden() {
@@ -228,13 +231,13 @@ export class NominationRows {
     const easy = this.list.isEasy(q);
     const result = q.fresh ? t("nomNewTask") : t("nomDid",{a:q.solved,b:q.asked});
     const open = this.page.task === q.id;
-    const wrong = this.list.people.filter(p => ["no","timeout"].includes(this.data.results[p.id]?.[q.id]?.mark));
+    const wrong = this.list.people.filter(p => ["no","timeout","format","pending"].includes(this.data.results[p.id]?.[q.id]?.mark));
     return `<div class="nm-question"><button data-do="task" data-value="${esc(q.id)}" aria-expanded="${open}" data-t="nom-task">
       <span>${i+1}</span><span>${esc(this.question(q))}</span><small>${easy ? t("nomEasy") + " · " : ""}${result}</small>
       <i class="nm-arrow"></i></button>${open ? `<div class="nm-note"><p>${esc(q.text)}</p>
       ${q.answer ? `<p>${t("nomExpected")} · ${esc(q.answer)}</p>` : ""}
       ${this.unsolved(q,wrong)}
-      <div class="nm-between"><small>${esc(this.words.author(q))}</small>${this.taskAction(q)}</div></div>` : ""}</div>`;
+      <div class="nm-between"><small>${esc(this.words.author(q))}</small>${this.check.start(q.id)}${this.taskAction(q)}</div></div>` : ""}</div>`;
   }
 
   /** Who did not solve it. An answer that is kept is shut until the password opens it, and one button opens them all. */

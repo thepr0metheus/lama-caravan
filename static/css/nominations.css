@@ -155,3 +155,13 @@ main.nom { max-width: 1120px; margin: 18px auto; padding: 0 20px 28px; container
 .nom-dialog [data-do=variant] { color: var(--ui-act-strong); border-color: transparent; }
 .nom-dialog label, .nom-dialog .nm-options { font-size: 14px; }
 .nm-human [data-do=rename] { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+.nm-night, .nm-progress { padding: 12px 0; border-bottom: 1px solid var(--ui-line); }
+.nom .nm-night [role=switch] { display: flex; align-items: center; gap: 9px; border: none; padding-left: 0; }
+.nm-night [role=switch]::before { content: ""; flex: 0 0 32px; height: 18px; border-radius: 12px; background: radial-gradient(circle at 9px center,var(--ui-surface) 6px,transparent 7px),var(--ui-muted); }
+.nm-night [aria-checked=true]::before { background: radial-gradient(circle at 23px center,var(--ui-surface) 6px,transparent 7px),var(--own); }
+.nm-progress progress { width: 100%; height: 7px; accent-color: var(--own); }
+.nm-progress b { color: var(--ui-good); }
+.nom .nm-picks { max-height: 28vh; overflow-y: auto; padding: 4px; }
+.nom button:disabled { opacity: .55; cursor: default; }
+.nom .nm-tick:is(.nm-format,.nm-pending) { background: repeating-linear-gradient(135deg,var(--warn) 0 2px,var(--track) 2px 5px); }

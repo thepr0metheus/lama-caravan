@@ -68,7 +68,31 @@ impl Change<'_> {
         Ok(())
     }
 
-    pub(super) fn finish(mut self) -> Result<Value, AppError> {
+    // A run has one inverse. Keep the first value of each mark, including a missing one.
+    fn join_check(&mut self, mut first: Value) -> Result<(), AppError> {
+        for category in first["categories"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            self.category(category);
+        }
+        let person = self.entry["participant"].as_str().ok_or_else(Book::unavailable)?;
+        let before = &mut first["before"];
+        for (task, old) in self.entry["before"]["results"][person].as_object().into_iter().flatten() {
+            if before["results"][person].get(task).is_none() {
+                before["results"][person][task] = old.clone();
+            }
+        }
+        if let Some(old) = self.entry["before"]["participants"].get(person) {
+            before["participants"][person] = old.clone();
+        }
+        self.entry["before"] = before.take();
+        self.entry["id"] = first["id"].take();
+        self.entry["count"] = json!(first["count"].as_u64().ok_or_else(Book::unavailable)? + 1);
+        if self.entry["participant"] != first["participant"] {
+            self.entry.as_object_mut().ok_or_else(Book::unavailable)?.shift_remove("participant");
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish(mut self, checked: bool) -> Result<Value, AppError> {
         if self.entry["before"] == json!({}) && self.entry["action"] != "delete" {
             return Err(Self::bad("change"));
         }
@@ -76,11 +100,27 @@ impl Change<'_> {
             .as_object_mut()
             .ok_or_else(Book::unavailable)?
             .retain(|_, marks| !marks.as_object().is_some_and(|o| o.is_empty()));
-        let revision = self.entry["id"].clone();
-        self.book["revision"] = revision.clone();
+        // History IDs and the edit revision coincide until the first automatic check.
+        let revision = self.book["revision"].as_u64().ok_or_else(Book::unavailable)?;
+        let last = self.book["lastChange"].as_u64().unwrap_or(revision).max(revision);
+        let previous = self.book["check"]["history"].clone();
         let changes = self.book["changes"].as_array_mut().ok_or_else(Book::unavailable)?;
-        let answer = json!({"ok":true,"revision":revision,"change":Self::public(&self.entry),
+        // Only adjacent marks share an undo. An intervening edit keeps its place in time.
+        if checked && changes.last().is_some_and(|c| c["id"] == previous) {
+            let first = changes.pop().ok_or_else(Book::unavailable)?;
+            self.join_check(first)?;
+        } else {
+            self.entry["id"] = json!(last.checked_add(1).ok_or_else(Book::unavailable)?);
+            self.book["lastChange"] = self.entry["id"].clone();
+        }
+        if checked {
+            self.book["check"]["history"] = self.entry["id"].clone();
+        } else {
+            self.book["revision"] = json!(revision + 1);
+        }
+        let answer = json!({"ok":true,"revision":self.book["revision"],"change":Self::public(&self.entry),
             "ids":self.entry["ids"],"participant":self.entry["participant"]});
+        let changes = self.book["changes"].as_array_mut().ok_or_else(Book::unavailable)?;
         changes.push(self.entry.take());
         if changes.len() > 200 {
             changes.remove(0);
@@ -134,10 +174,17 @@ impl Change<'_> {
         c["categories"].as_array().is_some_and(|ids| ids.iter().any(|v| v == id))
     }
 
+    pub(super) fn in_progress(book: &Value, id: &Value) -> bool {
+        *id == book["check"]["history"] && matches!(book["check"]["state"].as_str(), Some("running" | "stopping" | "scheduled"))
+    }
+
     pub(super) fn undo(&mut self, b: &Value) -> Result<(), AppError> {
         Self::fields(b, &["change", "revision"])?;
         let changes = self.book["changes"].as_array().ok_or_else(Book::unavailable)?;
         let start = changes.iter().position(|c| c["id"] == b["change"]).ok_or_else(|| Self::bad("change"))?;
+        if Self::in_progress(self.book, &b["change"]) {
+            return Err(Self::bad("change"));
+        }
         let mut since = changes.iter().skip(start);
         let c = since.next().filter(|c| c["action"] != "delete").ok_or_else(|| Self::bad("change"))?;
         if let Some(later) = since.rev().find(|later| Self::conflicts(c, later)) {

@@ -2,7 +2,7 @@
 
 use super::both_ways::BothWays;
 use super::cell_doorway::CellDoorway;
-use super::cell_talk::CellTalk;
+use super::cell_talk::{CellTalk, RunningCell};
 use crate::app::App;
 use crate::web::Exchange;
 use net::{Base64Std, Sha1};
@@ -102,6 +102,8 @@ impl<'app> CellLive<'app> {
     /// `(the way to it, path, config)` of a running cell whose runner talks live.
     fn target(&self, cell: &str) -> Result<(CellDoorway, &'static str, Value), AppError> {
         let talk = CellTalk::of(self.app);
+        let id = CellTalk::named(cell)?;
+        self.app.admin.read(|doc| RunningCell::for_people(doc, &id).map(drop))?;
         let (way, config) = talk.cell(cell)?;
         let row = talk.runner_of(&config).row();
         if row.live.path.is_empty() {
@@ -246,6 +248,11 @@ mod tests {
             let said = CellLive::of(&app).check(named).unwrap();
             assert_eq!((&said["protocol"], &said["health"]["status"]), (&json!("minicpm-omni"), &json!(200)), "{named}: {said}");
         }
+        // A run of a check answers the check alone (#778): a live talk is no request its group knows of, and nobody would leave for it.
+        app.admin.saving(|doc| doc["topology"]["hosts"]["box"]["llamaNodes"][1]["checkPasses"] = json!(3));
+        let refused = CellLive::of(&app).check("c0a1b2c3e").unwrap_err();
+        assert_eq!((refused.status, refused.message.contains("a check of the nominations")), (409, true), "{}", refused.message);
+        assert!(CellLive::of(&app).check("c23001").is_ok(), "the other of the machine talks on");
     }
 
     #[test]

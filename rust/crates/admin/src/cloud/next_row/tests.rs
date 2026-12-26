@@ -81,7 +81,7 @@ impl Board {
 
     /// A pool of these models, and the order the proxy goes through its rows: every one of them, unless `reasons` say another.
     fn pool(&self, models: &[&str]) {
-        let step = |model: &&str| json!({"id": format!("to-{model}"), "output": MachineOutputs::output_id("hotel", model)});
+        let step = |model: &&str| json!({"id": format!("to-{model}"), "output": MachineOutputs::output_id("hotel", model), "outputName":model});
         let steps: Vec<Value> = models.iter().map(step).collect();
         Self::write(
             &self.app.paths.cloud_providers_file,

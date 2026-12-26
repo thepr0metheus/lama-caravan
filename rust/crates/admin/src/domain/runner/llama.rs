@@ -107,6 +107,11 @@ impl LlamaServerRunner {
         Self { row }
     }
 
+    /// Whether the header of the model `file` takes another count of its loop, by the name such models go by.
+    fn loops_any_number(file: &str) -> bool {
+        file.to_ascii_lowercase().contains("varloop")
+    }
+
     /// The cards the process may see. CPU mode hides them all: a CUDA build of `llama.cpp` still initializes the backend at `-ngl 0`, and ABORTS with "out of memory" when the card is full. A cell on the GPU hides the cards it did not pick, for the same reason.
     fn seen_cards(config: &BuildFields) -> Vec<(String, String)> {
         let mut env = vec![CudaCards::order()];
@@ -153,11 +158,11 @@ impl LlamaServerRunner {
 
 impl Runner for LlamaServerRunner {
     fn pass_choices(&self, file: &str, line: &str) -> &'static [u32] {
-        if file.to_ascii_lowercase().contains("varloop") {
-            super::LayerPasses::VARIABLE
-        } else {
-            super::LayerPasses::choices(line)
-        }
+        if Self::loops_any_number(file) { super::LayerPasses::VARIABLE } else { super::LayerPasses::choices(line) }
+    }
+
+    fn pass_words(&self, file: &str, architecture: &str, passes: u32) -> Option<String> {
+        (Self::loops_any_number(file) && !architecture.is_empty()).then(|| super::LayerPasses::key_words(architecture, passes))
     }
 
     fn split_modes(&self, version: Option<&str>) -> &'static [&'static str] {
@@ -293,13 +298,20 @@ impl LlamaForkRunner {
     }
 }
 
+impl RunnerRow {
+    /// This fork logs the diverging parts of the prompt and cache even without verbose flags.
+    pub(super) fn prints_prompts(id: &str) -> bool {
+        Self::ik_fork(&id.trim().to_ascii_lowercase())
+    }
+
+    fn ik_fork(id: &str) -> bool {
+        matches!(id, "ik_llama.cpp" | "ik-llama" | "ik_llama_cpp" | "ik-llama-cpp")
+    }
+}
+
 impl Runner for LlamaForkRunner {
     fn split_modes(&self, version: Option<&str>) -> &'static [&'static str] {
-        if version == Some("t0002") && matches!(self.row.id, "ik_llama.cpp" | "ik-llama" | "ik_llama_cpp" | "ik-llama-cpp") {
-            &["layer", "row"]
-        } else {
-            &[]
-        }
+        if version == Some("t0002") && RunnerRow::ik_fork(self.row.id) { &["layer", "row"] } else { &[] }
     }
 
     fn row(&self) -> &RunnerRow {
@@ -348,6 +360,83 @@ mod tests {
 
     /// A model of 40 GiB.
     const GIB: i64 = 1024;
+
+    #[test]
+    fn nomination_logs_classify_every_logging_option_in_the_help() {
+        use crate::domain::runner::CheckLog;
+        let help = include_str!("../../../../../../contract/llama-server-help.txt");
+        let harmless = [
+            "--log-disable",
+            "--log-jsonl",
+            "--no-log-jsonl",
+            "--log-colors",
+            "--log-prefix",
+            "--no-log-prefix",
+            "--log-timestamps",
+            "--no-log-timestamps",
+        ];
+        let mut flags = Vec::new();
+        for line in help.lines() {
+            if line.starts_with('-') {
+                flags = line.split_whitespace().take_while(|w| w.starts_with('-')).map(|w| w.trim_end_matches(',')).collect();
+            }
+            if line
+                .to_ascii_lowercase()
+                .split(|c: char| !c.is_ascii_alphabetic())
+                .any(|w| matches!(w, "log" | "logging" | "logs"))
+            {
+                for flag in &flags {
+                    assert!(harmless.contains(flag) || CheckLog::read(flag, false) != CheckLog::Ordinary, "{flag}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn nomination_logs_follow_the_effective_command_and_the_fork() {
+        use crate::domain::runner::CheckLog;
+        let registry = registry();
+        let ordinary = registry.get("example-runner");
+        assert_eq!(registry.get("ik-llama-cpp").check_log("ik-llama-cpp", "serve"), CheckLog::Quiet);
+        assert_eq!(registry.get("ik-llama").check_log("ik-llama", "serve"), CheckLog::Quiet, "a custom launch without a package");
+        for word in [
+            "-v",
+            "-lv 5",
+            "--verbosity=5",
+            "--log-verbose",
+            "--verbose",
+            "--log-verbosity 3",
+            "--log-verbosity=4",
+            "--enable-log-requests",
+            "--enable-log-outputs",
+        ] {
+            assert_eq!(ordinary.check_log("example-runner", &format!("serve {word}")), CheckLog::Quiet, "{word}");
+        }
+        for line in ["serve --name 'mentions --verbose'", "serve --log-format json", "--verbose-prompted", ""] {
+            assert_eq!(ordinary.check_log("example-runner", line), CheckLog::Ordinary, "{line}");
+        }
+        for word in [
+            "--log-prompts-dir=/tmp/a",
+            "--log-file /tmp/a",
+            "--log-file='a b'",
+            "--logfile=x",
+            "--log_dir x",
+            "-ld x",
+            "--logdir x",
+            "--log-path x",
+        ] {
+            assert_eq!(ordinary.check_log("example-runner", &format!("serve --verbose {word}")), CheckLog::OwnFile, "{word}");
+        }
+        let env = json!({"ENV":"DEVICE=0,LLAMA_ARG_LOG_VERBOSITY = 5"});
+        let file = json!({"ENV":"LLAMA_ARG_LOG_FILE=/tmp/example\nLLAMA_ARG_LOG_VERBOSITY=5"});
+        assert_eq!(CheckLog::Ordinary.with_env(&BuildFields::of_value(&env)), CheckLog::Quiet);
+        assert_eq!(CheckLog::Quiet.with_env(&BuildFields::of_value(&file)), CheckLog::OwnFile);
+        assert_eq!(CheckLog::OwnFile.with_env(&BuildFields::of_value(&env)), CheckLog::OwnFile);
+        let fork = LlamaForkRunner::new(RunnerRow { id: "ik-llama", ..RunnerRow::BASE });
+        assert_eq!(fork.check_log("ik-llama", "--log-disable"), CheckLog::Quiet);
+        assert_eq!(fork.check_log("ik-llama", "--log-file=x"), CheckLog::OwnFile);
+        assert_eq!(LlamaForkRunner::new(RunnerRow::BASE).check_log("example-runner", ""), CheckLog::Ordinary);
+    }
 
     #[test]
     fn nominations_take_passes_from_the_launch_line() {

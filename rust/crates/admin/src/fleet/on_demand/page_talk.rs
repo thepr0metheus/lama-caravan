@@ -17,6 +17,7 @@ use super::view::{CellView, GroupView};
 use crate::app::App;
 use crate::fleet::cell_talk::{CellTalk, RunningCell};
 use crate::fleet::engine_moves::EngineMoves;
+use crate::fleet::server_cells::VariantRun;
 use crate::proxies::config::ProxiesConfig;
 use crate::store::topology::Topology;
 use plumbing::log::Log;
@@ -125,6 +126,9 @@ impl<'app> PageTalk<'app> {
         moves.check_talk(cell)?;
         let views = GroupView::all(self.app);
         let member = Desk::member(&views, cell).filter(|(view, _)| view.group.on);
+        if member.is_none() && self.runs_for_a_check(cell) {
+            return Err(Self::stopped());
+        }
         let open = || member.is_none_or(|(view, member)| self.state(view, member) == OnDemandState::Open);
         let answer = self.register(cell, open)?;
         let Some((view, member)) = member else { return Ok(answer.map(Talking::direct)) };
@@ -217,9 +221,7 @@ impl<'app> PageTalk<'app> {
                 return refused(RefusedWhy::Silent, silence.words());
             }
             let Some(run) = self.running(&message.cell) else {
-                let stopped = AppError::with_status("The build was stopped", 503)
-                    .said("cellTalkStopped", std::iter::empty::<(&str, &str)>());
-                return Err((RefusedWhy::Failed, stopped.answer()));
+                return Err((RefusedWhy::Failed, Self::stopped().answer()));
             };
             let ready = run.node.get("ready").is_some_and(Value::is_object);
             return if self.answers(&message.cell, ready, &mut desk.healthy) { Ok(true) } else { desk.wait(message) };
@@ -253,8 +255,18 @@ impl<'app> PageTalk<'app> {
         })
     }
 
+    fn stopped() -> AppError {
+        AppError::with_status("The build was stopped", 503).said("cellTalkStopped", std::iter::empty::<(&str, &str)>())
+    }
+
+    /// Cell `cell` where the build itself runs there: one that runs with the passes of a check is about to stop, and answers no person (#778).
     fn running(&self, cell: &str) -> Option<RunningCell> {
-        self.app.admin.read(|doc| RunningCell::in_doc(doc, cell).ok())
+        self.app.admin.read(|doc| RunningCell::for_people(doc, cell).ok())
+    }
+
+    fn runs_for_a_check(&self, cell: &str) -> bool {
+        let run = self.app.admin.read(|doc| RunningCell::in_doc(doc, cell).ok());
+        run.is_some_and(|run| VariantRun::marked(&run.node).is_some())
     }
 
     /// What a program's request of the assembly would find now.

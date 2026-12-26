@@ -131,6 +131,20 @@ PINS = [
          ["running","Running, readiness unconfirmed · GPU 0",true,false,true],["running","Ready · GPU 0",true,false,true],
          ["failed","Failed · GPU 0",true,false,true],["leaving","giving the card up · GPU 0",true,false,true],["unknown","Unknown",true,false,true]]''',
      "#737 remark 9: the same of a build of a group, by each word its group has for its process"),
+    ("member_checked", r"""const check=(state,said)=>{
+        const g=group("one",["a"]);
+        Object.assign(g.cells[0],{run:{state,card:0},check:said});
+        const [row]=builds(page([cell("a","running")],read([g])));
+        return [row.phase,row.status,seen(row.html).includes("check"),told(row,row.status)];
+      };
+      const told=(row,words)=>said(row).every(a=>a.includes(words));""",
+     """[check("running",{passes:3}),check("running",{passes:0}),check("starting",{passes:3}),check("ready",{passes:null}),check("leaving",{passes:3}),
+         check("stopped",{passes:3}),check("running",undefined)]""",
+     '''[["running","Running · a check is running: loop × 3 · GPU 0",false,true],["running","Running · a check is running, without loop · GPU 0",false,true],
+         ["starting","Starting · a check is running: loop × 3 · GPU 0",false,true],["running","Ready · a check is running · GPU 0",false,true],
+         ["leaving","giving the card up · GPU 0",false,true],["stopped","Stopped · GPU 0",false,true],
+         ["running","Running, readiness unconfirmed · GPU 0",false,true]]''',
+     "#778: a build a check of the nominations has says so in its hint and its accessible name, with the passes of a run that is not its own; the row itself says no state (#737)"),
     ("member_no_room", r"""const g=group("target",["a"],[1]);
        Object.assign(g.cells[0],{mark:"held",waits:{reason:"no-room",card:1}});
        const [row]=builds(page([cell("a","stopped")],{answer:{transferVersion:1,groups:[g]}}));

@@ -2,7 +2,7 @@
 
 use super::cloud_sources::CloudSources;
 use super::window::Windows;
-use rules::{Coerce, PoolRow};
+use rules::{Coerce, PoolRow, RowWork};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 
@@ -78,7 +78,14 @@ impl CloudPools {
             return Some(json!({"id": id, "kind": "account", "accountId": account, "model": model, "enabled": enabled}));
         }
         if PoolRow::is_output_id(&output) {
-            return Some(json!({"id": id, "kind": "output", "output": output, "enabled": enabled}));
+            let mut row = json!({"id": id, "kind": "output", "output": output, "enabled": enabled});
+            if let Some(name) = raw.get("outputName").and_then(Value::as_str).filter(|name| !name.is_empty()) {
+                Coerce::put(&mut row, "outputName", json!(name));
+            }
+            if let Some(at) = Self::positive(raw.get("deletedAt")) {
+                Coerce::put(&mut row, "deletedAt", json!(at));
+            }
+            return Some(row);
         }
         Some(json!({"id": id, "kind": "open", "enabled": enabled}))
     }
@@ -195,19 +202,15 @@ impl CloudPools {
         let mut reported = None;
         if auto {
             let rows = pool.get("steps").and_then(Value::as_array).into_iter().flatten();
-            let serving = rows.filter(|row| {
-                row.get("enabled").is_none_or(|flag| Coerce::truthy(Some(flag)))
-                    && row.get("kind").and_then(Value::as_str) != Some("open")
-            });
-            let named: Vec<Option<i64>> = serving
-                .map(|row| {
-                    if row.get("kind").and_then(Value::as_str).unwrap_or("account") == "account" {
-                        catalogue(&Coerce::text(row.get("accountId")), &Coerce::text(row.get("model")))
-                            .filter(|window| *window > 0)
-                    } else {
-                        local.and_then(|local| local(&Coerce::text(row.get("output")))).filter(|window| *window > 0)
-                    }
+            let named: Vec<Option<i64>> = rows
+                .filter_map(PoolRow::read)
+                .filter(PoolRow::can_serve)
+                .map(|row| match row.work {
+                    RowWork::Account { account, model } => catalogue(&account, &model),
+                    RowWork::Output(output) => local.and_then(|window| window(&output)),
+                    RowWork::Open => None,
                 })
+                .map(|window| window.filter(|length| *length > 0))
                 .collect();
             if !named.is_empty() && named.iter().all(Option::is_some) {
                 reported = named.into_iter().flatten().min();
@@ -263,12 +266,21 @@ mod tests {
         let catalogue = |account: &str, _model: &str| (account != "x").then_some(100);
         let local = |_output: &str| Some(50);
         let local: &dyn Fn(&str) -> Option<i64> = &local;
-        let pool = json!({"contextAuto": true, "contextLength": 10, "steps": [{"kind": "account", "accountId": "a", "model": "m"}, {"kind": "output", "output": "o"}]});
+        let pool = json!({"contextAuto": true, "contextLength": 10, "steps": [{"id":"a","kind":"account","accountId":"a","model":"m"}, {"id":"b","kind":"output","output":"mm:o"}]});
         assert_eq!(CloudPools::window(&pool, &catalogue, Some(local)), Some(50));
         let unknown =
-            json!({"contextAuto": true, "contextLength": 10, "steps": [{"kind": "account", "accountId": "x", "model": "m"}]});
+            json!({"contextAuto": true, "contextLength": 10, "steps": [{"id":"a","kind":"account","accountId":"x","model":"m"}]});
         assert_eq!(CloudPools::window(&unknown, &catalogue, Some(local)), Some(10));
         assert_eq!(CloudPools::window(&json!({"contextLength": 10}), &catalogue, None), Some(10));
+    }
+
+    #[test]
+    fn a_deleted_row_leaves_the_window_of_the_live_model() {
+        let local = |output: &str| (output == "mm:b").then_some(50);
+        let local: &dyn Fn(&str) -> Option<i64> = &local;
+        let pool = json!({"contextAuto": true, "steps": [
+            {"id": "gone", "kind": "output", "output": "mm:gone", "outputName": "iris", "deletedAt": 5}, {"id": "b", "kind": "output", "output": "mm:b"}]});
+        assert_eq!(CloudPools::window(&pool, &|_, _| None, Some(local)), Some(50));
     }
 
     #[test]

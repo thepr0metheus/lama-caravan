@@ -1659,14 +1659,21 @@ themselves.
 - `pb-settings`
 - `pb-settings-panel`
 - `pb-swap`
+- `pb-swap-all`
+- `pb-swap-apply`
+- `pb-swap-open`
 - `pb-tile`
 - `pb-tile-card`
 - `pb-tile-news`
 - `pb-tile-note`
 
 **pool**
+- `pool-answer`
 - `pool-board`
+- `pool-cancel`
+- `pool-confirm`
 - `pool-levels-legend`
+- `pool-replacement`
 - `pool-step-account`
 - `pool-step-cancel`
 - `pool-step-check`

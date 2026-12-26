@@ -51,8 +51,8 @@ impl ViewerSight {
         "/api/gpu-driver",
     ];
     /// Words a person may have entered in the book or the launch the participant came from.
-    const NOMINATION_WORDS: [&'static str; 9] =
-        ["name", "meaning", "title", "text", "answer", "file", "engine", "user", "version"];
+    const NOMINATION_WORDS: [&'static str; 10] =
+        ["name", "meaning", "title", "text", "answer", "file", "engine", "user", "version", "cards"];
     /// How the address of an installation's progress ends, whatever is installed: it tells the lines its programs print.
     const PROGRESS: &'static str = "update-status";
     /// The variables whose values say the card of a build, which the page draws it by.

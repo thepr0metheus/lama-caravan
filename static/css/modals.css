@@ -2065,3 +2065,35 @@ button.cloud-api-issues-title[aria-expanded="true"] { margin-bottom: 3px; }
   .talk-go.recording { animation: talk-pulse 1.2s ease-in-out infinite; }
 }
 @keyframes talk-pulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--bad) 25%, transparent); } }
+
+/* The machine and file deletion questions share this window, including on /hf. */
+.pool-question {
+  width: min(470px, calc(100vw - 20px)); max-width: none; max-height: calc(100dvh - 20px);
+  padding: 0; margin: auto; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--bad) 30%, var(--line));
+  color: var(--text); background: linear-gradient(#ffffff12, transparent 56px), var(--panel);
+  font-size: 13px; box-shadow: 0 10px 30px #0007; overflow: auto;
+}
+.pool-question::backdrop { background: #03080baa; }
+.pool-question form { padding: 18px clamp(12px, 4vw, 20px) 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; overflow-wrap: anywhere; }
+.pool-question h3 { margin: 0; font-size: 15px; white-space: pre-line; }
+.pool-question p { margin: 0; color: var(--muted); line-height: 1.55; white-space: pre-line; }
+.pool-question .pool-consequence { font-size: 12px; }
+.pool-question fieldset { min-width: 0; border: 0; margin: 0; padding: 0; }
+.pool-question legend { font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 750; padding: 0 0 6px; }
+.pool-question fieldset div, .pool-question footer { display: flex; flex-wrap: wrap; gap: 6px; }
+.pool-question fieldset label { position: relative; cursor: pointer; min-width: 0; }
+.pool-question input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: inherit; }
+.pool-question label span { display: block; padding: 5px 11px; border: 1px solid var(--line); border-radius: 30px; font-size: 12px; }
+.pool-question :checked + span { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 25%, var(--panel)); font-weight: 750; }
+.pool-question :disabled + span { opacity: .5; }
+.pool-question input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 2px; }
+select.pool-replacement { min-width: 0; max-width: 100%; width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--field); color: var(--text); font-weight: 600; cursor: pointer; text-overflow: ellipsis; }
+.pool-question footer { justify-content: flex-end; }
+.pool-question footer button { padding: 8px 18px; min-height: 34px; background: transparent; border: 1px solid var(--line); border-radius: 9px; color: var(--text); font-weight: 750; cursor: pointer; white-space: normal; }
+.pool-question footer [type=submit] { color: white; background: linear-gradient(#eb6c6c, #da4d51); }
+.pool-question details { font-size: 12px; color: var(--muted); }
+.pool-question summary { cursor: pointer; }
+.pool-pick { display: grid; gap: 5px; grid-template-columns: minmax(0, 1fr); }
+.pool-pick + .pool-pick { margin-top: 12px; }
+.pool-pick small { color: var(--muted); white-space: nowrap; margin-inline-start: 3px; }
+.pool-question [hidden] { display: none; }

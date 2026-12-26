@@ -136,6 +136,16 @@ fn a_page_goes_to_the_one_cell_of_its_name_that_runs_and_says_why_when_none_or_t
         Some(Err((409, format!("cell {CELL} is not running on m1: start it first")))),
         "a stopped page says so, and is not the board's"
     );
+    with(&[(CELL, "personaplex", PAGE, true)]);
+    app.admin.change(|doc| Topology::of(doc).hosts()["m1"]["llamaNodes"][0]["checkPasses"] = json!(3));
+    assert_eq!(
+        found(&app, &for_page("personaplex.example.org")),
+        Some(Err((
+            409,
+            format!("cell {CELL} runs for a check of the nominations now: a request or a message to it ends that run")
+        ))),
+        "a run of a check answers the check alone (#778)"
+    );
     with(&[]);
     assert_eq!(found(&app, &for_page("personaplex.example.org")), None, "negative: a runner that serves no page names none");
     board(&app, "10.0.0.5", &[(CELL, "personaplex", PAGE, true)]);

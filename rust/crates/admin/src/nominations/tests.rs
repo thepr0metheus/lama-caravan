@@ -221,3 +221,422 @@ fn agent_gets_an_english_name_and_meaning_unless_renamed() {
     assert!(Book::rows(&data["nominations"]).all(|n| n["meaning"].is_string()));
     assert!(Book::page(&book, &json!({}), false)["nominations"]["code"]["name"].is_null());
 }
+
+#[test]
+fn checks_require_a_final_answer_line_and_never_store_plain_text() {
+    use super::checks::Reply;
+    assert_eq!(Reply::mark("work\nANSWER: 7\n", Some("7")), "yes");
+    assert_eq!(Reply::mark("ANSWER: 7\nANSWER: 2", Some("7")), "no");
+    for text in ["7", "ANSWER: 7\nmore", "ANSWER:   ", "no ANSWER: 7"] {
+        assert_eq!(Reply::mark(text, Some("7")), "format");
+    }
+
+    assert_eq!(Reply::mark("A spring poem", None), "pending");
+}
+
+#[test]
+fn checks_choose_only_matching_group_members_and_unanswered_tasks() {
+    use super::checks::Plan;
+    let mut book = Book::initial();
+    book["tasks"] = json!({"a":{"id":"a","nomination":"code","text":"Solve","answer":"1"},
+      "b":{"id":"b","nomination":"code","text":"Solve","answer":"2"},"c":{"id":"c","nomination":"code","text":"Solve","rule":"Details"},
+      "d":{"id":"d","nomination":"code","text":"Solve","answer":"3","removed":true}});
+    book["results"]["p"] = json!({"a":{"mark":"no","seconds":12},"b":{"mark":"skip"}});
+    let builds = json!({"x":{"cell":"x","id":"p","file":"Blue","engine":"one","auto":true,"passes":0},
+        "y":{"cell":"y","id":"q","file":"Red","engine":"one","auto":true,"passes":0}});
+    book["participants"] = json!({"r":{"id":"r","file":"Gone","engine":"one","passes":0},
+      "s":{"id":"s","file":"Blue","engine":"one","passes":2}});
+    let plan = Plan::of(&book, &builds, &[], None, &|_, _| true);
+    assert_eq!(plan.offers["r"]["reason"], "group");
+    assert_eq!(plan.offers["s"]["reason"], "variant");
+    assert_eq!(plan.offers["p"]["seconds"], 12.0);
+    assert_eq!(plan.offers["q"]["seconds"], 45.0);
+    assert_eq!(plan.fresh().len(), 3);
+    assert_eq!(plan.fresh()[0], json!(["p", "b", "x"]));
+    let start = json!({"participants":["p"],"nominations":["code"]});
+    assert!(plan.selected(&book, &start).is_err());
+    assert_eq!(plan.selected(&book, &json!({"participants":["p"],"task":"a"})).unwrap(), vec![json!(["p", "a", "x"])]);
+}
+
+#[test]
+fn checks_pause_at_seven_and_need_another_night_after_stop() {
+    use super::checks::Night;
+    let mut run = json!({"enabled":true});
+    for hour in [0, 1, 7, 23] {
+        assert!(!Night::at("2026-03-02", hour).due(&run));
+    }
+    assert!(Night::at("2026-03-02", 2).due(&run));
+    run["lastNight"] = json!("2026-03-02");
+    assert!(!Night::at("2026-03-02", 6).due(&run));
+    assert!(Night::at("2026-03-03", 2).due(&run));
+}
+
+#[test]
+fn checks_send_one_user_message_and_cancel_a_silent_model() {
+    use super::checks::Question;
+    let body = Question::body("Print a fruit", None);
+    assert_eq!(body, json!({"messages":[{"role":"user","content":"Print a fruit"}]}));
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1/chat/completions", listener.local_addr().unwrap());
+    let peer = std::thread::spawn(move || {
+        use std::io::Read;
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(3))).unwrap();
+        let mut sent = Vec::new();
+        stream.read_to_end(&mut sent).unwrap();
+        assert!(String::from_utf8(sent).unwrap().ends_with(&body.to_string()));
+    });
+    let started = std::time::Instant::now();
+    let result = Question::send(
+        &os::clock::SystemClock::new(),
+        &plumbing::HttpClient::new(),
+        &url,
+        &[],
+        &Question::body("Print a fruit", None),
+        0.25,
+        &|| true,
+    );
+    assert_eq!(result.unwrap_err(), "timeout");
+    assert!(started.elapsed().as_secs_f64() < 2.0);
+    peer.join().unwrap();
+}
+
+#[test]
+fn checks_only_send_new_tasks_to_a_participant_with_results() {
+    use super::checks::Plan;
+    let mut book = Book::initial();
+    for id in ["a", "b", "new"] {
+        book["tasks"][id] = json!({"id":id,"nomination":"code","answer":"1","text":"One"});
+    }
+    book["results"] = json!({"p":{"a":{"mark":"yes"}},"q":{"b":{"mark":"no"}}});
+    let builds = json!({"x":{"id":"p","cell":"x","auto":true,"file":"Sky"},"y":{"id":"q","cell":"y","auto":true,"file":"Leaf"}});
+    let plan = Plan::of(&book, &builds, &[], None, &|_, _| true);
+    assert_eq!(
+        plan.fresh(),
+        vec![json!(["p", "b", "x"]), json!(["p", "new", "x"]), json!(["q", "a", "y"]), json!(["q", "new", "y"])]
+    );
+}
+
+#[test]
+fn checks_keep_the_exact_version_of_the_build_that_answered() -> Result<(), AppError> {
+    let mut book = Book::initial();
+    book["tasks"]["t"] = json!({"id":"t","nomination":"code","text":"Print a tree","answer":"cedar"});
+    let mut builds = json!({"first":{"id":"p","file":"Blue","engine":"toy","passes":0,"cell":"first","version":"old"}});
+    book["participants"]["p"] = builds["first"].clone();
+    builds["next"] =
+        json!({"id":"p","file":"Blue","engine":"toy","passes":0,"cell":"next","auto":true,"version":"lab-v2.7.4-build17"});
+    book["check"] = json!({"state":"running","done":0,"queue":[["p","t","next"]]});
+    let body = json!({"revision":0,"participant":"p","results":[{"task":"t","mark":"yes","seconds":2}]});
+    Change::apply(&mut book, &builds, "checked", &body, Author::Operator("tester"), 123)?;
+    assert_eq!(book["results"]["p"]["t"]["version"], "lab-v2.7.4-build17");
+    assert_eq!(book["revision"], 0);
+    let edit = json!({"id":"code","revision":0,"name":"Programming"});
+    Change::apply(&mut book, &builds, "save", &edit, Author::Operator("someone"), 124)?;
+    let again = json!({"revision":1,"participant":"p","results":[{"task":"t","mark":"no"}]});
+    Change::apply(&mut book, &builds, "checked", &again, Author::Operator("tester"), 125)?;
+    assert_eq!(book["revision"], 1);
+    let changes = book["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 3);
+    assert_ne!(changes[0]["id"], changes[1]["id"]);
+    assert_eq!(book["results"]["p"]["t"]["mark"], "no");
+    Ok(())
+}
+
+#[test]
+fn checks_choose_a_saved_build_before_a_temporary_launch() {
+    use super::checks::Plan;
+    let mut book = Book::initial();
+    let mut builds = json!({"a":{"cell":"a","id":"p","file":"Blue","engine":"toy","passes":0,"auto":true,"passChoices":[2,3,4]}});
+    let person = json!({"id":"r","file":"Blue","engine":"toy","passes":3});
+    book["participants"]["r"] = person.clone();
+    let offer = |builds: &Value| Plan::of(&book, builds, &[], None, &|_, _| true).offers["r"].clone();
+    assert_eq!(offer(&builds)["cell"], "a");
+    builds["b"] = person;
+    builds["b"]["auto"] = json!(true);
+    builds["b"]["cell"] = json!("b");
+    assert_eq!(offer(&builds)["cell"], "b");
+    builds["b"]["auto"] = json!(false);
+    builds["a"]["passChoices"] = json!([2]);
+    assert_eq!(offer(&builds)["reason"], "variant");
+}
+
+#[test]
+fn checks_with_a_password_keep_the_reply_and_accept_a_task_for_judges() {
+    use super::{
+        Answers,
+        checks::{Checks, Reply},
+    };
+    let folder = crate::tests::TestFolder::new("check-ready");
+    let app = crate::tests::TestApp::with_clock(&folder.path, &[], crate::tests::HandClock::at(1000));
+    let password = "Spruce forest in May";
+    let text = "An invented response.\nANSWER: 8";
+    let answers = Answers::of(&app);
+    answers.make(password).unwrap();
+    Book::edit(&app.nominations, |b| {
+        b["tasks"]["j"] = json!({"id":"j","nomination":"code","text":"Write a poem","rule":"A rhyme"});
+        b["tasks"]["t"] = json!({"id":"t","nomination":"code","text":"Count eight","answer":"8"});
+        Ok(Value::Null)
+    })
+    .unwrap();
+    let book = Book::read(&app.nominations).unwrap();
+    let builds = json!({"a":{"id":"p","cell":"a","file":"Blue","engine":"toy","passes":0,"auto":true}});
+    let page = Checks::page(&app, &book, &builds);
+    assert_eq!(page["answersReady"], true);
+    assert_eq!(page["newCount"], 2);
+    assert_eq!(Reply::mark("A spring poem", None), "pending");
+    answers.keep("p", "t", text).unwrap();
+    assert_eq!(answers.shown(password, "t", Some("p")).unwrap()["p"]["text"], text);
+    assert!(!Book::read(&app.nominations).unwrap().to_string().contains("invented response"));
+}
+
+#[test]
+fn checks_do_not_offer_passes_the_saved_launch_cannot_take() {
+    use super::checks::Checks;
+    let folder = crate::tests::TestFolder::new("check-unavailable-line");
+    let app = crate::tests::TestApp::with_clock(&folder.path, &[], crate::tests::HandClock::at(1000));
+    let mut book = Book::initial();
+    book["tasks"]["t"] = json!({"id":"t","text":"Two and two","answer":"4","nomination":"count"});
+    book["participants"]["r"] = json!({"id":"r","file":"Blue","engine":"toy","passes":3});
+    let builds = json!({"a":{"id":"p","cell":"a","file":"Blue","engine":"toy","auto":true,"explicitPasses":true,"passes":0,"passChoices":[2,3,4]}});
+    let page = Checks::page(&app, &book, &builds);
+    assert_eq!(page["offers"]["r"]["reason"], "variant");
+    assert_eq!(page["offers"]["r"]["newCount"], 0);
+    assert_eq!(page["newCount"], 1);
+}
+
+#[test]
+fn checks_repeat_pending_without_a_text_after_restart_and_skip_tasks_without_a_rule() {
+    use super::{
+        Answers,
+        checks::{Checks, Plan},
+    };
+    let folder = crate::tests::TestFolder::new("check-after-mark");
+    {
+        let app = crate::tests::TestApp::over(&folder.path, &[]);
+        Answers::of(&app).make("Another invented phrase").unwrap();
+        Book::edit(&app.nominations, |book| {
+            book["tasks"] = json!({"a":{"id":"a","nomination":"code","text":"First","answer":"3"},
+                "b":{"id":"b","nomination":"code","text":"Second","rule":"A rhyme"},
+                "c":{"id":"c","nomination":"code","text":"Third"}});
+            book["results"]["p"] = json!({"a":{"mark":"yes"},"b":{"mark":"pending"}});
+            book["check"] = json!({"state":"running","done":2});
+            Ok(Value::Null)
+        })
+        .unwrap();
+    }
+    let app = crate::tests::TestApp::over(&folder.path, &[]);
+    Checks::recover(&app);
+    let book = Book::read(&app.nominations).unwrap();
+    assert_eq!(book["check"]["state"], "restarted");
+    let builds = json!({"x":{"id":"p","cell":"x","auto":true,"file":"Toy"}});
+    let plan = Plan::page(&app, &book, &builds);
+    assert_eq!(plan.fresh(), vec![json!(["p", "b", "x"])]);
+    assert!(plan.selected(&book, &json!({"participants":["p"],"task":"c"})).is_err());
+    assert_eq!(plan.selected(&book, &json!({"participants":["p"],"nominations":["code"]})).unwrap().len(), 2);
+    Answers::of(&app).keep("p", "b", "A poem").unwrap();
+    assert!(Plan::page(&app, &book, &builds).fresh().is_empty());
+}
+
+#[test]
+fn checks_retry_only_unjudged_pending_tasks_after_the_texts_are_gone() {
+    use super::{Answers, checks::Plan};
+    let folder = crate::tests::TestFolder::new("judged-pending");
+    let app = crate::tests::TestApp::over(&folder.path, &[]);
+    Answers::of(&app).make("The river flows under a bridge").unwrap();
+    let builds = json!({"x":{"id":"p","cell":"x","auto":true,"file":"Toy"}});
+    let mut book = json!({"tasks":{"t":{"id":"t","nomination":"code","text":"Write a poem","rule":"A rhyme"}},
+        "results":{"p":{"t":{"mark":"pending","said":[]}}}});
+    let retry = Plan::page(&app, &book, &builds);
+    assert_eq!(retry.fresh(), vec![json!(["p", "t", "x"])]);
+    book["results"]["p"]["t"]["said"] = json!([{"score":8}]);
+    let judged = Plan::page(&app, &book, &builds);
+    assert!(judged.fresh().is_empty());
+    assert_eq!(judged.offers["p"]["newCount"], 0);
+    assert_eq!(judged.count, 0);
+}
+
+#[test]
+fn checks_commit_before_keeping_and_a_full_store_does_not_take_the_mark() {
+    use super::{
+        Answers,
+        checks::{Checks, Reply},
+    };
+    let folder = crate::tests::TestFolder::new("check-refusal");
+    let app = crate::tests::TestApp::over(&folder.path, &[]);
+    let builds = json!({"x":{"id":"p","cell":"x","auto":true,"file":"Toy","version":"v2"}});
+    let task = json!({"id":"t","nomination":"code","text":"Count","answer":"8"});
+    Book::edit(&app.nominations, |book| {
+        book["tasks"]["t"] = task.clone();
+        book["check"] = json!({"state":"running","done":0,"queue":[["p","t","x"]],"user":"tester"});
+        Ok(Value::Null)
+    })
+    .unwrap();
+    let before = json!({"id":"t","nomination":"code","text":"Other","answer":"8"});
+    let old = Reply { mark: "yes", seconds: 1.0, text: None };
+    assert!(Checks::record(&app, &builds, "p", "t", &before, old, |_| Ok(())).is_err());
+    assert_eq!(Book::read(&app.nominations).unwrap()["check"]["done"], 0);
+    let answers = Answers::of(&app);
+    answers.make("Seven silver spruces").unwrap();
+    answers.keep("p", "t", "Last answer").unwrap();
+    let reply = Reply { mark: "yes", seconds: 3.0, text: Some("ANSWER: 8".to_owned()) };
+    Checks::record(&app, &builds, "p", "t", &task, reply, |text| {
+        let book = Book::read(&app.nominations).unwrap();
+        assert_eq!(book["results"]["p"]["t"]["mark"], "yes");
+        assert!(!answers.current(&book, "p", "t"));
+        assert_eq!(text, "ANSWER: 8");
+        Err("full")
+    })
+    .unwrap();
+    let book = Book::read(&app.nominations).unwrap();
+    assert_eq!(book["results"]["p"]["t"]["mark"], "yes");
+    assert_eq!(book["check"]["done"], 1);
+    assert_eq!(Checks::page(&app, &book, &builds)["offers"]["p"]["refused"], "full");
+}
+
+#[test]
+fn checks_cannot_undo_over_a_person_who_edited_a_completed_mark_during_the_run() -> Result<(), AppError> {
+    let mut book = Book::initial();
+    book["check"] = json!({"state":"running","done":0,"queue":[["p","a","x"],["p","b","x"]]});
+    let builds = json!({"x":{"id":"p","cell":"x","file":"toy","auto":true}});
+    let put = |book: &mut Value, op: &str, id: &str, mark: &str| {
+        let body = json!({"revision":book["revision"],"participant":"p","results":[{"task":id,"mark":mark}]});
+        Change::apply(book, &builds, op, &body, Author::Operator("tester"), 123)
+    };
+    for id in ["a", "b"] {
+        book["tasks"][id] = json!({"id":id,"nomination":"code","text":"Count","answer":"4"});
+    }
+    let first = put(&mut book, "checked", "a", "yes")?;
+    put(&mut book, "results", "a", "no")?;
+    book["check"]["done"] = json!(1);
+    put(&mut book, "checked", "b", "yes")?;
+    book["check"]["state"] = json!("done");
+    let undo = json!({"change":first["change"]["id"],"revision":1});
+    assert_eq!(Change::apply(&mut book, &builds, "undo", &undo, Author::Operator("tester"), 124).unwrap_err().status, 409);
+    assert_eq!(book["results"]["p"]["a"]["mark"], "no");
+    Ok(())
+}
+
+#[test]
+fn checks_leave_edits_between_answers_in_place_for_undo() -> Result<(), AppError> {
+    let builds = json!({"x":{"id":"p","cell":"x","file":"toy","auto":true},"y":{"id":"q","cell":"y","file":"toy2","auto":true}});
+    for (op, edit) in [
+        ("tasks", json!({"nomination":"code","remove":["a"]})),
+        ("tasks", json!({"nomination":"code","replace":[{"task":"a","text":"New","answer":"7"}]})),
+        ("participants", json!({"participant":"p","hidden":true})),
+        ("results", json!({"participant":"p","results":[{"task":"a","mark":"no"}]})),
+    ] {
+        let mut book = Book::initial();
+        for id in ["a", "b"] {
+            book["tasks"][id] = json!({"id":id,"nomination":"code","text":"Count","answer":"4"});
+        }
+        book["check"] = json!({"state":"running","done":0,"queue":[["p","a","x"],["q","b","y"]]});
+        let apply = |book: &mut Value, action: &str, mut body: Value| {
+            body["revision"] = book["revision"].clone();
+            Change::apply(book, &builds, action, &body, Author::Operator("tester"), 123)
+        };
+        apply(&mut book, "checked", json!({"participant":"p","results":[{"task":"a","mark":"yes"}]}))?;
+        let first = book["changes"][0].clone();
+        let original_tasks = book["tasks"].clone();
+        apply(&mut book, op, edit)?;
+        book["check"]["done"] = json!(1);
+        apply(&mut book, "checked", json!({"participant":"q","results":[{"task":"b","mark":"yes"}]}))?;
+        assert_eq!(book["changes"][0], first, "{op}");
+        assert_eq!(book["check"]["history"], 3);
+        for state in ["running", "scheduled", "stopping", "done"] {
+            let mut now = book.clone();
+            now["check"]["state"] = json!(state);
+            let last = &Book::page(&now, &builds, false)["nominations"]["code"]["last"];
+            if state == "done" {
+                assert_eq!(last["id"], 3);
+                let mut prior = now.clone();
+                apply(&mut prior, "undo", json!({"change":3}))?;
+                assert_eq!(prior["results"]["p"], book["results"]["p"]);
+                assert!(prior["results"]["q"]["b"].is_null());
+                assert_eq!(prior["tasks"], book["tasks"]);
+                assert_eq!(prior["participants"]["p"], book["participants"]["p"]);
+            } else {
+                if op != "participants" {
+                    assert_eq!(last["id"], 2);
+                }
+                assert_eq!(apply(&mut now, "undo", json!({"change":3})).unwrap_err().status, 400);
+            }
+            apply(&mut now, "undo", json!({"change":2}))?;
+            assert_eq!(now["results"]["p"]["a"]["mark"], "yes");
+            assert_eq!(now["results"]["q"]["b"]["mark"], "yes");
+            assert_ne!(now["participants"]["p"]["hidden"], true);
+            assert_eq!(now["tasks"], original_tasks);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn checks_joint_undo_restores_the_first_previous_mark() -> Result<(), AppError> {
+    let mut book = Book::initial();
+    let builds = json!({"x":{"id":"p","cell":"x","file":"toy","auto":true}});
+    book["check"] = json!({"state":"running","done":0,"queue":[["p","a","x"]]});
+    book["results"]["p"]["a"] = json!({"mark":"timeout"});
+    for (id, mark) in [("a", "no"), ("a", "yes"), ("b", "yes")] {
+        book["tasks"][id] = json!({"id":id,"nomination":"code","text":"Count","answer":"4"});
+        let body = json!({"revision":0,"participant":"p","results":[{"task":id,"mark":mark}]});
+        Change::apply(&mut book, &builds, "checked", &body, Author::Operator("tester"), 123)?;
+    }
+    assert_eq!(book["changes"].as_array().unwrap().len(), 1);
+    assert_eq!(book["changes"][0]["count"], 3);
+    book["check"]["state"] = json!("done");
+    Change::apply(&mut book, &builds, "undo", &json!({"revision":0,"change":1}), Author::Operator("tester"), 124)?;
+    assert_eq!(book["results"]["p"], json!({"a":{"mark":"timeout"}}));
+    Ok(())
+}
+
+#[test]
+fn checks_recheck_visibility_and_a_new_mark_before_recording() -> Result<(), AppError> {
+    use super::checks::{Checks, Reply};
+    let folder = crate::tests::TestFolder::new("late-check");
+    let app = crate::tests::TestApp::over(&folder.path, &[]);
+    let builds = json!({"x":{"id":"p","cell":"x","auto":true,"file":"toy"}});
+    let t = json!({"id":"t","nomination":"code","text":"Count","answer":"4"});
+    for (hidden, daily, refusal) in [(true, false, Some("hidden")), (false, true, Some("answered")), (false, false, None)] {
+        Book::edit(&app.nominations, |b| {
+            b["check"] = json!({"state":"running","daily":daily,"done":0,"user":"tester","queue":[["p","t","x"]]});
+            b["tasks"]["t"] = t.clone();
+            b["participants"]["p"] = builds["x"].clone();
+            b["participants"]["p"]["hidden"] = json!(hidden);
+            b["results"]["p"]["t"] = json!({"mark":"yes"});
+            Ok(Value::Null)
+        })?;
+        let reply = Reply { mark: "no", seconds: 1., text: None };
+        let result = Checks::record(&app, &builds, "p", "t", &t, reply, |_| panic!("no text"));
+        assert_eq!(result.err(), refusal);
+        let book = Book::read(&app.nominations)?;
+        assert_eq!(book["results"]["p"]["t"]["mark"], if refusal.is_some() { "yes" } else { "no" });
+    }
+    Ok(())
+}
+
+#[test]
+fn checks_mark_only_the_last_answer_as_replaced() -> Result<(), AppError> {
+    use super::checks::{Checks, Reply};
+    let folder = crate::tests::TestFolder::new("checks-two-answers");
+    let app = crate::tests::TestApp::over(&folder.path, &[]);
+    let builds = json!({"x":{"id":"p","cell":"x","auto":true,"file":"toy"}});
+    let answers = Answers::of(&app);
+    answers.make("A road beyond a small town").unwrap();
+    Book::edit(&app.nominations, |b| {
+        b["check"] = json!({"state":"running","done":0,"user":"tester","queue":[["p","a","x"],["p","b","x"]]});
+        for task in ["a", "b"] {
+            b["tasks"][task] = json!({"id":task,"nomination":"code","text":"Count","answer":"4"});
+        }
+        Ok(Value::Null)
+    })?;
+    for task in ["a", "b"] {
+        let reply = Reply { mark: "yes", seconds: 1., text: Some("ANSWER: 4".into()) };
+        let question = &Book::read(&app.nominations)?["tasks"][task];
+        Checks::record(&app, &builds, "p", task, question, reply, |text| answers.keep("p", task, text)).unwrap();
+    }
+    let book = Book::read(&app.nominations)?;
+    for task in ["a", "b"] {
+        assert!(answers.current(&book, "p", task));
+    }
+    Ok(())
+}

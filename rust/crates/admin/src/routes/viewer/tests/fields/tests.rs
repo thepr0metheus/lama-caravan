@@ -1,10 +1,11 @@
 //! Which fields of an answer an account that may only read is told as they are (#772). The program hides what its table names (`ViewerSight::field`), so a
 //! field nobody thought of is told whole. A list of the fields that are told stops one: every new field is a decision.
 
+use super::Door;
 use super::planted::Planted;
 use crate::config::shown::viewer::ViewerSight;
 use crate::store::base::Document;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 /// The fields a viewer reads words in, each as «what it stands under.its name», the way the table names them.
@@ -36,6 +37,9 @@ impl ToldFields {
                 told.walk("", &answer);
             }
         }
+        let mut board = planted.board_with_missing_model(&viewer);
+        Self::but_of_the_computer(&mut board);
+        told.walk("", &board);
         // A healthy store lacks the mount diagnostics. Include the unmounted case even on a healthy host.
         if Self::reads("/api/model-stores") {
             let missing = planted.door.folder.path.join("unmounted");
@@ -128,7 +132,8 @@ impl ToldFields {
             Value::Object(row) => {
                 for (name, said) in row {
                     let name = Self::called(name);
-                    if Self::has_words(said) {
+                    // Review both fields remembered for a removed model together, including the numeric timestamp (#775).
+                    if Self::has_words(said) || (holder, name) == ("steps", "deletedAt") {
                         self.0.insert(format!("{holder}.{name}"));
                     }
                     self.walk(name, said);
@@ -158,6 +163,23 @@ impl ToldFields {
             name.len() == Planted::OWN.len() && name.starts_with('c') && name.chars().all(|letter| letter.is_ascii_hexdigit());
         if letters && !build { name } else { "*" }
     }
+}
+
+#[test]
+fn a_viewer_reads_a_missing_model_and_its_date_but_cannot_ask_for_replacements() {
+    let planted = Planted::new("viewer-pool-row");
+    let door = &planted.door;
+    let viewer = door.sign_in("viewer");
+    let board = planted.board_with_missing_model(&viewer);
+    let row = &board["pools"][0]["steps"][0];
+    assert_eq!(row["outputName"], "Iris");
+    assert_eq!(row["deletedAt"], Door::NOW - 60);
+    let body = json!({"poolId":"garden-1", "rowId":"r1"}).to_string();
+    let preview = |cookie: &str| door.ask(cookie, "POST", "/api/pools/replacements", &body);
+    assert_eq!(Door::status(&preview(&viewer).0), 403);
+    let (head, answer) = preview(&door.sign_in("admin"));
+    assert_eq!(Door::status(&head), 200, "{answer}");
+    assert_eq!(serde_json::from_str::<Value>(&answer).unwrap()["models"][0]["name"], "Iris");
 }
 
 #[test]

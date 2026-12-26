@@ -5,6 +5,7 @@ export class NominationList {
     this.mode = mode;
     this.people = Object.values(data.participants).filter(p => !p.hidden && this.includes(p));
     this.ids = new Set(this.people.map(p => p.id));
+    this.checked = new Set((data.scores.all?.scores || []).filter(s => s.asked > 0).map(s => s.participant));
     const ordered = Object.values(data.nominations).sort((a, b) => a.order - b.order);
     this.hidden = ordered.filter(n => n.hidden);
     const visible = ordered.filter(n => !n.hidden);
@@ -42,7 +43,11 @@ export class NominationList {
     for (const [id, number] of Object.entries(site?.numbers || {})) {
       if (!this.ids.has(id)) continue;
       const key = this.data.models[id];
-      if (key && !rows.has(key)) rows.set(key, { id, number, rating: site.ratings?.[id] });
+      if (!key) continue;
+      const first = rows.get(key);
+      if (!first || (!this.checked.has(first.id) && this.checked.has(id))) {
+        rows.set(key, { id, number, rating: site.ratings?.[id] });
+      }
     }
     return [...rows.values()].sort((a, b) => b.number - a.number);
   }

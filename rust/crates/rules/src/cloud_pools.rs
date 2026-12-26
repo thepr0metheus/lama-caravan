@@ -28,9 +28,16 @@ pub struct PoolRow {
     pub work: RowWork,
     /// Whether it is switched on.
     pub enabled: bool,
+    /// Its last assembly was deleted. A stale router may still list it.
+    pub deleted: bool,
 }
 
 impl PoolRow {
+    /// Only these rows participate in a pool's window and count as possible destinations for a continuation.
+    pub fn can_serve(&self) -> bool {
+        self.enabled && !self.deleted && self.work != RowWork::Open
+    }
+
     /// The prefixes a local output's id has.
     const OUTPUT_KINDS: [&'static str; 3] = ["srv:", "eng:", "mm:"];
     const OUTPUT_LETTERS_MAX: usize = 80;
@@ -61,7 +68,8 @@ impl PoolRow {
         } else {
             RowWork::Open
         };
-        Some(Self { id, work, enabled: on("enabled") && on("automatic") })
+        let deleted = matches!(work, RowWork::Output(_)) && raw.get("deletedAt").and_then(Value::as_i64).is_some_and(|at| at > 0);
+        Some(Self { id, work, deleted, enabled: on("enabled") && on("automatic") })
     }
 }
 
@@ -81,7 +89,7 @@ pub struct Pool {
 impl Pool {
     /// The pool of one row of a model called without a pool: its window is what the row says.
     pub fn of_one_row(id: String, name: String, work: RowWork) -> Self {
-        let row = PoolRow { id: "r1".to_string(), work, enabled: true };
+        let row = PoolRow { id: "r1".to_string(), work, enabled: true, deleted: false };
         Self { id, name, rows: vec![row], context_auto: true, context_length: None }
     }
 
@@ -116,10 +124,10 @@ impl Pool {
     }
 
     /// The window it stands for: the operator's figure, or, when they ticked "use the providers' figure", the smallest window any
-    /// enabled row names, and none when one of them names none. `named` says a row's window.
+    /// row that can serve names, and none when one of them names none. `named` says a row's window.
     pub fn window(&self, named: impl Fn(&PoolRow) -> Option<i64>) -> Option<i64> {
         let reported = if self.context_auto {
-            let rows = self.rows.iter().filter(|row| row.enabled && row.work != RowWork::Open);
+            let rows = self.rows.iter().filter(|row| row.can_serve());
             let named: Option<Vec<i64>> = rows.map(named).collect();
             named.and_then(|named| named.into_iter().min())
         } else {
@@ -291,6 +299,14 @@ mod tests {
         let quiet = json!([{"id": "a", "accountId": "x", "model": "m"}, {"id": "c", "accountId": "x", "model": "n", "enabled": false}, {"id": "d"}]);
         assert_eq!(pool(quiet, json!({"contextAuto": true})).window(named), Some(100));
         assert_eq!(pool(json!([]), json!({"contextAuto": true, "contextLength": 7})).window(named), Some(7));
+    }
+
+    #[test]
+    fn a_deleted_row_leaves_the_window_of_the_live_model() {
+        let raw = json!({"id": "p", "contextAuto": true, "steps": [
+            {"id": "gone", "output": "mm:gone", "outputName": "iris", "deletedAt": 5}, {"id": "b", "accountId": "x", "model": "n"}]});
+        let named = |row: &PoolRow| (row.id == "b").then_some(50);
+        assert_eq!(Pool::read(&raw).unwrap().window(named), Some(50), "the row passed over by the choice says no window");
     }
 
     #[test]

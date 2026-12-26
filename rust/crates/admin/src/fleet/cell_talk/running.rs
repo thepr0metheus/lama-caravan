@@ -3,7 +3,7 @@
 
 use crate::app::App;
 use crate::fleet::cell_doorway::CellDoorway;
-use crate::fleet::server_cells::ServerCells;
+use crate::fleet::server_cells::{ServerCells, VariantRun};
 use crate::store::base::Document;
 use crate::store::topology::Topology;
 use rules::{AppError, Coerce, PyRepr};
@@ -36,6 +36,16 @@ impl RunningCell {
         let node =
             node.ok_or_else(|| AppError::with_status(format!("cell {id} is not running on {host_id}: start it first"), 409))?;
         Ok(Self { id: id.to_string(), config: Self::config_of(slot), node, host: host.clone(), host_id })
+    }
+
+    /// The same for whoever works with the models: a run a check of the nominations started answers the check alone (#778).
+    pub fn for_people(doc: &Document, id: &str) -> Result<Self, AppError> {
+        let cell = Self::in_doc(doc, id)?;
+        if VariantRun::marked(&cell.node).is_none() {
+            return Ok(cell);
+        }
+        let words = format!("cell {id} runs for a check of the nominations now: a request or a message to it ends that run");
+        Err(AppError::with_status(words, 409))
     }
 
     /// The slot of cell `id`, or why there is none to go by.

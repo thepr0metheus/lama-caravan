@@ -42,6 +42,7 @@ export class PoolCards {
     unreached: ["poolUnavailable", "unknown"],
     // The board knows the cell stands still (1.3.645): the proxy passes it by without asking it.
     stopped: ["poolCellOff", "off-cell"],
+    model_deleted: ["poolModelDeleted", "missing"],
     output_missing: ["poolOutputMissing", "missing"],
     not_connected: ["poolNotConnected", "open"],
     tried: ["poolTried", "reserve"],

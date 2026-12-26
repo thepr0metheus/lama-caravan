@@ -107,7 +107,7 @@ fn two_pools(folder: &TestFolder) -> std::sync::Arc<crate::app::App> {
         "accounts": [{"id": "key", "type": "openai", "name": "Key", "baseUrl": "https://key.test/v1", "authMode": "apiKey"},
             {"id": "sub", "type": "openai", "name": "Sub", "accountType": "openai-subscription", "authMode": "oauth"}],
         "pools": [
-            {"id": "std", "name": "Std", "contextAuto": true, "steps": [{"id": "r1", "output": machine, "enabled": true}, row("r2", "two"), row("r3", "three")]},
+            {"id": "std", "name": "Std", "contextAuto": true, "steps": [{"id": "r1", "output": machine, "outputName":"one", "enabled": true}, row("r2", "two"), row("r3", "three")]},
             {"id": "eco", "name": "Eco", "contextAuto": true, "steps": [row("r1", "four")]},
         ],
     });
@@ -211,6 +211,26 @@ fn lead_to(app: &crate::app::App, id: &str) {
     let outputs: Vec<Value> = ["std", "eco"].map(|id| ProxiesConfig::pool_output(&pool_named(app, id))).into();
     let router = json!({"id": "router:default", "name": "Default", "outputs": outputs, "rules": {"default": format!("cb:{id}")}});
     put_down(app.proxies.path(), &json!({"routes": [], "routers": [router], "entry": {"port": 23999}}));
+}
+
+#[test]
+fn only_the_first_report_fills_an_old_row_and_keeps_the_original_file() {
+    let folder = TestFolder::new("old-row-names");
+    let app = two_pools(&folder);
+    let mut old = held(&app);
+    Coerce::take(&mut old["pools"][0]["steps"][0], "outputName");
+    put_down(&app.paths.cloud_providers_file, &old);
+    let before = look(&app);
+    let report = || MachineRows::of(&app).heard(&serving("one"), &serving("one"), &[serving("one")]).unwrap();
+    report();
+    let after = look(&app);
+    assert_eq!(pool_named(&app, "std")["steps"][0]["outputName"], "one");
+    assert_eq!(after.0.len(), before.0.len() + 1);
+    assert!(
+        after.0.iter().any(|(name, bytes)| name.contains(".bak-machine-rows-") && bytes == &before.0["cloud-providers.json"])
+    );
+    report();
+    assert_eq!(look(&app), after);
 }
 
 #[test]
@@ -424,13 +444,12 @@ fn a_save_silent_about_a_row_is_refused_by_the_row_s_name() {
     let desk = PoolDesk::of(&app);
     desk.add_row("std", None, None, None).unwrap();
     let new_row = ids(&pool_named(&app, "std"))[3].clone();
-    let machine = MachineOutputs::output_id("alpha", "one");
     let silent_about = |id: &str| -> Vec<Value> {
         let all = ids(&pool_named(&app, "std"));
         all.iter().filter(|held| *held != id).map(|held| json!({"id": held})).collect()
     };
     let before = look(&app);
-    for (row, cabled) in [("r1", machine.as_str()), ("r2", "two of key"), (&new_row, "no model")] {
+    for (row, cabled) in [("r1", "one"), ("r2", "two of key"), (&new_row, "no model")] {
         for seen in [None, Some(shown(&app, "std"))] {
             let refusal = desk.save_pool(&json!({"id": "std", "steps": silent_about(row)}), seen.as_ref()).unwrap_err();
             let words = format!(

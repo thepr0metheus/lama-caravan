@@ -5,7 +5,8 @@
 // stands on, a word where the mark leaves something unsaid. What each of them says is decided in pool-step.js; here is how it stands on the page. What
 // the pool does between its rows, its settings, its history stand in the panel below while the card is pointed at or pinned.
 import { CaravanIcon } from "./caravan-icons.js";
-import { t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
+import { lang, t } from "./i18n.js";
 import { PoolParts } from "./pool-parts.js";
 import { PoolTarget } from "./pool-step.js";
 import { escapeHtml } from "./utils.js";
@@ -13,7 +14,22 @@ import { escapeHtml } from "./utils.js";
 /** A pool: its name, what it does and its rows. Of one row it is one line under the name; of two and more, a ladder with «N in turn» in the head. */
 export class PoolCard {
   /** @param steps its rows with the controller's answer who takes the next request (PoolSteps) */
-  constructor(steps) { Object.assign(this, { steps, pool: steps.pool, single: steps.rows.length === 1 }); }
+  constructor(steps, swap) { Object.assign(this, { swap, steps, pool: steps.pool, single: steps.rows.length === 1 }); }
+
+  // The proxy's last switches between the pool's rows, newest first.
+  static events(pool, runtime) {
+    return (runtime.events || []).filter((e) => e.poolId === pool.id).slice(-5).reverse();
+  }
+
+  static historyHtml(pool, events, rowName) {
+    const name = (id) => {
+      const row = (pool.steps || []).find((s) => s.id === id);
+      return row ? rowName(row) : String(id || "—");
+    };
+    return `<div class="pb-history" data-t="pb-history">${events.map((e) => `<div><time>${escapeHtml(Dating.of(lang).clock(Number(e.at)))}</time>`
+      + `${escapeHtml(name(e.from))} → ${escapeHtml(name(e.to))}${(e.reasons || []).filter(r => r.reason === "model_deleted")
+        .map(r => ` · ${escapeHtml(name(r.stepId))} — ${escapeHtml(t("poolModelDeleted"))}`).join("")}</div>`).join("")}</div>`;
+  }
 
   static live(pool) { return `pool:${pool.id}`; }
 
@@ -39,7 +55,7 @@ export class PoolCard {
   rowHtml(step, number) {
     const { word } = step, at = escapeHtml(step.id), row = escapeHtml(String(step.row.id)), hint = escapeHtml(t("pbRowNext")), order = escapeHtml(t("poolOrder")), remove = escapeHtml(t("poolStepRemove"));
     // Where there is one row, there is nobody to be the next one instead of.
-    const next = step.next && !this.single;
+    const next = step.next && !this.single, replace = step.gone && !step.cloud, opened = replace && this.swap?.shows(step);
     const looks = Object.entries({ next, open: step.open, gone: step.gone, dim: step.dim, run: word?.tone === "go", off: step.row.enabled === false }).filter(([, on]) => on).map(([look]) => ` ${look}`).join("");
     return `<li class="pool-rung"><div class="pool-step pb-row${looks}" data-pool-step="${row}" data-pb-row="${row}" data-pb-node="row:${at}" data-t="pb-row" data-t-id="${at}" data-t-state="${escapeHtml(step.look)}"${next ? ` title="${hint}"` : ""}>`
       + (next ? `<i class="pb-next" data-t="pb-row-next" role="img" aria-label="${hint}"></i>` : "")
@@ -47,8 +63,9 @@ export class PoolCard {
       + step.markHtml(word?.state)
       + (step.open ? `<span class="pb-target open">${escapeHtml(t("pbRowOpen"))}</span>` : step.nameHtml())
       + (word ? `<span class="pb-word ${word.tone}" dir="auto" data-t="pb-row-word" data-t-state="${word.tone}">${escapeHtml(word.text)}</span>` : "")
+      + (replace ? `<button class="pb-swap-open" type="button" data-pb-swap-open data-t="pb-swap-open" aria-expanded="${!!opened}" aria-label="${escapeHtml(t("poolReplace") + " · " + step.name)}">${escapeHtml(t("poolReplace"))}</button>` : "")
       + `<button class="pb-tool del" type="button" data-pb-row-remove data-t="pb-row-remove" title="${remove}" aria-label="${remove}">${CaravanIcon.html("delete")}</button>`
-      + `<span class="pb-dot out${step.open ? " open" : ""}" data-pb-out="row" title="${escapeHtml(t("pbDragRow"))}"></span></div></li>`;
+      + `<span class="pb-dot out${step.open ? " open" : ""}" data-pb-out="row" title="${escapeHtml(t("pbDragRow"))}"></span></div>${opened ? this.swap.html() : ""}</li>`;
   }
 }
 

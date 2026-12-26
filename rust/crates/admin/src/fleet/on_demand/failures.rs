@@ -87,7 +87,9 @@ impl GroupSwap {
     /// The start of `cell` just failed. Where what it takes of the card is unknown, and `own` says the failure befell the assembly itself, its
     /// settings are remembered: everybody left the card for them, and would leave it for nothing again (#751, point 15).
     pub(super) fn bar(&mut self, view: &GroupView, cell: &str, own: impl FnOnce() -> bool) {
-        let unknown = view.cell(cell).filter(|cell| cell.mover.pair.is_none() && cell.start_need().card.is_none());
+        let unknown = view.cell(cell).filter(|cell| {
+            cell.mover.pair.is_none() && cell.start_need().card.is_none() && !cell.not_its_own() // the start of a check bars no build (#778)
+        });
         if let (Some(cell), Some(failure)) = (unknown, self.failed.get_mut(cell))
             && own()
         {

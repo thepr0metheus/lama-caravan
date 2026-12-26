@@ -99,12 +99,12 @@ impl SharedCard {
             .iter()
             .filter_map(|(cell, since)| {
                 let cell = view.cell(cell)?;
-                Some((Self::resident(cell, &demand.of_cell(cell), card, now), *since))
+                Some((Self::resident(cell, &demand.of_cell(cell), card, now), swap.place_since(&cell.cell, *since)))
             })
             .collect();
         let unstopped = holders.iter().map(|(cell, _)| cell.clone()).filter(|cell| swap.unstopped.contains_key(cell)).collect();
         let room = swap.room_of(view, card, &[], beside);
-        Some(Self { card, standing, unstopped, room, stay: view.group.stay(), now })
+        Some(Self { card, standing, unstopped, room, stay: view.stay_for(demand), now })
     }
 
     /// What the card does for `next`, were it the next in line.

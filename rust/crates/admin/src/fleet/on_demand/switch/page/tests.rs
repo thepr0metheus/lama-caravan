@@ -2,6 +2,8 @@
 //! requests, the rule of turns brings the assembly, and the answer comes back by the message's number. The stand is the switch's own; behind
 //! it stands the machine's scout, so a message goes the whole way: the desk, the scout's door, the cell.
 
+#[path = "check/tests.rs"]
+mod check;
 #[path = "restart/tests.rs"]
 mod restart;
 
@@ -33,6 +35,8 @@ struct Machine {
     report: Box<dyn Fn(Vec<Value>) -> Value + Send + Sync>,
     /// Its cells as its next report names them.
     nodes: Mutex<Vec<Value>>,
+    /// The number of its next process.
+    next_pid: AtomicI64,
     /// The cells whose health still says they load.
     loading: Mutex<BTreeSet<String>>,
     /// The path whose answers wait for the test to let them go.
@@ -81,15 +85,17 @@ impl Machine {
 
     /// Its next report names these cells running.
     fn runs(&self, cells: &[&str]) {
-        self.nodes.lock().unwrap().clear();
+        self.nodes.lock().unwrap().retain(|node| cells.iter().any(|cell| node["id"] == *cell));
         cells.iter().for_each(|cell| self.brings_up(cell));
     }
 
-    /// Its next report names this cell running too.
+    /// Its next report names this cell running too: in the process it has, or in a new one where it has none.
     fn brings_up(&self, cell: &str) {
         let mut nodes = self.nodes.lock().unwrap();
+        let has = nodes.iter().find(|node| node["id"] == cell).map(|node| node["pid"].clone());
+        let pid = has.unwrap_or_else(|| json!(self.next_pid.fetch_add(1, Ordering::SeqCst)));
         nodes.retain(|node| node["id"] != cell);
-        nodes.push(json!({"id": cell, "running": true, "phase": "running", "pid": 7}));
+        nodes.push(json!({"id": cell, "running": true, "phase": "running", "pid": pid}));
     }
 
     /// The last words asked of each cell, in their order.
@@ -141,6 +147,9 @@ impl CardHands for MachineHands<'_> {
     }
     fn start(&self, cell: &str) -> Result<(), rules::AppError> {
         self.0.stand.hands.start(cell)
+    }
+    fn start_passes(&self, cell: &str, other: &OtherPasses) -> Result<(), rules::AppError> {
+        self.0.stand.hands.start_passes(cell, other)
     }
     fn readiness(&self, host: &str, cell: &str) -> Readiness {
         self.0.stand.pass(self.0.health_takes.load(Ordering::SeqCst));
@@ -205,6 +214,7 @@ impl Page {
         let machine = Arc::new(Machine {
             report: Box::new(report),
             nodes: Mutex::default(),
+            next_pid: AtomicI64::new(7),
             loading: Mutex::default(),
             held: Mutex::default(),
             let_go: Condvar::new(),
@@ -259,6 +269,7 @@ impl Page {
         self.stand.pass(1);
         self.stand.proxy(&self.says.lock().unwrap());
         OnDemandSwitch::with_hands(&self.stand.app, Box::new(MachineHands(self))).tick();
+        self.stand.recorded();
         self.answers.lock().unwrap().extend(self.desk().pass());
     }
 
@@ -1424,4 +1435,807 @@ impl Page {
             })
             .unwrap();
     }
+}
+
+impl Page {
+    fn check(&self, cell: &str) -> String {
+        use crate::nominations::{Book, Builds, checks::Checks};
+        let app = &self.stand.app;
+        let builds = Builds::snapshot(app);
+        let id = builds[cell]["id"].as_str().unwrap();
+        Book::edit(&app.nominations, |b| {
+            b["tasks"]["t"] = json!({"id":"t","nomination":"code","text":"Print a tree","answer":"cedar"});
+            Ok(Value::Null)
+        })
+        .unwrap();
+        Checks::command(app, &json!({"revision":0,"action":"start","participants":[id],"task":"t","when":"now"}), "guest")
+            .unwrap();
+        Checks::tick(app);
+        Self::soon("check scheduled", || self.progress()["waiting"] == true || app.on_demand.wishes.as_saved().contains(cell));
+        id.to_owned()
+    }
+
+    fn stop_check(&self) {
+        use crate::nominations::checks::Checks;
+        Checks::command(&self.stand.app, &json!({"action":"stop","number":1}), "guest").unwrap();
+        Self::soon("stopped", || self.progress()["state"] == "stopped");
+    }
+
+    fn wait_for_check(&self) {
+        self.until("the switch considered the wish", |p| {
+            p.progress()["state"] == "done" || p.stand.app.on_demand.wishes.ready(ON, p.now()) == Ok(true)
+        });
+    }
+
+    fn progress(&self) -> Value {
+        crate::nominations::Book::read(&self.stand.app.nominations).unwrap()["check"].clone()
+    }
+}
+
+#[test]
+fn nomination_checks_read_the_model_and_record_only_the_grade() {
+    let page = Page::new("checks");
+    let id = page.check(ON);
+    page.wait_for_check();
+    Page::soon("mark", || page.progress()["state"] != "running" || page.machine.asked().len() == 1);
+    Page::soon("done", || page.progress()["state"] != "running");
+    assert_eq!(page.progress()["state"], "done", "{}", page.progress());
+    assert_eq!(page.machine.chats.lock().unwrap().as_slice(), &[(ON.into(), json!([{"role":"user","content":"Print a tree"}]))]);
+    let book = crate::nominations::Book::read(&page.stand.app.nominations).unwrap();
+    assert_eq!(book["results"][&id]["t"]["mark"], "format");
+    assert!(!book.to_string().contains("Hello from"));
+}
+
+#[test]
+fn nomination_checks_stop_in_a_silent_answer() {
+    let page = Page::new("checks-stop");
+    page.machine.hold();
+    page.check(ON);
+    page.wait_for_check();
+    page.machine.reached(1);
+    crate::nominations::checks::Checks::command(&page.stand.app, &json!({"action":"stop","number":1}), "guest").unwrap();
+    Page::soon("interruption", || page.progress()["state"] == "stopped");
+    page.machine.go();
+    assert_eq!(page.progress()["done"], 0);
+}
+
+#[test]
+fn nomination_checks_retry_after_a_live_request_and_restore_the_first_model() {
+    let page = Page::of_three("check-priority");
+    page.machine.hold();
+    page.check(NEXT);
+    page.swapped_to(NEXT);
+    page.heard();
+    page.second();
+    page.machine.reached(1);
+    page.says(&[(LONE, Some(page.now()), 0, None)]);
+    page.swapped_to(LONE);
+    page.heard();
+    page.says(&[(LONE, None, 1, None)]);
+    page.second();
+    Page::soon("the check waits for a live message", || page.progress()["waiting"] == true);
+    page.later(700);
+    std::thread::sleep(Duration::from_millis(450));
+    assert_eq!(page.progress()["state"], "running");
+    page.machine.go();
+    assert_eq!(page.progress()["done"], 0);
+    let id = page.ask(LONE, "A live question");
+    page.until("live reply", |p| p.state(&id) == "done");
+    page.says(&[]);
+    page.swapped_to(NEXT);
+    page.heard();
+    page.second();
+    page.machine.reached(3);
+    page.swapped_to(ON);
+    page.heard();
+    page.second();
+    Page::soon("restored", || page.progress()["state"] != "running");
+    assert_eq!(page.progress()["state"], "done");
+    assert_eq!(page.progress()["done"], 1);
+    assert_eq!(
+        page.machine.asked(),
+        [(NEXT.into(), json!("Print a tree")), (LONE.into(), json!("A live question")), (NEXT.into(), json!("Print a tree"))]
+    );
+}
+
+impl Page {
+    fn next_hour(&self, hour: u32) {
+        let t = os::LocalTime::of(self.now() as i64).unwrap();
+        let ahead = (24 + hour - t.hour) % 24;
+        self.later(u64::from(if ahead == 0 { 24 } else { ahead }) * 3600 - u64::from(t.minute * 60 + t.second));
+    }
+
+    fn daily(&self) {
+        use crate::nominations::{Book, Builds, checks::Checks};
+        let app = &self.stand.app;
+        let builds = Builds::snapshot(app);
+        Book::edit(&app.nominations, |b| {
+            b["tasks"]["t"] = json!({"id":"t","nomination":"code","text":"Print a tree","answer":"cedar"});
+            let id = builds[NEXT]["id"].as_str().unwrap();
+            b["results"][id]["t"] = json!({"mark":"yes","seconds":1.0});
+            Ok(Value::Null)
+        })
+        .unwrap();
+        Checks::command(app, &json!({"action":"night","enabled":true}), "guest").unwrap();
+    }
+}
+
+#[test]
+fn nomination_checks_resume_after_seven_only_the_following_night() {
+    use crate::nominations::checks::Checks;
+    let page = Page::new("night-window");
+    let app = &page.stand.app;
+    page.next_hour(0);
+    page.daily();
+    Checks::tick(app);
+    assert!(page.progress()["queue"].is_null());
+    page.next_hour(2);
+    page.machine.hold();
+    Checks::tick(app);
+    page.until("the night is ready", |_| app.on_demand.wishes.ready(ON, app.now()) == Ok(true));
+    page.machine.reached(1);
+    page.next_hour(7);
+    Page::soon("pause at seven", || page.progress()["state"] == "scheduled");
+    assert!(page.progress()["queue"].is_null());
+    page.machine.go();
+    assert_eq!(page.progress()["done"], 0);
+    page.next_hour(0);
+    Checks::tick(app);
+    assert_eq!(page.progress()["state"], "scheduled");
+    page.next_hour(2);
+    Checks::tick(app);
+    page.wait_for_check();
+    Page::soon("completed after resuming", || page.progress()["state"] == "done");
+    assert_eq!(page.progress()["done"], 1);
+    assert_eq!(page.machine.asked().len(), 2);
+}
+
+#[test]
+fn nomination_checks_turning_nights_off_interrupts_a_daily_run() {
+    use crate::nominations::checks::Checks;
+    let page = Page::new("night-off");
+    page.next_hour(2);
+    page.daily();
+    page.machine.hold();
+    let app = &page.stand.app;
+    Checks::tick(app);
+    page.until("the night is ready", |_| app.on_demand.wishes.ready(ON, app.now()) == Ok(true));
+    page.machine.reached(1);
+    Checks::command(app, &json!({"action":"night","enabled":false}), "guest").unwrap();
+    Page::soon("stop on switch off", || page.progress()["state"] == "stopped");
+    page.machine.go();
+    assert_eq!(page.progress()["done"], 0);
+    page.next_hour(2);
+    Checks::tick(app);
+    assert_eq!(page.progress()["state"], "stopped");
+}
+
+#[test]
+fn nomination_checks_leave_a_silent_machine_and_an_outside_resident_alone() {
+    for reason in ["machine", "busy"] {
+        let page = Page::new(&format!("check-{reason}"));
+        if reason == "machine" {
+            page.stand.pass(185);
+            page.stand.proxy(&[]);
+        } else {
+            page.machine.runs(&[ON, LONE]);
+            page.heard();
+        }
+        page.check(ON);
+        Page::soon("waiting", || page.progress()["waiting"] == true);
+        assert_eq!(page.progress()["state"], "running");
+        page.stop_check();
+        assert!(page.machine.asked().is_empty());
+        assert!(page.hands().is_empty());
+    }
+}
+
+#[test]
+fn nomination_checks_do_not_count_card_wait_as_answer_time() {
+    let page = Page::new("check-waits");
+    page.machine.hold();
+    page.says(&[(ON, None, 1, None)]);
+    page.second();
+    let id = page.check(ON);
+    std::thread::sleep(Duration::from_millis(350));
+    assert!(page.machine.asked().is_empty());
+    page.later(360);
+    page.says(&[]);
+    page.second();
+    page.machine.reached(1);
+    assert_eq!(page.progress()["done"], 0);
+    page.later(301);
+    Page::soon("answer deadline", || page.progress()["state"] == "done");
+    page.machine.go();
+    let book = crate::nominations::Book::read(&page.stand.app.nominations).unwrap();
+    assert_eq!(book["results"][&id]["t"]["mark"], "timeout");
+    assert_eq!(book["results"][&id]["t"]["seconds"], 300.0);
+}
+
+#[test]
+fn nomination_checks_a_failed_model_leaves_no_grade_or_body() {
+    let page = Page::new("check-broken");
+    page.says(&[(ON, None, 1, None)]);
+    page.second();
+    let who = page.check(ON);
+    crate::nominations::Book::edit(&page.stand.app.nominations, |book| {
+        book["tasks"]["t"]["text"] = json!("image_url");
+        Ok(Value::Null)
+    })
+    .unwrap();
+    page.machine.hold();
+    page.says(&[]);
+    page.wait_for_check();
+    page.machine.reached(1);
+    let before = page.scout.targets().len();
+    page.machine.go();
+    Page::soon("model did not answer", || page.progress()["state"] == "done");
+    assert!(page.scout.targets()[before..].iter().any(|url| url == "/api/state"), "refresh even without a watched board");
+    assert_eq!(page.progress()["missed"][who]["model"], 1);
+    let book = crate::nominations::Book::read(&page.stand.app.nominations).unwrap();
+    assert_eq!(book["results"], json!({}));
+    assert!(!book.to_string().contains("image input is not supported"));
+}
+
+impl Page {
+    fn set_up_variant(&self, cell: &str, password: &str) -> Value {
+        use crate::domain::author::Author;
+        use crate::nominations::{Answers, Book, Builds, Change};
+        let app = &self.stand.app;
+        Answers::of(app).make(password).unwrap();
+        crate::tests::PinsHeld::on(app, "hotel");
+        app.admin.saving(|doc| {
+            doc["topology"]["serverSlots"][cell]["config"]["EXTRA_ARGS"] = json!("--loop-passes 2");
+        });
+        let builds = Builds::snapshot(app);
+        Book::edit(&app.nominations, |book| {
+            book["tasks"]["stop"] = json!({"id":"stop","nomination":"code","text":"Another tree","answer":"elm"});
+            book["tasks"]["t"] = json!({"id":"t","nomination":"code","text":"Print a tree","answer":"cedar"});
+            Change::apply(
+                book,
+                &builds,
+                "participants",
+                &json!({"cell":cell,"passes":3,"revision":0}),
+                Author::Operator("guest"),
+                1000,
+            )
+        })
+        .unwrap()["participant"]
+            .clone()
+    }
+
+    fn after_restart(&self, password: &str, who: &str) {
+        use crate::nominations::{Answers, Book};
+        let root = &self.stand._folder.path;
+        let app = crate::tests::TestApp::over(root, &[]);
+        let answers = Answers::of(&app);
+        let book = Book::read(&app.nominations).unwrap();
+        assert_eq!(book["check"]["state"], "stopped");
+        assert_eq!(answers.page(&book)["texts"], 1);
+        assert!(book["results"][who]["stop"].is_null());
+        let reply = format!("Hello from {NEXT}");
+        assert_eq!(answers.shown(password, "t", Some(who)).unwrap()[who]["text"], reply);
+        fn contains(dir: &std::path::Path, needle: &[u8]) -> bool {
+            std::fs::read_dir(dir).unwrap().any(|entry| {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    contains(&path, needle)
+                } else {
+                    std::fs::read(path).unwrap().windows(needle.len()).any(|w| w == needle)
+                }
+            })
+        }
+        assert!(contains(&root.join("data"), b"Another tree"));
+        assert!(!contains(&root.join("data"), reply.as_bytes()));
+    }
+}
+
+#[test]
+fn nomination_checks_keep_only_the_finished_answer_of_a_temporary_launch() {
+    use crate::nominations::{Answers, Book, Builds, checks::Checks};
+    let page = Page::of_three("variant-answer");
+    let app = &page.stand.app;
+    let password = "Two spruces in a forest";
+    let who = page.set_up_variant(NEXT, password);
+    page.machine.hold();
+    let start = json!({"revision":1,"action":"start","participants":[who],"task":"t","when":"now"});
+    Checks::command(app, &start, "guest").unwrap();
+    Checks::tick(app);
+    Page::soon("the request was accepted", || {
+        page.progress()["state"] != "running" || app.on_demand.wishes.ready(NEXT, app.now()) == Ok(false)
+    });
+    assert_eq!(page.progress()["state"], "running", "{}", page.progress());
+    let bring = || {
+        page.until("three passes", |p| p.hands().last() == Some(&format!("start {NEXT} x3")));
+        page.machine.runs(&[NEXT]);
+        page.stand.ready();
+        page.heard();
+        page.until("a temporary run may answer", |p| p.stand.app.on_demand.wishes.ready(NEXT, app.now()) == Ok(true));
+    };
+    bring();
+    page.machine.reached(1);
+    let live = page.ask(LONE, "Read a leaf");
+    page.swapped_to(LONE);
+    page.heard();
+    page.second();
+    page.machine.go();
+    page.until("the message went", |p| p.state(&live) == "done");
+    assert_eq!(page.progress()["done"], 0);
+    assert_eq!(Answers::of(app).page(&Book::read(&app.nominations).unwrap())["texts"], 0);
+    bring();
+    page.machine.reached(3);
+    page.swapped_to(ON);
+    page.heard();
+    page.second();
+    Page::soon("restored", || page.progress()["state"] == "done");
+    assert_eq!(page.progress()["done"], 1);
+    crate::tests::PinsHeld::on(app, "hotel");
+    page.machine.hold();
+    let again = json!({"revision":1,"action":"start","participants":[who],"task":"stop","when":"now"});
+    let number = Checks::command(app, &again, "guest").unwrap()["number"].clone();
+    Checks::tick(app);
+    Page::soon("the queue resumed", || app.on_demand.wishes.ready(NEXT, app.now()) == Ok(false));
+    bring();
+    page.machine.reached(4);
+    Checks::command(app, &json!({"action":"stop","number":number}), "guest").unwrap();
+    page.swapped_to(ON);
+    page.heard();
+    page.second();
+    page.machine.go();
+    Page::soon("the original model returned", || page.progress()["state"] == "stopped");
+    assert_eq!(Builds::snapshot(app)[NEXT]["passes"], 2);
+    let ordinary = page.ask(NEXT, "A normal request");
+    page.swapped_to(NEXT);
+    page.heard();
+    page.until("normal reply", |p| p.state(&ordinary) == "done");
+    page.after_restart(password, who.as_str().unwrap());
+}
+
+#[test]
+fn nomination_checks_return_the_same_build_and_leave_the_rule_out_of_its_prompt() {
+    use crate::nominations::{Answers, Book, checks::Checks};
+    let page = Page::new("same-slot");
+    let app = &page.stand.app;
+    let who = page.set_up_variant(ON, "A flock of house sparrows");
+    Book::edit(&app.nominations, |book| {
+        book["tasks"]["j"] = json!({"id":"j","nomination":"code","text":"A poem","rule":"Use a rhyme"});
+        Ok(Value::Null)
+    })
+    .unwrap();
+    let start = json!({"revision":1,"action":"start","participants":[who],"task":"j","when":"now"});
+    Checks::command(app, &start, "guest").unwrap();
+    Checks::tick(app);
+    // Advancing the hand clock cannot schedule the worker that places the wish.
+    Page::soon("the worker asked for three passes", || app.on_demand.wishes.ready(ON, app.now()) == Ok(false));
+    page.until("temporary launch on the same card", |p| p.hands().last() == Some(&format!("start {ON} x3")));
+    page.machine.runs(&[ON]);
+    page.stand.ready();
+    page.heard();
+    page.until("the model can answer", |p| p.stand.app.on_demand.wishes.ready(ON, p.now()) == Ok(true));
+    page.machine.reached(1);
+    Page::soon("the worker asked to restore the saved line", || app.on_demand.wishes.as_saved().contains(ON));
+    page.swapped_to(ON);
+    page.heard();
+    page.second();
+    Page::soon("restored to the saved number", || page.progress()["state"] == "done");
+    assert_eq!(page.machine.chats.lock().unwrap().as_slice(), &[(ON.into(), json!([{"role":"user","content":"A poem"}]))]);
+    let book = Book::read(&app.nominations).unwrap();
+    let person = who.as_str().unwrap();
+    assert_eq!(book["results"][person]["j"]["mark"], "pending");
+    assert_eq!(Answers::of(app).page(&book)["kept"][person], json!(["j"]));
+    assert_eq!(app.on_demand.wishes.ready(ON, app.now()), Err("over"));
+}
+
+#[test]
+fn nomination_checks_leave_a_live_answer_and_its_replacement_alone_on_stop() {
+    for other in [false, true] {
+        let page = Page::of_three(&format!("live-stop-{other}"));
+        page.machine.hold();
+        page.check(NEXT);
+        page.swapped_to(NEXT);
+        page.heard();
+        page.second();
+        page.machine.reached(1);
+        if other {
+            page.says(&[(LONE, Some(page.now()), 0, None)]);
+            page.swapped_to(LONE);
+            page.heard();
+            page.says(&[(LONE, None, 0, Some(page.now()))]);
+        } else {
+            page.says(&[(NEXT, None, 1, None)]);
+        }
+        page.second();
+        let before = page.hands();
+        page.stop_check();
+        page.machine.go();
+        assert_eq!(page.hands(), before);
+        assert!(!page.stand.app.on_demand.wishes.as_saved().contains(ON));
+    }
+}
+
+#[test]
+fn nomination_checks_restart_waits_for_the_report_and_restores_only_its_resident() {
+    use crate::nominations::{Book, checks::Checks};
+    for resident in [LONE, NEXT, ON] {
+        let page = Page::of_three(&format!("restart-{resident}"));
+        let app = &page.stand.app;
+        let group = page.stand.group();
+        Book::edit(&app.nominations, |b| {
+            b["check"] = json!({"state":"running","cards":{group:{"before":[LONE],"checked":NEXT}}});
+            Ok(Value::Null)
+        })
+        .unwrap();
+        app.admin.change(|doc| Topology::of(doc).hosts()["hotel"]["lastSeen"] = Value::Null);
+        Checks::recover(app);
+        Checks::tick(app);
+        assert_eq!(page.progress()["state"], "restarted");
+        assert!(page.hands().is_empty());
+        page.machine.runs(&[resident]);
+        page.heard();
+        page.second();
+        Checks::tick(app);
+        if resident == NEXT {
+            Page::soon("asked for the original resident", || app.on_demand.wishes.as_saved().contains(LONE));
+            page.swapped_to(LONE);
+            page.heard();
+            page.second();
+        }
+        Page::soon("return resolved", || page.progress()["cards"].is_null());
+        assert_eq!(page.hands().is_empty(), resident != NEXT);
+    }
+}
+
+impl Page {
+    /// Between taking LONE off the card and restoring it, even a full pass of the switch can see an empty card.
+    fn empty_during_check(case: &str) -> Self {
+        use crate::nominations::{Book, checks::Checks};
+        let page = Self::of_three(&format!("return-{case}"));
+        let app = &page.stand.app;
+        let group = page.stand.group();
+        page.machine.runs(&[LONE]);
+        page.heard();
+        page.second();
+        let state = if case == "stop" { "stopping" } else { "running" };
+        Book::edit(&app.nominations, |b| {
+            b["check"] = json!({"state":state,"queue":[], "cards":{group.as_str():{"before":[LONE],"checked":NEXT}}});
+            Ok(Value::Null)
+        })
+        .unwrap();
+        if case == "removed" {
+            OnDemandGroups::of(app).remove(&json!({"groupId":group,"cellId":NEXT})).unwrap();
+        }
+        page.machine.runs(&[]);
+        if case == "restart" {
+            app.admin.change(|doc| Topology::of(doc).hosts()["hotel"]["lastSeen"] = Value::Null);
+            Checks::recover(app);
+            Checks::tick(app);
+            page.seconds(5);
+            assert_eq!(page.progress()["state"], "restarted");
+        } else {
+            page.heard();
+        }
+        page
+    }
+
+    fn expect_return(&self) {
+        let app = &self.stand.app;
+        crate::nominations::checks::Checks::tick(app);
+        Self::soon("return or release", || app.on_demand.wishes.as_saved().contains(LONE) || self.progress()["cards"].is_null());
+        assert!(app.on_demand.wishes.as_saved().contains(LONE), "missing return");
+    }
+
+    fn restores_after(case: &str) {
+        let page = Self::empty_during_check(case);
+        page.seconds(5);
+        assert!(page.hands().is_empty(), "{case}: the group must wait, got {:?}", page.hands());
+        page.expect_return();
+        page.swapped_to(LONE);
+        page.heard();
+        page.second();
+        Self::soon("return resolved", || page.progress()["cards"].is_null());
+        page.seconds(5);
+        assert_eq!(page.hands(), [format!("start {LONE}")], "{case}");
+    }
+}
+
+#[test]
+fn nomination_checks_restore_the_nonfirst_resident_after_a_failed_load() {
+    Page::restores_after("load");
+}
+
+#[test]
+fn nomination_checks_restore_the_nonfirst_resident_after_a_stop_between_models() {
+    Page::restores_after("stop");
+}
+
+#[test]
+fn nomination_checks_restore_the_nonfirst_resident_after_a_late_restart_report() {
+    Page::restores_after("restart");
+}
+
+#[test]
+fn nomination_checks_restore_the_nonfirst_resident_after_the_checked_cell_left() {
+    Page::restores_after("removed");
+}
+
+#[test]
+fn nomination_checks_ask_back_a_resident_still_named_while_leaving() {
+    let page = Page::empty_during_check("stop");
+    let app = &page.stand.app;
+    page.machine.runs(&[LONE]);
+    page.heard();
+    app.on_demand.fixture_leaving(&page.stand.group(), 0, LONE, page.now());
+    page.expect_return();
+    assert!(page.progress()["cards"].is_object());
+    page.machine.runs(&[]);
+    page.heard();
+    page.swapped_to(LONE);
+    page.heard();
+    page.second();
+    Page::soon("return after stop", || page.progress()["state"] == "stopped");
+    assert_eq!(page.hands(), [format!("start {LONE}")]);
+}
+
+#[test]
+fn nomination_checks_release_the_card_after_a_failed_return() {
+    let page = Page::empty_during_check("failed-return");
+    page.stand.hands.0.starts.lock().unwrap().push_back(Err("cannot load".into()));
+    page.expect_return();
+    page.until("failed return", |p| !p.hands().is_empty());
+    page.seconds(5);
+    Page::soon("card released", || page.progress()["cards"].is_null());
+    page.swapped_to(ON);
+    assert_eq!(page.hands(), [format!("start {LONE}"), format!("start {ON}")]);
+}
+
+#[test]
+fn nomination_checks_let_a_real_request_take_the_empty_card() {
+    let page = Page::empty_during_check("request");
+    page.says(&[(NEXT, Some(page.now()), 0, None)]);
+    page.swapped_to(NEXT);
+    assert_eq!(page.hands(), [format!("start {NEXT}")]);
+}
+
+#[test]
+fn nomination_checks_leave_the_replacement_after_its_request_has_finished() {
+    use crate::nominations::checks::Checks;
+    let page = Page::empty_during_check("finished-request");
+    page.says(&[(ON, Some(page.now()), 0, None)]);
+    page.swapped_to(ON);
+    page.heard();
+    page.says(&[]);
+    page.second();
+    Checks::tick(&page.stand.app);
+    Page::soon("return or release", || {
+        page.progress()["cards"].is_null() || page.stand.app.on_demand.wishes.as_saved().contains(LONE)
+    });
+    assert!(page.progress()["cards"].is_null());
+    page.seconds(5);
+    assert_eq!(page.hands(), [format!("start {ON}")]);
+}
+
+#[test]
+fn nomination_checks_restore_the_resident_from_before_both_participants() {
+    use crate::nominations::{Book, Builds, checks::Checks};
+    let page = Page::of_three("two-checked");
+    let app = &page.stand.app;
+    let builds = Builds::snapshot(app);
+    Book::edit(&app.nominations, |b| {
+        b["tasks"]["t"] = json!({"id":"t","nomination":"code","text":"Print a tree","answer":"cedar"});
+        Ok(Value::Null)
+    })
+    .unwrap();
+    let command =
+        json!({"revision":0, "action":"start","participants":[builds[NEXT]["id"],builds[LONE]["id"]],"task":"t","when":"now"});
+    Checks::command(app, &command, "guest").unwrap();
+    Checks::tick(app);
+    for cell in [NEXT, LONE, ON] {
+        Page::soon("next participant or original resident", || {
+            app.on_demand.wishes.as_saved().contains(cell) || page.progress()["state"] == "done"
+        });
+        assert!(app.on_demand.wishes.as_saved().contains(cell), "{cell}: {}", page.progress());
+        page.swapped_to(cell);
+        page.heard();
+        page.second();
+    }
+    Page::soon("two participants finished", || page.progress()["state"] == "done");
+    assert_eq!(page.progress()["done"], 2);
+    assert_eq!(
+        page.hands(),
+        [ON, NEXT, LONE]
+            .into_iter()
+            .zip([NEXT, LONE, ON])
+            .flat_map(|(a, b)| [format!("stop {a}"), format!("start {b}")])
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn nomination_checks_release_a_silent_machine_after_restart_and_restore_the_other() {
+    use crate::nominations::{Book, Builds, checks::Checks};
+    let page = Page::empty_during_check("two-machines");
+    let app = &page.stand.app;
+    let far = "c0200001d";
+    let group = "g02000002";
+    app.admin.change(|doc| {
+        let mut topology = Topology::of(doc);
+        topology.hosts().insert("motel".into(), json!({"id":"motel","name":"Motel","llamaNodes":[]}));
+        let mut slot = topology.slot(ON);
+        slot["hostId"] = json!("motel");
+        slot["id"] = json!(far);
+        topology.slots().insert(far.into(), slot);
+        doc["topology"][OnDemandGroups::SECTION][group] =
+            json!({"id":group,"hostId":"motel","cellIds":[far],"cards":[0],"on":true,"sliceMinutes":1,"waitSeconds":1});
+    });
+    Book::edit(&app.nominations, |b| {
+        b["check"]["cards"][group] = json!({"before":[far],"checked":far});
+        b["tasks"]["t"] = json!({"id":"t","nomination":"code","text":"Print a tree","answer":"cedar"});
+        Ok(Value::Null)
+    })
+    .unwrap();
+    Checks::recover(app);
+    page.later(170);
+    Checks::tick(app);
+    assert!(!app.on_demand.wishes.as_saved().contains(LONE));
+    let start = json!({"revision":0,"action":"start","participants":[Builds::snapshot(app)[ON]["id"]],"task":"t","when":"night"});
+    assert!(Checks::command(app, &start, "guest").is_err());
+    page.later(15);
+    page.expect_return();
+    page.swapped_to(LONE);
+    page.heard();
+    page.second();
+    Page::soon("both groups released", || page.progress()["cards"].is_null());
+    assert_eq!(page.hands(), [format!("start {LONE}")]);
+    Checks::command(app, &start, "guest").unwrap();
+}
+
+#[test]
+fn nomination_checks_restore_the_nonfirst_residents_of_both_groups_after_a_temporary_run() {
+    use crate::nominations::{Builds, checks::Checks};
+    use cards::{BIG, SMALL, VLLM, WIDE};
+    let (page, big, wide) = Page::of_two_cards("check-two-groups");
+    let app = &page.stand.app;
+    app.admin.change(|doc| {
+        let groups = &mut doc["topology"][OnDemandGroups::SECTION];
+        groups[&wide]["cellIds"] = json!([SMALL, WIDE]);
+        groups[&big]["cellIds"] = json!([VLLM, BIG]);
+        let mut topology = Topology::of(doc);
+        topology.find_slot(SMALL).unwrap()["config"]["DEVICE"] = json!("CUDA0");
+        // The second card can reclaim 9 GiB from its temporary occupant.
+        let run = &mut topology.find_slot(BIG).unwrap()["lastRun"];
+        run["vramMiB"][0]["mib"] = json!(8192);
+        run["ramMiB"] = json!(4096);
+    });
+    let first = page.set_up_variant(SMALL, "A storm at the lake");
+    let second = Builds::snapshot(app)[VLLM]["id"].clone();
+    let start = json!({"action":"start","revision":1,"participants":[first,second],"task":"t","when":"now"});
+    Checks::command(app, &start, "guest").unwrap();
+    Checks::tick(app);
+    let bring = |cell: &str, suffix: &str| {
+        Page::soon("requested", || app.on_demand.wishes.ready(cell, app.now()).is_ok() || page.progress()["state"] == "done");
+        page.until("asked to start", |p| p.hands().contains(&format!("start {cell}{suffix}")));
+        page.machine.brings_up(cell);
+        page.stand.ready();
+        page.heard();
+        page.until("check may use the card", |_| app.on_demand.wishes.ready(cell, app.now()) == Ok(true));
+    };
+    bring(SMALL, " x3");
+    Page::soon("second group", || app.on_demand.wishes.as_saved().contains(VLLM));
+    page.machine.hold();
+    bring(VLLM, "");
+    page.machine.reached(2);
+    page.seconds(6);
+    page.machine.go();
+    assert!(page.hands().contains(&format!("stop {SMALL}")));
+    assert!(!page.hands().contains(&format!("start {SMALL}")));
+    for _ in 0..2 {
+        Page::soon("original resident requested", || app.on_demand.wishes.as_saved().iter().any(|id| id == BIG || id == WIDE));
+        let cell = if app.on_demand.wishes.as_saved().contains(BIG) { BIG } else { WIDE };
+        bring(cell, "");
+        Page::soon("returned", || !app.on_demand.wishes.as_saved().contains(cell));
+    }
+    Page::soon("check done", || page.progress()["state"] == "done");
+    assert_eq!(page.progress()["done"], 2);
+    assert_eq!(holder_ids(&cards::lane(&page.stand, &big, 1)), [BIG]);
+    assert_eq!(holder_ids(&cards::lane(&page.stand, &wide, 0)), [WIDE]);
+}
+
+#[test]
+fn nomination_checks_respect_the_environment_of_the_build() {
+    use crate::nominations::Builds;
+    let page = Page::new("checks-env");
+    let app = &page.stand.app;
+    for (name, reason) in [("LLAMA_ARG_LOG_FILE", "logFile"), ("LLAMA_ARG_LOG_VERBOSITY", "quietScout")] {
+        app.admin.change(|doc| {
+            Topology::of(doc).find_slot(ON).unwrap()["config"]["ENV"] = json!(format!("DEVICE=0\n{name}=5"));
+        });
+        let build = &Builds::snapshot(app)[ON];
+        assert!(build["checkRefusal"] == reason || (reason == "quietScout" && build["quietCheck"] == true), "{build}");
+    }
+}
+
+#[test]
+fn nomination_checks_drop_a_judged_reply_when_its_password_was_forgotten() {
+    use crate::nominations::{Answers, Book, Builds, checks::Checks};
+    let page = Page::new("check-forgotten");
+    let app = &page.stand.app;
+    let answers = Answers::of(app);
+    answers.make("The winter road is long").unwrap();
+    let who = Builds::snapshot(app)[ON]["id"].clone();
+    Book::edit(&app.nominations, |book| {
+        book["tasks"]["j"] = json!({"id":"j","nomination":"code","text":"A poem","rule":"Rhyme"});
+        Ok(Value::Null)
+    })
+    .unwrap();
+    page.machine.hold();
+    Checks::command(app, &json!({"revision":0,"action":"start","participants":[who],"task":"j","when":"now"}), "tester").unwrap();
+    Checks::tick(app);
+    Page::soon("the worker wants the card", || app.on_demand.wishes.as_saved().contains(ON));
+    page.wait_for_check();
+    page.machine.reached(1);
+    answers.forget(&answers.name().unwrap()).unwrap();
+    page.machine.go();
+    Page::soon("no current password", || page.progress()["state"] == "done");
+    assert_eq!(page.progress()["missed"][who.as_str().unwrap()]["password"], 1);
+    assert_eq!(Book::read(&app.nominations).unwrap()["results"], json!({}));
+}
+
+#[test]
+fn nomination_checks_reset_failures_after_a_mark_and_at_the_next_participant() {
+    use crate::nominations::{Book, Builds, checks::Checks};
+    let page = Page::new("checks-streak");
+    let app = &page.stand.app;
+    let builds = Builds::snapshot(app);
+    let who = builds[ON]["id"].as_str().unwrap();
+    Book::edit(&app.nominations, |book| {
+        let mut queue = Vec::new();
+        let mut other = builds[ON].clone();
+        other["id"] = json!("other");
+        book["participants"]["other"] = other;
+        for (id, q) in ["image_url", "two", "image_url", "image_url", "five", "image_url", "image_url"].iter().enumerate() {
+            let t = id.to_string();
+            book["tasks"][&t] = json!({"id":t,"nomination":"code","text":q,"answer":"2"});
+            queue.push(json!([who, t, ON]));
+        }
+        for id in ["0", "1"] {
+            queue.push(json!(["other", id, ON]));
+        }
+        book["check"] = json!({"state":"running","queue":queue,"done":0,"total":9,"user":"tester"});
+        Ok(Value::Null)
+    })
+    .unwrap();
+    Checks::tick(app);
+    Page::soon("the worker wants the card", || app.on_demand.wishes.as_saved().contains(ON));
+    page.wait_for_check();
+    Page::soon("all tasks attempted", || {
+        if app.on_demand.wishes.ready(ON, app.now()) == Ok(false) {
+            page.heard();
+            page.second();
+        }
+        page.progress()["state"] == "done"
+    });
+    let run = page.progress();
+    assert_eq!(run["done"], 3, "{run}");
+    assert_eq!(run["missed"][who]["model"], 5);
+    assert_eq!(run["missed"]["other"]["model"], 1);
+}
+
+#[test]
+fn nomination_checks_a_daily_run_finishes_when_all_tasks_already_have_marks() {
+    use crate::nominations::{Book, Builds, checks::Checks};
+    let page = Page::new("no-new");
+    let app = &page.stand.app;
+    page.daily();
+    page.next_hour(2);
+    let builds = Builds::snapshot(app);
+    Book::edit(&app.nominations, |b| {
+        b["results"][builds[ON]["id"].as_str().unwrap()]["t"] = json!({"mark":"no"});
+        b["check"]["state"] = json!("scheduled");
+        b["check"]["daily"] = json!(true);
+        Ok(Value::Null)
+    })
+    .unwrap();
+    Checks::tick(app);
+    Page::soon("nothing left", || page.progress()["state"] == "done");
+    assert!(page.machine.asked().is_empty());
 }

@@ -62,7 +62,7 @@ impl AssemblyRuns {
     }
 
     /// Cell `cell` in a machine's `record`; none where the record does not name it.
-    pub(super) fn node<'record>(record: &'record Value, cell: &str) -> Option<&'record Value> {
+    pub(crate) fn node<'record>(record: &'record Value, cell: &str) -> Option<&'record Value> {
         Self::nodes(record).into_iter().find_map(|(id, node)| (id == cell).then_some(node))
     }
 

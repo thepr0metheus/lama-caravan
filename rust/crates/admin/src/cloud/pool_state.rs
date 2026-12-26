@@ -116,7 +116,7 @@ impl PoolDesk<'_> {
             Coerce::put(&mut row, "steps", Value::Array(steps));
             Coerce::put(&mut row, "inUse", json!(refs.in_use(&id)));
             Coerce::put(&mut row, "switchMax", json!(Self::MAX_PCT));
-            Coerce::put(&mut row, "revision", json!(Revision::of(Some(&pool))));
+            Coerce::put(&mut row, "revision", json!(Revision::of(Some(&Self::editable(&pool)))));
             out.push(row);
         }
         Ok(Value::Array(out))

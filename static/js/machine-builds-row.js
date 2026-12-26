@@ -1,4 +1,5 @@
 // #733. One display signature and one search index for the builds drawer.
+import { CheckRun } from "./check-run.js";
 import { Dating } from "./i18n-data.js";
 import { t } from "./i18n.js";
 import { LibraryPath } from "./library-path.js";
@@ -81,10 +82,13 @@ export class MachineBuildsRow {
   static process(row, run) {
     const state = this.runPhase(run.state);
     const card = state !== "unknown" && Number.isInteger(run.card) && run.card >= 0 ? "GPU " + run.card : "";
-    const transition = row.member.cell.transition;
+    const { transition, check } = row.member.cell;
+    // Of a run a check of the nominations started the controller says no «ready»: it answers nobody else (#778).
+    const word = state === "unknown" ? "pathPhaseUnknown" : state === "running" && CheckRun.apart(check) ? "pathPhaseRunning" : this.states[run.state];
+    const checked = ["running", "starting"].includes(state) ? CheckRun.words(check) : "";
     const saved = transition === "pending" ? t("buildMovePending") : transition === "stopping" ? t("buildMoveStopping") : "";
     row.phase = state;
-    row.status = [t(state === "unknown" ? "pathPhaseUnknown" : this.states[run.state]), card].filter(Boolean).join(" · ");
+    row.status = [t(word), checked, card].filter(Boolean).join(" · ");
     // The row's own words of what it takes stay under the group's word of its process, and the limit under one that stands (#653). Of a process
     // nobody can name the row says no figure, and so no words of one.
     row.title = [saved, row.status, run.error, ...(state === "unknown" ? [] : row.usage), ["stopped", "failed"].includes(state) ? row.limit : ""]

@@ -124,7 +124,7 @@ impl<'app> DefaultCellsRetired<'app> {
     }
 
     /// The retirement, once a start: `None` when no slot carries the mark; else the keys of the slots that went and of those kept as
-    /// the operator's cells, and the pools whose rows lost a cable with them.
+    /// the operator's cells, and the pools whose rows remember a deleted model.
     pub fn migrate(app: &'app App) -> Result<Option<Value>, AppError> {
         Self::of(app).run()
     }
@@ -161,7 +161,7 @@ impl<'app> DefaultCellsRetired<'app> {
                 }
             }
         });
-        // A cell that goes takes its cables with it, as a deletion does (`ServerCells::delete_slot`).
+        // Date the last copy’s rows as on a deletion (`ServerCells::delete_slot`).
         let mut pools: Vec<Value> = Vec::new();
         for cell in &gone {
             let followed = CellOutputs::of(self.app).dropped(&cell.key, Some(&cell.host));

@@ -10,11 +10,18 @@ export class NominationAnswers {
     this.opened = new Map();
   }
 
-  /** What is open was asked of one reading of the book. With another mark, answer or lock it is asked for again. */
-  read({ revision, answers }) {
-    const book = JSON.stringify([revision, answers]);
+  /** Edits and a new lock close the answers. Another task finishing leaves this one open. */
+  read({ revision, answers, results }) {
+    const book = JSON.stringify([revision, answers?.lock]);
     if (book !== this.book) this.opened.clear();
     this.book = book;
+    for (const key of this.opened.keys()) {
+      const [person,task] = key.split("/");
+      const mark = results?.[person]?.[task];
+      if (!answers?.kept?.[person]?.includes(task) || mark?.mark === "pending" ||
+          JSON.stringify(mark) !== JSON.stringify(this.results?.[person]?.[task])) this.opened.delete(key);
+    }
+    this.results = results;
   }
 
   /** Whether the text of `person`'s answer to `task` is kept. A viewer is told of none, and sees no button. */

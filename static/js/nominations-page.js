@@ -49,7 +49,10 @@ export class NominationsPage {
       this.doc.getElementById("userChip").hidden = false;
       this.doc.getElementById("userChipName").textContent = me.user + (me.role === "viewer" ? t("userViewerSuffix") : "");
     }
-    this.doc.addEventListener("visibilitychange", () => { if (!this.doc.hidden) this.back(); });
+    this.doc.addEventListener("visibilitychange", () => {
+      if (this.doc.hidden) clearTimeout(this.timer);
+      else this.back();
+    });
     await this.load();
   }
 
@@ -83,8 +86,12 @@ export class NominationsPage {
       if (!this.data) this.root.textContent = t("nominationUnavailable");
       toast(error.message);
     } finally {
-      if (turn === this.serial && this.data && Object.values(this.data.sources).some(s => s.loading)) {
-        this.timer = setTimeout(() => this.load(), 2500);
+      if (turn === this.serial && this.data && !this.doc.hidden) {
+        const { sources, check } = this.data;
+        const busy = Object.values(sources).some(s => s.loading) || ["running","stopping"].includes(check?.state);
+        if (busy || check?.state === "scheduled" || check?.enabled) {
+          this.timer = setTimeout(() => this.load(), busy ? 2500 : 30000);
+        }
       }
     }
   }
@@ -100,7 +107,7 @@ export class NominationsPage {
     api("/api/auth/logout", { method:"POST", body:{} }).finally(() => { this.doc.defaultView.location.href = "/login"; });
   }
 
-  press(action,value) {
+  async press(action,value) {
     if (["answer","answers"].includes(action)) return this.answers.show(value);
     if (!["filter","open","task","mark","dismiss"].includes(action)) {
       const menu = this.root.querySelector(".nm-menu[open]");
@@ -108,7 +115,10 @@ export class NominationsPage {
         menu.open = false;
         menu.querySelector("summary").focus({preventScroll:true});
       }
-      if (this.admin) this.editor.open(action,value);
+      if (!this.admin) return;
+      const starts = action === "check" || (action === "night" && !this.data.check.enabled);
+      if (starts && this.data.answers && !await this.answers.password.ready()) return;
+      this.editor.open(action,value);
       return;
     }
     if (action === "filter") this.mode = value;

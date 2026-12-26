@@ -170,7 +170,10 @@ impl OnDemandSwitch<'_> {
         let under_way = swap.stops_on(card);
         if !under_way {
             let running = view.cell(from).map(|cell| demand.of_cell(cell).running);
-            if !self.app.outputs.heard(since, demand.at) || running.is_some_and(|running| running > 0) || now < swap.pause_until {
+            if !self.closed(view.cell(from), since, demand.at)
+                || running.is_some_and(|running| running > 0)
+                || now < swap.pause_until
+            {
                 return;
             }
             if departing.is_some_and(|cell| cell.unconfirmed) {
@@ -209,7 +212,8 @@ impl OnDemandSwitch<'_> {
 
     /// Finish the departure once the run is gone. When the group moved to another card its work goes on there.
     fn left(&self, view: &GroupView, swap: &mut GroupSwap, card: u32, from: &str, transfer: bool, now: f64) {
-        swap.note(card, json!({"from": from, "to": null, "off": true, "stoppedAt": self.app.now()}));
+        let why = if swap.lanes.get(&card).is_some_and(|lane| lane.for_check) { "check" } else { "off" };
+        swap.note(card, json!({"from": from, "to": null, (why): true, "stoppedAt": self.app.now()}));
         if transfer && let Some(note) = swap.lanes.get_mut(&card).and_then(|lane| lane.note.as_mut()) {
             Coerce::take(note, "error");
         }
@@ -223,6 +227,12 @@ impl OnDemandSwitch<'_> {
         if view.group.on && !view.group.cards().contains(&card) {
             self.move_on(view, swap, from, card, now);
         }
+    }
+
+    /// Whether no new request reaches `cell`, held at `since`, by the proxy's word of `said`. One that runs with a check's passes had them held since
+    /// before it started (#778): the proxy has no word to say of its answers.
+    fn closed(&self, cell: Option<&CellView>, since: f64, said: f64) -> bool {
+        cell.is_some_and(|cell| cell.other_run.is_some()) || self.app.outputs.heard(since, said)
     }
 
     /// A failed stop may have lost its reply. Retry or accept absence only on a report after the attempt.
@@ -240,8 +250,12 @@ impl OnDemandSwitch<'_> {
 }
 
 impl CellView {
-    /// What the last run of this configuration took, independently for the card and the machine.
+    /// What the last run of this configuration took, independently for the card and the machine. Nobody knows what a start with a check's passes takes
+    /// (#778): it gets a card to itself.
     pub(super) fn start_need(&self) -> Room {
+        if self.next_by().is_some() {
+            return Room::default();
+        }
         let measured = self.last_run.get("state").and_then(Value::as_str) == Some("measured");
         let card = self.mover.card_mib.filter(|_| measured);
         Room { card, ram: self.ram_mib() }

@@ -36,7 +36,8 @@ impl Book {
                 if agent {
                     Self::describe(id, n);
                 }
-                n["last"] = json!(changes.iter().rev().find(|c| Change::in_category(c, id)));
+                n["last"] =
+                    json!(changes.iter().rev().find(|c| !Change::in_progress(book, &c["id"]) && Change::in_category(c, id)));
             }
         }
         let scores = Scores::of(book, &people).page();

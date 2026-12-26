@@ -30,7 +30,8 @@ use rules::{AppError, CellId, Coerce};
 use serde_json::{Value, json};
 use shelf::Ask;
 pub use switch::{OnDemandMemory, OnDemandSwitch};
-use view::GroupView;
+pub(crate) use view::GroupView;
+pub(crate) use wishes::Wishes;
 
 mod admission;
 mod after_fall;
@@ -79,6 +80,8 @@ mod turns;
 mod verdicts;
 mod view;
 mod waits;
+mod wish_turn;
+mod wishes;
 mod word;
 
 /// The desk.

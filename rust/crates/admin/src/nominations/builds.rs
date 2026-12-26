@@ -7,7 +7,7 @@ use crate::domain::build_fields::{BuildFields, Field};
 use crate::domain::engine_choices::EnginePins;
 use crate::domain::engine_ids::EngineIds;
 use crate::domain::on_demand::OnDemandGroup;
-use crate::domain::runner::{LayerPasses, PassEngines, Runner, Thinking};
+use crate::domain::runner::{CheckLog, LayerPasses, PassEngines, Runner, Thinking};
 use crate::fleet::cell_talk::CellTalk;
 use crate::store::{base::Document, topology::Topology};
 use net::digest::Sha256;
@@ -59,6 +59,7 @@ impl Builds {
                 "version":current,"thinking":thinking,"auto":auto,"passes":passes,"explicitPasses":explicit,
                 "builtIn":built && passes.is_none(),"passChoices":choices,"buildGone":false});
             build["id"] = Self::key(&build);
+            Self::journal(doc, slot, runner.check_log(&engine, &line).with_env(&config), &mut build);
             builds[id] = build;
         }
         for build in builds.as_object_mut().into_iter().flat_map(|o| o.values_mut()) {
@@ -78,11 +79,29 @@ impl Builds {
         Some(LaunchWords::of(line.commands().ok()?).shell_line())
     }
 
-    /// Evidence used only to distinguish an explicit single pass from an implicit default.
+    /// Keep launch requirements with the internal snapshot, without copying commands or paths.
+    fn journal(doc: &Document, slot: &Value, log: CheckLog, build: &mut Value) {
+        match log {
+            CheckLog::Ordinary => {}
+            CheckLog::OwnFile => build["checkRefusal"] = json!("logFile"),
+            CheckLog::Quiet => {
+                let machine = slot["hostId"].as_str().and_then(|id| Topology::hosts_in(doc)?.get(id));
+                if machine.is_some_and(crate::fleet::start::ScoutVersion::quiet_checks) {
+                    build["quietCheck"] = json!(true);
+                } else {
+                    build["checkRefusal"] = json!("quietScout");
+                }
+            }
+        }
+    }
+
+    /// Launch evidence belongs neither in the book nor in the response.
     pub(super) fn public(build: &Value) -> Value {
         let mut row = build.clone();
         if let Some(fields) = row.as_object_mut() {
             fields.shift_remove("explicitPasses");
+            fields.shift_remove("quietCheck");
+            fields.shift_remove("checkRefusal");
         }
         row
     }
@@ -99,7 +118,7 @@ impl Builds {
 }
 
 impl Book {
-    fn same_build(person: &Value, build: &Value) -> bool {
+    pub(super) fn same_build(person: &Value, build: &Value) -> bool {
         ["file", "engine", "thinking"].iter().all(|k| person[*k] == build[*k])
     }
 

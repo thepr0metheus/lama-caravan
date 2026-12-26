@@ -101,6 +101,18 @@ PINS = [
         "another_assembly_of_the_model_began": "down", "nobody_knows_when_they_were_read": "down"}''',
      "Маленькая модель встала раньше, чем страница снова спросила группы (раз в 5 с): она «встаёт», а не «уступает карту» (#772)"),
 
+    # The scout says that it runs, the group holds it, and only the check is answered by it.
+    ("a_check_has_the_card", "",
+     '''(() => { const seen = (check, said = {}, over = {}, word = "running") => look({ ...member(word, { goes: { card: 1, reason: "free" }, check, ...said }), ...over }), passes = 3;
+          return { nobody_asks: seen({ passes }), with_no_loop: seen({ passes: 0 }), loads: seen({ passes }, {}, {}, "starting"),
+            asked_by_the_group: seen({ passes }, { queue: { waiting: 1, waitingSince: 990, running: 0 } }), asked_by_the_monitor: seen({ passes }, {}, { waiting: ["out:mm:a"] }),
+            gives_way: seen({ passes }, {}, { said: read(group([cell("a", { check: { passes } })], lane({ state: "leaving", holders: [{ cellId: "a", since: 900 }] }))) }),
+            its_saved_line_is_refused: seen({ passes }, { mark: "failed", waits: { reason: "failed", error: "x", retryAt: null } }),
+            as_it_is_saved: seen({ passes: null }, { mark: "open", goes: { card: 1, reason: "on" } }) }; })()''',
+     '''{"nobody_asks": "held", "with_no_loop": "held", "loads": "held", "asked_by_the_group": "ask", "asked_by_the_monitor": "ask", "gives_way": "held",
+        "its_saved_line_is_refused": "dead", "as_it_is_saved": "live"}''',
+     "На карте идёт проверка номинаций со своим числом повторов: запросам она не отвечает и сразу уступает. Модель «заглушена», запрос её поднимет, а не «уступает карту» всю проверку (#778)"),
+
     ("group_switched_off", "",
      '''({ stands: look(member("running", { mark: "off" }, { on: false })), loads: look(member("starting", { mark: "off" }, { on: false })),
           stopped: look(member("stopped", { mark: "off" }, { on: false })), failed: look(member("failed", { mark: "off" }, { on: false })),

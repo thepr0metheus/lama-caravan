@@ -7,6 +7,7 @@ import { AliasSettings } from "./alias-settings.js";
 import { BuildIdGrid } from "./build-id-grid.js";
 import { CELL_CHAT } from "./cell-chat.js";
 import { CELL_LOG } from "./cell-log.js";
+import { CheckRun } from "./check-run.js";
 import { NewCellDefaults } from "./cell-defaults.js";
 import { SetOnEngine } from "./launch-sets.js";
 import { Qwen4Build } from "./cell-config.js";
@@ -900,8 +901,7 @@ export class MachineBuild {
     const details = cell.details || null;
     const switches = this.switches({ canStart, inspection, where });
     const planned = !!this.plan?.on && this.plan.cellId === id;
-    const running = MachineMap.phase(server) === "running";
-    const held = MachineMap.groupOf(MachineMap.phase(server)) === "holds";
+    const stage = MachineMap.phase(server), running = stage === "running", held = MachineMap.groupOf(stage) === "holds";
     // One of a switched-on on-demand group is written to while it stands: the caravan puts it on its card for the message (issue #746).
     const member = !!CELL_CHAT.talk(id), writes = member && !running && !!details?.chat;
     const unsaid = t("pathCellUnsaid");
@@ -921,7 +921,7 @@ export class MachineBuild {
       number: t("machineCellIdWord", { id }), numberTip: t("machineCellIdTip"), tools: details ? details.moreHtml() : "",
       fix: switches.fix, power: switches.power,
       // A stopped one says since when (issue #158): the list's word on it, by the one rule its row says it by (MachineMap.lastStopOf).
-      phase: PathPhase.ofCell({ power: switches.power, planned, reason: cell.reason || "", where, since: facts.lastStop ? facts.lastStop.since() : "" }),
+      phase: PathPhase.ofCell({ power: switches.power, planned, reason: cell.reason || "", where, since: facts.lastStop?.since() || "", check: CheckRun.words(server?.check) }),
       nodes: {
         model: { words: String(inspection.name || "") || unsaid, done: !!inspection.name },
         engine: this.engineStep(cell, server),

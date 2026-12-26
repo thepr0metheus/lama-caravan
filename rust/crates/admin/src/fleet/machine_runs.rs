@@ -121,6 +121,13 @@ impl<'app> MachineRuns<'app> {
         }
     }
 
+    /// The runs of `cell` of machine `host` that went on in the last `seconds`, whether they do still or are over: a report that comes so late names one.
+    pub(crate) fn lately(&self, host: &str, cell: &str, seconds: i64) -> Vec<Run> {
+        let mut runs = self.journal.read(host, self.now - seconds).runs;
+        runs.retain(|run| run.cell == cell);
+        runs
+    }
+
     /// What changes with everything the strips of machine `host` draw — a run that began or ended, what an assembly of it is called — and with
     /// every start of the controller: a page that holds another one asks for the day again. It is compared, and never read.
     pub fn revision(app: &App, host: &str) -> String {

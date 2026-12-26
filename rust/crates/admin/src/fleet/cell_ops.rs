@@ -4,12 +4,13 @@ use super::engine_cells::EngineCellFit;
 use super::on_demand::OnDemandGroups;
 use super::ram_plan::peak::PeakWarning;
 use super::scout::ScoutCall;
-use super::server_cells::{BuildSave, ServerCells};
+use super::server_cells::{BuildSave, ServerCells, VariantRun};
 use super::set_provenance::SetProvenance;
 use super::start::ScoutStart;
 use crate::app::App;
+use crate::cloud::replacements::{PoolChanges, Replacements};
 use crate::domain::build_fields::{BuildFields, Field};
-use crate::domain::runner::RunnerDefaults;
+use crate::domain::runner::{OtherPasses, RunnerDefaults};
 use crate::paths::HostIds;
 use crate::status::StatusDesk;
 use crate::store::topology::Topology;
@@ -99,9 +100,7 @@ impl<'app> CellOps<'app> {
 
     fn slot_by_id(&self, id: String) -> Result<(String, String, Value), AppError> {
         let slot = self.app.admin.change(|doc| Topology::of(doc).find_slot(&id).cloned());
-        let Some(slot) = slot else {
-            return Err(AppError::with_status(format!("no cell {id}"), 404));
-        };
+        let slot = slot.ok_or_else(|| AppError::with_status(format!("no cell {id}"), 404))?;
         let host_id = Coerce::stripped(slot.get("hostId"));
         if host_id.is_empty() {
             return Err(AppError::with_status(format!("cell {id} has no machine"), 500));
@@ -111,6 +110,15 @@ impl<'app> CellOps<'app> {
         Ok((id, host_id, slot))
     }
 
+    fn build_host(body: &Value, missing: &str) -> Result<String, AppError> {
+        let host_id = Coerce::stripped(body.get("hostId"));
+        if host_id.is_empty() {
+            return Err(AppError::new(missing));
+        }
+        ServerCells::refuse_controller_host(&host_id)?;
+        Ok(host_id)
+    }
+
     /// A persistent cell declared by hand, so that a cable can attach to it before the server runs: a new id on the machine named.
     pub fn slot_add(&self, body: &Value) -> Result<Value, AppError> {
         let cells = ServerCells::of(self.app);
@@ -118,11 +126,7 @@ impl<'app> CellOps<'app> {
             let result = cells.reserve(body)?;
             return Ok(json!({"ok": true, "slot": result.get("cell"), "cell": result.get("cell")}));
         }
-        let host_id = Coerce::stripped(body.get("hostId"));
-        if host_id.is_empty() {
-            return Err(AppError::new("hostId is required"));
-        }
-        ServerCells::refuse_controller_host(&host_id)?;
+        let host_id = Self::build_host(body, "hostId is required")?;
         let moved = super::ram_plan::train::Train::for_save(self.app, body, &host_id)?;
         let body = moved.as_ref().unwrap_or(body);
         let id = cells.fresh_id()?;
@@ -134,9 +138,14 @@ impl<'app> CellOps<'app> {
 
     /// A slot deleted: its autostart first, then its record, then its server if one runs.
     pub fn slot_delete(&self, body: &Value) -> Result<Value, AppError> {
+        let answers = Replacements::for_deletion(self.app, &[ServerCells::asked_id(body)?], body)?;
+        self.delete_answered(body, &answers)
+    }
+
+    pub(crate) fn delete_answered(&self, body: &Value, answers: &PoolChanges) -> Result<Value, AppError> {
         let (id, host_id, _) = self.asked_slot(body)?;
         let autostart = CellAutostart::of(self.app).forget(&host_id, &id);
-        let removed = ServerCells::of(self.app).delete_slot(&id);
+        let removed = ServerCells::of(self.app).delete_answered(&id, answers);
         let saved = self.app.admin.save();
         drop(ScoutStart::of(self.app).stop(&json!({"hostId": host_id, "cellId": id})));
         saved.map_err(|error| AppError::with_status(format!("could not save deletion of {id}: {error}"), 500))?;
@@ -170,11 +179,7 @@ impl<'app> CellOps<'app> {
 
     /// Existing cell with the same launch on this host, if any (#110, #122), on the engine ID the body names or a save keeps it on (#724).
     pub fn same_assembly(&self, body: &Value, board: &str) -> Result<Value, AppError> {
-        let host_id = Coerce::stripped(body.get("hostId"));
-        if host_id.is_empty() {
-            return Err(AppError::new("hostId is required"));
-        }
-        ServerCells::refuse_controller_host(&host_id)?;
+        let host_id = Self::build_host(body, "hostId is required")?;
         let config = self.kept_config(body, board)?;
         let same = ServerCells::of(self.app).same_assembly(&host_id, &config, body.get("values"), body.get("engineId"))?;
         Ok(json!({"ok": true, "hostId": host_id, "cellId": same}))
@@ -213,11 +218,7 @@ impl<'app> CellOps<'app> {
             let (id, host_id, _) = self.slot_by_id(id)?;
             return Ok(SaveTarget { id, host_id, named: true, recovery });
         }
-        let host_id = Coerce::stripped(body.get("hostId"));
-        if host_id.is_empty() {
-            return Err(AppError::new("hostId or cellId is required"));
-        }
-        ServerCells::refuse_controller_host(&host_id)?;
+        let host_id = Self::build_host(body, "hostId or cellId is required")?;
         Ok(SaveTarget { id: ServerCells::of(self.app).fresh_id()?, host_id, named: false, recovery: None })
     }
 
@@ -286,6 +287,15 @@ impl<'app> CellOps<'app> {
 
     /// Stops made as part of a swap or restart do not cancel the restart itself.
     pub(crate) fn act(&self, body: &Value, by_hand: bool) -> Result<Value, AppError> {
+        self.acted(body, by_hand, None)
+    }
+
+    /// Starts cell `id` as its on-demand group starts it, with `other` passes than its build's own: the start of a check of the nominations (#778).
+    pub(crate) fn start_passes(&self, id: &str, other: &OtherPasses) -> Result<Value, AppError> {
+        self.acted(&json!({"cellId": id, "action": "start"}), false, Some(other))
+    }
+
+    fn acted(&self, body: &Value, by_hand: bool, other: Option<&OtherPasses>) -> Result<Value, AppError> {
         let action = Coerce::stripped(body.get("action")).to_lowercase();
         if !matches!(action.as_str(), "start" | "stop" | "restart" | "enable" | "disable") {
             return Err(AppError::new("action must be start, stop, restart, enable, or disable"));
@@ -297,10 +307,13 @@ impl<'app> CellOps<'app> {
         let _turn = manual.as_ref().map(|lock| lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         let (id, host_id, slot) = self.slot_by_id(id)?;
         ServerCells::refuse_controller_host(&host_id)?;
+        // Whoever presses it wants the build as it is saved, or none of it: a check of it is over (#778), once nothing refuses the press.
+        let check_over = || by_hand.then(|| self.app.on_demand.wishes.over(&id, "hand"));
         let start = ScoutStart::of(self.app);
         let answered = |result: Value| json!({"ok": Coerce::truthy(result.get("ok")), "hostId": host_id, "cellId": id, "action": action, "result": result});
         let stop_body = json!({"hostId": host_id, "cellId": id});
         if action == "stop" {
+            check_over();
             let stop = || start.stop(&stop_body);
             let result = if by_hand { super::engine_moves::EngineMoves::of(self.app).stop_by_hand(&id, stop)? } else { stop()? };
             if by_hand && Coerce::truthy(result.get("ok")) {
@@ -328,7 +341,10 @@ impl<'app> CellOps<'app> {
         if matches!(action.as_str(), "enable" | "disable") {
             return Ok(answered(start.autostart(&start_body, action == "enable")?));
         }
-        match self.launch((&host_id, &id), &start_body, &slot, action == "restart")? {
+        check_over();
+        // The run of a check is none of the build's: a person's start takes its place, where the machine would say that the cell runs already.
+        let again = action == "restart" || (by_hand && VariantRun::kept(&slot).is_some());
+        match self.launch((&host_id, &id), (&start_body, other), &slot, again)? {
             Launch::Asked(started) => Ok(PeakWarning::beside(answered(started), peak)),
             Launch::StillRuns(refusal) => Ok(answered(refusal)),
         }

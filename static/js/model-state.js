@@ -8,6 +8,7 @@
 //
 // What is not known is a look of its own, never a stopped model: a machine that is silent, a machine that says nothing of the model, and the groups of
 // a machine nobody could read — then a model that stands is still known to stand.
+import { CheckRun } from "./check-run.js";
 import { t } from "./i18n.js";
 import { OnDemand } from "./on-demand.js";
 
@@ -53,6 +54,8 @@ export class ModelState {
     if (group.on === false) return word === "running" || starts ? "ending" : "goff";
     // The groups may say it a moment before the board does (issue #761).
     if (reason === "silent") return "lost";
+    // On its card runs a check of the nominations, which answers no request and leaves for one at once: to those it is a parked model (#778).
+    if (CheckRun.apart(cell.check) && cell.mark !== "failed") return this.waits || group.queue(cell)?.waiting > 0 ? "ask" : "held";
     if (reason === "leaving" || this.leavesItsLane) return "down";
     if (word === "running" && cell.mark !== "failed") return this.standing;
     // It stays failed until it stands: the controller keeps the reason through the next try too.

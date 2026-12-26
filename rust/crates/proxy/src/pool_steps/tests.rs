@@ -206,7 +206,7 @@ impl Stand {
 
 #[test]
 fn each_row_that_cannot_serve_says_why() {
-    let cases: [(Value, &[&str], &str, &str); 11] = [
+    let cases: [(Value, &[&str], &str, &str); 13] = [
         (json!({"id": "r", "accountId": "key", "model": "m", "enabled": false}), &[], "disabled", "refused 429"),
         (on_account("r", "key", "m"), &["row:r"], "tried", "refused 503"),
         (on_account("r", "out", "m"), &[], "credential_missing", "refused 503"),
@@ -214,6 +214,8 @@ fn each_row_that_cannot_serve_says_why() {
         (on_account("r", "key", "m"), &["key"], "upstream_refused", "refused 503"),
         (on_account("r", "listed", "m"), &[], "model_unavailable", "refused 503"),
         (json!({"id": "r"}), &[], "not_connected", "refused 503"),
+        (json!({"id":"r","output":"mm:nothing-here","deletedAt":10}), &[], "model_deleted", "refused 503"),
+        (json!({"id":"r","output":"mm:free","deletedAt":10}), &[], "model_deleted", "refused 503"),
         (on_machine("r", "nothing-here"), &[], "output_missing", "refused 503"),
         (on_machine("r", "still"), &[], "stopped", "refused 503"),
         (json!({"id": "r", "output": "mm:free", "enabled": false}), &[], "disabled", "refused 429"),
@@ -570,6 +572,14 @@ fn whether_a_request_can_go_on_is_asked_without_a_word_recorded() {
     assert_eq!(stand.steps.snapshot()["events"], json!([]));
     let nothing = Stand::new(json!([{"id": "r"}]));
     assert!(!nothing.can_go_on(false));
+}
+
+#[test]
+fn a_deleted_row_does_not_interrupt_a_response() {
+    let goes_on = br#"{"previous_response_id": "resp_1"}"#;
+    let one = Stand::new(json!([{"id": "gone", "output": "mm:nothing-here", "deletedAt": 10}, on_account("b", "key", "m")]));
+    assert!(matches!(one.resolve_on(CHAT, b"{}", &[]).0, RowChoice::Cloud(_)), "the condition: a plain request is served");
+    assert!(matches!(one.resolve_on(CHAT, goes_on, &[]).0, RowChoice::Cloud(_)), "one row serves, as with an open row beside it");
 }
 
 #[test]

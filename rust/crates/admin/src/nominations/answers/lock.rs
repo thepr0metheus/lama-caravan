@@ -55,7 +55,6 @@ impl Lock {
     }
 
     /// `said` in a box of its own, with what it was shut for. No password is needed, and the box does not open without one.
-    #[cfg(test)]
     pub(super) fn boxed(&self, purpose: &str, said: &Value) -> Result<String, Refusal> {
         let words = json!({"for": purpose, "said": said}).to_string();
         let sealed = self.open.seal(&mut OsRng, words.as_bytes()).map_err(|_| Refusal::unshut("the words"))?;

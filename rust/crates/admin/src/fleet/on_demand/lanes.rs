@@ -19,7 +19,7 @@ impl Lane {
     /// Lets go of the swap under way with nothing said of it: the rule gives the card anew. But for one whose stop is under way: its machine stops it
     /// all the same, and it stays held until then.
     pub(super) fn settle(&mut self) {
-        (self.idle, self.gone_since) = (None, None);
+        (self.idle, self.gone_since, self.for_check) = (None, None, false);
         self.stopped.clear();
         (self.phase, self.began) = match &self.stopping {
             Some(stop) => (SwapPhase::Leaving { from: stop.cell.clone(), since: stop.asked_at }, self.began),

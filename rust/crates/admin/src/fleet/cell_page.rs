@@ -139,7 +139,7 @@ impl<'app> CellPages<'app> {
         let runners = &self.app.runners;
         let found: Vec<Result<RunningCell, AppError>> = self.app.admin.read(|doc| {
             let named = Self::pages_in(doc, runners).filter(|(_, page)| page == name);
-            named.map(|(id, _)| RunningCell::in_doc(doc, id)).collect()
+            named.map(|(id, _)| RunningCell::for_people(doc, id)).collect()
         });
         if found.is_empty() {
             return None;
@@ -148,7 +148,7 @@ impl<'app> CellPages<'app> {
     }
 
     /// The way to the one running cell of `found`, the cells that name the page, or why there is none. A cell runs when the document
-    /// says so (`RunningCell::in_doc`), whether or not a way to it can be made: two running cells are refused before a way to either is
+    /// says so (`RunningCell::for_people`), whether or not a way to it can be made: two running cells are refused before a way to either is
     /// made, and the way is made for the one alone, so a machine that has not said its scout's address hides no second cell of the
     /// name (the review of !1209, R2-I2).
     fn one_of(&self, name: &PageName, found: Vec<Result<RunningCell, AppError>>) -> Result<(CellDoorway, String), AppError> {

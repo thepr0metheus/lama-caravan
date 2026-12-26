@@ -23,6 +23,11 @@ assert.equal(all.row("code").best.participant,"b");
 assert.equal(all.row("code").same,1);
 assert.equal(all.row("code").passed,2);
 assert.equal(all.row("front").external.length,1);
+// The external-only row has no tasks. Select its representative by all local tasks.
+const dup = new NominationList({...data,models:{d:1,c:1,a:1,b:1},
+  sources:{outside:{numbers:{d:99,c:36,a:36,b:36},ratings:{a:1412}}},
+  scores:{...data.scores,all:{...row,scores:[{participant:"a",asked:2},{participant:"c",asked:0}]}}},"all");
+assert.deepEqual(dup.row("front").external,[{id:"a",number:36,rating:1412}]);
 assert.equal(all.people.length,5);
 assert.deepEqual(list("plain").people.map(p=>p.id),["a","c"]);
 assert.deepEqual(list("repeat").people.map(p=>p.id),["b","e"]);
@@ -98,6 +103,46 @@ import { PasswordMemory } from "./static/js/password-memory.js";
   assert.equal(gone,1,"a password forgotten leaves no timer behind");
 }
 console.log("The password is remembered by the clock OK");
+globalThis.window = globalThis.document = { addEventListener(){} };
+// Importing the dialog also loads the board. No periodic canvas updates in this document.
+globalThis.setInterval = () => 1;
+globalThis.MutationObserver = class { observe(){} };
+globalThis.localStorage = { getItem:()=>null };
+const {NominationAnswers} = await import("./static/js/nomination-answers.js");
+const {NominationCheck} = await import("./static/js/nomination-check.js");
+const {NominationWindow} = await import("./static/js/nomination-window.js");
+const {t} = await import("./static/js/i18n.js");
+{
+  const a = Object.create(NominationAnswers.prototype); a.opened = new Map();
+  const book = {revision:2, answers:{lock:"fixture",kept:{p:["a"]}},results:{p:{a:{mark:"yes"}}}};
+  a.read(book);
+  a.opened.set("p/a",{text:"Pine"});
+  a.read({...book,answers:{lock:"fixture",kept:{p:["a","b"]}},results:{p:{...book.results.p,b:{mark:"yes"}}}});
+  assert(a.opened.has("p/a"),"another mark should not close an open answer");
+  a.read({...book,results:{p:{a:{mark:"no"}}}});
+  assert(!a.opened.has("p/a"),"a second attempt replaced this mark");
+  a.opened.set("p/a",{text:"Cedar"});
+  a.read({...book,answers:{lock:null,kept:{}}});
+  assert.equal(a.opened.size,0);
+}
+{
+  const data = {participants:{p:{id:"p"}},nominations:{},check:{state:"done",done:9,total:11,skipped:2,offers:{p:{missed:{model:2}}}}};
+  const check = new NominationCheck({data,page:{admin:false},words:{person:()=>"Elm"}});
+  assert.equal(check.minutes(190*60),"3 h 10 min");
+  assert.match(t("nomEstimate",{n:1,k:1,time:"3 min"}),/^1 participant × 1 task,/);
+  assert.match(check.bar(), /9 of 11/);
+  assert.match(check.bar(), /Elm.*2/);
+  assert.match(check.reasonsFor("p").join(" "), /2 tasks/);
+  Object.assign(data.check,{state:"running",waiting:true});
+  assert.match(check.bar(), /Waiting for the card/);
+  for (const error of ["hand","changed","over","book","worker"]) {
+    Object.assign(data.check,{state:"failed",error});
+    assert.equal(check.bar().split("Check interrupted by an error").length,3);
+  }
+  const completed={post:async()=>{throw {status:409}},page:{data,load:async()=>{}},box:{close(){}}};
+  await NominationWindow.prototype.checkCommand.call(completed,{action:"stop"});
+}
+console.log("Independent check progress and answer display OK");
 """
 if __name__ == "__main__":
     node = find_node()

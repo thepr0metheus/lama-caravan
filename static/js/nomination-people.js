@@ -54,13 +54,14 @@ export class NominationPeople {
   line(p,plus,heading) {
     const overall = this.data.scores.all, s = overall?.scores.find(s => s.participant === p.id);
     const result = s?.asked ? this.w.ratio(s) + (s.stale ? this.editor.rows.stale(overall,p) : "") : t("nomUntested");
+    const reasons = this.editor.rows.check.reasonsFor(p.id).map(line => "<br>"+line).join("");
     const badge = this.w.badge(p,true);
     const name = heading === p.name ? "" : `<b>${esc(p.name)}</b>`;
     const label = esc(t("nomShortName")+" · "+p.name);
     return `<div class="nm-human" data-person="${esc(p.id)}">
       ${this.button("toggle","",p.id,`role="switch" aria-checked="${!p.hidden}" aria-label="${esc(t(p.hidden ? "nomShow":"nomHide")+" "+p.name)}"`)}
       <button type="button" data-t="nom-rename" data-do="rename" data-value="${esc(p.id)}" title="${label}" aria-label="${label}">${name}${heading ? badge : ""}</button>${heading ? "" : badge}
-      <small>${esc(this.w.facts(p))}</small><small>${result}</small>${plus}</div>`;
+      <small>${esc(this.w.facts(p))}${reasons}</small><small>${result}</small>${plus}</div>`;
   }
 
   same(p,b) { return p.engine === b.engine && p.file === b.file && p.thinking === b.thinking; }

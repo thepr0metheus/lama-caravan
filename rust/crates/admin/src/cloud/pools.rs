@@ -149,12 +149,22 @@ impl<'app> PoolDesk<'app> {
         Self::pool_seen(data, pool_id, None)
     }
 
+    /// The settings an operator edits. A report may fill in a model name while the page is open.
+    pub(super) fn editable(pool: &Value) -> Value {
+        let mut copy = pool.clone();
+        for row in copy.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten() {
+            Coerce::take(row, "outputName");
+            Coerce::take(row, "deletedAt");
+        }
+        copy
+    }
+
     /// The pool of an edit made from what a page shows: `seen` is the version the page was shown (`revision` of `PoolDesk::state`). A pool
     /// that says something else now is refused, and so is one that is gone; an edit that names no version is made on what is stored.
     pub(super) fn pool_seen(data: &Value, pool_id: &str, seen: Option<&Value>) -> Result<Value, AppError> {
         let pools = CloudPools::new(data, None);
         let stored = pools.get(pool_id);
-        if StaleCopy::is_other(stored, seen) {
+        if StaleCopy::is_other(stored.map(Self::editable).as_ref(), seen) {
             let name = stored.map_or_else(|| pool_id.to_string(), |pool| Coerce::text(pool.get("name")));
             return Err(StaleCopy::to_make_again(&format!("rows and settings of the pool {name}")));
         }
@@ -166,7 +176,7 @@ impl<'app> PoolDesk<'app> {
         let word = |key: &str| Coerce::text(row.get(key));
         let cabled = match row.get("kind").and_then(Value::as_str) {
             Some("account") => format!("{} of {}", word("model"), word("accountId")),
-            Some("output") => word("output"),
+            Some("output") => row.get("outputName").and_then(Value::as_str).unwrap_or("unknown model").to_string(),
             _ => "no model".to_string(),
         };
         format!("{} ({cabled})", word("id"))

@@ -201,7 +201,8 @@ line when a file stops reading and one when it reads again.
   when it is made. While the pools' file alone does not read, the machines' models, the engines and the marks are written at once, each router keeps
   the rows of the pools it holds, and those of the repaired file are written once it reads (`Owed::Pools`).
 - **Nobody is stopped or started by a mark the file does not hold** (`RouterOutputs::stand`): the groups and the engines' moves wait, see "On demand".
-- **A build deleted while the pools' file does not read leaves its row in the pools** (`CellOutputs::dropped`): a person takes it out.
+- **A build deleted while the pools' file does not read leaves its row in the pools** (`CellOutputs::answered`). The preview reports unknown pools.
+  An explicit replacement is refused before deletion. Deleting without a replacement leaves the unread file alone.
 - **The rewrites of a start** (`startup.rs`) are refused with the rest, one line each, and run at the next start.
 - **It is over as soon as the file reads**, with no start, or when a settings file is loaded that has this part: `TurnedFile::replace` and
   `CredentialVault::replace` are the one write over it and keep it beside first (`Unreadable::kept`). `stillUnread` names every part of the four that a load leaves unread.
@@ -1364,6 +1365,51 @@ Key functions: `hf_get_benchmarks`, `hf_get_aa_scores`, `hf_get_reference_models
 inverse edits. A request that carries a model's answer is refused. A write based on an outdated revision returns 409.
 See [agent access](agent-access.md) for rights, operations and limits.
 
+**Model checks (#778).** Administrators use `POST /api/nominations/check`. Use `action: start` with the current
+`revision`, a list of `participants`, either a list of `nominations` or a single `task`, and `when` set to `now` or
+`night`. Use `action: stop` with the current check `number`, or `action: night` with a boolean `enabled`.
+The human GET includes `check`. The agent API has no check controls. The book stores the queue by ID and commits
+each mark with its progress. Consecutive marks share a history entry until a person or agent edits the book.
+The next mark begins another entry so undo respects the order of edits. While a run is active, the category
+shows the last change other than the run's current entry. Automatic marks advance `check.done` without changing
+the edit `revision`. Use the history entry's `id` for undo. A failed question leaves the previous mark alone.
+The check moves on to the next participant after three consecutive failures to answer. The page reports
+`check.skipped` and `check.offers[participant].missed`, counts by reason. A restart ends an interrupted run with `restarted`. A scheduled run retains its queue.
+
+The local window opens at 02:00 and closes at 07:00. Daily runs select each participant’s own missing marks,
+including tasks marked `skip`. A mark entered while a daily task waits removes that task from the queue.
+A run requested for all tasks replaces existing marks. The next night therefore picks up work left by a stop or a restart.
+Only visible participants with matching text builds in active on-demand groups can run. The switch hears a check
+only when the group's real queues are empty. Another model's demand cancels an answer and the task is retried.
+The book records the group’s residents and the cell requested for the check before its first start.
+While the book holds a group, it still serves requests but skips automatic starts without a request.
+After a stop, completion or controller restart, the check restores the former residents even on an empty card.
+A running or queued request or a different model starting or running prevents restoration. After a restart,
+the controller waits for each enabled group’s first report until the machine falls silent, then skips that machine.
+The page shows `check.waiting` while the card is unavailable. Only an idle group can time out after 600 seconds.
+Three seconds after an answer the worker checks the switch again before accepting the result.
+On a transport or model error it also requests a fresh machine report. A confirmed crash retries the
+same task once. Two crashes on one task count as one failure. Live requests never spend this retry. A failed book write delays the next attempt by 30 seconds.
+The 300-second timer starts after sending the question. Only the question enters the user message.
+The last non-empty line must be `ANSWER:` followed by the reference value. A missing or empty line is a
+`format` mark. A task with a judging rule alone requires the answer store and gets a `pending` mark.
+The worker skips tasks with neither a reference nor a rule. It commits the mark and progress first, marks any
+previous text as superseded, then asks the answer store to keep the new text. A failed write leaves the mark
+and sets `check.offers[participant].refused`. The next daily run retries pending marks only when both the current text
+and judges’ scores are absent. Forgetting a password leaves the scores in place.
+The group grants a temporary run only while live requests allow it. Once released, a build starts with its saved settings.
+
+**Engine output during checks.** The runner identifies engines that print parts of a conversation and builds
+that request verbose output, including `-lv`, `--verbosity`, `--log-verbose` and `LLAMA_ARG_LOG_VERBOSITY`.
+A file or directory opened by the engine itself, including `--log-prompts-dir` and `LLAMA_ARG_LOG_FILE`, precludes checks. The switch replaces an ordinary resident with a temporary process even if the
+number of passes stays the same. The controller sends `quietCheck: true` only for this launch. The scout
+writes one notice to the run log and disconnects both output streams. To diagnose a failed load, start the
+build normally. The next ordinary start and the saved boot command keep their usual logging settings.
+
+The offer gives `logFile` for known options that tell the engine to open a log file itself. It gives
+`quietScout` if a quiet run needs a newer scout or the version is unknown. Ordinary runs need no upgrade.
+Check any custom command for additional output destinations before using private tasks.
+
 **One name.** `naming.rs` decides whose scores a model can carry. Check the folder's repository and each base
 on the way in this order, up to two steps away.
 
@@ -1589,11 +1635,11 @@ first, switched on when either was (`recable`); a port no machine lists, or two
 list, stays. `renames(before, after)` follows a model renamed between two reports
 of its machine: one the entry no longer lists whose every port now carries one
 other name. The file is copied before each rewrite (`.bak-machine-rows-<stamp>`,
-the newest 10 kept) and the log names each row moved. `sole_model(host, port)` is
-the model whose only copy a cell is: `CellOutputs.drop` takes its rows' cables with
-the cell's. `MachineCells.of` tells the scout each cell's runner as this controller
+the newest 10 kept) and the log names each row moved. A report fills in `outputName`, follows a rename and
+clears `deletedAt` on a returning model. A report that changes nothing makes no copy and writes nothing.
+`MachineCells.of` tells the scout each cell's runner as this controller
 names it (`runner_id`): copies are cells of one runner (scout 2.39).
-Key functions: `listed`, `owners`, `renames`, `recable`, `run`, `heard`, `sole_model`.
+Key functions: `listed`, `owners`, `renames`, `recable`, `run`, `heard`, `RowNames::fill`.
 
 ## `fleet/machine_cells.rs`
 
@@ -2545,9 +2591,8 @@ Owns: the `serverSlots` records inside admin state.
 Key functions: `server_slot_key`, `next_server_cell_port`, `used_server_cell_ports`,
 `assert_server_cell_port_available`, `upsert_server_slot`, `reserve_server_cell`,
 `move_server_cell`, `delete_server_slot`, `refuse_controller_host`, `reassign_server_slot_port`
-(fleet-wide free check). Every name of a cell — the routers' references, the pools' rows —
-follows it on a port move, a swap and a start on another port (`move_server_cell`), and a
-deleted cell's rows lose their cable (`fleet/cell_outputs.rs`).
+(fleet-wide free check). A pool row follows the machine's model across a change of port.
+Moving all its assemblies to another machine moves the row to the new output. If a copy stays, so does the row.
 
 `KeptCells` (1.3.504, `fleet/server_cells/kept.rs`) makes a slot of each cell a scout keeps that the controller lacks. A stopped cell
 is drawn from its slot alone — the scout drops a stopped cell from its report — and a controller that
@@ -2685,12 +2730,21 @@ ports with another (`move`, `swap`, 1.3.499). A cell has a port only while it ru
 steps 2–3): it is no output, there is nothing to move or swap, and the port picker is gone. A pool's row names the machine's
 model (`mm:<hash>`) instead; a row of before that named `srv:<port>` names the cell `c<port>`, and `MachineRows` cables it to that
 cell's model (`fleet/machine_rows.rs`).
-`dropped(id, host_id)` — a cell deleted — takes the rows of its machine's model when it was that model's only
-copy (1.3.655, `MachineRows.sole_model`): a row still naming the model would wait for a model that is gone. Each file is followed
-on its own; one that cannot be written is named in the answer (`notFollowed`) and in the log. An engine's model (`eng:<id>`) is
-named by its machine, engine and model, and is not followed.
-Owns: nothing in memory.
-Key names: `CellOutputs` (`dropped`).
+A row keeps its output and the reported model name (`outputName`). The controller learns the name when
+the row is connected and when the machine reports. At startup it fills in names for older files, keeping a
+copy beside the file before writing. The pool revision covers editable settings only. A name or deletion
+timestamp supplied by the server cannot invalidate a pending reorder.
+
+`CellOutputs` groups copies by machine and model before the assemblies change. It reads the reports and
+falls back to the saved assembly before the first report and for a disconnected machine. The settings lock is released before writing
+the pools file. A late report cannot bring a deleted assembly back.
+
+`POST /api/pools/replacements` reads the affected pools and possible replacements without changing files.
+`Replacements` checks the choices again before removing the first assembly or file. With no answer,
+`CellOutputs::answered` stamps `deletedAt` in epoch seconds on the last copy's rows. Other answers remove
+the rows or replace them in place, keeping the upper row of a duplicate. Only a successful deletion of the
+last copy changes the rows. `POST /api/pools/replace` checks the missing row and target again before
+applying a later choice to one or all pools. See [Pools](pools.md#when-the-last-assembly-goes).
 
 ## `fleet/clients.rs`, `fleet/reports.rs`, `fleet/reports/`, `fleet/scout.rs`, `fleet/start.rs`, `fleet/llama_node.rs`, `fleet/backups.rs`
 
@@ -3187,6 +3241,78 @@ machine for its report (`FleetReads::pull_after`): a cell is asked only once a r
 Owns: the list of messages, in memory.
 Key names: `PageMessages`, `Talking`, `MessageEnd`, `RefusedWhy`, `PageTalk`, `Demand` (`of_cell`, `of_page`).
 
+## `nominations/variant.rs`, `fleet/on_demand/wishes.rs`, `fleet/on_demand/wish_turn.rs`, `fleet/server_cells/variant_run.rs`
+
+A participant of a nomination may be a build with another number of passes through its model's layers (loop). A check starts the saved build with that
+number (#778): the settings saved stay, no second build is made, and once the check is over the next start goes by the saved line.
+
+**The door of a check** is `Variant`: `start`, `start_saved`, `ready`, `end`, `restore`. Its module's comment is the contract, with every word a refusal has. A build
+whose file loops by itself, on an engine that reads no count, is one participant whatever number is asked.
+
+**The number on the line.** `domain/runner/passes.rs` writes it where it reads it: in place of the count the saved line holds, by the switch of the engine
+(`Runner::passes_role`), by the word of the model's file (`Runner::pass_words`), else `--loop-passes`. A start with a number is `CellOps::start_passes`. The
+line it would be asked with is read back first, and a line that does not say the number is refused, so a check never runs with the saved number under
+another's name.
+
+**Whose run it is.** A machine cannot tell a check's run from a run of the build, for the cell is one. `VariantRun` keeps it in the build's slot
+(`variantRun`), on the disk before the machine is asked. The record is bound to one process. Another one that comes later than 80 s after the asking, and after the
+start of that process, is a run of the build's own: the machine rebooted and brought the build up by its saved line. One that comes sooner is told from the
+check's by nothing (`unsure`, below).
+In a machine's record the node of such a run carries `checkPasses`. Whoever keeps something of the build's own runs in its
+slot — the measurement of its start, its peak, a file that did not load, the mark of its model, when its own run stopped — reads the record without that node
+(`VariantRun::apart`). A controller that starts again finds the record, knows of no check, and stops the run. The record of runs (`MachineRuns`) keeps
+whatever stood on a card, a check's run too, and the row of the build reads its last stop there: after a check it says «stopped» by the end of the check's run.
+
+A report sampled before the machine was asked for such a run may come after it, as late as a minute from a machine that hangs, and it names the run of
+before. It must not take the record away: the run with a check's number would answer everybody. So the record keeps those processes, as the record of runs has
+them, and the fall said last (`Before`, the field `before`), and for 80 s after the asking a report is read without them. The process that fell and whose place
+the machine's watchdog gave to another is one of them from then on, and the 80 s go anew from the start of that other one (`VariantRun::is_young`).
+
+Another process may come in the place of the one named first in that time, and no watchdog put it there: a run of before that nobody had named was said late, or
+the machine rebooted and brought the build up by its saved line. Nothing tells one from the other. So the record goes over to that process and says so (`unsure`):
+with how many passes it runs nobody can say. Its entry stays held and its check asks it nothing, the group stops it, and starts it anew while the check still
+asks for it. An unsure run is over with its stop alone, however long that takes, and both processes are runs of before from then on.
+
+A report sampled before the stop of such a run may come after it, when the slot keeps no record any more. So the machine's record keeps, in the place of the
+run, whose it was (`StoppedRun`, the node's `checkStopped`): a report of the next minute that names that process, or a fall while the machine was asked for no
+other start, is read without that node. The first younger report takes the word away. While the word stands, what the machine says it has free is of before the
+stop: a group gives no card and refuses nobody by it, and asks the machine for its word of now (`CellView::stopped_since`).
+
+A stop takes seconds, and a check may ask for the next run of the build while the machine answers. So a stop takes away the record that was there as its machine
+was asked, and no later one (`VariantRun::stopped`, by the moment of the asking).
+
+**The turn.** What a check asks is a wish (`Wishes`, in this controller's memory alone), and a pass of the groups goes by it as by one more request, the last in
+line:
+
+- a check has a share in the demand of its group only while nobody who works with the models waits in it (`Demand::live` tells the two apart);
+- it takes a card only once nobody was answered there for as long as the slice of the group, or its pause where that is longer: who writes to a model thinks
+  between two messages;
+- a run with a check's number has its card to itself, for nobody measured what it takes;
+- it answers the check alone. Its mark is `held`, so the entry keeps the requests for the build, and a person's message on the machine's page waits in the
+  same queue. The run leaves at once for any request of the group, one to a model on the other card of the group too, and the build starts by its saved line. A
+  live voice talk and the model's own page go past that queue, so they are refused in words while such a run stands (`RunningCell::for_people`). The entry of
+  the machine itself and the port of the model know of no check: whoever asks there is answered by the run that stands, with the check's number;
+- a check asks nothing while somebody is answered on a card of its group, and for 5 s after (`OnDemandSwitch::seated`): a pass a second knows of a short
+  request only that it was answered, and the check's own answer took longer beside it;
+- what a check brought has no slice to stay for (`GroupSwap::brought`), until somebody who works with the models asks for it;
+- a start that came to nothing closes the wish with a word and says nothing of the build: its requests are served as before. A run that got ready and fell
+  later closes it with the same word (`CellView::fell_for`), and the group does not start it again.
+
+A build in no group any more, and a run with a check's number that fell, are stopped past the lanes (`OnDemandSwitch::sweep`): the machine keeps a fallen cell
+as failed, and that is no word on the build. Such a stop is asked once, as one of a lane is, and again 30 s after its machine said no; the group does not start
+the build while it is under way. A person's «Start», «Stop» or «Restart» ends the check, and their order is carried out.
+
+`ready` reads this controller's memory: it asks no machine and reads no document, and a pass once a second writes what it says. The word is as old as the
+pass's reading of the requests, not as its end: a pass waits for a machine that takes a start or says whether its model is ready, and nobody knows meanwhile
+who came. A word older than 3 s is no leave to ask (`Wishes::ready`).
+
+**What the pages say.** A run of a check says `check: {passes}` in the row of its build, in `GET /api/topology` and in `GET /api/on-demand/groups`; null is a check of
+the saved number of passes, including a quiet run. The machine's page says it in the state line of the path (static/js/check-run.js).
+
+`fleet/agent_run.rs` is not the way of a check: it makes a build of its own for the draft of an agent, under that agent's key, and starts a build that is kept by its
+saved line alone.
+Tests: `switch/check/`, `switch/page/check/`, `variant_run/`, and those in `nominations/variant.rs`.
+
 ## `fleet/cell_doorway.rs`
 
 The way from the controller to one cell: through its machine's scout. Since step 7 of the owner's plan (Papyrus
@@ -3398,7 +3524,7 @@ slot and no port until a launch of them is started. A step of the start's migrat
 preset gives back whole — its config is the numbers of its folder the cells were made of (`MadeOf`: the table as commit
 8ce68ebad left it, kept as history since #651 says the table in flags) with at most a file, the names the pass
 gave it, no note, no hours of a release before #766, no command history — goes, kept as it was under `topology.defaultCellsRetired` (`at`,
-`slots` by key) and its cables taken away as a deletion takes them (`CellOutputs::dropped`); one that holds more is the
+`slots` by key) and its rows dated as in a deletion (`CellOutputs::dropped`); one that holds more is the
 operator's cell now and only loses the mark. `cacheModels` is not the operator's here: a start asks it again, and the
 record keeps it. No code makes the mark any more, so the step finds nothing after the first start.
 Owns: `defaultCellsRetired`.

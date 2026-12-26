@@ -733,6 +733,17 @@ class Scenario:
         self.step("autostart off", "POST", "/api/llama-node/autostart", {"cellId": self.cell_id, "enabled": False})
         self.step("it stops", "POST", "/api/llama-node/stop", {"cellId": self.cell_id})
 
+    def quiet_check(self):
+        """The same command path, but the scout keeps only its explanation in the log of this run."""
+        script = self.side.stand_ins.cell
+        payload = self.started(cellKind="command", command=f"python3 {script} --port $PORT",
+                               shellLine=f"exec python3 {script} --port {self.PORT}", modelFiles=[],
+                               config={"MODEL_NAME": "quiet"}, quietCheck=True)
+        self.step("a quiet model check starts", "POST", "/api/llama-node/start", payload)
+        self.running()
+        self.step("only the scout speaks in the check log", "GET", f"/api/llama-node/log?cell={self.cell_id}&lines=20")
+        self.step("the quiet run stops", "POST", "/api/llama-node/stop", {"cellId": self.cell_id})
+
     def strata_shelf(self):
         """The SSD cache, a shelf of its own (2026-11-03): a start marked `workFolder` is refused while none is chosen, then copies its model there with the cache off,
         keeps it after the stop, and the folder's limit and its move say what they did."""
@@ -1027,7 +1038,7 @@ class Scenario:
         self.side.write_config()
         self.home.mkdir(parents=True, exist_ok=True)
         self.side.start()
-        for part in (self.surface, self.tables, self.refusals, self.llama_cell, self.cache, self.command_cell, self.strata_shelf, self.group_shelf, self.engine_data, self.memory, self.crash, self.survivors, self.known, self.beats, self.engines,
+        for part in (self.surface, self.tables, self.refusals, self.llama_cell, self.cache, self.command_cell, self.quiet_check, self.strata_shelf, self.group_shelf, self.engine_data, self.memory, self.crash, self.survivors, self.known, self.beats, self.engines,
                      self.pairing):
             part()
         self.side.stop_all()

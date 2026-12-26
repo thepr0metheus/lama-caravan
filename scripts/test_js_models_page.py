@@ -647,22 +647,22 @@ PINS = [
     # The question, the request and what is said of it are model-deletion.js's (test_js_model_deletion.py): here is what the page gives it.
     ("delete_selected_posts_and_refreshes", 'globalThis.__fetchReply["/api/models/gc"] = GONE;', 'await (async () => { await boot(); globalThis.__boxes = [box("qwen/Qwen/Q8/qwen-q8.gguf", 8 * 2 ** 30, true), box("root.gguf", 1, false)]; await F().mdlDelete.listeners.click[0](); await settle(); const c = calls(); return [c[0].path, c[0].body, F().toast.textContent, c.slice(1).map((x) => x.path), F().mdlDelete.disabled]; })()',
      json.dumps(["/api/models/gc", {"files": ["qwen/Qwen/Q8/qwen-q8.gguf"], "withCells": []}, "9 GB freed", PAGE_READS, False]), "удаление: POST только отмеченных путей (сборок, которые их указывают, нет — список пуст), тост, перечитывание, кнопка снова включена"),
-    ("delete_referenced_takes_its_assemblies", 'globalThis.__fetchReply["/api/models/gc"] = { ...GONE, cells: [{ cellId: "c1", hostId: "box" }] };',
+    ("delete_referenced_takes_its_assemblies", 'globalThis.__fetchReply["/api/pools/replacements"] = {models:[]}; globalThis.__fetchReply["/api/models/gc"] = { ...GONE, cells: [{ cellId: "c1", hostId: "box" }] };',
      r"""await (async () => { const files = [...FILES(), { path: "parked/P/Q4/p.gguf", sizeBytes: 2 ** 30, ageDays: 5, referenced: true, referencedBy: ["cell:22002"], readBy: [] }];
-       await boot(files); const asked = []; globalThis.__stubReturns["dialogs.appConfirm"] = async (words) => { asked.push(words.split("\n")); return true; };
+       await boot(files, undefined, undefined, undefined, {assemblies: {"cell:22001":"Rose","cell:22002":"Lily"}}); const asked = []; globalThis.__stubReturns["dialogs.appConfirm"] = async (words) => { asked.push(words.split("\n")); return true; };
        globalThis.__boxes = [box("qwen/Qwen/Q4/qwen-q4.gguf", 4 * 2 ** 30, true), box("parked/P/Q4/p.gguf", 2 ** 30, true), box("gone/from/the/list.gguf", 2 ** 30, true)]; await F().mdlDelete.listeners.click[0](); await settle();
-       return [calls()[0].body, asked, F().toast.textContent]; })()""",
-     json.dumps([{"files": ["qwen/Qwen/Q4/qwen-q4.gguf", "parked/P/Q4/p.gguf", "gone/from/the/list.gguf"], "withCells": ["cell:22001", "cell:22002"]},
-                 [[f"{EN['gcConfirm'].replace('{count}', '3')} (6.00 GB)", f"{EN['gcConfirmCells'].replace('{names}', 'cell:22001 and cell:22002')} {EN['gcConfirmCellsRunning']}"]],
+       return [calls()[0].body, calls()[1].body, asked, F().toast.textContent]; })()""",
+     json.dumps([{"cellIds":["22001","22002"]},{"files": ["qwen/Qwen/Q4/qwen-q4.gguf", "parked/P/Q4/p.gguf", "gone/from/the/list.gguf"], "withCells": ["cell:22001", "cell:22002"]},
+                 [["Delete 3 model files from the disk? This cannot be undone. (6.00 GB)", f"{EN['gcConfirmCells'].replace('{names}', 'Rose and Lily')} {EN['gcConfirmCellsRunning']}"]],
                  f"{EN['gcFreed'].replace('{gb}', '9')} · {EN['gcCellsDeleted'].replace('{count}', '1')}"], ensure_ascii=False),
      "удаление используемых файлов (issue #271): вопрос и запрос называют сборки, которые указывает список страницы; строка, которой в списке уже нет, идёт путём и размером отметки; "
      "один тост и про место, и про сборки"),
-    ("delete_asked_again_from_the_list_read_again", 'globalThis.__fetchReply["/api/models/gc"] = { __status: 409, error: "changed", stale: true };',
+    ("delete_asked_again_from_the_list_read_again", 'globalThis.__fetchReply["/api/pools/replacements"] = {models:[]}; globalThis.__fetchReply["/api/models/gc"] = { __status: 409, error: "changed", stale: true };',
      r"""await (async () => { await boot(); const asked = [];
        globalThis.__stubReturns["dialogs.appConfirm"] = async (words, opts) => { asked.push([opts.title, words.split("\n")[1] ?? null]);
-         globalThis.__fetchReply["/api/models/unused"] = REPLY(FILES().map((f) => (f.path === "qwen/Qwen/Q8/qwen-q8.gguf" ? { ...f, referencedBy: ["box:c7"], readBy: [] } : f))); return asked.length < 2; };
+         globalThis.__fetchReply["/api/models/unused"] = REPLY(FILES().map((f) => (f.path === "qwen/Qwen/Q8/qwen-q8.gguf" ? { ...f, referencedBy: ["box:c7"], readBy: [] } : f)), {assemblies: {"box:c7":"Iris"}}); return asked.length < 2; };
        globalThis.__boxes = [box("qwen/Qwen/Q8/qwen-q8.gguf", 8 * 2 ** 30, true)]; await F().mdlDelete.listeners.click[0](); return [asked, calls().filter((c) => c.path === "/api/models/gc").length]; })()""",
-     json.dumps([[["", None], [EN["gcListChanged"], EN["gcConfirmCells"].replace("{names}", "box:c7")]], 1], ensure_ascii=False),
+     json.dumps([[["", None], [EN["gcListChanged"], EN["gcConfirmCells"].replace("{names}", "Iris")]], 1], ensure_ascii=False),
      "файл назвали после чтения списка (#762): страница перечитала список и спросила снова — уже со сборкой; «нет» на второй вопрос — второго запроса нет"),
     ("confirm_wiring", '', 'await (async () => { await boot(); let settled = []; globalThis.__stubReturns["dialogs.settleAppConfirm"] = (ok) => settled.push(ok); F().confirmCancel.listeners.click[0](); F().confirmOverlay.listeners.click[0]({ target: { id: "confirmOverlay" } }); F().confirmOverlay.listeners.click[0]({ target: { id: "inner" } }); let ran = 0; st.ui.pendingConfirm = () => ran++; F().confirmDelete.listeners.click[0](); return [settled, ran]; })()', '[[false,false],1]', "проводка общего confirm: отмена и клик по подложке оседают false, клик внутри — нет; кнопка подтверждения зовёт pendingConfirm"),
     ("stores_panel_gets_its_place", 'globalThis.__stubReturns["model-stores.mountStores"] = (root) => { globalThis.__mountedInto = root; return { render() {}, refresh() {}, holds() {}, stores: [] }; };',

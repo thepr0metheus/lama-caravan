@@ -4,6 +4,7 @@
 
 use super::stopping::StopAsked;
 use crate::app::App;
+use crate::domain::runner::OtherPasses;
 use crate::fleet::cell_ops::CellOps;
 use crate::fleet::cell_talk::CellTalk;
 use crate::fleet::machine_models::MachineModels;
@@ -44,6 +45,8 @@ pub trait CardHands: Send + Sync {
     fn stop(&self, host: &str, cell: &str) -> StopAsked;
     /// Starts the assembly `cell`; the machine's words where it refused.
     fn start(&self, cell: &str) -> Result<(), AppError>;
+    /// The same with `other` passes through its model's layers than its saved line asks: the start of a check of the nominations (#778).
+    fn start_passes(&self, cell: &str, other: &OtherPasses) -> Result<(), AppError>;
     /// What machine `host` says now of the start of `cell`.
     fn readiness(&self, host: &str, cell: &str) -> Readiness;
     /// The marks written to the proxy: the routers' outputs rewritten.
@@ -116,7 +119,11 @@ impl ScoutHands<'_> {
 
     /// The full refusal for a caller that can display a translated reason.
     pub(crate) fn act(&self, cell: &str, action: &str) -> Result<(), AppError> {
-        match CellOps::of(self.app).act(&json!({"cellId": cell, "action": action}), false) {
+        Self::done(CellOps::of(self.app).act(&json!({"cellId": cell, "action": action}), false))
+    }
+
+    fn done(said: Result<Value, AppError>) -> Result<(), AppError> {
+        match said {
             Ok(said) if Coerce::truthy(said.get("ok")) => Ok(()),
             Ok(said) => Err(AppError::new(Self::refusal(&said))),
             // Somebody else's start of the same moment, and the machine makes one of the two (#755): the group waits for that one.
@@ -134,6 +141,10 @@ impl CardHands for ScoutHands<'_> {
 
     fn start(&self, cell: &str) -> Result<(), AppError> {
         self.act(cell, "start")
+    }
+
+    fn start_passes(&self, cell: &str, other: &OtherPasses) -> Result<(), AppError> {
+        Self::done(CellOps::of(self.app).start_passes(cell, other))
     }
 
     fn readiness(&self, host: &str, cell: &str) -> Readiness {

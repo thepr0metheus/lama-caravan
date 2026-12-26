@@ -5,6 +5,7 @@ use crate::cloud::catalog::ModelCatalog;
 use crate::cloud::data::CloudData;
 use crate::domain::param_groups::ParamGroups;
 use crate::domain::runner::LINKED_SERVE;
+use crate::fleet::machine_models::MachineOutputs;
 use crate::fleet::machine_runs::MachineRuns;
 use crate::fleet::on_demand::OnDemandGroups;
 use crate::monitoring::sampler::MonitorSampler;
@@ -294,6 +295,21 @@ impl Planted {
             &paths.agent_proxy_state_file,
             &json!({"agents": {"client-a": agent}, "routes": [route], "outputHealth": health}),
         );
+    }
+
+    /// A second reading, after the empty list: the viewer also sees the name and date left in a pool (#775).
+    pub(super) fn board_with_missing_model(&self, viewer: &str) -> Value {
+        let output = MachineOutputs::output_id("box", "Iris");
+        let row = json!({"id":"r1", "output":output, "outputName":"Iris", "deletedAt":Door::NOW - 60});
+        CloudData::of(&self.door.app)
+            .change(|data| {
+                Coerce::put(data, "pools", json!([{"id":"garden-1", "name":"Garden", "steps":[row]}]));
+                Ok(())
+            })
+            .unwrap();
+        let (status, board) = self.door.get(viewer, "/api/topology");
+        assert_eq!(status, 200);
+        board
     }
 
     /// An on-demand group with the build whose start failed, in the words its machine said.

@@ -154,6 +154,11 @@ impl Runner for StrataRunner {
         if self.builds.as_ref().and_then(|table| table.of(file)).is_some() { &[2] } else { &[] }
     }
 
+    /// Its Loop is a switch, and weighs on its card as well (`vram_mib`): both read the build's value.
+    fn passes_role(&self) -> Option<AliasRole> {
+        Some(AliasRole::Loop)
+    }
+
     /// Its builder splits `EXTRA_ARGS` into the line (`command_with`).
     fn takes_extra_args(&self) -> bool {
         true

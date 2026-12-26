@@ -120,15 +120,15 @@ impl RunEngine {
     }
 
     /// The run of build `cell` on machine `host` as `now` last heard it, in the place of what `doc`, saved on another day, says of it: whether it runs, what
-    /// that run began on, and which run of it got ready last (#772). By the words of that day the next report would name a new run, begun on whatever engine
-    /// ID `doc` has the build on. Nothing where `doc` has no such build on that machine.
+    /// that run began on, whether it is a check's with other passes (#778), and which run of it got ready last (#772). By the words of that day the next
+    /// report would name a new run, begun on whatever engine ID `doc` has the build on. Nothing where `doc` has no such build on that machine.
     pub(crate) fn stays(doc: &mut Document, now: &Document, host: &str, cell: &str) {
         let heard = Topology::slots_in(now).and_then(|slots| slots.get(cell));
         let record = Topology::hosts_in(now).and_then(|hosts| hosts.get(host));
         let mut topology = Topology::of(doc);
         let here = |slot: &&mut Value| HostIds::canonical(&Coerce::stripped(slot.get("hostId"))) == host;
         let Some((slot, heard)) = topology.find_slot(cell).filter(here).zip(heard) else { return };
-        for key in [Self::FIELD, RunMeasure::FIELD] {
+        for key in [Self::FIELD, VariantRun::FIELD, RunMeasure::FIELD] {
             match heard.get(key) {
                 Some(said) => Coerce::put(slot, key, said.clone()),
                 None => drop(Coerce::take(slot, key)),

@@ -49,9 +49,11 @@ impl GroupSwap {
         swapped.or_else(stood)
     }
 
-    /// An occupied card ready to consider the next request. An assembly already coming onto it has that place first.
+    /// An occupied card ready to consider the next request. An assembly already coming onto it has that place first, and one that runs with a check's
+    /// passes has the card to itself: nobody measured what it takes (#778).
     pub(super) fn sharing(&self, view: &GroupView, card: u32) -> Option<&Lane> {
-        if self.busy_pair(view, card) {
+        let checked = view.cells.iter().any(|cell| cell.card == Some(card) && cell.other_run.is_some());
+        if checked || self.busy_pair(view, card) {
             return None;
         }
         let lane = self.lanes.get(&card)?;
@@ -128,7 +130,7 @@ pub enum Goes {
 impl Goes {
     /// Where a request would take `cell` of `view` now, by `swap` as it stands: off first, as a request to it hears, then its machine's
     /// silence; then a start that failed — but for the refusal of one no card takes, which is no failure of a moment —; then the card it
-    /// is on; then its course.
+    /// is on, which is free for it while a check has it run there (#778): that run stops at the request; then its course.
     pub fn of(view: &GroupView, swap: &GroupSwap, cell: &CellView, now: f64) -> Self {
         if !view.group.on {
             return Self::Off;
@@ -142,7 +144,7 @@ impl Goes {
         }
         let stood = cell.card.filter(|_| swap.stands(view, cell));
         if let Some(card) = swap.lane_of(&cell.cell).map(|(card, _)| card).or(stood) {
-            return Self::On(card);
+            return if cell.other_run.is_some() { Self::Free(card) } else { Self::On(card) };
         }
         match Course::of(view, swap, cell) {
             Course::Refused(_) => Self::Nowhere,

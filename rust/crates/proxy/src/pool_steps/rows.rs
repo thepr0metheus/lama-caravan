@@ -121,6 +121,9 @@ impl PoolSteps {
         if ask.excluded.contains(&format!("row:{}", step.id)) {
             return row.unfit("tried");
         }
+        if step.deleted {
+            return row.unfit("model_deleted");
+        }
         let Some(machine) = ask.settings.models.output(output).and_then(|found| found.machine.clone()) else {
             return row.unfit("output_missing");
         };

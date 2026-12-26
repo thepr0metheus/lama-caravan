@@ -19,6 +19,9 @@ impl CardHands for Writing<'_> {
     fn start(&self, cell: &str) -> Result<(), rules::AppError> {
         self.0.hands.start(cell)
     }
+    fn start_passes(&self, cell: &str, other: &OtherPasses) -> Result<(), rules::AppError> {
+        self.0.hands.start_passes(cell, other)
+    }
     fn readiness(&self, host: &str, cell: &str) -> Readiness {
         self.0.hands.readiness(host, cell)
     }

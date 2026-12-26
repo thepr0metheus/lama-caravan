@@ -67,6 +67,14 @@ export class NominationWindow {
     const original = n ? {id, name:this.words.title(n), meaning:this.words.meaning(n) || null, threshold:n.threshold} : {};
     this.edit = new NominationEdit(data.revision,original,(op,b) => this.post(op,b),() => this.page.load());
     this.brief = ["create","ask"].includes(action) ? new NominationBrief(this,n) : null;
+    if (action === "night" || action === "halt") {
+      const body = action === "night" ? {action,enabled:!data.check.enabled} : {action:"stop",number:Number(id)};
+      return this.attempt(() => this.checkCommand(body));
+    }
+    if (action === "check") {
+      this.check = this.rows.check;
+      return this.check.show(this,id);
+    }
     if (action === "ask") {
       this.show(t("nomAskTitle",{name:this.words.title(n)}),this.brief.body());
       this.brief.bind();
@@ -79,6 +87,26 @@ export class NominationWindow {
     if (["confirm","forget"].includes(action)) return this.confirm(action === "forget" ? data.tasks[id] : null);
     if (["edit","addTask","create"].includes(action)) return this.form(n);
     this.attempt(() => this.write(action,id));
+  }
+
+  async checkCommand(body) {
+    try {
+      await this.post("check",body);
+      this.box.close();
+    } catch (e) {
+      await this.page.load();
+      if (e.status === 409) {
+        const state = this.page.data.check?.state;
+        if (body.action === "stop" && ["done","failed","stopped","restarted"].includes(state)) return;
+        if (body.action === "start") {
+          this.check = this.rows.check;
+          if (this.check.active || (this.id && !this.check.eligible(this.page.data.tasks[this.id]))) this.box.close();
+          else this.check.show(this,this.id,body);
+        }
+      }
+      throw e;
+    }
+    await this.page.load();
   }
 
   async write(action,id) {
@@ -186,6 +214,7 @@ export class NominationWindow {
 
   press(action,value) {
     if (action === "close") return this.box.close();
+    if (this.action === "check") return this.check.press(action,value);
     if (this.action === "people") return this.people.press(action,value);
     if (["purpose","count","author","copy"].includes(action)) return this.brief.press(action,value);
     if (action === "ready") {

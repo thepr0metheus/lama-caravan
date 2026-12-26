@@ -404,8 +404,8 @@ minutes is refreshed from the usage page, at most every 30 s; a failed read is
 "limits unknown", never zero usage. The pool always takes the first fit step,
 so it goes back up the chain as soon as an earlier step fits again. A
 Responses request that refers to an earlier response (`previous_response_id`)
-gets a refusal (`PoolRefusal::of_context`, 400, `pool_context_required`) before any step when more than one step is
-enabled: the conversation lives with one account. A confirmed saved reset
+gets a refusal (`PoolRefusal::of_context`, 400, `pool_context_required`) when more than one row can serve.
+`PoolRow::can_serve` excludes disabled rows, empty rows and rows of deleted models. A confirmed saved reset
 (`SubscriptionResetJournal`) clears a quota rest and a stale reading at once.
 Each choice is kept per pool with every step's reason (`snapshot`, into the
 state file), and a change of step is a `pool_switch` event in the journal (the

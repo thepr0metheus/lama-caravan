@@ -341,3 +341,11 @@ fn an_answer_of_no_build_goes_as_it_is() {
         assert!(ViewerSight::of(path, none.as_object().unwrap()).is_none(), "negative: {path} goes as it is");
     }
 }
+
+#[test]
+fn nomination_checks_show_the_card_name_as_the_viewer_reads_it() {
+    let view = ViewerSight::of("/api/nominations", &Default::default()).unwrap();
+    let seen = view.seen(&json!({"check":{"offers":{"p":{"cards":["Green sk-zq7-sample"]}}}}));
+    assert!(!seen.to_string().contains("sk-zq7-sample"));
+    assert!(seen.to_string().contains("Green"));
+}

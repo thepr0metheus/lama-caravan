@@ -9,7 +9,7 @@ use super::model_cache::ModelCacheFacts;
 use super::remote_cells::RemoteCells;
 use super::scout::ScoutCall;
 use super::scout_follow::ScoutFollow;
-use super::server_cells::{AssemblyRuns, KeptCells, PeakKeep, RunEngine, RunMeasure, ServerCells};
+use super::server_cells::{AssemblyRuns, KeptCells, PeakKeep, RunEngine, RunMeasure, ServerCells, VariantRun};
 use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::driver_outlook::DriverOutlook;
@@ -122,7 +122,6 @@ impl<'app> FleetReads<'app> {
     /// listed and the version each engine runs as on the machine (#383).
     pub fn record(&self, payload: &Value, only_known: bool) -> Result<Option<Value>, AppError> {
         let now = self.app.now_whole();
-        let ttl = self.app.paths.host_report_ttl;
         let mut report = HostReport::of(payload, now)?;
         let id = Coerce::text(report.get("id"));
         let rows = ModelList::of(self.app).last();
@@ -143,6 +142,7 @@ impl<'app> FleetReads<'app> {
             .inspect_err(|error| Log::line(&format!("[runs] {id}: no run measured: {}", error.message)))
             .ok();
         let held = self.app.admin.change(|doc| {
+            super::cell_outputs::CellOutputs::discard_late_copies(doc, &id, &mut report);
             let mut topology = Topology::of(doc);
             let hosts = topology.hosts();
             if only_known && !hosts.contains_key(&id) {
@@ -153,21 +153,24 @@ impl<'app> FleetReads<'app> {
                 Coerce::put(&mut report, "firstSeen", first.clone());
             }
             MachineRuns::say_starts(&mut report, &followed);
+            // Which of the runs it names are a check's, with other passes than their builds' (#778). Nothing is kept of those as of the builds' own.
+            VariantRun::follow(&mut topology, &id, (&previous, &mut report), now);
+            let (before, own) = (VariantRun::apart(&previous), VariantRun::apart(&report));
             self.app.on_demand.heard(&id, &report, now);
-            hosts.insert(id.clone(), report.clone());
+            topology.hosts().insert(id.clone(), report.clone());
             MachineSettings::remember(&mut topology, &id, &report);
-            AssemblyRuns::follow(&mut topology, &id, (&previous, &report), (now, ttl), &followed.ended);
+            AssemblyRuns::follow(&mut topology, &id, (&before, &own), (now, self.app.paths.host_report_ttl), &followed.ended);
             // What each run goes on (#760), kept before whatever is kept of a run reads it.
             RunEngine::follow(doc, &self.app.runners, &id, (&previous, &report), now);
             let mut topology = Topology::of(doc);
             // The runs that got ready first in this report, read before their measurement keeps them: the marks of their models (#720).
-            let fresh = RunMeasure::fresh(&mut topology, &id, &report);
+            let fresh = RunMeasure::fresh(&mut topology, &id, &own);
             if let Some(fields) = &fields {
-                RunMeasure::follow(&mut topology, fields, &id, &report);
-                PeakKeep::follow(&mut topology, fields, &id, &report);
+                RunMeasure::follow(&mut topology, fields, &id, &own);
+                PeakKeep::follow(&mut topology, fields, &id, &own);
             }
             // The memory of the loads reads the versions chosen for the machine and the engines added by link beside the topology.
-            loads.follow(doc, &id, &previous, &report);
+            loads.follow(doc, &id, &before, &own);
             ModelFits::followed(doc, &self.app.runners, &fresh);
             Some(previous)
         });

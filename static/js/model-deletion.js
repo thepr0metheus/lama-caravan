@@ -8,6 +8,7 @@ import { appConfirm } from "./dialogs.js";
 import { errorWords, t } from "./i18n.js";
 import { IsolatedWords } from "./isolated-words.js";
 import { ModelOwners } from "./model-owners.js";
+import { PoolQuestion } from "./pool-question.js";
 import { api, fmtGb, isStale, isUnanswered, toast } from "./utils.js";
 
 /** What goes with the `rows` of a page's list, each as /api/models/unused and /api/hf/local-check say a file: its path in the models folder, its
@@ -34,11 +35,17 @@ class DeletionPlan {
   }
 
   /** The question, under `head` where it is asked again. */
-  question(head) {
+  question(head, preview) {
     const running = this.rows.some((row) => (row.readBy || []).length > 0);
-    const lines = [`${t("gcConfirm", { count: String(this.files.length) })} (${IsolatedWords.mark(fmtGb(this.bytes))})`];
+    const lines = [`${t("gcConfirm", { count: this.files.length })} (${IsolatedWords.mark(fmtGb(this.bytes))})`];
     if (this.inside.length) lines.push(IsolatedWords.text("gcConfirmInside", { names: DeletionPlan.named(this.inside) }, { count: String(this.inside.length) }));
-    if (this.cells.length) lines.push(IsolatedWords.text("gcConfirmCells", { names: new ModelOwners(this.cells).names(this.name) }) + (running ? ` ${t("gcConfirmCellsRunning")}` : ""));
+    if (this.cells.length) {
+      const owners = new ModelOwners(this.cells);
+      const cells = preview.models?.length ? t("poolFileCells", { n: this.cells.length }) + "\n" + owners.line(this.name)
+        : IsolatedWords.text("gcConfirmCells", { names: owners.names(this.name) });
+      lines.push(running ? [cells, t("gcConfirmCellsRunning")].join(preview.models?.length ? "\n" : " ") : cells);
+    }
+    if (preview.unknown) lines.push(t("poolUnreadHint"));
     if (this.staying.length) lines.push(t("gcConfirmLegacy"), ...this.staying);
     return { head, lines, paths: this.files };
   }
@@ -106,10 +113,19 @@ export class ModelDeletion {
   async once(head) {
     const list = this.page.list(), plan = new DeletionPlan(this.page.rows(), ModelOwners.by(list), (list?.files || []).map((row) => row.path));
     if (!plan.files.length) return void this.page.tell(plan.notice());
-    const yes = await this.page.ask(plan.question(head));
+    let preview = {};
+    if (plan.cells.length) {
+      try { preview = await PoolQuestion.read(plan.cells.map(owner => owner.split(":").at(-1))); }
+      catch (error) { this.page.failed(error); return false; }
+    }
+    const question = plan.question(head, preview);
+    const yes = preview.models?.length
+      ? await new PoolQuestion(preview.models, question).ask(head, t("gcDelete"))
+      : await this.page.ask(question);
+    if (preview.models?.length) this.page.back?.();
     if (yes === ModelDeletion.ANOTHER) return true;
     if (!yes) return false;
-    const { said, error } = await this.send(plan), drawn = this.page.refresh();
+    const { said, error } = await this.send(plan, yes.poolChoices), drawn = this.page.refresh();
     if (said) new DeletionAnswer(said, plan.name).say(this.page);
     else if (isUnanswered(error)) await this.unanswered(error);
     else if (!isStale(error)) this.page.failed(error);
@@ -123,9 +139,9 @@ export class ModelDeletion {
     await this.page.refresh();
   }
 
-  async send({ files, cells }) {
+  async send({ files, cells }, poolChoices) {
     this.page.hold(true);
-    try { return { said: await api("/api/models/gc", { method: "POST", body: { files, withCells: cells } }) }; }
+    try { return { said: await api("/api/models/gc", { method: "POST", body: { files, withCells: cells, poolChoices } }) }; }
     catch (error) { return { error }; }
     finally { this.page.hold(false); }
   }
@@ -136,7 +152,7 @@ export class ModelDeletion {
 export class DialogDeletion extends ModelDeletion {
   constructor({ rows, list, refresh, button }) {
     super({
-      rows, list, refresh, toast,
+      rows, list, refresh, toast, back: () => button.focus(),
       hold: (on) => { button.disabled = on; button.classList.toggle("btn-busy", on); },
       ask: ({ head, lines }) => appConfirm(lines.join("\n"), { title: head, confirmLabel: t("gcDelete") }),
       tell: ({ head, lines, paths, ok }) => appConfirm(lines.join("\n\n"), { title: head, detail: paths.join("\n"), confirmLabel: ok, danger: false, notice: true }),

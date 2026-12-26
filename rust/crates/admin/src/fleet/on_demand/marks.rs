@@ -12,6 +12,7 @@ use super::switch::{GroupSwap, Lane, OnDemandSwitch, SwapPhase};
 use super::transfer::TransferPlan;
 use super::view::{CellView, GroupView, ReportedRun};
 use super::waits::Line;
+use super::wishes::Wishes;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::server_cells::RunMeasure;
@@ -97,6 +98,7 @@ impl OnDemandSwitch<'_> {
                 }
             }
         }
+        self.mark_apart(&views, &mut marks);
         crate::fleet::engine_moves::EngineMoves::of(self.app).marks(&mut marks);
         marks
     }
@@ -123,17 +125,19 @@ impl OnDemandSwitch<'_> {
     /// was known of it before; failed while its failure is said; held while a swap moves it — gives its card up, or is being started —, and
     /// while it loads, whoever started it (#755); open while it has a card — as a report newer than the switch's last change says, else as
     /// the switch knows it: the next pass goes by the same (`GroupSwap::keep_to`).
-    pub(super) fn state_of(view: &GroupView, swap: Option<&GroupSwap>, cell: &CellView, now: f64) -> OnDemandState {
+    pub(crate) fn state_of(view: &GroupView, swap: Option<&GroupSwap>, cell: &CellView, now: f64) -> OnDemandState {
         if !view.group.on {
             return OnDemandState::Off(view.group.off_words());
         }
         if let Some(silence) = &view.silence {
             return OnDemandState::Silent(silence.words());
         }
+        // With a check's passes it answers nobody who works with the models (#778): another model than the one asked would.
+        let own = cell.other_run.is_none();
         // Before the first pass after a restart the report alone speaks, including its loading flag (#772).
         let serving = cell.up && !cell.loading;
         let Some(swap) = swap else {
-            return if serving { OnDemandState::Open } else { OnDemandState::Held };
+            return if serving && own { OnDemandState::Open } else { OnDemandState::Held };
         };
         let failed = swap.failed.contains_key(&cell.cell) && !swap.reported_ready(view, cell);
         if failed {
@@ -141,7 +145,7 @@ impl OnDemandSwitch<'_> {
         }
         let heard = view.reported_at.is_some_and(|at| at > swap.settled_at);
         let there = if heard { serving } else { swap.holds(&cell.cell).is_some() };
-        if there && !swap.moves(&cell.cell) { OnDemandState::Open } else { OnDemandState::Held }
+        if there && own && !swap.moves(&cell.cell) { OnDemandState::Open } else { OnDemandState::Held }
     }
 
     /// The swaps of the group's cards and each assembly's queue, as the API says them: `(switch, cells)` — `cells` by the cell's id. The
@@ -202,7 +206,7 @@ impl OnDemandSwitch<'_> {
     /// (issue #304). The queue is what the rule of turns reads: the programs' requests and the messages of the machines' pages together.
     /// The pages' share is said apart in it (`page`, issue #746), for Routing reads the programs' own from the proxy; no `page` where no
     /// page's message waits or is answered. Who leaves an occupied card for it, and when, is said apart (`place`, issue #751), only for one
-    /// that needs such a card.
+    /// that needs such a card. `check` is there while its run is a check's own (#778, `Wishes::said`); of one by the saved line `listing` says it.
     fn cell_said(cell: &CellView, line: &Line<'_>) -> Value {
         let state = Self::state_of(line.view, Some(line.swap), cell, line.now);
         let serving = state == OnDemandState::Open;
@@ -227,6 +231,11 @@ impl OnDemandSwitch<'_> {
             "waits": line.wait_reason(cell, serving), "cardFit": fit});
         if matches!(goes, Goes::Busy(_)) || (!matches!(goes, Goes::Silent) && line.swap.barred(line.view, cell)) {
             Coerce::put(&mut said, "place", line.place_said(cell));
+        }
+        // One that fell is on no card, though its machine keeps it until it is told to let go (`sweep`).
+        let there = cell.up || cell.arriving() || line.swap.moves(&cell.cell);
+        if let Some(run) = cell.other_run.filter(|_| there) {
+            Coerce::put(&mut said, "check", Wishes::said(run.run.count()));
         }
         said
     }

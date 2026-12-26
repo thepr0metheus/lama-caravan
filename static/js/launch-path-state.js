@@ -109,15 +109,16 @@ export class PathPhase {
    *  says the board's reason, the switch's own words; a failed one says nothing under its word (#737).
    *  @param power its power switch (SwitchState.powerOfCell); @param planned a plan lays it; @param reason the board's words of its failure
    *  @param where where the plan lays it, in the map's words; @param since since when a stopped one stands, in words (machine-head.js
-   *  MachineMap.lastStopOf, LastStop.since) — "" for none said */
-  static ofCell({ power = null, planned = false, reason = "", where = "", since = "" } = {}) {
+   *  MachineMap.lastStopOf, LastStop.since) — "" for none said
+   *  @param check what a check of the nominations does with it (CheckRun.words, issue #778) — "" for none: a person sees whose run it is */
+  static ofCell({ power = null, planned = false, reason = "", where = "", since = "", check = "" } = {}) {
     const kind = power?.state === "ready" && !planned ? "stopped" : PathPhase.CELL[power?.state] || "unknown";
     const switchOn = t("launchSafetyPower");
     const says = {
-      running: () => "",
+      running: () => check,
       // Issue #162: while the watchdog's own attempt is being made, the line names it — the count of attempts is the fact the owner
       // asked to see, and the switch's line has no room for it beside the load's figures.
-      starting: () => [t("pathSayStarting"), power?.retryTry ? t("launchRetryTry", { n: String(power.retryTry) }) : ""].filter(Boolean).join(" · "),
+      starting: () => [check || t("pathSayStarting"), power?.retryTry ? t("launchRetryTry", { n: String(power.retryTry) }) : ""].filter(Boolean).join(" · "),
       stopping: () => t("pathSayStopping"),
       ready: () => t("pathSayReady", { where }),
       nofit: () => t("pathSayNoFit", { where }),

@@ -250,6 +250,9 @@ fn a_write_that_comes_right_after_the_pass_s_own_is_put_right_too() {
         fn start(&self, _: &str) -> Result<(), rules::AppError> {
             Ok(())
         }
+        fn start_passes(&self, _: &str, _: &OtherPasses) -> Result<(), rules::AppError> {
+            Ok(())
+        }
         fn readiness(&self, _: &str, _: &str) -> Readiness {
             Readiness::Silent
         }

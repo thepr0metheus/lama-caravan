@@ -252,10 +252,11 @@ NOTICE = ('<div class="hf-confirm-box" role="dialog" aria-modal="true"><div clas
           '<div class="hf-confirm-lines"><p>one &lt;i&gt;</p><p>two</p></div><div class="hf-confirm-actions">'
           '<button type="button" class="hf-confirm-ok primary" data-t="hf-confirm-ok">OK</button></div></div>')
 # What the question of a deletion says (issue #762, model-deletion.js), and the copies the pin's disk holds of the two names.
-ASKED, NAMED = "Delete 3 model file(s) from the disk? This cannot be undone. (25.0 GB)", "Assemblies that need these files will be deleted too:"
+ASKED, NAMED = "Delete 3 model files from the disk? This cannot be undone. (25.0 GB)", "Assemblies that need these files will be deleted too:"
 CHANGED = "The list has changed since this page read it, and nothing was deleted."
 # What the page reads right before the question of a deletion: what of the repository lies on the disk, and which downloads run.
 READ = [["GET", LOCAL_G, None], ["GET", "/api/hf/download/jobs", None]]
+CHECKED = [*READ, ["POST", "/api/pools/replacements", {"cellIds": ["c1"]}]]
 LANDING = "A download is writing into this folder: wait for it to end or cancel it"
 UNANSWERED = ("The caravan takes longer to delete a large folder than the connection waits. The deletion may have ended or may still be going: this page cannot see which. "
               "Wait a minute and close this window: the page then reads the list again.")
@@ -958,13 +959,13 @@ PINS = [
           [offline.toast, offline.asked.slice(1), offline.calls.map((c) => c[0])], [none.asked, none.calls]]; })()""",
      J([[[], []],
         [[[ASKED, f"{COPIES[0]}\n{COPIES[1]}\n{COPIES[2]}", "Delete", True, {"lines": [f"{NAMED} box:c1. Running ones are stopped first."], "notice": False}]],
-         READ, [["busy", "busy"], ["free", "free"]]],
-        [[*READ, ["POST", "/api/models/gc", {"files": COPIES, "withCells": ["box:c1"]}], ["GET", LOCAL_G, None]], [["busy", "busy"], ["free", "free"], ["busy", "busy"], ["free", "free"]], "25 GB freed · Assemblies deleted with the files: 1"],
+         CHECKED, [["busy", "busy"], ["free", "free"]]],
+        [[*CHECKED, ["POST", "/api/models/gc", {"files": COPIES, "withCells": ["box:c1"]}], ["GET", LOCAL_G, None]], [["busy", "busy"], ["free", "free"], ["busy", "busy"], ["free", "free"]], "25 GB freed · Assemblies deleted with the files: 1"],
         [[ASKED, f"{NAMED} box:c1. Running ones are stopped first.", None], [CHANGED, ASKED, f"{NAMED} box:c7 and box:c1. Running ones are stopped first."]],
         ["Not everything was deleted", "", "OK", False,
          {"lines": ["25 GB freed\nAssemblies deleted with the files: 1", f"{COPIES[0]}\nPermission denied"], "notice": True}],
         "Failed to delete: not a gguf",
-        ["", [["The caravan did not answer the deletion", "", "OK", False, {"lines": [UNANSWERED], "notice": True}]], ["GET", "GET", "POST", "GET", "GET"]],
+        ["", [["The caravan did not answer the deletion", "", "OK", False, {"lines": [UNANSWERED], "notice": True}]], ["GET", "GET", "POST", "POST", "GET", "GET"]],
         [[[CHANGED, "", "OK", False, {"lines": [], "notice": True}]], READ]]),
      "удаление (#762): пустой список — ничего; сначала заново читают диск и список загрузок, корзины этих файлов на это время заняты; один вопрос — опасное окно с путями всех копий и сборками, которые их указывают; "
      "«нет» — ни одного запроса на удаление; «да» — один запрос в дверь страницы «Модели» на все файлы, с названными сборками, потом диск перечитан, итог — тост; "
@@ -981,7 +982,7 @@ PINS = [
         const before = drawn(); replies[GC] = { ok: true, deleted: [FOLDER], freedGb: 3, kept: [], cells: [{ hostId: "box", cellId: "c1" }], stopped: [], strata: [] };
         asked = []; answers = [true]; globalThis.__fetchCalls.length = 0; await fire(node(e.repo, { act: "delete", names: JSON.stringify([FOLDER]) }), "click"); await settle();
         return [before, asked.map((q) => [q[0], q[1], q[4].lines]), calls().filter((c) => c[1] === GC), drawn()]; })()""",
-     J([[["tiny-build/acme/compact"]], [["Delete 1 model file(s) from the disk? This cannot be undone. (3.00 GB)", "tiny-build/acme/compact", [f"{NAMED} day (Studio)."]]],
+     J([[["tiny-build/acme/compact"]], [["Delete 1 model file from the disk? This cannot be undone. (3.00 GB)", "tiny-build/acme/compact", [f"{NAMED} day (Studio)."]]],
         [["POST", "/api/models/gc", {"files": ["tiny-build/acme/compact"], "withCells": ["box:c1"]}]], []]),
      "корзина папки (issue #772): один вопрос с путём папки и сборкой, которая её читает, по имени, а не по отметке «машина:номер»; «да» — один запрос на удаление этой папки той же дверью, что и файлы; папки нет — корзины нет"),
     ("the_bin_of_a_folder_names_the_files_that_lie_in_it", "",
@@ -994,8 +995,8 @@ PINS = [
         await boot({ [FILES_URL(ID)]: listing, [LOCAL_URL(ID)]: disk }); const e = page.el; page.catalog.setResults([{ id: ID }]); await page.select(ID); await settle();
         const press = async (names) => { asked = []; answers = [false]; await fire(node(e.repo, { act: "delete", names: JSON.stringify(names) }), "click"); await settle(); return asked.map((q) => [q[0], q[1], q[4].lines]); };
         return [await press([FOLDER]), await press([GGUF])]; })()""",
-     J([[["Delete 1 model file(s) from the disk? This cannot be undone. (5.00 GB)", "birch/acme/BF16", ["Files that lie in the folder will be deleted with it (1): birch/acme/BF16/birch-BF16.gguf."]]],
-        [["Delete 1 model file(s) from the disk? This cannot be undone. (2.00 GB)", "birch/acme/BF16/birch-BF16.gguf", []]]]),
+     J([[["Delete 1 model file from the disk? This cannot be undone. (5.00 GB)", "birch/acme/BF16", ["Files that lie in the folder will be deleted with it (1): birch/acme/BF16/birch-BF16.gguf."]]],
+        [["Delete 1 model file from the disk? This cannot be undone. (2.00 GB)", "birch/acme/BF16/birch-BF16.gguf", []]]]),
      "корзина папки, в которой лежит и файл со своей строкой (issue #772): вопрос называет этот файл и вес всей папки; negative: корзина самого файла спрашивает только о нём"),
     ("the_bin_of_a_folder_names_a_file_hugging_face_does_not_show", "",
      r"""await (async () => { const ID = "acme/cedar", FOLDER = "cedar/acme/BF16", OWN = "cedar-own-BF16.gguf";
@@ -1006,7 +1007,7 @@ PINS = [
         await boot({ [FILES_URL(ID)]: listing, [LOCAL_URL(ID)]: disk }); const e = page.el; page.catalog.setResults([{ id: ID }]); await page.select(ID); await settle();
         asked = []; answers = [false]; await fire(node(e.repo, { act: "delete", names: JSON.stringify([FOLDER]) }), "click"); await settle();
         return [e.repo.innerHTML.includes(OWN), asked.map((q) => [q[0], q[1], q[4].lines])]; })()""",
-     J([False, [["Delete 1 model file(s) from the disk? This cannot be undone. (5.00 GB)", "cedar/acme/BF16", ["Files that lie in the folder will be deleted with it (1): cedar/acme/BF16/cedar-own-BF16.gguf."]]]]),
+     J([False, [["Delete 1 model file from the disk? This cannot be undone. (5.00 GB)", "cedar/acme/BF16", ["Files that lie in the folder will be deleted with it (1): cedar/acme/BF16/cedar-own-BF16.gguf."]]]]),
      "чекпойнт и свой GGUF в одной папке (issue #772): Hugging Face этого GGUF не показывает, строки у него на странице нет, а вопрос корзины папки его называет: заново его не скачать"),
     ("a_folder_a_download_writes_into_is_not_deleted", "",
      r"""await (async () => { const ID = "acme/tiny-build", FOLDER = "tiny-build/acme/compact", GC = "/api/models/gc", JOBS = "/api/hf/download/jobs";
@@ -1059,9 +1060,9 @@ PINS = [
         await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: names, localFiles: { "g-Q8_0.gguf": { size: 12 * GB, copies } } } }); page.catalog.setResults(REPOS()); await page.select(G); await settle();
         const press = async (code) => { localStorage.setItem("llamacppAdminLang", code); asked = []; await page.deletion.run(G, names); return [asked[0][0], asked[0][2]]; };
         return [await press("de"), await press("ru"), await press("en")]; })()""",
-     J([["1 Modelldatei(en) von der Festplatte löschen? Dies kann nicht rückgängig gemacht werden. (12.0 GB)", "Löschen"],
-        ["Удалить 1 файл(ов) моделей с диска? Это необратимо. (12.0 GB)", "Удалить"],
-        ["Delete 1 model file(s) from the disk? This cannot be undone. (12.0 GB)", "Delete"]]),
+     J([["1 Modelldatei von der Festplatte löschen? Dies kann nicht rückgängig gemacht werden. (12.0 GB)", "Löschen"],
+        ["Удалить 1 файл модели с диска? Это необратимо. (12.0 GB)", "Удалить"],
+        ["Delete 1 model file from the disk? This cannot be undone. (12.0 GB)", "Delete"]]),
      "вопрос удаления — на языке, на котором страница говорит сейчас: общего словаря она до первого нажатия не читала, а тур меняет язык без перезагрузки"),
 
     ("two_files_of_one_name_are_two_files_to_every_press", "",

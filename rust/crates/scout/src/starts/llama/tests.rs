@@ -438,6 +438,7 @@ fn a_failed_group_start_cannot_remove_another_assembly_s_copy() {
         mmproj: String::new(),
         spec: String::new(),
         cache_models: true,
+        quiet_check: false,
         work: true,
         args: sent(&["-m", SentArgs::MODEL]),
         hints: None,

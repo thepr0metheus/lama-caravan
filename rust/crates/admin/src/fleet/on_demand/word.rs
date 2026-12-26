@@ -12,7 +12,7 @@ use std::sync::PoisonError;
 
 impl GroupSwap {
     /// Whether the memory the machine's last report says is that of now, for a start on `card` (#751): the cards were read after every run
-    /// that report calls ready, no process it names is one stopped since, and it came after the last run seen to leave the card — one that
+    /// that report calls ready, no run it has there is one stopped since, and it came after the last run seen to leave the card — one that
     /// names a resident no more may as well be of before its start. Its two times are of the machine's own clock, and are weighed against
     /// each other only. A scout that does not say when it read its cards is weighed by when its report came, as before.
     pub(super) fn weighs(&self, view: &GroupView, card: u32) -> bool {
@@ -21,7 +21,7 @@ impl GroupSwap {
         }
         let left_at = self.lanes.get(&card).and_then(|lane| lane.left_at);
         left_at.is_none_or(|left| view.reported_at.is_some_and(|heard| heard > left))
-            && view.cells.iter().all(|cell| !cell.unconfirmed && !view.ready_since(cell))
+            && view.cells.iter().all(|cell| !cell.unconfirmed && !cell.stopped_since && !view.ready_since(cell))
     }
 
     /// Whether who leaves `card`, and when, can be said by that report: it weighs the card, and is of after this controller's own last start

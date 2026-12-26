@@ -3,7 +3,7 @@
 
 use super::fields_to_values::CarriedFields;
 use super::values::{BuildValue, BuildValues};
-use super::{AliasRecord, Aliases};
+use super::{AliasRecord, AliasTemplate, Aliases};
 use crate::domain::build_fields::BuildFields;
 use crate::domain::engine_ids::EngineIds;
 use crate::domain::runner::{RunnerRegistry, RunnerRow};
@@ -69,6 +69,27 @@ impl AliasRoles {
             values.put(&holder.id, BuildValue::Word(card.to_string()));
         }
         values.pin_parts(card);
+        Coerce::put(slot, BuildValues::KEY, values.json());
+        Ok(())
+    }
+
+    /// The switch of `role` set in the values of `slot`, a build or the body of one start of it (#778). Refused where no on/off alias of the
+    /// build's engine ID holds the role: the caravan has nothing to say it by.
+    pub fn place_switch(
+        doc: &Document,
+        registry: &RunnerRegistry,
+        slot: &mut Value,
+        role: AliasRole,
+        on: bool,
+    ) -> Result<(), AppError> {
+        let row = EngineIds::slot_target(doc, registry, slot)?.2;
+        let roles = Self::of(doc, registry)?;
+        let holder = roles.holder(role).filter(|alias| alias.template == AliasTemplate::Boolean);
+        let holder = holder.filter(|alias| row.is_some_and(|row| alias.commands.contains_key(&row.number)));
+        let (Some(holder), Some(mut values)) = (holder, BuildValues::stored(slot)?) else {
+            return Err(RoleRefusal::NoHolder(role).error());
+        };
+        values.put(&holder.id, BuildValue::Switch(on));
         Coerce::put(slot, BuildValues::KEY, values.json());
         Ok(())
     }

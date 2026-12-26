@@ -729,3 +729,36 @@ fn every_row_of_the_list_names_the_assemblies_its_deletion_takes() {
     }
     assert_eq!(nobody, ["M/a/free.gguf"], "every other row is named by an assembly, in a field or in its words: {listing}");
 }
+
+#[test]
+fn check_every_pool_choice_before_the_first_file_and_apply_at_the_last_copy() {
+    use crate::cloud::data::CloudData;
+    use crate::fleet::machine_models::MachineOutputs;
+    let (_folder, app) = controller("files-pools");
+    let first = put(&app, "M/rose/a.gguf", b"a");
+    let second = put(&app, "M/rose/b.gguf", b"b");
+    topology(
+        &app,
+        &[
+            ("box", 1, json!({"MODEL_FILE":"M/rose/a.gguf","MODEL_NAME":"rose"})),
+            ("box", 2, json!({"MODEL_FILE":"M/rose/b.gguf","MODEL_NAME":"rose"})),
+        ],
+        json!({}),
+    );
+    let output = MachineOutputs::output_id("box", "rose");
+    let data = json!({"pools":[{"id":"p","steps":[{"id":"r","output":output}]}]});
+    crate::tests::put_down(&app.paths.cloud_providers_file, &data);
+    let mut request = json!({"files":["M/rose/a.gguf","M/rose/b.gguf"],"withCells":["box:c1","box:c2"],
+        "poolChoices":[{"action":"replace","output":output,"target":{"output":"mm:absent"}}]});
+    let desk = crate::cloud::replacements::Replacements::of(&app);
+    assert_eq!(desk.question(&["c1".into()])["models"], json!([]));
+    assert_eq!(desk.question(&["c1".into(), "c2".into()])["models"].as_array().unwrap().len(), 1);
+    let gc = ModelGc::of(&app);
+    assert_eq!(gc.delete(&request).unwrap_err().status, 409);
+    assert!(first.exists() && second.exists());
+    assert_eq!(saved(&app), ["c1", "c2"]);
+    request["poolChoices"][0]["action"] = json!("remove");
+    gc.delete(&request).unwrap();
+    assert!(!first.exists() && !second.exists());
+    assert_eq!(CloudData::of(&app).load()["pools"][0]["steps"], json!([]));
+}

@@ -73,6 +73,8 @@ pub struct Lane {
     pub left_at: Option<f64>,
     /// Since when the machine names no run of the start it took; none while it names one (`awaiting.rs`, issue #755).
     pub(super) gone_since: Option<f64>,
+    /// Whether the start under way is made for a check of the nominations and nobody else, or the one that leaves does for such a check (#778).
+    pub(super) for_check: bool,
     /// The stop its swap waits for (issue #772).
     pub(super) stopping: Option<Stopping>,
     /// Those of its drain that stopped already, in their order: another's stop is still under way.
@@ -89,6 +91,7 @@ impl Default for Lane {
             note: None,
             left_at: None,
             gone_since: None,
+            for_check: false,
             stopping: None,
             stopped: Vec::new(),
         }

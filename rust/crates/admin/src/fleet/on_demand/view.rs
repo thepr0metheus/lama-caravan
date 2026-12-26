@@ -12,13 +12,14 @@ use super::silence::Silence;
 use super::stopped::TransferStops;
 use super::switch::OnDemandSwitch;
 use super::transfer::TransferPlan;
+use super::wish_turn::{OtherRun, Wished};
 use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::gpu_release::GpuRelease;
 use crate::fleet::machine_models::{MachineModels, MachineOutputs};
 use crate::fleet::reports::CardsRead;
-use crate::fleet::server_cells::{AssemblyRuns, RunMeasure};
+use crate::fleet::server_cells::{AssemblyRuns, RunMeasure, VariantRun};
 use rules::Coerce;
 use rules::on_demand::Room;
 use serde_json::Value;
@@ -74,6 +75,13 @@ pub struct CellView {
     pub(super) pid: Option<i64>,
     /// One sighting of the process whose stop was accepted. It still reserves space but cannot prove readiness.
     pub(super) unconfirmed: bool,
+    /// Its run, or the start its machine is asked for, where a check of the nominations asked for it with passes of its own (#778). Nothing of such a run
+    /// is a word on the build: neither that it got ready nor that it fell.
+    pub(super) other_run: Option<OtherRun>,
+    /// Whether such a run stopped since the report this view goes by: the memory it held is not free by that report yet.
+    pub(super) stopped_since: bool,
+    /// What a check asks of it at this pass (`wish_turn.rs`); none in a view no pass goes by.
+    pub(super) wished: Option<Wished>,
 }
 
 /// What a run holds now by its machine's last report, MiB each; none of a figure the report does not say.
@@ -105,6 +113,14 @@ struct MachineSaid<'a> {
     machine: &'a [u32],
 }
 
+impl<'a> MachineSaid<'a> {
+    /// What it said of `cell`, and whether it named that cell no more than once.
+    fn node(&self, cell: &str) -> (Option<&'a Value>, bool) {
+        let mut named = self.nodes.iter().filter(|(id, _)| id == cell).map(|(_, node)| *node);
+        (named.next(), named.next().is_none())
+    }
+}
+
 impl CellView {
     /// The assembly `cell` of `group` by the word of its machine; none where its slot is gone or stands elsewhere.
     fn of(
@@ -115,9 +131,7 @@ impl CellView {
         said: &MachineSaid<'_>,
     ) -> Option<Self> {
         let slot = rules.kept.standing(group, cell).ok()?.slot;
-        let mut named = said.nodes.iter().filter(|(id, _)| id == cell).map(|(_, node)| *node);
-        let node = named.next();
-        let alone = named.next().is_none();
+        let (node, alone) = said.node(cell);
         let whole = |word: Option<&Value>| word.and_then(Value::as_i64);
         let unconfirmed = rules.app.on_demand.stops.unconfirmed(&group.host, cell);
         let running = node.is_some_and(|node| Coerce::truthy(node.get("running")));
@@ -129,6 +143,8 @@ impl CellView {
         let ready = up && node.and_then(|node| node.get("ready")).is_some_and(Value::is_object);
         let loaded = up && !loading && (ready || CardsRead::of(said.record).is_some());
         let starts = !running && node.is_some_and(AssemblyRuns::up);
+        let other_run = OtherRun::of(slot, node);
+        let own = node.filter(|_| other_run.is_none());
         let last_run = RunMeasure::of(fields, slot);
         let mover = rules.mover(cell, slot, said.machine, &last_run);
         let found = node.filter(|_| running).and_then(|node| GroupRules::found_on(said.record, node));
@@ -143,17 +159,15 @@ impl CellView {
             cell: cell.to_owned(),
             output: MachineOutputs::output_id(&group.host, &rules.name(cell, slot)),
             up,
-            ready,
+            ready: ready && own.is_some(),
             coming: asked || starts,
             loading,
             loaded,
-            on_its_way: starts || loading,
-            falls: node.map_or(0, AssemblyRuns::falls), // absent-ok: a cell its machine does not name has no start that fell.
+            on_its_way: (starts || loading) && own.is_some(),
+            falls: own.map_or(0, AssemblyRuns::falls), // absent-ok: a cell its machine does not name has no start that fell.
             ready_at: node.and_then(|node| whole(node.get("ready")?.get("at"))),
             started_at,
-            error: node
-                .filter(|node| AssemblyRuns::failed(node))
-                .map(|node| (AssemblyRuns::why_failed(node), whole(AssemblyRuns::last_stop(slot).get("at")))),
+            error: own.and_then(|node| Self::failure(slot, node)),
             last_run,
             now: HeldNow::of(said.record, node, up && alone, loaded && alone),
             at_work: AtWork::of(fields, slot, node),
@@ -164,7 +178,16 @@ impl CellView {
             transfer_running,
             pid: node.and_then(TransferStops::pid),
             unconfirmed,
+            other_run,
+            stopped_since: node.is_some_and(VariantRun::stopped_since),
+            wished: None,
         })
+    }
+
+    /// Why `node` failed, and when the controller first heard the run end; none where it did not.
+    fn failure(slot: &Value, node: &Value) -> Option<(String, Option<i64>)> {
+        let heard = || AssemblyRuns::last_stop(slot).get("at").and_then(Value::as_i64);
+        AssemblyRuns::failed(node).then(|| (AssemblyRuns::why_failed(node), heard()))
     }
 
     /// Its run is over, whatever the last report says of it.
@@ -199,6 +222,11 @@ impl CellView {
     /// Whether the measurement kept is that of the very run its machine's report names, whatever settings were saved since.
     fn measured_as_it_runs(&self) -> bool {
         self.ready_at.is_some_and(|ready| self.last_run.get("at").and_then(Value::as_i64) == Some(ready))
+    }
+
+    /// Whether its run is known to be of other settings than the ones saved now.
+    pub(super) fn of_old_settings(&self) -> bool {
+        self.measured_as_it_runs() && self.last_run.get("state").and_then(Value::as_str) == Some("stale")
     }
 
     /// What its run took of its card as it got ready; none where nobody measured that. One measured on no card is not believed to hold nothing while
@@ -250,6 +278,11 @@ pub struct GroupView {
 }
 
 impl GroupView {
+    /// Whether a check must leave the machine alone because its last report is stale.
+    pub(crate) fn silent(&self) -> bool {
+        self.silence.is_some()
+    }
+
     /// A booking cannot extend a machine report's lifetime, even for a watchdog restart.
     pub(super) fn current_report(app: &App, reported_at: Option<f64>, now: f64) -> bool {
         reported_at.is_some() && Silence::since(app, reported_at, now).is_none()

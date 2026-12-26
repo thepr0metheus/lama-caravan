@@ -30,6 +30,7 @@ import "./_js_globals.mjs";
 import { pathToFileURL } from "node:url";
 const load = (name) => import(pathToFileURL(`${process.env.JS_ROOT}/${name}`).href);
 const { DialogDeletion, ModelDeletion } = await load("model-deletion.js");
+const { PoolQuestion } = await load("pool-question.js");
 const { setLang } = await load("i18n.js");
 const GB = 2 ** 30, GC = "/api/models/gc";
 const row = (path, gb, by = [], reads = []) => ({ path, sizeBytes: gb * GB, referencedBy: by, readBy: reads });
@@ -58,6 +59,7 @@ const page = (lists, called = {}) => ({
 let called, listed;
 const deletion = async (picked, answers, ...later) => {
   let at = 0;
+  __fetchReply["/api/pools/replacements"] = { models: [] };
   __fetchReply[GC] = () => answers[Math.min(at++, answers.length - 1)];
   await new ModelDeletion(page([picked, ...later], called)).run();
   return { did, sent: __fetchCalls.filter((call) => call.path === GC).map((call) => [call.method, JSON.parse(call.body)]) };
@@ -83,15 +85,91 @@ TALK, SIGHT, FREE, OWN = "Talk/maker/Q8/talk.gguf", "Talk/maker/Q8/sight.gguf", 
 CHANGED = "The list has changed since this page read it, and nothing was deleted."
 INSIDE = "Files that lie in the folder will be deleted with it"
 OWN_WORDS = "The controller's own launch config names some of these files; those cannot be deleted here."
-ONE = "Delete 1 model file(s) from the disk? This cannot be undone. (4.00 GB)"
+ONE = "Delete 1 model file from the disk? This cannot be undone. (4.00 GB)"
 NO_ANSWER = ("The caravan takes longer to delete a large folder than the connection waits. The deletion may have ended or may still be going: this page cannot see which. "
              "Wait a minute and close this window: the page then reads the list again.")
 WORK = ["busy", "free", "refresh"]
 
 PINS = [
+    ("cancel_and_escape_do_not_delete_an_assembly", "",
+     """await (async () => {
+       const entries = {}, model = { output: "mm:iris", pools: ["East"], rows: 1, enabledPools: ["East"], empty: ["East"], choices: [] };
+       __fetchReply["/api/pools/replacements"] = { models: [model] };
+       const { createElement, body } = document;
+       try {
+         document.body = { append() {} };
+         model.choices.push({ name: "Rose", group: 0, target: { output: "mm:rose" }, already: 0 });
+         __fetchReply[GC] = gone();
+         for (const press of ["cancel", "Escape", "Enter", "assemblyList", "fileList", "remove"]) {
+           const list = press.endsWith("List");
+           const listeners = {}, cancel = {}, radio = { type: "radio", value: list ? "replace" : "remove" };
+           const select = { type: "select-one", value: "0" };
+           const dialog = { setAttribute() {}, remove() {}, querySelectorAll: () => [select],
+             addEventListener(key, fn) { listeners[key] = fn; },
+             querySelector: key => key === "button" ? cancel : key === "input:checked" ? radio : {},
+             close(value = "") { this.returnValue = value; listeners.close(); },
+             showModal() { queueMicrotask(() => {
+               if (press === "cancel") return cancel.onclick();
+               if (press === "Escape") listeners.keydown({ key: press, stopPropagation() {} });
+               if (press === "Enter" || list) {
+                 let prevented = false;
+                 listeners.keydown({ key: "Enter", target: list ? select : radio, stopPropagation() {}, preventDefault() { prevented = true; } });
+                 // Chrome submits the dialog by default. It must still be open when we cancel it below.
+                 if (!prevented) this.close("yes");
+                 entries[press + "Open"] = this.returnValue === undefined;
+                 if (this.returnValue !== undefined) return;
+               }
+               this.close(press === "remove" ? "yes" : "");
+             }); }
+           };
+           document.createElement = () => dialog;
+           if (press === "fileList") {
+             await new ModelDeletion(page([[TALK]])).run();
+             entries.fileDeletes = __fetchCalls.filter(call => call.path === GC).length;
+           } else entries[press] = await PoolQuestion.assembly({ cellId: "c1", deleteQuestion: () => "Delete?" });
+         }
+       } finally { Object.assign(document, { createElement, body }); }
+       return entries;
+     })()""", J({"cancel": None, "Escape": None, "EnterOpen": True, "Enter": None,
+                    "assemblyListOpen": True, "assemblyList": None, "fileListOpen": True, "fileDeletes": 0,
+                    "remove": {"poolChoices": [{"output": "mm:iris", "action": "remove"}]}}),
+     "Enter on a radio or a replacement list keeps both dialogs open. Cancel and Escape do not delete. Only confirmation removes the rows."),
+    ("replacement_counts_and_words", "",
+     """await (async () => {
+       const model = { name: 'Iris', output: 'one', pools: ['A','B','C','D','E'], rows: 5, enabledPools: ['A','B','C','D','E'], empty: ['A'],
+         choices: [{ target: {output:'two'}, name:'Iris 2', place:'Box', group:0, similar:true, already:0 }] };
+       const files = {lines:['Delete?'],paths:['Iris','Rose']};
+       const one = new PoolQuestion([model]), several = new PoolQuestion([model,{...model,name:'Rose'}],files);
+       const hint = {}, say = (value, already=0) => {
+         model.choices[0].already = already;
+         one.dialog = { querySelectorAll: () => [{value:'0'}], querySelector: key => key === "input:checked" ? {value} : hint };
+         one.paint();
+         return hint.textContent;
+       };
+       const checked = [], titles = [];
+       for (const code of ['ru','en','de','es','zh','ar']) {
+         await setLang(code);
+         const card = one.markup("Delete?", "Yes"), list = several.markup("Delete?", "Yes");
+         const texts = [card,list,say('replace'),say('replace',2),say('later'),say('remove')];
+         checked.push(!texts.some(line => /plural,|undefined|NaN/.test(line)) && texts[2] !== texts[3] && texts[4].includes('A') && list.indexOf('Iris') < list.indexOf('Rose'));
+         if (code === 'ru') titles.push(card.includes('Удалить сборку'),card.includes('Она стоит в 5 пулах: A, B, C, D, E.'),list.includes('Удалить файлы'),list.includes('Другие модели'),...texts.slice(2));
+       }
+       await setLang('en');
+       return [checked,titles];
+     })()""", J([[True] * 6, [True] * 4 + ["Встанет на то же место во всех 5 пулах.", "Встанет в 3 пулах. В 2 она уже есть, там строка уйдёт.",
+         "Строки сохранят её имя, пулы будут их пропускать. «A» останется без моделей.", "Уйдут 5 строк. «A» останется без моделей."]]),
+     "Six languages, one and several files, the three answers and a replacement already in two pools."),
+    ("a_disabled_replacement_does_not_help_an_empty_pool", "",
+     """(() => {
+       const model = { output: "one", pools: ["East", "West"], enabledPools: ["East"], empty: ["East", "West"], choices: [{target: {output: "two"}}] };
+       const question = new PoolQuestion([model]), hint = {};
+       question.dialog = { querySelectorAll: () => [{ value: "0" }], querySelector: key => key === "input:checked" ? {value:"replace"} : hint };
+       question.paint();
+       return [hint.textContent.includes("West"), hint.textContent.includes("East")];
+     })()""", J([True, False]), "A replacement keeps the old switch. Only an enabled row can clear the warning."),
     ("names_what_goes_and_sends_what_it_named", "",
      'await deletion([TALK, SIGHT], [gone({ deleted: [TALK.path, SIGHT.path], freedGb: 9, cells: [cell("box", "c1"), cell("gpu", "c2")], stopped: [] })])',
-     J({"did": [asked(["Delete 2 model file(s) from the disk? This cannot be undone. (9.00 GB)",
+     J({"did": [asked(["Delete 2 model files from the disk? This cannot be undone. (9.00 GB)",
                        "Assemblies that need these files will be deleted too: box:c1 and gpu:c2. Running ones are stopped first."], [TALK, SIGHT]),
                 *WORK, ["toast", "9 GB freed · Assemblies deleted with the files: 2"]],
         "sent": [["POST", {"files": [TALK, SIGHT], "withCells": ["box:c1", "gpu:c2"]}]]}),
@@ -105,7 +183,7 @@ PINS = [
     ("an_assembly_is_said_by_its_name_and_sent_by_its_mark", 'called = { "box:c1": "day (Studio)", "gpu:c2": "night (Bay)" };',
      '''await deletion([TALK, row(SIGHT.path, 1, ["box:c1", "box:c9"], ["box:c1"])], [gone({ ok: false, deleted: [SIGHT.path], freedGb: 1, stopped: [cell("box", "c1"), cell("gpu", "c2")],
           kept: [{ path: TALK.path, error: "Permission denied" }] })])''',
-     J({"did": [asked(["Delete 2 model file(s) from the disk? This cannot be undone. (9.00 GB)",
+     J({"did": [asked(["Delete 2 model files from the disk? This cannot be undone. (9.00 GB)",
                        "Assemblies that need these files will be deleted too: day (Studio), night (Bay), and box:c9. Running ones are stopped first."], [TALK, SIGHT]), *WORK,
                 told("Not everything was deleted", ["1 GB freed", f"{TALK}\nPermission denied",
                                                     "Stopped, but not deleted, because a file they need stayed: day (Studio) and night (Bay)"])],
@@ -113,7 +191,7 @@ PINS = [
      "сборку человек знает по имени, а не по отметке «машина:номер» (issue #772): вопрос и окно после удаления называют её словами списка страницы, теми же и тогда, когда список уже перечитан; "
      "запрос шлёт отметки; negative: у отметки без слов сказана она сама"),
     ("declined_asks_the_controller_nothing", "presses = [false];", "await deletion([TALK], [gone()])",
-     J({"did": [asked(["Delete 1 model file(s) from the disk? This cannot be undone. (8.00 GB)",
+     J({"did": [asked(["Delete 1 model file from the disk? This cannot be undone. (8.00 GB)",
                        "Assemblies that need these files will be deleted too: box:c1 and gpu:c2. Running ones are stopped first."], [TALK])], "sent": []}),
      "negative: ответ «нет» — ни запроса, ни перечитывания"),
     ("the_controllers_own_file_stays_and_is_named_before_the_press", "",
@@ -128,10 +206,43 @@ PINS = [
                 *WORK, ["toast", "4 GB freed · Assemblies deleted with the files: 1"]],
         "sent": [["POST", {"files": [FREE], "withCells": []}], ["POST", {"files": [FREE], "withCells": ["box:c7"]}]]}),
      "файл назвали после чтения списка: отказ `stale` перечитывает список и, когда он прочитан, спрашивает снова, со сборкой и со словами, что список изменился; второй запрос называет её"),
+    ("a_pool_preview_never_renames_the_assemblies", "",
+     """await (async () => {
+       const calls = [], original = PoolQuestion.prototype.ask;
+       const seen = page([[TALK]], {"box:c1":"Day", "gpu:c2":"Night"});
+       const preview = "/api/pools/replacements";
+       __fetchReply[preview] = {models: [{output:"mm:iris", choices:[]}]};
+       PoolQuestion.prototype.ask = async function () { calls.push(this.files.lines[1]); return null; };
+       try { await new ModelDeletion(seen).run(); }
+       finally { PoolQuestion.prototype.ask = original; }
+       __fetchReply[preview] = {models: [], unknown:true};
+       seen.ask = async ({ lines }) => { calls.push(lines.at(-1)); return false; };
+       await new ModelDeletion(seen).run();
+       return [...calls, __fetchCalls.filter(c => c.path === GC).length];
+     })()""", J(["2 assemblies will also be deleted.\nDay, Night\nRunning ones are stopped first.",
+       "The pools file could not be read. Affected pools are unknown. You can still delete without replacing.", 0]),
+     "The question uses names from the file listing and warns when the pools cannot be read."),
+    ("a_new_file_list_requires_its_own_pool_answer", "",
+     """await (async () => {
+       const lists = [[FREE]], seen = page(lists), calls = [], original = PoolQuestion.prototype.ask;
+       seen.ask = async () => { if (calls.length) throw Error("missing pool question"); calls.push("old"); lists[0] = [TALK]; return ModelDeletion.ANOTHER; };
+       __fetchReply["/api/pools/replacements"] = { models: [{ output: "mm:old", choices: [] }] };
+       __fetchReply[GC] = () => gone();
+       PoolQuestion.prototype.ask = async function () {
+         calls.push(this.files.head, this.files.paths);
+         return { poolChoices: [{ output: this.models[0].output, action: "later" }] };
+       };
+       try { await new ModelDeletion(seen).run(); }
+       finally { PoolQuestion.prototype.ask = original; }
+       return [calls, __fetchCalls.map(call => [call.path, JSON.parse(call.body)])];
+     })()""",
+     J([["old", CHANGED, [TALK]], [["/api/pools/replacements", {"cellIds": ["c1", "c2"]}],
+        ["/api/models/gc", {"files": [TALK], "withCells": ["box:c1", "gpu:c2"], "poolChoices": [{"output": "mm:old", "action": "later"}]}]]]),
+     "После смены списка заново спрашиваем о пулах. Уходит один запрос удаления, только со вторым списком и его ответом."),
     ("a_question_about_what_is_another_by_the_answer_is_asked_again", "presses = [ModelDeletion.ANOTHER]; const lists = [[FREE, GROWN]];",
      "await (async () => { const seen = page(lists), ask = seen.ask; seen.ask = async (question) => { const said = await ask(question); if (said === ModelDeletion.ANOTHER) lists[0] = [FREE]; return said; };"
      " __fetchReply[GC] = () => gone(); await new ModelDeletion(seen).run(); return { did, sent: __fetchCalls.filter((call) => call.path === GC).map((call) => JSON.parse(call.body).files) }; })()",
-     J({"did": [asked(["Delete 2 model file(s) from the disk? This cannot be undone. (7.00 GB)"], [FREE, GROWN]), asked([ONE], [FREE], CHANGED), *WORK, ["toast", "4 GB freed"]], "sent": [[FREE]]}),
+     J({"did": [asked(["Delete 2 model files from the disk? This cannot be undone. (7.00 GB)"], [FREE, GROWN]), asked([ONE], [FREE], CHANGED), *WORK, ["toast", "4 GB freed"]], "sent": [[FREE]]}),
      "страница увидела, что названное в вопросе уже другое: ничего не отправлено, спрошено заново со словами «список изменился», ушло только то, о чём спросили второй раз"),
     ("a_folder_names_the_files_in_it_that_have_rows_of_their_own", "",
      """await (async () => { const inside = row(`${GROWN.path}/grown-NVFP4.gguf`, 2), beside = row(`${GROWN.path}-fixed/grown-NVFP4.gguf`, 1), rows = [GROWN, inside, beside, FREE];
@@ -140,9 +251,9 @@ PINS = [
           const many = await asks([GROWN], Array.from({ length: 14 }, (_, at) => row(`${GROWN.path}/part-${at + 1}.gguf`, 1)));
           const said = {}; for (const code of ["ru", "ar"]) { await setLang(code); said[code] = (await asks([GROWN])).lines[1]; } await setLang("en");
           return [one, both, file.lines, unread.lines, many.lines[1], said]; })()""",
-     J([{"head": "", "lines": ["Delete 2 model file(s) from the disk? This cannot be undone. (7.00 GB)", f"{INSIDE} (1): {GROWN}/grown-NVFP4.gguf."], "paths": [GROWN, FREE]},
-        {"head": "", "lines": ["Delete 2 model file(s) from the disk? This cannot be undone. (3.00 GB)"], "paths": [GROWN, f"{GROWN}/grown-NVFP4.gguf"]},
-        ["Delete 1 model file(s) from the disk? This cannot be undone. (2.00 GB)"], ["Delete 1 model file(s) from the disk? This cannot be undone. (3.00 GB)"],
+     J([{"head": "", "lines": ["Delete 2 model files from the disk? This cannot be undone. (7.00 GB)", f"{INSIDE} (1): {GROWN}/grown-NVFP4.gguf."], "paths": [GROWN, FREE]},
+        {"head": "", "lines": ["Delete 2 model files from the disk? This cannot be undone. (3.00 GB)"], "paths": [GROWN, f"{GROWN}/grown-NVFP4.gguf"]},
+        ["Delete 1 model file from the disk? This cannot be undone. (2.00 GB)"], ["Delete 1 model file from the disk? This cannot be undone. (3.00 GB)"],
         f"{INSIDE} (14): " + ", ".join(f"{GROWN}/part-{at}.gguf" for at in range(1, 13)) + ", and ….",
         {"ru": f"Вместе с папкой удалятся файлы, которые лежат в ней (1): {GROWN}/grown-NVFP4.gguf.",
          "ar": f"ستُحذف مع المجلد الملفات الموجودة داخله (1): \u2068{GROWN}/grown-NVFP4.gguf\u2069."}]),
@@ -158,7 +269,7 @@ PINS = [
           { path: "a/b.gguf", error: "last", key: "gcKeptLast", params: { cells: "box:c6" } },
           { path: "c/d.gguf", error: "the controller's own launch config names it", key: "diskNeededByConfig", params: {} },
           { path: OWN.path, error: "Permission denied (os error 13)" }, { path: "x/y.gguf", error: "in words", key: "gcNoSuchWords" }] })])""",
-     J({"did": [asked(["Delete 2 model file(s) from the disk? This cannot be undone. (12.0 GB)",
+     J({"did": [asked(["Delete 2 model files from the disk? This cannot be undone. (12.0 GB)",
                        "Assemblies that need these files will be deleted too: box:c1 and gpu:c2. Running ones are stopped first."], [TALK, FREE]), *WORK,
                 told("Not everything was deleted",
                      ["4 GB freed\nAssemblies deleted with the files: 1", f"{TALK}\nnot deleted: box:c1 did not stop — the machine is silent",
@@ -213,7 +324,7 @@ PINS = [
     ("in_the_page_s_language", "",
      """await (async () => { const said = {}; for (const code of ["ru", "ar"]) { await setLang(code); reset(); said[code] = (await deletion([TALK, OWN], [STALE], [])).did; } await setLang("en");
           return [said.ru[0][1].lines, said.ru.at(-1)[1].head, said.ar[0][1].lines[1]]; })()""",
-     J([["Удалить 1 файл(ов) моделей с диска? Это необратимо. (8.00 GB)", "Вместе с файлами удалятся сборки, которым они нужны: box:c1 и gpu:c2. Работающие сначала будут остановлены.",
+     J([["Удалить 1 файл модели с диска? Это необратимо. (8.00 GB)", "Вместе с файлами удалятся сборки, которым они нужны: box:c1 и gpu:c2. Работающие сначала будут остановлены.",
          "Часть файлов указывает собственная конфигурация запуска контроллера — такие здесь удалить нельзя.", OWN],
         "Список изменился после того, как страница его прочла. Ничего не удалено.",
         "ستُحذف أيضًا التجميعات التي تحتاج إلى هذه الملفات: \u2068box:c1\u2069 و\u2068gpu:c2\u2069. تُوقَف العاملة منها أولًا."]),

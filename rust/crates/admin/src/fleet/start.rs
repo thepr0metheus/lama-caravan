@@ -5,7 +5,7 @@ use super::model_cache::{ModelCache, ShelfNeed};
 use super::on_demand::OnDemandGroups;
 use super::reports::FleetReads;
 use super::scout::{ScoutCall, Unmet};
-use super::server_cells::{BuildSave, ServerCells};
+use super::server_cells::{BuildSave, ServerCells, VariantRun};
 use crate::app::App;
 use crate::config::builder::{CellCommand, FoundFiles};
 use crate::config::text::ConfigText;
@@ -25,6 +25,7 @@ use std::path::Path;
 
 mod line_part;
 mod memory_part;
+mod passes_part;
 pub mod scout_version;
 mod version_home;
 
@@ -70,6 +71,10 @@ pub struct ScoutStart<'app> {
 }
 
 impl<'app> ScoutStart<'app> {
+    const START: &'static str = "/api/llama-node/start";
+    /// How long a machine has to take a start: it answers before it copies or loads anything.
+    const START_SECONDS: u64 = 10;
+
     /// The starts of `app`.
     pub fn of(app: &'app App) -> Self {
         Self { app, of_group: None }
@@ -273,8 +278,10 @@ impl<'app> ScoutStart<'app> {
         let payload = self.payload(body)?;
         let id = Coerce::text(payload.get("cellId"));
         let (config, model) = (body.get("config"), payload.get("modelPath"));
-        let result = scout.post("/api/llama-node/start", &payload, 10)?;
+        VariantRun::followed(self.app, &id);
+        let result = scout.post(Self::START, &payload, Self::START_SECONDS)?;
         if Coerce::truthy(result.get("ok")) {
+            VariantRun::over(self.app, &id);
             // The cell runs. The record keeps the build's decision, and writes nothing over a build changed or moved since the start
             // read it (`BuildSave::started`): the build's model then comes with its next start that keeps its record (the review's Minor D
             // on 8ce751052). A machine's report makes the record of a cell this controller does not keep, and writes nothing over one
@@ -282,9 +289,12 @@ impl<'app> ScoutStart<'app> {
             let save = BuildSave { config, model, started: Some(slot), ..BuildSave::asked(body) };
             drop(ServerCells::of(self.app).save_build(&host_id, &id, &save));
         }
-        Ok(
-            json!({"ok": Coerce::truthy(result.get("ok")), "hostId": host_id, "cellId": id, "port": result.get("port"), "result": result}),
-        )
+        Ok(Self::started(&host_id, &id, &result))
+    }
+
+    /// What a machine said to a start of its cell, as the callers of a start read it.
+    fn started(host_id: &str, id: &str, result: &Value) -> Value {
+        json!({"ok": Coerce::truthy(result.get("ok")), "hostId": host_id, "cellId": id, "port": result.get("port"), "result": result})
     }
 
     /// A scout cell's autostart turned on or off.
@@ -320,15 +330,19 @@ impl<'app> ScoutStart<'app> {
             return Err(AppError::new("hostId is required").into());
         }
         let mut stop_body = json!({});
-        if let Some(id) = body.get("cellId").and_then(rules::CellId::read) {
+        let cell = body.get("cellId").and_then(rules::CellId::read);
+        if let Some(id) = &cell {
             Coerce::put(&mut stop_body, "cellId", json!(id));
         }
+        // A check of the nominations may ask for the next run while the machine answers (#778).
+        let checked = cell.as_ref().and_then(|id| VariantRun::now(self.app, id));
         // A process has 15 s to end and what it left 10 more: a shorter wait said "unreachable" of a stop that went on.
         let result = ScoutCall::of_host(self.app, &host_id)?.post_heard("/api/llama-node/stop", &stop_body, 40)?;
         let stopped = Coerce::truthy(result.get("ok"));
         // What runs on its cards changed: the machine's word now, not its last report until its next beat (issue #459).
         if stopped {
             FleetReads::of(self.app).pull_after(&host_id, "the stop");
+            cell.iter().zip(checked).for_each(|(id, run)| run.stopped(self.app, id));
         }
         Ok(json!({"ok": stopped, "hostId": host_id, "result": result}))
     }
@@ -678,7 +692,7 @@ mod tests {
 
     /// A machine `h` of one card of 24 GiB, 60 GB of RAM and a chosen fast disk, and the build Compact in the library: its files,
     /// the `.strata` one first, then what Strata finds beside it (#546).
-    fn compact_on_a_box(app: &App) -> Vec<String> {
+    pub(super) fn compact_on_a_box(app: &App) -> Vec<String> {
         let build = "Qwen4-35B-A3B-Strata/strata-engine/compact";
         let files = [
             "Qwen4-35B-A3B-Compact.strata",

@@ -14,7 +14,7 @@ use files::Settings;
 use limits::Limits;
 pub use order::RowsOrder;
 use rows::RowState;
-use rules::{CloudProvider, Coerce, MachineOutput, Pool, PoolRefusal, QueueLeave, RowWork};
+use rules::{CloudProvider, Coerce, MachineOutput, Pool, PoolRefusal, QueueLeave};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -166,7 +166,7 @@ impl PoolSteps {
     /// The row that serves, and the journal's `pool_switch` when the pool's choice has moved.
     pub fn resolve(&self, ask: &PoolQuestion<'_>) -> (RowChoice, Option<Value>) {
         let now = self.clock.epoch();
-        let live_rows = ask.pool.rows.iter().filter(|row| row.enabled && row.work != RowWork::Open).count();
+        let live_rows = ask.pool.rows.iter().filter(|row| row.can_serve()).count();
         let goes_on_from_a_response =
             rules::RequestJson::read(ask.body).is_some_and(|payload| Coerce::truthy(payload.get("previous_response_id")));
         if goes_on_from_a_response && live_rows > 1 {

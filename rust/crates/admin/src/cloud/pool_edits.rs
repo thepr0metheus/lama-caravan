@@ -5,6 +5,7 @@ use crate::common::cloud_file::{AccountModelJobs, AddedModels, ModelLevels, Usag
 use crate::common::cloud_pools::CloudPools;
 use crate::common::cloud_sources::CloudSources;
 use crate::common::stale_copy::StaleCopy;
+use crate::fleet::machine_rows::RowNames;
 use crate::proxies::service::Services;
 use rules::{AppError, ClientDeny, Coerce, EntryModels};
 use serde_json::{Map, Value, json};
@@ -37,6 +38,7 @@ impl PoolDesk<'_> {
         target: Option<&Value>,
         name_after: Option<&Value>,
     ) -> Result<Value, AppError> {
+        let names = RowNames::of(self.app);
         self.cloud().change(|data| {
             let said = target.filter(|target| !target.is_null() && *target != &json!("") && *target != &json!({}));
             let first = match said {
@@ -65,7 +67,8 @@ impl PoolDesk<'_> {
                 let step = Self::new_step(data, &pool, &Coerce::text(first.get("accountId")), first.get("model"))?;
                 Self::push_row(&mut pool, step);
             } else if Coerce::truthy(first.get("output")) {
-                let row = json!({"id": CloudPools::row_id(&BTreeSet::new()), "enabled": true, "output": first.get("output")});
+                let mut row = json!({"id": CloudPools::row_id(&BTreeSet::new()), "enabled": true, "output": first.get("output")});
+                names.fill(&mut row);
                 Self::push_row(&mut pool, row);
             }
             Self::put(data, &pool)
@@ -104,11 +107,13 @@ impl PoolDesk<'_> {
         name_after: Option<&Value>,
         at: Option<&Value>,
     ) -> Result<Value, AppError> {
+        let names = RowNames::of(self.app);
         self.cloud().change(|data| {
             let mut pool = Self::pool_of(data, pool_id)?;
             let cabled_before = Self::cabled(&pool);
             let mut row = json!({"id": CloudPools::row_id(&Self::row_ids(&pool)), "enabled": true});
             Coerce::extend(&mut row, &Self::target_of(data, target)?);
+            names.fill(&mut row);
             Self::keep_model(data, &row);
             let has_cable = Coerce::truthy(row.get("accountId")) || Coerce::truthy(row.get("output"));
             Self::insert_row(&mut pool, row, at);
@@ -144,6 +149,7 @@ impl PoolDesk<'_> {
         name_after: Option<&Value>,
         seen: Option<&Value>,
     ) -> Result<Value, AppError> {
+        let names = RowNames::of(self.app);
         self.cloud().change(|data| {
             let mut pool = Self::pool_seen(data, pool_id, seen)?;
             if !Self::row_ids(&pool).contains(row_id) {
@@ -154,12 +160,13 @@ impl PoolDesk<'_> {
             Self::keep_model(data, &cabled);
             let rows = pool.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten();
             for row in rows.filter(|row| Coerce::text(row.get("id")) == row_id) {
-                for key in ["accountId", "model", "output", "kind"] {
+                for key in ["accountId", "model", "output", "kind", "outputName", "deletedAt"] {
                     Coerce::take(row, key);
                 }
                 for (key, said) in Coerce::fields(&cabled) {
                     Coerce::put(row, &key, said);
                 }
+                names.fill(row);
             }
             if Coerce::truthy(Some(&cabled)) {
                 self.named_after(data, &mut pool, name_after, cabled_before)?;

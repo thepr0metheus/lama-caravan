@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 
 const LIMIT: Duration = Duration::from_secs(10);
 
+/// The reply to a stop under way, in the test's hand.
+type Reply = (mpsc::Sender<Result<(), AppError>>, StopAsked);
+
 impl Stand {
     /// ON has yielded to NEXT. The proxy has heard the hold, but the pass that sends the stop has not run yet.
     fn draining_now(name: &str) -> Self {
@@ -25,18 +28,24 @@ impl Stand {
         stand
     }
 
-    /// The test controls both the reply and the clock. The switch sees the reply only on its next pass.
-    fn delayed_stop(&self) -> (mpsc::Sender<Result<(), AppError>>, StopAsked) {
+    /// The machine answers the next stop only as the test says (`finish`): it holds both the reply and the clock.
+    pub(super) fn next_stop_waits(&self) -> Reply {
         let (send, receive) = mpsc::channel();
         let stop = StopAsked::on_its_way(&self.app, move |_| receive.recv_timeout(LIMIT).unwrap());
         *self.hands.0.delayed.lock().unwrap() = Some(stop.clone());
+        (send, stop)
+    }
+
+    /// The stop of ON is asked and not answered yet. The switch sees the reply only on its next pass.
+    fn delayed_stop(&self) -> Reply {
+        let reply = self.next_stop_waits();
         self.seconds(1, &WAITS);
         assert_eq!(self.hands.done(), [format!("stop {ON}")]);
-        (send, stop)
+        reply
     }
 }
 
-fn finish((send, stop): (mpsc::Sender<Result<(), AppError>>, StopAsked), result: Result<(), AppError>) {
+pub(super) fn finish((send, stop): Reply, result: Result<(), AppError>) {
     send.send(result).unwrap();
     let until = Instant::now() + LIMIT;
     while stop.end(0.0).is_none() {

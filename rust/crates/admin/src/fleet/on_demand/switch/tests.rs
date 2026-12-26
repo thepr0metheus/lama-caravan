@@ -3,10 +3,11 @@
 //! in the test's hand. Each rule of the swap is held here with the step that breaks it.
 
 use super::*;
+use crate::domain::runner::{CheckRun, OtherPasses};
 use crate::fleet::on_demand::stopping::StopAsked;
 use crate::fleet::on_demand::{OnDemandGroups, Readiness};
 use crate::fleet::reports::FleetReads;
-use crate::fleet::server_cells::ServerCells;
+use crate::fleet::server_cells::{ServerCells, VariantRun};
 use crate::tests::{HandClock, TestApp, TestFolder};
 use os::clock::Clock;
 use rules::{OnDemandMark, YieldWhy};
@@ -25,6 +26,8 @@ struct Asked {
     refusal: Mutex<Option<rules::AppError>>,
     starts: Mutex<VecDeque<Result<(), String>>>,
     stops: Mutex<VecDeque<Result<(), String>>>,
+    /// What somebody else does while the machine takes the next start.
+    amid_start: Mutex<Option<Box<dyn Fn() + Send>>>,
     delayed: Mutex<Option<StopAsked>>,
     ready: Mutex<Option<Readiness>>,
     /// The cells whose last start was refused: their machine names no run of theirs, unless the test says another word (`ready`).
@@ -32,6 +35,19 @@ struct Asked {
     reports: Mutex<usize>,
     /// How many times it was asked what became of a start.
     looks: Mutex<usize>,
+    /// The runs the machine began and those it ended: what the slot of each is told (`Stand::tick`).
+    runs: Mutex<Vec<(String, Told)>>,
+    /// How many runs of each cell the machine began: each is a process of its own.
+    begun: Mutex<BTreeMap<String, i64>>,
+}
+
+/// What a machine said of a run it was asked for.
+#[derive(Clone, Copy)]
+enum Told {
+    Stopped,
+    BySavedLine,
+    /// With so many passes, for a check.
+    Passes(CheckRun),
 }
 
 #[derive(Clone, Default)]
@@ -43,21 +59,16 @@ impl CardHands for TestHands {
         if let Some(stop) = self.0.delayed.lock().unwrap().take() {
             return stop;
         }
-        StopAsked::over(self.0.stops.lock().unwrap().pop_front().unwrap_or(Ok(())).map_err(rules::AppError::new))
+        let said = self.0.stops.lock().unwrap().pop_front().unwrap_or(Ok(())).map_err(rules::AppError::new);
+        StopAsked::over(said.inspect(|()| self.0.runs.lock().unwrap().push((cell.to_string(), Told::Stopped))))
     }
 
     fn start(&self, cell: &str) -> Result<(), rules::AppError> {
-        self.0.done.lock().unwrap().push(format!("start {cell}"));
-        if let Some(why) = self.0.refusal.lock().unwrap().take() {
-            return Err(why);
-        }
-        let said = self.0.starts.lock().unwrap().pop_front().unwrap_or(Ok(()));
-        let mut refused = self.0.refused.lock().unwrap();
-        match &said {
-            Ok(()) => refused.remove(cell),
-            Err(_) => refused.insert(cell.to_string()),
-        };
-        said.map_err(rules::AppError::new)
+        self.begins(cell, None)
+    }
+
+    fn start_passes(&self, cell: &str, other: &OtherPasses) -> Result<(), rules::AppError> {
+        self.begins(cell, Some(other.run))
     }
 
     fn readiness(&self, _host: &str, cell: &str) -> Readiness {
@@ -78,8 +89,41 @@ impl CardHands for TestHands {
 }
 
 impl TestHands {
+    /// The machine is asked for a run of `cell`, by its saved line or with the passes of a check.
+    fn begins(&self, cell: &str, passes: Option<CheckRun>) -> Result<(), rules::AppError> {
+        let with = match passes {
+            None => String::new(),
+            Some(CheckRun::Passes(n)) => format!(" x{n}"),
+            Some(CheckRun::Quiet(None)) => " quiet".to_owned(),
+            Some(CheckRun::Quiet(Some(n))) => format!(" quiet x{n}"),
+        };
+        self.0.done.lock().unwrap().push(format!("start {cell}{with}"));
+        if let Some(does) = self.0.amid_start.lock().unwrap().take() {
+            does();
+        }
+        if let Some(why) = self.0.refusal.lock().unwrap().take() {
+            return Err(why);
+        }
+        let said = self.0.starts.lock().unwrap().pop_front().unwrap_or(Ok(()));
+        let mut refused = self.0.refused.lock().unwrap();
+        match &said {
+            Ok(()) => refused.remove(cell),
+            Err(_) => refused.insert(cell.to_string()),
+        };
+        said.map_err(rules::AppError::new).inspect(|()| {
+            *self.0.begun.lock().unwrap().entry(cell.to_string()).or_default() += 1;
+            let told = passes.map_or(Told::BySavedLine, Told::Passes);
+            self.0.runs.lock().unwrap().push((cell.to_string(), told));
+        })
+    }
+
     fn done(&self) -> Vec<String> {
         self.0.done.lock().unwrap().iter().filter(|said| *said != "publish").cloned().collect()
+    }
+
+    /// The process of `cell` now: the one it had before the hands began any run, or another for each they began.
+    fn pid(&self, cell: &str) -> i64 {
+        7 + self.0.begun.lock().unwrap().get(cell).copied().unwrap_or_default()
     }
 
     /// How many times they were told to write the marks.
@@ -129,8 +173,10 @@ impl Stand {
     }
 
     fn report_with_card(&self, running: &[&str], used_gb: f64, free_mib: Option<f64>) {
-        let nodes: Vec<Value> =
-            running.iter().map(|cell| json!({"id": cell, "running": true, "phase": "running", "pid": 7})).collect();
+        let nodes: Vec<Value> = running
+            .iter()
+            .map(|cell| json!({"id": cell, "running": true, "phase": "running", "pid": self.hands.pid(cell)}))
+            .collect();
         self.report_nodes(nodes, used_gb, free_mib);
     }
 
@@ -255,10 +301,30 @@ impl Stand {
     fn tick(&self) {
         let before = self.hands.publishes();
         OnDemandSwitch::with_hands(&self.app, Box::new(self.hands.clone())).tick();
+        self.recorded();
         // These hands write no file: the marks they were told to write count as written.
         if self.hands.publishes() > before {
             self.app.outputs.wrote(OnDemandSwitch::of(&self.app).marks(), &[], self.app.now());
         }
+    }
+
+    /// Writes of the runs the hands began and ended what the orders of a running controller write (`ScoutStart`): whether each is a check's.
+    fn recorded(&self) {
+        for (cell, told) in self.hands.0.runs.lock().unwrap().drain(..) {
+            match told {
+                Told::Stopped => self.let_go_of(&cell),
+                Told::BySavedLine => {
+                    VariantRun::followed(&self.app, &cell);
+                    VariantRun::over(&self.app, &cell);
+                }
+                Told::Passes(passes) => drop(VariantRun::asked(&self.app, &cell, passes, || Ok(json!({"ok": true}))).unwrap()),
+            }
+        }
+    }
+
+    /// The machine let go of the run `cell` keeps, as `ScoutStart::stop_heard` writes it.
+    fn let_go_of(&self, cell: &str) {
+        VariantRun::now(&self.app, cell).into_iter().for_each(|run| run.stopped(&self.app, cell));
     }
 
     fn swap(&self) -> GroupSwap {
@@ -2305,6 +2371,8 @@ mod reading;
 #[path = "several/tests.rs"]
 mod several;
 
+#[path = "check/tests.rs"]
+mod check;
 #[path = "fallen/tests.rs"]
 mod fallen;
 #[path = "rare/tests.rs"]

@@ -47,16 +47,41 @@ NO_POOLS = "Пулов пока нет: «+ Новый пул» создаёт �
 CABLE = " Добавьте в него строки и проведите от каждой строки канат к модели справа. Или перетащите модель справа сюда: получится пул из неё."
 
 PINS = [
+    ("a_late_reading_cannot_mark_a_deleted_row_next", "",
+     """await (async () => {
+       const { PoolStep } = await j("pool-step.js");
+       const step = new PoolStep({ id: "a", output: "mm:iris", deletedAt: 7 },
+         { pool: { id: "p" }, reading: {}, answer: { answer: "row", stepId: "a" } });
+       return [step.gone, step.next];
+     })()""", "[true,false]", "An old reply still names this row, but it has lost its model."),
+    ("replacing_just_this_row_checks_the_version_that_was_shown", "",
+     """await (async () => {
+       const { PoolSwap } = await j("pool-swap.js"), { PoolEdits } = await j("pool-edits.js"), { t } = await j("i18n.js");
+       const sent = [], words = [], stored = () => ({revision: "v1", steps: [{ id: "a", output: "mm:iris" }]});
+       const call = async (path, opts) => {
+         sent.push([path, JSON.parse(opts.body)]);
+         if (sent.length === 1) return { models: [{ output: "mm:iris", pools: ["One", "Two"], choices: [{target:{ output:"mm:rose" }}] }] };
+         throw { status: 409, message: "the pool models changed" };
+       };
+       const edits = new PoolEdits({ call, stored, read() {}, apply() {}, notify: text => words.push(text) });
+       const swap = new PoolSwap({ call, actions: {stored, edits}, paintLive() {}, root: {querySelector() {}} });
+       await swap.open("p", "a");
+       swap.change({type:"checkbox", checked:false});
+       await swap.apply({querySelector: () => ({ value: "0" })});
+       return [sent, words[0] === t("poolReplacementGone")];
+     })()""", json.dumps([[["/api/pools/replacements", {"poolId":"p","rowId":"a","revision":"v1"}],
+         ["/api/pools/replace", {"poolId":"p","rowId":"a","revision":"v1","output":"mm:iris","target":{"output":"mm:rose"},"allPools":False}]], True]),
+     "Unchecking the other pools sends one replacement with the original revision. The conflict speaks the page's language."),
     # ── the pools of 2026-12-22, with the row of each that the controller names
     ("owner_s_pools", "", '''(() => { const w = OWNER(); return POOLS.map(([name]) => [name, nobody(w, name), rows(w, name)]); })()''', json.dumps([
         ["agents", None, [["1", "", ROPELESS, "", ""], ["2", "", ROPELESS, "", ""], ["▶3", "облако", "sol", "Plan", ""]]],
-        ["conductor", None, [["1", "", ROPELESS, "", ""], ["2", "", ROPELESS, "", ""]]],
+        ["conductor", "отвечать некому", [["1", "", ROPELESS, "", ""], ["2", "", ROPELESS, "", ""]]],
         ["first pool", None, [["▶1", "живая", "north", "GPU 1", ""], ["2", "заглушена", "south", "GPU 1", ""], ["3", "выключена", "old-01", "sabre", "сборка выключена"], ["4", "облако", "sol", "Plan", ""]]],
         ["coder", None, [["▶1", "заглушена", "south", "GPU 1", "загрузка ≈25 с"], ["2", "живая", "north", "GPU 1", ""], ["3", "выключена", "old-01", "sabre", "сборка выключена"]]],
         ["hearing", None, [["", "живая", "ear", "GPU 0", ""]]],
         ["helper", None, [["1", "выключена", "old-01", "sabre", "сборка выключена"], ["▶2", "живая", "north", "GPU 1", ""]]],
     ], ensure_ascii=False),
-     "Расклад 22.12.2026: у каждой строки значок, карта и треугольник там, где назвал сервер; в пуле из одной строки треугольника нет, у пула без канатов слов нет"),
+     "Расклад 22.12.2026: у каждой строки значок, карта и треугольник там, где назвал сервер; в пуле из одной строки треугольника нет, у пула без канатов отвечать некому"),
 
     ("the_group_is_switched_off", "",
      '''(() => { const w = OWNER({ machines: [machine({ ...MODELS(), north: {} })], groups: [SMALL(), BIG({ on: false }, { south: { mark: "off" }, north: { mark: "off", card: null }, east: { mark: "off" } })],
@@ -65,8 +90,8 @@ PINS = [
      json.dumps([[["1", "группа выключена", "north", "GPU 1", "группа выключена"], ["2", "группа выключена", "south", "GPU 1", "группа выключена"], ["3", "выключена", "old-01", "sabre", "сборка выключена"],
                   ["▶4", "облако", "sol", "Plan", ""]],
                  [["1", "группа выключена", "south", "GPU 1", "группа выключена"], ["2", "группа выключена", "north", "GPU 1", "группа выключена"], ["3", "выключена", "old-01", "sabre", "сборка выключена"]],
-                 [None, "отвечать некому", None], "Ни одна строка пула не ответит. Клиент получит 503"], ensure_ascii=False),
-     "Группу на GPU 1 выключили: первый пул уходит в подписку, во втором «отвечать некому»; у пула без единого каната этих слов нет"),
+                 [None, "отвечать некому", "отвечать некому"], "Ни одна строка пула не ответит. Клиент получит 503"], ensure_ascii=False),
+     "Группу на GPU 1 выключили: первый пул уходит в подписку, во втором «отвечать некому»; у пула без единого каната та же надпись"),
 
     ("the_next_is_not_the_one_that_served_last", "",
      '''(() => { const w = OWNER(); w.top.poolsRuntime.pools = { p3: { selectedStepId: "r2", steps: [{ stepId: "r1", reason: "stopped" }, { stepId: "r2", reason: "ready" }] } }; w.draw();
@@ -170,7 +195,7 @@ PINS = [
     # ── «nobody», and what is not known
     ("nobody_answers", "",
      '''(() => { const at = (rows_, next) => nobody(ONE({ a: {} }, [], {}, { pools: [["pool", ...rows_]], next: [next] })); return [at(["a"], NOBODY()), at(["", ""], NOBODY()), at([], NOBODY()), at(["a", ""], NOBODY()), at(["a"], TAKES(1)), at(["a"], UNKNOWN("limit_unread", { stepId: "r1" }))]; })()''',
-     '''["отвечать некому", null, null, "отвечать некому", null, null]''', "«Отвечать некому» — и у пула из одной строки; без единого каната и когда не известно, слов нет"),
+     '''["отвечать некому", "отвечать некому", "отвечать некому", "отвечать некому", null, null]''', "«Отвечать некому» — и у пула из одной строки; даже без строк, но не при неизвестном ответе"),
 
     ("the_proxy_is_silent", "",
      '''(() => { const w = OWNER({ next: POOLS.map(() => UNKNOWN("proxy_silent")) }), order = ["pb-direct", "pb-reader-block", "pb-proxy-silent", "pb-pool"].map((hook) => w.root.markup.indexOf('data-t="' + hook + '"'));
@@ -210,11 +235,22 @@ PINS = [
      '''(() => { const w = OWNER({ next: [UNKNOWN("limit_unread", { stepId: "r3", reasons: { r3: "unread" } })] }); return [rows(w, "agents")[2], nobody(w, "agents"), silence(w)]; })()''',
      '''[["3", "облако", "sol", "Plan", "Лимиты неизвестны"], null, null]''', "Лимит подписки ещё не читали: кто возьмёт запрос, не известно — треугольника нет, у строки сказано почему"),
 
+    ("when_the_model_left", "",
+     """await (async () => {
+       const {PoolTarget} = await j("pool-step.js"), {Dating} = await j("i18n-data.js");
+       const date = Dating.of("ru"), year = new Date().getFullYear();
+       return [year, year-1].map(y => {
+         const at = new Date(y, 11, 18, 12).getTime()/1000;
+         const place = new PoolTarget({output:"mm:iris", outputName:"Iris", deletedAt:at}, {}).placeHtml();
+         return place.includes('title="' + date.date(at) + '"') && place.includes('>удалена ' + (y === year ? date.day(at) : date.dayYear(at)) + '<');
+       });
+     })()""", "[true,true]", "Короткая дата удаления, год для прошлой зимы и полная дата в подсказке."),
+
     ("what_is_gone", "",
      '''(() => { const w = OWNER({ pools: [["pool", "lost", "@away/sol", "north"]], next: [TAKES(3, { r1: "output_missing", r2: "credential_missing" })] }); return [rows(w), [1, 2].map((at) => [line(w, "pool", at).getAttribute("data-t-state"), line(w, "pool", at).hit(".pb-mark").getAttribute("data-look")]), heard(line(w, "pool", 1))]; })()''',
-     json.dumps([[["1", "такой больше нет", "mm:lost", "такой модели нет", ""], ["2", "такой больше нет", "sol", "аккаунта больше нет", ""], ["▶3", "живая", "north", "GPU 1", ""]], [["gone", "gone"], ["gone", "gone"]],
-                 "1 mm:lost такой модели нет"], ensure_ascii=False),
-     "Сборку или аккаунт удалили: слова 2.2.38 на месте карты, значок — кольцо из точек, других слов у строки нет"),
+     json.dumps([[["1", "такой больше нет", "—", "такой модели нет", ""], ["2", "такой больше нет", "sol", "аккаунта больше нет", ""], ["▶3", "живая", "north", "GPU 1", ""]], [["gone", "gone"], ["gone", "gone"]],
+                 "1 — такой модели нет"], ensure_ascii=False),
+     "Имя модели неизвестно, код не показываем. У аккаунта остаётся прежняя подпись."),
 
     ("a_row_switched_off", "",
      '''(() => { const w = OWNER({ pools: [["pool", OFF("north"), OFF("@plan/sol"), OFF(""), "south"]], next: [TAKES(4, { r1: "disabled", r2: "disabled" })] }); return rows(w).map((r, i) => [r[0], r[4], line(w, "pool", i + 1).getAttribute("data-t-state")]); })()''',

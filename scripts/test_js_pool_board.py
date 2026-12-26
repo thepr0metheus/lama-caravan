@@ -127,7 +127,7 @@ const TOPO = () => ({
       { id: "r2", kind: "open", enabled: true }] },
     { id: "eco", name: "Econom", steps: [
       { id: "sub", kind: "account", accountId: "sub", model: "gpt-luna", enabled: true },
-      { id: "r1", kind: "output", output: "mm:lost", enabled: true }] }],
+      { id: "r1", kind: "output", output: "mm:lost", outputName: "Iris", enabled: true }] }],
   poolsRuntime: { available: true, pools: { std: { selectedStepId: "r1", steps: [
     { stepId: "sub", reason: "reserve" }, { stepId: "r1", reason: "ready" }, { stepId: "r2", reason: "not_connected" }] } },
     events: [{ poolId: "std", at: 1700000000, from: "sub", to: "r1" }] },
@@ -1350,7 +1350,7 @@ PINS = [
      'st.topology.pools.push({ id: "twin", name: "Twin", steps: [{ id: "a", kind: "account", accountId: "sub", model: "x", enabled: true },'
      ' { id: "b", kind: "account", accountId: "or", model: "x", enabled: true }, { id: "c", kind: "account", accountId: "sub", model: "y", enabled: true }] });',
      r'''(() => { const [b] = board(); const names = (key) => b.routeOf(key).map((l) => l.names); return [names("pool:twin"), names("pool:eco"), names("client:client-bot")]; })()''',
-     r'''[[[],["Twin"],["x · ChatGPT","x · OpenRouter","y"]],[[],["Econom"],["gpt-luna","mm:lost"]],[["Bot"],[],[]]]''',
+     r'''[[[],["Twin"],["x · ChatGPT","x · OpenRouter","y"]],[[],["Econom"],["Iris","gpt-luna"]],[["Bot"],[],[]]]''',
      "путь в именах по колонкам: модель, которую дают два аккаунта, названа с аккаунтом (иначе «x, x»), прочие — просто именем; пул, который никто не звал, — "
      "пустой уровень клиентов; клиент, который ничего не звал, — только он сам, остальные уровни пусты (не выдумка); модель, которой нет на доске (mm:lost), названа тем, что в строке"),
     ("dock_takes_the_pointer_only_when_pinned",
@@ -1534,7 +1534,7 @@ PINS = [
     ("row_names",
      '',
      '(() => { const [b] = board(); const [a, c, o] = st.topology.pools[0].steps; return [b.rowName(a), b.rowName(c), b.rowName(o), b.rowName(st.topology.pools[1].steps[1])]; })()',
-     '["gpt-sol · ChatGPT","Coder","not connected","mm:lost"]',
+     '["gpt-sol · ChatGPT","Coder","not connected","Iris"]',
      "строка в вопросах и в истории — модель с аккаунтом, модель машины по имени (без порта), «без каната»; пропавший выход — его id"),
     # ── a model has no schedule (issue #766): the picture of a release before still told the hours it was open in ──
     ("no_model_has_a_schedule",
@@ -1778,7 +1778,7 @@ PINS = [
      '["out:mm:gemma","Gemma","Box",false,{"target":{"output":"mm:gemma"},"name":"Gemma"}]],'
      '["acc:sub/gpt-sol","acc:sub/gpt-astra","acc:sub/gpt-luna","out:mm:coder","out:mm:gemma","out:mm:big","out:mm:small"],2,'
      '[["pool:new","New pool “gpt-sol”","",false,{"newPool":true}],["pool:std","Standart","gpt-sol, Coder",true,{"pool":"std"}],'
-     '["pool:eco","Econom","gpt-luna, mm:lost",false,{"pool":"eco"}]],[]]',
+     '["pool:eco","Econom","gpt-luna, Iris",false,{"pool":"eco"}]],[]]',
      "список мест по щелчку: строке и новой строке — модели карточек аккаунтов и модели всех машин (модели этого пула отмечены: дважды в одном пуле модель "
      "пробовалась бы дважды), модели — сначала свой новый пул, потом пулы (где она уже есть — отмечены); в строке — что внутри: модели пула, аккаунт или "
      "машина (без порта); negative: клиенту и набору мест нет (1.3.675: клиент каната не тянет, наборов нет)"),

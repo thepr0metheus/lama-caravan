@@ -71,6 +71,9 @@ const reset = () => {};
 #: The three words a stopped assembly is met with, and what its last start took.
 STANDS_RU = "Модель стоит. Напишите ей, и Караван сам поставит её на GPU 1."
 STANDS_EN = "The model is stopped. Write to it, and the caravan puts it on GPU 1 itself."
+#: A check of the nominations has its card, with passes that are not its own (#778).
+CHECK_RU = "Сейчас на карте идёт проверка этой модели. Проверка уступит место вашему сообщению и продолжится потом."
+CHECK_EN = "A check of this model is on the card now. The check gives way to your message and goes on later."
 #: Who is on the card, and what becomes of it: the controller has weighed them, and says who leaves (issue #751).
 ON_RU, ON_EN = "Сейчас на карте Qwen4-35B-A3B-Basalt.", "Qwen4-35B-A3B-Basalt is on the card now."
 GIVES_RU = f"{ON_RU} Она закончит свои ответы и уступит карту."
@@ -149,6 +152,18 @@ PINS = [
         ("free", f"{STANDS_RU} Карта свободна. Старт ≈25 с.", "на карте есть место: старт займёт ≈25 с"),
         ("free", f"{STANDS_EN} The card is free. A start takes ≈25 s.", "there is room on the card: a start takes ≈25 s"),
         "«free», сообщение ждёт старта ближайшей секунды: слова очереди «Маршрутизации»"),
+
+    row("checked", "{ mine: { check: { passes: 3 }, goes: { card: 1, reason: 'free' } }, lanes: [lane({ holders: [holder('c2')] })] }",
+        ("checked", f"{CHECK_RU} Старт ≈25 с.", f"{CHECK_RU} Старт ≈25 с."), ("checked", f"{CHECK_EN} A start takes ≈25 s.", f"{CHECK_EN} A start takes ≈25 s."),
+        "на карте идёт проверка номинаций со своим числом повторов (#778): машина говорит «работает», но писать надо сохранённой сборке, и её старт ещё впереди", "{ running: true }"),
+
+    row("checked_with_no_loop", "{ mine: { check: { passes: 0 }, goes: { card: 1, reason: 'free' } }, lanes: [lane({ holders: [holder('c2')] })] }",
+        ("checked", f"{CHECK_RU} Старт ≈25 с.", f"{CHECK_RU} Старт ≈25 с."), ("checked", f"{CHECK_EN} A start takes ≈25 s.", f"{CHECK_EN} A start takes ≈25 s."),
+        "проверка без повторов сборки, у которой они сохранены: 0 — тоже чужое число", "{ running: true }"),
+
+    row("checked_as_it_is_saved", "{ mine: { mark: 'open', check: { passes: null }, goes: { card: 1, reason: 'on' } }, lanes: [lane({ holders: [holder('c2')] })] }",
+        ("on", "", ""), ("on", "", ""),
+        "проверка спрашивает модель, какой она сохранена: модель отвечает всем, и говорить над полем нечего", "{ running: true }"),
 
     row("busy", "{ }",
         ("busy", f"{STANDS_RU} {GIVES_RU} Старт ≈25 с.", f"{GIVES_RU} Старт ≈25 с."), ("busy", f"{STANDS_EN} {GIVES_EN} A start takes ≈25 s.", f"{GIVES_EN} A start takes ≈25 s."),

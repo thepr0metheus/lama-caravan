@@ -72,6 +72,8 @@ pub struct App {
     pub admin: AdminStore,
     /// Local tasks, marks and their history, outside the transferable settings.
     pub nominations: crate::store::base::Store,
+    /// One low-priority nomination check across every group.
+    pub(crate) checks: crate::nominations::checks::Checks,
     /// What the models answered, shut under the owner's password (#778): outside the transferable settings as well.
     pub(crate) answers: crate::nominations::AnswerFile,
     /// `agent-proxies.json`.
@@ -207,6 +209,7 @@ impl App {
         Ok(Arc::new_cyclic(|own| Self {
             engine_icon_receipts: net::digest::HmacSha256::random(),
             auth: AuthStore::open(&paths.auth_db, &stamp),
+            checks: Default::default(),
             nominations: crate::store::base::Store::independent(
                 paths.admin_state_file.with_file_name("nominations.json"),
                 clock.as_ref(),

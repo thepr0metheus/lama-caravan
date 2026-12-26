@@ -394,6 +394,7 @@ mod tests {
     use super::*;
     use crate::app::App;
     use crate::fleet::reports::FleetReads;
+    use crate::fleet::server_cells::VariantRun;
     use crate::models::model_list::ModelList;
     use crate::tests::{HandClock, TestApp, TestFolder};
     use crate::topology::nodes::TopologyNodes;
@@ -592,6 +593,36 @@ mod tests {
         heard(&app, &report("box", &says, &[running(None)]));
         heard(&app, &report("box", &says, &[failed(&format!("{LINE}\n{QUIT}"))]));
         assert_eq!(kept_by(&app, "llama-server"), Some(json!("b12900")), "its own start that failed is its own");
+    }
+
+    /// #778: a run with the passes of a check, and not the build's own, says nothing of the build's file, neither by a load that failed nor by one that
+    /// went well.
+    #[test]
+    fn a_run_with_a_check_s_passes_says_nothing_of_its_build_s_file() {
+        let (_folder, clock, app) = stand("check", "llama-server");
+        let says = holding("llama-server", &[&pin(&app, "llama-server")]);
+        let asked = || {
+            drop(VariantRun::asked(&app, CELL, crate::domain::runner::CheckRun::Passes(3), || Ok(json!({"ok": true}))).unwrap())
+        };
+        asked();
+        issue(&app, &clock, &says);
+        assert_eq!((said(&app), kept(&app)), (None, Value::Null), "the build is started as before");
+        VariantRun::over(&app, CELL);
+        clock.pass(5);
+        heard(&app, &report("box", &says, &[running(None)]));
+        clock.pass(5);
+        heard(&app, &report("box", &says, &[failed(&format!("{LINE}\n{QUIT}"))]));
+        assert!(said(&app).is_some(), "negative: its own start that failed is its own");
+        clock.pass(5);
+        heard(&app, &report("box", &says, &[]));
+        asked();
+        clock.pass(5);
+        heard(&app, &report("box", &says, &[running(Some(4_096))]));
+        assert!(said(&app).is_some(), "and is not lifted by a line the build is not saved with");
+        VariantRun::over(&app, CELL);
+        clock.pass(5);
+        heard(&app, &report("box", &says, &[running(Some(4_096))]));
+        assert_eq!(said(&app), None);
     }
 
     /// #760: a build put on another engine while its process runs says nothing of that engine, neither by a load that failed nor by one that went well.

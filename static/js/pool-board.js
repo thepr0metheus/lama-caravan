@@ -51,6 +51,7 @@ import { PoolPanel } from "./pool-panel.js";
 import { PoolParts } from "./pool-parts.js";
 import { PoolReading } from "./pool-reading.js";
 import { PoolReveal } from "./pool-reveal.js";
+import { PoolSwap } from "./pool-swap.js";
 import { PoolCard, ProxyLine, StraightBlock } from "./pool-rows.js";
 import { MachineTiles } from "./pool-tiles.js";
 import { ReaderBlock } from "./reader-block.js";
@@ -158,6 +159,7 @@ export class PoolBoard {
   // first use and then kept: each of these holds what the page wrote into it — the order of the cards, which window is open — so
   // building a second one would throw the first's away, and the late answer is the same object the early one would have given.
   get sources() { return this._sources ??= new ServerOrder(); }
+  get swap() { return this._swap ??= new PoolSwap(this); }
   get dock() { return this._dock ??= new PoolDock(); }
   get actions() {
     return this._actions ??= new PoolCards({ call: this.call, notify: this.notify, confirm: this.confirm, apply: (top) => this.applied(top), read: () => this.know(topology) });
@@ -305,7 +307,7 @@ export class PoolBoard {
     }
     if (row?.kind === "output") {
       const found = this.output(row.output);
-      return found ? PoolParts.outLabel(found.out, this.cells()) : String(row.output);
+      return found ? PoolParts.outLabel(found.out, this.cells()) : row.outputName || "—";
     }
     return t("poolNotConnected");
   }
@@ -341,7 +343,7 @@ export class PoolBoard {
   parts(reading) {
     return new Map([[StraightBlock.LIVE, () => new StraightBlock({ rows: this.directRows(), clients: ConsumerCards.of(this.top), reading }).html()],
       [ProxyLine.LIVE, () => new ProxyLine(reading).html()],
-      ...(this.top?.pools || []).map((pool) => [PoolCard.live(pool), () => new PoolCard(reading.steps(pool)).html()]),
+      ...(this.top?.pools || []).map((pool) => [PoolCard.live(pool), () => new PoolCard(reading.steps(pool), this.swap).html()]),
       ...reading.machines.map((group) => [MachineTiles.live(group), () => this.machineHtml(group, reading)])]);
   }
 
@@ -979,20 +981,6 @@ export class PoolBoard {
       : `<p class="pb-stated none" data-t="pb-pool-window-stated" data-t-state="none">${escapeHtml(t("pbPoolWindowNone"))}</p>`;
   }
 
-  // The proxy's last switches between the pool's rows, newest first.
-  events(pool) {
-    return (this.runtime().events || []).filter((e) => e.poolId === pool.id).slice(-5).reverse();
-  }
-
-  historyHtml(pool, events) {
-    const name = (id) => {
-      const row = (pool.steps || []).find((s) => s.id === id);
-      return row ? this.rowName(row) : String(id || "—");
-    };
-    return `<div class="pb-history" data-t="pb-history">${events.map((e) => `<div><time>${escapeHtml(Dating.of(lang).clock(Number(e.at)))}</time>`
-      + `${escapeHtml(name(e.from))} → ${escapeHtml(name(e.to))}</div>`).join("")}</div>`;
-  }
-
   modelsHtml() {
     // The head says the models' queue — one for every model — and opens its two fields at the top of the column.
     const policy = this.top?.proxyPolicy, { unread } = this;
@@ -1578,7 +1566,7 @@ export class PoolBoard {
     }
     if (key.startsWith("out:")) {
       const found = this.output(key.slice(4));
-      return found ? { name: this.cells().name(found.out), icon: "machines", where: PoolParts.where(found.out, found.group) } : { name: key.slice(4), where: "" };
+      return found ? { name: this.cells().name(found.out), icon: "machines", where: PoolParts.where(found.out, found.group) } : { name: this.top?.pools?.flatMap(p => p.steps || []).find(row => row.output === key.slice(4))?.outputName || "—", where: "" };
     }
     return null;
   }
@@ -1601,11 +1589,11 @@ export class PoolBoard {
   // A pool in the panel: a phrase for each of its rows (pool-panel.js), and beside them what can be done with it — a new row, its settings, its switch
   // history. Its wrapper carries the pool, so the handlers find it by `closest("[data-pb-pool]")` as they did on its card.
   poolDetailsHtml(pool, reading = this.reading()) {
-    const events = this.events(pool), open = this.history.has(pool.id) && events.length > 0;
+    const events = PoolCard.events(pool, this.runtime()), open = this.history.has(pool.id) && events.length > 0;
     const history = events.length
       ? `<button class="pb-history-toggle${open ? " open" : ""}" type="button" data-pb-history aria-expanded="${open}" data-t="pb-history-toggle">${escapeHtml(t("poolHistory"))}</button>` : "";
     return new PoolPanel(reading.steps(pool), { levels: (account, model) => PoolBoard.levelsText(this.levelsOf(account, model).switchAt),
-      side: `${this.settingsHtml(pool)}${history}${open ? this.historyHtml(pool, events) : ""}` }).html();
+      side: `${this.settingsHtml(pool)}${history}${open ? PoolCard.historyHtml(pool, events, row => this.rowName(row)) : ""}` }).html();
   }
 
   // A model in the strip. A subscription's: the account's two limit bars with the model's own levels and their handles
@@ -1959,6 +1947,10 @@ export class PoolBoard {
   }
 
   async click(event) {
+    if (event.target.closest?.("[data-pb-swap]")) {
+      if (event.target.closest("[data-pb-swap-apply]")) return this.swap.apply(event.target.closest("[data-pb-swap]"));
+      return;
+    }
     // A click on an output lists where its cable can go. The click that ends a carried cable never
     // comes here (`OwnClick`).
     const opener = PoolBoard.opener(event.target);
@@ -1970,7 +1962,7 @@ export class PoolBoard {
     // place only closes the list — it does not pin a path as well.
     const closed = this.chooser && !event.target.closest?.("[data-pb-chooser]") ? this.closeChooser() : null;
     const el = event.target.closest?.("[data-pb-add-pool],[data-pb-arrange],"
-      + "[data-pb-row-remove],[data-pb-pool-copy],[data-pb-pool-delete],[data-pb-history],[data-pb-settings],[data-pb-copy-url],[data-pb-tests],[data-pb-probe],[data-pb-probe-close],"
+      + "[data-pb-swap-open],[data-pb-row-remove],[data-pb-pool-copy],[data-pb-pool-delete],[data-pb-history],[data-pb-settings],[data-pb-copy-url],[data-pb-tests],[data-pb-probe],[data-pb-probe-close],"
       + "[data-pb-queue-open],[data-pb-client-name-open],[data-pb-deny-open],[data-pb-deny-close],[data-pb-move-delete],[data-pb-move-keep],"
       + "[data-pb-more],[data-od-list-press],[data-pb-cable],[data-api-retry],[data-upstream-fold],[data-sub-banner-fold],"
       + "[data-pb-add-model],[data-pb-pick-model],[data-pb-pick-close],[data-pb-model-remove],"
@@ -1999,6 +1991,7 @@ export class PoolBoard {
     if (el.hasAttribute("data-pb-deny-close")) return this.closeDeny();
     if (el.hasAttribute("data-pb-move-delete")) return this.answerMove(true);
     if (el.hasAttribute("data-pb-move-keep")) return this.answerMove(false);
+    if (el.hasAttribute("data-pb-swap-open")) return this.swap.open(poolId, rowId);
     if (el.hasAttribute("data-pb-row-remove")) return this.removeRow(poolId, rowId);
     if (el.hasAttribute("data-pb-pool-copy")) return this.copyPool(poolId);
     if (el.hasAttribute("data-pb-pool-delete")) return this.actions.remove(poolId);
@@ -2134,6 +2127,7 @@ export class PoolBoard {
   }
 
   async change(event) {
+    if (event.target.closest?.("[data-pb-swap]")) return this.swap.change(event.target);
     const queueField = event.target.closest?.("[data-pb-queue-field]");
     if (queueField) return this.savePolicy(this.queue, queueField);
     const nameField = event.target.closest?.("[data-pb-client-name]");
@@ -2656,7 +2650,7 @@ export class PoolBoard {
     if (row?.kind === "account") return String(row.model || "");
     if (row?.kind !== "output") return "";
     const found = this.output(row.output);
-    return found ? cells.name(found.out) : String(row.output);
+    return found ? cells.name(found.out) : row.outputName || "—";
   }
 
   // Every model a row can be cabled to: the models on each account's card, then each machine's — its entry's models and its
@@ -2708,6 +2702,7 @@ export class PoolBoard {
   // move waits for its answer.
   escape(event) {
     if (event.key !== "Escape" || event.defaultPrevented || this.drag || this.carry?.busy || this.cardCarry?.busy) return null;
+    if (this.swap.request) { event.preventDefault?.(); return this.swap.close(); }
     if (this.denying) {
       event.preventDefault?.();
       return this.closeDeny();

@@ -188,8 +188,8 @@ impl CellProcess {
         let bound = self.bound(others);
         match Launcher::new(&self.parts).spawned(&argv, (&self.cell, config.get("port")), extra, log.as_ref(), sizing, &bound) {
             Ok(child) => {
+                let spec = Launcher::spec_of(&argv, extra, log.as_ref(), sizing);
                 let log_path = log.map(|log| log.path);
-                let spec = Launcher::spec_of(&argv, extra, log_path.as_deref(), sizing);
                 config.insert("cmd".to_string(), json!(argv));
                 self.launched(inner, child, config, spec, log_path)
             }
@@ -228,8 +228,9 @@ impl CellProcess {
         if argv.is_empty() {
             return json!({"ok": false, "error": "no launch to repeat — it was started before this scout kept one"});
         }
-        let log =
-            Some(Coerce::text(spec.get("log"))).filter(|path| !path.is_empty()).map(|path| RunLog::new(Path::new(&path), vec![]));
+        let log = Some(Coerce::text(spec.get("log")))
+            .filter(|path| !path.is_empty())
+            .map(|path| RunLog::new(Path::new(&path), vec![]).for_check(spec.get(RunLog::QUIET) == Some(&Value::Bool(true))));
         // absent-ok: a launch of no extra environment has the scout's own.
         let extra = spec.get("extraEnv").and_then(Value::as_object).cloned().unwrap_or_default();
         // The sizing of the launch being repeated, read back from what that launch kept: its need as it was weighed then, and
@@ -419,7 +420,9 @@ impl CellProcess {
     }
 
     fn exited(&self, inner: &mut Inner, code: Value, crashed: bool) -> Map<String, Value> {
-        let said = if inner.last_error.is_empty() {
+        let said = if crashed && inner.launch.as_ref().is_some_and(|spec| spec.get(RunLog::QUIET) == Some(&Value::Bool(true))) {
+            RunLog::NOTICE.to_owned()
+        } else if inner.last_error.is_empty() {
             self.log_of(inner.log_path.clone()).crash_reason()
         } else {
             inner.last_error.clone()

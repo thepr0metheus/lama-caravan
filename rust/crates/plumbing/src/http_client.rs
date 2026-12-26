@@ -227,6 +227,18 @@ impl HttpClient {
         Self::refused_from(HttpAsked { stream, method: "GET".to_string() }.answer()?, 400)
     }
 
+    /// Send the question first. The caller starts its answer clock after this returns.
+    pub fn post_in_turns<'a>(
+        &self,
+        url: &str,
+        fields: &[(&str, String)],
+        body: &[u8],
+        turns: Turns<'a>,
+    ) -> Result<HttpAsked<InTurns<'a>>, HttpError> {
+        let stream = InTurns { stream: self.sent("POST", url, fields, body, &turns)?, turns };
+        Ok(HttpAsked { stream, method: "POST".to_string() })
+    }
+
     /// A connection with the whole request sent on it.
     fn sent(
         &self,

@@ -11,6 +11,7 @@ use super::demand::ProxyDemand;
 use super::placement::CardRoom;
 use super::switch::GroupSwap;
 use super::transfer::Admission;
+use super::wishes::Wishes;
 use crate::common::verdict::Verdict;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::on_demand::OnDemandGroup;
@@ -97,7 +98,7 @@ impl OnDemandGroups<'_> {
         let host = HostIds::canonical(host);
         // PageMessages::take checks the engine under its lock. Read the queue once, before taking the document it needs.
         let demand = ProxyDemand::of(self.app).read();
-        let groups: Vec<Value> = self.app.admin.read(|doc| {
+        let mut groups: Vec<Value> = self.app.admin.read(|doc| {
             let swaps = self.app.on_demand.swaps().clone();
             let rules = GroupRules::of(self.app, doc);
             let groups = rules.kept.readings();
@@ -118,6 +119,12 @@ impl OnDemandGroups<'_> {
                 })
                 .collect()
         });
+        // Their list is read with no document in the hand (#778).
+        let checked = self.app.on_demand.wishes.as_saved();
+        let stands = |cell: &&mut Value| cell["mark"] == "open" && checked.contains(&Coerce::text(cell.get("cellId")));
+        for cell in groups.iter_mut().filter_map(|group| group.get_mut("cells")?.as_array_mut()).flatten().filter(stands) {
+            Coerce::put(cell, "check", Wishes::said(None));
+        }
         let mut list = json!({"ok": true, "groups": groups});
         if transfers {
             Coerce::put(&mut list, "transferVersion", json!(1));

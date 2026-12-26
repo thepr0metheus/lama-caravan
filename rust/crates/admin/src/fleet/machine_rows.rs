@@ -16,6 +16,41 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The cells of each model a machine lists, by name: their ids.
 pub type Listed = BTreeMap<String, Vec<String>>;
 
+/// Model names learned outside the cloud file's writer. A missing report says nothing about a saved name.
+pub struct RowNames(BTreeMap<String, String>);
+
+impl RowNames {
+    /// A new row can arrive between saving an assembly and its first report. Include the names already in the saved settings.
+    pub fn of(app: &App) -> Self {
+        let outputs = super::cell_outputs::CellOutputs::of(app);
+        Self(outputs.models.into_iter().map(|(id, model)| (id, model.name)).collect())
+    }
+
+    fn reported(hosts: &[Value]) -> Self {
+        let mut names = BTreeMap::new();
+        for host in hosts {
+            let id = Coerce::text(host.get("id"));
+            if let Some(models) = MachineRows::listed(host) {
+                for name in models.into_keys() {
+                    names.insert(MachineOutputs::output_id(&id, &name), name);
+                }
+            }
+        }
+        Self(names)
+    }
+
+    /// A model seen again on its own machine is no longer deleted.
+    pub fn fill(&self, row: &mut Value) -> bool {
+        let Some(name) = self.0.get(&Coerce::text(row.get("output"))) else { return false };
+        let returned = Coerce::take(row, "deletedAt").is_some();
+        if row.get("outputName").and_then(Value::as_str) == Some(name) {
+            return returned;
+        }
+        Coerce::put(row, "outputName", json!(name));
+        true
+    }
+}
+
 /// The rows of the pools that name a machine's cells, re-cabled to its models.
 pub struct MachineRows<'app> {
     app: &'app App,
@@ -66,20 +101,6 @@ impl<'app> MachineRows<'app> {
         found
     }
 
-    /// The output of the model whose only copy is cell `id`: what goes with the cell when it is deleted.
-    pub fn sole_model(host: Option<&Value>, id: &str) -> Option<String> {
-        let host = host?;
-        let host_id = Coerce::text(host.get("id"));
-        if host_id.is_empty() {
-            return None;
-        }
-        let listed = Self::listed(host)?;
-        listed
-            .iter()
-            .find(|(_, cells)| matches!(cells.as_slice(), [only] if only == id))
-            .map(|(name, _)| MachineOutputs::output_id(&host_id, name))
-    }
-
     /// `{old name: new name}`: a model gone from the list whose cells all serve one other now.
     fn renames(before: Option<&Listed>, after: Option<&Listed>) -> BTreeMap<String, String> {
         let (Some(before), Some(after)) = (before, after) else {
@@ -101,7 +122,7 @@ impl<'app> MachineRows<'app> {
     }
 
     /// The rows of `pool` whose output `mapping` names, cabled to its new name. Two rows that come to name one output are one, on when either was.
-    fn recable(pool: &mut Value, mapping: &BTreeMap<String, String>) -> Vec<(String, String)> {
+    pub(super) fn recable(pool: &mut Value, mapping: &BTreeMap<String, String>) -> Vec<(String, String)> {
         let Some(steps) = pool.get("steps").and_then(Value::as_array).cloned() else {
             return Vec::new();
         };
@@ -201,11 +222,18 @@ impl<'app> MachineRows<'app> {
         why: &str,
     ) -> Result<Vec<(String, String, String)>, AppError> {
         let owners = Self::owners(hosts);
+        let names = RowNames::reported(hosts);
         let (changes, labels) = CloudData::of(self.app).change(|data| {
             let mut changes = Self::apply(data, follow);
             let (mapping, labels) = Self::cells_named(data, &owners);
             changes.extend(Self::apply(data, &mapping));
-            if !changes.is_empty() {
+            let mut changed = !changes.is_empty();
+            for pool in data.get_mut("pools").and_then(Value::as_array_mut).into_iter().flatten() {
+                for row in pool.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten() {
+                    changed |= names.fill(row);
+                }
+            }
+            if changed {
                 self.backup();
             }
             Ok((changes, labels))
@@ -329,14 +357,6 @@ mod tests {
     }
 
     #[test]
-    fn the_sole_copy_of_a_model_takes_the_model_with_it() {
-        let host = host();
-        assert_eq!(MachineRows::sole_model(Some(&host), "c7b"), Some(MachineOutputs::output_id("h", "n")));
-        assert_eq!(MachineRows::sole_model(Some(&host), "c5a"), None, "negative: one copy of two takes no model");
-        assert_eq!(MachineRows::sole_model(None, "c5a"), None);
-    }
-
-    #[test]
     fn a_model_is_renamed_when_all_its_cells_serve_one_other() {
         let cells = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<String>>();
         let before: Listed = [
@@ -405,6 +425,7 @@ mod tests {
         assert_eq!(heard(&moved, &at_first), [], "a port alone moves no row");
         assert_eq!((cabled(&app), copies(&app)), (vec![mm("one"), mm("two")], 1));
         heard(&at_first, &[("uno", "c5a", 22005), ("two", "c22001", 22001)]);
+        assert_eq!(CloudData::of(&app).load()["pools"][0]["steps"][0]["outputName"], "uno");
         assert_eq!(cabled(&app), [mm("uno"), mm("two")], "a model under another name takes its row along");
     }
 

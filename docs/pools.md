@@ -128,7 +128,8 @@ cable cannot be drawn to a cell off the screen; pools of one model and of severa
 
 **Pool settings** in the pool's strip set the window the pool states to its clients in
 `GET /v1/models` (`context_length`): a number, or blank for "not stated", and the switch "use the
-smallest window its steps' models report" — then the smallest window the enabled rows name: a
+smallest window its steps' models report". Only enabled rows with a target and no deletion date
+count (`PoolRow::can_serve`). The pool takes the smallest window they name: a
 provider's for its model, a machine's cell's the window it serves (since 1.3.502, from its router
 output); when one of them names none, the number written stands, or nothing (the rule is
 `CloudPools.window`, the proxy's and the board's). Under them the pool says what it states now: "The pool states 272K to its
@@ -180,7 +181,7 @@ behind it was refused every recording.
 Each row says the proxy's word on it, never a guess: serving now, switch level reached, stop level
 reached, limit reached, payment needed, sign-in refused or missing, model not listed, chat only,
 limits unknown, switched off, a cell that is off, a model that is gone, busy (giving way), failed
-(next row). A row whose model or cell is gone says so in red and has no cable. A row whose cell does
+(next row). A missing model keeps its name beside a red note and a **Replace** button. A row whose cell does
 not run now says so before the proxy's word (1.3.504): "cell off", starting or stopping — and failed,
 in red — as the controller sees the cell at this moment; its cable stays.
 
@@ -263,7 +264,7 @@ otherwise — and names each row's reason and the earliest reset; a pool with no
 the earliest reset and without the rows and accounts behind the pool
 (`rust/crates/rules/src/openai_error.rs`). A Responses
 request that refers to an earlier response (`previous_response_id`) is refused with 400 before a row is
-chosen when the pool has more than one row: the conversation lives with one account.
+chosen when more than one row can serve. Empty, disabled and deleted rows do not count. The conversation lives with one account.
 
 The proxy publishes its last choice per pool, every row's reason and the last 50 switches in `pools`
 in its state file; switches also enter the proxy's event journal. A restart clears the choices and
@@ -356,8 +357,31 @@ network one port, its scout's.
 Until 2026-11-07 a row could name a cell by its port (`srv:<port>`) and followed it when it moved to another port or swapped
 ports with another cell (`rust/crates/admin/src/fleet/cell_outputs.rs`, 1.3.499). A cell holds a port only while it runs now, a
 row names its machine's model, and a cell that starts again on another port changes nothing for the row: the model's running
-copies come with their ports (`copyPorts`), which say that a copy runs. A deleted cell that was its model's only copy takes the rows of the model: they lose
-their cable and stay in their place, open; a cell of two copies leaves the rows to the other (1.3.655).
+copies come with their ports (`copyPorts`), which say that a copy runs. A second copy keeps the model in place when one copy goes.
+
+### When the last assembly goes
+
+Deleting the last assembly of a model on a machine opens a question if any pool uses that model.
+The question lists every affected pool, even one with a disabled row. It warns which pools will have
+no enabled row pointing to an existing model or account. Deleting model files from Models or
+Hugging Face asks once per model, even if two of its assemblies share a file. System uses the same
+deletion dialog for unused files only, so it has no assemblies to replace.
+
+- **Another model** replaces the model in every affected pool. Choose from this machine, other machines
+  or accounts. Similar names of the same kind come first within each group. If the replacement is already
+  in a pool, the upper row stays, enabled if either was. A replacement that disappeared stops the deletion.
+- **Decide later** keeps the name, position, machine output and deletion date. This is the default for a
+  request without an answer. The proxy skips the row and records `model_deleted`. A model of the same
+  name on the same machine makes it live again and clears the date.
+- **Remove its rows** removes them from every pool. A file that could not be deleted keeps its assemblies
+  and their rows.
+
+**Replace** below a missing model changes one pool. The initially checked option also changes all other
+pools still pointing to that model. A disconnected machine leaves the name without a deletion date.
+Moving all copies to another machine moves their rows too. A row that was already open stays open.
+
+A pool says **nobody to answer** when the proxy finds no eligible row. This includes a pool without rows
+and one with only open or deleted rows. An unknown answer stays unknown.
 
 Until 1.3.486 a step kept its own levels, and a client kept the pools it might call (`models`). The
 controller moves them once at start: the steps' levels onto their models (`PoolDesk.migrate_rows`,

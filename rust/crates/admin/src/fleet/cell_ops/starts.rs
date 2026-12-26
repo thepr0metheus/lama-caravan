@@ -1,18 +1,20 @@
 //! What a start of a cell starts from (issue #344): the one place every start of a cell takes its body, the board's and its machine's
 //! own alike, and the one place the on-demand groups let a start through — and the rule of a start on a version of its package (#424).
 
-use super::CellOps;
+use super::{CellAutostart, CellOps};
 use crate::config::text::ConfigText;
 use crate::domain::aliases::{AliasRoles, BuildRoles, BuildValues};
 use crate::domain::build_fields::Field;
 use crate::domain::engine_ids::{EngineIds, OwnLine};
+use crate::domain::runner::OtherPasses;
 use crate::fleet::adapter_assets::AdapterAssets;
 use crate::fleet::on_demand::OnDemandGroups;
 use crate::fleet::reports::FleetReads;
-use crate::fleet::server_cells::KeptCells;
+use crate::fleet::server_cells::{KeptCells, VariantRun};
 use crate::fleet::start::ScoutStart;
 use crate::paths::HostIds;
 use crate::store::topology::Topology;
+use plumbing::log::Log;
 use rules::{AliasRole, AppError, Coerce};
 use serde_json::{Value, json};
 
@@ -74,12 +76,13 @@ impl CellOps<'_> {
         Ok(())
     }
 
-    /// Asks the machine for the start `start_body` of its cell; with `again` its run is stopped first. Said to the on-demand groups before
-    /// that stop: until the machine names the new run, its card is not free (#751).
+    /// Asks the machine for the start `start_body` of its cell, with `other` passes than the build's own where a check asks for them (#778); with
+    /// `again` its run is stopped first. Said to the on-demand groups before that stop: until the machine names the new run, its card is not free
+    /// (#751).
     pub(super) fn launch(
         &self,
         (host_id, id): (&str, &str),
-        start_body: &Value,
+        (start_body, other): (&Value, Option<&OtherPasses>),
         slot: &Value,
         again: bool,
     ) -> Result<Launch, AppError> {
@@ -96,13 +99,39 @@ impl CellOps<'_> {
                 return Ok(Launch::StillRuns(json!({"ok": false, "error": error, "stop": stopped})));
             }
         }
-        let started = start.start(start_body, slot)?;
+        let started = match other {
+            Some(other) => start.start_passes(start_body, other)?,
+            None => start.start(start_body, slot)?,
+        };
         if Coerce::truthy(started.get("ok")) {
             asked.taken(self.app.now());
             // Its next beat may be a minute away, and the card it goes on looks free until then.
             FleetReads::of(self.app).pull_after(&machine, "the start");
+            if other.is_some() {
+                self.keep_saved_line(host_id, id);
+            }
         }
         Ok(Launch::Asked(started))
+    }
+
+    /// Whether a start of cell `id` can say `other` passes: what its machine would be asked is made, and not sent (#778).
+    pub(crate) fn takes_passes(&self, id: &str, other: &OtherPasses) -> Result<(), AppError> {
+        let (id, host_id, slot) = self.slot_by_id(id.to_string())?;
+        let body = self.scout_start_body(&host_id, &id, &slot, false)?;
+        ScoutStart::of(self.app).payload_of_passes(&body, other).map(drop)
+    }
+
+    /// The machine of a cell with autostart keeps the request it started that cell with last, for its boot: after a start with a check's passes it is
+    /// given the saved one again.
+    fn keep_saved_line(&self, host_id: &str, id: &str) {
+        let autostart = CellAutostart::of(self.app);
+        if !autostart.kept(host_id, id) {
+            return;
+        }
+        let said = autostart.set(id, true);
+        if !Coerce::truthy(said.get("ok")) {
+            Log::line(&format!("[cells] {host_id}: {id} may start with a check's passes at its machine's boot: {said}"));
+        }
     }
 
     /// What a machine hears before it starts a cell by itself: at its boot, or as its watchdog, which says that the cell `fell` (#755). A scout of
@@ -136,6 +165,8 @@ impl CellOps<'_> {
         if owner != host {
             return rules::AutostartRecovery::forget();
         }
+        // Whatever its last run was, the one the machine makes now goes by the saved line (#778).
+        VariantRun::over(self.app, id);
         // A watchdog's start and a boot's go on the card the group put the assembly on, as the switch's own (issue #317).
         let slot = OnDemandGroups::of(self.app).placed_slot(id, &slot);
         let made = self.start_body(host_id, id, &slot);
@@ -147,8 +178,16 @@ impl CellOps<'_> {
     }
 
     /// The same for a cell that fell: its on-demand group lets it back only where a request would put it
-    /// now (`OnDemandGroups::lets_back`). From the answer on it is on its way.
+    /// now (`OnDemandGroups::lets_back`). From the answer on it is on its way. A run with a check's passes stays down (#778): the check hears that it
+    /// fell, and may be over by the time the machine asks.
     pub fn start_after_fall(&self, host_id: &str, id: &str) -> Value {
+        let kept = self.app.admin.read(|doc| Topology::slots_in(doc)?.get(id).and_then(VariantRun::kept));
+        if kept.is_some() {
+            return Self::refused(&AppError::with_status(
+                format!("the run of {id} that fell was a check's: nobody brings it back"),
+                409,
+            ));
+        }
         let back = match OnDemandGroups::of(self.app).lets_back(&HostIds::canonical(host_id), id) {
             Ok(back) => back,
             Err(error) => return Self::refused(&error),

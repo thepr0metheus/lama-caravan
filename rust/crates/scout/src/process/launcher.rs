@@ -19,12 +19,26 @@ pub struct RunLog {
     pub(super) path: PathBuf,
     /// What the scout has to say of the run, a line each.
     pub(super) first: Vec<String>,
+    quiet: bool,
 }
 
 impl RunLog {
     /// A log at `path`, with these words of the scout at its head.
     pub fn new(path: &Path, first: Vec<String>) -> Self {
-        Self { path: path.to_path_buf(), first }
+        Self { path: path.to_path_buf(), first, quiet: false }
+    }
+
+    pub(crate) const QUIET: &'static str = "quietCheck";
+    pub(super) const NOTICE: &'static str =
+        "Model check. Engine output is not logged for this run. Use a normal start to diagnose a failed load.";
+
+    /// Keep the run visible in the log history, without handing its file to the engine.
+    pub(crate) fn for_check(mut self, quiet: bool) -> Self {
+        if quiet {
+            self.first = vec![Self::NOTICE.to_owned()];
+            self.quiet = true;
+        }
+        self
     }
 }
 
@@ -56,7 +70,7 @@ impl<'a> Launcher<'a> {
         let (program, rest) = wrapped.split_first().ok_or_else(|| "nothing to run".to_string())?;
         // absent-ok: a run of no log has nowhere to say it.
         let first = log.map_or(&[][..], |log| log.first.as_slice());
-        let log = CellLog::new(log.map(|log| log.path.clone()), Arc::clone(&self.parts.patterns))
+        let output = CellLog::new(log.map(|log| log.path.clone()), Arc::clone(&self.parts.patterns))
             .open_new(self.parts.clock.epoch() as i64, first)
             .map_err(|error| error.to_string())?;
         let (cell, port) = mark;
@@ -68,7 +82,7 @@ impl<'a> Launcher<'a> {
         for (name, value) in extra.iter().filter(|(name, _)| !HostProcesses::MARKS.contains(&name.as_str())) {
             command.env(name, Coerce::text(Some(value)));
         }
-        match log {
+        match output.filter(|_| !log.is_some_and(|run| run.quiet)) {
             Some(file) => {
                 let errors = file.try_clone().map_err(|error| error.to_string())?;
                 command.stdout(file).stderr(errors);
@@ -83,12 +97,15 @@ impl<'a> Launcher<'a> {
     /// What a launch remembers of itself, so a restart after a crash repeats it: the words, the environment, the log, and the
     /// memory the run was given room for — the sizing its scope was drawn from, which is what `ScopeSizing::kept` writes and
     /// `ScopeSizing::repeated` reads back (issue #189 sized it by the need, #192 added the figure the operator named).
-    pub(super) fn spec_of(argv: &[String], extra: &Map<String, Value>, log_path: Option<&Path>, sizing: &ScopeSizing) -> Value {
+    pub(super) fn spec_of(argv: &[String], extra: &Map<String, Value>, log: Option<&RunLog>, sizing: &ScopeSizing) -> Value {
         let mut spec =
-            json!({"argv": argv, "extraEnv": extra, "log": log_path.map_or_else(String::new, |path| path.display().to_string())});
+            json!({"argv": argv, "extraEnv": extra, "log": log.map_or_else(String::new, |run| run.path.display().to_string())});
         let Some(fields) = spec.as_object_mut() else {
             return spec;
         };
+        if log.is_some_and(|run| run.quiet) {
+            fields.insert(RunLog::QUIET.to_owned(), Value::Bool(true));
+        }
         fields.extend(sizing.kept());
         spec
     }

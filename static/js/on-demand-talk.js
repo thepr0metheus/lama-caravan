@@ -9,6 +9,7 @@
 //
 // The table is the plan's, accepted on 2026-12-22 (#746, section 4); scripts/test_js_on_demand_talk.py holds every row of it by the words seen.
 import { Counting } from "./i18n-data.js";
+import { CheckRun } from "./check-run.js";
 import { lang, t } from "./i18n.js";
 import { OnDemandGroup, OnDemandPlace, OnDemandSwap, OnDemandWaits } from "./on-demand.js";
 import { escapeHtml } from "./utils.js";
@@ -46,6 +47,8 @@ export class OnDemandTalk {
     // Its messages are refused at once from the moment the controller says so (issue #761); until then they wait.
     silent: ({ said, group, cell }) => [said?.reason === "silent" ? t("onDemandTalkSilentSince", group.why(cell).vars) : t("onDemandTalkSilent")],
     quiet: () => [t("onDemandTalkQuiet")],
+    // The run on its card is a check's own and answers the check alone; a message stops it, and comes to the build as it is saved (#778).
+    checked: (talk) => [t("onDemandTalkChecked"), talk.lastFailure, talk.start],
     on: () => [],
     starting: (talk) => [talk.onCard("onDemandTalkStarting"), talk.lastFailure, talk.start],
     loading: (talk) => [talk.onCard("onDemandTalkLoading"), talk.lastFailure],
@@ -70,6 +73,7 @@ export class OnDemandTalk {
   get state() {
     if (this.silent) return "silent";
     if (this.group.quiet) return "quiet";
+    if (CheckRun.apart(this.cell.check)) return "checked";
     const reason = this.cell.goes?.reason;
     if (reason === "busy" && this.keeps) return "stuck";
     if (reason !== "on") return Object.hasOwn(OnDemandTalk.SAYS, reason) ? reason : "unsaid";

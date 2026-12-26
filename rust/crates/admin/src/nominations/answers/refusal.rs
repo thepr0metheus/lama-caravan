@@ -1,6 +1,7 @@
 //! What the shut answers say no with, to a program in one word and to a person in a sentence.
 
 use super::AnswerFile;
+use crate::nominations::Change;
 use crate::store::auth::AuthStore;
 use rules::AppError;
 
@@ -18,14 +19,12 @@ pub(crate) enum Refusal {
     /// Another password is being counted.
     Busy,
     /// The book does not ask the task that was answered.
-    #[cfg(test)]
     Task,
     /// The answer waits for its judges. Until they are done nobody is shown whose it is, the owner no more than anyone.
     Pending,
     /// The file is there and is not to be trusted, and why. It stays as it is.
     Unread(String),
     /// The texts have taken all the room there is for them. Nothing goes by itself: the owner deletes tasks for good, and their texts go with them.
-    #[cfg(test)]
     Full,
     /// The file did not take the change, and why.
     Write(String),
@@ -37,7 +36,6 @@ impl Refusal {
     }
 
     /// The refusal in one word.
-    #[cfg(test)]
     pub(crate) fn word(&self) -> &'static str {
         match self {
             Self::NoPassword => "password",
@@ -67,8 +65,7 @@ impl Refusal {
             Self::Made => refused("another window made up the password already", 409, "answersMade"),
             Self::Wrong => refused("the password does not open the answers", 403, "answersWrong"),
             Self::Busy => refused("another password is being checked, try again in a second", 429, "answersBusy"),
-            #[cfg(test)]
-            Self::Task => crate::nominations::Change::bad("task"),
+            Self::Task => Change::bad("task"),
             Self::Pending => refused("the answer stays shut until its judges are done", 409, "answersPending"),
             Self::Unread(why) => AppError::with_status(
                 format!(
@@ -77,7 +74,6 @@ impl Refusal {
                 409,
             )
             .said("answersUnread", [("file", file), ("why", why)]),
-            #[cfg(test)]
             Self::Full => refused(
                 "the texts of the answers have taken all the room there is for them. Delete for good the tasks nobody needs",
                 409,

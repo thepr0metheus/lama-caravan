@@ -67,7 +67,7 @@ export class NominationWords {
     const count = Counting.of(lang);
     return t("nomSeconds", { n: Number.isInteger(seconds) ? count.figure(seconds) : count.tenth(seconds) });
   }
-  mark(key) { return t(({ yes:"nomRight", no:"nomWrong", timeout:"nomLate" })[key] || "nomSkip"); }
+  mark(key) { return t(({ yes:"nomRight", no:"nomWrong", timeout:"nomLate", format:"nomFormat", pending:"nomJudge" })[key] || "nomSkip"); }
   state(key) { return t(({ yes:"nomPass", no:"nomFail", part:"nomSome", none:"nomUntested" })[key]); }
   symbol(key) {
     const icon = { yes:"done", no:"close", part:"more" }[key];

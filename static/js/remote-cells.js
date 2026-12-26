@@ -7,6 +7,7 @@ import { CellFields } from "./cell-plan.js";
 import { CellMake } from "./cell-make.js";
 import { CellStop } from "./cell-stop.js";
 import { dirtyOptionalToggles, optionalToggleFields } from "./constants.js";
+import { PoolQuestion } from "./pool-question.js";
 import { appConfirm, appConfirmTyped, appPrompt } from "./dialogs.js";
 import { refreshFavoritesPanel } from "./favorites.js";
 import { AliasRoles } from "./alias-roles.js";
@@ -974,7 +975,7 @@ export async function deleteTopologyClientAgent(clientId, agentId) {
   } catch (e) { toast(String(e)); }
 }
 
-export async function deleteServerSlot(cellId) {
+export async function deleteServerSlot(cellId, choices = {}) {
   const key = String(cellId || "");
   if (!key) return;
   _deletingSlots.add(key);
@@ -982,14 +983,14 @@ export async function deleteServerSlot(cellId) {
   try {
     await api("/api/topology/server-slot/delete", {
       method: "POST",
-      body: JSON.stringify({ cellId: key }),
+      body: { cellId: key, ...choices },
     });
     _deletingSlots.delete(key);
     refreshTopology().catch(() => {});
   } catch (e) {
     _deletingSlots.delete(key);
     renderTopology();
-    toast(String(e));
+    toast(e.status === 409 ? t("poolReplacementGone") : String(e));
   }
 }
 
@@ -1100,8 +1101,7 @@ export function bindServerSlotControls(root) {
   root.querySelectorAll("[data-node-slot-del]").forEach((b) =>
     b.addEventListener("click", () => {
       const cell = new CellButton(b);
-      appConfirm(cell.deleteQuestion(), { confirmLabel: t("deleteAction") })
-        .then((ok) => { if (ok) deleteServerSlot(cell.cellId); });
+      PoolQuestion.assembly(cell, b).then(answer => answer && deleteServerSlot(cell.cellId, answer)).catch(e => toast(String(e)));
     }));
   // Drill into the full server detail modal
   root.querySelectorAll("[data-node-detail]").forEach((b) =>

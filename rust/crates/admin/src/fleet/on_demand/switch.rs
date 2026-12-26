@@ -26,6 +26,7 @@ use super::hands::{CardHands, ScoutHands};
 use super::holders::CardHolder;
 pub use super::lane::{Lane, SwapPhase};
 use super::view::GroupView;
+use super::wishes::Wishes;
 use crate::app::App;
 use crate::topology::RouterOutputs;
 use plumbing::log::Log;
@@ -62,6 +63,8 @@ pub struct GroupSwap {
     pub held_said: String,
     /// The assemblies of no group it stops on the group's cards (issue #355, `evict.rs`), by cell: when it first saw each, and asked.
     pub evicting: BTreeMap<String, Eviction>,
+    /// The residents a check of the nominations brought and nobody who works with the models used since, with the arrival of each (#778).
+    pub(super) brought: BTreeMap<String, f64>,
 }
 
 impl GroupSwap {
@@ -83,6 +86,11 @@ impl GroupSwap {
     /// Whether a change of any of its cards is under way.
     fn changes(&self) -> bool {
         self.lanes.values().any(|lane| !lane.moving().is_empty())
+    }
+
+    /// Whether `from`, which leaves card `card`, does so whether or not its group is switched on: nobody asked for its start, or a check is why (#778).
+    fn goes_for_good(&self, card: u32, from: &str) -> bool {
+        self.idle_refused.contains(from) || self.lanes.get(&card).is_some_and(|lane| lane.for_check)
     }
 
     /// Whether somebody is about to leave any of its cards for another.
@@ -115,6 +123,8 @@ pub struct OnDemandMemory {
     pub(super) looks: super::joins::Looks,
     /// How often each group's switch was pressed (`switching.rs`).
     pub(super) presses: super::switching::Presses,
+    /// What the checks of the nominations ask for (#778).
+    pub(crate) wishes: Wishes,
 }
 
 impl OnDemandMemory {
@@ -184,9 +194,11 @@ impl<'app> OnDemandSwitch<'app> {
     /// says another — the controller's comparison says a day, so that no pass falls between two of its requests (issue #375). The desk of
     /// the pages' messages has its pass right after: what the rule just opened takes its messages at once (issue #746).
     pub fn watch(app: &std::sync::Arc<App>) {
+        crate::nominations::checks::Checks::recover(app);
         let every = std::time::Duration::from_secs_f64(app.paths.on_demand_tick);
         let app = std::sync::Arc::clone(app);
         plumbing::Ticking::in_background("on-demand", every, move || {
+            crate::nominations::checks::Checks::tick(&app);
             OnDemandSwitch::of(&app).tick();
             // The answers go on by themselves: nobody waits for their threads.
             drop(super::PageTalk::of(&app).pass());
@@ -210,9 +222,12 @@ impl<'app> OnDemandSwitch<'app> {
                 swap.keep_failures(view);
             }
         }
-        let mut awaited = BTreeSet::new();
+        let (mut awaited, mut ready) = (BTreeSet::new(), BTreeSet::new());
+        let wishes = Wishes::live(self.app);
         // Else nobody is asked to come or to go: the requests would go on to the one that left, and wait for the one that came (issue #769).
         let may = RouterOutputs::stand(self.app);
+        // The word a check hears is as old as this reading, however long the machines take over what the groups ask of them.
+        let read_at = self.app.now();
         // No group, no reading: the proxy's state file is the board's whole picture of the requests, and is read only for a group.
         if !views.is_empty()
             && let Some(demand) = ProxyDemand::of(self.app).read()
@@ -234,14 +249,20 @@ impl<'app> OnDemandSwitch<'app> {
                     continue;
                 };
                 let beside = MachineStarts::of(&views, view, &self.app.on_demand.swaps());
-                self.step(view, &demand, &mut swap, &beside, may);
-                if self.needs_word(view, &demand, &swap, &beside) {
+                let (view, demand) = self.with_wishes((view, &demand), &mut swap, &wishes);
+                self.step(&view, &demand, &mut swap, &beside, may);
+                ready.extend(Self::seated(&view, &demand, &swap, self.app.now()));
+                if self.needs_word(&view, &demand, &swap, &beside) {
                     awaited.insert(view.group.host.clone());
                 }
                 self.app.on_demand.swaps().insert(view.group.id.clone(), swap);
             }
         }
         self.app.on_demand.swaps().retain(|id, _| kept.contains(id));
+        self.app.on_demand.wishes.seat(&ready, read_at);
+        if may {
+            self.sweep(&views);
+        }
         self.publish();
         awaited
     }
@@ -257,14 +278,17 @@ impl<'app> OnDemandSwitch<'app> {
     /// and a person do, and asks nobody to come or to go.
     fn step(&self, view: &GroupView, demand: &Demand, swap: &mut GroupSwap, beside: &MachineStarts, may: bool) {
         let now = self.app.now();
+        let on = view.group.on;
+        let silent = view.silence.is_some();
         swap.keep_to(view, now);
+        if on && may && !silent {
+            self.let_go(view, demand, swap, now);
+        }
         swap.adopt(view, demand, now);
         self.say_held(view, swap);
         if may {
             self.evict(view, demand, swap, now);
         }
-        let on = view.group.on;
-        let silent = view.silence.is_some();
         let cards: Vec<u32> = swap.lanes.keys().copied().collect();
         for card in cards {
             let ours = view.group.cards().contains(&card);
@@ -300,11 +324,9 @@ impl<'app> OnDemandSwitch<'app> {
                 SwapPhase::Starting { .. } => self.starting(view, swap, card, beside, now),
                 // A machine that is silent is asked nothing, whether the group is on or off (#772): its stop took 40 s of every minute.
                 SwapPhase::Leaving { .. } if silent => {}
-                SwapPhase::Leaving { from, .. } if on && ours && !swap.idle_refused.contains(&from) && !swap.stops_on(card) => {
+                SwapPhase::Leaving { from, .. } if on && ours && !swap.goes_for_good(card, &from) && !swap.stops_on(card) => {
                     Log::line(&format!("[on-demand] {}: switched on again — {from} keeps GPU {card}", view.group.id));
-                    let lane = swap.lanes.entry(card).or_default();
-                    lane.phase = SwapPhase::Steady;
-                    lane.began = None;
+                    swap.lanes.entry(card).or_default().settle();
                 }
                 SwapPhase::Leaving { from, since } => self.leaving(view, demand, swap, card, (&from, since), now),
             }
@@ -325,6 +347,8 @@ impl<'app> OnDemandSwitch<'app> {
             .map(|stop| stop.cell.clone())
             .or_else(|| from.into_iter().find(|cell| !lane.stopped.contains(cell)));
         lane.stopped.clear();
+        // The check it left for, if one did, ended with the group's switch.
+        lane.for_check = false;
         let leaving = first.map_or(SwapPhase::Steady, |from| SwapPhase::Leaving { from, since });
         lane.phase = leaving;
     }

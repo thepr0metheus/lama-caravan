@@ -49,6 +49,7 @@ import assert from 'node:assert/strict';
 const en = (await import('../static/js/i18n/en.js')).default;
 globalThis.__stubReturns = { 'i18n.t': (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (m, name) => vars[name] ?? m) };
 const { PathPhase, PowerChecks, PlaceEstimate } = await import('../static/js/launch-path-state.js');
+const { CheckRun } = await import('../static/js/check-run.js');
 const { LaunchKeys, LaunchPath } = await import('../static/js/launch-path.js');
 const { HeldControl } = await import('../static/js/held-control.js');
 const { LaunchStage } = await import('../static/js/launch-stage.js');
@@ -153,6 +154,10 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
     at({ phase: "stopped", launch, planned: true, canStart: true, planStart: "x", where: "GPU 1" }, { planned: true, where: "GPU 1" }),
     at({ phase: "stopped", launch, planned: true, canStart: false }, { planned: true, where: "GPU 0" }),
     at({ phase: "orbiting" }),
+    at({ phase: "running", stop }, { check: "a check is running" }),
+    at({ phase: "loading", stop }, { check: "a check is running" }),
+    at({ phase: "loading", stop, retry: { try: 3 } }, { check: "a check is running" }),
+    at({ phase: "running", stop, stopping: true }, { check: "a check is running" }),
   ], [
     ["running", "running", true, "Running", ""],
     ["stopping", "stopping", true, "Stopping", "it is letting its memory go"],
@@ -169,6 +174,11 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
     ["ready", "ready", true, "Ready", "starts on GPU 1"],
     ["room", "nofit", true, "Doesn't fit", "GPU 0 cannot hold it"],
     ["unknown", "unknown", true, "Unknown", "the machine does not say what it does"],
+    // Issue #778: whose run it is stands beside its word while it runs and while it comes, and one that goes says that it goes.
+    ["running", "running", true, "Running", "a check is running"],
+    ["starting", "starting", true, "Starting", "a check is running"],
+    ["starting", "starting", true, "Starting", "a check is running · try 3"],
+    ["stopping", "stopping", true, "Stopping", "it is letting its memory go"],
   ], "every state of the power switch is one state of the line, with the switch's lamp (a place too small is said in red); a broken one says the board's reason when it gives one, a failed one says nothing under its word (#737)");
   assert.ok(!LaunchPath.phaseHtml(PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "error", launch }), reason: "crashed 4 times" })).includes("crashed"),
     "negative: the reason of a failed start is not written under the word «Failed»");
@@ -183,6 +193,9 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
     PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "stopped", launch }) }).waits,
   ], ["power", "", ""]);
   assert.equal(PathPhase.ofCell({}).state, "unknown", "no switch at all is no state guessed");
+  assert.deepEqual([undefined, null, { passes: null }, { passes: 3 }, { passes: 0 }].map((check) => [CheckRun.words(check), CheckRun.apart(check)]),
+    [["", false], ["", false], ["a check is running", false], ["a check is running: loop × 3", true], ["a check is running, without loop", true]],
+    "#778: a number is the check's own, 0 one pass among them; null is a run of the saved settings, and it serves everybody");
   // Issue #158: a stopped assembly says since when it stands, first, by the words the list's rule gives (LastStop.since); a running one says none.
   const since = "since November 16, 2026 at 11:42 AM";
   assert.deepEqual([

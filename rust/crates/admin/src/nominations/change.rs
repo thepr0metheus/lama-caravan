@@ -34,7 +34,11 @@ impl<'a> Change<'a> {
         match op {
             "save" => c.save(b)?,
             "tasks" => c.tasks(b)?,
-            "results" => c.results(b)?,
+            "results" => c.results(b, false)?,
+            "checked" if !c.agent => {
+                c.entry["action"] = json!("results");
+                c.results(b, true)?;
+            }
             "participants" if !c.agent => c.participant(b)?,
             "undo" if !c.agent => c.undo(b)?,
             "delete" if !c.agent => c.delete(b)?,
@@ -46,7 +50,7 @@ impl<'a> Change<'a> {
         if Book::rows(&c.book["nominations"]).count() > 60 {
             return Err(Self::limit("nominations", 60));
         }
-        c.finish()
+        c.finish(op == "checked")
     }
 
     pub(crate) fn bad(field: &str) -> AppError {
@@ -248,7 +252,7 @@ impl<'a> Change<'a> {
             .ok_or_else(|| Self::bad("testedAt"))
     }
 
-    fn results(&mut self, b: &Value) -> Result<(), AppError> {
+    fn results(&mut self, b: &Value, checked: bool) -> Result<(), AppError> {
         Self::fields(b, &["revision", "participant", "version", "testedAt", "results"])?;
         let day = self.tested_at(b)?;
         let id = Self::word(b, "participant", 120)?;
@@ -257,7 +261,12 @@ impl<'a> Change<'a> {
         if p.is_null() || (self.agent && p["hidden"] == true) {
             return Err(Self::bad("participant"));
         }
-        let version = if b.get("version").is_some() {
+        let version = if checked {
+            // One participant may have several matching builds. Only the one in the queue answered.
+            let item = super::checks::Checks::current(&self.book["check"]).ok_or_else(Book::unavailable)?;
+            let cell = item[2].as_str().ok_or_else(Book::unavailable)?;
+            self.builds[cell]["version"].clone()
+        } else if b.get("version").is_some() {
             let version = Self::word(b, "version", EngineFolder::MOST)?;
             if !EngineFolder::holds(version) {
                 return Err(Self::bad("version"));
@@ -280,7 +289,7 @@ impl<'a> Change<'a> {
                     return Err(Self::bad("task"));
                 }
                 let mark = Self::word(m, "mark", 8)?;
-                if !matches!(mark, "yes" | "no" | "timeout" | "skip") {
+                if !(matches!(mark, "yes" | "no" | "timeout" | "skip") || checked && matches!(mark, "format" | "pending")) {
                     return Err(Self::bad("mark"));
                 }
                 if !m["seconds"].is_null() && (mark == "skip" || !m["seconds"].as_f64().is_some_and(|n| n >= 0.0)) {

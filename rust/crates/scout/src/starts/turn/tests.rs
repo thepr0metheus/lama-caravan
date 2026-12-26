@@ -443,3 +443,56 @@ fn a_run_from_the_machine_s_own_copy_says_so_at_the_head_of_its_log() {
         assert!(!head.contains("delete"), "{kind:?}: it is the last copy: {head}");
     }
 }
+
+#[test]
+fn quiet_checks_drop_both_streams_only_for_the_requested_launch() {
+    for kind in [Kind::Own, Kind::Llama] {
+        let rig = TurnRig::new(&format!("quiet-{kind:?}"));
+        let line = format!("echo fictional-prompt; echo fictional-cache >&2; {}", rig.line());
+        let mut asked = rig.asks(kind);
+        match kind {
+            Kind::Own => asked["shellLine"] = json!(line),
+            Kind::Llama => std::fs::write(rig.path("bin/llama-server"), format!("#!/bin/sh\n{line}\n")).unwrap(),
+        }
+        for (index, quiet) in [false, true, false].into_iter().enumerate() {
+            let mut request = asked.clone();
+            if quiet {
+                request["quietCheck"] = json!(true);
+            }
+            let started = rig.start(&request).unwrap();
+            assert_eq!(started["ok"], true, "{started}");
+            assert_eq!(rig.runs(index + 1), index + 1);
+            let cell = rig.cells().table.at(CELL);
+            let lines = cell.process.log().lines(None);
+            rig.cells().stop(Some(CELL));
+            if quiet {
+                assert_eq!(lines.len(), 1, "{lines:?}");
+                assert!(lines[0].starts_with("[caravan-scout] Model check"), "{lines:?}");
+                assert!(lines[0].contains("normal start"));
+            } else {
+                assert!(lines.iter().any(|l| l == "fictional-prompt"), "{lines:?}");
+                assert!(lines.iter().any(|l| l == "fictional-cache"), "{lines:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn quiet_checks_keep_a_crash_retry_quiet_and_explain_the_missing_diagnostics() {
+    let rig = TurnRig::new("quiet-retry");
+    let mut request = rig.command();
+    request["quietCheck"] = json!(true);
+    request["shellLine"] = json!(format!("echo private-example >&2; echo run >> '{}'; exit 7", rig.file("runs")));
+    assert_eq!(rig.start(&request).unwrap()["ok"], true);
+    let cell = rig.cells().table.at(CELL);
+    for n in 1..=2 {
+        assert_eq!(rig.runs(n), n);
+        let status = cell.process.status();
+        assert_eq!(status["running"], false);
+        assert!(status["lastError"].as_str().unwrap().contains("normal start"), "{status:?}");
+        assert!(!cell.process.log().tail().contains("private-example"));
+        if n == 1 {
+            assert_eq!(cell.process.relaunch(crate::cells::ledger::Promises::NONE)["ok"], true);
+        }
+    }
+}

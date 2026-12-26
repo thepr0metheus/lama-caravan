@@ -8,7 +8,8 @@
 // A row speaks only where the mark and the triangle leave something unsaid. A live model that waits for its turn, a parked one that is not the next,
 // one that does not start (issue #737) say nothing.
 import { CaravanIcon } from "./caravan-icons.js";
-import { t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
+import { lang, t } from "./i18n.js";
 import { PathLine } from "./launch-path-line.js";
 import { ModelMark } from "./model-mark.js";
 import { OnDemandWaits } from "./on-demand.js";
@@ -24,14 +25,14 @@ export class PoolTarget {
     this.open = !this.key;
     this.cloud = this.key.startsWith("acc:");
     this.account = this.cloud ? reading.account(target.accountId) : null;
-    this.found = this.open || this.cloud ? null : reading.output(target.output);
+    this.found = this.open || this.cloud || target.deletedAt ? null : reading.output(target.output);
     this.gone = !this.open && !this.account && !this.found;
     this.state = this.found ? reading.state(this.found.out) : null;
   }
 
   get name() {
     if (this.cloud) return String(this.target.model);
-    return this.found ? this.reading.cells.name(this.found.out) : String(this.target.output);
+    return this.found ? this.reading.cells.name(this.found.out) : this.target.outputName || "—";
   }
 
   /** `beside` — words beside the mark say the same: a screen reader is told it once. A cloud says that the model is an account's, as the account's
@@ -50,6 +51,11 @@ export class PoolTarget {
   placeHtml() {
     if (this.open) return "";
     const said = (words) => `<span title="${escapeHtml(words)}">${escapeHtml(words)}</span>`;
+    if (this.gone && !this.cloud && this.target.deletedAt) {
+      const at = this.target.deletedAt, dating = Dating.of(lang);
+      const date = new Date(at * 1000).getFullYear() === new Date().getFullYear() ? dating.day(at) : dating.dayYear(at);
+      return `<small class="pb-place gone" title="${escapeHtml(dating.date(at))}">${escapeHtml(t("poolDeletedAt", { date }))}</small>`;
+    }
     if (this.gone) return `<small class="pb-place gone">${escapeHtml(t(this.cloud ? "poolAccountGone" : "poolOutputMissing"))}</small>`;
     if (this.cloud) return `<small class="pb-place">${said(String(this.account.name || this.account.id))}</small>`;
     const { out, group } = this.found, { cards } = this.reading.room(out), machine = !cards.length || this.reading.machines.length > 1;
@@ -78,7 +84,7 @@ export class PoolStep extends PoolTarget {
   constructor(row, steps) {
     super(row, steps.reading);
     Object.assign(this, { row, steps, id: `${steps.pool.id}/${row.id}`, reason: String(steps.answer.reasons?.[row.id] || "") });
-    this.next = steps.answer.answer === "row" && steps.answer.stepId === row.id;
+    this.next = !this.gone && steps.answer.answer === "row" && steps.answer.stepId === row.id;
   }
 
   /** What is told of the row by one word, for the page's tests and its styles. */
@@ -157,6 +163,6 @@ export class PoolSteps {
   /** The number of the row that is asked before those that wait for their turn: the next one, or the one whose limits nobody has read; 0 — not known. */
   get first() { return this.rows.findIndex((row) => row.row.id === this.answer.stepId) + 1; }
 
-  /** Nobody answers. A pool with no rope at all says so by its rows. */
-  get nobody() { return this.answer.answer === "nobody" && this.rows.some((row) => !row.open); }
+  /** The proxy knows nobody answers, even in a pool without rows. */
+  get nobody() { return this.answer.answer === "nobody"; }
 }

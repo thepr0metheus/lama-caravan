@@ -99,4 +99,6 @@ use crate::domain::author::Author;
 pub(crate) use answers::{AnswerFile, Answers, Refusal};
 pub(crate) use builds::Builds;
 pub(crate) use change::Change;
+pub(crate) mod checks;
 mod page;
+mod variant;

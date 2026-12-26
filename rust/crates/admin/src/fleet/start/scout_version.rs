@@ -8,6 +8,14 @@ use rules::Coerce;
 pub struct ScoutVersion;
 
 impl ScoutVersion {
+    /// Unknown versions cannot be trusted to disconnect the engine output.
+    pub(crate) fn quiet_checks(host: &serde_json::Value) -> bool {
+        host.get("scoutVersion")
+            .and_then(serde_json::Value::as_str)
+            .and_then(Self::of)
+            .is_some_and(|v| v.as_slice() >= &[2, 88, 0])
+    }
+
     /// `(2, 9, 0)` from "2.9.0" (a suffix such as ".dev1" ends it); `None` for no number at all.
     pub fn of(text: &str) -> Option<Vec<u32>> {
         let mut parts = Vec::new();

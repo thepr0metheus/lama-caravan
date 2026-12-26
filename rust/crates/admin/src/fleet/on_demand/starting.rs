@@ -35,7 +35,7 @@ impl OnDemandSwitch<'_> {
         if asked {
             return self.awaited(view, swap, card, (&to, &from, since), now);
         }
-        if now < next_try {
+        if now < next_try || self.is_swept(&to) {
             return;
         }
         if self.outdated(view, swap, card) {
@@ -51,7 +51,10 @@ impl OnDemandSwitch<'_> {
                 return self.failed(view, swap, card, &to, (Ended::Failed, words), now);
             }
         }
-        match self.hands.start(&to) {
+        let next = view.cell(&to);
+        swap.lanes.entry(card).or_default().for_check = next.is_some_and(CellView::for_check);
+        match next.and_then(CellView::next_by).map_or_else(|| self.hands.start(&to), |other| self.hands.start_passes(&to, other))
+        {
             Ok(()) => {}
             // An identity refusal proves there was no start. The other machine's state cannot confirm it.
             Err(why) if ScoutCall::wrong_machine(&why) => {
@@ -203,9 +206,12 @@ impl OnDemandSwitch<'_> {
             Log::line(&format!("[on-demand] {}: {to} is on GPU {card}, and is not written down there: {words}", view.group.id));
         }
         let lane = swap.lanes.entry(chosen).or_default();
-        let (began, adopted) = (lane.began, lane.adopted());
+        let (began, adopted, for_check) = (lane.began, lane.adopted(), lane.for_check);
         lane.settle();
         swap.lanes.entry(card).or_default().keep(to, now);
+        if for_check {
+            swap.brought.insert(to.to_string(), now);
+        }
         // absent-ok: a swap of no beginning took no time that was counted.
         let took = now - began.unwrap_or(now);
         if !adopted {
@@ -213,7 +219,10 @@ impl OnDemandSwitch<'_> {
             swap.note(chosen, json!({"card": card, "to": to, "readyAt": now, "seconds": Coerce::rounded(took, 1)}));
             swap.close(chosen);
         }
-        swap.started(to, self.app.now_whole());
+        // A run with a check's passes says nothing of the build's own start: its failure stays as it was (#778).
+        if view.cell(to).is_none_or(|cell| !cell.not_its_own()) {
+            swap.started(to, self.app.now_whole());
+        }
         let gave = if from.is_empty() { "the free".to_string() } else { format!("{}'s", from.join(", ")) };
         Log::line(&if adopted {
             format!("[on-demand] {}: {to} is ready on GPU {card}, started past the switch", view.group.id)
@@ -263,10 +272,14 @@ impl OnDemandSwitch<'_> {
         // Started for nobody, it is not tried so again. Nor is one a person stopped, or one that falls every time.
         let idle = lane.idle.as_deref() == Some(to);
         lane.settle();
+        swap.settled_at = now;
+        // With a check's passes the saved line was not tried: it is no word on the build (#778).
+        if self.check_heard(view, to) {
+            return;
+        }
         if idle || matches!(ended, Ended::Stopped | Ended::FellAgain) {
             swap.idle_refused.insert(to.to_string());
         }
         swap.fail(view, to, ended, error, now);
-        swap.settled_at = now;
     }
 }

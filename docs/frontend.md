@@ -747,7 +747,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   made it — has the same block (issue #104, stage 2; `MachineBuild.cellView`): no window stands under the block and no tab strip any more. Its
   path says what it stands on — its model, its engine, its quant, its settings (`SettingsLine.of`, settings-line.js), where it lies (`MachineMap.whereOf`, the
   lanes its row names, else the map's verdict) — its state line is read off its power switch (`PathPhase.ofCell`,
-  one table for every state `SwitchState.powerOfCell` gives). Running shows only the green lamp and heading above the steps (#738).
+  one table for every state `SwitchState.powerOfCell` gives). Running shows only the green lamp and heading above the steps (#738), and beside them
+  whose run it is while a check of the nominations has it (`CheckRun.words`, issue #778).
   The settings it names are those it starts with — batch, temp, top_p, top_k, min_p (#737): the alias values where its engine ID starts from
   alias commands, else its fields; only what that engine ID has a command for, the alias found by its role or by the flag its command writes,
   never by its ID or name; the parallel requests are not named (the owner, 2026-12-22). With nothing to name the Settings step is its label
@@ -1712,7 +1713,7 @@ then, which knew nothing of the assemblies that name a file, and its door on the
 
 `ModelDeletion.run()` is the whole of it: one question, one request (`POST /api/models/gc`), and what came of it. A page gives it `rows()` — what is
 picked, as its list has it now —, `list()` — the answer that list is of, which has the assemblies' names (`ModelOwners.by`, model-owners.js) and its `files`, every
-file it knows by its path, one without a row on the page too —, `refresh()`, its window (`ask`, `tell`), its toast and the button that was pressed. What came of a deletion says the
+file it knows by its path, one without a row on the page too —, `refresh()`, its window (`ask`, `tell`), its toast and `hold(on)` to keep the control busy. Each page restores focus to its own control. What came of a deletion says the
 assemblies by the names the question said, for by then the list is read again.
 
 - The question says how many files and how much, every assembly that names one, once each, whether a running one will be stopped, and the files
@@ -1721,6 +1722,9 @@ assemblies by the names the question said, for by then the list is read again.
   The question names those files, 12 of them at most and their number (`gcConfirmInside`, issue #772). They come of `list().files`: `/hf` gives every copy on the disk
   (`HfRepoFacts.onDisk`), one that Hugging Face does not show too, for that one cannot be downloaded again. The size is the folder's whole, and a file picked beside its
   folder is not counted in it twice.
+- For files with assemblies, `PoolQuestion.read` checks which models would lose their last copy. The file list supplies the assembly names
+  through `ModelOwners`. If a pool uses one of those models, the dialog collects the choices and sends them as `poolChoices` with the deletion.
+  Enter on a radio button leaves the dialog open. Cancel and Escape send no deletion.
 - The request names the files and the assemblies of the question (`withCells`, a list). An assembly that came to name one of them after the page read
   its list refuses it whole (409, `stale`). The page then reads its list again and asks again under «The list has changed…», until the answer is yes or no.
 - A window that has read its list again while its question stood, and sees what the question named become another, answers `ModelDeletion.ANOTHER`: it is asked again the same
@@ -3192,6 +3196,23 @@ drawing, and the caret would go to its end.
 - Owns: nothing.
 - Key exports: `InPlace`.
 
+## check-run.js
+
+`CheckRun` reads `check`, the controller's word on a build a check of the nominations has (issue #778): `{passes}`, in the board's row of the build and in the
+group's. `CheckRun.apart(check)` says whether the run is the check's own: a number of passes that is not the build's, a run that answers nobody but the check.
+Null is a run by the saved settings, which serves everybody. `CheckRun.words(check)` is what a page says of it: «a check is running:
+loop × 3», «a check is running, without loop», and «a check is running» for one of the build as it is saved.
+
+- The machine's page says it in the state line of the path, beside «Running», and beside «Starting» in the place of the scout's words. The row of the
+  Assemblies drawer says it in its hint and in its accessible name; a row shows no word of a state (#737). It reads «Running» there, not «not confirmed ready»:
+  the controller says no `ready` of a run that answers the check alone.
+- A person who writes to such a build reads that a check has it and gives way to the message (`OnDemandTalk`, state `checked`).
+- To Routing a build with a run of a check's own is a parked one (`ModelState`): a request brings it up.
+- The saved settings are not changed by a check, so no page says «settings changed, restart needed» of one.
+
+- Owns: nothing.
+- Key exports: `CheckRun`.
+
 ## on-demand-talk.js
 
 `OnDemandTalk.of(group, cell, machine)` — what the page says to a person who writes to an assembly of a switched-on on-demand group (issue
@@ -3203,6 +3224,7 @@ drawing, and the caret would go to its end.
 | `starting`, `loading` | the caravan brings it, or a hand did | it comes onto the card, and how long a start takes |
 | `leaving` | the card is taken from it this minute | it gives the card up, and who comes next |
 | `free`, `busy` | it stands | write to it, and the caravan puts it on its card itself; who is on the card and what becomes of them (below); its last start |
+| `checked` | a check of the nominations has it on its card with a number of passes of the check's own (`check`, issue #778) | the check gives way to the message and goes on later; its last start |
 | `stuck` | it stands, and the memory of the card or of the machine is too little even with everybody off the card (`place.why` `no-room`) | it stands; who is on the card, and that the caravan takes nobody off; stop another model — under a message that waits, or cancel it; its last start |
 | `held` | an assembly outside the group holds the card | who, and that the caravan does not take it off |
 | `none` | no card of the group takes it | why, card by card, in figures |
@@ -5559,7 +5581,7 @@ are read every 5 s, and a small model is up sooner: a run that began after that 
 | look | when | what a request gets |
 |---|---|---|
 | `live` | it stands on its card | an answer at once |
-| `held` | parked: its group is on, it is off the cards | it comes up by itself |
+| `held` | parked: its group is on, it is off the cards; or the run on its card is a check's own and answers nobody else (`check`, issue #778) | it comes up by itself |
 | `ask` | parked, and a request waits for it already | the same |
 | `up` | it is on its way to the card; or it fell, and its machine starts it again: it said so (`crash.retryTry`), or has not looked at the fall yet (`justFell`, 2 s) | waits for it, in a group; outside one its engine may refuse until it is loaded |
 | `down` | it gives its card up: to another of its group, or a card outside the group it was added to | waits, it is parked next |
@@ -6349,6 +6371,10 @@ source, date and scale.
 `nomination-edit.js` remembers accepted changes so a retry sends only the unsaved part. A conflict refreshes
 the page and waits for the user to retry. `nomination-people.js` manages launch variants.
 `nomination-brief.js` asks the server for instructions and enables copying only the latest response.
+`nomination-check.js` lets administrators select builds, categories or one task, and the start time (#778).
+It estimates the duration from each participant’s past timings, with 45 seconds for a new participant.
+The switch controls daily checks. The progress strip is visible to viewers. A stop names the current run
+so a stale page cannot interrupt its successor. Refreshes preserve the dialog and its selection.
 Tests live in `scripts/test_js_nominations.py` and `scripts/test_js_nominations_chrome.py`.
 
 **The models' answers (#778).** `nomination-answers.js` puts «Show the answer…» under a mark and «Show the answers…» under a task, where a text is kept. An open

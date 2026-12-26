@@ -20,7 +20,7 @@ use crate::fleet::launch_files::LaunchFiles;
 use crate::fleet::machine_cells::SlotModel;
 use crate::fleet::machine_runs::LastStops;
 use crate::fleet::remote_cells::RemoteCells;
-use crate::fleet::server_cells::{AssemblyRuns, RunEngine, ServerCells};
+use crate::fleet::server_cells::{AssemblyRuns, RunEngine, ServerCells, VariantRun};
 use crate::fleet::set_provenance::SetProvenance;
 use crate::fleet::start_refusal::StartRefusal;
 use crate::models::checkpoints::ModelCheckpoints;
@@ -33,7 +33,7 @@ use crate::store::topology::Topology;
 use os::Host;
 use rules::{AliasRole, Coerce};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
@@ -173,6 +173,10 @@ impl<'app> TopologyServer<'app> {
         if phase.is_empty() && !Coerce::stripped(node.get("lastError")).is_empty() {
             phase = "error".to_string();
         }
+        // A run of a check that fell is no word on the build, which stands as one that is stopped (#778).
+        if VariantRun::marked(node).is_some() && AssemblyRuns::failed(node) {
+            return None;
+        }
         if !running && !Self::STARTUP_PHASES.contains(&phase.as_str()) && phase != "error" {
             return None;
         }
@@ -230,6 +234,7 @@ impl<'app> TopologyServer<'app> {
             quant_words: &ModelCheckpoints::FORMAT_HINTS,
             starts: &starts,
             runs: &LastStops::of(self.app),
+            checked: &self.app.on_demand.wishes.as_saved(),
         };
         let mut servers = Vec::new();
         let mut unsaid = Vec::new();
@@ -315,6 +320,8 @@ struct ServerReading<'read> {
     starts: &'read StartCards<'read>,
     /// When each ran last.
     runs: &'read LastStops,
+    /// Those a check of the nominations asks as they are saved (#778).
+    checked: &'read BTreeSet<String>,
 }
 
 #[cfg(not(feature = "half_one"))]

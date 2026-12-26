@@ -109,6 +109,12 @@ fn agents_have_two_independent_rights_and_never_store_an_answer() {
     assert_eq!(s.as_agent(&none, "GET", base, None).0, 403);
     assert_eq!(s.as_agent(&marker, "GET", base, None).0, 200);
     let post = |token: &str, op: &str, b: Value| s.as_agent(token, "POST", &format!("{base}/{op}"), Some(b));
+    for token in [&writer, &marker] {
+        let night = json!({"action":"night","enabled":true});
+        assert_ne!(post(token, "check", night.clone()).0, 200);
+        assert_ne!(s.as_agent(token, "POST", "/api/nominations/check", Some(night)).0, 200);
+        assert!(s.as_agent(token, "GET", base, None).1.get("check").is_none());
+    }
     let b = json!({"revision":0,"nomination":"code","add":[{"text":"How many?"}]});
     assert_eq!(post(&marker, "tasks", b.clone()).0, 403);
     let (status, added) = post(&writer, "tasks", b);
@@ -547,4 +553,38 @@ fn an_agent_without_the_right_is_refused_before_the_builds_are_read() {
     assert_eq!(status, 403);
     assert_eq!(body["code"], "insufficient_scope");
     assert!(body["operationId"].is_string());
+}
+
+#[test]
+fn checks_are_admin_only_and_the_night_is_off_by_default() {
+    let s = Stand::new("nominations-checks");
+    let path = "/api/nominations/check";
+    let body = json!({"action":"night","enabled":true});
+    assert_eq!(s.as_viewer("GET", "/api/nominations", None).1["check"]["enabled"], false);
+    assert_eq!(s.as_viewer("POST", path, Some(body.clone())).0, 403);
+    assert_eq!(s.as_admin("POST", path, Some(body)).0, 200);
+    let page = s.as_viewer("GET", "/api/nominations", None).1;
+    assert_eq!(page["check"]["enabled"], true);
+    assert!(page["check"].get("queue").is_none());
+    assert_eq!(s.as_admin("POST", path, Some(json!({"action":"stop"}))).0, 409);
+}
+
+#[test]
+fn checks_reject_a_second_run_and_explain_a_restart() {
+    use crate::nominations::checks::Checks;
+    let s = Stand::new("check-restart");
+    s.launches("Lake/default/blue.gguf", "llama-server", &[""]);
+    s.edit_book("tasks", json!({"nomination":"code","add":[{"text":"Add two ones","answer":"2"}]}));
+    let page = s.page();
+    let id = page["participants"].as_object().unwrap().keys().next().unwrap();
+    let start = json!({"action":"start","participants":[id],"nominations":["code"],"when":"now","revision":page["revision"]});
+    let path = "/api/nominations/check";
+    assert_eq!(s.as_admin("POST", path, Some(start.clone())).0, 200);
+    assert_eq!(s.as_admin("POST", path, Some(start)).0, 409);
+    assert_eq!(s.page()["check"]["state"], "running");
+    Checks::recover(&s.app);
+    let status = s.page()["check"].clone();
+    assert_eq!(status["state"], "restarted");
+    assert_eq!(status["done"], 0);
+    assert!(status.get("queue").is_none());
 }

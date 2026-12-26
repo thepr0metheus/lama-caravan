@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::config::shown::ShownLine;
+use crate::fleet::on_demand::Wishes;
 
 /// One live cell's facts as they are read.
 pub(super) struct LiveRow<'row> {
@@ -51,6 +52,11 @@ impl<'app> TopologyServer<'app> {
         // Said only while it is so (issue #772): `crash` says nothing of this fall yet, neither that the machine starts the cell again nor that it does not.
         if AssemblyRuns::just_fell(row.node) {
             Coerce::put(&mut out, "justFell", json!(true));
+        }
+        // Whose run it is, while a check of the nominations has it (#778).
+        let passes = VariantRun::marked(row.node);
+        if passes.is_some() || (facts.effective != "error" && reading.checked.contains(&row.cell)) {
+            Coerce::put(&mut out, "check", Wishes::said(passes.and_then(|run| run.count())));
         }
         // One that fell stands as a parked one does: when its last run ended is its place among the others of its group (issue #737).
         if let Some(slot) = row.slot.filter(|_| facts.effective == "error") {

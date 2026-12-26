@@ -1374,6 +1374,8 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     starting: life("loading"), stopping: life("running", { cell: { motion: "stop" } }), stopped: life("stopped"),
     standing: life("stopped", { cell: { launch: "", playTitle: "no model yet" } }), error: life("error", { cell: { reason: "out of memory" } }),
     broken: life("broken"), since: life("stopped", { facts: { lastStop: stop } }), runningSince: life("running", { facts: { lastStop: stop } }),
+    // Issue #778: the board's word on a check of the nominations (`check`) rides into the line; the switch says and does what it did.
+    checked: life("running", { server: { check: { passes: 3 } } }), checkComes: life("loading", { server: { check: { passes: null } } }), unchecked: life("running"),
   };
   // A press on the card of the Place node carries the assembly shown: it is no row's press that shows or hides one.
   S.b.inspect("c22011");
@@ -2941,6 +2943,9 @@ def section_cells(got):
           and lf["runningSince"][0][3] is None,
           f"issue #158: путь остановленной сборки говорит после «Stopped», с какого времени она стоит, — словом списка; negative: путь работающей "
           f"об остановке молчит (получено {lf['since']!r}, {lf['runningSince']!r})")
+    check(lf["checked"] == [["running", "on", "Running", "a check is running: loop × 3"], *lf["unchecked"][1:]] and lf["unchecked"][0][3] is None
+          and lf["checkComes"] == [["starting", "moving", "Starting", "a check is running"], "starting", "locked"],
+          f"#778: сборку занимает проверка номинаций — строка состояния так и говорит, тумблеры прежние; negative: без проверки строка молчит (получено {lf['checked']!r}, {lf['checkComes']!r})")
     check(lf["error"] == [["error", "trouble", "Failed", None], "failed", "locked"]
           and lf["broken"] == [["broken", "trouble", "Not answering", "its process runs but does not answer"], "broken", "locked"],
           "сбой — красная лампа и слово «Failed», под ним ничего, даже если доска назвала причину (#737); не отвечает — красная лампа и что это значит")

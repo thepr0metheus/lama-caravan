@@ -34,6 +34,9 @@ pub use runs::AssemblyRuns;
 mod run_engine;
 pub(crate) use run_engine::RunEngine;
 
+mod variant_run;
+pub(crate) use variant_run::VariantRun;
+
 mod measure;
 pub use measure::{RunMeasure, peak::PeakKeep};
 
@@ -280,7 +283,8 @@ impl<'app> ServerCells<'app> {
         Self::refuse_controller_host(&target)?;
         let now = self.app.now_whole();
         let membership = self.app.on_demand.membership();
-        let (moved, leaving) = self.app.admin.saving(|doc| {
+        let (moved, leaving, outputs) = self.app.admin.saving(|doc| {
+            let outputs = CellOutputs::in_doc(self.app, doc);
             let mut topology = Topology::of(doc);
             // A record that waits is its machine's (the review's finding 3 on !1149): no cell of the machine moves while one waits.
             if let Some(refused) = KeptCells::unmovable(topology.slots(), &source) {
@@ -295,28 +299,43 @@ impl<'app> ServerCells<'app> {
                 Coerce::put(slot, "updatedAt", json!(now));
                 moved.push(id.clone());
             }
+            if let Some(host) = topology.hosts().get_mut(&source) {
+                CellOutputs::forget(host, |id| moved.iter().any(|cell| cell == id));
+            }
             // An on-demand group lives where its assemblies are (issue #301): it goes with them.
             let leaving = if moved.is_empty() { Vec::new() } else { OnDemandGroups::follow_move(doc, &source, &target) };
-            Ok((moved, leaving))
+            Ok((moved, leaving, outputs))
         })?;
         drop(membership);
         if moved.is_empty() {
             return Err(AppError::with_status(format!("no cells are configured on {source}"), 404));
         }
+        outputs.moved(&moved, &target);
         // The machine they came from keeps their files and no word about them: every copy becomes an ordinary copy of that shelf, which a
         // trim that needs the place may take (issue #303).
         drop(OnDemandGroups::of(self.app).released(&source, &leaving));
         Ok(json!({"ok": true, "from": source, "to": target, "cells": moved}))
     }
 
-    /// A cell's slot forgotten, with the cable of its model when it was that model's only copy, and its place in an on-demand group
+    /// A cell's slot forgotten, with a date on its model when it was the only copy, and its place in an on-demand group
     /// (issue #301); whether there was one.
     pub fn delete_slot(&self, id: &str) -> bool {
+        self.delete_answered(id, &crate::cloud::replacements::PoolChanges::default())
+    }
+
+    pub(super) fn delete_answered(&self, id: &str, answers: &crate::cloud::replacements::PoolChanges) -> bool {
         let membership = self.app.on_demand.membership();
-        let (removed, left) = self.app.admin.saving(|doc| {
-            let removed = Topology::of(doc).drop_slot(id);
+        let (removed, left, outputs) = self.app.admin.saving(|doc| {
+            let outputs = CellOutputs::in_doc(self.app, doc);
+            let mut topology = Topology::of(doc);
+            let removed = topology.drop_slot(id);
+            if let Some(host) =
+                removed.as_ref().and_then(|slot| slot.get("hostId")?.as_str()).and_then(|h| topology.hosts().get_mut(h))
+            {
+                CellOutputs::forget(host, |cell| cell == id);
+            }
             let left = if removed.is_some() { OnDemandGroups::let_go(doc, id) } else { Vec::new() };
-            (removed, left)
+            (removed, left, outputs)
         });
         drop(membership);
         let Some(slot) = removed else {
@@ -329,9 +348,9 @@ impl<'app> ServerCells<'app> {
             // lie and are ordinary copies of the shelf from now on, as they are for an assembly taken out of a group (issue #303).
             drop(OnDemandGroups::of(self.app).released(&group.host, &[id.to_string()]));
         }
-        let followed = CellOutputs::of(self.app).dropped(id, Some(&host_id));
+        let followed = outputs.answered(id, Some(&host_id), answers);
         if let Some(pools) = followed.get("pools").and_then(Value::as_array).filter(|pools| !pools.is_empty()) {
-            Log::line(&format!("[cells] {id} deleted: the rows of its model's only copy left the pools {pools:?}"));
+            Log::line(&format!("[cells] {id} deleted: the model's rows changed in pools {pools:?}"));
         }
         true
     }

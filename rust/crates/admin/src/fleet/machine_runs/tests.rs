@@ -323,6 +323,21 @@ fn a_day_forgets_what_ended_before_it() {
     assert_eq!(rig.runs(), []);
 }
 
+/// What a report may name still though it comes a minute late (#778): the runs of the cell that went on till then, and nobody else's.
+#[test]
+fn the_runs_of_a_cell_lately_are_those_a_late_report_may_name() {
+    let rig = Rig::new("machine-runs-lately");
+    let lately = |rig: &Rig| -> Vec<Option<i64>> {
+        MachineRuns::of(&rig.app, rig.app.now_whole()).lately("box", "c1", 60).iter().map(|run| run.pid).collect()
+    };
+    rig.hears(0, &[("c1", 41, 600, Some(0)), ("c2", 51, 600, Some(1))]);
+    rig.hears(10, &[("c1", 42, 5, Some(0)), ("c2", 51, 610, Some(1))]);
+    rig.hears(55, &[("c1", 42, 60, Some(0)), ("c2", 51, 665, Some(1))]);
+    assert_eq!(lately(&rig), [Some(41), Some(42)], "the first ended a minute ago to the second");
+    rig.hears(1, &[]);
+    assert_eq!(lately(&rig), [Some(42)]);
+}
+
 /// Issue #737, the review: the row of an assembly and the strip under its card are two views of one run.
 #[test]
 fn the_row_says_the_end_the_strip_says() {

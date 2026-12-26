@@ -34,9 +34,12 @@ pub use package::{
 };
 mod package_runner;
 pub use package_runner::PackageRunner;
+mod check_log;
+pub use check_log::CheckLog;
+pub(crate) use check_log::CheckRun;
 mod passes;
 mod thinking;
-pub(crate) use passes::{LayerPasses, PassEngines};
+pub(crate) use passes::{LayerPasses, OtherPasses, PassEngines};
 pub(crate) use thinking::Thinking;
 mod pinned_card;
 pub use pinned_card::PinnedCard;
@@ -295,6 +298,13 @@ pub trait Runner: Send + Sync {
     /// Its row.
     fn row(&self) -> &RunnerRow;
 
+    /// How a model check must handle this engine's output for this launch line.
+    fn check_log(&self, engine: &str, line: &str) -> CheckLog {
+        // An engine ID with its own launch command needs no installed package. Its stand-in has no ID.
+        let id = self.row().id;
+        CheckLog::read(line, RunnerRow::prints_prompts(if id.is_empty() { engine } else { id }))
+    }
+
     /// Layer passes requested by the effective command. An unreadable request is unknown.
     fn passes(&self, _config: &BuildFields, line: &str) -> Option<u32> {
         LayerPasses::read(line, None)
@@ -303,6 +313,17 @@ pub trait Runner: Send + Sync {
     /// Additional counts this launch supports, empty without evidence of layer repetition.
     fn pass_choices(&self, _file: &str, line: &str) -> &'static [u32] {
         LayerPasses::choices(line)
+    }
+
+    /// The alias role that switches this engine's second pass on (#778); none for an engine whose line says a count.
+    fn passes_role(&self) -> Option<AliasRole> {
+        None
+    }
+
+    /// The own words that ask a line with no count of its own for `passes` passes through the layers of the model `file`, whose header names
+    /// `architecture` (#778); none where nothing says that this engine reads such a count of such a file.
+    fn pass_words(&self, _file: &str, _architecture: &str, _passes: u32) -> Option<String> {
+        None
     }
 
     /// Split modes verified for this release. "auto" means an ordered list with no user mode or ratio.

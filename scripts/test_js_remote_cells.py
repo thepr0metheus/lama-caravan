@@ -774,6 +774,10 @@ PINS = [
      '"⟦warn⟧ some other refusal"',
      'negative: отказ, ключ которого нет в таблицах, — как был: тост говорит ту фразу, которой его сказали (иначе оператору было бы пусто '
      'вместо причины), и тот же ответ без ключа вовсе'),
+    ('dss_pool_answer', '',
+     'await (async () => { await rc.deleteServerSlot("c22001", {poolChoices:[{output:"mm:iris",action:"later"}]}); return JSON.parse(calls()[0].body); })()',
+     '{"cellId":"c22001","poolChoices":[{"output":"mm:iris","action":"later"}]}',
+     'Deleting the assembly sends the answer about the pools in the very same request.'),
     ('dss_success',
      '',
      'await (async () => { await rc.deleteServerSlot("c22001"); return { calls: calls(), toast: toastText(), deleting: [...rc._deletingSlots] }; })()',
@@ -810,7 +814,9 @@ PINS = [
        await press({ nodeSlotDel: "c3f9a02b1", cellId: "c3f9a02b1" });
        return { asked: globalThis.__asked, sent: calls().map((c) => [c.path, c.body]) }; })()''',
      json.dumps({"asked": [en("dlgDeleteCell", cell="Qwen3-8B"), en("dlgDeleteCell", cell="c3f9a02b1")],
-                 "sent": [["/api/topology/server-slot/delete", '{"cellId":"c22001"}'],
+                 "sent": [["/api/pools/replacements", '{"cellIds":["c22001"]}'],
+                          ["/api/topology/server-slot/delete", '{"cellId":"c22001"}'],
+                          ["/api/pools/replacements", '{"cellIds":["c3f9a02b1"]}'],
                           ["/api/topology/server-slot/delete", '{"cellId":"c3f9a02b1"}']]}, ensure_ascii=False),
      '✕ спрашивает о ячейке так, как её называет доска (имя едет с кнопкой), а без имени — её id; negative: ни порта в вопросе, ни порта на проводе'),
     ('bind_boot_sends_the_cell_and_its_switch',

@@ -53,6 +53,11 @@ impl StartRequest {
         if Coerce::truthy(fields.get(key)) { Coerce::stripped(fields.get(key)) } else { String::new() }
     }
 
+    /// A controller asks for this only on a temporary run of a model check.
+    fn quiet_check(&self) -> bool {
+        self.payload.get(crate::process::RunLog::QUIET) == Some(&Value::Bool(true))
+    }
+
     /// Answers it.
     pub fn run(self) -> Result<Value, AppError> {
         let kind = self.kind();

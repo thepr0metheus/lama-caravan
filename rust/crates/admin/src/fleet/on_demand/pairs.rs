@@ -92,9 +92,11 @@ impl OnDemandSwitch<'_> {
         if !view.held_cards().is_empty() || swap.lanes.values().any(|l| l.phase != SwapPhase::Steady) {
             return true;
         }
-        let stay = view.group.stay();
+        let stay = view.stay_for(demand);
+        let brought = swap.brought.clone();
         for lane in swap.lanes.values_mut() {
             for (holder, since) in &lane.holders {
+                let since = if brought.contains_key(holder) { &0.0 } else { since };
                 let Some(resident) = view.cell(holder) else { continue };
                 if resident.loading || (!pair && resident.mover.pair.is_none()) {
                     continue;

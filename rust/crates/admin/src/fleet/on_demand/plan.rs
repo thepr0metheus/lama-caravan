@@ -30,28 +30,36 @@ pub(super) enum StartWhy {
     Idle,
     /// It stopped on this card, outside the group, to go on with its work on the group's (issue #454).
     Moved(u32),
+    /// A check of the nominations asks for it, and nobody else (#778).
+    Check,
 }
 
 impl StartWhy {
+    /// Why one that waits is started.
+    fn of(cell: &CellView) -> Self {
+        if cell.for_check() { Self::Check } else { Self::Request }
+    }
+
     fn words(self) -> String {
         match self {
             Self::Request => "its request waits".to_string(),
             Self::Idle => "switched on, no request waits".to_string(),
             Self::Moved(card) => format!("it goes on with its work there, stopped on GPU {card} outside the group"),
+            Self::Check => "a check asks for it".to_string(),
         }
     }
 
     /// Whether the start is made with no request waiting for it: one that fails is not tried again for nobody (`GroupSwap::idle_refused`).
     /// A move waits for none — the requests it had wait in its queue, and still start it by the rule.
     fn unasked(self) -> bool {
-        !matches!(self, Self::Request)
+        matches!(self, Self::Idle | Self::Moved(_))
     }
 
     /// When the start is first asked: right after a stop, the machine's memory is its own to give back first (`AFTER_STOP`).
     fn first_try(self, now: f64) -> f64 {
         match self {
             Self::Moved(_) => now + OnDemandSwitch::AFTER_STOP,
-            Self::Request | Self::Idle => now,
+            Self::Request | Self::Idle | Self::Check => now,
         }
     }
 }
@@ -80,7 +88,7 @@ impl OnDemandSwitch<'_> {
         let mut waiting: Vec<(&CellView, f64)> = view
             .cells
             .iter()
-            .filter(|cell| !on_card(swap, cell) && !swap.blocks_retry(view, cell, now))
+            .filter(|cell| !on_card(swap, cell) && (cell.next_by().is_some() || !swap.blocks_retry(view, cell, now)))
             .filter_map(|cell| Some((cell, demand.of_cell(cell).waiting_since?)))
             .collect();
         waiting.sort_by(|left, right| left.1.total_cmp(&right.1));
@@ -95,7 +103,7 @@ impl OnDemandSwitch<'_> {
                     }
                     if gate && swap.weighs(view, card) {
                         gate = false;
-                        self.start_on(view, swap, card, &cell.cell, StartWhy::Request, now);
+                        self.start_on(view, swap, card, &cell.cell, StartWhy::of(cell), now);
                     }
                 }
                 Choice::Busy(cards) => queued.push((cell, cards.into_iter().filter(|card| !held.contains(card)).collect())),
@@ -149,7 +157,7 @@ impl OnDemandSwitch<'_> {
     fn share(&self, view: &GroupView, swap: &mut GroupSwap, card: &SharedCard, next: &CellView, now: f64) -> bool {
         match card.step(next) {
             ShareStep::Keep => return false,
-            ShareStep::Join(cell) => self.start_on(view, swap, card.card, &cell, StartWhy::Request, now),
+            ShareStep::Join(cell) => self.start_on(view, swap, card.card, &cell, StartWhy::of(next), now),
             ShareStep::MakeRoom { from, to, why } => {
                 let names = from.join(", ");
                 let for_what = match why {
@@ -162,6 +170,7 @@ impl OnDemandSwitch<'_> {
                 ));
                 let lane = swap.lanes.entry(card.card).or_default();
                 lane.began = Some(now);
+                lane.for_check = next.for_check();
                 lane.phase = SwapPhase::Draining { from, to, why, since: now };
             }
         }
@@ -179,19 +188,18 @@ impl OnDemandSwitch<'_> {
         beside: &MachineStarts,
         now: f64,
     ) -> bool {
+        // Between two checks or during recovery, an empty card may still be owed to its former resident.
+        if crate::nominations::checks::Checks::holds(self.app, &view.group.id) {
+            return false;
+        }
         let held = view.held_cards();
-        let rooms: Vec<_> = view
-            .group
-            .cards()
-            .iter()
-            .copied()
-            .filter_map(|card| {
-                let empty = free.contains(&card);
-                let shared = !held.contains(&card) && !kept.contains(&card) && swap.sharing(view, card).is_some();
-                let weighed = (empty || shared) && swap.weighs(view, card);
-                weighed.then(|| (card, empty, swap.room_of(view, card, &[], beside)))
-            })
-            .collect();
+        let room = |&card: &u32| {
+            let empty = free.contains(&card);
+            let shared = !held.contains(&card) && !kept.contains(&card) && swap.sharing(view, card).is_some();
+            let weighed = (empty || shared) && swap.weighs(view, card);
+            weighed.then(|| (card, empty, swap.room_of(view, card, &[], beside)))
+        };
+        let rooms: Vec<_> = view.group.cards().iter().filter_map(room).collect();
         let ready = |cell: &&CellView| {
             let said = demand.of_cell(cell);
             swap.lane_of(&cell.cell).is_none()
@@ -250,6 +258,7 @@ impl OnDemandSwitch<'_> {
         let lane = swap.lanes.entry(card).or_default();
         lane.began = Some(now);
         lane.idle = why.unasked().then(|| cell.to_string());
+        lane.for_check = why == StartWhy::Check;
         let next_try = why.first_try(now);
         lane.phase = SwapPhase::Starting {
             to: cell.to_string(),
@@ -265,6 +274,8 @@ impl OnDemandSwitch<'_> {
     /// No card of the group takes `cell`: the requests that wait for it hear why, a while, and it is weighed again after.
     fn refuse(&self, view: &GroupView, swap: &mut GroupSwap, cell: &str, words: String, now: f64) {
         self.says(&format!("[on-demand] {}: {words}", view.group.id));
-        swap.record_failure(cell, words, now);
+        if !self.check_heard(view, cell) {
+            swap.record_failure(cell, words, now);
+        }
     }
 }

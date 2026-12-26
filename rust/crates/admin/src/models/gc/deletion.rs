@@ -3,12 +3,13 @@
 //!
 //! The list is checked whole before anything goes: a path that may not go refuses all of it. A file an assembly names goes only when the
 //! request agreed to lose that assembly (`Agreed`). Then each file goes by itself: its assemblies stop on their machines, the file goes, and
-//! their records after it, by the one flow of the machine page (`CellOps::slot_delete`). Whatever fails on the way, no assembly is lost while
+//! their records after it, by the one flow of the machine page (`CellOps::delete_answered`). Whatever fails on the way, no assembly is lost while
 //! its file is still there: the file stays with it, the others go, and the answer says which stayed and why.
 //!
 //! The controller's own launch config is no assembly to delete: a file it names never goes.
 
 use super::*;
+use crate::cloud::replacements::{PoolChanges, Replacements};
 use crate::common::misc::Folders;
 use crate::common::stale_copy::StaleCopy;
 use crate::fleet::cell_ops::CellOps;
@@ -153,6 +154,7 @@ pub(super) struct Deletion<'gc> {
     /// The same as the list was checked over, with all that went since.
     checked: Rc<Shelf>,
     agreed: Agreed,
+    answers: PoolChanges,
     /// How the stop of each assembly went, by "host:cell": whether it ran, or why it did not stop. A machine is asked once, however many of
     /// the files its assembly names.
     stops: BTreeMap<String, Result<bool, String>>,
@@ -182,6 +184,7 @@ impl<'gc> Deletion<'gc> {
             checked: Rc::clone(&shelf),
             shelf,
             agreed,
+            answers: PoolChanges::default(),
             stops: BTreeMap::new(),
             silent: BTreeMap::new(),
             asked: picks.len(),
@@ -190,7 +193,7 @@ impl<'gc> Deletion<'gc> {
             kept: Vec::new(),
             cells: Vec::new(),
         };
-        deletion.check(&picks)?;
+        deletion.answers = Replacements::for_deletion(gc.app, &deletion.check(&picks)?, body)?;
         picks.iter().for_each(|pick| deletion.take(pick));
         Ok(deletion)
     }
@@ -205,15 +208,18 @@ impl<'gc> Deletion<'gc> {
         [&pick.rel, &pick.clean].into_iter().flat_map(|path| self.gc.losing(owners, path)).collect()
     }
 
-    fn check(&self, picks: &[Picked]) -> Result<(), AppError> {
+    fn check(&self, picks: &[Picked]) -> Result<Vec<String>, AppError> {
         let found = self.gc.references_over(Rc::clone(&self.shelf));
         let owners = Owners::of(&found);
+        let mut ids = Vec::new();
         for pick in picks {
-            if let Some(against) = self.agreed.against(&self.losing(&owners, pick)) {
+            let losing = self.losing(&owners, pick);
+            ids.extend(losing.iter().map(|owner| Self::address(owner).1.to_string()));
+            if let Some(against) = self.agreed.against(&losing) {
                 return Err(self.agreed.refusal(&pick.rel, &against));
             }
         }
-        Ok(())
+        Ok(ids)
     }
 
     /// `pick` taken off the disk with its assemblies, or kept with them.
@@ -358,7 +364,7 @@ impl<'gc> Deletion<'gc> {
 
     /// The record of `owner` dropped, now that a file of its is gone.
     fn forget(&mut self, owner: &str) {
-        match CellOps::of(self.gc.app).slot_delete(&json!({"cellId": Self::address(owner).1})) {
+        match CellOps::of(self.gc.app).delete_answered(&json!({"cellId": Self::address(owner).1}), &self.answers) {
             // Gone already, by another hand.
             Err(error) if error.status == 404 => {}
             said => {

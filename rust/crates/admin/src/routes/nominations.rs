@@ -2,6 +2,7 @@
 use super::engine_ids::EngineIdRoutes;
 use crate::app::App;
 use crate::domain::author::Author;
+use crate::nominations::checks::Checks;
 use crate::nominations::{Answers, Book, Builds, Change};
 use crate::web::{Exchange, Routes};
 use rules::AppError;
@@ -13,6 +14,7 @@ impl NominationRoutes {
     pub(super) const ROUTES: Routes = Routes {
         get: &[("/api/nominations", Self::list)],
         post: &[
+            ("/api/nominations/check", Self::write),
             ("/api/nominations/save", Self::write),
             ("/api/nominations/tasks", Self::write),
             ("/api/nominations/results", Self::write),
@@ -28,6 +30,9 @@ impl NominationRoutes {
         let builds = Builds::snapshot(app);
         let book = Book::read(&app.nominations)?;
         let mut page = Book::page(&book, &builds, agent);
+        if !agent {
+            rules::Coerce::put(&mut page, "check", Checks::page(app, &book, &builds));
+        }
         crate::benchmarks::Benchmarks::of(app).nominations(&mut page);
         if let Some(fields) = page.as_object_mut().filter(|_| !agent) {
             fields.insert("answers".to_string(), Answers::of(app).page(&book));
@@ -48,6 +53,10 @@ impl NominationRoutes {
         let session =
             app.session_of(h)?.ok_or_else(|| AppError::with_status("no session after the guard let the write through", 500))?;
         let op = Self::action(h)?;
+        if op == "check" {
+            h.ok(&Checks::command(app, &body, &session.user)?);
+            return Ok(());
+        }
         let builds = Builds::snapshot(app);
         let at = app.now_whole();
         let answer =

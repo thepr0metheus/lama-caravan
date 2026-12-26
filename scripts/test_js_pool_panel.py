@@ -135,7 +135,7 @@ PINS = [
      '''(async () => { const w = page({ machines: [machine({ a: { word: "running", mem: { 1: 9 } } })], groups: [], accounts: [ACCOUNT("key", "Key")],
           pools: [["pool", "ghost", "@nobody/sol", OFF("a"), OFF("@key/luna"), "a", "@key/luna"]], next: [NOBODY({ r1: "output_missing", r2: "credential_missing", r3: "disabled", r4: "disabled", r5: "closed", r6: "closed" })] });
         return (await rows(w)).map((r) => [r[1], r[2], r[3]]); })()''',
-     json.dumps([["gone", "mm:ghost такой модели нет", "сборку удалили: пул её пропускает"], ["gone", "sol аккаунта больше нет", "аккаунт удалили: пул её пропускает"],
+     json.dumps([["gone", "— такой модели нет", "такой модели нет: пул её пропускает"], ["gone", "sol аккаунта больше нет", "аккаунт удалили: пул её пропускает"],
                  ["disabled", "a GPU 1", "исключена: пул её пропускает"], ["disabled", "luna Key", "исключена: пул её пропускает"],
                  ["live", "a GPU 1", "сейчас не берёт запросы: пул её пропускает"], ["closed", "luna Key", "сейчас не берёт запросы: пул её пропускает"]], ensure_ascii=False),
      "Удалённая и исключённая строка: причина и «пул её пропускает»; незнакомое слово — так прокси прежней версии зовёт модель, закрытую по расписанию (#766), — «сейчас не берёт запросы»"),

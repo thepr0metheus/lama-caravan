@@ -20,6 +20,8 @@ impl PoolRoutes {
     pub const ROUTES: Routes = Routes {
         get: &[("/api/pools/refs", Self::refs)],
         post: &[
+            ("/api/pools/replace", Self::replace),
+            ("/api/pools/replacements", Self::replacements),
             ("/api/pools/level", Self::level),
             ("/api/pools/model-jobs", Self::model_jobs),
             ("/api/pools/create", Self::create),
@@ -51,6 +53,16 @@ impl PoolRoutes {
         let clients = cloud.board_names(&cloud.known()?)?.callers(routes, &pool_id);
         h.ok(&json!({"ok": true, "refs": refs.of(&pool_id), "clients": clients}));
         Ok(())
+    }
+
+    fn replacements(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        h.ok(&crate::cloud::replacements::Replacements::of(app).preview(&body)?);
+        Ok(())
+    }
+
+    fn replace(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        crate::cloud::replacements::Replacements::replace(app, &body)?;
+        Asked::send_with_board(app, h, json!({"ok":true}))
     }
 
     fn level(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {

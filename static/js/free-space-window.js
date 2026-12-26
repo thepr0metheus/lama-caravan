@@ -28,6 +28,7 @@ export class FreeSpaceWindow {
       rows: () => this.leaving(),
       list: () => this.row.page.files.value,
       refresh: () => this.row.refresh(),
+      back: () => this.win.find('[data-free="delete"]')?.focus(),
       ask: ({ head }) => this.ask(head),
       tell: (said) => this.tell(said),
       toast: (words) => this.done(words),
