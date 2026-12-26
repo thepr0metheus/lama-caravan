@@ -151,6 +151,12 @@ class EngineNamesBase:
 
 
 BREAKAGES = {
+    "check_lock_order": [
+        # Restore the inversion that blocked the controller (#772). The other direction lives in PageMessages.
+        ([], "rust/crates/admin/src/fleet/on_demand.rs",
+         "let demand = demand::ProxyDemand::of(self.app).read();\n        let shown = self.app.admin.read(|doc| {",
+         "let shown = self.app.admin.read(|doc| {\n            let demand = demand::ProxyDemand::of(self.app).read();"),
+    ],
     "test_js_machine_edge_tabs": [
         ([], "static/js/machine-head.js", "body: `${grid}${drawer.html()}`", "body: grid"),
         ([], "static/js/machine-drawer.js", 'if (e.target.closest("#confirmOverlay")) return;', ''),
@@ -2458,7 +2464,7 @@ BREAKAGES = {
         ([], "static/js/on-demand-drop.js", "    this.pending.add(cellId);\n", ""),
         ([], "static/js/on-demand-drop.js", "    for (const lock of keys) view.listBusy.add(lock);\n", ""),
         ([], "static/js/on-demand-drop.js", "        else show(move.reason);\n", ""),
-        ([], "static/js/on-demand-view.js", '    view.focusList(said.odListGroup, "on-demand-list-menu", "[data-ui-menu-toggle]");\n', ""),
+        ([], "static/js/on-demand-view.js", '    view.focusList(said.odListGroup, "on-demand-list-menu", "[data-ui-menu-toggle]", { preventScroll: true });\n', ""),
         ([], "static/js/on-demand-view.js", "    view.doc.activeElement?.blur?.();\n", ""),
         ([], "static/js/on-demand-view.js", "event.detail > 1 && ", "false && "),
         ([], "static/js/on-demand-view.js", 'event.detail > 1 && listed.closest(".ui-menu-list")', "event.detail > 1"),

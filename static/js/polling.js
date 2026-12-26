@@ -143,7 +143,9 @@ export function scheduleLiveRefresh(delay = LIVE_REFRESH_MS, read = refreshLiveS
 }
 
 export async function loadState() {
-  setState(await api("/api/state"));
+  // Read both in parallel. An unknown membership would briefly offer a stopped member an ordinary Start.
+  const [state] = await Promise.all([api("/api/state"), BOARD_VIEW.isMachine ? refreshOnDemand() : null]);
+  setState(state);
   dirtyOptionalToggles.clear();
   renderAll();
   scheduleLiveRefresh();

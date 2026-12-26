@@ -153,6 +153,29 @@ impl Served {
     }
 }
 
+/// Block a model probe after the first snapshot. A second follower must not take a newer snapshot
+/// and finish first, even though the writers of the clients' file already take turns.
+#[test]
+fn the_outputs_turn_begins_before_models_are_asked() {
+    let served = Served::llama("follow-in-order", sees());
+    served.clock.pass(60);
+    let pages = served.pages.lock().unwrap();
+    let before = served.scout.targets().len();
+    let app = Arc::clone(&served.app);
+    let first = std::thread::spawn(move || RouterOutputs::follow(&app));
+    let start = std::time::Instant::now();
+    while served.scout.targets().len() == before {
+        assert!(start.elapsed() < Duration::from_secs(10), "the first follower reached the scout");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let busy = matches!(served.app.outputs.following.try_lock(), Err(std::sync::TryLockError::WouldBlock));
+    let standing = served.app.outputs.stand();
+    drop(pages);
+    first.join().unwrap();
+    assert!(busy, "a later follower could read and write while the earlier one waited for a model");
+    assert!(standing && served.app.outputs.following.try_lock().is_ok());
+}
+
 /// The second reader's experiment on !1279. The outputs were assembled as a model said nothing for a few seconds: what it takes went out of the clients'
 /// file, and came back with the next change alone. The entry refused pictures meanwhile, for nobody could tell that their reader reads them.
 #[test]

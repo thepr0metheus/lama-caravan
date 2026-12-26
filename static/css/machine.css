@@ -886,13 +886,13 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
 .rack-detail :is(td,th):nth-child(2) { text-align: end; white-space: nowrap; }
 .rack-detail :is(th,td):last-child { min-width: 5em; overflow-wrap: normal; }
 .rack-detail td:first-child { border-inline-start: 3px solid var(--disk-color); }
-.rack-facts .rack-warning:not(:empty) { display: block; grid-column: 3; justify-self: end; max-width: 38%; padding: 2px var(--ui-s2);
-  z-index: 3; color: var(--warn); background: var(--ui-ground); border-radius: var(--ui-r1); pointer-events: none; }
-.rack-facts .rack-warning[data-forecast]:not(:empty) { max-width: 100%; }
-/* A bar shorter than its row (#701) leaves room after its end: the warning stands there, in two lines, and covers no word of the bar. */
+/* #701, #772. Keep the bar to scale. Its caption and warning share the row even when the two cards differ by only a few MiB. */
+.ui-lane--rack { --beside: 38%; }
 .ui-lane--short { --beside: max(100% - var(--lane-bar), 70px); }
-.ui-lane--short .rack-facts .rack-warning:not(:empty) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-  max-width: var(--beside); padding: 0 2px; background: var(--ui-surface); white-space: normal; text-wrap: balance; line-height: 1.1; }
+.ui-lane--rack:has(.rack-warning[data-forecast]) { --beside: max(100% - var(--lane-bar), min(50%, 210px)); }
+.ui-lane--rack .rack-facts .rack-warning:not(:empty) { grid-column: 3; justify-self: end; max-width: var(--beside); padding: 0 2px;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; text-wrap: balance; line-height: 1.05;
+  z-index: 3; color: var(--warn); background: var(--ui-surface); border-radius: var(--ui-r1); pointer-events: none; }
 .rack-detail { position: absolute; inset: 0; z-index: 6; background: var(--ui-surface); padding: var(--ui-s3);
   overflow: auto; overflow-wrap: anywhere; font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); }
 .rack-detail button { position: sticky; top: 0; }
@@ -905,8 +905,14 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
   box-shadow: inset 3px 0 var(--wagon); }
 .train-length .train-caption { display: block; position: absolute; inset: 0; inset-inline-end: calc(100% - var(--lane-bar)); padding-inline: var(--ui-s2);
   line-height: 25px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.ui-lane:has(.rack-warning:not(:empty)) .train-caption { inset-inline-end: 40%; }
-.ui-lane--short:has(.rack-warning:not(:empty)) .train-caption { inset-inline-end: var(--beside); }
+.ui-lane--rack:has(.rack-warning:not(:empty)) .train-caption { inset-inline-end: var(--beside); padding-inline: 3px;
+  white-space: normal; text-wrap: balance; line-height: 1.05; display: grid; align-content: safe center; }
+@container rack (max-width: 1050px) {
+  .ui-lane--rack .rack-facts .rack-warning:not(:empty), .ui-lane--rack:has(.rack-warning:not(:empty)) .train-caption { font-size: var(--ui-fs-label); }
+}
+@container rack (max-width: 320px) {
+  .ui-lane--rack:has(.rack-warning[data-forecast]) { --beside: max(100% - var(--lane-bar), 38%); }
+}
 .machine-rack-lanes .ui-lane-heads .ui-lane-metric--whole { display: block; }
 .machine-rack-lanes .ui-lane-heads .ui-lane-metrics { width: 100%; }
 .machine-rack-lanes .has-say .rack-facts { display: none; }
@@ -1022,7 +1028,7 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
   .rack-facts .rack-disk-key { grid-area: 3 / 1 / 4 / -1; }
   .machine-rack-lanes.ui-lanes { grid-template-columns: minmax(0, 1fr) 100px; padding-inline: var(--ui-s2); }
   .machine-rack-lanes .ui-lane--rack { height: 66px; grid-template-rows: 32px 27px; gap: 0; }
-  .machine-rack-lanes .ui-lane-line, .machine-rack-lanes [data-train-strip], .rack-facts .rack-warning:not(:empty) { grid-area: 2 / 1 / 3 / -1; }
+  .machine-rack-lanes .ui-lane-line, .machine-rack-lanes [data-train-strip], .ui-lane--rack .rack-facts .rack-warning:not(:empty) { grid-area: 2 / 1 / 3 / -1; }
   .machine-rack-lanes .ui-lane-metrics, .machine-rack-lanes .ui-lane--rack > .ui-lane-say, .rack-facts > span { grid-column: 2; }
   .machine-rack-lanes .ui-lane-head { grid-area: 1 / 1; gap: 3px; }
   .rack-header { display: grid; grid-template-columns: 1fr auto; }
@@ -1144,10 +1150,19 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
   background: var(--ui-bad); color: var(--ui-well); font: 800 var(--ui-fs-label)/1 var(--ui-font); }
 .machine-builds .on-demand-list-line:has(.on-demand-list-refusal) { position: relative; }
 .machine-builds .on-demand-list-switch:has(.on-demand-list-refusal) .ui-switch:focus-visible { scroll-margin-block-end: 120px; }
+.machine-builds .on-demand-list-refusal { cursor: help; }
+.machine-builds .on-demand-list-refusal:is(:focus, :hover)::before,
 .machine-builds .on-demand-list-switch:has(.on-demand-list-refusal) .ui-switch:focus-visible::before {
   content: attr(title); position: absolute; z-index: 2; top: 100%; inset-inline: 0; padding: var(--ui-s2); pointer-events: none;
   white-space: pre-line; overflow-wrap: anywhere; text-align: start; font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); color: var(--ui-text);
   border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r2); background: var(--ui-surface); }
+/* In a short window even the entire list can be lower than the hint. Let it open above the heading. */
+@supports (position-area: bottom) {
+  .machine-builds .on-demand-list-line:has(.ui-switch:focus-visible, .on-demand-list-refusal:is(:hover, :focus)) { anchor-name: --group-heading; }
+  .machine-builds .on-demand-list-refusal:is(:focus, :hover)::before,
+  .machine-builds .on-demand-list-switch:has(.on-demand-list-refusal) .ui-switch:focus-visible::before {
+    position: fixed; inset: auto; position-anchor: --group-heading; position-area: bottom; width: anchor-size(width); position-try-fallbacks: flip-block; }
+}
 .machine-builds .on-demand-list-item--in, .machine-builds .build-outside { padding-inline: var(--ui-s1); background: var(--ui-surface); }
 .machine-builds .build-outside { border-inline: 1px solid var(--ui-line); }
 .machine-builds .build-outside.first { border-top: 1px solid var(--ui-line); border-radius: var(--ui-r3) var(--ui-r3) 0 0; padding-top: var(--ui-s1); }

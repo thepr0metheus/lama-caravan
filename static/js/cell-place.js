@@ -58,7 +58,7 @@ export class CellPlace {
     // A runner whose start takes a measured amount whatever the model file weighs says so in the registry: a
     // stopped cell wears that figure, not the file's size (llama.cpp-omni's GGUF is 4.7 GB, its cell takes 12.5). A Qwen4 build's
     // figure is its start's, as the controller says it (LaidRow).
-    const laid = LaidRow.of(runnerRegistry().find((r) => r.id === _runner) || {}, _scfg, () => ON_DEMAND.reserveOf(node, cellId, _scfg));
+    const laid = LaidRow.of(runnerRegistry().find((r) => r.id === _runner) || {}, _scfg, () => ON_DEMAND.reserveOf(node, cellId, _scfg, { values: s.slotValues, engineId: s.engineId }));
     const _runnerRow = laid.row;
     // What the build asks for: a build on values by the words of its values (CellFields.byRoles, #651 step 5), never by the fields its move
     // left for the way back. Its window, slots, cache, threads and batches below, and the split its bench lays it by.

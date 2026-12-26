@@ -290,7 +290,12 @@ impl<'app> CellOps<'app> {
         if !matches!(action.as_str(), "start" | "stop" | "restart" | "enable" | "disable") {
             return Err(AppError::new("action must be start, stop, restart, enable, or disable"));
         }
-        let (id, host_id, slot) = self.asked_slot(body)?;
+        let id = ServerCells::asked_id(body)?;
+        // A manual stop takes this same turn. It must follow even a start the scout has not yet
+        // registered. A restart during an engine move already owns the turn.
+        let manual = (by_hand && matches!(action.as_str(), "start" | "restart")).then(|| self.app.engine_moves.for_cell(&id));
+        let _turn = manual.as_ref().map(|lock| lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        let (id, host_id, slot) = self.slot_by_id(id)?;
         ServerCells::refuse_controller_host(&host_id)?;
         let start = ScoutStart::of(self.app);
         let answered = |result: Value| json!({"ok": Coerce::truthy(result.get("ok")), "hostId": host_id, "cellId": id, "action": action, "result": result});
@@ -298,6 +303,9 @@ impl<'app> CellOps<'app> {
         if action == "stop" {
             let stop = || start.stop(&stop_body);
             let result = if by_hand { super::engine_moves::EngineMoves::of(self.app).stop_by_hand(&id, stop)? } else { stop()? };
+            if by_hand && Coerce::truthy(result.get("ok")) {
+                OnDemandGroups::of(self.app).stopped_by_hand(&id);
+            }
             return Ok(answered(result));
         }
         let starts = matches!(action.as_str(), "start" | "restart");

@@ -250,6 +250,16 @@ hierarchy". A runner is a row or a class in `rust/crates/admin/src/domain/runner
 | A test that asks a reader again after a wait stops asking: `Patience` in `wire` | a test source that waited for ever met a loop with no end | test |
 | A field of a cell's config is read by the name of a string only where it was on 2026-12-15 (`scripts/check_field_names.py`, server and page, #678) | A config was a `Map<String, Value>`: a typing error in a name is no error of the compiler, and no search by type finds who reads a field. The server now reads by `BuildFields` and `Field::NAME` (`domain/build_fields.rs`); its record is empty | guard |
 
+## Lock order (#772)
+
+While holding the settings document (`Store.doc`), take no other lock. While holding your own lock,
+do not read the document. Take a snapshot, release the guard, then use the snapshot. If
+`python3 scripts/check_lock_order.py` stops a change, trace both paths from the reported file and
+line numbers. Use `--pair Store.doc PageMessages.kept` with the two reported names to see all paths.
+Check whether the waits can overlap, separate the acquisitions and test the old order. Only exempt
+a cycle after verifying and recording why its paths cannot meet. Remove stale exceptions after
+checking that the graph still sees the relevant calls. The source scan cannot prove that a run is safe.
+
 ## Little foreign code
 
 Plain threads and no async runtime: there are dozens of requests at a time, not thousands, a thread

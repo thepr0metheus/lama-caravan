@@ -559,6 +559,17 @@ PINS = [
      " страницы отстают на 500 с, полоса говорит 0:12; фаза — слово машины: работает, грузится, а если машина уже отпустила её, а чтение группы ещё нет, слов нет;"
      " машина молчит — так и сказано; negative: сборка выключенной группы, вне группы и без чтения — разговор прежний"),
 
+    ("talk_after_a_fresh_ready_report", '',
+     """(() => {
+       const node = {...NODE, lastSeen: 42, servers: NODE.servers.map(s => ({...s,phase:"warming"}))};
+       const {view} = page({node});
+       const fresh = group({on:true,cells:[cell("c3","Iris",{goes:{card:1,reason:"on"},run:{state:"ready",card:1}})]});
+       st.ui.latestOnDemand = {answer:answer([fresh]),seen:42,at:nowMs};
+       const talk = () => view.talk("c3").state;
+       const now = talk(); node.lastSeen++; return [now,talk()];
+     })()""", '["on","loading"]',
+     "#772: the explicit readiness read after a reply supersedes the old warming phase until the next machine report"),
+
     ("talk_by_the_machine_s_phase", '',
      """(() => { const on = { mark: "open", goes: { card: 1, reason: "on" } };
         const byHand = group({ on: true, cells: [cell("c1", "Qwen4", on), cell("c2", "Qwen3.8"), cell("c3", "gemma", on)] });

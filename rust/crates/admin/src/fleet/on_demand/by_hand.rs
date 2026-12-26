@@ -116,6 +116,36 @@ impl Drop for StartByHand<'_> {
     }
 }
 
+impl super::OnDemandGroups<'_> {
+    /// A report in the same second as a start does not supersede the switch. A confirmed
+    /// stop does, even when the next report is missing. Finish the write before replying.
+    pub(in crate::fleet) fn stopped_by_hand(&self, cell: &str) {
+        if self.held_on(cell).is_none() {
+            return;
+        }
+        {
+            // A switch pass writes back its own copy of the lanes. Take its turn only
+            // after the scout call and the release of the build's lock.
+            let _membership = self.app.on_demand.membership();
+            let Some(view) = super::view::GroupView::all(self.app).into_iter().find(|view| view.cell(cell).is_some()) else {
+                return;
+            };
+            let now = self.app.now();
+            let mut swaps = self.app.on_demand.swaps();
+            let swap = swaps.entry(view.group.id.clone()).or_default();
+            // If the pull failed, carry the other residents forward before disregarding the old report.
+            if view.cell(cell).is_some_and(|one| one.up) {
+                swap.keep_to(&view, now);
+                swap.settled_at = now;
+            }
+            for lane in swap.lanes.values_mut().filter(|lane| lane.held(cell).is_some()) {
+                lane.leave(cell, now);
+            }
+        }
+        crate::topology::RouterOutputs::follow(self.app);
+    }
+}
+
 impl OnDemandMemory {
     /// `cell` of machine `host` is started now, or started again, by its last report `record`: said before anything is asked of the machine.
     pub(in crate::fleet) fn starts_by_hand(&self, host: &str, cell: &str, record: &Value) -> StartByHand<'_> {

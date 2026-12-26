@@ -10,6 +10,7 @@ use super::transfer::Admission;
 use crate::app::App;
 use crate::domain::aliases::AliasRoles;
 use crate::domain::build_fields::BuildFields;
+use crate::domain::engine_ids::EngineIds;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::domain::runner::RunCards;
 use crate::fleet::server_cells::{AssemblyRuns, KeptCells};
@@ -343,7 +344,7 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
 
     /// Where a start of the assembly of `slot` lands, as its runner reads its settings (`Runner::cards`).
     pub(super) fn placed(&self, slot: &Value) -> RunCards {
-        let config = slot.get("config").map_or_else(BuildFields::new, BuildFields::of_value);
+        let config = EngineIds::placement_config(self.kept.doc(), &self.app.runners, slot);
         self.app.runners.for_config(&config).cards(&config)
     }
 

@@ -1770,6 +1770,11 @@ let boundDraws = 0;
 let boundReads = 0;
 bound.bind(doc, { read: async () => { boundReads += 1; return { params: {} }; }, redraw: () => { boundDraws += 1; } });
 bound.bind({ addEventListener: () => { throw new Error("bound twice"); } });
+const low = { scrollTop: 100, getBoundingClientRect: () => ({top:0,bottom:200}),
+  querySelector: () => ({getBoundingClientRect: () => ({bottom:85})}) };
+const hiddenPick = {closest: (selector) => selector === ".launch-path-switch" ? null : low, getBoundingClientRect: () => ({top:40,bottom:80})};
+listeners.focusin?.({target:{matches: () => true,closest: () => hiddenPick}});
+eq(low.scrollTop, 0, "#772: a keyboard step brings the model out from under the sticky header");
 const click = (attr, data, expanded = "false") => listeners.click({ preventDefault() {}, target: { closest: (sel) => (sel === attr ? { dataset: data, getAttribute: () => expanded } : null) } });
 click("[data-machine-models-only]", { machineModelsOnly: "like" });
 eq(bound.only, "like", "a filter pressed");

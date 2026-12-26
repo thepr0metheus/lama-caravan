@@ -639,6 +639,11 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
   const plan = (options={}) => new DiskPlan({...source,...options}).request();
   eq(plan(),{hostId:"h1",how:"preview",path:"/data",shelf:"cache",needBytes:200*GB,files:[file,companion]}, "existing companion protected and shared file counted once");
   eq(plan({runner:{...source.runner,workFolder:true}}).needBytes,210*GB,"other shelf is not a local copy");
+  const own = {runner:{...source.runner,workFolder:true}, ownLine:{refusal:null,modelField:"main"}};
+  eq(plan(own),{hostId:"h1",how:"preview",path:"/data",shelf:"cache",needBytes:200*GB,files:[file]},"an engine ID's own line takes its model alone from the regular cache");
+  eq(plan({...own,cacheModels:false}),null,"a library start needs no disk preview");
+  eq(plan({...own,group:true,cacheModels:false}).shelf,"work","the group keeps the model on its SSD");
+  eq(plan({...own,group:null}),null,"an unknown group is no proof of either shelf");
   for(const change of [{rows:[]},{rows:[{path:file,size:null}]},{file:"other"},{config:{main:file,draft:"/etc/local"}},{line:ModelCacheLine.of(node(FACTS))},
     {line:ModelCacheLine.of(node({...facts,inventory:[{...cache,files:[companion,"x/y"]}]}))}]) {
     eq(plan(change),null,"ambiguous selection, group, path, legacy or missing size blocks preview");

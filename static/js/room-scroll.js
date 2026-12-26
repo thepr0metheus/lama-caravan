@@ -26,11 +26,12 @@ export class RoomScroll {
 
   /** `node` in sight within the scroll of `nodes` (`sight`) — that room alone: the path's, so the page does not move, or the page's own (`show`).
    *  True when it scrolled. */
-  static bring(nodes, node) {
-    const room = nodes?.getBoundingClientRect?.();
+  static bring(nodes, node, heading = null) {
+    const frame = nodes?.getBoundingClientRect?.();
     const box = RoomScroll.boxOf(node);
-    if (!room || !box) return false;
-    return RoomScroll.scroll(nodes, RoomScroll.sight(room, box, nodes.scrollTop));
+    if (!frame || !box) return false;
+    const top = Math.max(frame.top, heading?.getBoundingClientRect?.().bottom ?? frame.top);
+    return RoomScroll.scroll(nodes, RoomScroll.sight({ top, bottom: frame.bottom }, box, Number(nodes.scrollTop) || 0));
   }
 
   /** Where `page` stands to hold the path whole, from its first node to its last (`sight`): so far as `path`, the room its nodes stand in, shows them —

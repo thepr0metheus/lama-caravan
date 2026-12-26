@@ -136,6 +136,11 @@ impl RouterOutputs {
     /// What a model takes it says itself, and one that is silent or loads says nothing: the outputs are written without it, and made again by the tick
     /// until it has said, after a pause that grows with its silence (`WrittenOutputs::unsaid`).
     pub fn follow(app: &App) {
+        // A slow model can hold up the first reading past the next write. Take turns from the
+        // first read through publication, separately from the document and the published marks.
+        #[cfg(test)]
+        crate::tests::DocumentHeld::forbid("RouterOutputs::follow");
+        let _turn = app.outputs.following.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let cells = TopologyServer::of(app).cells();
         let hosts = FleetReads::of(app).hosts();
         let pools_read = app.cloud_file.look().unread.is_none();

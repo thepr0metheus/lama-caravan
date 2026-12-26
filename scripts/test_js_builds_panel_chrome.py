@@ -312,11 +312,45 @@ class PanelTest(RackTest):
             self.settle()
             other = c.eval(self.HEAD)
             assert other["mark"] is None and other["line"] == before["line"] and other["on"] == str(on).lower() and not other["voice"], other
+        self.refusal_edges()
         # The next press takes the mark away before its answer, and an accepted one leaves none.
         c.eval("view.switchGroup('g1').then(next)")
         assert c.eval(self.HEAD)["mark"]
         c.eval("window.refuse=null;view.switchGroup('g1').then(next)")
         assert c.eval(self.HEAD)["mark"] is None
+
+    def refusal_edges(self):
+        """#772: a finger on the mark and Tab to the switch reveal the reason, even in a short list."""
+        c = self.c
+        c.call("Emulation.setDeviceMetricsOverride", dict(width=1440, height=300, deviceScaleFactor=1, mobile=False))
+        c.eval("setLang('de').then(()=>{window.refuse=new Error('Belegt: '+'Example Graphics Workstation Edition '.repeat(6));return view.switchGroup('g1').then(next)})")
+        mark = '.on-demand-list-refusal'
+        c.eval(f"panel().querySelector('{mark}').scrollIntoView({{block:'center'}})")
+        self.settle()
+        x, y, right, bottom = c.eval(self.HEAD)["mark"]
+        c.call("Emulation.setTouchEmulationEnabled", {"enabled": True})
+        c.call("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": (x+right)/2, "y": (y+bottom)/2}]})
+        c.call("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        c.eval("next()")
+        self.settle()
+        assert c.eval("getComputedStyle(panel().querySelector('.on-demand-list-refusal'),'::before').content.includes('Belegt')")
+        c.call("Emulation.setTouchEmulationEnabled", {"enabled": False})
+        c.eval("panel().querySelector('[data-build-fold=g1]').focus()")
+        c.key("Tab", 9)
+        self.settle()
+        assert c.eval(self.HINT_VISIBLE), "the switch hint is clipped at the bottom of the list"
+        c.call("Emulation.setDeviceMetricsOverride", dict(width=1432, height=952, deviceScaleFactor=1, mobile=False))
+        c.eval("setLang('ru').then(draw)")
+
+    HINT_VISIBLE = r"""(()=>{
+      const toggle=panel().querySelector('[data-t="on-demand-list-switch"][data-t-id="g1"]');
+      const hit=document.createElement('style');hit.textContent='.ui-switch::before{pointer-events:auto!important}';document.head.append(hit);
+      const line=toggle.closest('.on-demand-list-line').getBoundingClientRect(), look=getComputedStyle(toggle,'::before');
+      const height=['height','paddingTop','paddingBottom','borderTopWidth','borderBottomWidth'].reduce((s,k)=>s+parseFloat(look[k]),0);
+      let seen=0;
+      for(let y=0;y<innerHeight;y++)if(document.elementFromPoint(line.left+line.width/2,y)===toggle)seen++;
+      hit.remove();return look.content.includes('Belegt') && seen>=height-1;
+    })()"""
 
     def refusal_fits(self):
         """#737 remark 9: in a narrow or a low drawer, with a long name of the card, in any language and either direction the mark pushes nothing."""

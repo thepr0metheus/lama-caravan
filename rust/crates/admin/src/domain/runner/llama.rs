@@ -3,7 +3,7 @@
 use super::{BuildFields, FileSizes, LazyTable, LlamaLayers, RunCards, Runner, RunnerRow};
 use crate::config::args::OwnSwitches;
 use crate::domain::aliases::{BuildRoles, RoleWriter};
-use crate::domain::build_fields::Field;
+use crate::domain::build_fields::{CompanionCards, Field};
 use rules::{AliasRole, AppError, Coerce, CudaCards, KvCache, LlamaTree, PrismTree};
 use serde_json::{Value, json};
 
@@ -111,7 +111,7 @@ impl LlamaServerRunner {
     fn cards_env(config: &BuildFields) -> Vec<(String, String)> {
         let mut env = vec![CudaCards::order()];
         let cards = CudaCards::of(config.as_map());
-        let extra = (!cards.is_cpu()).then(|| crate::domain::build_fields::CompanionCards::visible(config)).flatten();
+        let extra = (!cards.is_cpu()).then(|| CompanionCards::visible(config)).flatten();
         let visible = extra.map(|ids| ids.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
         if let Some(seen) = visible.or_else(|| cards.visible()) {
             env.push(("CUDA_VISIBLE_DEVICES".to_string(), seen));
@@ -144,7 +144,10 @@ impl LlamaServerRunner {
         if device.is_empty() {
             return RunCards::Every;
         }
-        crate::domain::build_fields::CompanionCards::visible(config).map_or(RunCards::Unsaid, RunCards::Named)
+        // absent-ok: a build with no role values uses the server's default split.
+        let roles = rules::RoleWords::laid(config.as_map()).unwrap_or_default();
+        CompanionCards::model(config, &roles)
+            .map_or(RunCards::Unsaid, |cards| RunCards::Named(CompanionCards::with_draft(config, cards)))
     }
 }
 
@@ -158,7 +161,7 @@ impl Runner for LlamaServerRunner {
     }
 
     fn split_modes(&self, version: Option<&str>) -> &'static [&'static str] {
-        if matches!(version, Some("v1.1.0" | "b12854")) { &["layer", "row", "tensor"] } else { &[] }
+        if matches!(version, Some("v1.1.0" | "v1.1.1" | "b12854")) { &["layer", "row", "tensor"] } else { &[] }
     }
 
     fn row(&self) -> &RunnerRow {
@@ -284,7 +287,7 @@ impl LlamaForkRunner {
 
 impl Runner for LlamaForkRunner {
     fn split_modes(&self, version: Option<&str>) -> &'static [&'static str] {
-        if matches!(version,Some("t0002") if matches!(self.row.id,"ik_llama.cpp"|"ik-llama"|"ik_llama_cpp")) {
+        if version == Some("t0002") && matches!(self.row.id, "ik_llama.cpp" | "ik-llama" | "ik_llama_cpp" | "ik-llama-cpp") {
             &["layer", "row"]
         } else {
             &[]
@@ -368,6 +371,34 @@ mod tests {
     fn registry() -> crate::domain::runner::RunnerRegistry {
         let defaults = crate::domain::runner::RunnerDefaults { models_dir: "/m".into(), home: "/h".into() };
         crate::domain::runner::RunnerRegistry::new(&defaults).unwrap()
+    }
+
+    #[test]
+    fn an_unsplit_model_holds_the_main_card_and_keeps_the_same_device_list() {
+        let registry = registry();
+        let runner = registry.get("llama-server");
+        let read = |mode: &str, main: &str| {
+            let mut fields = BuildFields::new();
+            fields.put(Field::DEVICE, json!("CUDA3,CUDA1"));
+            fields.put_named(rules::RoleWords::KEY, json!({"gpu-split-mode":mode,"primary-gpu":main}));
+            fields
+        };
+        let split = read("row", "1");
+        for (mode, main, cards) in [
+            ("none", "", vec![3]),
+            ("none", "1", vec![1]),
+            ("none", "3", vec![3]),
+            ("row", "1", vec![3, 1]),
+            ("layer", "3", vec![3, 1]),
+            ("", "", vec![3, 1]),
+        ] {
+            let fields = read(mode, main);
+            assert_eq!(runner.cards(&fields), RunCards::Named(cards), "{mode} {main}");
+            assert_eq!(runner.launch_env(&fields), runner.launch_env(&split));
+        }
+        let mut companion = read("none", "1");
+        companion.put(CompanionCards::KEY, json!({"draft":3}));
+        assert_eq!(runner.cards(&companion), RunCards::Named(vec![1, 3]));
     }
 
     /// What llama.cpp's start of `config` leaves on the disk of `meta`'s table (`LazyTable::mib`).

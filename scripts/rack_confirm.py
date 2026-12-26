@@ -161,6 +161,36 @@ class RackConfirm(RackTransfer):
             assert c.eval("result") is (None if name == "input" else False)
         print("OK: shared dialog, #257, input, warnings")
 
+    def plan_start(self):
+        """#772 H209. The shared question returns the keyboard even if a redraw replaced Start."""
+        c = self.c
+        # A click outside an open drawer closes it and returns focus to its tab.
+        if c.eval('document.querySelector("#machine-edge-builds").hasAttribute("data-open")'):
+            c.click("#machine-edge-builds [data-drawer-close]")
+            c.eval("next()")
+        c.eval("""(async()=>{
+          const {MachinePlanStart}=await import('/static/js/machine-plan.js');
+          const {appConfirm}=await import('/static/js/dialogs.js');
+          const start=new MachinePlanStart();
+          const plan={on:true,cellId:'new',key:()=>'new',begin(){},clear(){this.on=false}};
+          window.started=0;
+          start.run=async()=>{window.started++;return true};
+          start.bind(document,{plan,target:()=>({question:"Start?"}),
+            confirm:question=>appConfirm(question,{danger:false,scene:"start"})});
+          document.body.insertAdjacentHTML("beforeend",'<button data-machine-plan-start="new" data-t="machine-plan-start" data-t-id="new">Start</button>');
+          window.startButton=()=>document.querySelector('[data-machine-plan-start="new"][data-t-id="new"]');
+          startButton().focus();
+          await next();
+        })()""")
+        self.enter()
+        c.eval("next()")
+        assert c.eval("document.activeElement===confirmDelete")
+        c.eval("startButton().replaceWith(startButton().cloneNode(true))")
+        self.enter()
+        c.eval("next()")
+        assert c.eval("started===1 && confirmOverlay.hidden && document.activeElement===startButton()")
+        print("OK: Enter on Start, Enter on its question, focus back on Start")
+
     def run(self, url):
         for width, height, theme, lang, action in (
                 (1440, 300, "dark", "ru", "click"), (1440, 300, "llm", "ru", "enter"),
@@ -173,6 +203,7 @@ class RackConfirm(RackTransfer):
                 self.check(f"{width}x{height}-{theme}-{lang}", action)
                 if width == 1432:
                     self.shared()
+                    self.plan_start()
             finally:
                 self.c.call("Page.close")
         print("OK: the question of a drag, real keyboard, mouse and wheel")

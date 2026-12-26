@@ -142,6 +142,8 @@ jobs:
           python3 scripts/check_ui_tokens.py
           python3 scripts/check_oop_contract.py
           python3 scripts/check_rust_contract.py
+          python3 scripts/check_lock_order.py
+          python3 scripts/test_lock_order.py
           # The controller's tests are built in two halves: none of them is in neither (issue #759).
           python3 scripts/check_test_halves.py
           # THIRD-PARTY-NOTICES.md says what rust/Cargo.lock holds, and the code taken from other projects is marked (issue #233).

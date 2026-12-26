@@ -137,6 +137,27 @@ fn a_group_of_three_assemblies_saves_and_reads_back() {
     assert_eq!(desk(&app).list("").unwrap()["groups"], json!([expected]), "and a restart reads it back");
 }
 
+#[test]
+fn a_single_card_group_can_take_a_build_with_splitting_turned_off() {
+    use crate::domain::{aliases::Aliases, engine_ids::EngineIds};
+    let (_folder, app) = controller("unsplit");
+    app.admin.saving(|doc| {
+        let table = Aliases::ready(doc, &app.runners, &app.alias_ids).unwrap();
+        let id = |role: &str| {
+            table["aliases"].as_array().unwrap().iter().find(|row| row["role"] == role).unwrap()["id"].as_str().unwrap()
+        };
+        let engine = EngineIds::first_of_engine(doc, &app.runners, "llama-server").unwrap().unwrap().number;
+        let mut topology = Topology::of(doc);
+        let slot = topology.find_slot(LLAMA).unwrap();
+        slot["engineId"] = json!(engine);
+        slot["config"]["DEVICE"] = json!("CUDA0,CUDA1");
+        slot["values"] = json!({(id("gpu-split-mode")):"none",(id("primary-gpu")):"1"});
+    });
+    let group = made(&app, json!([1]), &[LLAMA]);
+    assert_eq!(group["cells"][0]["cellId"], LLAMA);
+    assert_eq!(group["cells"][0]["cardFit"]["takes"], json!([1]));
+}
+
 /// Issue #317: an assembly whose runner a pin moves joins a group whatever card its settings name — the group puts it on the card it
 /// fits; one that lands on several cards at once, on none, or whose runner is not moved (vLLM) joins only on the group's cards.
 #[test]
@@ -1092,6 +1113,9 @@ fn the_copies_of_an_assembly_are_asked_of_the_group_s_machine_at_the_moment_it_j
 #[test]
 fn a_group_is_not_made_on_a_machine_where_nobody_chose_the_fast_disk_for_its_assemblies() {
     let (_folder, app) = controller("copies-shelf");
+    app.admin.saving(|doc| {
+        crate::store::topology::Topology::of(doc).aliases().insert("julia".into(), json!("Studio"));
+    });
     assembly(&app, "julia", LLAMA, json!({"MODEL_FILE": "proton/Mini-GGUF/Q4/mini-Q4.gguf", "DEVICE": "CUDA0"}));
     let (status, words) = refused(desk(&app).create(&json!({"hostId": "julia", "cards": [0], "cellIds": [LLAMA]})));
     assert_eq!(status, 409);
@@ -1100,7 +1124,7 @@ fn a_group_is_not_made_on_a_machine_where_nobody_chose_the_fast_disk_for_its_ass
         "{words}"
     );
     assert!(
-        words.contains("no folder is chosen for them on julia") && words.contains("press “Choose disk”"),
+        words.contains("no folder is chosen for them on Studio") && words.contains("press “Choose disk”"),
         "{words}: and where to choose it"
     );
     assert_eq!(groups(&app), json!({}), "no group was made by the request that was refused");

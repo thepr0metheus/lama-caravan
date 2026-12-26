@@ -5733,6 +5733,13 @@ _PACK = ["free", "free", "free", [["1", "31.4"]], _en("machineSizeFree") + _RAM,
 _IDLE = ["idle", _esc(_en("cellMemIdleTitle")), "GPU —"]
 
 PINS += [
+    ("reserve_follows_saved_values",
+     _QWEN4_SETUP,
+     r'await (async () => { const server = st.topology.nodes[0].servers[0]; server.engineId = "e5";'
+     r' for (const n of ["1", "1", "2"]) { server.slotValues = { a1: n }; __draw(); await __wait(); }'
+     r' return __fetchCalls.filter(c => c.path === "/api/cell-ram-plan").map(c => { const b = JSON.parse(c.body); return [b.cellId,b.engineId,b.values]; }); })()',
+     '[["c22001","e5",{"a1":"1"}],["c22001","e5",{"a1":"2"}]]',
+     "#772: the reserve includes the saved engine ID and values, and a change of values alone invalidates it"),
     ("qwen4_laid_by_the_figure_of_its_start",
      _QWEN4_SETUP,
      r'await (async () => { __draw(); await __wait(); const out = [__look("c22001"), __badge(0), __look("c22002"), __badge(1)[2],'

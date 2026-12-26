@@ -787,6 +787,7 @@
 "card_cuda_invalid": [["nodeServerCardHtml", 4492, "ebdddc6739a06d20"], ["nodeServerCardHtml", 4382, "84fef8f65c84a520"], ["nodeServerCardHtml", 4414, "b51b3fceb8b3da6d"]],
 "card_cuda_comment": [["nodeServerCardHtml", 4493, "0d19bc9c1a21ed1e"], ["nodeServerCardHtml", 4389, "48791f6bf90af629"], ["nodeServerCardHtml", 4414, "b51b3fceb8b3da6d"]],
 "card_cuda_cpu": [["nodeServerCardHtml", 4550, "6683782f5197e840"], ["nodeServerCardHtml", 4477, "ca12eb90a24567a0"], ["nodeServerCardHtml", 4472, "0999275d99a6f5d8"]],
+"reserve_follows_saved_values": [["nodesLaneHtml", 39538, "d07a6bbd1a2f5bd1"], ["nodesLaneHtml", 39616, "39930c0ff670497f"], ["nodesLaneHtml", 39538, "d07a6bbd1a2f5bd1"]],
 "qwen4_laid_by_the_figure_of_its_start": [["nodesLaneHtml", 39538, "d07a6bbd1a2f5bd1"], ["nodesLaneHtml", 39616, "39930c0ff670497f"], ["nodeServerCardHtml", 1319, "62fbdcff4ab4d876"], ["nodeServerCardHtml", 1319, "62fbdcff4ab4d876"], ["nodesLaneHtml", 39616, "39930c0ff670497f"], ["nodeServerCardHtml", 1229, "e00d8cfb7af56e56"], ["nodeServerCardHtml", 1229, "e00d8cfb7af56e56"], ["nodesLaneHtml", 39616, "39930c0ff670497f"]],
 "qwen4_card_with_less_than_its_figure_says_no_fits": [["nodesLaneHtml", 40181, "e3d05903fa07bb2c"], ["nodesLaneHtml", 40263, "11ac53475d17a88f"], ["nodesLaneHtml", 40263, "11ac53475d17a88f"]],
 "qwen4_unknown_until_the_answer_comes": [["nodesLaneHtml", 39538, "d07a6bbd1a2f5bd1"], ["nodeServerCardHtml", 1291, "7c2d5a4a2880b0df"], ["nodeServerCardHtml", 1291, "7c2d5a4a2880b0df"]],

@@ -78,7 +78,7 @@ class RackDrop:
         c.click(self.label)
         self.settle()
         self.reveal(self.source)
-        # A redraw leaves at least 3 px of the first row in sight (MachineBuildsPanel.scroll). Every later step is read after one, so is this.
+        # Keep the same visible edge after every redraw (MachineBuildsPanel.scroll).
         c.eval("draw()")
         self.settle()
         before = self.measure("before")

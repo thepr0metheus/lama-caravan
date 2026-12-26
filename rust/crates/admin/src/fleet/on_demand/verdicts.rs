@@ -58,8 +58,8 @@ impl GroupRules<'_, '_> {
     /// Whether the group's machine has a folder for the files of its assemblies.
     pub(super) fn folder(&self, group: &OnDemandGroup) -> Result<(), AppError> {
         let record = self.kept.section("hosts").and_then(|hosts| hosts.get(&group.host));
-        let record = record.ok_or_else(|| AppError::new("missing machine"))?;
-        ModelCache::refuse_without_work(record, &ShelfNeed::Group(&group.id))
+        record.ok_or_else(|| AppError::new("missing machine"))?;
+        ModelCache::refuse_without_work(self.kept.doc(), &group.host, &ShelfNeed::Group(&group.id))
     }
 
     /// One row per source member, even where the slot is missing or has moved to a different machine.

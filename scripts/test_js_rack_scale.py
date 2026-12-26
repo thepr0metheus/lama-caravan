@@ -107,7 +107,7 @@ class BarCss:
         return {name: value for one, body in self.rules if one == selector for name, value in body.items()}
 
     def check(self):
-        warned = ".ui-lane--short .rack-facts .rack-warning:not(:empty)"
+        warned = ".ui-lane--rack .rack-facts .rack-warning:not(:empty)"
         warning, caption = self.says(warned), self.says(".train-length .train-caption")
         bad = [message for ok, message in (
             (not [one for one, body in self.everywhere if "--lane-bar" in body], "Ж1, Ж8: no style gives a lane a length of its own, on a phone neither: the lane says it"),
@@ -116,7 +116,7 @@ class BarCss:
             (all("var(--lane-bar)" in self.says(one).get("left", "") for one in (".ui-lane-lead", ".ui-lane-grip")), "Ж4: a line and a handle stand on the bar's own percent"),
             (re.sub(r"\s", "", self.says(".ui-lane--short").get("--beside", "")).startswith("max(100%-var(--lane-bar),"), "Ж4: beside a short bar is the room it leaves of the row"),
             (warning.get("max-width") == "var(--beside)" and warning.get("white-space") == "normal" and warning.get("-webkit-line-clamp") == "2", "Ж4: the warning of the row stands in it, in two lines where it must"),
-            (CssRules.specificity(warned) >= CssRules.specificity(".rack-facts .rack-warning[data-forecast]:not(:empty)"), "Ж4: a forecast's warning too: its whole row is a whole bar's"),
+            (self.says(".ui-lane--rack:has(.rack-warning:not(:empty)) .train-caption").get("inset-inline-end") == "var(--beside)", "Ж4: a forecast's warning too: its whole row is a whole bar's"),
             ("var(--lane-bar)" in caption.get("inset-inline-end", ""), "Ж4: the words of a forecast end with the strip"),
         ) if not ok]
         for message in bad:

@@ -1196,6 +1196,21 @@ PINS += [
      '[["none",""],["","none"]]',
      'раннер, что держит модели в своей папке (workFolder, Strata): переключателя «хранить модель» нет, вместо него слова, где она лежит '
      '(владелец, 2026-11-03); negative: у llama.cpp переключатель на месте, слов нет'),
+    ('strata_own_line_uses_the_model_cache',
+     _S_REG.replace('ggufArchs: ["qwen4exp"] }', 'ggufArchs: ["qwen4exp"], workFolder: true }')
+     + ' const slot = { isSlot:true, clientId:"h1", cellId:"c22031", engineId:"E49", slotConfig:{RUNNER:"strata"}, ownLine:{refusal:null,modelField:"MODEL_FILE"} };'
+     ' st.setTopology({ ...st.topology, nodes: [{ id:"h1",role:"host",servers:[slot] }] });'
+     ' F({ cellEditor: { dataset: {}, style: { removeProperty() {}, setProperty() {} }, prepend() {}, querySelector: () => null, querySelectorAll: () => [] },'
+     ' "tr-CELL_KIND": { value: "" }, "tr-RUNNER": { value:"strata" }, "tr-cacheRow": {style:{}}, "tr-cacheByFolder": {style:{}} });'
+     ' try { rc.fillCellForm("h1", "gpu0", [], "c22031"); } catch (e) {}'
+     ' try { le.applyCellKindUI("tr-"); } catch (e) {} const f = globalThis.__fields;'
+     ' const shown = [!!rc.formCell("tr-")?.ownLine, f["tr-cacheRow"].style.display, f["tr-cacheByFolder"].style.display];'
+     ' const saved = st.ui.latestOnDemand; st.ui.latestOnDemand = {answer:{groups:[{hostId:"h1",cells:[{cellId:"c22031"}]}]}};'
+     ' try { le.applyCellKindUI("tr-"); } catch (e) {} finally { st.ui.latestOnDemand = saved; }'
+     ' shown.push(f["tr-cacheRow"].style.display, f["tr-cacheByFolder"].style.display);'
+     ' try { rc.fillCellForm("h1", "gpu0", [], ""); } catch (e) {}',
+     'shown', '[true,"","none","none",""]',
+     'An ID with its own command outside a group uses the ordinary model cache switch.'),
     ('cache_switch_opens_on_cell',
      'globalThis.__open = (slot) => { st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", servers: slot ? [slot] : [] }] });'
      ' F({ "tr-cacheModels": { checked: false, type: "checkbox" } });'

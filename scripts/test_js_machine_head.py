@@ -204,6 +204,10 @@ out.ramRoom = [map.ramRoom(), new M.MachineMap({ cpu: { ram: { totalGb: 60.5 } }
                new M.MachineMap({ cpu: { ram: { totalGb: 8, usedGb: 20 } }, gpus: [], servers: [] }).ramRoom()];
 out.legend = lgRows(map).map((r) => [r.name, r.figure, r.where, r.doing, r.t, r.tId, r.kind || r.series, r.pick ?? null, !!r.on, r.title, r.owner]);
 out.legendShape = lgShape(map);
+// #772. The drawer owns build times. Updating a plain legend figure never asks the row for a build timestamp.
+out.timeReads = 0;
+M.MachineHeadLive.fill({ querySelectorAll: s => s === ".ui-legend-row" ? [{dataset:{t:"sample"}}] : [] }, [],
+  [{t:"sample", phase:"running", get when() { out.timeReads++; }}]);
 // Issue #174 (the owner, 2026-11-18: «"в запущенных" уже та модель что слева видна как запускающаяся»): c22010 warms up — its process
 // runs and its machine weighs what it holds, so its pieces are measured and lie on the lanes; its start is not over, so its row stands
 // among the cells on their way, in their look, with the figure the machine says (no ≈: it is not an estimate).
@@ -897,6 +901,9 @@ out.live.empty = (() => { try { live.patch({ querySelector: () => null }, head);
   errorsBand.kids[".ui-band-title"] = new El();
   const errorsRoot = { querySelector: (sel) => ({ "[data-machine-band-errors]": errorsEl, "[data-machine-band]": errorsBand })[sel] || null, querySelectorAll: () => [] };
   const errorsLive = new M.MachineHeadLive();
+  out.countFocus = 0;
+  errorsRoot.ownerDocument = {activeElement: errorsEl};
+  errorsEl.focus = ({preventScroll}) => { if (preventScroll) out.countFocus++; };
   errorsLive.patch(errorsRoot, errorsHead);
   const first = [...errorsEl.writes];
   const written = errorsEl.outerHTML;
@@ -1912,6 +1919,14 @@ await bpick.rate(dislikeIt, saver);
 const balanced = { looks: [rateLook(likeIt), rateLook(dislikeIt)], hidden: strataBox.count.hidden, number: strataBox.count.textContent, facts: rateFacts() };
 const refusedAnswer = await bpick.rate(refusedEl, { save: async () => { throw new Error("no such model"); }, notify: (w) => bnotes.push(w), root: bdoc });
 const refused = { answer: refusedAnswer, look: rateLook(refusedEl), other: rateLook(hermesOn), number: hermesBox.count.textContent, facts: rateFacts(), notes: [...bnotes] };
+out.singleMark = [];
+for (const [score, kind] of [[1, "like"], [-1, "dislike"]]) {
+  const button = rateEl(kind, "no-local-build");
+  const box = rateBox([button], score);
+  const marks = [];
+  await bpick.rate(button, { save: async () => { throw Error("refused"); }, marked: (_, n) => marks.push(n) });
+  out.singleMark.push([marks, rateLook(button), box.count.hidden, box.count.dataset.tScore]);
+}
 const sent = bsaved.length;
 const unknown = [await bpick.rate(rateEl("like", ""), saver)];
 out.rate = { pressed, again, changed, balanced, refused, unknown, sent: bsaved.length - sent };
@@ -2133,6 +2148,16 @@ const paneRoot = () => {
   const carried2 = M.MachinePanes.typing(root2);
   M.MachinePanes.resume(root2, carried2);
   out.findTyping = { caret: freshFind.caret, focused: freshFind.focused };
+  const grid = mk("[data-fit-grid-search]", "");
+  grid.matches = (s) => s.includes("[data-fit-grid-search]");
+  grid.closest = (s) => s === "[data-fit-grid]" ? { dataset: { fitGrid: "engine" } } : null;
+  doc.activeElement = grid;
+  doc.querySelector = (s) => s.includes("data-ui-menu-toggle") ? { dataset: { t: "more", tId: "engine" } } : null;
+  root2.querySelectorAll = (s) => s === "[data-fit-grid-search]" ? [grid] : [];
+  const held = M.MachinePanes.typing(root2);
+  M.MachinePanes.resume(root2, held);
+  out.engineSearch = [held?.launch?.menu?.id, grid.caret];
+  delete doc.querySelector;
   doc.activeElement = null;
   out.noTyping = M.MachinePanes.typing(root2);
   M.MachinePanes.resume(root2, null);
@@ -3679,6 +3704,7 @@ def main():
           "пока ячейка в пути, полоса говорит о запуске (issue #97), а ячейки с ошибкой стоят сразу за ней — счётчик их не прячет")
     check(be["silent"].startswith("3|"), "у замолчавшей машины ячейки с ошибкой из последнего отчёта тоже названы")
     el = got["errorsLive"]
+    check(got["countFocus"] == 1, "only a focused counter that remains a button receives focus after a change")
     check(el["first"] == ["outer"] and el["written"].startswith('<button type="button" class="machine-band-errors" data-machine-band-errors="3|c22031|Qwen &lt;3&gt;|gemma|c22050"'),
           "живой патч: появились ячейки с ошибкой — счёт вписан на место якоря")
     check(el["again"] == 1, "negative: тот же счёт на следующем такте не переписывается")
@@ -3916,6 +3942,8 @@ def main():
           f"(получено {got['settingTyping']})")
     check(got["fallsUnderHand"] == [[where, "two", False, "true"] for where in ("machine-map-total", "uiMenuToggle", "machineModelsFind")],
           f"issue #764: страницу нарисовали заново под рукой — список «⋯» машины стоит открытым, клавиатура на той же цифре шапки, на том же «⋯», а у поля поиска — как было (получено {got['fallsUnderHand']})")
+    check(not got["timeReads"], "a plain legend patch leaves the drawer clock alone")
+    check(got["engineSearch"] == ["engine", [4, 4]], "#772: an open menu and the engine search caret survive together")
     check(got["findTyping"]["caret"] == [2, 5] and got["findTyping"]["focused"] == 1,
           "the list's search box keeps its own caret carry")
     check(got["noTyping"] is None, "negative: nothing focused — nothing carried, resume is a no-op")
@@ -4540,6 +4568,8 @@ def main():
           "нажатия уравнялись — оценки нет: ни одна кнопка не нажата, и числа нет")
     check(st["refused"] == {"answer": False, "look": ["false", False], "other": ["true", True], "number": "×8", "facts": [0, 0, 8], "notes": ["no such model"]},
           "negative: контроллер отказал — число возвращается каким было (у Hermes ×8), факт тоже, причина сказана вслух")
+    check(got["singleMark"] == [[[2, 1], ["true", True], True, "1"], [[-2, -1], ["true", True], True, "-1"]],
+          "a refused second press restores the single hidden score of a model without a local build (#772)")
     check(st["unknown"] == [False] and st["sent"] == 0, "negative: кнопка без модели ничего не шлёт (модель без ячейки оценивается: scripts/test_js_machine_models.py)")
 
     print("живой патч строк ячеек:")

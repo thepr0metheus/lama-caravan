@@ -11,6 +11,7 @@
 // engine's by its engine. The state is the scout's or the engine's own word. A model the board does not have, or a word these
 // tables do not know, is "unknown": never stopped, never idle.
 import { JOB_MARKS } from "./model-jobs.js";
+import { OwnLine } from "./own-line.js";
 
 export class OutputCells {
   // An engine's state (rust/crates/admin/src/domain/engine.rs) → the row's words. A model of a running engine is served: the
@@ -88,7 +89,13 @@ export class OutputCells {
   // output, from its copies (rust/crates/admin/src/fleet/machine_models.rs); an output that says none — an engine's — does
   // none that can be named.
   jobs(out) {
-    return Array.isArray(out?.jobs) ? out.jobs : [];
+    if (Array.isArray(out?.jobs) && out.jobs.length) return out.jobs;
+    // For an ID outside the catalog, the library can still identify a text model (#721).
+    // Show its mark only when every copy agrees. A mark never adds a protocol to the proxy.
+    const copies = this.modelOf(out)?.copies;
+    if (!Array.isArray(copies) || !copies.length) return [];
+    const servers = this.nodeAt(out)?.servers || [];
+    return copies.every((copy) => copy?.id && OwnLine.of(servers.find((server) => server.cellId === copy.id))?.trial) ? ["llm"] : [];
   }
 
   // The same, as marks.

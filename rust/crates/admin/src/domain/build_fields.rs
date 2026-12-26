@@ -243,15 +243,34 @@ impl CompanionCards {
     /// Presence records that the new placement rules govern this assembly.
     pub(crate) const KEY: Field = Field::named("trainLayout");
 
+    /// All selected devices remain visible in the launch line. With splitting off, only the main one holds the model.
+    pub(crate) fn model(config: &BuildFields, roles: &rules::RoleWords) -> Option<Vec<u32>> {
+        let boards = rules::CudaCards::named_boards(&config.word(Field::DEVICE))?;
+        if roles.word(rules::AliasRole::GpuSplitMode) != Some("none") {
+            return Some(boards);
+        }
+        // --main-gpu is renumbered in the launch line. By default the server uses its first visible card.
+        let index = match roles.word(rules::AliasRole::PrimaryGpu) {
+            Some(word) => rules::CudaCards::of(config.as_map()).main_gpu(word).parse::<usize>().ok()?,
+            None => 0,
+        };
+        boards.get(index).map(|card| vec![*card])
+    }
+
     /// Extend process visibility for a separate draft without splitting the main model.
     pub(crate) fn visible(config: &BuildFields) -> Option<Vec<u32>> {
-        let mut boards = rules::CudaCards::named_boards(&config.word(Field::DEVICE))?;
+        let boards = rules::CudaCards::named_boards(&config.word(Field::DEVICE))?;
+        Some(Self::with_draft(config, boards))
+    }
+
+    /// A draft may hold a card even if the main model does not.
+    pub(crate) fn with_draft(config: &BuildFields, mut boards: Vec<u32>) -> Vec<u32> {
         if let Some(card) = Self::selected(config, "draft")
             && !boards.contains(&card)
         {
             boards.push(card);
         }
-        Some(boards)
+        boards
     }
 
     /// A physical selector, never a process-local number.

@@ -78,6 +78,11 @@
 .pb-tile .on-demand-list-recovery { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 3px 0 8px; }
 .pb-tile .on-demand-list-recovery .ui-btn { flex: 0 1 auto; height: auto; min-height: 22px; padding: 2px 10px; font-size: 11px; text-align: center; white-space: normal; }
 
+.on-demand-list-recovery .od-denied { width: auto; height: auto; min-height: 0; padding: 0; border: none; background: none; border-radius: 999px; }
+.on-demand-list-recovery .od-denied:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
+.on-demand-list-recovery .od-denied .ui-btn { pointer-events: none; }
+.on-demand-list-recovery .od-denied .tooltip { white-space: normal; overflow-wrap: anywhere; }
+
 /* ── a model of a card: its line, and under it its room in the card's memory ── */
 .pb-tile:not(.rest) > .pb-model { height: 33px; margin: 0 0 4px; padding: 0 9px 6px 10px; border-radius: 6px; background: var(--field); }
 .pb-tile:not(.rest) > .pb-model[data-look="live"] { background: color-mix(in srgb, var(--good) 7%, var(--field)); }

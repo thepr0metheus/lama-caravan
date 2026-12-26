@@ -103,7 +103,8 @@ impl<'app> ScoutStart<'app> {
         }) else {
             return Ok(());
         };
-        ModelCache::refuse_without_work(&self.host_record(body), &need)?;
+        let host_id = Coerce::text(body.get("hostId"));
+        self.app.admin.read(|doc| ModelCache::refuse_without_work(doc, &host_id, &need))?;
         // Its models are kept in that folder too, copied there whether the cache is on or off, and kept after the stop by the folder's own limit (the owner, 2026-11-03).
         Coerce::put(payload, "workFolder", json!(true));
         Ok(())
@@ -519,6 +520,11 @@ mod tests {
         };
         let refused = with(json!({"dir": "/c", "chosen": false}));
         assert!(refused.contains("no folder is chosen for them on box"), "{refused}");
+        app.admin.saving(|doc| {
+            Topology::of(doc).aliases().insert("h".into(), json!("Studio"));
+        });
+        let named = with(json!({"dir": "/c", "chosen": false}));
+        assert!(named.contains("no folder is chosen for them on Studio"), "{named}");
         let chosen = with(json!({"dir": "/mnt/hdd", "chosen": true}));
         assert!(
             !chosen.contains("no folder is chosen") && !chosen.contains("does not say where"),

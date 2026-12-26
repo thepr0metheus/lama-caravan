@@ -4,7 +4,10 @@
 //! that runs it; the refusal is the shelf's own words, because the shelf is the one that knows its disk and its limit.
 
 use super::ModelCache;
+use crate::domain::host::HostRecord;
 use crate::fleet::scout::ScoutCall;
+use crate::store::base::Document;
+use crate::store::topology::Topology;
 use rules::{AppError, Coerce, GroupCopies};
 use serde_json::{Value, json};
 
@@ -69,8 +72,9 @@ impl ModelCache<'_> {
     /// what they need the disk for: a runner's cells write theirs at every start (the owner, 2026-11-03: "do not let Strata start, and give
     /// a hint"), and an assembly of an on-demand group keeps its files on the group's machine, where its requests go when the cards are
     /// switched (issue #303). A scout that does not say where is not taken to have a folder.
-    pub fn refuse_without_work(host: &Value, need: &ShelfNeed) -> Result<(), AppError> {
-        let name = Coerce::text(host.get("name"));
+    pub fn refuse_without_work(doc: &Document, host_id: &str, need: &ShelfNeed) -> Result<(), AppError> {
+        let host = Topology::hosts_in(doc).and_then(|hosts| hosts.get(host_id)).unwrap_or(&Value::Null);
+        let name = HostRecord::shown_name(doc, host_id);
         let machine = if name.is_empty() { "this machine".to_string() } else { name };
         let chosen = host
             .get("modelCache")

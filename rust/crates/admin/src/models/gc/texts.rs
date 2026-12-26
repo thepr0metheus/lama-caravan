@@ -320,6 +320,8 @@ impl BuildTexts {
 impl ModelGc<'_> {
     /// The texts of the build in `slot`, wherever they are said, over the library `shelf`. None where none of them can name a file.
     pub(super) fn texts(&self, doc: &Document, slot: &Value, shelf: &Shelf) -> Option<BuildTexts> {
+        #[cfg(test)]
+        crate::tests::DocumentHeld::forbid("runner lookups for model references");
         self.said(doc, slot).of_models(shelf)
     }
 

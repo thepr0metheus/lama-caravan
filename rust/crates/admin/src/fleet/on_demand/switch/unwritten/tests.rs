@@ -98,6 +98,40 @@ impl Stand {
     }
 }
 
+/// The report pulled after a stop can have the same whole second as the switch's last start.
+/// No board refresh or tick may be needed between the answer and the next request.
+#[test]
+fn a_confirmed_manual_stop_holds_the_next_request_before_it_answers() {
+    for (ok, reported) in [(false, false), (true, true), (true, false)] {
+        let stand = Stand::serving(&format!("hand-stop-{ok}-{reported}"));
+        let mut state = stand.said(&[], 30_000, 0, 10.0);
+        state["controllerUrl"] = json!("http://controller.test");
+        state["entryModels"] =
+            json!(["sierra-a", "sierra-b"].map(|name| json!({"id":name,"caravan":{"state":"stopped","copies":[]}})));
+        let scout = StandIn::serving_at_once(move |request| {
+            let answer = match request.split_whitespace().nth(1) {
+                Some("/api/pairing") => json!({"hostId":"hotel"}),
+                Some("/api/llama-node/stop") => json!({"ok":ok}),
+                Some("/api/state") if reported => state.clone(),
+                _ => json!({}),
+            };
+            StandIn::answer("200 OK", "", answer.to_string().as_bytes())
+        });
+        stand.hears_of(&[Run(ON, 70, 100, Some(90))], 1_000, scout.address(), "");
+        let group = GroupView::all(&stand.app)[0].group.id.clone();
+        if reported {
+            stand.app.on_demand.swaps().get_mut(&group).unwrap().settled_at = stand.clock.epoch();
+        }
+        assert_eq!(stand.mark(ON), OnDemandState::Open);
+        let reply = crate::fleet::cell_ops::CellOps::of(&stand.app).action(&json!({"cellId":ON,"action":"stop"})).unwrap();
+        assert_eq!(reply["ok"], ok);
+        let expected = if ok { "held" } else { "open" };
+        assert_eq!(stand.filed(), [expected, "held"], "immediately after the stop");
+        assert!(stand.app.cells_follow.idle(Duration::from_secs(10)));
+        assert_eq!(stand.filed(), [expected, "held"], "the report must not undo the mark");
+    }
+}
+
 /// The experiment on !1279: the group took the model off the card and started the next one, and the proxy, by the marks of before, sent the requests on
 /// to the first and kept those of the second waiting.
 #[test]

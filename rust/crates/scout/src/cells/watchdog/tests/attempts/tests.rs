@@ -66,6 +66,20 @@ fn is_question(head: &str) -> bool {
     head.contains("/api/fleet/cell-start?")
 }
 
+/// The first change can arrive while the heartbeat still sends a previous report.
+#[test]
+fn the_heartbeat_wakes_for_a_crash_and_again_for_its_restart() {
+    let fallen = Fallen::new("wake-on-fall", |_| StandIn::answer("200 OK", br#"{"ok": false, "error": "no such address here"}"#));
+    let changed = || fallen.watchdog.wait_for_change(Duration::ZERO);
+    assert!(changed(), "the first report must not wait a minute after the crash");
+    fallen.watchdog.tick();
+    assert!(!changed(), "no extra report while the restart is not due");
+    fallen.attempt();
+    assert!(fallen.cell.process.own_run().is_some());
+    assert!(changed(), "the restart also cuts the heartbeat's rest short");
+    assert!(!changed(), "a single event does not keep the heartbeat awake");
+}
+
 /// A person starts the fallen cell while the watchdog asks the controller for the same start: one run is made, the person's. The watchdog
 /// owes the cell nothing more, whether it would have repeated the run of before or made a start of the settings saved since.
 #[test]

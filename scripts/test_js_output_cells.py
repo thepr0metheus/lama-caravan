@@ -123,6 +123,15 @@ PINS = [
      "модель и движок; у выхода иного вида — его подпись; negative: назвать нечем — пусто, не выдумка; порта в имени нет — ни "
      "входа машины, ни движка"),
     # ── what it does ──
+    ("a_text_model_on_an_engine_id_with_its_own_line_has_a_mark",
+     '',
+     '(() => { const out = MM("m"); const file = {cellId:"c1",ownLine:{tryTextChat:true}};'
+     ' const marks = (servers, copies, output = out) => cells([BOX(servers,{entryModels:[{id:"m",copies}]})]).marks(output);'
+     ' const one = [COPY("c1")];'
+     ' return [marks([file],one), marks([file],one,{...out,jobs:["asr"]}), marks([{cellId:"c1",ownLine:{}}],one),'
+     ' marks([file],[...one,COPY("c2")]), marks([file],[]), marks([file],[COPY("c2")]), out.jobs ?? null]; })()',
+     '["⟦text⟧","⟦asr⟧","","","","",null]',
+     "Use the library's text mark for copies with an own line, without changing what the output promises."),
     ("jobs_and_marks_are_what_the_output_says",
      '',
      '(() => { const c = cells([]); const outs = [MM("a", "b", { jobs: ["llm"] }), MM("e", "b", { jobs: ["embed"] }), MM("m", "b", { jobs: ["asr", "tts"] }),'

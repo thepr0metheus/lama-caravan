@@ -355,8 +355,10 @@ impl Scout {
         // The library, kept true by its mark: a share may be mounted long after the scout started, and move after it was found.
         let (cells, mut finder) = (Arc::clone(&self.cells), LibraryFinder::here());
         Ticking::in_background("library", Duration::from_secs(300), move || cells.keeper.find_library(&mut finder));
-        let heartbeat = Arc::clone(&self.heartbeat);
-        Ticking::in_background("heartbeat", Duration::ZERO, move || std::thread::sleep(heartbeat.turn()));
+        let (heartbeat, changes) = (Arc::clone(&self.heartbeat), Arc::clone(&self.watchdog));
+        Ticking::in_background("heartbeat", Duration::ZERO, move || {
+            changes.wait_for_change(heartbeat.turn());
+        });
         // Its own log, where it is a file: a launchd agent's on a Mac, which nobody else cuts (issue #113).
         let mut log_cap = LogCap::new(LogCap::MOST);
         Ticking::in_background("log-cap", LogCap::PERIOD, move || log_cap.look());

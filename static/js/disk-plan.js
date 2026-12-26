@@ -2,10 +2,13 @@
 // AssemblyParts expands the engine's fields. Only the scout can order and protect copies.
 import { ModelCacheLine } from "./model-cache.js";
 import { AssemblyParts } from "./assembly-parts.js";
+import { OwnLine } from "./own-line.js";
 
 export class DiskPlan {
   constructor(source) {
     Object.assign(this, source);
+    // The ID's command takes only its own model. Only a group can put it on the work shelf (#756).
+    this.runner = OwnLine.of(source)?.row() || source.runner;
     this.reason = "diskUnknownParts";
   }
 

@@ -83,6 +83,10 @@ class RackBars:
         self.on_the_bar()
         self.reports()
         self.warnings(lang)
+        if width == 1432:
+            self.similar_cards()
+            self.rack.prepare(width, touch)
+            self.c.eval(f"sized(32607);setLang('{lang}').then(draw)")
         self.wagons()
 
     def lengths(self, small, cards=("gpu-0", "gpu-1")):
@@ -124,6 +128,22 @@ class RackBars:
             self.c.eval(f"sized({mib})")
             self.lengths(24576 / mib)
         assert self.c.eval("stays.isConnected"), "the lane was written anew, so this says nothing of one that stays"
+
+    def similar_cards(self):
+        """#772. A full bar and one just shy of full leave the same room for a forecast and its warning."""
+        for width in (930, 1024, 1240, 1440, 340, 390):
+            self.rack.prepare(width, width < 700)
+            for lang in self.languages:
+                self.c.eval(f"setLang('{lang}').then(draw)")
+                for mib in (24576, 24600):
+                    self.c.eval(f"sized({mib});selectCell('c1');window.neighbor=lanes()['gpu-1'].row;answer(null,17.9)")
+                    note = self.c.eval("warned('gpu-0')")
+                    assert note["inside"] and not note["covers"] and re.search(r"17[.,٫]9", note["read"]), (width, lang, mib, note)
+                    assert self.c.eval("JSON.stringify(neighbor)===JSON.stringify(lanes()['gpu-1'].row)")
+                    if width >= 930:
+                        assert note["text"] == note["read"], (width, lang, mib, note)
+                        assert self.c.eval("Array.from(document.querySelectorAll('[data-t-id=gpu-0] :is(.train-caption,.rack-warning)')).every(el=>el.scrollHeight<=el.clientHeight+1&&el.scrollWidth<=el.clientWidth+1)"), (width, lang, mib)
+                    self.c.eval("selectCell('')")
 
     def warnings(self, lang):
         """A plan that is short of memory, in every language: over the forecast's words, and over the figures of what the card holds. Its words are read

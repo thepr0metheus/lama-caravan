@@ -473,6 +473,11 @@ PINS = [
      "сделано. Настройки сборки сменили, а файлы прежних ещё едут, — строка говорит и это. Не принятая группой стоит там же, со словами отказа. negative: пока машина "
      "ничего не сверяет, имени и чисел нет"),
 
+    ("join_file_is_text", '''const checking = { ...howFar(1), file: 'Copy/"<b>&.gguf' };
+        const html = joinItems([join("c7", "checking", { checking })])[1].html;''',
+     '''html.includes('<bdi dir="ltr" title="Copy/&quot;&lt;b&gt;&amp;.gguf">Copy/&quot;&lt;b&gt;&amp;.gguf</bdi>')''',
+     'true', "#772: the file being checked stays text in both the visible line and its hint"),
+
     ("the_figures_of_a_wait_leave_its_button_alone", '',
      '''(() => { const at = (checking) => joinItems([join("c7", checking ? "checking" : "looking", { checking })]).map((item) => item.html);
         const [one, two, none] = [at(howFar(2)), at(howFar(3)), at(null)];
@@ -651,6 +656,23 @@ PINS = [
      "«＋ Группа по запросу на GPU 0» — один create с картой и без сборок, без окна; чтение заново и страница заново; пока запрос на проводе, "
      "второе нажатие не уходит; отказ контроллера — словами страницы по его ключу onDemandCardTaken; negative: нажатие зрителя ничего не "
      "пишет"),
+
+    ("show_figures", '', '''(() => {
+        const {view}=viewOf(), list={scrollTop:0,getBoundingClientRect:()=>({top:10,bottom:310})};
+        const panel={dataset:{tId:ID},closest:s=>s==="[data-machine-legend]"?list:null,
+          getBoundingClientRect:()=>({top:200,bottom:420}),querySelector:()=>({focus:()=>{}})};
+        view.doc.querySelectorAll=s=>s==='[data-t="on-demand-list-panel"]'?[panel]:[];
+        view.figures(ID); return list.scrollTop;
+      })()''', '110', "#772: the bottom of the figures panel is brought into the drawer"),
+
+    ("cancel_returns_to_group", '', '''await (async () => {
+        const {view}=viewOf({ask:false}), log=[];
+        view.doc.querySelectorAll=s=>s==='[data-t="on-demand-list-menu"]'?[{dataset:{tId:ID},
+          querySelector:sel=>sel==="[data-ui-menu-toggle]"?{focus:()=>log.push("menu")}:null}]:[];
+        view.redraw=()=>log.push("draw");
+        view.figures(ID,false); await view.deleteGroup(ID);
+        return log;
+      })()''', '["menu","draw","menu"]', "#772: both cancellations return to the same group menu"),
 
     ("view_figures", '',
      '''await (async () => { const v = viewOf();
@@ -1182,6 +1204,14 @@ PINS = [
      "обычное переключение отправляет одну операцию и перечитывает группы и флот; выключение спрашивает; "
      "повтор, правый щелчок, отмена, зритель, устаревшая кнопка и неизвестное состояние ничего не отправляют"),
 
+    ("denied_take_has_a_keyboard_hint", '',
+     '''(() => {
+        const list = listOf([group({on:false,heldBy,admits:[{cellId:"c7",may:false,error:"Too <large>"}]})]);
+        const groupRow = list.groups[0], html = list.recover(groupRow,groupRow.onlyHolder,false);
+        return [html.includes('tabindex="0"'),html.includes('role="tooltip">Too &lt;large&gt;</span>'),html.includes(" disabled>")];
+     })()''',
+     '[true,true,true]', "#772: the reason for a disabled take is available on focus, without enabling the button"),
+
     ("switch_recovers_only_after_the_controller_refuses", '',
      r'''await (async () => {
         const run = async (action, admit = ADMITS[0], blockers = heldBy) => {
@@ -1340,7 +1370,7 @@ PINS = [
         v.log.gate = new Promise((done) => { release = done; });
         // The same assembly once more and to another group, and another assembly out of the group the first one goes to.
         const more = async () => [await dragTo(v.view, "c7", "in"), await dragTo(v.view, "c7", "in", { groupId: "g2" }), await dragTo(v.view, "c3", "out"),
-                                  v.log.asks.length, v.log.writes.length];
+                                  v.log.asks.length, v.log.writes.length, v.view.drop.refusal?.words];
         const first = dragTo(v.view, "c7", "in");
         await settle();
         const asking = await more();
@@ -1353,7 +1383,7 @@ PINS = [
         answers.at(-1)(false);
         return { asking, writing, took, again, next: await next, writes: v.log.writes.length, locks: [v.view.drop.pending.size, v.view.listBusy.size] };
      })()''',
-     '''{"asking": [false, false, false, 1, 0], "writing": [false, false, false, 1, 1], "took": true, "again": 2, "next": false, "writes": 1, "locks": [0, 0]}''',
+     '''{"asking": [false, false, false, 1, 0, "Assembly c3 cannot be moved yet. Refresh the group list."], "writing": [false, false, false, 1, 1, "Assembly c3 cannot be moved yet. Refresh the group list."], "took": true, "again": 2, "next": false, "writes": 1, "locks": [0, 0]}''',
      "пока первый перенос спрашивает и пока он на проводе, второе перетаскивание той же сборки — в ту же группу и в другую — и другая сборка из занятой группы не дают ни "
      "вопроса, ни записи; первый закончился — следующий снова спрашивает; отказ на вопрос снимает замок"),
 
@@ -1361,7 +1391,7 @@ PINS = [
      r'''await (async () => {
         const { view, log } = viewOf({ shown: [group({ id: "g2", cards: [0], cells: [] }), group({ admits: ADMITS })] });
         const focused = [];
-        const menus = ["g2", ID].map((tId) => ({ dataset: { tId }, querySelector: (sel) => (sel === "[data-ui-menu-toggle]" ? { focus: () => focused.push(tId) } : null) }));
+        const menus = ["g2", ID].map((tId) => ({ dataset: { tId }, querySelector: (sel) => (sel === "[data-ui-menu-toggle]" ? { focus: opts => focused.push([tId,opts?.preventScroll]) } : null) }));
         view.doc.querySelectorAll = (sel) => (sel === '[data-t="on-demand-list-menu"]' ? menus : []);
         const noticed = () => groupHtml(view.list(NODE)).includes("on-demand-drop-notice");
         await dragTo(view, "c8", "in");
@@ -1371,7 +1401,7 @@ PINS = [
         view.click(pressGroup("dismiss-drop"));
         return [before, noticed(), focused, log.writes.length];
      })()''',
-     '''[true, false, ["g1a2b3c4d", "drawn"], 0]''',
+     '''[true, false, [["g1a2b3c4d",true], "drawn"], 0]''',
      "крестик у отказа убирает его и ставит клавиатуру на «…» той же группы, а не соседней, и до перерисовки: после неё ящик увёл бы её на свой язычок"),
 ]
 

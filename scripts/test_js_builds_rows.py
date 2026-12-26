@@ -46,6 +46,18 @@ PINS = [
        ["box · Running 1/1","Assemblies running: 1 of 1",0],["box · Running 1/1","Assemblies running: 1 of 1",0],
        ["box · Running 0/1","Assemblies running: 0 of 1",1],["box · Running 0/1","Assemblies running: 0 of 1",0]]''',
      "both headers read unique builds, explicit run beats a late running report"),
+    ("clipped_first_row", r'''const {MachineBuildsPanel}=await import("../static/js/machine-builds-panel.js");
+      const scrolled = (visible, height=40) => {
+        const row = {offsetTop:0, offsetHeight:40, dataset:{legendKey:"k"}};
+        const list = {children:[row], scrollTop:40-visible};
+        const panel = {querySelector:s=>s==="[data-machine-legend]"?list:null};
+        const held = MachineBuildsPanel.remember(panel);
+        row.offsetHeight=height;
+        MachineBuildsPanel.scroll(panel,held);
+        return list.scrollTop;
+      };''',
+     '[scrolled(1),scrolled(2),scrolled(3),scrolled(1,22)]', '[39,38,37,19]',
+     "#772: keep the same clipped edge, retaining a visible anchor if the row shrinks"),
     ("menu_in_sight", r"""const {MachineBuildsPanel}=await import("../static/js/machine-builds-panel.js");
       // The list ends at 300 px and stands scrolled by 40. A press of a group's «…» leaves its menu open down to `bottom`, or closes it.
       const pressed=(bottom,open=true)=>{

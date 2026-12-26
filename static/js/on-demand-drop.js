@@ -252,7 +252,11 @@ export class OnDemandDrop {
     }
     if (move.same) return false;
     const keys = new Set([move.group, move.source].filter(Boolean).map(g => OnDemandList.groupKey(g.id)));
-    if ([...keys].some(key => view.listBusy.has(key))) return false;
+    if ([...keys].some(key => view.listBusy.has(key))) {
+      this.refusal = new DropRefusal(place.groupId, cellId, t("onDemandTransferBusy", { cell: cellId }), true);
+      view.redraw();
+      return false;
+    }
     const key = OnDemandList.groupKey(place.groupId);
     const token = this.latest = {};
     this.refusal = null;

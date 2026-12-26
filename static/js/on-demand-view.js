@@ -12,6 +12,7 @@ import { ACTIVITY_SEEN } from "./topology-activity.js";
 import { appConfirm } from "./dialogs.js";
 import { errorWords, t } from "./i18n.js";
 import { MachineMap } from "./machine-head.js";
+import { RoomScroll } from "./room-scroll.js";
 import { RUN_STRIPS } from "./run-strips.js";
 import { topology, ui } from "./state.js";
 import { api } from "./utils.js";
@@ -70,8 +71,8 @@ export class OnDemandView {
   /** What the start of assembly `cellId` ("" — the launch being built) of `config` reserves on a card of machine `node` and in its memory,
    *  `{ card, ram }`, from the same asking (OnDemandCeilings.reserve, #574); null for an account that may not ask — the question is an
    *  administrator's — and while nobody has said it. */
-  reserveOf(node, cellId, config) {
-    return this.admin() ? this.ceilings.reserve(String(node.id ?? ""), cellId, config, node.gpus) : null;
+  reserveOf(node, cellId, config, build) {
+    return this.admin() ? this.ceilings.reserve(String(node.id ?? ""), cellId, config, node.gpus, build) : null;
   }
 
   /** The machine `node`'s groups as the list beside its lanes draws them (topology-nodes.js machineHeadOf): from the reading the polling holds,
@@ -134,7 +135,10 @@ export class OnDemandView {
     const group = this.groupOf(node, cellId);
     if (!group) return null;
     const phase = MachineMap.phase(node.servers?.find((one) => MachineMap.idOf(one) === String(cellId)));
-    return OnDemandTalk.of(group, group.member(cellId), { silent: this.silent, running: phase === "running", loading: CellMemory.onItsWay(phase) });
+    // The extended group read after a reply can already confirm readiness while the page still has the previous warm-up report.
+    const cell = group.member(cellId);
+    const ready = cell.run?.state === "ready" && this.read()?.seen === node.lastSeen;
+    return OnDemandTalk.of(group, cell, { silent: this.silent, running: ready || phase === "running", loading: !ready && CellMemory.onItsWay(phase) });
   }
 
   /** Dispatch the group's list controls and the press of an assembly's page. */
@@ -200,13 +204,13 @@ export class OnDemandView {
   }
 
   /** Return keyboard focus after replacing the list. Leave focus elsewhere if the operator moved it while waiting. */
-  focusList(groupId, part, selector = "") {
+  focusList(groupId, part, selector = "", options) {
     // Cancel resolves before the browser blurs the button in the now hidden confirmation.
     const active = this.doc.activeElement;
     if (active && active !== this.doc.body && !active.closest?.("#confirmOverlay[hidden]")) return;
     const root = Array.from(this.doc.querySelectorAll?.(`[data-t="${part}"]`) || []).find((el) => el.dataset.tId === groupId);
     const target = selector ? root?.querySelector(selector) : root;
-    target?.focus();
+    target?.focus(options);
   }
 
   publish(answer) {
@@ -264,7 +268,7 @@ OnDemandView.LIST_PRESSES = {
   "dismiss-drop": (view, said) => {
     view.drop.clearFeedback();
     view.doc.activeElement?.blur?.();
-    view.focusList(said.odListGroup, "on-demand-list-menu", "[data-ui-menu-toggle]");
+    view.focusList(said.odListGroup, "on-demand-list-menu", "[data-ui-menu-toggle]", { preventScroll: true });
     view.redraw();
   },
 };
@@ -276,8 +280,19 @@ OnDemandView.prototype.figures = function figures(groupId, open = undefined) {
   const opens = open === undefined ? !this.panels.has(groupId) : !!open;
   this.listWords.delete(OnDemandList.groupKey(groupId));
   if (opens) this.panels.add(groupId);
-  else this.letPanelGo(groupId);
+  else {
+    this.letPanelGo(groupId);
+    this.doc.activeElement?.blur?.();
+    this.focusList(groupId, "on-demand-list-menu", "[data-ui-menu-toggle]");
+  }
   this.redraw();
+  if (opens) {
+    const panel = Array.from(this.doc.querySelectorAll?.('[data-t="on-demand-list-panel"]') || []).find(el => el.dataset.tId === groupId);
+    if (panel) {
+      RoomScroll.bring(panel.closest("[data-machine-legend]"), panel);
+      panel.querySelector("input")?.focus({ preventScroll: true });
+    }
+  }
 };
 
 /** A figure typed in a group's panel, kept: a drawing of the page that comes before «Save» draws the panel with it, not with the group's own. */
@@ -355,7 +370,11 @@ OnDemandView.prototype.saveFigures = async function saveFigures(groupId, { slice
 
 /** «Delete the group…»: it asks first (its assemblies stay where they run), then the controller deletes it. */
 OnDemandView.prototype.deleteGroup = async function deleteGroup(groupId) {
-  if (!groupId || this.listBusy.has(OnDemandList.groupKey(groupId)) || !(await this.ask(t("onDemandDeleteAsk")))) return false;
+  if (!groupId || this.listBusy.has(OnDemandList.groupKey(groupId))) return false;
+  if (!(await this.ask(t("onDemandDeleteAsk")))) {
+    this.focusList(groupId, "on-demand-list-menu", "[data-ui-menu-toggle]");
+    return false;
+  }
   return this.listWrite(OnDemandList.groupKey(groupId), "/api/on-demand/group/delete", { groupId },
                         { refused: (err) => t("onDemandListDeleteRefused", { error: errorWords(err) }), taken: () => this.letPanelGo(groupId) });
 };

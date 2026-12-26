@@ -624,13 +624,14 @@ fn a_shelf_s_disk_says_which_disk_it_is_and_a_scout_that_does_not_say_names_none
 
 #[test]
 fn a_cell_that_writes_its_files_at_a_start_waits_for_a_folder_and_says_where_to_choose_it() {
+    let refusal = |host: &Value, need: &ShelfNeed<'_>| {
+        let mut doc = Map::new();
+        Topology::of(&mut doc).hosts().insert(String::new(), host.clone());
+        ModelCache::refuse_without_work(&doc, "", need)
+    };
     let host = |work: Value| json!({"name": "gpu-box", "modelCache": {"keep": 1, "work": work}});
-    assert!(
-        ModelCache::refuse_without_work(&host(json!({"dir": "/mnt/hdd", "chosen": true})), &ShelfNeed::Runner("strata")).is_ok()
-    );
-    let refused =
-        ModelCache::refuse_without_work(&host(json!({"dir": "/home/u/cache", "chosen": false})), &ShelfNeed::Runner("strata"))
-            .unwrap_err();
+    assert!(refusal(&host(json!({"dir": "/mnt/hdd", "chosen": true})), &ShelfNeed::Runner("strata")).is_ok());
+    let refused = refusal(&host(json!({"dir": "/home/u/cache", "chosen": false})), &ShelfNeed::Runner("strata")).unwrap_err();
     assert_eq!(refused.status, 409);
     assert!(
         refused.message.contains("no folder is chosen for them on gpu-box")
@@ -641,15 +642,12 @@ fn a_cell_that_writes_its_files_at_a_start_waits_for_a_folder_and_says_where_to_
     // Issue #772: the page says it in its own language, by the engine and the machine.
     let said = refused.answer();
     assert_eq!((&said["key"], &said["params"]), (&json!("cellStartNoFolder"), &json!({"engine": "strata", "host": "gpu-box"})));
-    let older =
-        ModelCache::refuse_without_work(&json!({"name": "gpu-box", "modelCache": {"keep": 1}}), &ShelfNeed::Runner("strata"))
-            .unwrap_err();
+    let older = refusal(&json!({"name": "gpu-box", "modelCache": {"keep": 1}}), &ShelfNeed::Runner("strata")).unwrap_err();
     assert!(older.message.contains("update the scout"), "a scout that does not say is no folder: {}", older.message);
-    let unknown = ModelCache::refuse_without_work(&json!({}), &ShelfNeed::Runner("strata")).unwrap_err();
+    let unknown = refusal(&json!({}), &ShelfNeed::Runner("strata")).unwrap_err();
     assert!(unknown.message.contains("this machine"), "{}", unknown.message);
     // The page has words only where the machine says that nobody chose the place.
-    let key =
-        |host: &Value, need: &ShelfNeed<'_>| ModelCache::refuse_without_work(host, need).unwrap_err().said.map(|said| said.key);
+    let key = |host: &Value, need: &ShelfNeed<'_>| refusal(host, need).unwrap_err().said.map(|said| said.key);
     let (unchosen, unsaid) = (host(json!({"dir": "/home/u/cache", "chosen": false})), json!({"name": "gpu-box"}));
     assert_eq!(key(&unchosen, &ShelfNeed::Group("g1")), Some("onDemandJoinNoFolder"));
     assert_eq!((key(&unsaid, &ShelfNeed::Runner("strata")), key(&unsaid, &ShelfNeed::Group("g1"))), (None, None));
@@ -1047,6 +1045,22 @@ fn shelf_keepers(name: &str, now: i64) -> (crate::tests::TestFolder, std::sync::
         );
     });
     (folder, app, scout)
+}
+
+#[test]
+fn the_board_name_follows_the_machine_and_its_copies() {
+    let (_folder, app, _scout) = shelf_keepers("alias", 8_640_000);
+    app.admin.saving(|doc| {
+        Topology::of(doc).aliases().insert("sky".into(), json!(" Studio "));
+    });
+    let shelves = MachineShelves::read(&app).places();
+    let rename = ModelCache::of(&app).copies_at("M");
+    assert_eq!(
+        json!([shelves[0]["host"], shelves[0]["shelves"][1]["copies"][0]["host"], rename[0]["name"]]),
+        json!(["Studio", "Studio", "Studio"])
+    );
+    assert_eq!(rename[1]["name"], "cut");
+    assert_eq!(app.admin.read(|doc| doc["topology"]["hosts"]["sky"]["name"].clone()), "Sirius");
 }
 
 #[test]

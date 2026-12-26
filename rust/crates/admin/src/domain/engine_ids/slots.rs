@@ -139,6 +139,17 @@ impl EngineIds {
         })
     }
 
+    /// Only a multi-card choice needs the split mode. A saved slot keeps it by alias ID,
+    /// while a proposed config already carries its roles.
+    pub(crate) fn placement_config(doc: &Document, registry: &RunnerRegistry, slot: &Value) -> BuildFields {
+        let config = slot.get("config").map_or_else(BuildFields::new, BuildFields::of_value);
+        if config.word(Field::DEVICE).contains(',') && slot.get(BuildValues::KEY).is_some() {
+            Self::slot_config(doc, registry, slot)
+        } else {
+            config
+        }
+    }
+
     /// Resolve a saved slot. Invalid values are refused at start. A reader sees no roles until they are fixed.
     pub fn slot_config(doc: &Document, registry: &RunnerRegistry, slot: &Value) -> BuildFields {
         let mut config = Self::slot_fields(doc, registry, slot);

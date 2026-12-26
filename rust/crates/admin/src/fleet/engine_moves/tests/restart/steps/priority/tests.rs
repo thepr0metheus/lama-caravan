@@ -161,6 +161,61 @@ fn a_stop_refusal_is_checked_against_the_scout_before_reporting_stayed() {
 }
 
 #[test]
+fn a_stop_during_a_manual_start_reaches_the_scout_last() {
+    use std::sync::{Mutex, mpsc};
+    use std::time::{Duration, Instant};
+    const LIMIT: Duration = Duration::from_secs(5);
+    for action in ["start", "restart"] {
+        let yard = Yard::new(&format!("stop-during-{action}"));
+        let (sent, arrived) = mpsc::channel();
+        let (resume, wait) = mpsc::channel();
+        let wait = Mutex::new(wait);
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&events);
+        let scout = StandIn::serving_at_once(move |request| {
+            let answer = match request.split_whitespace().nth(1) {
+                Some("/api/pairing") => json!({"hostId":"box"}),
+                Some("/api/llama-node/start") => {
+                    sent.send(()).unwrap();
+                    wait.lock().unwrap().recv_timeout(LIMIT).unwrap();
+                    seen.lock().unwrap().push("start");
+                    json!({"ok":true, "port":23001})
+                }
+                Some("/api/llama-node/stop") => {
+                    seen.lock().unwrap().push("stop");
+                    json!({"ok":true})
+                }
+                Some("/api/state") => {
+                    json!({"host":{"id":"box","name":"box"},"controllerUrl":"http://controller.test","llamaNodes":[]})
+                }
+                _ => json!({"ok":true}),
+            };
+            StandIn::answer("200 OK", "", answer.to_string().as_bytes())
+        });
+        yard.app.admin.saving(|doc| Topology::of(doc).hosts()["box"]["agentUrl"] = json!(scout.address()));
+        let act = |name: &str| CellOps::of(&yard.app).action(&json!({"cellId":NIGHT,"action":name,"force":true})).unwrap();
+        let turn = yard.app.engine_moves.for_cell(NIGHT);
+        std::thread::scope(|scope| {
+            let start = scope.spawn(|| act(action));
+            arrived.recv_timeout(LIMIT).unwrap();
+            assert!(yard.app.engine_moves.for_cell(DAY).try_lock().is_ok());
+            let stop = scope.spawn(|| act("stop"));
+            // Wait for the stop to take its reference to this turn, or to have wrongly answered already.
+            let began = Instant::now();
+            while Arc::strong_count(&turn) < 3 && !stop.is_finished() {
+                assert!(began.elapsed() < LIMIT);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            resume.send(()).unwrap();
+            assert_eq!(start.join().unwrap()["ok"], true);
+            assert_eq!(stop.join().unwrap()["ok"], true);
+        });
+        let expected = if action == "restart" { vec!["stop", "start", "stop"] } else { vec!["start", "stop"] };
+        assert_eq!(*events.lock().unwrap(), expected);
+    }
+}
+
+#[test]
 fn a_stop_follows_a_start_already_sent_without_blocking_another_build() {
     let yard = Yard::to_start("hand-during-start");
     yard.phase("starting");

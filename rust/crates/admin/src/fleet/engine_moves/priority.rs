@@ -34,7 +34,7 @@ impl PersonsWord {
 
 impl super::MovesMemory {
     /// One lock per build with an operation in flight. No entry keeps the build's lock alive.
-    pub(super) fn for_cell(&self, cell: &str) -> Arc<Mutex<()>> {
+    pub(in crate::fleet) fn for_cell(&self, cell: &str) -> Arc<Mutex<()>> {
         #[cfg(test)]
         crate::tests::DocumentHeld::forbid("engine move for the build");
         let mut cells = self.cells.lock().unwrap_or_else(PoisonError::into_inner);

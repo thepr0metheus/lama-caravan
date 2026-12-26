@@ -173,7 +173,7 @@ export class LaunchFacts {
   static of(launch, node) {
     const config = MachineBuild.config(launch);
     // A Qwen4 build being built is laid by the figure of its start, as a saved one is (LaidRow): its question names no cell.
-    const laid = LaidRow.of(runnerRegistry().find((r) => r.id === launch.runner) || {}, config, () => ON_DEMAND.reserveOf(node, "", config));
+    const laid = LaidRow.of(runnerRegistry().find((r) => r.id === launch.runner) || {}, config, () => ON_DEMAND.reserveOf(node, "", config, launch));
     const row = laid.row;
     const llama = usesLlamaConfig(launch.runner);
     const fixedGb = Number(row.vramPlan?.fixedMiB || 0) / 1024;

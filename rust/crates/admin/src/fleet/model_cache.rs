@@ -123,7 +123,11 @@ impl<'app> ModelCache<'app> {
                     hosts
                         .iter()
                         .filter(|(_, host)| host.get("modelCache").is_some_and(Value::is_object))
-                        .map(|(host_id, host)| (host_id.clone(), host.clone()))
+                        .map(|(host_id, host)| {
+                            let mut row = host.clone();
+                            Coerce::put(&mut row, "name", json!(HostRecord::shown_name(doc, host_id)));
+                            (host_id.clone(), row)
+                        })
                         .collect()
                 })
                 // absent-ok: no topology in the document, no keepers — nothing was reported to keep a copy of a store's file.

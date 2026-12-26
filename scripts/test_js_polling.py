@@ -497,6 +497,20 @@ PINS = [
      '[1,1,2,10000]',
      "#735: после отказа групп по запросу такт ждёт (5 → 10 с), хотя прежний ответ старый; negative: чтение после записи оператора (force) не ждёт"),
     ("schedule_live_refresh", '', '(() => { m.scheduleLiveRefresh(); m.scheduleLiveRefresh(250); return [...globalThis.__timers]; })()', '["timeout:1500","timeout:250"]', "планирование: такт 1.5 с или заданная задержка"),
+    ("groups_before_machine_draw", '',
+     """await (async()=>{
+       const {BOARD_VIEW:b}=await import(pathToFileURL(process.env.JS_ROOT+"/board-view.js").href);
+       const held=st.ui.latestOnDemand;
+       try {
+         b.machine="box"; st.ui.latestOnDemand=null;
+         const reads=[];
+         __fetchReply["/api/state"]={config:{}};
+         __fetchReply["/api/on-demand/groups"]={groups:[{id:"g1"}]};
+         __stubReturns["topology-render.renderAll"]=()=>reads.push(st.ui.latestOnDemand?.answer?.groups[0]?.id);
+         await m.loadState();
+         return reads;
+       } finally { b.machine=null; st.ui.latestOnDemand=held; }
+     })()""", '["g1"]', "#772: the first machine drawing knows its groups"),
     ("load_state", 'globalThis.__fetchReply["/api/state"] = { config: { X: "1" }, appVersion: "9" };', 'await (async () => { await m.loadState(); return [st.state.appVersion, named(), [...globalThis.__timers]]; })()', '["9",["renderAll"],["timeout:1500"]]', "первая загрузка: состояние целиком, полная перерисовка, опрос запланирован"),
     ("single_server_writes_gone", '', '["saveConfig", "action", "renderLiveCards", "tokenSpeedState"].filter((k) => k in m)', '[]',
      "negative: ни сохранения формы одиночного сервера (/api/config с рестартом), ни его старт/стоп (/api/action), ни их карточек — ушли с ячейками контроллера (шаг 6.9)"),

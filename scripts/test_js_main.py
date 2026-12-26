@@ -169,6 +169,18 @@ PINS = [
      'await (async () => { await bootBoard(); const el = E("boardServerCards"); return [Object.keys(el.listeners), el.dataset.serverOrderBound || ""]; })()',
      '[[],""]',
      "negative: на главной доске нет списка пулов — и ничего не вешается на его место (пулы в Маршрутизации, 2026-10-12)"),
+    ("disk_reads_the_saved_engine_id", '',
+     'await (async () => { const at = name => import(pathToFileURL(process.env.JS_ROOT + "/" + name + ".js").href);'
+     ' const {BOARD_VIEW} = await at("board-view"), {MACHINE_BUILD:b} = await at("machine-build"), {DiskActions} = await at("disk-actions");'
+     ' BOARD_VIEW.machine = "box"; await bootBoard();'
+     ' const server = {cellId:"c8b5409a1",engineId:"E8",slotConfig:{RUNNER:"sample",WEIGHT:"A/Q4.gguf",MODEL_FILE:"wrong"}};'
+     ' globalThis.__stubReturns["topology-render.machinePageNode"] = () => ({id:"box", servers:[server]});'
+     ' bv.AliasCatalogReader.PAGE.data = {engineIds:[{engine:"sample",number:"E8",ownLine:{modelField:"WEIGHT"}}]};'
+     ' b.inspected = server.cellId; const source = () => DiskActions.page.deps.source("box");'
+     ' try { const saved = source(); server.engineId = "E9"; return [saved.file, saved.runner?.modelFiles, !!source().file]; }'
+     ' finally { BOARD_VIEW.machine = null; b.inspected = ""; } })()',
+     '["A/Q4.gguf",["WEIGHT"],false]',
+     "#772: Disk uses the model field of the saved ID’s own line, never another ID or an unrelated file"),
     # Issue #746: the wires of the talk are the entry's own. The talk's tests bind it themselves, so a wire lost here is seen by this pin alone.
     ("board_talk_asks_the_group", '',
      'await (async () => { const at = (name) => import(pathToFileURL(process.env.JS_ROOT + "/" + name).href); const asked = [];'
@@ -269,7 +281,7 @@ PINS = [
      ' const plan = pl.MACHINE_PLAN; const out = {};'
      ' const press = async (answer) => { await bootBoard(); plan.clear(); mh.MACHINE_PICK.cells = new Map([["c22001", { name: "m", host: "box", fit: { how: "free", fields: {} } }]]); plan.set("c22001", { how: "free", fields: { DEVICE: "CUDA1" } });'
      '   let room = "none";'
-     '   globalThis.__stubReturns["topology-render.machinePageNode"] = () => node; globalThis.__stubReturns["dialogs.appConfirm"] = async () => true;'
+     '   globalThis.__stubReturns["topology-render.machinePageNode"] = () => node; globalThis.__stubReturns["dialogs.appConfirm"] = async (_,opts) => opts.scene === "start" && !("from" in opts);'
      '   globalThis.__stubReturns["remote-cells.cellServiceAction"] = async (id, a) => { globalThis.__calls.push(["act", id, a]); room = plan.room; return answer; };'
      '   docFire("click", { target: { closest: (sel) => (sel === "[data-machine-plan-start]" ? {} : null) }, preventDefault() {} }); await settle(); await settle();'
      '   const r = { on: plan.on, busy: plan.busy, room: room === "none" ? "none" : (room?.id ?? null), acted: globalThis.__calls.filter((c) => c[0] === "act").map((c) => c.slice(1)),'

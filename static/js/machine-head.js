@@ -1919,9 +1919,9 @@ export class MachinePick {
     const cells = [...this.cells.values()].filter((facts) => facts.model === model);
     if (!model || !kind) return false;
     const buttons = () => [el, ...(root?.querySelectorAll?.("[data-model-rate-for]") || [])].filter((button) => button.dataset.modelRateFor === model);
-    const shown = () => buttons().map((button) => button.closest?.(".model-mark-box")?.querySelector?.("[data-t='model-mark-count']")).filter(Boolean);
-    const was = cells.length ? ModelRating.number(cells[0].rating)
-      : ModelRating.number(Number(shown().find((count) => !count.hidden)?.dataset.tScore));
+    // The count stays in the box even for a single press, when only the glyph is visible.
+    const count = el.closest?.(".model-mark-box")?.querySelector?.("[data-t='model-mark-count']");
+    const was = cells.length ? ModelRating.number(cells[0].rating) : ModelRating.number(Number(count?.dataset.tScore));
     const now = ModelRating.pressed(was, kind);
     const show = (presses) => {
       for (const facts of cells) facts.rating = presses;
@@ -2224,11 +2224,6 @@ export class MachineHeadLive {
       if (!el) return;
       MachineHeadLive.text(el.querySelector?.(".ui-legend-figure"), row.figure);
       if (el.title !== row.title) el.title = row.title;
-      if (row.phase && row.when) {
-        const when = el.querySelector?.(".ui-legend-when");
-        MachineHeadLive.text(when, row.when.words);
-        MachineHeadLive.title(when, row.when.title);
-      }
       // The copy's share fills the row in place (issue #39); done, the fill goes and the row reads normal.
       if (row.fill != null) {
         el.classList?.toggle?.("is-filling", true);
@@ -2365,7 +2360,11 @@ export class MachineHeadLive {
     }
     // The cells in error beside the band (issue #95), written again whole when what they say changed: how many, the one a press opens, their names.
     const errors = root?.querySelector?.("[data-machine-band-errors]");
-    if (errors && (errors.dataset?.machineBandErrors ?? "") !== head.band.errorsKey()) errors.outerHTML = head.band.errorsHtml();
+    if (errors && (errors.dataset?.machineBandErrors ?? "") !== head.band.errorsKey()) {
+      const held = root.ownerDocument?.activeElement === errors;
+      errors.outerHTML = head.band.errorsHtml();
+      if (held && head.band.errorsKey()) root.querySelector("[data-machine-band-errors]")?.focus({ preventScroll: true });
+    }
     const band = root?.querySelector?.("[data-machine-band]");
     if (band && band.dataset?.tState !== head.band.state()) band.outerHTML = head.band.html();
     else if (band) MachineHeadLive.bandWords(band, head.band);
@@ -2434,18 +2433,19 @@ export class MachinePanes {
    *  has the keyboard; and which node, press or setting of the launch block has it (LaunchKeys). */
   static typing(root) {
     const box = root?.ownerDocument?.activeElement, launch = LaunchKeys.held(root?.ownerDocument);
-    if (launch) return { launch };
+    if (box?.dataset?.machineBandErrors) return { errors: true };
     const drawer = MachineDrawer.focused(root, box);
     if (box?.matches?.("[data-machine-models-find]")) return { drawer, find: { start: box.selectionStart, end: box.selectionEnd } };
     // The search of an engine IDs' grid or of a model's marks picker (issue #720), with its caret.
     const fit = FitPicker.typedIn(root?.ownerDocument);
-    if (fit) return { drawer, fit };
+    if (launch || fit) return { launch, drawer, fit };
     const text = LaunchWorkspace.typedIn(root?.ownerDocument);
     return text ? { text } : drawer ? { drawer } : null;
   }
 
   static resume(root, typing) {
     if (!typing) return;
+    if (typing.errors) root.querySelector("[data-machine-band-errors]")?.focus({ preventScroll: true });
     if (typing.launch) LaunchKeys.resume(root, typing.launch);
     if (typing.drawer) MachineDrawer.resume(root, typing.drawer);
     if (typing.find) {

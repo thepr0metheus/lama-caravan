@@ -306,19 +306,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     library: () => ({ rows:state.models, artifacts:state.artifacts }), config:launchConfig, refresh:refreshTopology, name: (mark) => CellName.ofMark(mark, ownName),
     source: (host) => {
       const id = MACHINE_BUILD.inspected;
-      const runnerOf = (name) => runnerRegistry().find((row) => row.id === name);
+      const runnerOf = (name, number) => runnerRegistry().find((row) => row.id === name) || MACHINE_BUILD.engineRow(name, number);
       if (!id) {
         const launch = MACHINE_BUILD.launch();
         if (launch?.host !== host || MACHINE_BUILD.model !== MACHINE_MODELS.picked) return null;
-        return { launch, file:launch.file, runner:runnerOf(launch.runner) };
+        return { launch, file:launch.file, runner:runnerOf(launch.runner, launch.engineId), ownLine:MACHINE_BUILD.launchAliases()?.row?.ownLine };
       }
       const server = machinePageNode()?.servers?.find((item) => MachineMap.idOf(item) === id);
       const config = server?.slotConfig;
       if (!config) return null;
-      const runner = runnerOf(cellRunnerId(config));
+      const runner = runnerOf(cellRunnerId(config), server.engineId);
       const groups = ON_DEMAND.groups().forHost(host);
       const group = !ON_DEMAND.read()?.answer || groups.some((item) => item.unreadable) ? null : groups.some((item) => item.member(id));
-      return { id, runner, group, config, file:config[runner?.modelFiles?.[0]], cacheModels:server.cacheModels, values:server.slotValues, engineId:server.engineId };
+      return { id, runner, group, config, ownLine:server.ownLine, file:config[server.ownLine?.modelField || runner?.modelFiles?.[0]], cacheModels:server.cacheModels, values:server.slotValues, engineId:server.engineId };
     },
   });
   MACHINE_BUILD.bind(document, {

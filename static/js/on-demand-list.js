@@ -211,7 +211,7 @@ export class OnDemandList {
       attrs: `data-od-list-press="switch" data-od-list-group="${id}" data-od-list-on="${!group.on}" data-t="on-demand-list-switch" data-t-id="${id}"`,
     }).html() : "";
     const why = escapeHtml(refused);
-    const mark = refused ? `<b class="on-demand-list-refusal" role="img" aria-label="${why}" title="${why}" data-t="on-demand-list-switch-refused" data-t-id="${id}">!</b>` : "";
+    const mark = refused ? `<b class="on-demand-list-refusal" tabindex="-1" role="img" aria-label="${why}" title="${why}" data-t="on-demand-list-switch-refused" data-t-id="${id}">!</b>` : "";
     return `<span class="on-demand-list-switch" data-od-list-state="${state}">${toggle}<span>${escapeHtml(t(group.on ? "onDemandListOn" : "onDemandListOff"))}</span>${mark}</span>`;
   }
 
@@ -223,7 +223,11 @@ export class OnDemandList {
     const press = (action, text, disabled = false, detail = "") => new Button({ text, disabled: busy || disabled, title: detail,
       attrs: `data-od-list-press="${action}" data-od-list-group="${id}" data-od-list-cell="${cell}"` }).html();
     const admit = group.admitOf(holder.cellId);
-    const take = admit ? press("take-and-switch", t("onDemandListTakeOn"), admit.may !== true, admit.may === true ? "" : errorWords(admit)) : "";
+    const reason = admit && admit.may !== true ? errorWords(admit) : "";
+    const button = admit ? press("take-and-switch", t("onDemandListTakeOn"), admit.may !== true, reason) : "";
+    // A native disabled button never receives focus or taps. Give its hint the same trigger as a field's help.
+    const take = reason ? `<span class="tip-trigger od-denied" tabindex="0" aria-label="${escapeHtml(reason)}">${button}`
+      + `<span class="tooltip" role="tooltip">${escapeHtml(reason)}</span></span>` : button;
     return `<div class="on-demand-list-recovery">${take}${press("stop-and-switch", t("onDemandListStopOn"))}</div>`;
   }
 

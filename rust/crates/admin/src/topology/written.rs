@@ -9,7 +9,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// What the outputs were last written with, whoever wrote them.
 #[derive(Default)]
-pub struct WrittenOutputs(Mutex<Written>);
+pub struct WrittenOutputs {
+    /// Only followers take this turn. Readers of published marks never wait for a model probe.
+    pub(super) following: Mutex<()>,
+    written: Mutex<Written>,
+}
 
 #[derive(Default)]
 struct Written {
@@ -92,7 +96,7 @@ impl WrittenOutputs {
     fn held(&self) -> MutexGuard<'_, Written> {
         #[cfg(test)]
         crate::tests::DocumentHeld::forbid("WrittenOutputs");
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.written.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The file took the outputs with `marks` at `now`, and `unsaid` of them: the models at work that had not said what they are (`FleetCells::unsaid`).

@@ -175,7 +175,7 @@ export default {
   trainWeightConflict: "Widersprüchliche Gewichtsangaben",
   trainMargin: "Spielraum bis zum Startlimit {size}",
   trainCost: "Limit {limit} − Bedarf {need} − Reserve {room}",
-  trainShort: "Es fehlen {size}. Verschieben ist trotzdem möglich.",
+  trainShort: "Es fehlen {size}. Verschieben möglich.",
   trainFree: "{size} übrig",
   trainPrevious: "Vorherige Prognose",
   trainForecast: "Prognose",

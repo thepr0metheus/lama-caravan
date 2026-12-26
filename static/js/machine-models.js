@@ -420,12 +420,7 @@ export class MachineModelsChoice {
    *  `.machine-models-top`), a row under it is out of sight too. Where to scroll is RoomScroll's one rule. True when the pane scrolled. */
   static bring(row) {
     const pane = row?.closest?.(MachineDrag.PANE);
-    const frame = pane?.getBoundingClientRect?.();
-    const box = row?.getBoundingClientRect?.();
-    if (!frame || !box) return false;
-    const head = pane.querySelector?.(".machine-models-top")?.getBoundingClientRect?.();
-    const room = { top: Math.max(frame.top, head ? head.bottom : frame.top), bottom: frame.bottom };
-    return RoomScroll.scroll(pane, RoomScroll.sight(room, box, Number(pane.scrollTop) || 0));
+    return RoomScroll.bring(pane, row, pane?.querySelector?.(".machine-models-top"));
   }
 
   /** The list's listeners: `read` asks for the texts, `redraw` draws the page, `leave` lets go of what a row pressed takes the page away from
@@ -437,6 +432,10 @@ export class MachineModelsChoice {
     if (this.bound || !doc?.addEventListener) return;
     this.bound = true;
     Object.assign(this, { read, redraw, leave, opened, admin });
+    doc.addEventListener("focusin", ({ target }) => {
+      const row = target.closest?.("[data-machine-model]");
+      if (row && target.matches(":focus-visible")) MachineModelsChoice.bring(row);
+    });
     doc.addEventListener("click", (e) => {
       // The engine IDs of a row's model (issue #720): «+», a chip's ×, a row of its picker — no row press, and nothing picked.
       if (this.fits.clicked(e.target)) {

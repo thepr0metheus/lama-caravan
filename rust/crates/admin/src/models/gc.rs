@@ -140,17 +140,16 @@ impl<'app> ModelGc<'app> {
         let mut found = References { shelf, ..References::default() };
         let (config, models_root) = self.launch();
         self.add_declared(&config, References::OWN_CONFIG, &mut found);
-        let own_starts = self.app.admin.read(|doc| {
-            let own = self.texts(doc, &json!({"config": config.to_value()}), &found.shelf);
-            found.said.extend(own.map(|texts| (References::OWN_CONFIG.to_string(), texts)));
-            for (id, slot) in Self::slots(doc) {
-                found.cells += 1;
-                self.add_slot(id, &slot, &models_root, &mut found);
-                found.said.extend(self.texts(doc, &slot, &found.shelf).map(|texts| (Self::owner_of(id, &slot), texts)));
-            }
-            self.own_starts(doc, &models_root)
-        });
-        self.add_own_starts(own_starts, &mut found);
+        // One snapshot for all slots. Looking up their runners takes the registry's own locks.
+        let doc = self.app.admin.read(Document::clone);
+        let own = self.texts(&doc, &json!({"config": config.to_value()}), &found.shelf);
+        found.said.extend(own.map(|texts| (References::OWN_CONFIG.to_string(), texts)));
+        for (id, slot) in Self::slots(&doc) {
+            found.cells += 1;
+            self.add_slot(id, &slot, &models_root, &mut found);
+            found.said.extend(self.texts(&doc, &slot, &found.shelf).map(|texts| (Self::owner_of(id, &slot), texts)));
+        }
+        self.add_own_starts(self.own_starts(&doc, &models_root), &mut found);
         found
     }
 

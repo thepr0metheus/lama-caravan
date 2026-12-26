@@ -11,7 +11,7 @@ use os::{LocalTime, Signals};
 use rules::Coerce;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 /// A cell's crashes since the operator last started it by hand: the 💥 on the board, and the lines under it on hover. The lines are read when the crash is seen: the relaunch moves that log aside.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -149,6 +149,9 @@ pub struct Watchdog {
     cells: Arc<Cells>,
     suspect: Arc<CrashSuspect>,
     clock: Arc<dyn Clock>,
+    /// One pending report survives a change during a heartbeat. Simultaneous falls share the next report.
+    pending: Mutex<bool>,
+    wake: Condvar,
 }
 
 impl Watchdog {
@@ -159,7 +162,19 @@ impl Watchdog {
 
     /// The watch over these cells.
     pub fn new(cells: Arc<Cells>, suspect: Arc<CrashSuspect>, clock: Arc<dyn Clock>) -> Self {
-        Self { cells, suspect, clock }
+        Self { cells, suspect, clock, pending: Mutex::new(false), wake: Condvar::new() }
+    }
+
+    /// Rest between heartbeats. True when a change ended the rest early.
+    pub fn wait_for_change(&self, rest: std::time::Duration) -> bool {
+        let pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut pending, _) = self.wake.wait_timeout_while(pending, rest, |flag| !*flag).unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut *pending)
+    }
+
+    fn changed(&self) {
+        *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        self.wake.notify_one();
     }
 
     /// One pass.
@@ -176,6 +191,7 @@ impl Watchdog {
             if let Some(due) = note.as_ref().and_then(|note| note.due) {
                 if let Some(note) = note.filter(|_| !running && now >= due) {
                     self.restart(&id, &cell, note, now);
+                    self.changed();
                 }
                 continue;
             }
@@ -185,6 +201,7 @@ impl Watchdog {
             if Coerce::truthy(status.get("crashed")) {
                 // absent-ok: a first crash starts a note of none.
                 self.crashed(&id, &cell, &status, note.unwrap_or_default(), now);
+                self.changed();
             } else if let Some(note) = note.filter(|note| note.retry.is_some()) {
                 Self::unmade(&id, &cell, note, now);
             }

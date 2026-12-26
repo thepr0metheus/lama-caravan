@@ -56,7 +56,8 @@ impl Train<'_> {
             if CudaCards::of(self.fields.as_map()).is_cpu() {
                 return Vec::new();
             }
-            if let Some(cards) = CudaCards::named_boards(&self.fields.word(Field::DEVICE)) {
+            let roles = self.aliases.roles.words_of(&self.values, &self.id);
+            if let Some(cards) = CompanionCards::model(&self.fields, &roles) {
                 return cards;
             }
         }
@@ -336,17 +337,20 @@ impl Train<'_> {
                 .said("trainCountId", [("id", self.id.as_str())]));
         }
         let roles = self.aliases.roles.words_of(&self.values, &self.id);
+        let mode = roles.word(AliasRole::GpuSplitMode);
         if let [primary, _] = cards.as_slice()
             && !self.automatic()
         {
             if roles.word(AliasRole::PrimaryGpu) != Some(primary.to_string().as_str())
-                || !roles.word(AliasRole::GpuSplitMode).is_some_and(|m| self.modes().contains(&m))
+                || !mode.is_some_and(|m| self.modes().contains(&m))
             {
                 return Err(AppError::with_status("incompatible split mode or primary GPU", 409)
                     .said("trainBadSplit", std::iter::empty::<(&str, &str)>()));
             }
             self.ratios()?;
-        } else if roles.word(AliasRole::GpuSplitMode).is_some() || roles.word(AliasRole::GpuSplitProportions).is_some() {
+        } else if mode.is_some_and(|mode| mode != "none" || cards.len() != 1 || !runner.row().llama_config)
+            || roles.word(AliasRole::GpuSplitProportions).is_some()
+        {
             return Err(AppError::with_status("split mode or ratio without two adjustable GPUs", 409)
                 .said("trainManual", std::iter::empty::<(&str, &str)>()));
         } else if let Some(said) = roles.word(AliasRole::PrimaryGpu)

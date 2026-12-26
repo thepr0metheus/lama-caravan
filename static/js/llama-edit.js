@@ -37,6 +37,8 @@ import { ModelTable } from "./library-path.js";
 import { ModelCode } from "./model-code.js";
 import { cellRunnerId, stOwnerIn } from "./model-jobs.js";
 import { RunnerOffer } from "./runner-offer.js";
+import { OnDemand } from "./on-demand.js";
+import { OwnLine } from "./own-line.js";
 import { currentComputeMode, refreshAsidePanels, refreshComputeTarget } from "./memory.js";
 import { CardPin } from "./placement.js";
 import { formCell, formMachine, formOnControllerMachine, topologyHost } from "./remote-cells.js";
@@ -789,7 +791,10 @@ export function applyCellKindUI(pfx, config) {
   FieldSlots.place(pfx, row, nonLlama);
   // A runner that keeps its models in a folder of its own (the registry's workFolder: Strata, InferSSD, Basalt) keeps them by that folder's limit,
   // whatever the cell's switch says: the switch is not shown, and the words say where they are (the owner, 2026-11-03).
-  const keepsByFolder = !!_rmeta.workFolder;
+  const slot = formCell(pfx);
+  const own = OwnLine.of(slot) && cellRunnerId(slot.slotConfig) === runner;
+  const keepsByFolder = !!_rmeta.workFolder && (!own ||
+    OnDemand.of(ui.latestOnDemand?.answer).forHost(slot.clientId).some((group) => group.member(slot.cellId)));
   const cacheRow = $(pfx + "cacheRow");
   if (cacheRow) cacheRow.style.display = keepsByFolder ? "none" : "";
   const cacheByFolder = $(pfx + "cacheByFolder");

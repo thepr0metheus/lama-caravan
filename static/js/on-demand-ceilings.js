@@ -6,9 +6,8 @@ import { CardReserve, RamPlanAsk } from "./ram-plan.js";
  *
  *  Two readers: the hover of a build in the drawer names its RAM limit (`line`, `said`; build-limit.js, issue #653), and the machine's page lays a
  *  Qwen4 build by what its start reserves on its card and in memory (`reserve`, #574, #578). One question per assembly, its settings and its
- *  machine: a drawing of the same row on the next tick of the polling asks nothing, and changed settings are another question. The two readers ask
- *  different questions of a build on values — the limit's carries the values, as #712 asks — so each has an asking of its own, and neither takes
- *  the other's answer away; where the question is the same, one answer serves both. At most `LIMIT` are on the wire at once, in the order they
+ *  machine: a drawing of the same row on the next tick of the polling asks nothing, and changed settings are another question. Both readers carry the engine ID and values. Each has
+ *  its own callback, and the hover can reuse a matching reserve. At most `LIMIT` are on the wire at once, in the order they
  *  came. Kept by `OnDemandView`, one per page: a module-level table would outlive the tests and the page. */
 export class OnDemandCeilings {
   static LIMIT = 2;
@@ -56,13 +55,13 @@ export class OnDemandCeilings {
    *  (CardReserve) and in the machine's memory (RamPlan), each null where the answer holds none; null altogether while nobody has said it —
    *  the question waits or is on its way, or it did not come through. A question that did not come through is asked again by the next
    *  drawing; a refused one (403) is not. */
-  reserve(hostId, cellId, config, gpus) {
+  reserve(hostId, cellId, config, gpus, build = {}) {
     const id = OnDemandCeilings.idOf(hostId, cellId);
     const ask = this.askOf(id);
     if (ask.said === "failed" && !ask.refused) ask.forget();
-    if (ask.holds(config, hostId, cellId)) return ask.answer ? { card: CardReserve.from(ask.answer, gpus), ram: ask.plan } : null;
+    if (ask.holds(config, hostId, cellId, build)) return ask.answer ? { card: CardReserve.from(ask.answer, gpus), ram: ask.plan } : null;
     // A question that did not come through changes nothing the page lays, and a drawing made for it would ask it again at once, without end.
-    this.queue(id, { config, hostId, cellId, landed: () => { if (ask.said !== "failed") this.redraw(); } });
+    this.queue(id, { config, hostId, cellId, build, landed: () => { if (ask.said !== "failed") this.redraw(); } });
     return null;
   }
 

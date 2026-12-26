@@ -325,17 +325,35 @@ fn train_ready_scalar_commands_keep_all_and_single_flag_priority() {
 }
 
 #[test]
+fn an_unsplit_model_on_two_visible_cards_has_a_single_destination() {
+    let folder = TestFolder::new("unsplit-train");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+    let table = ready(&app);
+    let mut values = json!({});
+    values[holder(&table, "gpu-split-mode")["id"].as_str().unwrap()] = json!("none");
+    values[holder(&table, "primary-gpu")["id"].as_str().unwrap()] = json!("1");
+    let input = json!({"hostId":"box","config":{"MODEL_FILE":"x.gguf","DEVICE":"CUDA0,CUDA1"},"values":values});
+    let train = Train::prepare(&app, &input, "box").unwrap();
+    assert_eq!(train.model_cards(), [1]);
+    assert_eq!(train.fields.word(Field::DEVICE), "CUDA0,CUDA1");
+}
+
+#[test]
 fn train_ready_versions_limit_the_choices_of_each_runner() {
     let folder = TestFolder::new("ready-modes");
     let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
     let fork = crate::domain::runner::LINKED_FORK.replace("sierra-fork", "ik-llama").replace("v1", "t0002");
-    let _catalog = app.runners.linked(vec![("ik-llama".to_string(), fork)]);
+    let _catalog = app
+        .runners
+        .linked(vec![("ik-llama-cpp".to_string(), fork.replace("ik-llama", "ik-llama-cpp")), ("ik-llama".to_string(), fork)]);
     for (engine, version, modes) in [
         ("llama-server", "v1.1.0", &["layer", "row", "tensor"][..]),
         ("llama-server", "b12854", &["layer", "row", "tensor"]),
+        ("llama-server", "v1.1.1", &["layer", "row", "tensor"]),
         ("prism", "prism-b10743-adfffbe", &["layer", "row", "tensor"]),
         ("prism", "prism-b12232-f702476", &["layer", "row", "tensor"]),
         ("ik-llama", "t0002", &["layer", "row"]),
+        ("ik-llama-cpp", "t0002", &["layer", "row"]),
         ("strata-ds", "v0.2.13.1", &["auto"]),
     ] {
         let runner = app.runners.get(engine);

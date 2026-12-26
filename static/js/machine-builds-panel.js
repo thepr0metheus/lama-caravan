@@ -125,7 +125,7 @@ export class MachineBuildsPanel {
     const field = panel.querySelector(".build-search input");
     // The panel scales while opening. offsetTop and scrollTop both use unscaled CSS pixels.
     const first = list.scrollTop && [...list.children].find(el => !el.hidden && el.offsetTop + el.offsetHeight > list.scrollTop);
-    return { key: first?.dataset?.legendKey, id: first?.dataset?.buildId, offset: first ? first.offsetTop - list.scrollTop : 0, scroll: list.scrollTop,
+    return { key: first?.dataset?.legendKey, id: first?.dataset?.buildId, offset: first ? first.offsetTop - list.scrollTop : 0, height: first?.offsetHeight, scroll: list.scrollTop,
       start: field?.selectionStart, end: field?.selectionEnd, direction: field?.selectionDirection,
       menu: this.openMenu(panel) };
   }
@@ -136,7 +136,7 @@ export class MachineBuildsPanel {
     const first = previous.key && [...list.children].find(el => !el.hidden && (previous.id
       ? el.dataset.buildId === previous.id : el.dataset.legendKey === previous.key));
     // Keep some of the button visible even if its new height is less than the old clipped portion.
-    list.scrollTop = first ? first.offsetTop - Math.max(previous.offset, 3 - first.offsetHeight) : previous.scroll;
+    list.scrollTop = first ? first.offsetTop - (first.offsetHeight < previous.height ? Math.max(previous.offset, 3 - first.offsetHeight) : previous.offset) : previous.scroll;
   }
 
   static showMenu(panel, id) {
