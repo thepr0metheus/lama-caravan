@@ -2632,17 +2632,25 @@ BREAKAGES = {
         # What the live patch writes stands over the path: the path is looked at after it.
         ([], "static/js/machine-head.js", "    MACHINE_BUILD.keepPath();\n", ""),
     ],
-    # Issue #676: the toggle that stopped a model is the one that starts it. The question gives the keyboard back to its press — by the row it is in, over a drawing,
-    # and only where the press had it —, a drawing gives it to the same switch, and a switch on its way is not a disabled button, which throws it to the page.
-    "test_js_dialogs": [
-        ([], "static/js/dialogs.js", "  if (_from) pressAgain(_from)?.focus({ preventScroll: true });\n", ""),
-        ([], "static/js/dialogs.js", "opts.from && opts.from === document.activeElement ? opts.from : null;", "opts.from || null;"),
-        ([], "static/js/dialogs.js", ".find((el) => el.dataset.tId === from.dataset.tId)", "[0]"),
-        ([], "static/js/dialogs.js", "pressAgain(_from)?.focus({ preventScroll: true });", "pressAgain(_from)?.focus();"),
-    ],
-    "test_js_remote_cells": [
-        ([], "static/js/remote-cells.js", 'confirmLabel: t("dlgStartLabel"), scene: "start", from: b }', 'confirmLabel: t("dlgStartLabel"), scene: "start" }'),
-        ([], "static/js/remote-cells.js", 'confirmLabel: t("stop"), scene: "stop", from: b }', 'confirmLabel: t("stop"), scene: "stop" }'),
+    # The keyboard of the question window (#772, #676): a key held down is one press, Tab stays in the window, and the answer gives the keyboard back — to the same row,
+    # over a drawing, to the button of a menu that closed.
+    "test_js_question_keys": [
+        ([], "static/js/dialogs.js", "    KEYS.spend();\n    KEYS.take();\n", "    KEYS.take();\n"),
+        ([], "static/js/dialogs.js", "    KEYS.spend();\n    KEYS.take();\n", "    KEYS.spend();\n"),
+        ([], "static/js/dialogs.js", "export function settleAppConfirm(ok) {\n  KEYS.spend();\n", "export function settleAppConfirm(ok) {\n"),
+        ([], "static/js/dialogs.js", "  KEYS.give();\n", ""),
+        ([], "static/js/question-keys.js", "if (!this.spent.has(event.code)) return;", "if (!this.spent.size) return;"),
+        ([], "static/js/question-keys.js", "this.spent.delete(event.code); return; }", "this.spent.clear(); return; }"),
+        ([], "static/js/question-keys.js", "    event.stopImmediatePropagation();\n", ""),
+        ([], "static/js/question-keys.js", " || event.defaultPrevented || !overlay) return;", " || !overlay) return;"),
+        ([], "static/js/question-keys.js", " || event.defaultPrevented || !overlay) return;", " || event.defaultPrevented) return;"),
+        ([], "static/js/question-keys.js", "    event.preventDefault();\n    this.take();\n", "    event.preventDefault();\n"),
+        ([], "static/js/question-keys.js", ", #confirmText, #confirmPath", ""),
+        ([], "static/js/question-keys.js", ".find((el) => { el.focus(); return this.doc().activeElement === el; });", "[0]?.focus();"),
+        ([], "static/js/question-keys.js", " && !this.window?.contains(at)) this.from = at;", ") this.from = at;"),
+        ([], "static/js/question-keys.js", "?.focus({ preventScroll: true });", "?.focus();"),
+        ([], "static/js/question-keys.js", ".find((el) => el.dataset.tId === tId) || null;", "[0] || null;"),
+        ([], "static/js/question-keys.js", "(UiMenus.buttonOver(at) || at)", "at"),
     ],
     "test_js_launch_path": [
         ([], "static/js/launch-path.js", "    if (el?.matches?.(LaunchKeys.TOGGLE)) return { toggle: el.dataset.tId };\n", ""),
@@ -3262,7 +3270,7 @@ def main():
     guards.extend(["test_js_power_step", "test_js_cell_log"])
     # What a person opens has its whole path in the page's window; a build with no limit is not said to run under one (#676).
     guards.extend(["test_js_machine_build", "test_js_machine_head", "test_js_machine_models", "test_js_main", "test_js_cell_memory"])
-    guards.extend(["test_js_dialogs", "test_js_remote_cells", "test_js_launch_path", "test_js_launch_safety"])
+    guards.extend(["test_js_question_keys", "test_js_launch_path", "test_js_launch_safety"])
 
     unlisted = sorted(set(guards) - set(BREAKAGES))
     if unlisted:

@@ -118,8 +118,9 @@ const fakeDoc = {
     return el;
   },
 };
-const win = new EngineIdLaunchWindow({ doc: fakeDoc, ids });
-win.open('E34');
+let win = null;
+const open = (number) => { win = new EngineIdLaunchWindow({ doc: fakeDoc, ids, row: ids.row(number) }); win.open(); };
+open('E34');
 assert.equal(win.isOpen, true);
 assert.equal(win.mode, 'files');
 assert.equal(win.files.length, 2);
@@ -146,7 +147,7 @@ assert.equal(saveCall[2].files[0].content, '#!/bin/sh\necho v3\n');
 assert.equal(win.isOpen, false, 'window closes after clean save');
 
 // Opening on an engine ID without custom launch saves weightFormats without inventing a launch block
-win.open('E1');
+open('E1');
 assert.equal(win.hasLaunch, false);
 assert.equal(win.weightFormatsText, '');
 win.typed({ dataset: { eidLaunchField: 'weightFormats' }, value: '.custom' });
@@ -156,7 +157,7 @@ const plainPut = calls.find(([p, m]) => p === '/api/engine-ids/put' && m === 'PO
 assert.deepEqual(plainPut?.[2], { number: 'E1', weightFormats: ['.custom'] }, 'ID without launch saves weightFormats without adding launch');
 
 // Saving weightFormats that return warnings keeps window open, refreshes table, renders weightEndingsWarn* and says fallback
-win.open('E1');
+open('E1');
 win.typed({ dataset: { eidLaunchField: 'weightFormats' }, value: '.json, .gguf, .mystery' });
 putResponse = {
   ok: true,
@@ -188,7 +189,7 @@ await win.save();
 assert.equal(win.isOpen, false, 'clean follow-up save without warnings closes window');
 
 // Refusal keeps window open and shows error
-win.open('E35');
+open('E35');
 failNext = ['/api/engine-ids/put', 'launch.command has unknown placeholder {bad}'];
 await win.save();
 assert.equal(win.isOpen, true, 'refusal keeps window open');
@@ -202,7 +203,7 @@ const review = calls.find(([p, m]) => p === '/api/engine-ids/adapter/review' && 
 assert.deepEqual(review?.[2], { number: 'E35', rowId: 'r-e35', rev: 1, files: shownFiles }, 'review sends {number, rowId, rev, files} of the shown revision');
 
 // Stale-rev race in UI: window opened on v1; background list moves E35 to v2; clicking review still sends rev: 1
-win.open('E35');
+open('E35');
 const e35 = ids.row('E35');
 const origAdapter = structuredClone(e35.launch.adapter);
 e35.launch.adapter.current = 2;
@@ -213,7 +214,7 @@ const staleReview = calls.find(([p, m]) => p === '/api/engine-ids/adapter/review
 assert.deepEqual(staleReview?.[2], { number: 'E35', rowId: 'r-e35', rev: 1, files: shownFiles }, 'review pins the revision opened in the window and its files even after background update');
 e35.launch.adapter = origAdapter;
 
-win.open('E34');
+open('E34');
 calls.length = 0;
 await win.revert(1);
 assert.ok(calls.some(([p, m, b]) => p === '/api/engine-ids/adapter/revert' && m === 'POST' && b.number === 'E34' && b.rev === 1));
@@ -228,7 +229,9 @@ form.exact = 'v0.2.20-poly.15';
 form.launchCommand = '{home}/run.sh --port {port}';
 form.launchHealth = '/readyz';
 assert.equal(form.ready, true);
-assert.deepEqual(form.body({ withName: true }), {
+const { rowId, ...making } = form.body({ making: true });
+assert.match(rowId, /^r-[0-9a-f]{16}$/);
+assert.deepEqual(making, {
   engine: 'PolyStrata',
   version: { kind: 'exact', value: 'v0.2.20-poly.15' },
   launch: { command: '{home}/run.sh --port {port}', health: '/readyz' },

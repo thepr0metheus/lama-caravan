@@ -380,6 +380,19 @@ fn a_scout_that_names_no_recovery_hears_no_empty_list_either() {
     assert!(heard(&stand).1["cells"].is_array(), "negative: the settings read, and it hears its builds");
 }
 
+/// A refused load is an answer of 200 as well: with the key of its words, or the page shows the English of the program (#772).
+#[test]
+fn a_refused_load_says_the_key_of_its_words() {
+    let stand = Stand::new("unread-load-words");
+    let part = |content: Value| json!({"admin-state": {"kind": "json", "content": content}});
+    let broken = part(json!({"engineMoves": {"sierra": {"hidden": 7}}}));
+    let said = json!({"ok": false, "error": "engineMoves.sierra.hidden in this settings file does not read",
+                      "key": "settingsMovesUnread", "params": {"place": "engineMoves.sierra.hidden"}});
+    assert_eq!((stand.load(&broken, true), stand.load(&broken, false)), (said.clone(), said));
+    let wrong = json!({"ok": false, "error": "admin-state in this settings file is not a JSON object"});
+    assert_eq!(stand.load(&part(json!([])), true), wrong, "negative: one that has no words of the page yet");
+}
+
 /// "No such build" makes a scout forget the start it keeps. A controller that does not answer leaves it the last word it heard.
 #[test]
 fn a_machine_that_asks_to_start_a_build_of_unread_settings_is_answered_as_by_no_controller() {

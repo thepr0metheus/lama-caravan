@@ -24,7 +24,7 @@ export const ROWS = () => ({
   "strata-ds": { name: "Strata · DS", facts: { jobs: ["chat"] }, versions: [version("v0.2.13.1", [["E8", 4]], 961019904)], builds: [] },
   whisper: { name: "whisper.cpp", facts: { jobs: ["asr"], noteKey: "vllmOffline" }, versions: [version("1.8.2", [["E12", 0, { byPackage: true }]], 88080384)], builds: builds("E12", ["ear-small"]) },
   poly: { name: "Poly", facts: false, versions: [version("v0.2.20", [["E28", 3, { weightFormats: ["poly"], launch: { command: "{home}/run.sh --model {model} --port {port} {commands}", health: "/ready",
-            adapter: { current: 3, ready: true, reviewedAt: 1766052000, files: [{ name: "adapter.py", size: 2048 }], revisions: [{ rev: 3, createdAt: 1766050000, files: [{}] }, { rev: 2, createdAt: 1765900000, files: [{}] }] } } }]], 1252523010)], builds: [] },
+            adapter: { current: 3, ready: true, reviewedAt: 1766052000, files: [{ name: "adapter.py", size: 2048 }], revisions: [{ rev: 3, createdAt: 1766050000, reviewed: true, files: [{ name: "adapter.py" }] }, { rev: 2, createdAt: 1765900000, reviewed: true, files: [{ name: "older.py" }] }] } } }]], 1252523010)], builds: [] },
   ollama: { name: "Ollama", facts: { jobs: [] }, cell: true, bare: [["E26", 0]], versions: [], builds: [],
             server: { kind: "ollama", label: "Ollama", port: 11434, state: "ok", version: "0.12.1", listen: "loopback", ramBytes: 2 * 1024 ** 3, controls: ["stop", "unload", "delete"],
               models: [{ name: "north:8b", loaded: true, vramBytes: 6 * 1024 ** 3 }, { name: "ember:4b", loaded: false, fileBytes: 3 * 1024 ** 3 }] } },
@@ -192,12 +192,24 @@ export class MadeUpCaravan {
       commands: Array.from({ length: was?.commands || 0 }, (_, at) => ({ id: `u-${at}`, name: `alias-${at}` })), missingMachines: this.lacking(id, resolved) };
   }
   /** A new engine ID — on the version the engine's package pins, or on none —, or the name and the launch of one that is there. */
-  put({ number: known, engine, name, launch, weightFormats }) {
+  put({ number: known, engine, name, launch, weightFormats, rowId: key }) {
     const id = known && Object.values(this.engines).map((one) => this.id(one, known)).find(Boolean);
     if (id) { Object.assign(id, { ...(name !== undefined && { name }), ...(launch && { launch: { ...id.launch, ...launch } }), ...(weightFormats && { weightFormats }) }); return { ...this.ids(), engineId: id, warnings: this.warned }; }
-    const one = this.engines[engine], number = `E${++this.next}`, rowId = `r-new-${number}`;
+    // The same request again, by the key of its row: the row is made.
+    const made = Object.values(this.engines).flatMap((one) => one.versions.flatMap((each) => each.ids)).find((each) => each.rowId === key);
+    if (made) return { ...this.ids(), engineId: made };
+    const one = this.engines[engine], number = `E${++this.next}`, rowId = key ?? `r-new-${number}`;
     if (one.versions.length) one.versions[0].ids.push({ number, rowId, commands: 0, name: name ?? null, offers: 0, refusal: null }); else (one.bare ??= []).push([number, 0, { rowId, name: name ?? null }]);
     return { ...this.ids(), engineId: { number, rowId } };
+  }
+  /** The adapter of an engine ID: `files` its next revision, `rev` in force again, or the one in force marked as read. */
+  adapt({ number, files, rev }, read = false) {
+    const id = Object.values(this.engines).map((one) => this.id(one, number)).find(Boolean), adapter = id.launch.adapter ??= { revisions: [] };
+    if (files && !read) { rev = 1 + Math.max(0, ...adapter.revisions.map((one) => one.rev)); adapter.revisions.unshift({ rev, createdAt: 1766060000, reviewed: false, files: files.map(({ name }) => ({ name })) }); }
+    const one = adapter.revisions.find((each) => each.rev === rev);
+    if (read) one.reviewed = true;
+    Object.assign(adapter, { current: rev, ready: one.reviewed, files: one.files });
+    return { ...this.ids(), engineId: id };
   }
   gone({ number }) {
     for (const one of Object.values(this.engines)) {
@@ -216,7 +228,7 @@ export class MadeUpCaravan {
 
   preview({ engine, to }) {
     const one = this.engines[engine], builds = one.builds.filter((build) => this.on(one, build.on).version !== to.version).map((build) => ({
-      cellId: build.cellId, hostId: MadeUpCaravan.HOST.hostId, name: build.name, from: { number: build.on, rowId: `r-${build.on}`, version: this.on(one, build.on).version }, running: build.run,
+      cellId: build.cellId, hostId: MadeUpCaravan.HOST.hostId, name: build.name, from: { number: build.on, rowId: `r-${build.on}`, version: this.on(one, build.on).version }, running: build.run, silent: build.silent || null, starts: !!build.fell,
       cardFit: this.cardOf(build.name), lost: this.lost[build.name] || [], woken: this.woken[build.name] || [], same: this.same[build.name] || null, refused: this.refused[build.name] || null }));
     // `bareLines`: the engine IDs whose own start line writes no setting.
     return { ok: true, engine, to, takesSettings: !this.bareLines.includes(to.number), builds };
@@ -286,7 +298,8 @@ export class MadeUpCaravan {
       "/api/engine-ids": () => this.ids(), "/api/engine-moves": () => this.state(), "/api/weight-endings": () => ({ ok: true, endings: [], warnings: [], formats: [], changed: null }),
       "/api/engine-moves/preview": () => this.preview(body), "/api/engine-moves/move": () => this.move(body), "/api/engine-moves/back": () => this.back(body),
       "/api/engine-moves/strip": () => this.strip(body), "/api/engine-moves/remove": () => this.remove(body),
-      "/api/engine-ids/commands/preview": () => ({ ok: true, digest: "d", rows: this.offered }), "/api/engine-ids/adapter/revert": () => this.ids(),
+      "/api/engine-ids/commands/preview": () => ({ ok: true, digest: "d", rows: this.offered }), "/api/engine-ids/adapter/revert": () => this.adapt(body),
+      "/api/engine-ids/adapter/save": () => this.adapt(body), "/api/engine-ids/adapter/review": () => this.adapt(body, true),
       "/api/topology": () => this.picture(), "/api/engines/stop": () => this.serve(body, "stopped"), "/api/engines/start": () => this.serve(body, "ok"),
       "/api/engines/unload": () => this.let_go(body), "/api/engines/delete": () => this.let_go(body, true),
       "/api/engine-outputs/expose": () => ({ ok: true, topology: this.picture() }),

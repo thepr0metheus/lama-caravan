@@ -80,6 +80,11 @@ impl GroupSwap {
         self.lanes.values().any(|lane| lane.moving().contains(&cell))
     }
 
+    /// Whether a change of any of its cards is under way.
+    fn changes(&self) -> bool {
+        self.lanes.values().any(|lane| !lane.moving().is_empty())
+    }
+
     /// Whether somebody is about to leave any of its cards for another.
     fn drains(&self) -> bool {
         self.lanes.values().any(|lane| matches!(lane.phase, SwapPhase::Draining { .. }))
@@ -129,6 +134,11 @@ impl OnDemandMemory {
     /// The swaps, under their lock.
     pub(crate) fn swaps(&self) -> MutexGuard<'_, BTreeMap<String, GroupSwap>> {
         self.swaps.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The groups that change a card now. A copy, for who writes the document next: under the document's lock no other lock is asked for.
+    pub(crate) fn changing(&self) -> BTreeSet<String> {
+        self.swaps().iter().filter(|(_, swap)| swap.changes()).map(|(id, _)| id.clone()).collect()
     }
 
     /// The swap of group `id`, as it stands; a group never seen has a steady one.

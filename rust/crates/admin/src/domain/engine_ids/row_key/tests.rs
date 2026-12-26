@@ -1,5 +1,5 @@
 //! Tests of the key of one making of an engine ID's row (`rowId`, #714): a number given again is not the same row, an old row reads with
-//! a key of its number, and a request that continues a row it no longer finds changes nothing.
+//! a key of its number, a request that continues a row it no longer finds changes nothing, and one that asks for a new row twice makes one.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test may stop where it found something wrong")]
 
 use crate::app::App;
@@ -43,6 +43,47 @@ fn a_number_given_again_is_a_row_with_another_key() {
     assert_eq!(again, number, "the freed number goes to the next row (#708)");
     assert!(is_fresh_key(&second), "{second}");
     assert_ne!(second, first, "negative: the same number and the same fields are still another row");
+}
+
+/// A browser whose connection closed with no answer says its request again by itself (#772).
+#[test]
+fn a_new_row_asked_for_twice_under_one_key_is_made_once() {
+    let folder = TestFolder::new("row-key-twice");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
+    let asked = json!({"engine": "vllm", "name": "once", "rowId": "r-00112233445566aa"});
+    let first = put(&app, &asked).unwrap();
+    assert_eq!(first["engineId"]["rowId"], asked["rowId"], "the row has the key it was asked for under");
+    let kept = app.admin.read(Clone::clone);
+    assert_eq!(
+        put(&app, &asked).unwrap(),
+        first,
+        "the request said again has the answer of the first, its name is no other row's"
+    );
+    assert_eq!(app.admin.read(Clone::clone), kept, "and makes nothing");
+
+    let nameless = json!({"engine": "vllm"});
+    assert_ne!(made(&app, &nameless).0, made(&app, &nameless).0, "negative: with no key every request is a row of its own");
+    for key in [json!("legacy-E1"), json!("r-00112233445566AA"), json!("r-0011"), json!(""), json!(7)] {
+        let before = app.admin.read(Clone::clone);
+        let refused = put(&app, &json!({"engine": "vllm", "rowId": key})).unwrap_err();
+        assert_eq!(refused.0, 400, "{key} is no key of a new row: {refused:?}");
+        assert_eq!(app.admin.read(Clone::clone), before, "{key}: nothing written");
+    }
+}
+
+/// The list is full by the very row whose answer was lost: the request said again hears of its row, and not that there is no room.
+#[test]
+fn a_repeat_finds_its_row_in_a_full_list() {
+    let folder = TestFolder::new("row-key-full");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
+    let row = |at: usize| json!({"number": format!("E{at}"), "name": null, "engine": "vllm", "version": {"kind": "package"}, "place": at});
+    let almost: Vec<Value> = (1..EngineIds::MOST).map(row).collect();
+    app.admin.saving(|doc| doc.insert(EngineIds::KEY.to_string(), json!({"next": EngineIds::MOST, "ids": almost})));
+    let last = json!({"engine": "vllm", "rowId": "r-00112233445566aa"});
+    let first = put(&app, &last).unwrap();
+    assert_eq!(put(&app, &last).unwrap(), first);
+    let refused = put(&app, &json!({"engine": "vllm", "rowId": "r-00112233445566ab"})).unwrap_err();
+    assert_eq!(refused.1, "engine id list is full", "negative: another row has no room");
 }
 
 #[test]

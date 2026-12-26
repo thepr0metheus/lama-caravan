@@ -3,7 +3,7 @@
 // what they say and by the note on their engine (EngineIdFind). Over the table stands the strip of the moves (EngineMovesView). Whatever was not read is said in
 // words: there is no empty table without them. The block is written over itself where it stands (EnginesPage.paint), so its markup keeps one order and names its
 // rows by `data-in-place`.
-import { AliasRefusal } from "./alias-refusal.js";
+import { EngineIdRefusal } from "./alias-refusal.js";
 import { CaravanIcon } from "./caravan-icons.js";
 import { EngineGroups } from "./engine-groups.js";
 import { EngineIdFind } from "./engine-id-find.js";
@@ -79,7 +79,7 @@ export class EngineIdsView {
     if (ids.state === "asking") return note("reading", t("engineIdsReading"));
     const unread = ids.error ? note(ids.known ? "unread" : "failed", `${t("engineIdsUnread")} ${ids.error}`, { alert: ' role="alert"' }) : "";
     if (!ids.known) return unread;
-    const over = unread + (ids.refused ? new AliasRefusal(ids.refused).html('data-t="engine-ids-refusal"') : "") + (this.stripped ? this.strip.html() : "");
+    const over = unread + (ids.refused ? new EngineIdRefusal(ids.refused).html('data-t="engine-ids-refusal"') : "") + (this.stripped ? this.strip.html() : "");
     if (!ids.rows.length) return over + note("empty", t("engineIdsEmpty"));
     if (!rows.length) return over + note("nothing", t("engineIdsFindNone"), { more: ` ${new Button({ kind: "quiet", text: t("engineIdsFindClear"), attrs: 'data-engine-ids-act="clear" data-t="engine-ids-find-clear"' }).html()}` });
     return `${over}<div class="engine-ids-table" role="table" aria-label="${escapeHtml(t("engineIdsTitle"))}" data-t="engine-ids-table">${this.headHtml()}${rows.map(({ row, hit }) => this.rowHtml(row, hit, asked)).join("")}</div>`

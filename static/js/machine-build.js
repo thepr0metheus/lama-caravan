@@ -955,7 +955,7 @@ export class MachineBuild {
   engineStep(cell, server) { return new EngineStep(this).of(cell, server); }
 
   /** The owner's note of an engine written where it is read, on that step (EngineStep.writeNote). */
-  writeEngineNote(runner, note, put) { return new EngineStep(this).writeNote(runner, note, put); }
+  writeEngineNote(runner, note, call) { return new EngineStep(this).writeNote(runner, note, call); }
 
   /** Both readers can await the same catalog, and the step of the IDs their marks (#748). Keep the train mounted under the pointer (#694). */
   catalogChanged = () => this.inspected && this.train ? this.patch() : this.redraw();

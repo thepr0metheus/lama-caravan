@@ -10,6 +10,7 @@
 import { appConfirm, settleAppConfirm } from "./dialogs.js";
 import { EngineAdding } from "./engine-adding.js";
 import { EngineEditWindow } from "./engine-edit-window.js";
+import { EngineEntry } from "./engine-entry.js";
 import { EngineGroups } from "./engine-groups.js";
 import { EngineIdDetail } from "./engine-id-detail.js";
 import { EngineIdChoices } from "./engine-id-form.js";
@@ -49,11 +50,11 @@ export class EnginesPage {
     const admin = () => this.role === "admin", paint = () => this.paint(), engine = (id) => this.engine(id), engineName = (id) => EngineGroups.label(this.engine(id));
     this.focus = new PageFocus(doc);
     this.machines = new MachineEngines({ doc, get, admin, paint });
-    this.installed = new EngineInstalled({ get });
+    this.installed = new EngineInstalled({ get, paint, away: () => doc.hidden });
     this.ids = new EngineIds({ call: get, admin, paint, beside: () => this.moves.read() });
     this.moves = new EngineMoves({ call: get, admin, paint, away: () => doc.hidden, changed: () => this.reread() });
-    this.idWindows = new EngineIdWindows({ doc, ids: this.ids, choices: new EngineIdChoices({ engines: () => this.engines, folders: (id) => this.installed.folders(id) }),
-                                         machines: () => this.installed.machines, add: (adding) => this.add(adding) });
+    this.idWindows = new EngineIdWindows({ doc, ids: this.ids, choices: new EngineIdChoices({ engines: () => this.engines, named: () => this.ids.rows.map((row) => row.engine), folders: (id) => this.installed.folders(id) }),
+                                         installed: this.installed, add: (adding) => this.add(adding) });
     this.movesView = new EngineMovesView(this.moves, { doc, focus: this.focus, ids: this.ids, engineName, paint, openOffers: (number) => this.idWindows.openOffers(number) });
     this.versionWindow = new EngineVersionWindow({ doc, moves: this.moves, ids: this.ids, words: this.movesView.words, closed: (id) => this.landOn(id),
                                                     noted: (id) => EngineNote.isNote(engine(id).note) });
@@ -74,6 +75,8 @@ export class EnginesPage {
   engine(id) { return this.engines.find((one) => one.id === id) || { id }; }
 
   async load() {
+    // The block over the table takes its place with the first drawing, its count a dash till the monitor has said: come later, it moved the table under the mouse (#772).
+    this.incidents?.sync();
     this.paint();
     try {
       const [me, catalog, controller] = await Promise.all([this.get("/api/auth/me"), this.get("/api/engine-catalog"), this.get("/api/state")]);
@@ -118,11 +121,11 @@ export class EnginesPage {
     if (asked) this.arrow(asked.number).closest("[data-engine-id-drop]").scrollIntoView({ block: "start" });
   }
 
-  /** The first row of the engine the address names, opened with the first drawing of the table; null where there is none to open. An engine with no row is looked for
-   *  by its name, and the search says that it found nothing. */
+  /** The row of the engine the address names (`EngineIds.rowOf`), opened with the first drawing of the table; null where there is none to open. An engine with no row
+   *  is looked for by its name, and the search says that it found nothing. */
   openAsked() {
     if (!this.ids.known || this.asked === null) return null;
-    const { asked } = this, row = this.ids.rows.find((one) => one.engine === asked) || null;
+    const { asked } = this, row = this.ids.rowOf(asked);
     this.asked = null;
     if (row) this.ids.expanded.add(row.rowId); else this.ids.query = EngineGroups.label(this.engine(asked));
     return row;
@@ -165,7 +168,7 @@ export class EnginesPage {
     else if (act === "install") windows.openInstall();
     else if (act === "offers") void windows.openOffers(number);
     else if (act === "launch") windows.openLaunch(number);
-    else if (act === "revert-adapter") void this.ids.write("adapter/revert", { number, rev: Number(rev) }, { show: true });
+    else if (act === "revert-adapter") void this.ids.inTurn("adapter/revert", () => ({ number, rev: Number(rev) }), { show: true });
     else if (act === "name") windows.openName(number);
     else if (act === "reassign") windows.openReassign(number);
     else if (act === "delete") void windows.openDelete(number);
@@ -174,9 +177,9 @@ export class EnginesPage {
     else if (act === "version") { this.openedFrom = number; void this.versionWindow.open(row.engine, version); }
   }
 
-  /** An entry of the catalogue written: a name, an icon, a note. A refusal is thrown: the window says it. */
+  /** An entry of the catalogue written: what the person changed of a name, an icon, a note. A refusal is thrown: the window says it. */
   async saveEntry(entry) {
-    this.engines = (await this.get("/api/engine-catalog/put", { method: "POST", body: entry })).engines;
+    this.engines = await new EngineEntry(this.get).write(entry);
     this.paint();
   }
 

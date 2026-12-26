@@ -9,11 +9,19 @@ fn states(yard: &Yard) -> Vec<String> {
 
 /// A report of machine `box` that names build `cell` as `said`.
 pub(super) fn heard(yard: &Yard, cell: &str, said: Value) {
-    let mut node = said;
-    Coerce::put(&mut node, "id", json!(cell));
+    reported(yard, vec![(cell, said)]);
+}
+
+/// A report of machine `box` that names each of `builds` as it is said.
+pub(super) fn reported(yard: &Yard, builds: Vec<(&str, Value)>) {
+    let named = |(cell, mut node): (&str, Value)| {
+        Coerce::put(&mut node, "id", json!(cell));
+        node
+    };
+    let nodes: Vec<Value> = builds.into_iter().map(named).collect();
     let list = yard.app.admin.change(|doc| Topology::of(doc).hosts()["box"]["installedEngines"].clone());
     let report =
-        json!({"host": {"id": "box", "name": "Box"}, "scoutVersion": "2.80.0", "installedEngines": list, "llamaNodes": [node]});
+        json!({"host": {"id": "box", "name": "Box"}, "scoutVersion": "2.80.0", "installedEngines": list, "llamaNodes": nodes});
     FleetReads::of(&yard.app).record(&report, false).unwrap();
 }
 
@@ -134,6 +142,21 @@ fn a_build_that_did_not_start_is_said_with_why() {
         (json!("cardFull"), json!("no room on the card"))
     );
     assert_eq!(builds[2]["why"], json!({"error": "it did not get ready"}));
+}
+
+/// It fell in a group that did not let its machine bring it back. The machine writes that behind the reason, in English and by numbers: the strip says the reason.
+#[test]
+fn a_fall_in_a_group_is_said_by_its_reason_alone() {
+    let yard = Yard::new("moves-fell-in-group");
+    yard.moved(&[NIGHT]);
+    yard.clock.pass(10);
+    let down = format!("the on-demand group g1 has no place for {NIGHT} now");
+    let refused = json!({"error": down, "key": "onDemandStartAfterFall", "params": {"cell": NIGHT, "group": "g1"}});
+    let note = json!({"count": 1, "at": "t1", "gaveUp": true, "reason": "no such flag", "refused": refused});
+    let words = format!("no such flag — not restarting it: {down}");
+    heard(&yard, NIGHT, json!({"running": false, "phase": "error", "lastError": words, "crash": note}));
+    assert_eq!(states(&yard), ["failed"]);
+    assert_eq!(yard.told()["last"]["builds"][0]["why"], json!({"error": "no such flag"}));
 }
 
 /// A move made in steps counts each build from its own step: what came of the first ones is not forgotten as the last one goes, and what failed on the old

@@ -410,6 +410,8 @@ jobs:
           # The controller's clock as the page counts it, and the board's read that asks with its version (issue #85).
           python3 scripts/test_js_board_clock.py
           python3 scripts/test_js_dialogs.py
+          # The keyboard of the question window: a key held down, Tab, and where it goes with the answer (#772).
+          python3 scripts/test_js_question_keys.py
           python3 scripts/test_confirm_typed_css.py
           # A dialog taller than the screen keeps its buttons: only its long list scrolls (issue #257).
           python3 scripts/test_confirm_dialog_fit_css.py

@@ -93,7 +93,7 @@ export class SystemPage {
 
   say(words) { toast(words); }
   /** A question over the page. It takes the keyboard, and with the answer gives it back to the control it was asked from. */
-  ask(question, options) { return appConfirm(question, { ...options, from: this.keyboard.on }); }
+  ask(question, options) { return appConfirm(question, options); }
 
   /** Hands `text` to the browser as a file: the person decides where it lives, and it is on the machine they sit at. */
   save(name, text) {

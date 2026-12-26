@@ -337,11 +337,12 @@ class Desk {
     this.tab.bind(this.doc, { form: this.form, confirm: (...said) => this.ask(...said), admin: () => this.admin, catalog: this.catalog, write: () => true });
     return this;
   }
-  /** The window of a question: it takes the keyboard, and gives it back to the press that asked where the caller names it (dialogs.js `from`). */
-  async ask(words, { from = null, ...more } = {}) {
+  /** The window of a question: it takes the keyboard, and gives it back where it was (question-keys.js). */
+  async ask(words, more = {}) {
     this.questions.push([words, more]);
+    const { activeElement } = this.doc;
     this.doc.holds = null;
-    from?.focus?.();
+    activeElement.focus();
     return this.yes;
   }
   /** The board's row of a build; null for one the board does not have. */

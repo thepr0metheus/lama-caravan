@@ -6,16 +6,20 @@ import { EngineGroups } from "./engine-groups.js";
 import { t } from "./i18n.js";
 
 export class EngineIdChoices {
-  /** `engines`: the catalog's rows (/api/engine-catalog); `folders`: an engine's id → the versions of it the machines report (EngineInstalled.folders). */
-  constructor({ engines = () => [], folders = () => [] } = {}) { Object.assign(this, { engines, folders }); }
+  /** `engines`: the catalog's rows (/api/engine-catalog); `named`: the engines the IDs of the table name; `folders`: an engine's id → the versions of it the machines
+   *  report (EngineInstalled.folders). */
+  constructor({ engines = () => [], named = () => [], folders = () => [] } = {}) { Object.assign(this, { engines, named, folders }); }
 
-  /** The engines an ID can stand on: the ones added to the caravan (a runner of the registry, a package added by link). With `all`, after them, those it can
-   *  still add: an engine without an engine ID has no row in the table to be added from (#760). */
+  /** The engines an ID can stand on: the ones added to the caravan (a runner of the registry, a package added by link). With `all`, after them, those only an ID of
+   *  the table names (`own`), and those the caravan can still add: an engine without an engine ID has no row in the table to be added from (#760). */
   list({ all = false } = {}) {
     const rows = this.engines().filter((row) => EngineGroups.engine(row)), added = rows.filter((row) => row.added !== false);
     const option = (row) => ({ id: row.id, label: row.added === false ? t("engineIdsNotAdded", { engine: EngineGroups.label(row) }) : EngineGroups.label(row), pin: this.pin(row) });
-    return [...added, ...all ? rows.filter((row) => row.added === false) : []].map(option);
+    return [...added, ...all ? [...this.own().map((id) => ({ id })), ...rows.filter((row) => row.added === false)] : []].map(option);
   }
+
+  /** The engines the catalogue does not have, each of which some ID of the table starts by a launch line of its own. */
+  own() { return [...new Set(this.named())].filter((id) => id && !this.row(id)); }
 
   row(id) { return this.engines().find((row) => row.id === id) || null; }
 
@@ -58,10 +62,12 @@ export class EngineIdForm {
     return form;
   }
 
-  /** The engine chosen: the rule of its version falls to what the engine can say. */
+  /** The engine chosen: the rule of its version falls to what the engine can say. One the catalogue does not have starts by a launch line of its own, and its folder
+   *  is named by it already. */
   pick(choices, engine) {
-    if (engine === EngineIdForm.CUSTOM) {
-      this.custom = true; this.engine = EngineIdForm.CUSTOM; this.kind = "exact"; this.exact = "";
+    if (engine === EngineIdForm.CUSTOM || choices.own().includes(engine)) {
+      this.custom = true; this.engine = engine; this.kind = "exact"; this.exact = "";
+      this.customEngine = engine === EngineIdForm.CUSTOM ? "" : engine;
       return;
     }
     this.custom = false;
@@ -78,14 +84,18 @@ export class EngineIdForm {
     return this.kind === "exact" ? { kind: "exact", value: this.exact } : { kind: this.kind };
   }
 
-  /** The body of a preview or a write. A new ID carries its name and the command to copy; a reassigned one only its engine and version. */
-  body({ withName = false } = {}) {
+  /** The key of a row that is not made yet. A browser whose connection closed with no answer says the request again by itself, and by the key the caravan makes one row
+   *  of the two (#772). */
+  static key() { return `r-${[...crypto.getRandomValues(new Uint8Array(8))].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`; }
+
+  /** The body of a preview or a write. A new ID carries the command to copy, and where it is made (`making`) its name and the key of its row; a reassigned one only its engine and version. */
+  body({ making = false } = {}) {
     const engine = this.custom ? this.customEngine.trim() : this.engine;
     const body = { engine, version: this.version() };
     if (this.custom) body.launch = { command: this.launchCommand.trim(), health: this.launchHealth.trim() || "/health" };
     if (this.number) body.number = this.number;
     else if (this.from) body.copyCommandsFrom = this.from;
-    if (withName) body.name = this.name.trim() || null;
+    if (making) Object.assign(body, { name: this.name.trim() || null, rowId: EngineIdForm.key() });
     return body;
   }
 

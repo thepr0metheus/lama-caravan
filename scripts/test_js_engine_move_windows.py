@@ -48,6 +48,13 @@ PINS = [
            ["Настройки переедут все.", "Перезапустятся на 0.10.0 по очереди (3). Начатые ответы завершатся. Новые запросы подождут."], "Перевести 3 сборки", 0]),
      "Окно открыто на новой версии, все сборки старых версий отмечены; одно имя у двух сборок — рядом стоит, какая это; окно называет число перезапусков и объясняет ожидание"),
 
+    ("move_of_a_silent_machine", "", moving(before="""(c) => { c.build("basalt", "north-7b").silent = "beta-pc"; const [, one, two] = c.engines.basalt.builds; Object.assign(two, { run: false, silent: "beta-pc" }); Object.assign(one, { run: false, fell: true }); }""")
+     + "return [v.rows, v.win.querySelectorAll('.engine-ticks-side.is-lit').length, v.notes]; })()",
+     said([[["+", "north-7b", "машина молчит · 0.8.0"], ["+", "harbor-12b c331a", "не запустилась · 0.8.0"], ["+", "harbor-12b c332a", "машина молчит · 0.8.0"]], 0,
+           ["Настройки переедут все.", "Перезапустятся на 0.10.0 по очереди (1). Начатые ответы завершатся. Новые запросы подождут.",
+            "Нет ответа: beta-pc. Когда ответ придёт, сборки, которые там ещё работают, перезапустятся на 0.10.0 (1)."]]),
+     "Машина молчит: сборка не названа работающей, и перезапуск обещан, только когда машина ответит. Сборку, которая не запустилась, перевод запускает: она в числе перезапусков"),
+
     ("move_from_two_versions", "", moving("ik-llama-cpp") + "return [v.choices, v.rows, v.notes, v.deed]; })()",
      said([["> 23.12 · E35 · новая", "22.12 · E29", "t0002 · E30"], [["+", "quartz-9b", "t0002"], ["+", "quartz-20b", "22.12"]],
            ["Настройки переедут все. Доступных настроек станет 34, было 31 и 2.", "23.12 заработает со следующего запуска."], "Перевести 2 сборки"]),
@@ -401,6 +408,22 @@ PINS = [
         }
         return result; })()""", said([["0.12.0",False,True],["c330a"]]*2),
      "После появления 0.12.0 прежний перевод на 0.10.0 можно вернуть и после отказа, и во время ожидания ответа"),
+
+    ("restart_of_a_silent_machine", "", """await (async () => {
+        const v = await Visit.open(); await v.moved("basalt"); const ages = v.page.moves.of("basalt"), out = [];
+        for (const silent of [false, true]) out.push(["queued", "draining", "stopping", "starting", "loading"].filter((phase) => {
+          ages.restarts = [{ ...ages.last.builds[0], to: ages.last.to, phase, silent }]; v.page.moves.paint();
+          return v.line("basalt").querySelector('[data-engine-moves-act="undoRestart"]'); }));
+        out.push(v.says("basalt").slice(0, 2)); await v.press("undoRestart", "basalt"); return [...out, v.calls.at(-1)[0], v.calls.at(-1)[1].cells]; })()""",
+     said([["queued", "draining"], ["queued", "draining", "stopping", "starting", "loading"],
+           ["Basalt · Машина не отвечает. Перезапуск north-7b на 0.10.0 продолжится, когда она ответит", ["Вернуть её на 0.8.0", "Удалить старые версии…"]], "engine-moves/back", ["c330a"]]),
+     "Машина замолчала посреди перезапуска: вернуть сборку можно на любом его шаге. Пока машина отвечает, начатую остановку доводят до конца"),
+
+    ("restart_of_two_alike", "", """await (async () => {
+        const v = await Visit.open(); await v.moved("basalt"); const ages = v.page.moves.of("basalt");
+        return ["harbor-12b", "harbor-12b (c331a)"].map((name) => { ages.restarts = [{ cellId: "c331a", name, to: ages.last.to, phase: "loading" }]; v.page.moves.paint(); return v.words("basalt"); }); })()""",
+     said(["Basalt · Перезапускаем harbor-12b (c331a) на 0.10.0"] * 2),
+     "Две сборки с одним именем: строка называет ячейку один раз — и когда Караван сказал одно имя, и когда сказал имя с ячейкой"),
 
     ("restart_progress", "", """await (async () => {
         const v = await Visit.open(); await v.moved("basalt");

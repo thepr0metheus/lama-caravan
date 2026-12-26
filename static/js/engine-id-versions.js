@@ -44,7 +44,7 @@ export class EngineIdVersions {
   said(ages) {
     const { moves, installed } = this, said = moves.coming ? [escapeHtml(t("engineMovesReading"))] : [];
     if (moves.error) said.push(IsolatedWords.html("engineMovesUnread", { why: this.strip.words.why(moves.error) }));
-    if (installed.state === "failed") said.push(escapeHtml(`${t("enginesMachinesUnread")} ${installed.error}`));
+    if (installed.state === "failed") said.push(installed.unreadHtml());
     const silent = installed.machines.filter((machine) => machine.cells !== false && !Array.isArray(machine.installed)).map((machine) => machine.name || machine.hostId);
     if (silent.length) said.push(IsolatedWords.html("engineMovesNamed", { names: silent, why: t("enginesVerSilent") }));
     const answer = ages && !ages.kind ? this.strip.answer(ages) : "";

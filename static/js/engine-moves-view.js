@@ -138,7 +138,8 @@ export class EngineMovesView {
       const name = EngineMovesWords.build(ages, job);
       says.push(say(key, { engine, name, version: ages.short(job.to.version) }));
       const [back] = ages.restartBack([job]);
-      if (back && ["queued", "draining"].includes(job.phase)) {
+      // Before its stop, and after it too where the machine is silent: that restart may never end, and the start it owes goes to the version the build is put back on.
+      if (back && (job.silent || ["queued", "draining"].includes(job.phase))) {
         const version = ages.short(back.from.version);
         acts.push(["undoRestart", refused ? "plain" : "main", IsolatedWords.text(refused ? "engineRestartBackNamed" : "engineMovesBackOne", { name, version })]);
       }
@@ -172,12 +173,12 @@ export class EngineMovesView {
   }
 
   moved(ages, engine, say) {
-    const { to, builds, started, back, rest } = ages.moved, figure = (n) => Counting.of(lang).figure(n);
+    const { to, builds, started, back, rest, follow } = ages.moved, figure = (n) => Counting.of(lang).figure(n);
     const says = [say("engineMovesDone", { engine, to: ages.short(to), started: figure(started.length), all: figure(builds.length) }, { n: builds.length })];
     if (rest.length) says.push(say("engineMovesRest", { versions: this.versionsOf(ages, rest), n: figure(rest.length) }));
     return { tone: "good", says: [...says, ...this.others(ages, say)],
       acts: [back.length && ["back", "plain", back.length < builds.length ? t("engineMovesBackSome", { n: back.length }) : t("engineMovesBack")],
-             rest.length && ages.newest && ["rest", "plain", t("engineMovesOpenRest")], this.removal(ages)] };
+             rest.length && follow && ["rest", "plain", t("engineMovesOpenRest")], this.removal(ages)] };
   }
 
   /** The builds of the last move the line does not count, or cannot put back, by name. */

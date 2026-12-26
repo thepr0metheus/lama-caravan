@@ -272,7 +272,7 @@ impl SystemRoutes {
         Ok(())
     }
 
-    /// A refusal here is an answer of 200, as the panel reads it.
+    /// A refusal here is an answer of 200, as the panel reads it, with the key of its words where it has one (#772).
     fn settings_import(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         let Some(bundle) = body.get("bundle").filter(|bundle| bundle.is_object()) else {
             h.ok(&json!({"ok": false, "error": "no settings bundle in the request"}));
@@ -290,7 +290,11 @@ impl SystemRoutes {
         };
         match done {
             Ok(answer) => h.ok(&answer),
-            Err(error) => h.ok(&json!({"ok": false, "error": error.message})),
+            Err(error) => {
+                let mut refused = json!({"ok": false});
+                Coerce::extend(&mut refused, &error.answer());
+                h.ok(&refused);
+            }
         }
         Ok(())
     }

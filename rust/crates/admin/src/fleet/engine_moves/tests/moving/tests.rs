@@ -20,7 +20,7 @@ fn a_preview_says_what_each_build_loses_and_repeats_and_writes_nothing() {
     });
     let (before, writes) = (yard.text(), yard.writes());
     let said = plan(&yard);
-    let build = |cell: &str, name: &str, from: Value| json!({"cellId": cell, "hostId": "box", "name": name, "from": from, "running": false, "cardFit": null, "lost": [], "woken": [], "same": null, "refused": null});
+    let build = |cell: &str, name: &str, from: Value| json!({"cellId": cell, "hostId": "box", "name": name, "from": from, "running": false, "silent": null, "starts": false, "cardFit": null, "lost": [], "woken": [], "same": null, "refused": null});
     let mut night = build(NIGHT, "Night shift", Yard::seen("E1", "0.8.0"));
     night["lost"] = json!([{"alias": "u-kv", "name": "KV kind", "value": "q8_0", "known": false}]);
     let mut day = build(DAY, "Day shift", Yard::seen("E1", "0.8.0"));
@@ -31,6 +31,16 @@ fn a_preview_says_what_each_build_loses_and_repeats_and_writes_nothing() {
     assert_eq!(said, json!({"ok": true, "engine": "sierra", "to": to, "takesSettings": true, "builds": [night, day, dawn]}));
     assert_eq!(yard.text(), before);
     assert_eq!(yard.writes(), writes);
+}
+
+/// What a silent machine runs is not known, and nothing starts there: the window of the move says that, and not what it would restart (#772).
+#[test]
+fn a_preview_names_the_machine_that_is_silent() {
+    let yard = Yard::new("moves-preview-silent");
+    let silent = || plan(&yard)["builds"].as_array().unwrap().iter().map(|row| row["silent"].clone()).collect::<Vec<_>>();
+    assert_eq!(silent(), [Value::Null, Value::Null, Value::Null]);
+    yard.clock.pass(yard.app.paths.host_report_ttl as u64 + 1);
+    assert_eq!(silent(), ["Box", "Box", "Box"]);
 }
 
 /// Attention point 1: 3 builds in one write, each with the settings the new version takes. Nothing else of the document changes.

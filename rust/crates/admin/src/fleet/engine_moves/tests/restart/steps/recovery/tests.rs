@@ -16,18 +16,18 @@ fn a_stop_with_no_reply_is_retried_without_preparing_the_dying_process_again() {
     let mut machine = Machine::new();
     machine.stop_error = Some(AppError::with_status("no reply", 502));
     yard.stopping(&machine);
-    assert_eq!(yard.job().phase, "stopping");
+    assert_eq!(yard.job().phase.word(), "stopping");
     assert!(yard.moves().held(NIGHT));
-    machine.prepare_error = true;
+    machine.prepare_error = Some(AppError::new("no file"));
     machine.stop_error = None;
     yard.stopping(&machine);
     assert_eq!(machine.count(), (2, 0));
-    assert_eq!(yard.job().phase, "starting");
+    assert_eq!(yard.job().phase.word(), "starting");
     yard.stopped();
     yard.clock.pass(4);
     yard.reboot(&machine);
     assert_eq!(machine.count(), (2, 1));
-    assert_eq!(yard.job().phase, "loading");
+    assert_eq!(yard.job().phase.word(), "loading");
 }
 
 #[test]
@@ -38,7 +38,7 @@ fn a_surviving_process_is_left_alone_only_after_the_last_stop_has_had_time_to_fi
     machine.stop_error = Some(AppError::with_status("no reply", 502));
     for _ in 0..3 {
         yard.stopping(&machine);
-        assert_eq!(yard.job().phase, "stopping");
+        assert_eq!(yard.job().phase.word(), "stopping");
         yard.clock.pass(1);
     }
     yard.clock.pass(13);
@@ -47,7 +47,7 @@ fn a_surviving_process_is_left_alone_only_after_the_last_stop_has_had_time_to_fi
     yard.clock.pass(2);
     yard.stopping(&machine);
     assert_eq!(machine.count(), (3, 0));
-    assert_eq!(yard.job().phase, "stayed");
+    assert_eq!(yard.job().phase.word(), "stayed");
     assert_eq!(yard.job().why.unwrap()["error"], "no reply");
     assert!(!yard.moves().held(NIGHT));
 }
@@ -70,14 +70,14 @@ fn a_saved_id_or_reassigned_row_after_the_stop_starts_the_current_version() {
         }
         let machine = Machine::new();
         for _ in 0..3 {
-            if yard.job().phase == "loading" {
+            if yard.job().phase.word() == "loading" {
                 break;
             }
             yard.reboot(&machine);
         }
         let job = yard.job();
         assert_eq!(machine.count(), (0, 1), "{cause}");
-        assert_eq!(job.phase, "loading");
+        assert_eq!(job.phase.word(), "loading");
         if cause == "host" {
             assert_eq!(job.host, "other");
         } else {
@@ -91,7 +91,7 @@ fn an_edit_while_the_stop_is_being_saved_keeps_the_obligation_until_deletion() {
     let yard = Yard::to_start("stop-write");
     yard.put_on(NIGHT, "E3");
     yard.phase("starting");
-    assert_eq!(yard.job().phase, "starting");
+    assert_eq!(yard.job().phase.word(), "starting");
     yard.change(NIGHT, |slot| *slot = Value::Null);
     yard.reboot(&Machine::new());
     assert!(yard.told()["restarts"].is_null());
@@ -105,12 +105,12 @@ fn a_refusal_after_a_saved_change_is_shown_instead_of_dropping_the_job() {
     let mut machine = Machine::new();
     machine.start_error = Some("missing version");
     for _ in 0..3 {
-        if yard.job().phase == "failed" {
+        if yard.job().phase.word() == "failed" {
             break;
         }
         yard.reboot(&machine);
     }
-    assert_eq!(yard.job().phase, "failed");
+    assert_eq!(yard.job().phase.word(), "failed");
     assert_eq!(yard.job().why.unwrap()["error"], "missing version");
 }
 
@@ -144,10 +144,10 @@ fn the_drain_uses_the_copy_still_answering_under_the_previous_name() {
         let machine = Machine::new();
         let mut seen = BTreeMap::from([(NIGHT.to_string(), 4998.)]);
         yard.step(&machine, &mut seen);
-        assert_eq!(yard.job().phase, "draining");
+        assert_eq!(yard.job().phase.word(), "draining");
         yard.clear_demand();
         yard.step(&machine, &mut seen);
-        assert_eq!(yard.job().phase, "stopping");
+        assert_eq!(yard.job().phase.word(), "stopping");
     }
 }
 
@@ -157,7 +157,7 @@ fn a_cell_that_lost_its_engine_after_the_stop_keeps_a_visible_failure() {
     yard.phase("starting");
     yard.put_on(NIGHT, "E99");
     yard.reboot(&Machine::new());
-    assert_eq!(yard.job().phase, "failed");
+    assert_eq!(yard.job().phase.word(), "failed");
     assert_eq!(yard.job().why.unwrap()["key"], "engineMoveWinIdGone");
 }
 
@@ -169,7 +169,7 @@ fn a_start_accepted_on_a_changed_id_is_not_stopped_again_after_a_reboot() {
     heard(&yard, NIGHT, json!({"running":true,"phase":"running","loading":true,"pid":55}));
     let machine = Machine::new();
     yard.reboot(&machine);
-    assert_eq!(yard.job().phase, "loading");
+    assert_eq!(yard.job().phase.word(), "loading");
     assert_eq!(machine.count(), (0, 0));
 }
 

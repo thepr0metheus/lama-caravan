@@ -178,10 +178,14 @@ export class EngineMoveWindow extends EngineTicksWindow {
       + (sure.length > 1 ? this.allHtml({ words, on, all: sure.length }) : "") + list(sure);
   }
 
+  /** What a build does now, beside its version. Of a silent machine nobody knows it, whatever that one said last; `starts`: the caravan stopped it on its version, and it
+   *  did not start (#772). */
+  static does({ running, silent, starts }) { return silent ? "pbRowSilent" : running ? "engineMoveWinRuns" : starts ? "launchPowerFailed" : ""; }
+
   buildHtml(build) {
-    const { name, cell } = this.ages.called(build), version = `<bdi>${escapeHtml(this.short(build.version))}</bdi>`;
+    const { name, cell } = this.ages.called(build), version = `<bdi>${escapeHtml(this.short(build.version))}</bdi>`, does = EngineMoveWindow.does(build);
     return this.rowHtml({ key: build.cellId, ticked: this.ticks.has(build.cellId), off: !!build.refused, state: build.refused ? "refused" : build.doubt ? "doubt" : "sure", hidden: !this.found(build),
-      name: `<bdi>${escapeHtml(name)}</bdi>${cell ? ` <small>${escapeHtml(cell)}</small>` : ""}`, side: build.running ? `${escapeHtml(t("engineMoveWinRuns"))} · ${version}` : version, lit: build.running, why: this.whys(build), news: this.news(build) });
+      name: `<bdi>${escapeHtml(name)}</bdi>${cell ? ` <small>${escapeHtml(cell)}</small>` : ""}`, side: does ? `${escapeHtml(t(does))} · ${version}` : version, lit: build.running && !build.silent, why: this.whys(build), news: this.news(build) });
   }
 
   /** What begins to act on the new version: each setting the old one made nothing of. */
@@ -211,7 +215,7 @@ export class EngineMoveWindow extends EngineTicksWindow {
 
   notes() {
     const { ticked } = this, version = this.short(this.to.version), count = (test) => ticked.filter(test).length, notes = [];
-    const losing = count((build) => build.lost.length), runs = ticked.filter((build) => build.running), grouped = count((build) => !build.running && build.cardFit && !EngineMoveWindow.nowhere(build));
+    const losing = count((build) => build.lost.length), runs = ticked.filter((build) => (build.running || build.starts) && !build.silent), unheard = ticked.filter((build) => build.running && build.silent), grouped = count((build) => !build.running && build.cardFit && !EngineMoveWindow.nowhere(build));
     const commands = (number) => Number(this.ids.row(number)?.commands) || 0, to = commands(this.to.number);
     const was = [...new Set(ticked.map((build) => commands(build.from.number)))].filter((n) => n < to).sort((a, b) => b - a);
     if (losing) notes.push([escapeHtml(t("engineMoveWinLose", { n: losing })), true]);
@@ -220,6 +224,7 @@ export class EngineMoveWindow extends EngineTicksWindow {
     const waking = count((build) => build.woken.length);
     if (waking) notes.push([IsolatedWords.html("engineRestartWakes", { n: waking })]);
     notes.push([runs.length ? IsolatedWords.html("engineMoveWinRunsOn", { version, n: runs.length }) : IsolatedWords.html("engineMoveWinNext", { version })]);
+    if (unheard.length) notes.push([IsolatedWords.html("engineMoveWinUnheard", { machines: [...new Set(unheard.map((build) => build.silent))], version }, { n: unheard.length })]);
     if (grouped) notes.push([IsolatedWords.html("engineMoveWinGrouped", { version }, { n: grouped })]);
     return notes;
   }

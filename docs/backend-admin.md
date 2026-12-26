@@ -149,9 +149,10 @@ that is over:
 It is over when a start reads the file, or when a settings file is loaded on the System page (`Store::replace`). That load is the one write over the
 file, and it keeps the file beside first (`Unreadable::keep`, `<stem>.json.unreadable-<stamp>`; a file that is not given to read gets that name as a
 second one, `keep_name`), in the writers' turn: of two loads at once the second finds nothing left to keep. What refuses a load refuses it before
-anything is written: a file that cannot be kept, a section its file cannot take (`SettingsBundle::validate`), a passphrase or accounts that do not open
-(`Credentials`). A settings file without `admin-state` brings the rest and ends nothing: the answer names it in `stillUnread`. The secrets a file made without
-them leaves empty are named in `emptied`; the token of the settings nobody read is one, for the caravan has no value of it to put back. Until
+anything is written: a file that cannot be kept, a section its file cannot take (`SettingsBundle::validate`), a last move of an engine's builds that does
+not read (`EngineMoves::reads`, #772), a passphrase or accounts that do not open (`Credentials`). A settings file without `admin-state` brings the rest
+and ends nothing: the answer names it in `stillUnread`. The secrets a file made without them leaves empty are named in `emptied`; the token of the settings
+nobody read is one, for the caravan has no value of it to put back. Until
 2026-12-25 a file that did not read was an empty document, and the first write, within seconds of the start, put that document over every assembly,
 alias and group. A release of before that day still does so: [operations.md](operations.md), "Rollback".
 Owns: `admin_state` (in-memory), `admin.json` on disk.
@@ -1613,7 +1614,7 @@ includes `missing N bytes` after eligible copies.
 | A file of the same size, with the validator written down as the copy came | An ordinary copy: the library can give it again |
 | A file of the same size, with another validator or none written down | The bytes decide. The first 32 MiB are compared at once, the rest when the copy's turn comes. The same bytes: an ordinary copy, and a start writes the new validator down. Others: the library replaced it |
 | A file of another size | The library replaced it. The head `X-Caravan-Unpaired` says the word on it |
-| 404 with a JSON body | No library has the file. `unpaired` says the word on the copy, `neededBy` the assemblies it stays for |
+| 404 with a JSON body | No library has the file. `unpaired` says the word on the copy, `neededBy` the assemblies it stays for, and `legacy` where the controller's own launch config needs it |
 | An empty 404, a refusal, no word or an unknown one, silence | Nobody can tell: the copy stays |
 
 The word is the controller's (`models/unpaired.rs`), which sees every library and every saved assembly:
@@ -3099,6 +3100,9 @@ the group as well: until the assembly has stopped, its card is not free, and the
 The switch also skips a group reserved for an engine restart (#767). Creation and addition check for a restart under the membership lock
 before asking for copies and again before writing the group. A press gets 409 `engineRestartBusy`. A pending join keeps its row and
 its copies for the next pass. Removal and deletion check before changing the document or asking the machine to stop or release anything.
+A restart on a machine that went silent may never end, and does not hold a person's word that takes from the group (`EngineMoves::lets_go`, #772): the group
+is switched off or deleted, an assembly leaves it. The first and the last of these drop that restart in the same write (`put_off`): what a person put
+off does not start by itself once the machine answers. An assembly of a deleted group is still owed the start its restart began with.
 A restart takes no assembly turn. Once it owns its place it never waits for the membership lock while ordering a start against a manual stop.
 
 **Who leaves** (`leaving.rs`). `Leaving` says what it does to the machine: `Stops` the assembly there, `Kept` — it is gone from that machine, and no stop is sent —,

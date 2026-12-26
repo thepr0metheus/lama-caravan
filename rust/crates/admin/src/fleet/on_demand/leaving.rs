@@ -16,6 +16,7 @@ use super::hands::ScoutHands;
 use super::pending::{Pending, Stands};
 use crate::app::App;
 use crate::domain::on_demand::OnDemandGroup;
+use crate::fleet::engine_moves::{EngineMoves, PersonsWord};
 use crate::fleet::server_cells::ServerCells;
 use crate::fleet::start::ScoutStart;
 use crate::store::base::Document;
@@ -53,14 +54,18 @@ impl OnDemandGroups<'_> {
     /// The record of the group `id` out of the document, and its swap out of the switch's memory, between two of its passes. Those that waited to
     /// join it wait for nobody any more: they come with the record. Whoever would read of a refusal reads that there is no group.
     fn drop_group(&self, id: &str) -> Result<Option<(Value, Vec<String>)>, AppError> {
-        let _membership = self.accept_restarts(Some(id), [])?;
+        let _membership = self.accept_leaving(id, None)?;
         // Pending members are not in the group yet. Deleting it would release their files too.
         for row in self.app.admin.read(Pending::all).into_iter().filter(|row| row.joins(id)) {
-            crate::fleet::engine_moves::EngineMoves::of(self.app).accept_cell(&row.cell)?;
+            EngineMoves::of(self.app).lets_go(id, Some(&row.cell))?;
         }
         let gone = self.app.admin.saving(|doc| {
             let groups = doc.get_mut("topology").and_then(|topology| topology.get_mut(Self::SECTION));
             let record = groups.and_then(Value::as_object_mut).and_then(|groups| groups.shift_remove(id))?;
+            // A record that names no assembly says it in the answer (`delete`).
+            if let Ok((_, cells)) = OnDemandGroup::named(&record) {
+                EngineMoves::heard(doc, &cells, PersonsWord::DeleteGroup);
+            }
             Some((record, Pending::take_all(doc, id)))
         });
         if gone.is_some() {
@@ -95,7 +100,7 @@ impl OnDemandGroups<'_> {
     /// The assembly `cell` out of the record of the group `id`, or out of those that wait to join it, between two passes of the switch: the group
     /// without it, and what that does to its machine. Only one that waits, or was refused, where `waiting` says so.
     fn leave(&self, id: &str, cell: &str, waiting: bool) -> Result<(OnDemandGroup, Leaving), AppError> {
-        let _membership = self.accept_restarts(Some(id), [cell])?;
+        let _membership = self.accept_leaving(id, Some(cell))?;
         let left = self.app.admin.saving(|doc| {
             let kept = Kept::of(&*doc);
             let mut group = kept.group(id)?;
@@ -113,6 +118,7 @@ impl OnDemandGroups<'_> {
             group.cells.retain(|other| other != cell);
             Self::put(doc, &group);
             Pending::take(doc, cell);
+            EngineMoves::heard(doc, &[cell.to_string()], PersonsWord::PutOff);
             // The card its group put it on is the group's word: out of the group, it starts as its settings say (issue #317).
             if let Some(slot) = Topology::of(doc).find_slot(cell) {
                 Coerce::take(slot, Self::PLACED);

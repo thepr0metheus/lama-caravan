@@ -3,7 +3,7 @@
 // role. The same window gives a free role its first alias, and clears a role (to nobody). The window asks the controller before it moves
 // (POST /api/aliases/role/preview) and writes after (POST /api/aliases/role); it decides no rule of the role itself.
 import { AliasCatalog } from "./alias-catalog.js";
-import { AliasRefusal } from "./alias-refusal.js";
+import { AliasRefusal, ReadingRefusal } from "./alias-refusal.js";
 import { Button } from "./ui-parts.js";
 import { t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
@@ -85,7 +85,7 @@ export class AliasRoleDialog {
       const answer = await this.write("/api/aliases/role/preview", { role: this.role, to: asked === "-" ? null : asked });
       if (this.to !== asked) return;
       this.preview = answer;
-    } catch (error) { if (this.to !== asked) return; this.refusal = new AliasRefusal(error).html(); }
+    } catch (error) { if (this.to !== asked) return; this.refusal = new ReadingRefusal(error).html(); }
     this.repaint();
   }
 

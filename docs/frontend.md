@@ -474,7 +474,8 @@ A copy that goes by its turn has no reason beside it. A word the page does not k
 The answer stays by the button while it is true (#772). The free space moves with every report of the machine, so the page weighs the answer
 against each one (`DiskOutcome.holds`): the figures are of the disk as it is now, and the answer goes when the room that lacks takes other copies,
 when a copy of either folder changes (`ShelfGroup.standing`) or when the selection asks for something else. An assembly a copy stays for is said by
-its name (`CellName.ofMark`), with its machine for one of another machine.
+its name (`CellName.ofMark`), with its machine for one of another machine. The controller's own launch config, which the controller marks `legacy`
+among them, is no assembly and is said in words of its own (`ModelOwners`, model-owners.js).
 `ShelfGroup` indexes file facts within one group. A process using any of its files marks that copy as active.
 The group's `inUse` protects a requested copy from deletion even when a different shelf serves the process.
 Only older reports without per-file facts use the group flag for both roles. Keep the focused copy by shelf and name on reorder.
@@ -1049,11 +1050,11 @@ The head of a machine's page — variant В «Карта памяти» of the s
   A saved assembly's card (`EngineStage.savedHtml`) has up to three parts: the versions of its engine on its machine, its own said so — only where
   there are two or more, and seen, not picked —; the note on the engine (`LaunchWorkspace.enginePart`: the owner's, or the engine's own description
   under its own name, or that none was added), written in the box the model's texts use, by an administrator — it is kept with the engine's entry of the
-  catalog, which an engine the registry lacks is read from (`EngineNote.rows`), and a save sends the entry's name back as it is
-  (`EngineStep.writeNote`). A catalog not read is no «not added» (`EngineNote.unread`, issue #772): the note of such an engine then says that it is
-  being read or could not be, and offers nothing to write, for a box opened empty was saved over the owner's note; a save made before the catalog
-  came asks for it first and sends nothing without it, or the engine got its id for a name. A page come back into view asks again for what it
-  could not read —; and how the engine is changed
+  catalog, which an engine the registry lacks is read from (`EngineNote.rows`), and a save keeps the name the entry has by then
+  (`EngineStep.writeNote`, `EngineEntry`): the catalog is asked for before every save, and one that does not come sends nothing. A catalog not read is
+  no «not added» (`EngineNote.unread`, issue #772): the note of such an engine then says that it is being read or could not be, and offers nothing to
+  write, for a box opened empty was saved over the owner's note. A page come back into view asks again for what it could not read —; and how the engine
+  is changed
   (stage-change.js `StageChange`, the Quant step's too: the step hands in the heading, the two switches say the rest). Its words are
   the state's: stopped — release the lock, the assembly opens as a draft; running, starting, stopping, not answering, waiting for a retry, state
   unknown — what has to end first; failed, or a place kept for one — that it is changed in «Settings». «Stop» stands only where the power switch's
@@ -1307,16 +1308,30 @@ box changes; a late answer about a dialog that is gone settles nothing. `opts.ex
 example: Tab does not take it. The settle holds the gate as it holds the typed words, so no key or call gets past it.
 The window of a page that opens such a prompt carries the line `#confirmInputWhy` (the board, /routing, /models): without it a refusal is not seen (#758).
 
-A dialog takes the keyboard. `opts.from` names the press it was asked from: with the answer, yes or no, the keyboard is back on that press, or, where the page was
-drawn meanwhile, on the one of the same `data-t` and `data-t-id`, and the page scrolls nowhere for it (issue #676: after «Stop» the next press is of the same toggle).
-Only where the press had the keyboard when the dialog opened. A dialog that names none leaves the keyboard where it falls: at the top of the page. An assembly's
-«Start» and «Stop» name theirs (`bindServerSlotControls`).
+A dialog takes the keyboard and gives it back with the answer, by itself: no caller names its press (`question-keys.js`, below).
 
 `appConfirm` with `opts.notice` has nothing to answer: «Cancel» is hidden and one button stands (#762: which files of a deletion stayed, and why).
 The settle shows «Cancel» again.
 
-- Owns: the pending-dialog resolver, the pressed choice, the ticks, the typed words, the prompt's gate and the press the open dialog was asked from.
+- Owns: the pending-dialog resolver, the pressed choice, the ticks, the typed words and the prompt's gate.
 - Key exports: `appConfirm`, `appConfirmChoice`, `appConfirmChecks`, `appConfirmTyped`, `appPrompt`.
+
+## question-keys.js
+
+`QuestionKeys`: the keyboard of the question window, one object for the page (issue #772; before it 7 questions of 64 gave the keyboard back, each by the press its
+caller named).
+
+- The answer, yes or no, puts the keyboard where it was when the question opened: on the same element; where the page was drawn meanwhile, on the one of the same
+  `data-t` and `data-t-id`; for an item of a «⋯» menu that closed since, on the menu's button (`UiMenus.buttonOver`). The page scrolls nowhere for it. A question over a
+  question gives it back to where the first one took it from. Where nothing had the keyboard, or its element is gone, the window gives it to nobody.
+- Tab and Shift+Tab go round in the window: its controls that can be pressed, and a text or a list of files longer than its place, which the arrows scroll. The page
+  under the window is covered, and nothing of it can be pressed unseen.
+- A key held down through the opening of a question or its answer is one press. The browser repeats a held key (`event.repeat`), so Enter held on «Start» for half a
+  second opened the question and answered it. Now what a held key repeats presses nothing, in the window or on the page, till the key goes down anew. A key that
+  went down in the window repeats as usual: Backspace in a prompt.
+
+The openers that write the window's fields by themselves (restore-build-window.js, topology-dnd.js, canvas.js) do not move the keyboard into the window: Tab brings it there,
+and the answer gives it back. Pinned by `scripts/test_js_question_keys.py`; with the keys of a real browser, by `scripts/test_js_engine_rows_chrome.py`.
 
 ## dialog-llamas.js
 
@@ -2686,8 +2701,9 @@ engine is in the row of its engine ID, opened.
   (`/api/state`: its runners tell an engine that has a server of its own from the rest), then the list of IDs with the strip over it and what the
   machines have installed. It has one painter, `paint()`: whatever moved, the block is written over itself where it stands (`InPlace`,
   in-place.js), so an opened row, the keyboard, the words in the search and a press under the mouse outlive it. A control drawn shut or anew gets
-  the keyboard back (`PageFocus`); one that is gone leaves it to the arrow of its row. The address `?engine=<id>` opens the first row of that
-  engine, once; the name of an engine with no row goes to the search, which says that it found nothing. Another language of the page draws it anew.
+  the keyboard back (`PageFocus`); one that is gone leaves it to the arrow of its row. The address `?engine=<id>` opens one row of that engine,
+  once: the one most of its builds are on, or else the newest version's (`EngineIds.rowOf`, #772); the name of an engine with no row goes to the
+  search, which says that it found nothing. Another language of the page draws it anew.
 - `EngineIdDetail` — what a row holds opened: the note on the engine whole, its server, the row's own launch, the versions, and one line of the
   rest — the jobs, the licence, the source, the way to `/params?engine=<id>`. Each is an `EngineRowPart` (engine-row-part.js); one with nothing to
   say is not there. A person who may not write sees the same with no button that writes.
@@ -2710,14 +2726,17 @@ engine is in the row of its engine ID, opened.
   (`popover`), so it moves nothing and no edge cuts it. Escape, a press and a scroll put it away. A finger has no hover: there the note is read in
   the opened row.
 - `EngineIdFind` — the one search: a number typed whole, a name, a version, a job, a word of the note. A row found by the note alone shows the
-  piece of the note it was found by. While a search picks the rows none can be dragged.
-- `EngineEditWindow` — the engine's name, its icon (`EngineIconField`) and the owner's note, one entry of the catalogue for all its versions
-  (`POST /api/engine-catalog/put`).
+  piece of the note it was found by: every word of the search is marked, and where they stand in several lines of the note, each of those lines (#772). While a search picks
+  the rows none can be dragged. The page keeps the room of its scrollbar (`scrollbar-gutter`): a search that makes it short moves nothing under the hand.
+- `EngineEditWindow` — the engine's name, its icon (`EngineIconField`) and the owner's note, one entry of the catalogue for all its versions. A save sends
+  what the person changed and nothing else: the rest may have been changed in another window while this one stood open (#772).
+- `EngineEntry` (engine-entry.js) — the entry written (`POST /api/engine-catalog/put`), for this window and for the machine page's Engine ID step. The caravan wants
+  a name in every entry: one the person did not change is read anew right before the write. Where it does not read, nothing is written, and the page says so (#772).
 - `EngineAdding` — the consent to a licence (`POST /api/engines/add`), asked in the same words by the opened row of an engine that is not added
   and by the window «＋ Engine ID», which offers such engines last.
 - `EngineInstalled` — what every machine says it has installed from the engines' packages (`GET /api/engines/installed`): `machines`, and
-  `folders(id)` — the versions of an engine, each with its machine, state, error and source. A reading that failed keeps its reason in the words of the page
-  (`errorWords`); an answer with no list of machines has no reason to say.
+  `folders(id)` — the versions of an engine, each with its machine, state, error and source. A reading that failed keeps the machines read before it and is asked
+  again by itself every 15 s while the page is looked at (#772). Its reason stands in the line where the page has words for it; a sentence in English is for the hover.
 - `EngineStanding` — `runsAs(node, id)`: what a start of an engine runs as on a machine, for the words of a load that failed (library-lack.js).
 - `EngineGate` (engine-gate.js, issues #223 and #760) — which engines a new assembly is not offered, read off the controller's `engineGate` of
   the board's host (rust `EngineGate`, the one rule, the same on every machine): a package added by link that no engine ID names. No other engine
@@ -4685,6 +4704,8 @@ goes through `POST /api/aliases/{put,move,remove,role,role/preview,ready}` and `
 - `AliasWindow` (alias-window.js) with `AliasRoleDialog` («Pass the role on») and `AliasEngineWindow` (behind «＋» of the tabs).
 - `AliasRefusal` (alias-refusal.js) — the controller's English refusals (they carry no `key`) said in the screen's language; an unknown one is
   said by one general sentence and its English words stay in the hover (bug #494). `html()` says the side the sentence is read from (`dir="auto"`).
+  Where nobody answered — the way there broke, a gateway answered instead (`unanswered`) — it is not called a refusal of the controller (#772): `AliasRefusal`, a write
+  on /params, and `EngineIdRefusal`, a write of an engine ID, say that the change may have been saved and where to look; `ReadingRefusal`, a preview or a reading, says to ask again.
 - `EngineIdLabel` (engine-id-label.js) — «E2 · probe», and «E1» when it has no name; the engines page draws the same.
 
 Words: `params*` and `aliasRoles.*` (six languages). Hooks: `alias-*`, `params-strip`, `params-eid*` (docs/testability.md). Tests:
@@ -6793,14 +6814,16 @@ writes of #648 (`preview`, `put`, `remove`, `order`); the page makes no other ro
 - `EngineIds` — the list as read, `state` (`asking` / `read` / `failed`: a list not read is never an empty list), the rows
   a person opened and the words of the search, the order a drop gives (a whole permutation, written at once), and `write(path, body)` that returns `{done, error}`: the refusal is the
   caller's to say — a window says its own, the block keeps only the order's. The list is read again after a write whatever came of it: it
-  may have changed meanwhile, and a write that got no answer may have been done.
+  may have changed meanwhile, and a write that got no answer may have been done. `inTurn` is the same write once the one on its way is over (#772): a second row dragged
+  at once, a press in the table and the adapter's files of «Launch…» wait for their turn, and the order is counted then, from the rows as they are.
 - `EngineIdsView` — the table: grip, the arrow that opens the row (`EngineIdDetail`, above), number and name (`EngineIdLabel`), engine, version with its rule, assemblies, commands, machines without
   the version, and for an administrator «Name…», «Reassign…», «Delete»; folds; reading, failed and empty say so.
 - `EngineIdWindows` — the windows, each one native dialog (`AliasWindow`): «＋ Engine ID», «Reassign…» (both ask `preview` before they write and
-  draw «What moves»: was → becomes, assemblies, commands, the warning when the engine changes, machines without the version), «Name…» and
+  draw «What moves»: was → becomes, assemblies, commands, the warning when the engine changes, machines without the version; nothing to say, and there is no
+  block: a new ID of an engine with no version), «Name…» and
   «Delete» (a refusal that names the assemblies the ID holds, else one question; of an engine's last ID it says how many version folders stay, on which
   machines, and that «＋ Engine ID» brings the engine back to the table). A refusal of the controller is said inside the window by
-  `AliasRefusal` and the window stays. An answer that comes late leaves alone the window opened since: the page says the refusal then (`toast`), and the
+  `EngineIdRefusal` and the window stays. It speaks of the form as it was sent: another name typed takes it away and opens the button again (#772). An answer that comes late leaves alone the window opened since: the page says the refusal then (`toast`), and the
   question of «Delete», which asks the controller first, stands over no other window. While another write is on its way the main button of the first two is
   off (`follow`, called by every drawing of the page). A write with no answer of the caravan's own — the way there broke, a gateway
   answered instead — is said so: there was none, and the table tells whether the change was saved.
@@ -6810,8 +6833,13 @@ writes of #648 (`preview`, `put`, `remove`, `order`); the page makes no other ro
 - After a refusal a window changes nothing a person chose in it, or their next press would write what they never asked for. A select stands on the choice that is gone by now
   (`EngineMoveWindow.toHtml`, `EngineIdWindows.fromHtml`). A box they emptied stays empty, and a ticked one stands only while its row says what it was ticked by
   (`EngineMoveWindow`, `EngineRemoveWindow`, `EngineOffersWindow`).
-- `EngineIdChoices` / `EngineIdForm` — which engines (the ones added to the caravan; for a new ID, after them, those it can still add) and versions (the pin, what a machine holds whole, what the
-  package names) can be chosen, and the body a preview or a write takes; an engine with no package versions has the version «none».
+- «Launch…» (`EngineIdLaunchWindow`, engine-id-launch-window.js) is one object for one opening (#772): an answer that comes after the window was shut touches no other window,
+  writes the adapter's files all the same, and what it refused the page says. «Mark as reviewed» and «Restore this revision» write their own and leave what is typed: the line,
+  the health path, the weight formats, the files a person changed. Files nobody changed are those of the revision in force; each is read from the revision it was listed in.
+- `EngineIdChoices` / `EngineIdForm` — which engines (the ones added to the caravan; for a new ID, after them, those only an ID of the table names and those it can still add) and versions (the pin,
+  what a machine holds whole, what the package names) can be chosen, and the body a preview or a write takes; an engine with no package versions has the version «none». An engine the catalogue
+  does not have starts by a launch line of its own: choosing one opens the fields of that line, its folder's name filled in. The write of a new ID carries the key of its row (`rowId`),
+  drawn at the press: a browser that says the request again by itself after a broken connection gets the row it made, and not a second one (#772).
 - `EngineIdsDrag` — a row is dropped before the row it lands on (upper half), after it (lower half) or last.
 
 Pinned by `scripts/test_js_engine_ids.py` (the list, the form, the windows) and `scripts/test_js_engine_ids_table.py` (the table).
@@ -6825,16 +6853,18 @@ the names of machines come from `GET /api/engine-ids`. The controller queues run
 where available and counts checked builds with newly active settings. The strip polls while a restart is pending. It names the active build first, then a queued build on a live machine,
 then a silent machine. Every unresolved failed or spared build stays visible beside that work. The tooltip gives each reason.
 A return of failed builds is independent of cancelling the current drain. The strip also checks for manual recovery every 15 seconds while only refusals remain.
-A silent job alone leaves the restart buttons for other builds available in the removal window. It translates the controller’s key and parameters in `why` and preserves the machine’s own words. A return uses the same queue. The removal window can restart a process left on an older version by sending
+A silent job alone leaves the restart buttons for other builds available in the removal window, and its line keeps the return: a machine that says nothing holds nobody (#772). It translates the controller’s key and parameters in `why` and preserves the machine’s own words. The controller fills `why` with what a person knows: the build by its name, an on-demand group by its cards; `name` of a restart has the cell beside it where another build of the engine is called the same (#772). A return uses the same queue. The removal window can restart a process left on an older version by sending
 `restart` with the cell ID and the saved target row through `move`.
 
 - `EngineAges` — one engine as the answer gives it, its versions put in order by `VersionOrder` (#748), the only place that knows which version is newer.
   `newest`: the newest version a build can start on — an engine ID, a whole folder, an adapter that needs no review; `olds`, `older` (the builds on them),
   `free` (nobody needs them), `moved` (what came of the last move), `kind` — the one thing the line says now: `restart`, `failed`, `moved`, `offers`, `move`, `old`,
-  `removed` or nothing. Versions are compared, never engine IDs: two IDs of one version are not old to each other.
+  `removed` or nothing. Versions are compared, never engine IDs: two IDs of one version are not old to each other. `moved` says how many assemblies are still older than the version of the last
+  move (`rest`), and whether they can follow there (`follow`): a version deleted since is offered to none (#772).
 - `EngineMoves` — the answer read and the writes. `EngineIds` reads it with every reading of its list (`beside`), so the strip and the table are drawn
   together. The table does not stand empty for an answer that is slow: 0.3 s after the list it is drawn without the strip (`EngineIds.TOGETHER`), and the strip
-  when it comes. While a version is being deleted the strip is read again every 2 s, while a moved build waits for its
+  when it comes. A reading waits for its answer 15 s (`PATIENCE`): then its request is closed, the line over the table says that the caravan did not answer, and another goes 15 s later,
+  as after any reading that failed (#772). While a version is being deleted the strip is read again every 2 s, while a moved build waits for its
   start every 15 s, otherwise never, and not at all while nobody looks at the page. One write at a time (`busy`): the buttons of every line are off meanwhile.
   A reading asked for before a write and answered after it is thrown away. `renew` reads the strip alone — on a beat, when the window of a deletion opens, after a
   409 — and, where the builds of an engine ID, the ID itself or a version on a machine is another by now, the table and the installed versions too: the line,
@@ -6857,7 +6887,9 @@ A silent job alone leaves the restart buttons for other builds available in the 
 - `EngineMoveWindow` — «Move the assemblies of …»: the version (one a build cannot start on stands there with the reason), the builds of older versions, ticked
   but for those a person looks at first — one that loses a setting, one that would be the same as another, one its on-demand group would find no card for
   (`cardFit` of the preview, said by `OnDemandTalk.missed` as everywhere else), one that cannot go. Where the start line of the version writes no setting
-  (`takesSettings` of the preview is false), that is the one reason for all a build loses, said once with their names. A setting that begins to act on the new version (`woken`:
+  (`takesSettings` of the preview is false), that is the one reason for all a build loses, said once with their names. A build whose machine is silent is not called
+  a running one: the window names the machine and says that the build restarts once it answers; one the caravan stopped for a version it did not start on is counted
+  among those that restart, till a person says a word of it (`starts` of the preview, #772). A setting that begins to act on the new version (`woken`:
   the old one wrote nothing for it) is said at its build by its name and its value, in a line that warns of nothing: the build loses nothing, and stays ticked.
   What was seen goes with the write; a 409 reads the list again and keeps the ticks of the builds that are what they were. From ten builds on there is a search.
   A box a person set is theirs on whatever version they look at next (`hand`): an emptied one stays empty, a ticked one stands where the same is said of its

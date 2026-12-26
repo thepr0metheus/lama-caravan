@@ -4,6 +4,7 @@
 
 use crate::domain::engine_choices::EnginePins;
 use crate::domain::engine_ids::EngineIdRow;
+use crate::fleet::server_cells::RunEngine;
 use crate::store::base::{Document, Store};
 use rules::AppError;
 use serde_json::{Map, Value, json};
@@ -248,6 +249,9 @@ impl super::EngineMoves<'_> {
     /// would start a build that a person stopped since. One of now, forgotten, would leave a build stopped that the caravan itself stopped and owes a
     /// start. A removal goes on over the load, and what it wrote of itself with it. The last move and the hidden offer are the file's: they speak of the
     /// builds and the versions it was saved with.
+    ///
+    /// What was last heard of the build of each restart stays with it. By the file a build that waits for its turn would be one that stands, or one that
+    /// runs on the new version already: its restart would leave the queue, and the build would stay on the version of before.
     pub(crate) fn work_stays(brought: &mut Document, now: &Document) {
         const WORK: [&str; 2] = [Kept::RESTARTS, Kept::REMOVAL];
         let moves = Store::section(brought, Kept::KEY, &[]);
@@ -265,5 +269,26 @@ impl super::EngineMoves<'_> {
         if moves.is_empty() {
             brought.shift_remove(Kept::KEY);
         }
+        let kept = now.get(Kept::KEY).and_then(Value::as_object).into_iter().flat_map(Map::values);
+        for job in kept.filter_map(|record| record.get(Kept::RESTARTS)?.as_array()).flatten() {
+            if let Some((host, cell)) = Kept::word(job, "hostId").zip(Kept::word(job, "cellId")) {
+                RunEngine::stays(brought, now, &host, &cell);
+            }
+        }
+    }
+
+    /// Refuses the document `brought` by a settings file that says a last move, or a hidden offer, which does not read (#772). Loaded, it would stop the
+    /// restarts of its engine: a record of the moves is read whole or not at all (`Kept::of`).
+    pub(crate) fn reads(brought: &Document) -> Result<(), AppError> {
+        for (engine, record) in brought.get(Kept::KEY).and_then(Value::as_object).into_iter().flatten() {
+            for key in ["last", "hidden"] {
+                if Kept::read(&json!({key: record.get(key)})).is_none() {
+                    let place = format!("{}.{engine}.{key}", Kept::KEY);
+                    return Err(AppError::new(format!("{place} in this settings file does not read"))
+                        .said("settingsMovesUnread", [("place", place)]));
+                }
+            }
+        }
+        Ok(())
     }
 }

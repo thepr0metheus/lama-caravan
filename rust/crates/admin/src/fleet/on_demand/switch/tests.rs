@@ -2113,7 +2113,11 @@ fn train_place_failure_releases_both_and_start_does_not_rewrite_settings() {
     assert_eq!(old["config"], slot()["config"]);
     let groups = OnDemandGroups::of(&stand.app);
     assert_eq!(groups.placed_slot(ON, &slot())["config"], old["config"]);
-    assert!(groups.lets_start(ON, &slot()).is_err());
+    let refused = groups.lets_start(ON, &slot()).unwrap_err().answer();
+    assert_eq!(
+        (&refused["key"], &refused["params"]),
+        (&json!("onDemandStartUnbooked"), &json!({"cell": ON, "cards": "GPU 0, 1"}))
+    );
     stand.pass(45);
     cards::report(&stand, &[], 10.);
     stand.proxy(&[(cards::SMALL, Some(902.), 0, None)]);
@@ -2158,15 +2162,16 @@ fn train_place_concurrent_passes_and_watchdog_obey_the_same_booking() {
     let groups = OnDemandGroups::of(&stand.app);
     let slot = |cell: &str| stand.app.admin.read(|doc| doc["topology"]["serverSlots"][cell].clone());
     assert!(groups.lets_start(ON, &slot(ON)).is_ok());
-    assert!(groups.lets_start(NEXT, &slot(NEXT)).is_err());
-    assert!(groups.lets_start(cards::SMALL, &slot(cards::SMALL)).is_err());
+    let refused = |cell: &str| groups.lets_start(cell, &slot(cell)).unwrap_err().answer();
+    assert_eq!(refused(NEXT)["key"], "onDemandStartUnbooked", "both cards are promised to ON, and nothing runs on them yet");
+    assert_eq!(refused(cards::SMALL)["key"], "onDemandStartUnbooked");
     stand.ready();
     stand.tick();
     stand.pass(2);
     cards::report(&stand, &[ON], 10.);
     stand.proxy(&[(cards::SMALL, Some(903.), 0, None)]);
     stand.tick();
-    assert!(groups.lets_start(cards::SMALL, &slot(cards::SMALL)).is_err());
+    assert_eq!(refused(cards::SMALL)["key"], "onDemandStartUnbooked");
 }
 
 #[test]
@@ -2248,7 +2253,11 @@ fn train_review_watchdog_cannot_bypass_report_expiry_during_pair_retry() {
     let slot = stand.app.admin.read(|doc| doc["topology"]["serverSlots"][ON].clone());
     groups.lets_start(ON, &slot).unwrap();
     stand.pass(stand.app.paths.host_report_ttl as u64 + 1);
-    assert!(groups.lets_start(ON, &slot).is_err());
+    let refused = groups.lets_start(ON, &slot).unwrap_err().answer();
+    assert_eq!(
+        (&refused["key"], &refused["params"]),
+        (&json!("onDemandStartUnreported"), &json!({"cell": ON, "cards": "GPU 0, 1"}))
+    );
     cards::report(&stand, &[], 10.);
     groups.lets_start(ON, &slot).unwrap();
 }
@@ -2263,7 +2272,12 @@ fn train_repeat_pair_rechecks_new_occupants_before_the_next_tick() {
     for other in [cards::SMALL, NEXT] {
         groups.lets_start(ON, &slot).unwrap();
         cards::report(&stand, &[other], 10.);
-        assert!(groups.lets_start(ON, &slot).is_err(), "{other}");
+        let refused = groups.lets_start(ON, &slot).unwrap_err().answer();
+        assert_eq!(
+            (&refused["key"], &refused["params"]),
+            (&json!("onDemandStartPair"), &json!({"cell": ON, "cards": "GPU 0, 1"})),
+            "{other}"
+        );
         cards::report(&stand, &[ON], 10.);
         groups.lets_start(ON, &slot).unwrap();
         cards::report(&stand, &[], 10.);

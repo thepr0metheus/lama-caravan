@@ -142,6 +142,21 @@ PINS = [
                      (409, "settingsUnread", {"file": "admin.json", "why": "EOF"}),
                      (502, "driverOtherMachine", {"host": "Studio", "other": "Lab"}))], ensure_ascii=False),
      "Отказы #769 и #771 видны на языке страницы через api, answerSaid и agreed. Исходный ответ остаётся в ошибке."),
+    # Issue #772: a start refused because its machine has no whole version of the engine (rust EngineUse::refusal) was an English sentence on every page.
+    ("a_start_refused_for_its_version_is_said_in_every_language", "",
+     """await (async () => {
+       const params = { engine: "strata", machine: "Studio", version: "v0.2.28" }, out = []; let english;
+       for (const lang of ["en", "ru", "de", "es", "zh", "ar"]) {
+         await m.setLang(lang);
+         const said = ["engineStartNotWhole", "engineStartNoneInUse", "engineStartNotSaid", "engineStartNoSource"].map((key) => m.errorWords({ error: "wire", key, params }));
+         if (lang === "en") english = said;
+         out.push([new Set([...said, "wire"]).size, said.filter((words) => english.includes(words)).length, said.map((words) => [...Object.values(params).filter((one) => words.includes(one)), words.includes("{")])]);
+       }
+       await m.setLang("en");
+       return out;
+     })()""",
+     json.dumps([[5, own, [["strata", "Studio", "v0.2.28", False], ["strata", "Studio", "v0.2.28", False], ["strata", "Studio", False], ["strata", False]]] for own in (4, 0, 0, 0, 0, 0)]),
+     "Отказ пуска без целой версии движка сказан на каждом языке: четыре причины — четыре разные фразы, в них движок, машина и версия, и ни одна не осталась английской"),
     ("has_key_only_for_words_the_tables_hold", '',
      '[D.hasKey("en", "startCodeRefused"), D.hasKey("ru", "startCodeRefused"), D.hasKey("ru", "saved"), D.hasKey("en", "noSuchKeyAnywhere"),'
      ' D.hasKey("en", undefined), D.hasKey(undefined, "saved")]',

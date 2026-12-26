@@ -21,7 +21,7 @@ export class LaunchSetEditor {
 
   async open({ set = null, values = {}, omitted = [], model = "", maker = false, mode = "set", runner = "", apply = null, base = null, name = "", saved = null } = {}) {
     if (mode === "set" && !this.admin() || this.busy || this.dialog?.open) return false;
-    if (maker && !(await appConfirmTyped(t("launchMakerConfirm", { model }), model, { danger: false, from: this.doc.activeElement }))) return false;
+    if (maker && !(await appConfirmTyped(t("launchMakerConfirm", { model }), model, { danger: false }))) return false;
     const scope = set?.engine || base?.engine;
     runner = scope || runner;
     Object.assign(this, { mode, runner, apply, base, saved });
@@ -163,7 +163,7 @@ export class LaunchSetEditor {
     if (this.busy) return;
     if (this.dirty) {
       this.dialog?.close();
-      if (!(await appConfirm(t("launchDiscardDraft"), { from: this.doc.activeElement }))) { this.dialog?.showModal(); return; }
+      if (!(await appConfirm(t("launchDiscardDraft")))) { this.dialog?.showModal(); return; }
     }
     this.destroy();
   }
@@ -171,13 +171,13 @@ export class LaunchSetEditor {
   destroy() { this.dialog?.close(); this.dialog?.remove(); this.dialog = null; this.dirty = false; }
 
   async remove(set) {
-    if (!this.admin() || !(await appConfirm(t("launchDeleteSet", { name: LaunchCards.name(set) }), { from: this.doc.activeElement }))) return false;
+    if (!this.admin() || !(await appConfirm(t("launchDeleteSet", { name: LaunchCards.name(set) })))) return false;
     try { await this.write("/api/launch-sets/remove", { id: set.id }); await this.reload(); return true; }
     catch (error) { toast(error.message); return false; }
   }
 
   async restore(set, values) {
-    if (!this.admin() || !(await appConfirm(t("launchRestoreMaker"), { from: this.doc.activeElement }))) return false;
+    if (!this.admin() || !(await appConfirm(t("launchRestoreMaker")))) return false;
     try { await this.write("/api/launch-sets/put", { ...set, values, confirm: set.model }); await this.reload(set.id); return true; }
     catch (error) { toast(error.message); return false; }
   }

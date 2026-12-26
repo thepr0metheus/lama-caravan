@@ -302,6 +302,18 @@ fn id_mint_comment_bounds_unique_name_move_remove_and_copy_commands_from() {
         assert!(row["commands"].get(&empty_eid).is_none(), "new engineId without copyCommandsFrom gets empty commands");
         assert_eq!(row["commands"][&copied_eid], row["commands"][&e1], "copyCommandsFrom copies command into every alias");
     }
+    // An ID that lost its last command since the window offered it: a new one with none came of it, and no word of why (#772).
+    let from_none = json!({"name": "of nothing", "engine": "llama-server", "copyCommandsFrom": empty_eid});
+    let kept = app.admin.read(Clone::clone);
+    let refused = app.admin.saving(|doc| EngineIds::put(doc, &app.runners, &from_none)).unwrap_err();
+    let said = json!({"error": refused.message, "key": "engineIdNothingToCopy", "params": {"id": empty_eid}});
+    assert_eq!((refused.status, refused.answer()), (409, said));
+    assert_eq!(
+        app.admin.read(|doc| EngineIds::preview(doc, &app.runners, &from_none)).unwrap_err(),
+        refused,
+        "and before the button"
+    );
+    assert_eq!(app.admin.read(Clone::clone), kept, "nothing written");
 
     let sets_view = app.admin.read(|doc| LaunchSets::list(doc, &app.runners)).unwrap();
     assert_eq!(sets_view["unread"], json!(0));

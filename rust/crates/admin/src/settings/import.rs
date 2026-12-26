@@ -138,6 +138,9 @@ impl<'app> SettingsBundle<'app> {
             if !fits {
                 return Err(AppError::new(format!("{} in this settings file is not {what}", file.name)));
             }
+            if file.name == Self::ADMIN {
+                content.as_object().map_or(Ok(()), EngineMoves::reads)?;
+            }
         }
         Ok(files)
     }

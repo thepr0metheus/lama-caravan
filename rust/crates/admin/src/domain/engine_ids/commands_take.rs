@@ -38,20 +38,27 @@ impl EngineIds {
         Ok(())
     }
 
-    pub(super) fn parse_copy_from(state: &EngineIdsState, body: &Value, is_edit: bool) -> Result<Option<String>, AppError> {
+    /// The ID whose commands a new one starts with. One with none left is refused: the new ID came without a command and without a word.
+    pub(super) fn parse_copy_from(
+        doc: &Document,
+        state: &EngineIdsState,
+        body: &Value,
+        is_edit: bool,
+    ) -> Result<Option<String>, AppError> {
         let Some(raw) = body.get("copyCommandsFrom").filter(|v| !v.is_null()) else {
             return Ok(None);
         };
-        let source = raw
-            .as_str()
-            .map(Coerce::strip)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| AppError::new("copyCommandsFrom must be an engine id number"))?;
+        let source = raw.as_str().map(Coerce::strip).filter(|s| !s.is_empty());
+        let source = source.ok_or_else(|| AppError::new("copyCommandsFrom must be an engine id number"))?;
         if is_edit {
             return Err(AppError::new("copyCommandsFrom is only for a new engine id"));
         }
         if !state.ids.iter().any(|r| r.number == source) {
             return Err(AppError::with_status(format!("no engine id {source}"), 404));
+        }
+        if Self::commands_of(doc, source).is_empty() {
+            return Err(AppError::with_status(format!("engine id {source} has no commands to copy"), 409)
+                .said("engineIdNothingToCopy", [("id", source)]));
         }
         Ok(Some(source.to_string()))
     }

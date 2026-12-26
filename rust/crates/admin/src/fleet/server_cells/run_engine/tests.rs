@@ -118,6 +118,43 @@ fn a_run_keeps_the_engine_id_it_began_on_when_its_build_is_put_on_another() {
     assert_eq!(slot(&app)["runsOn"], on("E1", OLD, "0.8.0", 1_015), "a start on its way that got its process is one start");
 }
 
+/// A document of another day comes in the place of this one (#772): what was heard of the run goes with its build, while that is on the same machine. What that
+/// document says of the machine's other cells stays.
+#[test]
+fn a_run_goes_over_into_the_document_of_another_day_as_it_was_heard() {
+    const OTHER: &str = "c9a1b2c3d";
+    let (_folder, app, _clock) = fleet("run-engine-another-day");
+    let all = || app.admin.read(Document::clone);
+    let run = |doc: &Document| {
+        let (slot, record) = (&doc["topology"]["serverSlots"][CELL], &doc["topology"]["hosts"]["box"]);
+        let pid = |cell: &str| AssemblyRuns::node(record, cell).map(|node| node["pid"].clone());
+        (slot["runsOn"]["version"].clone(), slot["lastRun"]["at"].clone(), pid(CELL), pid(OTHER))
+    };
+    put_on(&app, "E2");
+    heard(&app, None);
+    let mut day = all();
+    day["topology"]["hosts"]["box"]["llamaNodes"] = json!([{"id": OTHER, "running": true, "pid": 9}]);
+    put_on(&app, "E1");
+    heard(&app, measured(41, 95));
+    let now = all();
+    let mut brought = day.clone();
+    RunEngine::stays(&mut brought, &now, "box", CELL);
+    assert_eq!(run(&brought), (json!("0.8.0"), json!(95), Some(json!(41)), Some(json!(9))));
+    assert_eq!(brought["topology"]["serverSlots"][CELL]["engineId"], "E2", "the build itself is the file's");
+    let mut stands = now.clone();
+    RunEngine::stays(&mut stands, &day, "box", CELL);
+    assert_eq!(run(&stands), (Value::Null, Value::Null, None, None), "one that ran on that day and stands now");
+    let mut elsewhere = day.clone();
+    elsewhere["topology"]["serverSlots"][CELL]["hostId"] = json!("far");
+    let mut deleted = day.clone();
+    deleted["topology"]["serverSlots"].as_object_mut().unwrap().shift_remove(CELL);
+    for doc in [elsewhere, deleted] {
+        let mut brought = doc.clone();
+        RunEngine::stays(&mut brought, &now, "box", CELL);
+        assert_eq!(brought, doc, "negative: the document has no such build on that machine");
+    }
+}
+
 /// The first report after this caravan came in the place of one that kept no such word: a run that goes on is taken on the engine ID its build is on.
 #[test]
 fn a_run_from_before_this_was_kept_is_taken_on_the_engine_id_of_its_build() {

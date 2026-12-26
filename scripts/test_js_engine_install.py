@@ -107,7 +107,7 @@ const machines = [
 ];
 const copied = [];
 let copyWorks = true;
-const install = new EngineInstallWindow({ doc: fakeDoc, call, machines: () => machines, copy: async (text) => { copied.push(text); return copyWorks; } });
+const install = new EngineInstallWindow({ doc: fakeDoc, call, installed: { machines, state: 'read' }, copy: async (text) => { copied.push(text); return copyWorks; } });
 install.open();
 assert.equal(install.isOpen, true);
 let body = install.bodyHtml();

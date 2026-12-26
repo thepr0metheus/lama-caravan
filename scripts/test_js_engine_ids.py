@@ -94,6 +94,7 @@ await ids.write('remove',{number:'E4'},{});assert.equal(ids.refused,null,'a writ
 // ═══ 2. the form
 assert.deepEqual(choices.list().map((one)=>one.id),['llama','basalt','ollama'],'only the engines added to the caravan: not a catalog engine not added, not a group');
 assert.deepEqual(choices.list({all:true}).map((one)=>one.label),['llama.cpp','Basalt','Ollama',say('engineIdsNotAdded',{engine:'Strata'})],'a new ID may stand on an engine that is not added yet: after the others, and it says so (#760)');
+assert.deepEqual(new EngineIdChoices({engines:()=>ENGINES,named:()=>[null,'','poly','basalt','poly']}).own(),['poly'],'an engine only the IDs name is offered once; one of the catalogue is not of these, and an ID may name none (#772)');
 assert.deepEqual(choices.versions('llama'),['v1.1.0','b12854','b99999'],'the package\'s version first, then what a machine holds whole, then what the package names — never a failed install');
 assert.deepEqual(choices.versions('ollama'),[],'an engine with no package versions has none to choose');
 const fresh=EngineIdForm.fresh(choices,{engine:'basalt',exact:'0.6.0'});
@@ -101,8 +102,9 @@ assert.deepEqual(fresh.body(),{engine:'basalt',version:{kind:'exact',value:'0.6.
 assert.deepEqual(EngineIdForm.fresh(choices,{engine:'basalt',exact:'9.9.9'}).version(),{kind:'package'},'a version no machine holds is not taken for exact');
 const plain=EngineIdForm.fresh(choices,{});assert.equal(plain.engine,'llama','the first engine of the caravan when none is named');
 plain.from='E1';plain.name=' prism ';
-assert.deepEqual(plain.body({withName:true}),{engine:'llama',version:{kind:'package'},copyCommandsFrom:'E1',name:'prism'},'a new ID: its name trimmed and the command to copy');
-assert.equal(plain.body().name,undefined,'negative: a reassigned ID sends no name');
+const {rowId:key,...making}=plain.body({making:true});assert.deepEqual(making,{engine:'llama',version:{kind:'package'},copyCommandsFrom:'E1',name:'prism'},'a new ID: its name trimmed and the command to copy');
+assert.match(key,/^r-[0-9a-f]{16}$/,'and the key of the row that is to be made');assert.notEqual(plain.body({making:true}).rowId,key,'each write makes a row of its own');
+assert.deepEqual([plain.body().name,plain.body().rowId],[undefined,undefined],'negative: a reassigned ID sends no name, and what is only looked at has no key');
 const mine=EngineIdForm.of(LIST[1]);assert.deepEqual(mine.body(),{engine:'llama',version:{kind:'exact',value:'b12854'},number:'E2'},'a reassigned ID names its number and sends no copy');
 mine.from='E1';assert.equal(mine.body().copyCommandsFrom,undefined,'negative: only a new ID copies commands (the controller refuses it for an old one)');
 mine.pick(choices,'ollama');assert.deepEqual(mine.version(),{kind:'none'},'an engine with no package versions: the ID has no version');
@@ -135,7 +137,7 @@ windows.openNew({engine:'basalt',exact:'0.6.0'});
 await settle(()=>windows.seen);
 assert.equal(dialogs.at(-1).attrs['data-t'],'engine-id-new');assert.ok(dialogs.at(-1).open);
 assert.deepEqual(asked.at(-1),{engine:'basalt',version:{kind:'exact',value:'0.6.0'}},'the preview carries the form\'s engine and version');
-assert.ok(body().includes('data-t="engine-id-moves" data-t-state="read"')&&body().includes(say('engineIdsMoveMissingOn',{machines:'Alpha',id:say('engineIdsNewTitle')})),'the machines without the version are said before the write');
+assert.ok(body().includes('data-t="engine-id-moves" data-t-state="read"')&&body().includes(say('engineIdsMoveMissingNew',{machines:'Alpha'})),'the machines without the version are said before the write');
 assert.ok(!calls.some(([p,b,m])=>m==='POST'&&p==='/api/engine-ids/put'),'negative: nothing written by opening it');
 assert.ok(/<input[^>]*data-engine-id-field="name"/.test(body())&&body().includes('data-engine-id-field="from"')&&body().includes(say('engineIdsNumberNote')),'a new ID: the name, the command to start from, and that the caravan gives the number');
 assert.ok(foot().includes('data-engine-id-write')&&!/data-engine-id-write[^>]* disabled/.test(foot()),'the button is on once what moves was read');
@@ -145,7 +147,7 @@ await settle(()=>windows.seen);
 assert.ok(body().includes(say('engineIdsFromHint',{id:'E3',n:5})),'the command copied: how many aliases get it');
 assert.ok(body().includes('value="prism"'),'the name typed stays when the window is drawn anew');
 calls.length=0;await windows.write();
-assert.deepEqual(calls[0],['/api/engine-ids/put',{engine:'basalt',version:{kind:'exact',value:'0.6.0'},copyCommandsFrom:'E3',name:'prism'},'POST'],'written with its name and the command to copy');
+{const {rowId,...asked}=calls[0][1];assert.deepEqual([calls[0][0],asked,calls[0][2]],['/api/engine-ids/put',{engine:'basalt',version:{kind:'exact',value:'0.6.0'},copyCommandsFrom:'E3',name:'prism'},'POST'],'written with its name and the command to copy');}
 assert.ok(dialogs.at(-1).removed,'the window closes when it was written');
 // a refusal is said in the window and the window stays
 windows.openNew({});await settle(()=>windows.seen);
@@ -155,7 +157,7 @@ assert.ok(!dialogs.at(-1).removed&&body().includes(say('paramsRefuseEngineIdName
 refuse=null;
 // a preview the controller refuses stops the write
 previewError=Object.assign(new Error('unknown engine ghost'),{status:404,data:{error:'unknown engine ghost'}});
-windows.formChanged(field('engine','ollama'));await settle(()=>windows.refusal);
+windows.formChanged(field('engine','ollama'));await settle(()=>windows.unread);
 assert.ok(body().includes(say('paramsRefuseEngineIdEngine'))&&/data-engine-id-write[^>]* disabled/.test(foot()),'negative: a refused preview says why and the write is off');
 previewError=null;
 // an engine with no package versions: no rule to choose
@@ -246,13 +248,14 @@ const used=new Set([...source.matchAll(/\bt\(\s*"([A-Za-z.]+)"/g)].map((m)=>m[1]
 for(const key of ['paramsRefuseEngineIdUsed','paramsRefuseEngineIdFolder','paramsRefuseEngineIdVersion','paramsRefuseEngineIdEngine','paramsRefuseEngineIdOrder','paramsRefuseEngineIdNameBad']) used.add(key);
 assert.ok(used.size>60,'the block says a lot, and all of it is checked');
 for(const key of used) for(const l of Object.keys(langs)) assert.ok(langs[l][key],`the key ${key} has words in ${l}`);
+const answered=(raw)=>new AliasRefusal(Object.assign(new Error(raw),{status:409,data:{error:raw}}));
 for(const [raw,key] of [['engine id E1 is used by assemblies: c1','paramsRefuseEngineIdUsed'],['exact version "b1" names no folder','paramsRefuseEngineIdFolder'],
   ['ollama has no package versions: version must be none','paramsRefuseEngineIdVersion'],['E7 runs from package versions: choose package or exact','paramsRefuseEngineIdVersion'],
   ['unknown engine ghost','paramsRefuseEngineIdEngine'],['engine ids changed: reload before saving their order','paramsRefuseEngineIdOrder'],
   ['engine id name must be 1–40 characters','paramsRefuseEngineIdNameBad'],['engine id list is full','paramsRefuseEngineIdFull']]) {
-  assert.equal(new AliasRefusal(new Error(raw)).words,say(key,key==='paramsRefuseEngineIdUsed'?{where:'c1'}:{}),`«${raw}» is said by ${key}`);
+  assert.equal(answered(raw).words,say(key,key==='paramsRefuseEngineIdUsed'?{where:'c1'}:{}),`«${raw}» is said by ${key}`);
 }
-assert.equal(new AliasRefusal(new Error('something new')).known,false,'negative: a sentence the page does not know is said by the general one');
+assert.equal(answered('something new').known,false,'negative: a sentence the page does not know is said by the general one');
 console.log('engine ids: the list, the form, the windows, the drag and the words OK');
 '''
         probe = ROOT / "scripts/.probe_engine_ids.tmp.mjs"

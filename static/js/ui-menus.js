@@ -17,6 +17,9 @@ export class UiMenus {
     this.bound = false;
   }
 
+  /** The button of the menu that is shut with `el` in it; null where `el` stands in none, or in an open one. */
+  static buttonOver(el) { return el.closest(`${UiMenus.LIST}[hidden]`)?.closest(".ui-menu")?.querySelector(UiMenus.TOGGLE) || null; }
+
   bind() {
     if (this.bound || !this.doc?.addEventListener) return;
     this.bound = true;

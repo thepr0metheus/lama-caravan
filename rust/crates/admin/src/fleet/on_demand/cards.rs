@@ -9,17 +9,25 @@
 
 use super::OnDemandGroups;
 use super::admission::{GroupRules, Kept};
-use crate::fleet::server_cells::ServerCells;
+use crate::domain::on_demand::OnDemandGroup;
+use crate::fleet::engine_moves::EngineMoves;
+use crate::fleet::server_cells::{AssemblyRuns, ServerCells};
 use crate::paths::HostIds;
 use crate::store::base::Document;
 use crate::store::topology::Topology;
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 impl OnDemandGroups<'_> {
     /// Group membership and cards when the move was saved.
     pub(crate) fn restart_place(doc: &Document, cell: &str) -> Value {
         Kept::of(doc).group_of(cell).map_or(Value::Null, |g| json!({"id":g.id,"cards":g.cards(),"on":g.on}))
+    }
+
+    /// What a person knows the group `id` by: it has no name, so its cards. None of a group that is gone or does not read.
+    pub(crate) fn shown_as(doc: &Document, id: &str) -> Option<String> {
+        Kept::of(doc).group(id).ok().map(|group| OnDemandGroup::words_of(group.cards()))
     }
 
     /// Take the assembly's turn first. Keep membership only for this check or the write it protects, never across the scout call.
@@ -29,7 +37,7 @@ impl OnDemandGroups<'_> {
         cells: impl IntoIterator<Item = &'c str>,
     ) -> Result<std::sync::MutexGuard<'_, ()>, AppError> {
         let membership = self.app.on_demand.membership();
-        let moves = crate::fleet::engine_moves::EngineMoves::of(self.app);
+        let moves = EngineMoves::of(self.app);
         if let Some(id) = group {
             moves.reserved(id)?;
         }
@@ -37,6 +45,28 @@ impl OnDemandGroups<'_> {
             moves.accept_cell(cell)?;
         }
         Ok(membership)
+    }
+
+    /// The same of a group that is deleted, or that `cell` leaves: a restart whose machine went silent does not hold it.
+    pub(super) fn accept_leaving(&self, group: &str, cell: Option<&str>) -> Result<std::sync::MutexGuard<'_, ()>, AppError> {
+        let membership = self.app.on_demand.membership();
+        EngineMoves::of(self.app).lets_go(group, cell)?;
+        Ok(membership)
+    }
+
+    /// Whether the card of the assembly `cell` is another's of its group now, or may be: one that runs, by its machine's last report, or a change of the group's
+    /// cards under way, `changing` naming such groups (`OnDemandMemory::changing`). Of two whose cards are not both known, one runs and the other waits for its
+    /// request.
+    pub(crate) fn card_taken(doc: &Document, cell: &str, changing: &BTreeSet<String>) -> bool {
+        let kept = Kept::of(doc);
+        let Some(group) = kept.group_of(cell) else { return false };
+        let card = |cell: &str| kept.slot(cell).and_then(Self::put_card);
+        let mine = card(cell);
+        let up = AssemblyRuns::up_on(doc, &group.host);
+        changing.contains(&group.id)
+            || group.cells.iter().any(|other| {
+                other != cell && up.contains(other) && mine.zip(card(other)).is_none_or(|(mine, other)| mine == other)
+            })
     }
 
     pub(super) fn group_id(body: &Value) -> Result<String, AppError> {

@@ -60,7 +60,9 @@ class Visit {
     this.page.ids.clock = this.patience = new Clock();
     this.page.bind();
   }
-  get calls() { return this.caravan.calls.filter(([method]) => method !== "GET").map(([, path, body]) => [path.replace("/api/", ""), body]); }
+  get calls() { return this.caravan.calls.filter(([method]) => method !== "GET").map(([, path, body]) => [path.replace("/api/", ""), Visit.told(body)]); }
+  // What was asked, with the key the page draws for a row that is not made yet read as «r-new».
+  static told(body) { return body && !body.number && /^r-[0-9a-f]{16}$/.test(body.rowId) ? { ...body, rowId: "r-new" } : body; }
   line(engine) { return this.doc.querySelector(`[data-engine-moves-line="${engine}"]`); }
   static buttons(el) { return el.querySelectorAll(".engine-moves-acts button").map((one) => seen(one) + (one.disabled ? " (выкл)" : "")); }
   // What a line says, its buttons, its colour.
@@ -99,7 +101,7 @@ class Visit {
   get count() { return seen(this.doc.hit('[data-t="engine-ids-count"]')); }
   get note() { const el = this.doc.querySelector('[data-t="engine-ids-note"]'); return el && [el.getAttribute("data-t-state"), seen(el)]; }
   // The piece of the note the search found under a row; null where the row was found by itself.
-  hit(number) { const el = this.row(number).querySelector('[data-t="engine-ids-hit"]'); return el && el.childNodes.map((one) => (one.tag === "mark" ? `[${one.textContent}]` : one.textContent)).join(""); }
+  hit(number) { const el = this.row(number).querySelector('[data-t="engine-ids-hit"]'); return el && el.childNodes.map((one) => (one.tag === "mark" ? `[${one.textContent}]` : one.tag === "br" ? " / " : one.textContent)).join(""); }
   // A press in the table, as a person does it: on a button of a row, on its line, on what stands in the head.
   async pressed(selector) {
     const el = this.doc.hit(selector);

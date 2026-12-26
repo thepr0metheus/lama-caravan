@@ -122,6 +122,10 @@ PINS = [
      said(["Раздел client-labels пропустится", "Не загружено: Раздел client-labels."]), "раздел, которого в Караване больше нет, назван и пропущен"),
     ("load-not-json", OPEN + " await v.file('photo.png', 'system-file-input', 'not a json');", "[seen(v.at('system-row-refusal', 'settings')), v.caravan.asked]", said(["photo.png — не файл настроек Каравана.", []]), "выбран другой файл: он назван, контроллер не спрошен"),
     ("load-foreign", OPEN + " await v.file('other.json', 'system-file-input', { kind: 'something', files: {} });", "seen(v.at('system-row-refusal', 'settings'))", said("this file is not a Lama Caravan settings export"), "контроллер не узнал файл: его слова"),
+    ("load-moves-unread", OPEN + " v.caravan.answers['POST /api/settings/import'] = { ok: false, error: 'engineMoves.sierra.last in this settings file does not read', key: 'settingsMovesUnread', params: { place: 'engineMoves.sierra.last' } };"
+     + other(), "[seen(v.at('system-row-refusal', 'settings')), v.at('system-file-do'), v.caravan.asked.length]",
+     said(["В этом файле не читается место engineMoves.sierra.last. Ничего не загружено. Уберите это место из файла и загрузите его снова.", None, 1]),
+     "отказ с ключом сказан словами страницы, а не английской причиной контроллера, и загружать нечего (#772)"),
     ("load-again", OPEN + " v.at('system-file-input').value = 'C:/fakepath/caravan-settings-20261220-0800.json';" + other(), "[v.at('system-file-input').value, " + CHANGES + ".length]", said(["", 4]), "тот же файл можно выбрать ещё раз: поле его не помнит"),
     ("load-word", OPEN + other() + " await v.hook('system-file-do'); const stood = v.at('system-file-done') !== null; await v.page.read(); const still = v.at('system-file-done') !== null; await v.hook('system-file-secrets');", "[stood, still, v.at('system-file-done') === null]", "[true, true, true]",
      "что сделала загрузка, стоит до следующего нажатия"),

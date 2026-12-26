@@ -3,6 +3,7 @@
 // renderer and look foreign — nothing in the app should call them directly.
 import { ui } from "./state.js";
 import { t } from "./i18n.js";
+import { QuestionKeys } from "./question-keys.js";
 import { $, escapeHtml } from "./utils.js";
 
 let _resolve = null;
@@ -26,12 +27,8 @@ let _must = null;
 // box's typing, by Enter and by the settle itself — as _must is — so a click, a key or a call of `ui.pendingConfirm` cannot get past it.
 let _gate = null;
 
-// The press this dialog was asked from (`opts.from`) while it had the keyboard, or null: the dialog takes the keyboard, and gives it back there with the
-// answer — to that press, or to the one a drawing wrote in its place meanwhile, by its hook and its row. A dialog that names none leaves the keyboard
-// where it falls. Reset by every dialog that opens, read by the settle — as _must is.
-let _from = null;
-
-const pressAgain = (from) => (from.isConnected ? from : [...document.querySelectorAll(`[data-t="${from.dataset.t}"]`)].find((el) => el.dataset.tId === from.dataset.tId));
+// The keyboard of the window, while it is open and after it.
+const KEYS = new QuestionKeys(() => document).bind();
 
 const typedMatches = (value) => _must !== null && String(value).trim() === _must;
 
@@ -116,6 +113,8 @@ function askGate(value) {
 
 function openDialog(message, opts, mode) {
   return new Promise((resolve) => {
+    KEYS.spend();
+    KEYS.take();
     _resolve = resolve;
     _mode = mode;
     _choice = null;
@@ -125,7 +124,6 @@ function openDialog(message, opts, mode) {
     // A prompt asks for text; a "confirm-choice" offers choices instead.
     const asks = mode === "prompt";
     _gate = asks ? PromptGate.of(opts) : null;
-    _from = opts.from && opts.from === document.activeElement ? opts.from : null;
     const dlg = $("confirmOverlay").querySelector(".modal");
     dlg.dataset.tone = asks || opts.danger === false ? "ask" : "danger";
     // Scene hint for the animated llama (dialog-llamas.js); falls back by tone.
@@ -371,6 +369,7 @@ export function appConfirmFields(message, opts = {}) {
 // whether one was pending — closeConfirmModal calls this first so Cancel/
 // Escape/overlay-click resolve the promise instead of leaving it hanging.
 export function settleAppConfirm(ok) {
+  KEYS.spend();
   // A confirm that waits for typed words is not confirmed by anything else: the call comes back as "a dialog is
   // pending" and the dialog stays open.
   if (ok && _must !== null && _resolve && !typedMatches($("confirmInput").value)) return true;
@@ -408,8 +407,7 @@ export function settleAppConfirm(ok) {
   // dialog fields directly and expect the destructive look.
   $("confirmOverlay").querySelector(".modal").dataset.tone = "danger";
   ui.pendingConfirm = null;
-  if (_from) pressAgain(_from)?.focus({ preventScroll: true });
-  _from = null;
+  KEYS.give();
   if (!resolve) return false;
   resolve(value);
   return true;

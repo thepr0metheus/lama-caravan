@@ -597,6 +597,12 @@ fn a_build_is_asked_where_its_start_told_the_machine_that_it_says_it_is_ready() 
     let command =
         |health: &str| json!({"hostId": "box", "config": {"RUNNER": "custom", "COMMAND": "serve $PORT", "HEALTH_PATH": health}});
     let by_package = |engine: &str| json!({"hostId": "box", "config": {"RUNNER": engine, "MODEL_FILE": MODEL}});
+    // Its engine ID names `sierra-two`, its settings still say the engine it was on before: the ID says the engine (#772).
+    let left_on = |engine: &str| {
+        let said = json!({"engine": "sierra-two", "version": {"kind": "package"}});
+        let number = app.admin.saving(|doc| EngineIds::put(doc, &app.runners, &said).unwrap()["engineId"]["number"].clone());
+        json!({"hostId": "box", "engineId": number, "config": {"RUNNER": engine, "MODEL_FILE": MODEL}})
+    };
     let builds = [
         (on_line(ENGINE), Some(READY_AT), READY_AT),
         (on_line("strata"), Some(READY_AT), READY_AT),
@@ -605,6 +611,7 @@ fn a_build_is_asked_where_its_start_told_the_machine_that_it_says_it_is_ready() 
         (command(""), Some(""), ""),
         (by_package("sierra-one"), Some("/up"), "/up"),
         (by_package("sierra-two"), Some("/ready"), "/ready"),
+        (left_on("sierra-one"), Some("/ready"), "/ready"),
         // llama.cpp's own server starts by no command line: its start names no address, its scout asks it where llama.cpp says it, and a word typed for a
         // command that stood in these settings before says nothing of it.
         (json!({"hostId": "box", "config": {"MODEL_FILE": MODEL, "HEALTH_PATH": "/typed"}, "values": {}}), None, "/health"),

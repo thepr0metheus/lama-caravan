@@ -747,7 +747,7 @@ PINS = [
 
     ("a_picture_picked_while_the_page_was_drawn", "",
      '''await (async () => { globalThis.FileReader = class { readAsDataURL(file) { this.result = `data:${file.type};base64,QQ==`; this.onload(); } }; const s = stand(); const input = () => s.of("[data-cell-chat-file]"), files = () => s.chat.of("c2").attachments.map((a) => a.name);
-        const choose = async (pick, name) => { pick.files = [{ name, type: "image/png", size: 1 }]; s.doc.fire("change", { target: pick }); pick.onchange?.({ target: pick }); await settle(); return [pick === input(), files(), s.doc.querySelectorAll(".cw-attach-thumb").length]; };
+        const choose = async (pick, name) => { pick.files = [{ name, type: "image/png", size: 1 }]; s.doc.fire("change", { target: pick }); await settle(); return [pick === input(), files(), s.doc.querySelectorAll(".cw-attach-thumb").length]; };
         const pick = input(); s.doc.press("[data-cell-chat-file]"); s.doc.press("[data-cell-chat-file]"); s.drawn(); const under = await choose(pick, "a.png"); s.doc.press("[data-cell-chat-file]"); return [under, await choose(input(), "b.png")]; })()''',
      '[[false, ["a.png"], 1], [true, ["a.png", "b.png"], 2]]',
      "#772: пока открыто окно выбора файла, страница рисует разговор заново, и ответ окна приходит полю, которого на странице уже нет: картинка не прикладывалась, и страница молчала."

@@ -8,9 +8,11 @@
 //! - Which version is newer the controller does not know (`static/js/version-order.js` alone does): the page says which it meant.
 //! - A version goes with its folders and its engine IDs in a thread of its own (`removal`).
 
+mod beside;
 mod builds;
 mod named;
 mod need;
+mod phase;
 mod plan;
 mod priority;
 mod record;
@@ -24,6 +26,7 @@ mod turn;
 
 pub(crate) use builds::BuildOn;
 pub(crate) use need::VersionNeed;
+pub(crate) use priority::PersonsWord;
 
 use crate::app::App;
 use crate::domain::aliases::{AliasRecord, Aliases, BuildValue, BuildValues};
@@ -109,7 +112,9 @@ impl<'app> EngineMoves<'app> {
         self.app.engine_moves.none_runs(&engine)?;
         let moved = {
             let _membership = self.app.on_demand.membership();
+            let changing = self.app.on_demand.changing();
             self.write(&engine, |doc, kept| {
+                kept.forget_resolved(doc, &BuildOn::all(doc, &self.app.runners)?);
                 let chosen = MovePlan::of(self.app, doc, &engine, &to)?.chosen(doc, &asked)?;
                 let before = kept.last.take().filter(|last| last.to == to);
                 let mut builds = before.map_or_else(Vec::new, |last| last.builds);
@@ -120,7 +125,7 @@ impl<'app> EngineMoves<'app> {
                     builds.retain(|before| before.cell != build.cell);
                     builds.push(build);
                 }
-                self.enqueue(doc, kept, &engine, &cells, false)?;
+                self.enqueue(doc, kept, &engine, &cells, false, &changing)?;
                 kept.last = Some(LastMove { at, to: to.clone(), newest: newest.clone(), builds });
                 kept.removal = None;
                 Ok(cells)
@@ -139,6 +144,7 @@ impl<'app> EngineMoves<'app> {
         self.app.engine_moves.none_runs(&engine)?;
         let (returned, skipped) = {
             let _membership = self.app.on_demand.membership();
+            let changing = self.app.on_demand.changing();
             self.write(&engine, |doc, kept| {
                 kept.forget_resolved(doc, &BuildOn::all(doc, &self.app.runners)?);
                 let last = kept.last.take().filter(|last| last.at == at).ok_or_else(|| {
@@ -166,7 +172,7 @@ impl<'app> EngineMoves<'app> {
                         }
                     }
                 }
-                self.enqueue(doc, kept, &engine, &returned, true)?;
+                self.enqueue(doc, kept, &engine, &returned, true, &changing)?;
                 kept.last = (!stay.is_empty()).then(|| LastMove { builds: stay, ..last });
                 Ok((returned, skipped))
             })?
@@ -277,10 +283,15 @@ impl<'app> EngineMoves<'app> {
         let engine = Self::engine(body)?;
         self.app.engine_moves.none_runs(&engine)?;
         if let Some(stamp) = body.get("close") {
-            self.write(&engine, |_, kept| {
+            self.write(&engine, |doc, kept| {
                 if json!(kept.stamp()) != *stamp {
                     let words = format!("the strip of {engine} says another thing now: read it again");
                     return Err(AppError::with_status(words, 409).said("engineMoveOver", [("engine", &engine)]));
+                }
+                // The move a restart belongs to is what takes its build back: it is not put away under it (#772).
+                let builds = BuildOn::all(doc, &self.app.runners)?;
+                if let Some(job) = kept.restarts.iter().find(|job| job.pending() && job.at_work(doc, &builds).is_some()) {
+                    return Err(job.busy());
                 }
                 kept.restarts.retain(restart::Restart::pending);
                 (kept.last, kept.removal) = (None, None);

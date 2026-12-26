@@ -16,11 +16,19 @@ impl Stand {
     /// NEXT fell, and its machine is about to start it again: beside `others`, with so much of the card and of the machine's memory taken.
     fn next_fell(&self, others: &[Run], free_mib: i64, used_gb: f64) {
         self.pass(1);
-        let mut said = self.said(others, free_mib, 0, used_gb);
-        said["llamaNodes"].as_array_mut().unwrap().push(json!({"id": NEXT, "running": false, "phase": "error", "crashed": true,
-            "exitCode": 1, "lastError": FELL, "crash": {"count": 1, "failedInRow": 1, "retryTry": 2, "reason": FELL}}));
-        FleetReads::of(&self.app).record(&said, false).unwrap();
+        self.next_said(
+            self.said(others, free_mib, 0, used_gb),
+            FELL,
+            json!({"count": 1, "failedInRow": 1, "retryTry": 2, "reason": FELL}),
+        );
         self.pass(1);
+    }
+
+    /// The report `said`, with NEXT fallen in it: in these words, and with this note of the fall.
+    fn next_said(&self, mut said: Value, words: &str, crash: Value) {
+        said["llamaNodes"].as_array_mut().unwrap().push(json!({"id": NEXT, "running": false, "phase": "error", "crashed": true,
+            "exitCode": 1, "lastError": words, "crash": crash}));
+        FleetReads::of(&self.app).record(&said, false).unwrap();
     }
 
     /// The refusal its machine hears; none where it may start NEXT.
@@ -37,6 +45,21 @@ impl Stand {
     fn no_place(&self) -> Option<Value> {
         Some(json!({"key": "onDemandStartAfterFall", "params": {"cell": NEXT, "group": self.group()}}))
     }
+}
+
+/// It stays down, and its machine writes the refusal behind the reason, in English and by numbers. The page of the group says what it fell of alone (#772).
+#[test]
+fn one_its_group_keeps_down_is_said_by_what_it_fell_of() {
+    let stand = Stand::measured_pair("back-words", 1_000.0);
+    stand.next_fell(&[STANDS], 1_000, 40.0);
+    let refused = CellOps::of(&stand.app).start_after_fall("hotel", NEXT);
+    let down = refused["error"].as_str().unwrap();
+    assert!(down.contains(NEXT) && down.contains(&stand.group()), "the condition: {down}");
+    let words = format!("{FELL} — not restarting it: {down}");
+    let note = json!({"count": 1, "failedInRow": 1, "gaveUp": true, "reason": FELL, "refused": refused});
+    stand.next_said(stand.said(&[STANDS], 1_000, 0, 40.0), &words, note);
+    stand.pass(1);
+    assert_eq!(cards::said(&stand, &stand.group(), NEXT)["waits"], json!({"reason": "failed", "error": FELL}));
 }
 
 type Waits = (&'static str, Option<f64>, usize, Option<f64>);

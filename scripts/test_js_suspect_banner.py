@@ -58,7 +58,7 @@ const keys = (rows) => rows.map((r) => [r.hostId, r.key]);
 const rowsOn = () => el.querySelectorAll("[data-t-id]").map((row) => row.dataset.tId);
 const buttons = () => el.querySelectorAll("button");
 // A browser gives no click to a button that was taken off the page between the press and its end.
-const press = (button) => { if (button.isConnected) { page.fire("click", { target: button }); el.onclick?.({ target: button }); } };
+const press = (button) => { if (button.isConnected) page.fire("click", { target: button }); };
 const box = (id, over = {}) => ({ ...HOST, hostId: id, name: `Box ${id.at(-1).toUpperCase()}`, ...over });
 const settle = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r)); };
 const wire = () => globalThis.__fetchCalls.map((c) => [c.path, c.method, c.body]);

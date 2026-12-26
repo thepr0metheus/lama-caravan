@@ -32,6 +32,11 @@ impl Silence {
         Self::since(app, reported_at, now).map(|began| Self { machine: HostRecord::shown_name(doc, host), began })
     }
 
+    /// Whether the machine `host` of `doc` is silent now.
+    pub(crate) fn holds(app: &App, doc: &Document, host: &str) -> bool {
+        Self::of_host(app, doc, host, app.now()).is_some()
+    }
+
     /// What a request to any model of its groups hears. No time is said: words that move with the clock would write the proxy's settings every
     /// second.
     pub(super) fn words(&self) -> String {

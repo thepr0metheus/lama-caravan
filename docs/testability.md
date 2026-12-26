@@ -2811,8 +2811,8 @@ to show —, `launch` — an ID with its own launch line —, `versions`):
   `engine-row-add` where the engine is not added to the caravan.
 
 A viewer has the same rows and parts with none of the buttons that write. Which rows are opened is the page's own: neither the address nor the
-controller keeps it, and a drawing does not shut them. `/engines?engine=<id>` opens the first row of that engine and brings it on the screen; where the engine
-has no row, `engine-ids-find` holds its name.
+controller keeps it, and a drawing does not shut them. `/engines?engine=<id>` opens the row of that engine most of its builds are on — of rows with as many, or
+with none at all, the one of the newest version (#772) — and brings it on the screen; where the engine has no row, `engine-ids-find` holds its name.
 
 The windows of a row: `engine-edit` (`engine-edit-name`, `engine-edit-note`, `engine-edit-save`, `engine-edit-refusal`) and
 `engine-version-window`, which asks before one version is deleted, with the notes, the refusal and the buttons of the strip's windows (below).

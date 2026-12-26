@@ -194,13 +194,21 @@ fn a_caravan_that_does_not_know_a_key_of_the_document_keeps_it_through_its_own_w
 fn a_record_that_does_not_read_refuses_and_stays() {
     let yard = Yard::new("moves-unread");
     let request = yard.request(&[DAY]);
+    let restarts = |phase: &str| {
+        json!({"restarts": [{"cellId": NIGHT, "hostId": "box", "output": "x", "name": "Night shift", "to": Yard::seen("E2", "0.10.0"),
+                             "place": {}, "tries": 0, "after": null, "phase": phase, "silent": false}]})
+    };
+    let put = |kept: Value| yard.app.admin.saving(|doc| doc.insert("engineMoves".to_string(), json!({"sierra": kept})));
+    put(restarts("queued"));
+    assert_eq!(yard.told()["restarts"][0]["phase"], "queued", "negative: a step that is one reads");
     for broken in [
+        restarts("stoping"),
         json!({"last": {"at": "soon"}}),
         json!({"removal": []}),
         json!({"hidden": 7}),
         json!({"last": {"at": 1, "to": {}, "builds": []}}),
     ] {
-        yard.app.admin.saving(|doc| doc.insert("engineMoves".to_string(), json!({"sierra": broken})));
+        put(broken);
         let before = yard.text();
         for said in
             [yard.moves().state(), yard.moves().go(&request), yard.moves().strip(&json!({"engine": "sierra", "hide": "0.10.0"}))]

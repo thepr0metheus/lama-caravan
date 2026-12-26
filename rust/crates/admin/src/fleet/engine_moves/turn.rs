@@ -2,6 +2,7 @@
 //! No machine I/O under either lock. Already started jobs on returning machines resume independently.
 //! The controller re-publishes a drain after a reboot before trusting even a fresh proxy report.
 
+use super::phase::Phase;
 use super::restart::Restart;
 use super::{App, AppError, BuildOn, Document, EngineMoves, FleetReads, Kept, Log, Topology};
 use crate::fleet::cell_ops::CellOps;
@@ -52,26 +53,24 @@ impl RestartHands for ScoutHands<'_> {
 }
 
 impl Restart {
-    fn group(&self) -> Option<&str> {
+    pub(super) fn group(&self) -> Option<&str> {
         self.place.get("group")?.get("id")?.as_str()
     }
 
-    fn current(&self, doc: &Document, build: &BuildOn) -> bool {
-        self.host == build.host && Self::target(build).as_ref() == Some(&self.to) && self.place == Self::place(doc, build)
-    }
-
     fn checking_start(&self, engine: &str, build: &BuildOn) -> bool {
-        match self.phase.as_str() {
-            "loading" => true,
+        match self.phase {
+            Phase::Loading => true,
             // A start accepted just before a crash may already use a newly assigned engine ID.
-            "starting" => build.up,
-            "stopping" => false,
-            _ => build.up && build.began_on(engine, &self.to.version),
+            Phase::Starting => build.up,
+            Phase::Stopping => false,
+            Phase::Queued | Phase::Draining | Phase::Stayed | Phase::Failed => {
+                build.up && build.began_on(engine, &self.to.version)
+            }
         }
     }
 
-    pub(super) fn changed(&self, phase: &str, why: Option<Value>) -> Self {
-        Self { phase: phase.to_string(), why, silent: false, ..self.clone() }
+    pub(super) fn changed(&self, phase: Phase, why: Option<Value>) -> Self {
+        Self { phase, why, silent: false, ..self.clone() }
     }
 }
 
@@ -91,36 +90,28 @@ impl EngineMoves<'_> {
 
     /// Include every reservation, even when its machine is silent and a different job has the turn.
     pub(super) fn jobs(&self) -> Vec<(String, Restart)> {
+        self.records().into_iter().filter(|(_, job)| job.pending()).collect()
+    }
+
+    /// The same with those that came to their end: a person reads of them in the strip.
+    pub(super) fn records(&self) -> Vec<(String, Restart)> {
         self.app.admin.read(|doc| {
-            let mut jobs = Vec::new();
+            let mut records = Vec::new();
             for engine in Kept::engines(doc) {
                 if let Ok(kept) = Kept::of(doc, engine) {
-                    jobs.extend(kept.restarts.into_iter().filter(Restart::pending).map(|job| (engine.clone(), job)));
+                    records.extend(kept.restarts.into_iter().map(|job| (engine.clone(), job)));
                 }
             }
-            jobs
+            records
         })
-    }
-
-    pub(crate) fn accept_cell(&self, cell: &str) -> Result<(), AppError> {
-        if let Some((_, job)) = self.jobs().iter().find(|(_, job)| job.reserves() && job.cell == cell) {
-            return Err(job.busy());
-        }
-        Ok(())
-    }
-
-    pub(crate) fn reserved(&self, group: &str) -> Result<(), AppError> {
-        for (_, job) in self.jobs() {
-            if job.reserves() && job.group() == Some(group) {
-                return Err(job.busy());
-            }
-        }
-        Ok(())
     }
 
     pub(crate) fn marks(&self, marks: &mut BTreeMap<String, Value>) {
         for (_, job) in self.jobs() {
             let state = if job.holds() {
+                if self.app.admin.read(|doc| job.served_beside(doc)) {
+                    continue;
+                }
                 OnDemandState::Held
             } else if job.silent && job.reserves() && !marks.contains_key(&job.output) {
                 // No group gives a queued request a refusal here. Removing Held alone would send it to the silent machine.
@@ -138,7 +129,7 @@ impl EngineMoves<'_> {
     pub(super) fn advance(&self, engine: &str, job: &Restart, next: Option<Restart>) -> Result<(), AppError> {
         // A committed job already owns its place. It may let it go, but never waits for membership under the build lock.
         let _membership = (!job.committed()).then(|| self.app.on_demand.membership());
-        if next.as_ref().is_some_and(|one| one.phase == "draining")
+        if next.as_ref().is_some_and(|one| one.phase == Phase::Draining)
             && let Some(group) = job.group()
             && self.app.on_demand.swap_of(group).moves(&job.cell)
         {
@@ -148,18 +139,21 @@ impl EngineMoves<'_> {
             if !kept.restarts.contains(job) {
                 return Ok(());
             }
-            if job.phase == "queued" && next.as_ref().is_some_and(|one| one.phase == "draining") && kept.next() != Some(job) {
+            if job.phase == Phase::Queued
+                && next.as_ref().is_some_and(|one| one.phase == Phase::Draining)
+                && kept.next() != Some(job)
+            {
                 return Ok(());
             }
             let builds = BuildOn::all(doc, &self.app.runners)?;
-            let build = builds.iter().find(|b| b.cell == job.cell && (job.committed() || (b.up && job.current(doc, b))));
+            let build = job.at_work(doc, &builds);
             let slot = Topology::slots_in(doc).and_then(|slots| slots.get(&job.cell)).filter(|slot| slot.is_object());
             let saved = match (next, build) {
                 (_, None) if job.committed() && slot.is_some() => {
                     // A broken engine assignment is still a saved cell, not a deletion.
                     let why = AppError::new("engine ID changed or missing")
                         .said("engineMoveWinIdGone", std::iter::empty::<(&str, &str)>());
-                    Some(job.changed("failed", Some(why.answer())))
+                    Some(job.changed(Phase::Failed, Some(why.answer())))
                 }
                 (Some(mut new), Some(build)) => {
                     if job.committed() {
@@ -167,7 +161,7 @@ impl EngineMoves<'_> {
                     }
                     Some(new)
                 }
-                _ => None,
+                _ => job.displaced(doc, &builds),
             };
             if let Some(new) = saved {
                 kept.finish_restart(job, new, &builds);
@@ -180,7 +174,8 @@ impl EngineMoves<'_> {
 
     pub(super) fn refused(&self, engine: &str, job: &Restart, why: AppError, up: bool) -> Result<(), AppError> {
         Log::line(&format!("[engine-moves] {engine} {}: {why}", job.cell));
-        self.advance(engine, job, Some(job.changed(if up { "stayed" } else { "failed" }, Some(why.answer()))))
+        let reason = self.app.admin.read(|doc| job.reason(doc, why));
+        self.advance(engine, job, Some(job.changed(if up { Phase::Stayed } else { Phase::Failed }, Some(reason))))
     }
 
     fn expired(&self, doc: &Document, job: &Restart) -> bool {
@@ -200,7 +195,7 @@ impl EngineMoves<'_> {
     }
 
     pub(super) fn drained(&self, job: &Restart, published: &mut BTreeMap<String, f64>) -> bool {
-        if !matches!(job.phase.as_str(), "draining" | "stopping") {
+        if !matches!(job.phase, Phase::Draining | Phase::Stopping) {
             published.remove(&job.cell);
             return true;
         }
@@ -223,7 +218,7 @@ impl EngineMoves<'_> {
         self.advance(
             engine,
             job,
-            Some(Restart { loading_since: Some(self.app.now()), after: None, ..job.changed("loading", None) }),
+            Some(Restart { loading_since: Some(self.app.now()), after: None, ..job.changed(Phase::Loading, None) }),
         )
     }
 
@@ -239,12 +234,12 @@ impl EngineMoves<'_> {
     }
 
     fn starting(&self, engine: &str, job: &Restart, hands: &dyn RestartHands) -> Result<(), AppError> {
-        if job.phase == "stopping" {
+        if job.phase == Phase::Stopping {
             let after = Some(self.app.now() + OnDemandSwitch::AFTER_STOP);
             return self.advance(
                 engine,
                 job,
-                Some(Restart { after, tries: 0, stop_error: None, ..job.changed("starting", None) }),
+                Some(Restart { after, tries: 0, stop_error: None, ..job.changed(Phase::Starting, None) }),
             );
         }
         match hands.start(&job.cell) {
@@ -311,15 +306,9 @@ impl EngineMoves<'_> {
     fn before(&self, engine: &str, job: &Restart) -> Result<Before, AppError> {
         self.app.admin.read(|doc| {
             let builds = BuildOn::all(doc, &self.app.runners)?;
-            let Some(build) = builds.iter().find(|build| build.cell == job.cell) else {
-                return Ok(Before::Remove);
-            };
-            if job.committed() {
-                if job.host != build.host {
-                    return Ok(Before::Follow);
-                }
-            } else if !build.up || !job.current(doc, build) {
-                return Ok(Before::Remove);
+            let Some(build) = job.at_work(doc, &builds) else { return Ok(Before::Remove) };
+            if job.committed() && job.host != build.host {
+                return Ok(Before::Follow);
             }
             if self.expired(doc, job) {
                 return Ok(Before::Silent);
@@ -327,7 +316,10 @@ impl EngineMoves<'_> {
             if job.silent {
                 return Ok(Before::Returned);
             }
-            if job.phase == "queued" && Kept::of(doc, engine)?.next() != Some(job) {
+            if job.never_left(engine, build) {
+                return Ok(Before::Remove);
+            }
+            if job.phase == Phase::Queued && Kept::of(doc, engine)?.next() != Some(job) {
                 return Ok(Before::Wait);
             }
             Ok(Before::Ready)
@@ -350,11 +342,11 @@ impl EngineMoves<'_> {
             Before::Ready => {}
             Before::Wait => return Ok(()),
             Before::Silent => return self.silence(engine, job),
-            Before::Returned => return self.advance(engine, job, Some(job.changed(&job.phase, None))),
+            Before::Returned => return self.advance(engine, job, Some(job.changed(job.phase, None))),
             Before::Follow => return self.advance(engine, job, Some(job.clone())),
             Before::Remove => return self.advance(engine, job, None),
         }
-        if job.after.is_some_and(|at| at > self.app.now()) || (job.phase != "stopping" && !self.drained(job, published)) {
+        if job.after.is_some_and(|at| at > self.app.now()) || (job.phase != Phase::Stopping && !self.drained(job, published)) {
             return Ok(());
         }
         if !hands.pull(&job.host) {
@@ -378,12 +370,12 @@ impl EngineMoves<'_> {
         if !build.up {
             return if job.committed() { self.starting(engine, job, hands) } else { self.advance(engine, job, None) };
         }
-        if job.phase == "queued" {
-            return change("draining");
+        if job.phase == Phase::Queued {
+            return change(Phase::Draining);
         }
-        if job.phase == "draining" {
+        if job.phase == Phase::Draining {
             return match hands.prepare(cell) {
-                Ok(()) => change("stopping"),
+                Ok(()) => change(Phase::Stopping),
                 Err(why) => self.refused(engine, job, why, true),
             };
         }

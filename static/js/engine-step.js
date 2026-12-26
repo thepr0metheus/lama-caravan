@@ -3,6 +3,7 @@
 // registry) and by its own record (the number of its ID); the one being built, by the card picked. The ID's version, its own name and the other
 // versions of its engine come from the table of the aliases; while that is not read only what the board said stands.
 import { AliasCatalog } from "./alias-catalog.js";
+import { EngineEntry } from "./engine-entry.js";
 import { EngineGroups } from "./engine-groups.js";
 import { EngineIdGrid } from "./engine-id-grid.js";
 import { EngineMark } from "./engine-mark.js";
@@ -45,18 +46,14 @@ export class EngineStep {
     return { words: said || t("pathCellUnsaid"), done: !!said, number, line: !!number, runner, name, mark: mark.known ? mark.html() : "", kind: EngineGroups.jobsSaid(known), card, cards,
              ownModel: !!registered && !RunnerOffer.offered(registered), unread: this.table() ? "" : b.aliasesRead().asking ? "reading" : "unread" };
   }
-  /** The owner's note of engine `runner` written into the engines' catalog, its one store (issue #52, #279). `put` sends an entry and answers with the
-   *  whole catalog as the controller keeps it, which this page draws from then on. An entry states the engine's name with its note, so the one it has
-   *  is sent back as it is; an engine with no entry yet is called there as the page calls it. A catalog not read says neither, and a name guessed was
-   *  written over the owner's (issue #772): it is asked for first, and where it does not come nothing is sent. The answer is a text's (machine-models.js
-   *  `saveText`). */
-  async writeNote(runner, note, put) {
-    const b = this.builder;
-    if (!b.engineCatalog) await b.readOnce(true);
-    if (!b.engineCatalog) throw new Error(t("cwEngineNoteNotSaved"));
-    const row = EngineNote.rowOf(b.engineCatalog, runner) || b.row(runner);
-    const name = row ? EngineGroups.label(row) : b.engines().find((card) => card.runner === runner)?.named.engine || runner;
-    const { engines } = await put({ id: runner, name, note });
+  /** The owner's note of engine `runner` written into the engines' catalog, its one store (issue #52, #279), by the page's `call`. The whole catalog as the
+   *  controller keeps it comes back, and this page draws from it then on. The engine keeps the name it has there now (engine-entry.js); one the catalog has no
+   *  row of is called there as this page calls it. A name guessed was written over the owner's (issue #772), so where the catalog does not come nothing is
+   *  sent. The answer is a text's (machine-models.js `saveText`). */
+  async writeNote(runner, note, call) {
+    const b = this.builder, entry = new EngineEntry(call), called = b.engines().find((card) => card.runner === runner)?.named.engine;
+    const name = await entry.nameNow(runner, called || runner).catch(() => { throw new Error(t("cwEngineNoteNotSaved")); });
+    const engines = await entry.write({ id: runner, name, note });
     if (Array.isArray(engines)) b.engineCatalog = engines;
     return { ok: true, note: EngineNote.noteOf(engines, runner) ?? "" };
   }

@@ -251,7 +251,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                                   write: async (model, field, note) => {
                                      if (field !== "engineNote") return api("/api/model-notes", { method: "POST", body: { model, field, note } });
                                      // The engine's note lives in the catalog (issue #52, #279): the one endpoint /engines writes it with.
-                                     return MACHINE_BUILD.writeEngineNote(model, note, (body) => api("/api/engine-catalog/put", { method: "POST", body }));
+                                     return MACHINE_BUILD.writeEngineNote(model, note, api);
                                    },
                                   notify: toast,
                                   leave: () => {

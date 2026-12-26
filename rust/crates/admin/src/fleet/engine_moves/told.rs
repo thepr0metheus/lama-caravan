@@ -245,7 +245,7 @@ impl Told<'_> {
         let record = hosts.iter().find(|(host, _)| HostIds::canonical(host) == build.host).map(|(_, record)| record)?;
         let nodes = AssemblyRuns::nodes(record);
         let (_, node) = nodes.into_iter().find(|(cell, node)| cell == build.cell && AssemblyRuns::failed(node))?;
-        Some(Coerce::text(node.get("lastError")))
+        Some(AssemblyRuns::why_failed(node))
     }
 
     /// The removal of versions: those that are gone, with what they held, and how each of the others does — `now`, `waits` for its turn, `refused`

@@ -72,6 +72,32 @@ fn a_part_that_cannot_be_taken_refuses_the_file_before_anything_is_written() {
     }
 }
 
+/// What a file says of the last move of an engine's builds, and does not read (#772): loaded, it stopped the restarts of that engine, and /engines said an error
+/// till another file came. A person hears the place and takes it out.
+#[test]
+fn a_last_move_that_does_not_read_refuses_the_file_before_anything_is_written() {
+    let (folder, app) = caravan("settings-wrong-move");
+    let desk = SettingsBundle::of(&app);
+    let file =
+        |record: Value| bundle(json!({"admin-state": part(json!({"hfToken": "hf_y", "engineMoves": {"sierra": record}}))}));
+    let before = everything(&folder.path);
+    for (key, broken) in [("last", json!({"at": "soon"})), ("last", json!([])), ("hidden", json!(7))] {
+        let file = file(json!({key: broken}));
+        for said in [desk.preview_import(&file), desk.apply(&file, "")] {
+            let refused = said.unwrap_err().answer();
+            let place = format!("engineMoves.sierra.{key}");
+            assert_eq!((&refused["key"], &refused["params"]), (&json!("settingsMovesUnread"), &json!({"place": place})));
+        }
+        assert!(everything(&folder.path) == before, "{key}: something was written");
+    }
+    desk.apply(&file(json!({"last": null, "restarts": "of its day", "removal": 5})), "").unwrap();
+    assert_eq!(
+        app.admin.read(|doc| doc["hfToken"].clone()),
+        "hf_y",
+        "negative: what was under way on its day is not taken, and not read"
+    );
+}
+
 /// The accounts and the cloud keys come last. A passphrase typed wrong, or accounts that are none, left the rest of the file loaded and said that nothing was.
 #[test]
 fn accounts_that_do_not_open_refuse_the_file_before_anything_is_written() {
@@ -130,20 +156,23 @@ fn a_file_brings_no_restart_and_no_removal_of_its_day_and_takes_none_of_now() {
     };
     let stands = || app.admin.read(|doc| doc.get("engineMoves").cloned());
     let (then, now) = (json!([{"phase": "starting"}]), json!([{"phase": "stopping"}]));
-    let of_its_day = |restarts: &Value| json!({"sierra": {"last": {"at": 1}, "hidden": "0.9.0", "restarts": restarts}});
+    // As the caravan keeps it: a last move that does not read refuses the file.
+    let seen = json!({"number": "E2", "rowId": "r2", "version": "0.10.0"});
+    let moved = |at: i64| json!({"at": at, "to": seen, "newest": "0.10.0", "builds": []});
+    let of_its_day = |restarts: &Value| json!({"sierra": {"last": moved(1), "hidden": "0.9.0", "restarts": restarts}});
     let mut day = of_its_day(&then);
     day["sierra"]["removal"] = json!({"at": 1});
     day["tango"] = json!({"restarts": then});
     puts(&day);
     let (file, empty) = (desk.export(false).unwrap(), bundle(json!({"admin-state": part(json!({"hfToken": "hf_x"}))})));
-    let today = json!({"sierra": {"last": {"at": 2}, "restarts": now}, "uniform": {"removal": {"at": 2}, "hidden": "3.0"}});
+    let today = json!({"sierra": {"last": moved(2), "restarts": now}, "uniform": {"removal": {"at": 2}, "hidden": "3.0"}});
     let mut both = of_its_day(&now);
     both["uniform"] = json!({"removal": {"at": 2}});
     for (file, today, left) in [
-        (&file, &json!({}), Some(json!({"sierra": {"last": {"at": 1}, "hidden": "0.9.0"}}))),
+        (&file, &json!({}), Some(json!({"sierra": {"last": moved(1), "hidden": "0.9.0"}}))),
         (&file, &today, Some(both)),
         (&empty, &today, Some(json!({"sierra": {"restarts": now}, "uniform": {"removal": {"at": 2}}}))),
-        (&empty, &json!({"sierra": {"last": {"at": 2}}}), None),
+        (&empty, &json!({"sierra": {"last": moved(2)}}), None),
     ] {
         puts(today);
         desk.apply(file, "").unwrap();

@@ -748,7 +748,8 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
       lone("Old/q/first","other","goes-first",{bytes:2*GB}), lone("Lost/q/waits","none","waits",{shelf:"cache"}),
       lone("Lost/q/needed","none","needed",{neededBy:["box:c1","bay:c2"]}), lone("Lost/q/moved","none","moved"),
       lone("Lost/q/doubt","none","unknown"), lone("Lost/q/later","none","a word of a later scout"),
-      lone("Lost/q/busy","none","goes-first",{inUse:true}), lone("Lost/<q>/odd","none","waits")]};
+      lone("Lost/q/busy","none","goes-first",{inUse:true}), lone("Lost/<q>/odd","none","waits"),
+      lone("Lost/q/config","none","needed",{neededBy:["legacy"]}), lone("Lost/q/both","none","needed",{neededBy:["box:c1","legacy"]})]};
     const html = said(told);
     const rowOf = (file) => html.split("<li>").filter((row) => row.includes(`>${file}<`)).at(-1);
     // Each part keeps its own direction: beside Arabic words a number went to the far end of the line, away from its GiB.
@@ -756,10 +757,14 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
     pin(html.includes(`Old/r/next</bdi> · <bdi>${en.modelCacheHead}</bdi> · <bdi>21.6 GiB</bdi></li>`),"an ordinary copy goes by its turn, with no reason beside it");
     for (const [why,word] of [["partial",en.cacheQuantIncomplete],["gone",en.diskNoFile]])
       pin(said({...yes,candidates:[{...candidates[0],why},candidates[1]]}).includes(`<bdi>17.5 GiB</bdi> · <bdi>${word}</bdi></li>`),`${why}, in words`);
-    pin(html.includes(`<bdi>${en.diskUnpaired}</bdi> · <bdi>8</bdi> · <bdi>9 GiB</bdi></summary>`),"how many copies do not match the library, and what they take");
+    pin(html.includes(`<bdi>${en.diskUnpaired}</bdi> · <bdi>10</bdi> · <bdi>11 GiB</bdi></summary>`),"how many copies do not match the library, and what they take");
     pin(rowOf("Old/q/first").includes(en.diskOtherFile) && rowOf("Old/q/first").includes(en.diskGoesFirst),"another file in its place");
     pin(rowOf("Lost/q/waits").includes(en.modelCacheHead) && rowOf("Lost/q/waits").includes(en.diskNoFile) && rowOf("Lost/q/waits").includes(en.diskWaits),"no file, and it stays for now");
-    pin(rowOf("Lost/q/needed").includes(`${en.diskNeeded}: <bdi dir="ltr">box:c1, bay:c2</bdi>`),"the assemblies it stays for");
+    pin(rowOf("Lost/q/needed").includes(`${en.diskNeeded}: <bdi dir="ltr">box:c1, bay:c2</bdi>`) && !html.includes("legacy"),"the assemblies it stays for");
+    // #772. The controller's own launch config names a file too, by a mark of the wire: it is no assembly, and is said in words.
+    const ownConfig = en.diskNeededByConfig.replace("'","&#39;");
+    pin(rowOf("Lost/q/config").includes(` · <bdi>${ownConfig}</bdi></li>`) && !rowOf("Lost/q/config").includes(en.diskNeeded),"a copy the controller itself needs names no assembly");
+    pin(rowOf("Lost/q/both").includes(`${en.diskNeeded}: <bdi dir="ltr">box:c1</bdi></bdi> · <bdi>${ownConfig}</bdi></li>`),"an assembly and the controller, each said for itself");
     // #772. A person knows an assembly by its name, not by «machine:number».
     const named = actions.outcome({answer:{...told,unpaired:[lone("Lost/q/needed","none","needed",{neededBy:["box:c1","bay:c2","box:c3"]})]},held:shelf},shelf).html();
     pin(named.includes(`${en.diskNeeded}: <bdi dir="ltr">acme/Finch · Q8_0, Tern &lt;9B&gt; (Bay)</bdi>`),"by the names the page knows them by, two of one name said once");

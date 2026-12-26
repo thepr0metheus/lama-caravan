@@ -3,10 +3,16 @@
 // and says each in the screen's language. A reason it does not know is said in one general translated sentence, and the controller's own
 // words go to the hover `title` only, so a person who reads English can still find them. The words of the controller are matched in one
 // table, here: when the controller changes a sentence, this table and `scripts/test_js_params_page.py` change with it.
+//
+// Nothing said by the controller is no refusal of it: the way there broke, or a gateway answered instead. The class says so by itself, and what a person does then
+// depends on what was asked: a write may have been done (AliasRefusal on /params, EngineIdRefusal on /engines), a reading changed nothing (ReadingRefusal).
 import { errorWords, t } from "./i18n.js";
-import { escapeHtml } from "./utils.js";
+import { escapeHtml, isUnanswered } from "./utils.js";
 
 export class AliasRefusal {
+  /** The key of what is said where no answer came. */
+  static SILENT = "paramsNoAnswer";
+
   /** [pattern of the controller's sentence, the key of the words, the names of the groups of the pattern that fill the words]. */
   static KNOWN = [
     [/^name .+ already belongs to alias \S+$/, "paramsRefuseNameTaken", []],
@@ -50,8 +56,12 @@ export class AliasRefusal {
     this.error = error;
   }
 
+  /** Whether no answer of the caravan's own came. Its words alone, or an answer with no error thrown over it, are the caravan's. */
+  get unanswered() { return this.error instanceof Error && isUnanswered(this.error); }
+
   /** The reason in the screen's language. */
   get words() {
+    if (this.unanswered) return t(this.constructor.SILENT);
     // An answer that carries a key is said by its key, like every page does (errorWords).
     if (this.error?.data?.key || this.error?.key) return errorWords(this.error);
     for (const [pattern, key, names] of AliasRefusal.KNOWN) {
@@ -74,4 +84,14 @@ export class AliasRefusal {
   html(attrs = "") {
     return `<p class="alias-refusal" role="alert" dir="auto" title="${escapeHtml(this.raw)}"${attrs ? ` ${attrs}` : ""}>${escapeHtml(this.words)}</p>`;
   }
+}
+
+/** Why a write of an engine ID was not done. Nobody answered: it may have been, and the table, read again, tells. */
+export class EngineIdRefusal extends AliasRefusal {
+  static SILENT = "engineIdsNoAnswer";
+}
+
+/** Why something asked of the caravan was not read. Nobody answered: nothing was written, so it is asked again without harm. */
+export class ReadingRefusal extends AliasRefusal {
+  static SILENT = "refuseReadNoAnswer";
 }

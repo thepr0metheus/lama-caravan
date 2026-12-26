@@ -5,7 +5,7 @@
 // a row the ID has a command for already, a row of no command and a refused one are said with their reason and cannot be chosen. When the
 // offers moved while the window stood (409), the window reads them again and says so: nothing was written, and the ticks stay the person's.
 import { AliasCommandText } from "./alias-command-text.js";
-import { AliasRefusal } from "./alias-refusal.js";
+import { AliasRefusal, EngineIdRefusal, ReadingRefusal } from "./alias-refusal.js";
 import { AliasWindow } from "./alias-window.js";
 import { EngineIdLabel } from "./engine-id-label.js";
 import { t } from "./i18n.js";
@@ -141,8 +141,8 @@ export class EngineOffersWindow {
   bodyHtml() {
     const moved = this.moved ? `<p class="engine-offers-moved" role="alert" dir="auto" data-t="engine-offers-changed">${escapeHtml(t("engineOffersChanged"))}</p>` : "";
     if (this.state === "reading") return `${moved}<p class="engine-id-note" dir="auto" data-t="engine-offers-reading">${escapeHtml(t("engineOffersReading"))}</p>`;
-    if (this.state === "failed") return `${moved}${new AliasRefusal(this.error).html('data-t="engine-offers-refusal"')}`;
-    const refused = this.error ? new AliasRefusal(this.error).html('data-t="engine-offers-refusal"') : "";
+    if (this.state === "failed") return `${moved}${new ReadingRefusal(this.error).html('data-t="engine-offers-refusal"')}`;
+    const refused = this.error ? new EngineIdRefusal(this.error).html('data-t="engine-offers-refusal"') : "";
     if (!this.rows.length) return `${moved}${refused}<p class="engine-id-note" dir="auto" data-t="engine-offers-empty">${escapeHtml(t("engineOffersEmpty"))}</p>`;
     return `${moved}${refused}<ul class="engine-offers-list" data-t="engine-offers-list">${this.rows.map((row) => this.rowHtml(row)).join("")}</ul>`;
   }

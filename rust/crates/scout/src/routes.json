@@ -62,7 +62,7 @@
   "method": "POST",
   "path": "/v1/{path}",
   "summary": "A request by OpenAI's API, handed to a running copy of its model",
-  "description": "`model` of a JSON body, or the form field `model` of a multipart one (a recording), names the model; the request goes to its running copy with the fewest requests in work — as it came, but for one hop's headers, the client's `Authorization`, and `model` in the cell's own words when its server answers to other names (vLLM refuses a name it does not serve) — and the answer comes back as it came, a stream as a stream. The body is read whole first, by its length or its chunks. Refusals in OpenAI's shape: no `model`, or a body that cannot be read — 400; no such model — 404 `model_not_found`; none of its copies running — 503 `model_not_running`; the cell not answering — 502 `cell_unreachable`; a body over 256 MiB — 413.",
+  "description": "`model` of a JSON body, or the form field `model` of a multipart one (a recording), names the model; the request goes to its running copy with the fewest requests in work, past one that loads while another answers — as it came, but for one hop's headers, the client's `Authorization`, and `model` in the cell's own words when its server answers to other names (vLLM refuses a name it does not serve) — and the answer comes back as it came, a stream as a stream. The body is read whole first, by its length or its chunks. Refusals in OpenAI's shape: no `model`, or a body that cannot be read — 400; no such model — 404 `model_not_found`; none of its copies running — 503 `model_not_running`; the cell not answering — 502 `cell_unreachable`; a body over 256 MiB — 413.",
   "tag": "entry",
   "body_more": true,
   "entry": true,

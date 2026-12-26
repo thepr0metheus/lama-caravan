@@ -45,8 +45,11 @@ export class EngineAges {
 
   of(version) { return this.versions.find((one) => one.version === version) || null; }
 
+  /** Whether a build can be moved to a version: a machine holds the whole of it, and one of its engine IDs may be taken. */
+  static open(one) { return EngineAges.whole(one) && !!EngineAges.target(one); }
+
   /** The new version: the newest of those a build can start on. */
-  get newest() { return this.versions.find((one) => EngineAges.whole(one) && EngineAges.target(one)) || null; }
+  get newest() { return this.versions.find(EngineAges.open) || null; }
 
   /** The versions older than `than`, the newest of them first. */
   olds(than = this.newest) { return than ? this.versions.filter((one) => EngineAges.older(one, than)) : []; }
@@ -74,11 +77,13 @@ export class EngineAges {
   get moved() {
     const builds = (this.last?.builds || []).filter((build) => !EngineAges.AWAY.includes(build.state));
     if (!builds.length || this.came(this.last.newest)) return null;
-    const { at, to } = this.last, into = this.of(to.version) || { version: to.version, ids: [to] };
+    const { at, to } = this.last, into = this.of(to.version) || { version: to.version, ids: [to], folders: [] };
     return { at, to: to.version, builds, started: builds.filter((build) => build.state === "started"), failed: builds.filter((build) => build.state === "failed"),
              back: builds.filter((build) => build.back), elsewhere: this.last.builds.filter((build) => build.state === "elsewhere"),
              // Why one cannot go back, where it is not this strip that took its version away.
-             held: builds.filter((build) => build.held && !this.done.some((one) => one.version === build.from.version)), rest: this.older(into) };
+             held: builds.filter((build) => build.held && !this.done.some((one) => one.version === build.from.version)),
+             // Those left on older versions, and whether they may follow: nobody is called to a version that was deleted since (#772).
+             rest: this.older(into), follow: EngineAges.open(into) };
   }
 
   /** The versions deleted since the last word on the engine, and those the deletion has not done: the one that goes now, and those that stay with a reason. */

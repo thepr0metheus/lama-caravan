@@ -3,7 +3,7 @@
 // installs the engine so the caravan can start it. The words are the controller's (POST /api/engine-ids/install-brief), built from the
 // program's own facts; the window only asks for them with the two fields. A link that names no project is answered with no words, and the
 // window says under the field what a link must be; the controller does not say the link back.
-import { AliasRefusal } from "./alias-refusal.js";
+import { ReadingRefusal } from "./alias-refusal.js";
 import { AliasWindow } from "./alias-window.js";
 import { t } from "./i18n.js";
 import { Button } from "./ui-parts.js";
@@ -12,17 +12,21 @@ import { copyText, escapeHtml } from "./utils.js";
 export class EngineInstallWindow {
   static PATH = "/api/engine-ids/install-brief";
 
-  /** `call`: the page's api; `machines`: the machines with a scout as the page read them (EngineInstalled.machines: `{hostId, name, cells}`);
+  /** Why there is no machine to choose, by what became of the last reading of them. */
+  static NONE = { asking: "headerMachinesReading", failed: "enginesMachinesUnread", read: "engineInstallMachineNone" };
+
+  /** `call`: the page's api; `installed`: the machines with a scout as the page read them (EngineInstalled: `machines` — `{hostId, name, cells}` —, `state`);
    *  `copy`: puts the words on the clipboard and answers whether they landed. */
-  constructor({ doc, call, machines = () => [], copy = copyText }) {
-    Object.assign(this, { doc, call, machines, copyWords: copy });
+  constructor({ doc, call, installed, copy = copyText }) {
+    Object.assign(this, { doc, call, installed, copyWords: copy });
     this.win = new AliasWindow(doc);
     this.token = 0;
     this.reset();
   }
 
   reset() {
-    this.hostId = ""; this.link = ""; this.text = ""; this.fits = true; this.error = null; this.copied = ""; this.asking = false;
+    // The machine a person chose, "" for none; and the one the words were asked for.
+    this.chosen = ""; this.asked = ""; this.link = ""; this.text = ""; this.fits = true; this.error = null; this.copied = ""; this.asking = false;
   }
 
   get isOpen() { return this.win.isOpen; }
@@ -30,15 +34,30 @@ export class EngineInstallWindow {
   close() { this.win.close(); }
 
   /** The machines an engine is installed on for the caravan: those whose scout runs assemblies (a Mac's reports alone). */
-  choices() { return (this.machines() || []).filter((machine) => machine.cells !== false); }
+  choices() { return this.installed.machines.filter((machine) => machine.cells !== false); }
+
+  /** The machine in the field, "" for none: the one a person chose while it is there, else the first. */
+  get hostId() {
+    const all = this.choices();
+    return (all.find((machine) => machine.hostId === this.chosen) || all[0])?.hostId || "";
+  }
 
   open() {
     this.reset();
     this.token++;
-    this.hostId = this.choices()[0]?.hostId || "";
     this.win.open({ title: t("engineInstallTitle"), hook: "engine-install", closeHook: "engine-install-close", cls: "engine-id-window engine-install-window",
       body: this.bodyHtml(), foot: this.footHtml(),
       click: (target) => this.clicked(target), change: (target) => this.changed(target), input: (target) => this.typed(target) });
+    this.drawn = this.machineHtml();
+    // The list was not read: it is asked again now, not when its turn comes.
+    if (this.installed.state === "failed") void this.installed.renew();
+  }
+
+  /** The page was drawn anew, so the list of machines may be another. The words are those of the machine in the field: another one there, and they are asked again. */
+  follow() {
+    if (!this.isOpen) return undefined;
+    if (this.hostId !== this.asked && this.link.trim()) return this.read();
+    return this.machineHtml() === this.drawn ? undefined : this.repaint();
   }
 
   typed(target) {
@@ -49,7 +68,7 @@ export class EngineInstallWindow {
 
   changed(target) {
     if (target?.dataset?.engineInstallField !== "machine") return undefined;
-    this.hostId = String(target.value || "");
+    this.chosen = String(target.value || "");
     return this.read();
   }
 
@@ -62,7 +81,7 @@ export class EngineInstallWindow {
    *  empty link asks nothing; only the last question asked is answered, so an older answer never takes the place of a newer. */
   async read() {
     const mine = ++this.token;
-    this.text = ""; this.copied = ""; this.error = null;
+    this.text = ""; this.copied = ""; this.error = null; this.asked = this.hostId;
     if (!this.link.trim() || !this.hostId) {
       this.fits = true; this.asking = false;
       return this.repaint();
@@ -99,6 +118,7 @@ export class EngineInstallWindow {
     const at = this.doc.activeElement, field = at?.dataset?.engineInstallField || "";
     const caret = typeof at?.selectionStart === "number" ? [at.selectionStart, at.selectionEnd] : null;
     this.win.paint({ body: this.bodyHtml(), foot: this.footHtml() });
+    this.drawn = this.machineHtml();
     if (!field) return;
     const same = this.win.find(`[data-engine-install-field="${field}"]`);
     same?.focus?.();
@@ -107,7 +127,7 @@ export class EngineInstallWindow {
 
   machineHtml() {
     const choices = this.choices();
-    if (!choices.length) return `<p class="engine-install-note" dir="auto" data-t="engine-install-no-machine">${escapeHtml(t("engineInstallMachineNone"))}</p>`;
+    if (!choices.length) return `<p class="engine-install-note" dir="auto" data-t="engine-install-no-machine">${escapeHtml(t(EngineInstallWindow.NONE[this.installed.state]))}</p>`;
     const options = choices.map((machine) => `<option value="${escapeHtml(machine.hostId)}"${machine.hostId === this.hostId ? " selected" : ""}>`
       + `${escapeHtml(machine.name || machine.hostId)}</option>`).join("");
     return `<select data-engine-install-field="machine" data-t="engine-install-machine">${options}</select>`;
@@ -116,7 +136,7 @@ export class EngineInstallWindow {
   bodyHtml() {
     const state = this.text ? "words" : this.asking ? "reading" : "waiting";
     const hint = this.fits ? "" : `<p class="engine-install-hint" role="alert" dir="auto" data-t="engine-install-link-hint">${escapeHtml(t("engineInstallLinkHint"))}</p>`;
-    const refused = this.error ? new AliasRefusal(this.error).html('data-t="engine-install-refusal"') : "";
+    const refused = this.error ? new ReadingRefusal(this.error).html('data-t="engine-install-refusal"') : "";
     const failed = this.copied === "failed" ? `<p class="engine-install-hint" role="alert" dir="auto" data-t="engine-install-copy-failed">${escapeHtml(t("engineInstallCopyFailed"))}</p>` : "";
     return `<label class="engine-install-field"><span dir="auto">${escapeHtml(t("engineInstallMachine"))}</span>${this.machineHtml()}</label>`
       + `<label class="engine-install-field"><span dir="auto">${escapeHtml(t("engineInstallLink"))}</span><input type="url" data-engine-install-field="link"`

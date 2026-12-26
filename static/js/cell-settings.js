@@ -384,7 +384,7 @@ export class CellSettings {
   async leave(key, doc = globalThis.document) {
     if (!this.holds(this.key) || !this.pending()) return true;
     const cell = CellDetails.titleIn(doc, this.key) || this.key;
-    return !!(await this.confirm(t("cwDirtyLeave", { cell }), { danger: false, from: doc?.activeElement }));
+    return !!(await this.confirm(t("cwDirtyLeave", { cell }), { danger: false }));
   }
 
   /** The values the form holds from now on (`next`, by alias ID; null: none), put through the form's own hand (CellForm.putValues), and

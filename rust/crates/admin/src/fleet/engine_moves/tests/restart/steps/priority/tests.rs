@@ -6,6 +6,11 @@ use crate::tests::StandIn;
 
 impl Yard {
     fn stop_by_hand(&self, ok: bool) -> Value {
+        self.stop_of(NIGHT, ok, |stop| CellOps::of(&self.app).action(stop))
+    }
+
+    /// The machine is asked by `press` to stop `cell`, and says whether it did. Asked for its state after that, it says what it said before, and the stopped build down.
+    pub(super) fn stop_of(&self, cell: &str, ok: bool, press: impl FnOnce(&Value) -> Result<Value, AppError>) -> Value {
         let row = |path: &str, body: Value| {
             (
                 path.to_string(),
@@ -14,16 +19,21 @@ impl Yard {
                 body.to_string().into_bytes(),
             )
         };
+        let host = self.app.admin.change(|doc| Topology::of(doc).hosts()["box"].clone());
+        let (list, mut nodes) = (&host["installedEngines"], host["llamaNodes"].clone());
+        for node in nodes.as_array_mut().into_iter().flatten().filter(|node| node["id"] == cell) {
+            *node = json!({"id":cell,"running":false});
+        }
         let scout = StandIn::table_whole(vec![
             row("/api/pairing", json!({"hostId":"box"})),
             row("/api/llama-node/stop", json!({"ok":ok})),
             row(
                 "/api/state",
-                json!({"host":{"id":"box","name":"box"},"controllerUrl":"http://controller.test","llamaNodes":[{"id":NIGHT,"running":false},{"id":DAY,"running":true}]}),
+                json!({"host":{"id":"box","name":"box"},"controllerUrl":"http://controller.test","installedEngines":list,"llamaNodes":nodes}),
             ),
         ]);
         self.app.admin.saving(|doc| Topology::of(doc).hosts()["box"]["agentUrl"] = json!(scout.address()));
-        let reply = CellOps::of(&self.app).action(&json!({"cellId":NIGHT,"action":"stop"})).unwrap();
+        let reply = press(&json!({"cellId":cell,"action":"stop"})).unwrap();
         assert_eq!(scout.targets()[1], "/api/llama-node/stop");
         reply
     }
@@ -42,7 +52,7 @@ fn a_manual_stop_cancels_only_this_build_even_for_a_step_already_read() {
         });
         yard.moved(&[DAY]);
         let old = yard.job();
-        assert_eq!(old.phase, phase);
+        assert_eq!(old.phase.word(), phase);
         assert_eq!(yard.stop_by_hand(true)["ok"], true);
         assert_eq!(yard.slot(NIGHT)["engineId"], "E2");
         assert_eq!(yard.job().cell, DAY);
@@ -51,7 +61,7 @@ fn a_manual_stop_cancels_only_this_build_even_for_a_step_already_read() {
         yard.moves().step("sierra", &old, &mut BTreeMap::new(), &machine).unwrap();
         assert_eq!(machine.count(), (0, 0));
         yard.reboot(&machine);
-        assert_eq!(yard.job().phase, "draining");
+        assert_eq!(yard.job().phase.word(), "draining");
         assert_eq!(yard.told()["restarts"].as_array().unwrap().len(), 1);
     }
 }
@@ -62,7 +72,7 @@ fn a_refused_manual_stop_does_not_abandon_a_build_the_move_stopped() {
     yard.phase("starting");
     assert_eq!(yard.stop_by_hand(false)["ok"], false);
     yard.reboot(&Machine::new());
-    assert_eq!(yard.job().phase, "loading");
+    assert_eq!(yard.job().phase.word(), "loading");
 }
 
 #[test]
@@ -70,12 +80,33 @@ fn a_missing_file_before_stop_keeps_the_old_process_and_opens_its_output() {
     let yard = Yard::running("preflight-file");
     yard.phase("draining");
     let mut machine = Machine::new();
-    machine.prepare_error = true;
+    machine.prepare_error = Some(AppError::new("no file"));
     yard.stopping(&machine);
-    assert_eq!(yard.job().phase, "stayed");
+    assert_eq!(yard.job().phase.word(), "stayed");
     assert_eq!(yard.job().why.unwrap()["error"], "no file");
     assert_eq!(machine.count(), (0, 0));
     assert!(!yard.moves().held(NIGHT));
+}
+
+/// The groups refuse a start by the ids of the build and of the group. A person knows the one by its name and the other by its cards (#772).
+#[test]
+fn a_refusal_of_a_group_names_the_build_and_the_cards_of_the_group() {
+    for (name, cell, group, said) in [("known", NIGHT, "g1", ["Night shift", "GPU 1, 2"]), ("unknown", DAY, "g9", [DAY, "g9"])] {
+        let yard = Yard::running(&format!("refused-by-group-{name}"));
+        yard.app.admin.saving(|doc| {
+            Topology::of(doc).named(OnDemandGroups::SECTION).insert("g1".into(),
+                json!({"id":"g1","hostId":"box","cellIds":[DAWN],"cards":[1, 2],"sliceMinutes":1,"waitSeconds":0,"createdAt":1,"on":true}));
+        });
+        yard.phase("draining");
+        let mut machine = Machine::new();
+        let params = [("cell", cell), ("cards", "GPU 1"), ("group", group)];
+        machine.prepare_error = Some(AppError::with_status("it would start on GPU 1", 409).said("onDemandStartHeld", params));
+        yard.stopping(&machine);
+        assert_eq!(yard.job().phase.word(), "stayed");
+        let why = json!({"error": "it would start on GPU 1", "key": "onDemandStartHeld",
+            "params": {"cell": said[0], "cards": "GPU 1", "group": said[1]}});
+        assert_eq!(yard.told()["restarts"][0]["why"], why, "{name}: what names neither stays as it was said");
+    }
 }
 
 #[test]
@@ -89,11 +120,11 @@ fn a_group_swap_keeps_the_restart_waiting_until_it_leaves_the_lane() {
     let machine = Machine::new();
     yard.app.on_demand.fixture_leaving("g1", 1, NIGHT, 4999.);
     yard.reboot(&machine);
-    assert_eq!(yard.job().phase, "queued");
+    assert_eq!(yard.job().phase.word(), "queued");
     assert!(!yard.moves().held(NIGHT));
     yard.app.on_demand.swaps().clear();
     yard.reboot(&machine);
-    assert_eq!(yard.job().phase, "draining");
+    assert_eq!(yard.job().phase.word(), "draining");
 }
 
 #[test]
@@ -107,7 +138,7 @@ fn repeated_vram_refusals_eventually_release_the_output() {
         yard.clock.pass(4);
     }
     assert_eq!(machine.count().1, OnDemandSwitch::TRIES as usize + 1);
-    assert_eq!(yard.job().phase, "failed");
+    assert_eq!(yard.job().phase.word(), "failed");
     assert!(!yard.moves().held(NIGHT));
 }
 
@@ -120,13 +151,13 @@ fn a_stop_refusal_is_checked_against_the_scout_before_reporting_stayed() {
     machine.gone_on_check = Some(yard.app.clone());
     yard.stopping(&machine);
     assert_eq!(machine.pulls.borrow().len(), 2);
-    assert_eq!(yard.job().phase, "stopping");
+    assert_eq!(yard.job().phase.word(), "stopping");
     yard.reboot(&machine);
-    assert_eq!(yard.job().phase, "starting");
+    assert_eq!(yard.job().phase.word(), "starting");
     yard.clock.pass(4);
     yard.reboot(&machine);
     assert_eq!(machine.count(), (1, 1));
-    assert_eq!(yard.job().phase, "loading");
+    assert_eq!(yard.job().phase.word(), "loading");
 }
 
 #[test]
@@ -143,7 +174,7 @@ fn a_stop_follows_a_start_already_sent_without_blocking_another_build() {
     machine.at_start = Some(Box::new(check));
     yard.reboot(&machine);
     assert_eq!(machine.count(), (0, 1));
-    assert_eq!(yard.job().phase, "loading");
+    assert_eq!(yard.job().phase.word(), "loading");
     yard.moves()
         .stop_by_hand(NIGHT, || {
             (machine.at_start.as_ref().unwrap())();

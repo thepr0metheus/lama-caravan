@@ -8,6 +8,7 @@ use super::OnDemandGroups;
 use super::admission::{GroupRules, Kept};
 use super::pending::Pending;
 use crate::domain::on_demand::OnDemandGroup;
+use crate::fleet::engine_moves::{EngineMoves, PersonsWord};
 use crate::fleet::start_refusal::StartRefusal;
 use crate::store::base::Document;
 use crate::store::topology::Topology;
@@ -49,7 +50,12 @@ impl OnDemandGroups<'_> {
             return self.stop_and_switch_on(&id, &cell);
         }
         let _membership = self.app.on_demand.membership();
-        crate::fleet::engine_moves::EngineMoves::of(self.app).reserved(&id)?;
+        let restarts = EngineMoves::of(self.app);
+        if on {
+            restarts.reserved(&id)?
+        } else {
+            restarts.lets_go(&id, None)?
+        }
         let (group, switched) = self.app.admin.saving(|doc| {
             let rules = GroupRules::of(self.app, &*doc);
             let mut group = rules.kept.group(&id)?;
@@ -59,6 +65,9 @@ impl OnDemandGroups<'_> {
             let switched = group.on != on;
             group.on = on;
             Self::put(doc, &group);
+            if !on {
+                EngineMoves::heard(doc, &group.cells, PersonsWord::PutOff);
+            }
             self.pressed(doc, &id);
             Ok::<_, AppError>((group, switched))
         })?;

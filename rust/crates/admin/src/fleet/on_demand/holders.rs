@@ -213,11 +213,17 @@ impl GroupRules<'_, '_> {
     fn check_booking(&self, group: &OnDemandGroup, cell: &str, slot: &Value) -> Result<(), AppError> {
         let swap = self.app.on_demand.swap_of(&group.id);
         let machine = self.kept.machine(&group.host)?;
-        let boards = self.placed(slot).on(&machine).ok_or_else(|| AppError::with_status("unknown reservation", 409))?;
+        let refused = |words: &str, key: &'static str| {
+            let params = [("cell", cell.to_string()), ("cards", OnDemandGroup::words_of(group.cards()))];
+            Err(AppError::with_status(format!("{cell} {words}"), 409).said(key, params))
+        };
+        let Some(boards) = self.placed(slot).on(&machine) else {
+            return refused("has no card of its group yet", "onDemandStartUnbooked");
+        };
         let report = self.kept.section("hosts").and_then(|rows| rows.get(&group.host));
         let last = report.and_then(|row| row.get("lastSeen")).and_then(Value::as_f64);
         if boards.len() == 2 && !super::view::GroupView::current_report(self.app, last, self.app.now()) {
-            return Err(AppError::with_status(format!("{cell} needs a fresh report before starting on two cards"), 409));
+            return refused("needs a fresh report before starting on two cards", "onDemandStartUnreported");
         }
         // A pair takes the whole group. A newer report can contradict an otherwise current booking between ticks.
         if boards.len() == 2 {
@@ -227,14 +233,14 @@ impl GroupRules<'_, '_> {
                     .any(|(id, node)| id != cell && group.cells.contains(&id) && AssemblyRuns::up(node))
             });
             if occupied || !self.holders(group).is_empty() {
-                return Err(AppError::with_status(format!("{cell} needs both group GPUs free before starting"), 409));
+                return refused("needs both group GPUs free before starting", "onDemandStartPair");
             }
         }
         let asked = boards.first().copied();
         // A fallen one its machine starts again is in no lane: the card is its by the group's «yes» (#755).
         let booked = swap.booked(cell).or_else(|| self.app.on_demand.by_hand.given(&group.host, cell));
         if booked.is_none() || booked != asked || boards.iter().any(|n| !group.cards().contains(n)) {
-            return Err(AppError::with_status(format!("{cell} must wait for its group's card reservation"), 409));
+            return refused("must wait for its group's card reservation", "onDemandStartUnbooked");
         }
         self.fits(slot, group, cell, &machine)
     }

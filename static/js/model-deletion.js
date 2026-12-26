@@ -7,16 +7,15 @@
 import { appConfirm } from "./dialogs.js";
 import { errorWords, t } from "./i18n.js";
 import { IsolatedWords } from "./isolated-words.js";
+import { ModelOwners } from "./model-owners.js";
 import { api, fmtGb, isStale, isUnanswered, toast } from "./utils.js";
 
 /** What goes with the `rows` of a page's list, each as /api/models/unused and /api/hf/local-check say a file: its path in the models folder, its
  *  size, the assemblies that name it (`referencedBy`) and those of them that run on it now (`readBy`). */
 class DeletionPlan {
-  /** The controller's own launch config among those that name a file: no assembly, so its file stays, and is named before the press. */
-  static OWN_CONFIG = "legacy";
-
   constructor(rows) {
-    const own = (row) => (row.referencedBy || []).includes(DeletionPlan.OWN_CONFIG);
+    // The controller's own launch config among those that name a file: no assembly, so its file stays, and is named before the press.
+    const own = (row) => new ModelOwners(row.referencedBy).ownConfig;
     this.rows = rows.filter((row) => !own(row));
     this.files = this.rows.map((row) => row.path);
     this.staying = rows.filter(own).map((row) => row.path);

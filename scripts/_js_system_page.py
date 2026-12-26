@@ -29,12 +29,13 @@ await I.setLang("ru");
 // What the page's own yes-or-no asked, and what a person answers to it. `ASKED.amid`: what goes on elsewhere while the question stands.
 const ASKED = [];
 const TOAST = globalThis.__fields = { toast: { textContent: "", classList: { add() {}, remove() {} }, setAttribute() {} } };
+const KEYS = new (await j("question-keys.js")).QuestionKeys(() => ASKED.doc);
 globalThis.__stubReturns = { "dialogs.appConfirm": async (question, options = {}) => {
   ASKED.push([options.title || "", question, options.confirmLabel || ""]);
-  // The question takes the keyboard, and gives it back with the answer to the press it was told it is asked from (dialogs.js, `from`).
-  const { doc } = ASKED, held = doc.activeElement;
-  doc.holds = null; await ASKED.amid?.();
-  if (options.from && options.from === held) held.focus();
+  // The question takes the keyboard, and gives it back with the answer to what had it (dialogs.js).
+  KEYS.take();
+  ASKED.doc.holds = null; await ASKED.amid?.();
+  KEYS.give();
   return ASKED.agrees;
 } };
 // What went to the clipboard. One that is `shut` takes nothing by either way the page has: the browser's own, and a marked field and its command.

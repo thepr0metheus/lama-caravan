@@ -61,6 +61,23 @@ impl AssemblyRuns {
         nodes.into_iter().filter_map(|node| Some((ServerCells::node_cell(node)?, node))).collect()
     }
 
+    /// Cell `cell` in a machine's `record`; none where the record does not name it.
+    pub(super) fn node<'record>(record: &'record Value, cell: &str) -> Option<&'record Value> {
+        Self::nodes(record).into_iter().find_map(|(id, node)| (id == cell).then_some(node))
+    }
+
+    /// Cell `cell` of a machine's `record` said as `node` says it, or, for none, named no more; its other cells stay as they are (#772).
+    pub(super) fn say(record: &mut Value, cell: &str, node: Option<&Value>) {
+        if Self::node(record, cell) == node {
+            return;
+        }
+        let others = Self::nodes(record).into_iter().filter(|(id, _)| id != cell).map(|(_, other)| other);
+        let nodes: Vec<Value> = others.chain(node).cloned().collect();
+        // The one node beside the list is its first, as a report has it: what is read of a record of an empty list.
+        Coerce::put(record, "llamaNode", nodes.first().cloned().unwrap_or_else(|| json!({})));
+        Coerce::put(record, "llamaNodes", Value::Array(nodes));
+    }
+
     /// Whether a report names this node's start failed, or its process dead: the scout keeps it as an error. A phase that says nothing over
     /// a refusal is an error, as the board reads it (topology/server.rs `live_row_of`).
     pub fn failed(node: &Value) -> bool {
@@ -82,6 +99,13 @@ impl AssemblyRuns {
     pub fn up(node: &Value) -> bool {
         let phase = Coerce::text(node.get("phase"));
         !Self::failed(node) && (Coerce::truthy(node.get("running")) || Self::STARTING.contains(&phase.as_str()))
+    }
+
+    /// The cells machine `host` names with a run, by its last report.
+    pub fn up_on(doc: &crate::store::base::Document, host: &str) -> BTreeSet<String> {
+        let records = Topology::hosts_in(doc).into_iter().flatten().filter(|(id, _)| HostIds::canonical(id) == host);
+        let nodes = records.flat_map(|(_, record)| Self::nodes(record));
+        nodes.filter(|(_, node)| Self::up(node)).map(|(cell, _)| cell).collect()
     }
 
     /// How many starts of this node in a row did not take, the last of them among them, until one gets ready: its scout counts them
@@ -113,6 +137,14 @@ impl AssemblyRuns {
     /// wait for that start, and the board says that it comes up (issue #772).
     pub fn owed(node: &Value) -> bool {
         node.get("crash").is_some_and(|note| Coerce::truthy(note.get("retryTry"))) || Self::just_fell(node)
+    }
+
+    /// What this node failed of, in its machine's words. Where the controller refused to let the machine bring it back, the scout writes that refusal behind
+    /// the reason, in English and by the numbers of the cell and its group. The reason alone is meant then: the refusal stands in `crash.refused` with the key
+    /// of its words (#772).
+    pub fn why_failed(node: &Value) -> String {
+        let refused = node.get("crash").filter(|note| Coerce::truthy(note.get("refused")));
+        Coerce::stripped(refused.map_or_else(|| node.get("lastError"), |note| note.get("reason")))
     }
 
     /// Each cell a report names with a run, by its id: up or failed. A cell it names with neither has none.

@@ -3,7 +3,7 @@
 //! what the asker saw.
 
 use super::BuildOn;
-use super::record::{IdSeen, MovedBuild};
+use super::record::{IdSeen, Kept, MovedBuild};
 use crate::app::App;
 use crate::domain::aliases::{AliasRecord, AliasRoles, Aliases, BuildValues, TurnedValue, ValueTurn};
 use crate::domain::assembly::{Assembly, AssemblyFields};
@@ -12,6 +12,7 @@ use crate::domain::engine_ids::{EngineIdRow, EngineIds, OwnLine};
 use crate::domain::host::HostRecord;
 use crate::domain::installed_engines::{InstalledEngines, Standing};
 use crate::fleet::on_demand::OnDemandGroups;
+use crate::fleet::on_demand::silence::Silence;
 use crate::fleet::server_cells::{BuildSave, ServerCells};
 use crate::store::base::Document;
 use crate::store::topology::Topology;
@@ -112,6 +113,10 @@ pub(super) struct PlannedMove {
     /// Where its on-demand group puts it at its next start, by the group's own rule (`OnDemandGroups::card_fit`); null for one of no group. What it takes
     /// of a card is unknown on a new version: the card that takes it has it alone at that start (`CellView::start_need`), and there may be none that does.
     fit: Value,
+    /// Its machine by its name, where the machine is silent: what `running` says is of its last report, and nothing starts there till it answers (#772).
+    silent: Option<String>,
+    /// Whether the caravan stopped it for the version it stands on and it did not start there: the move starts it, as it restarts one that runs (#772).
+    owed: bool,
     /// The build as the move leaves it, or why it cannot go.
     slot: Result<Value, AppError>,
 }
@@ -127,7 +132,7 @@ impl PlannedMove {
         let (lost, woken) = (lost.collect::<Vec<_>>(), self.woken().map(said).collect::<Vec<_>>());
         let Before { cell, host, name, from, up, .. } = &self.before;
         let mut plan = json!({
-            "cellId": cell, "hostId": host, "name": name, "from": from.json(), "running": up, "cardFit": self.fit, "lost": lost, "woken": woken,
+            "cellId": cell, "hostId": host, "name": name, "from": from.json(), "running": up, "silent": self.silent, "starts": self.owed, "cardFit": self.fit, "lost": lost, "woken": woken,
             "same": self.same.as_ref().map(|twin| json!({"cellId": twin.cell, "name": twin.name, "stands": twin.stands})),
             "refused": self.slot.as_ref().err().map(AppError::answer),
         });
@@ -201,8 +206,11 @@ impl MovePlan {
             .collect();
         let others = others.into_iter().filter(|build| build.version.as_deref() != Some(to.version.as_str()));
         let others: Vec<Before> = others.filter_map(Before::of).collect();
+        let owed = Self::owed(app, doc, engine)?;
         let mut moves = Vec::new();
         for before in others {
+            let silent = Silence::holds(app, doc, &before.host).then(|| HostRecord::shown_name(doc, &before.host));
+            let owed = owed.contains(&before.cell);
             moves.push(match Self::moved(app, doc, &aliases, &target, to, &before) {
                 Ok((slot, turned)) => {
                     let mine = assembly(&slot);
@@ -211,12 +219,22 @@ impl MovePlan {
                     let goes = Twin { cell: before.cell.clone(), name: before.name.clone(), stands: false };
                     there.push((goes, before.host.clone(), mine));
                     let fit = OnDemandGroups::card_fit(app, doc, &fields, &before.cell, &slot);
-                    PlannedMove { before, turned, same, fit, slot: Ok(slot) }
+                    PlannedMove { before, turned, same, fit, silent, owed, slot: Ok(slot) }
                 }
-                Err(why) => PlannedMove { before, turned: Vec::new(), same: None, fit: Value::Null, slot: Err(why) },
+                Err(why) => {
+                    PlannedMove { before, turned: Vec::new(), same: None, fit: Value::Null, silent, owed, slot: Err(why) }
+                }
             });
         }
         Ok(Self { to: to.clone(), takes: BuildOn::line_writes(Some(&target), app.runners.get(engine)), moves })
+    }
+
+    /// The builds of `engine` the caravan owes a start (`Restart::is_due`): those it stopped for a version they did not start on, till they get ready or a person says a
+    /// word of them.
+    fn owed(app: &App, doc: &Document, engine: &str) -> Result<BTreeSet<String>, AppError> {
+        let mut kept = Kept::of(doc, engine)?;
+        kept.forget_resolved(doc, &BuildOn::all(doc, &app.runners)?);
+        Ok(kept.restarts.into_iter().filter(|job| job.is_due()).map(|job| job.cell).collect())
     }
 
     /// The row builds go to: the one the asker saw, of the version they saw, ready to start them.

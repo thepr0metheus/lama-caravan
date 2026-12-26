@@ -8,14 +8,17 @@ import { isConflict } from "./utils.js";
 
 export class EngineMoves {
   static PATH = "/api/engine-moves";
-  /** How soon it is looked at again: while a version is deleted, and while a moved build waits for its start. */
+  /** How soon it is looked at again: while a version is deleted, and while a moved build waits for its start or the last look brought no answer. */
   static BEAT = { goes: 2000, waits: 15000 };
+  /** How long a look waits for its answer, in ms. */
+  static PATIENCE = 15000;
 
   /** `call`: the page's api; `admin`: whether the person may write; `paint`: the page drawn anew; `changed`: called when what else the page
    *  shows — the list of IDs, the installed versions — is another by now; `away`: whether nobody looks at the page; `clock`: whose timers. */
   constructor({ call, admin = () => false, paint = () => {}, changed = () => {}, away = () => false, clock = globalThis }) {
     Object.assign(this, { call, admin, paint, changed, away, clock });
-    this.reads = 0; this.timer = 0; this.busy = false;
+    // `timer`: the end of the patience of the look that is on its way (`asking`), or the next look. There is one of the two at a time.
+    this.reads = 0; this.asking = null; this.timer = 0; this.busy = false;
     this.engines = []; this.error = null; this.known = false;
     // What the last press on an engine's line was answered with (PressAnswer), till the next one.
     this.answers = new Map();
@@ -26,11 +29,17 @@ export class EngineMoves {
 
   of(engine) { return this.engines.find((one) => one.engine === engine) || null; }
 
-  /** The answer read. It never throws: the list of IDs does not wait for the strip. What was read before stays, and `error` says that it is old. */
+  /** Whatever was asked before is old from now on: a look on its way is let go, and its connection with it. */
+  outdate() { this.asking?.abort(); return ++this.reads; }
+
+  /** The answer read. It never throws: the list of IDs does not wait for the strip. What was read before stays, and `error` says that it is old. An answer that never
+   *  comes is a refusal once the patience is over: the strip said «reading» till the page was opened anew (#772). */
   async read() {
-    const mine = ++this.reads;
+    const mine = this.outdate(), asking = this.asking = new AbortController();
+    this.clock.clearTimeout(this.timer);
+    this.timer = this.clock.setTimeout(() => asking.abort(EngineMoves.late()), EngineMoves.PATIENCE);
     try {
-      const answer = await this.call(EngineMoves.PATH);
+      const answer = await this.call(EngineMoves.PATH, { signal: asking.signal });
       if (mine === this.reads) this.take(answer);
     } catch (error) {
       if (mine === this.reads) this.error = error;
@@ -43,10 +52,17 @@ export class EngineMoves {
     this.engines = answer.engines.map((said) => new EngineAges(said)); this.error = null; this.known = true;
   }
 
-  /** The next look, where something goes on by itself. */
+  /** The look nobody answered in time, as a refusal the page knows the words of. */
+  static late() {
+    const seconds = EngineMoves.PATIENCE / 1000;
+    return Object.assign(new Error(`the caravan did not answer in ${seconds} s`), { data: { key: "engineMovesLate", params: { seconds } } });
+  }
+
+  /** The next look, where something goes on by itself, or where the last one brought no answer. */
   wait() {
     this.clock.clearTimeout(this.timer);
-    const pace = this.engines.some((one) => one.going || one.restarting) ? "goes" : this.engines.some((one) => one.restarts.length || one.moved?.builds.some((build) => build.state === "waits")) ? "waits" : "";
+    const waits = (one) => one.restarts.length || one.moved?.builds.some((build) => build.state === "waits");
+    const pace = this.engines.some((one) => one.going || one.restarting) ? "goes" : this.error || this.engines.some(waits) ? "waits" : "";
     this.timer = pace ? this.clock.setTimeout(() => this.look(), EngineMoves.BEAT[pace]) : 0;
   }
 
@@ -77,7 +93,7 @@ export class EngineMoves {
     try {
       answer = await this.call(`${EngineMoves.PATH}/${act}`, { method: "POST", body });
       // What was asked before the write is older than its answer, whenever it comes.
-      this.reads++;
+      this.outdate();
       this.take(answer);
     } catch (refusal) { error = refusal; }
     this.busy = false;

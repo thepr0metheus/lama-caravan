@@ -143,6 +143,11 @@ PINS = [
     ("rest_has_nowhere_to_go", "", """await (async () => { const v = await Visit.open(); await v.moved("basalt", null, ["north-7b"]); for (const one of v.caravan.engines.basalt.versions) one.bytes = 0; await v.again(); return v.says("basalt"); })()""",
      said(["Basalt: 1 сборка переведена на 0.10.0. Запустились: 0 из 1. На 0.8.0 ещё 2", [BACK], "good"]), "Машина ещё не сказала, какие папки на ней стоят: переводить остальные не на что, и кнопки нет"),
 
+    ("rest_is_not_called_to_a_deleted_version", "", """await (async () => { const v = await Visit.open(), { basalt } = v.caravan.engines, on = basalt.versions.find((one) => one.version === "0.10.0"); await v.moved("basalt", null, ["north-7b"]);
+        const out = [v.says("basalt")]; on.bytes = 0; await v.again(); out.push(v.says("basalt")); on.bytes = 1048576; on.ids = []; await v.again(); out.push(v.says("basalt")); basalt.versions = basalt.versions.filter((one) => one !== on); await v.again(); return [...out, v.says("basalt")]; })()""",
+     said([["Basalt: 1 сборка переведена на 0.10.0. Запустились: 0 из 1. На 0.8.0 ещё 2", [BACK, REST, OLD], "good"], *[["Basalt: 1 сборка переведена на 0.10.0. Запустились: 0 из 1. На 0.8.0 ещё 2", [BACK, OLD], "good"]] * 3]),
+     "Версию, куда переводили, удалили с машин, или у неё не осталось айдишника: полоса больше не предлагает перевести туда остальные, хотя есть другая целая версия"),
+
     # ── the deletion
     ("versions_go_one_by_one", "", """await (async () => { const v = await Visit.open(), seen = [], body = (...names) => ({ engine: "basalt", versions: names.map((version) => ({ version })) }), done = () => v.line("basalt").querySelectorAll(".engine-moves-words svg").length;
         await v.moved("basalt"); seen.push(done()); v.caravan.start("basalt"); v.caravan.remove(body("0.8.0", "0.6.0")); await v.again(); seen.push(v.says("basalt"), done(), v.line("basalt").querySelectorAll("button").every((b) => b.disabled));
@@ -313,6 +318,25 @@ PINS = [
      said([[["Показать скрытое: 2", True, "visibility:hidden", None]], [], [["Показать скрытое: 1", False, None, "engine-moves-hidden"]]]),
      "В прошлый раз в шапке блока стояла «Показать скрытое»: пока полоса читается, её место держится, и таблица не сдвигается. Саму кнопку не видно и не нажать, пока ответа нет"),
 
+    ("no_answer_at_all", "", """await (async () => { localStorage.removeItem("engineMovesRoom"); const v = new Visit(new MadeUpCaravan()), { moves } = v.page, call = moves.call, asked = [], ms = () => v.clock.next?.ms ?? null, note = () => v.doc.querySelectorAll(".engine-moves-unread").map((p) => seen(p));
+        // The browser's own way: a look that is let go is a refusal with the reason it was let go for.
+        const hangs = (path, o) => (path !== "/api/engine-moves" ? call(path, o) : new Promise((_, refuse) => { asked.push(o.signal); o.signal.addEventListener("abort", () => refuse(o.signal.reason)); }));
+        moves.call = hangs; void v.page.load(); await settle(); await v.late(); const out = [v.numbers.length > 0, v.place, ms()];
+        await v.clock.tick(); out.push(note(), v.place[0], asked.map((one) => one.aborted), ms()); void v.clock.tick(); await settle(); out.push(asked.length, ms(), note().length);
+        moves.call = call; await v.clock.tick(); await v.clock.tick(); return [...out, note(), v.lines.length, ms()]; })()""",
+     said([True, [[READING], "--kept:0px"], 15000, ["Какие сборки стоят на старых версиях, не прочитано: Караван не ответил за 15 с. Страница спросит ещё раз."], [], [True], 15000, 2, 15000, 1, [], 3, None]),
+     "Караван не отвечает о версиях: через 15 с полоса говорит это вместо «Читаю…», повисший запрос закрыт. Ещё через 15 с страница спрашивает сама, и ответ рисует полосу"),
+
+    ("a_new_look_lets_the_old_one_go", "", """await (async () => { const v = await Visit.open(), { moves } = v.page, call = moves.call, asked = [], told = moves.engines;
+        moves.call = (path, o) => new Promise((take, refuse) => { asked.push({ take: async () => take(await call(path, o)), gone: o.signal }); o.signal.addEventListener("abort", () => refuse(o.signal.reason)); });
+        const first = moves.read(), second = moves.read(); await first; const out = [asked.map((one) => one.gone.aborted), moves.error, moves.engines === told]; await asked[1].take(); await second;
+        return [...out, moves.error, moves.engines === told, asked[1].gone.aborted]; })()""",
+     said([[True, False], None, True, None, False, False]), "Полосу спросили снова, пока прежний вопрос ждёт: прежний закрыт и отказом не назван, ответ на новый взят"),
+
+    ("not_read_is_asked_again", "", """await (async () => { const v = await Visit.open({ before: (c) => { c.refuse["/api/engine-moves"] = { error: "the caravan is silent", status: 500 }; } }), out = [v.lines.length, v.clock.next?.ms]; delete v.caravan.refuse["/api/engine-moves"]; await v.clock.tick();
+        return [...out, v.lines.length, v.doc.querySelectorAll(".engine-moves-unread").length, v.clock.next]; })()""",
+     said([0, 15000, 3, 0, None]), "Отказ на чтение: через 15 с полоса спрашивает снова, страницу обновлять не надо"),
+
     ("later_and_not_read", "", """await (async () => { const v = new Visit(new MadeUpCaravan()), rest = v.hold("engine-moves"); v.caravan.refuse["/api/engine-moves"] = { error: "the caravan is silent", status: 500 }; void v.page.load(); await settle(); await v.late(); await rest();
         const out = [v.place, v.doc.querySelectorAll(".engine-moves-unread").map((p) => seen(p)), v.numbers.length > 0]; v.caravan.refuse = {}; await v.again(); return [...out, v.lines.length, v.place]; })()""",
      said([[[], "--kept:0px"], ["Какие сборки стоят на старых версиях, не прочитано: the caravan is silent"], True, 3, [[], None]]), "Поздний ответ — отказ: полоса называет причину на своём месте, следующее чтение её рисует"),
@@ -366,7 +390,7 @@ PINS = [
      said([[["engine-moves/strip", {"engine": "basalt", "hide": "0.10.0"}]], 2]), "Две записи разом: вторая не уходит"),
 
     ("by_itself", "", """await (async () => { const { EngineMoves } = await j("engine-moves.js"), caravan = new MadeUpCaravan(), clock = new Clock(); let late;
-        const call = async (path, o) => { const answer = await caravan.call(path, o); if (!o) await new Promise((done) => { late = done; }); return answer; }, moves = new EngineMoves({ call, admin: () => true, clock });
+        const call = async (path, o) => { const answer = await caravan.call(path, o); if (!o?.method) await new Promise((done) => { late = done; }); return answer; }, moves = new EngineMoves({ call, admin: () => true, clock });
         const reading = moves.read(); await settle(); await moves.write("strata", "remove", { engine: "strata", versions: [{ version: "v0.2.28" }] }); const out = [moves.of("strata").going?.version, clock.next?.ms]; late(); await reading;
         return [...out, moves.of("strata").going?.version, clock.next?.ms]; })()""",
      said(["v0.2.28", 2000, "v0.2.28", 2000]), "Запись сама ставит следующее чтение и сама старит то, что попросили до неё, даже если страница после записи ничего не перечитала"),
@@ -377,12 +401,12 @@ PINS = [
     ("the_line_was_another", "", """await (async () => { const v = await Visit.open(); await v.moved("basalt"); v.caravan.strip({ engine: "basalt", close: 1 }); await v.page.moves.read(); await v.press("back", "basalt"); return [v.calls, v.says("basalt")]; })()""",
      said([[], ["Basalt: старые версии 0.8.0 и 0.6.0 без сборок, занимают 638 МиБ", [OLD], "warn"]]), "Строка изменилась, пока её читали: нажатие ничего не пишет, а показывает новую строку"),
 
-    ("while_a_write_goes", "", """await (async () => { const v = await Visit.open(), call = v.page.moves.call; await v.moved("basalt"); let let_go; v.page.moves.call = async (path, o) => { if (o) await new Promise((done) => { let_go = done; }); return call(path, o); };
+    ("while_a_write_goes", "", """await (async () => { const v = await Visit.open(), call = v.page.moves.call; await v.moved("basalt"); let let_go; v.page.moves.call = async (path, o) => { if (o?.method) await new Promise((done) => { let_go = done; }); return call(path, o); };
         v.doc.press('[data-engine-moves-act="back"]'); await settle(); const shut = v.doc.querySelectorAll("[data-engine-moves-act]").every((b) => b.disabled); v.doc.press('[data-engine-moves-act="back"]'); await settle(); let_go(); await settle();
         return [shut, v.calls.length, v.says("basalt")]; })()""",
      said([True, 1, BASALT]), "Пока запись идёт, кнопки полосы выключены, второе нажатие ничего не шлёт"),
 
-    ("older_answer_comes_later", "", """await (async () => { const v = await Visit.open(), call = v.page.moves.call; await v.moved("basalt"); let late; v.page.moves.call = async (path, o) => { const answer = await call(path, o); if (!o && !late) await new Promise((done) => { late = done; }); return answer; };
+    ("older_answer_comes_later", "", """await (async () => { const v = await Visit.open(), call = v.page.moves.call; await v.moved("basalt"); let late; v.page.moves.call = async (path, o) => { const answer = await call(path, o); if (!o?.method && !late) await new Promise((done) => { late = done; }); return answer; };
         const reading = v.page.moves.read(); await settle(); await v.press("back", "basalt"); late(); await reading; v.page.moves.paint(); return v.says("basalt"); })()""",
      said(BASALT), "Ответ, который попросили до записи, пришёл после неё: он старый, и строка его не берёт"),
 

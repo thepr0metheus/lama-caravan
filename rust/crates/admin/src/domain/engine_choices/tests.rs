@@ -5,6 +5,7 @@ use super::{EngineChoices, EnginePins, EngineUse};
 use crate::domain::engine_ids::EngineIds;
 use crate::domain::runner::{RunnerDefaults, RunnerRegistry};
 use crate::store::base::Document;
+use rules::AppError;
 use serde_json::{Value, json};
 
 fn registry() -> RunnerRegistry {
@@ -20,6 +21,12 @@ fn doc_with(installed: Value) -> Document {
     let hosts = json!({"box": {"id": "box", "name": "Box", "installedEngines": installed}, "far": {"id": "far"}});
     doc.insert("topology".into(), json!({"hosts": hosts}));
     doc
+}
+
+/// The key a page says a refusal by, and the params of its words.
+fn keyed(refused: &AppError) -> Value {
+    let answer = refused.answer();
+    json!([answer["key"], answer["params"]])
 }
 
 #[test]
@@ -54,6 +61,8 @@ fn a_start_runs_on_the_exact_version_of_its_engine_id_else_on_the_one_its_packag
         for word in ["moonshine", chosen, "Box", "install the version on the machine or reassign the engine id on /engines"] {
             assert!(refused.message.contains(word), "the refusal names {word}: {}", refused.message);
         }
+        let params = json!({"engine": "moonshine", "machine": "Box", "version": chosen});
+        assert_eq!(keyed(&refused), json!(["engineStartNotWhole", params]), "a page says it in the reader's language: {why}");
     }
     assert!(
         EngineUse::of(Some(&installed), "moonshine", pin, None).refusal("moonshine", "Box").is_none(),
@@ -94,22 +103,25 @@ fn a_start_with_no_version_in_use_runs_on_nothing_and_is_refused_in_words() {
             ),
             "{why}"
         );
+        let params = json!({"engine": "moonshine", "machine": "Box", "version": "0.1.6"});
+        assert_eq!(keyed(&refused), json!(["engineStartNoneInUse", params]), "{why}");
     }
     let unsaid = EngineUse::of(Some(&Value::Null), "moonshine", pin, None);
     assert_eq!(unsaid, EngineUse::None { pin: Some("0.1.6".into()), listed: false });
+    let refused = unsaid.refusal("moonshine", "Box").unwrap();
     assert_eq!(
-        unsaid.refusal("moonshine", "Box").unwrap().message,
+        refused.message,
         format!(
             "{only}, and the scout of Box says nothing of the versions it installed: update the scout, then install one on /engines"
         )
     );
+    assert_eq!(keyed(&refused), json!(["engineStartNotSaid", {"engine": "moonshine", "machine": "Box"}]));
     assert_eq!(EngineUse::of(None, "moonshine", pin, None), unsaid, "a record with no list at all is a scout that does not say");
     let sourceless = EngineUse::of(Some(&json!([row("0.1.6", "installed")])), "moonshine", None, None);
     assert_eq!(sourceless, EngineUse::None { pin: None, listed: true }, "a package that says no source pins nothing");
-    assert_eq!(
-        sourceless.refusal("moonshine", "Box").unwrap().message,
-        format!("{only}, and its package names no source to install one from")
-    );
+    let refused = sourceless.refusal("moonshine", "Box").unwrap();
+    assert_eq!(refused.message, format!("{only}, and its package names no source to install one from"));
+    assert_eq!(keyed(&refused), json!(["engineStartNoSource", {"engine": "moonshine", "machine": "Box"}]));
 }
 
 #[test]

@@ -3,9 +3,9 @@ import { CaravanIcon } from "./caravan-icons.js";
 // name, the rule of the version, the command to start from), «Name…», «Reassign…» (the engine and the version, with «What moves» — what
 // the controller says the change reaches, POST /api/engine-ids/preview — before anything is written) and «Delete» (a refusal that names
 // the assemblies that take the ID, or one question). A window writes through EngineIds and says the controller's refusal in its own
-// words (AliasRefusal) inside itself; it closes only when the write was done. The numbers and the names it draws come from the list the
+// words (EngineIdRefusal) inside itself; it closes only when the write was done. The numbers and the names it draws come from the list the
 // controller gave, so the same ID is said the same way here and on /params (EngineIdLabel).
-import { AliasRefusal } from "./alias-refusal.js";
+import { EngineIdRefusal, ReadingRefusal } from "./alias-refusal.js";
 import { AliasWindow } from "./alias-window.js";
 import { EngineAdding } from "./engine-adding.js";
 import { EngineGroups } from "./engine-groups.js";
@@ -20,14 +20,6 @@ import { IsolatedWords } from "./isolated-words.js";
 import { Button } from "./ui-parts.js";
 import { escapeHtml, toast } from "./utils.js";
 
-/** Why a write of an engine ID was not done. No answer of the caravan's own — the way there broke, a gateway answered instead —: it may have been done, and the table,
- *  read again, tells. */
-class EngineIdRefusal extends AliasRefusal {
-  get unanswered() { return !this.error.data; }
-
-  get words() { return this.unanswered ? t("engineIdsNoAnswer") : super.words; }
-}
-
 export class EngineIdWindows {
   /** An assembly as the windows name it: its number and its name, «c8101 (Qwen3 chat)»; one of them when the other is missing or the same. */
   static cell(one) {
@@ -39,23 +31,32 @@ export class EngineIdWindows {
 
   static cancelHtml() { return new Button({ kind: "quiet", text: t("cancel"), attrs: 'dir="auto" data-win-close' }).html(); }
 
-  /** `doc`: the page's document; `ids`: EngineIds; `choices`: EngineIdChoices; `machines`: the machines with a scout, which «Поставить
-   *  движок» offers (EngineInstalled.machines); `add`: adds an engine to the caravan (EngineAdding) and gives the words of a refusal, "" for none. */
-  constructor({ doc, ids, choices, machines = () => [], add = () => "" }) {
+  /** `doc`: the page's document; `ids`: EngineIds; `choices`: EngineIdChoices; `installed`: EngineInstalled, whose machines «Поставить
+   *  движок» offers; `add`: adds an engine to the caravan (EngineAdding) and gives the words of a refusal, "" for none. */
+  constructor({ doc, ids, choices, installed, add = () => "" }) {
     Object.assign(this, { doc, ids, choices, add });
     this.win = new AliasWindow(doc);
-    this.launchWin = new EngineIdLaunchWindow({ doc, ids });
-    this.installWin = new EngineInstallWindow({ doc, call: ids.call, machines });
+    // «Launch…» as it was opened last; null until it is.
+    this.launchWin = null;
+    this.installWin = new EngineInstallWindow({ doc, call: ids.call, installed });
     this.offersWin = new EngineOffersWindow({ doc, ids });
-    this.form = null; this.moves = null; this.refusal = null; this.token = 0; this.seen = false;
+    // How the window that stands is drawn anew.
+    this.draw = null;
+    // What the form moves, as the controller read it, or why it did not; and why the write of the form was not done.
+    this.form = null; this.moves = null; this.unread = null; this.refusal = null; this.token = 0; this.seen = false;
   }
 
-  get isOpen() { return this.win.isOpen || this.launchWin.isOpen || this.installWin.isOpen || this.offersWin.isOpen; }
+  get isOpen() { return this.win.isOpen || !!this.launchWin?.isOpen || this.installWin.isOpen || this.offersWin.isOpen; }
 
-  close() { this.win.close(); this.launchWin.close(); this.installWin.close(); this.offersWin.close(); }
+  close() { this.win.close(); this.launchWin?.close(); this.installWin.close(); this.offersWin.close(); }
 
-  /** Open the custom launch & adapter editor window for engine ID `number` (#719). */
-  openLaunch(number) { this.launchWin.open(number); }
+  /** Open the custom launch & adapter editor window for engine ID `number` (#719): a window of its own each time, so what the one before still writes is not this one's. */
+  openLaunch(number) {
+    const row = this.ids.row(number);
+    if (!row) return;
+    this.launchWin = new EngineIdLaunchWindow({ doc: this.doc, ids: this.ids, row });
+    this.launchWin.open();
+  }
 
   /** «Поставить движок» (#714): the words for an agent that installs an engine. */
   openInstall() { this.installWin.open(); }
@@ -67,6 +68,7 @@ export class EngineIdWindows {
   follow() {
     const button = this.win.find("[data-engine-id-write]");
     if (button) button.disabled = !this.canWrite();
+    this.launchWin?.follow(); this.installWin.follow();
   }
 
   /** Whether `dialog`, which asked for a write, is still the window open here. One the person shut is not opened by a late answer, and the window opened since is left
@@ -83,11 +85,11 @@ export class EngineIdWindows {
     return { done, answer, refusal: error && new EngineIdRefusal(error) };
   }
 
-  /** The write a window of one question asks for: done, it goes; refused, it says why. `body`: what it draws. */
-  async ask(path, asked, body) {
+  /** The write a window of one question asks for: done, it goes; refused, it says why. */
+  async ask(path, asked) {
     const { dialog } = this.win, { done, refusal } = await this.send(path, asked);
     if (!this.stands(dialog, refusal)) return;
-    if (done) this.win.close(); else { this.refusal = refusal; this.win.paint({ body: body() }); }
+    if (done) this.win.close(); else { this.refusal = refusal; this.repaint(); }
   }
 
   refusedHtml() { return this.refusal ? this.refusal.html('data-t="engine-id-error"') : ""; }
@@ -110,10 +112,11 @@ export class EngineIdWindows {
   }
 
   begin(hook, closeHook, title) {
-    this.moves = null; this.refusal = null; this.seen = false; this.writing = false;
+    this.moves = null; this.unread = null; this.refusal = null; this.seen = false; this.writing = false;
     // The ID a write has made already, and why its engine was not added after it.
     this.made = ""; this.unadded = "";
-    this.win.open({ title, hook, closeHook, cls: "engine-id-window", body: this.formHtml(), foot: this.formFoot(),
+    this.draw = () => ({ body: this.formHtml(), foot: this.formFoot() });
+    this.win.open({ title, hook, closeHook, cls: "engine-id-window", ...this.draw(),
       click: (target) => this.formClicked(target), change: (target) => this.formChanged(target), input: (target) => this.formTyped(target) });
     this.read();
   }
@@ -131,12 +134,12 @@ export class EngineIdWindows {
     const mine = ++this.token;
     // A write nobody answered may have been done: this window asks for no other, or there would be two IDs.
     if (!this.form.ready || this.refusal?.unanswered) return this.repaint();
-    this.moves = null; this.refusal = null; this.repaint();
+    this.moves = null; this.unread = null; this.refusal = null; this.repaint();
     try {
       const moves = await this.ids.preview(this.form.body());
       if (mine === this.token) { this.moves = moves; this.seen = true; }
     } catch (error) {
-      if (mine === this.token) this.refusal = new AliasRefusal(error);
+      if (mine === this.token) this.unread = new ReadingRefusal(error);
     }
     if (mine === this.token) this.repaint();
   }
@@ -146,7 +149,7 @@ export class EngineIdWindows {
   repaint() {
     const at = this.doc.activeElement, field = at?.dataset?.engineIdField || "", kind = at?.dataset?.tId || "";
     const caret = field === "name" && typeof at.selectionStart === "number" ? [at.selectionStart, at.selectionEnd] : null;
-    this.win.paint({ body: this.formHtml(), foot: this.formFoot() });
+    this.win.paint(this.draw());
     if (!field) return;
     const same = this.win.find(field === "kind" ? `[data-engine-id-field="kind"][data-t-id="${kind}"]` : `[data-engine-id-field="${field}"]`);
     same?.focus?.();
@@ -159,7 +162,7 @@ export class EngineIdWindows {
     // shows an engine the form does not hold.
     const { custom, engine } = this.form, option = (id, label, on) => `<option dir="auto" value="${escapeHtml(id)}"${on ? " selected" : ""}>${escapeHtml(label)}</option>`;
     const own = custom || list.some((one) => one.id === engine) ? "" : option(engine, engine ? this.choices.label(engine) : t("paramsEngineNone"), true);
-    return own + list.map((one) => option(one.id, one.label, !custom && one.id === engine)).join("") + (this.isNew ? option(EngineIdForm.CUSTOM, t("engineIdsNewCustomEngine"), custom) : "");
+    return own + list.map((one) => option(one.id, one.label, one.id === engine)).join("") + (this.isNew ? option(EngineIdForm.CUSTOM, t("engineIdsNewCustomEngine"), engine === EngineIdForm.CUSTOM) : "");
   }
 
   customLaunchHtml() {
@@ -207,9 +210,10 @@ export class EngineIdWindows {
   /** «What moves»: the reading of the controller, drawn as the rows the owner asked for; a reading on its way or refused says so. */
   movesHtml() {
     const row = (head, words, state = "") => `<div class="engine-id-move${state ? ` is-${state}` : ""}"><b dir="auto">${escapeHtml(head)}</b><span dir="auto">${words}</span></div>`, say = (key) => escapeHtml(t(key));
-    if (this.refusal) return this.refusal.html('data-t="engine-id-error"');
+    const no = this.refusal || this.unread;
+    if (no) return no.html('data-t="engine-id-error"');
     if (!this.moves) return `<p class="engine-id-note" dir="auto" data-t="engine-id-moves" data-t-state="reading">${say("engineIdsMoveReading")}</p>`;
-    const moves = this.moves, was = this.ids.row(this.form.number), id = was ? new EngineIdLabel(was).text : "";
+    const moves = this.moves, was = this.ids.row(this.form.number);
     const rows = [];
     if (was) rows.push(row(t("engineIdsMoveWas"), `${this.ruleHtml(was)} <span class="engine-id-arrow">${CaravanIcon.html("next")}</span> ${this.ruleHtml(moves)}`));
     if (was) {
@@ -223,7 +227,12 @@ export class EngineIdWindows {
     }
     const machines = moves.missingMachines.map((one) => one.name || one.hostId), missing = machines.length > 0;
     // An ID with no version has nothing to be missing: «on every machine» would claim what nobody checked.
-    if (moves.resolvedVersion) rows.push(row(t("engineIdsMoveMissing"), missing ? IsolatedWords.html("engineIdsMoveMissingOn", { machines, id: id || t("engineIdsNewTitle") }) : say("engineIdsMoveMissingNone"), missing ? "bad" : ""));
+    if (moves.resolvedVersion) {
+      const lacking = () => (was ? IsolatedWords.html("engineIdsMoveMissingOn", { machines, id: new EngineIdLabel(was).text }) : IsolatedWords.html("engineIdsMoveMissingNew", { machines }));
+      rows.push(row(t("engineIdsMoveMissing"), missing ? lacking() : say("engineIdsMoveMissingNone"), missing ? "bad" : ""));
+    }
+    // A new ID of an engine with no version moves nothing and lacks nothing: no head over an empty block.
+    if (!rows.length) return "";
     return `<div class="engine-id-moves" data-t="engine-id-moves" data-t-state="read"><h3 dir="auto">${say("engineIdsMoves")}</h3>${rows.join("")}</div>`;
   }
 
@@ -276,7 +285,12 @@ export class EngineIdWindows {
   /** The name or custom-engine fields typed: kept as typed without stealing caret, and refreshes preview when custom fields change. */
   formTyped(target) {
     const field = target.dataset?.engineIdField;
-    if (field === "name") { this.form.name = String(target.value ?? ""); return; }
+    if (field === "name") {
+      this.form.name = String(target.value ?? "");
+      // The caravan refused the form as it was sent. What the form moves was read and does not hang on its name, so the write is open again.
+      if (this.refusal && !this.refusal.unanswered) { this.refusal = null; this.repaint(); }
+      return;
+    }
     if (field === "customEngine") this.form.customEngine = String(target.value ?? "");
     else if (field === "customExact") this.form.exact = String(target.value ?? "");
     else if (field === "launchCommand") this.form.launchCommand = String(target.value ?? "");
@@ -306,7 +320,7 @@ export class EngineIdWindows {
 
   /** The ID written: its number, "" where the caravan refused — then the window says why, or the page does once the window is shut. */
   async put(dialog) {
-    const { done, answer, refusal } = await this.send("put", this.form.body({ withName: this.isNew }));
+    const { done, answer, refusal } = await this.send("put", this.form.body({ making: this.isNew }));
     if (done) return answer.engineId.number;
     if (this.stands(dialog, refusal)) { this.refusal = refusal; this.repaint(); }
     return "";
@@ -318,8 +332,9 @@ export class EngineIdWindows {
     const row = this.ids.row(number);
     if (!row) return;
     this.form = new EngineIdForm({ number, name: row.name || "" }); this.refusal = null;
+    this.draw = () => ({ body: this.nameHtml() });
     this.win.open({ title: t("engineIdsNameTitle", { id: number }), hook: "engine-id-name", closeHook: "engine-id-name-close", cls: "engine-id-window is-small",
-      body: this.nameHtml(), foot: this.nameFoot(),
+      ...this.draw(), foot: this.nameFoot(),
       click: (target) => this.nameClicked(target), input: (target) => this.formTyped(target) });
     this.win.find('[data-engine-id-field="name"]')?.focus?.();
   }
@@ -340,7 +355,7 @@ export class EngineIdWindows {
     else if (target.closest("[data-engine-id-name-save]")) this.saveName();
   }
 
-  saveName() { return this.ask("put", { number: this.form.number, name: this.form.name.trim() || null }, () => this.nameHtml()); }
+  saveName() { return this.ask("put", { number: this.form.number, name: this.form.name.trim() || null }); }
 
   // ── «Delete» ─────────────────────────────────────────────────────────────────────────────────────────
 
@@ -361,8 +376,9 @@ export class EngineIdWindows {
       return;
     }
     this.refusal = null;
+    this.draw = () => ({ body: this.deleteHtml(row) });
     this.win.open({ title: t("engineIdsDeleteTitle", { id: label.text }), hook: "engine-id-delete", closeHook: "engine-id-delete-close", cls: "engine-id-window is-small",
-      body: this.deleteHtml(row), foot: this.deleteFoot(row), click: (target) => this.deleteClicked(target, row) });
+      ...this.draw(), foot: this.deleteFoot(row), click: (target) => this.deleteClicked(target, row) });
   }
 
   heldHtml(row, cells, held) {
@@ -393,5 +409,5 @@ export class EngineIdWindows {
     if (target.closest("[data-engine-id-delete-do]")) this.remove(row);
   }
 
-  remove(row) { return this.ask("remove", { number: row.number }, () => this.deleteHtml(row)); }
+  remove(row) { return this.ask("remove", { number: row.number }); }
 }

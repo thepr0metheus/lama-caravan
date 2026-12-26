@@ -50,7 +50,7 @@ const {ParamsList}=await import('../static/js/params-list.js');
 const {AliasCatalog}=await import('../static/js/alias-catalog.js');
 const {AliasCommandText}=await import('../static/js/alias-command-text.js');
 const {AliasDraft}=await import('../static/js/alias-draft.js');
-const {AliasRefusal}=await import('../static/js/alias-refusal.js');
+const {AliasRefusal,EngineIdRefusal,ReadingRefusal}=await import('../static/js/alias-refusal.js');
 const {EngineIdLabel}=await import('../static/js/engine-id-label.js');
 const settle=async(until)=>{for(let i=0;i<200&&!until();i++)await new Promise(r=>setImmediate(r));assert.ok(until(),'the reading settled');};
 
@@ -182,6 +182,13 @@ const strange=refuse('the disk exploded');
 assert.equal(strange.words,say('paramsRefuseOther'),'a sentence it does not know: one general sentence');assert.equal(strange.known,false);
 assert.ok(!strange.html().replace(/title="[^"]*"/,'').includes('exploded')&&strange.html().includes('title="the disk exploded"'),'the English words are in the hover only');
 assert.equal(new AliasRefusal(Object.assign(new Error('x'),{data:{error:'x',key:'someKey'}})).words,'x','an answer that has a key goes by errorWords');
+// nobody answered — the way there broke, or a gateway answered instead —: what to do depends on what was asked (#772)
+for(const error of [new TypeError('Failed to fetch'),Object.assign(new Error("502 Bad Gateway: not the caravan's answer"),{status:502,data:null})]){
+  assert.deepEqual([AliasRefusal,EngineIdRefusal,ReadingRefusal].map((Why)=>new Why(error).words),['paramsNoAnswer','engineIdsNoAnswer','refuseReadNoAnswer'].map((key)=>say(key)),'a write on /params, a write of an engine ID, a reading');
+  assert.ok(new AliasRefusal(error).unanswered);
+}
+assert.deepEqual([EngineIdRefusal,ReadingRefusal].map((Why)=>new Why(Object.assign(new Error('no alias u-9'),{status:404,data:{error:'no alias u-9'}})).words),[say('paramsRefuseGone'),say('paramsRefuseGone')],'the caravan answered: its reason is said, whatever was asked');
+assert.equal(new AliasRefusal('no alias u-9').unanswered,false,'a sentence of an answer is the caravan\'s own');
 
 // ═══ 6. the list
 const list=new ParamsList();
@@ -241,12 +248,12 @@ const doc={getElementById:(id)=>els[id]||null,createElement:()=>fakeDialog(),bod
 let me={enabled:false};
 const writes=[],asked=[];let data=answer();
 const respond={'/api/auth/me':()=>me,'/api/engine-catalog':()=>({engines}),'/api/aliases':()=>data};
-let refusal=null;
+let refusal=null,lost='';
 // the shape of the controller's answer (roles.rs): the NAMES of the assemblies and launch sets, not numbers
 const previewAnswer0={ok:true,role:'context',valuedAssemblies:['c22001 (Qwen)','c22002'],valuedLaunchSets:['fast'],conflictAssemblies:[],conflictLaunchSets:[],templateOk:true,error:null};
 let previewAnswer=previewAnswer0;
 const get=async(path,opts={})=>{
-  if(opts.method==='POST'){writes.push([path,opts.body]);if(refusal&&path===refusal[0])throw Object.assign(new Error(refusal[1]),{status:409,data:{error:refusal[1]}});
+  if(opts.method==='POST'){writes.push([path,opts.body]);if(path===lost)throw new TypeError('Failed to fetch');if(refusal&&path===refusal[0])throw Object.assign(new Error(refusal[1]),{status:409,data:{error:refusal[1]}});
     if(path==='/api/aliases/put')return {ok:true,id:opts.body.id||'u-new',warnings:[{engineId:'E1',flag:'--mine',aliasName:'Other',aliasId:'u-2'}]};
     if(path==='/api/aliases/ready')return {ok:true,added:97};
     if(path==='/api/aliases/role/preview')return previewAnswer;
@@ -308,7 +315,11 @@ page.field({dataset:{aliasField:'name'},value:'Scale'});refusal=['/api/aliases/p
 await page.save();
 assert.ok(card().includes(say('paramsRefuseNameTaken'))&&card().includes('role="alert"'),'a refusal is said in the screen\'s words');
 assert.ok(!card().replace(/title="[^"]*"/g,'').includes('already belongs to alias'),'negative: the controller\'s English is not printed');
-assert.equal(page.editor.draft.name,'Scale','and the draft stays');refusal=null;page.undo();
+assert.equal(page.editor.draft.name,'Scale','and the draft stays');refusal=null;
+// the connection broke on the save (#772): nobody refused anything, and the change may have been saved
+lost='/api/aliases/put';await page.save();
+assert.ok(card().includes(say('paramsNoAnswer'))&&!card().includes(say('paramsRefuseOther')),'no answer is no refusal of the controller');
+assert.equal(page.editor.draft.name,'Scale','and the draft stays');lost='';page.undo();
 
 // the notes of the values (#692): a save of another field sends them whole, a value written twice is caught before the write
 writes.length=0;page.field({dataset:{aliasField:'comment'},value:'Flash again'});await page.save();
@@ -377,6 +388,11 @@ assert.deepEqual(writes.at(-1),['/api/aliases/role/preview',{role:'context',to:'
 assert.ok(roleBody().includes(say('paramsRoleCounts',{assemblies:2,sets:1})),'and says the numbers');
 assert.ok(!/data-alias-role-go="values"[^>]*disabled/.test(roleFoot())&&!/data-alias-role-go="role"[^>]*disabled/.test(roleFoot()),'both buttons are on: the values go with the role, or the role goes alone');
 assert.ok(!roleBody().includes('c22001')&&!roleBody().includes('alias-role-conflict'),'negative: names are counted, not printed in place of the number; no clash, no line of conflicts');
+lost='/api/aliases/role/preview';page.roleDialog.changed({matches:()=>true,value:'u-flash'});await settle(()=>page.roleDialog.refusal);
+assert.ok(roleBody().includes(say('refuseReadNoAnswer')),'nobody answered what the move would do: nothing was written, so it is asked again without harm');
+lost='';page.roleDialog.changed({matches:()=>true,value:'u-flash'});await settle(()=>page.roleDialog.preview);
+lost='/api/aliases/role';await page.roleDialog.move(true);
+assert.ok(roleBody().includes(say('paramsNoAnswer')),'nobody answered the move itself: it may have been done');lost='';
 await page.roleDialog.move(true);
 assert.deepEqual(writes.at(-1),['/api/aliases/role',{role:'context',to:'u-flash',moveValues:true}]);
 // a clash of values: the window names it, «Move the values» stops, «Only the role» does not (the controller looks at values only when they move)
@@ -506,7 +522,7 @@ refusal=null;await page.removeGroup('g-other');assert.ok(!card().includes('role=
 // the other refusals that had no word of their own
 for(const [raw,key,vars] of [['assemblies with values on both aliases: c22001 (Qwen Coder); launch sets with values on both aliases: fast; values outside target alias template: x','paramsRefuseRoleConflict',{where:`${say('paramsUsedAssemblies')}: c22001 (Qwen Coder); ${say('paramsUsedSets')}: fast`}],
   ['changed template would invalidate launch set "fast": 5 is above 2','paramsRefuseTemplateSet',{set:'fast'}]])
-  assert.equal(new AliasRefusal(new Error(raw)).words,say(key,vars),`«${raw.slice(0,40)}…» is said by ${key}`);
+  assert.equal(refuse(raw).words,say(key,vars),`«${raw.slice(0,40)}…» is said by ${key}`);
 // the rows the controller could not read are named by their number over the list
 data=answer({unread:3});await page.load();
 assert.ok(els.paramsNotice.innerHTML.includes('data-t="params-unread"')&&els.paramsNotice.innerHTML.includes(say('paramsUnreadRows',{count:3})),'unread rows are counted on the page');

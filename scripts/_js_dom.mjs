@@ -204,10 +204,10 @@ export class El extends Placed {
   /** The element `selector` names; none is the snapshot's failure: a press happens on what the code drew. */
   hit(selector) { const one = this.querySelector(selector); if (!one) throw new Error(`the page draws no ${selector} to press`); return one; }
 
-  /** The keyboard comes here, and the page hears whom it left and where it is, as in the browser. What is put away cannot take it. */
+  /** The keyboard comes here, and the page hears whom it left and where it is, as in the browser. What is put away cannot take it, nor can a text that fits its place. */
   focus() {
     const left = this.doc.activeElement;
-    if (this.disabled || left === this || this.closest("[hidden]")) return;
+    if (this.disabled || left === this || this.closest("[hidden]") || (["p", "code"].includes(this.tag) && this.scrollHeight <= this.clientHeight)) return;
     this.doc.holds = this;
     if (left !== this.doc.body) this.doc.fire("focusout", { target: left, relatedTarget: this });
     this.doc.fire("focusin", { target: this, relatedTarget: left });
@@ -259,19 +259,36 @@ export class Page {
   querySelectorAll(selector) { return this.body.querySelectorAll(selector); }
   getElementById(id) { return this.body.querySelectorAll("[id]").find((one) => one.id === String(id)) || null; }
   hit(selector) { return this.body.hit(selector); }
-  addEventListener(type, heard) { this.listeners.set(type, [...(this.listeners.get(type) || []), heard]); }
+  /** `more`: how the browser is asked to listen. Who listens before the elements do (`capture`) is told first. */
+  addEventListener(type, heard, more = false) {
+    const kind = more === true || more?.capture ? `${type}, before the elements` : type;
+    this.listeners.set(kind, [...(this.listeners.get(kind) || []), heard]);
+  }
   /** An event as the page hears it, after the elements it stands in: what each listener of its kind answered. One an element keeps to itself (`stopPropagation`) goes
    *  no higher, and the page hears nothing of an element that stands on it no more. */
-  fire(type, event = {}) {
-    const way = [], answers = [], { target } = event;
-    for (let one = target; one instanceof El; one = one.parent) way.push(one.heard?.get(type) || []);
-    let kept = false;
-    for (const heard of [...way, (!(target instanceof El) || target.isConnected) && this.listeners.get(type) || []]) {
-      if (!kept) answers.push(...heard.map((one) => one({ preventDefault() {}, stopPropagation() { kept = true; }, ...event })));
+  fire(type, event = {}) { return this.told(type, event).answers; }
+  told(type, event) {
+    const { target } = event, way = [], answers = [], page = target instanceof El && !target.isConnected ? new Map() : this.listeners;
+    for (let one = target; one instanceof El; one = one.parent) way.push([...(one[`on${type}`] ? [one[`on${type}`]] : []), ...(one.heard?.get(type) || [])]);
+    let kept = false, over = false;
+    const said = { defaultPrevented: false, preventDefault() { said.defaultPrevented = true; }, stopPropagation() { kept = true; }, stopImmediatePropagation() { over = true; }, ...event };
+    for (const heard of [page.get(`${type}, before the elements`) || [], ...way, page.get(type) || []]) {
+      for (const one of kept ? [] : heard) if (!over) answers.push(one(said));
     }
-    return answers;
+    return { answers, prevented: said.defaultPrevented };
   }
   press(selector) { return this.fire("click", { target: this.hit(selector) }); }
+  /** A key under the person's hand, as a browser answers it: the page hears it first, and what the page lets through does its own work — Enter presses the button that
+   *  has the keyboard, Tab carries the keyboard to the next stop of the page and round. `repeat`: the key is held down, and this is not its first press. */
+  key(key, { repeat = false, shiftKey = false } = {}) {
+    const target = this.activeElement;
+    this.keys = true;
+    if (this.told("keydown", { target, key, code: key, repeat, shiftKey }).prevented) return;
+    if (key === "Enter" && target.tag === "button") this.fire("click", { target });
+    if (key !== "Tab") return;
+    const stops = this.querySelectorAll("button, input, select, textarea").filter((el) => !el.disabled && !el.closest("[hidden]")), step = shiftKey ? -1 : 1, at = stops.indexOf(target);
+    stops.at(at < 0 ? Math.min(step, 0) : (at + step) % stops.length)?.focus();
+  }
   /** The person's own typing: what the box holds, the caret after it, and the event. */
   type(selector, text) {
     const box = this.hit(selector);

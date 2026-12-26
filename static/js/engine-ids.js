@@ -5,6 +5,7 @@
 // EngineIdsView draws the block, EngineIdWindows the windows. A list that was not read says so (`state`); an empty list is a list read, so
 // the two are never the same thing. A list read once stays on the page when a later reading fails, and `error` says that it is old.
 import { errorWords } from "./i18n.js";
+import { VersionOrder } from "./version-order.js";
 
 export class EngineIds {
   static PATH = "/api/engine-ids";
@@ -18,6 +19,8 @@ export class EngineIds {
     Object.assign(this, { call, admin, paint, beside, clock });
     this.reads = 0;
     this.state = "asking"; this.rows = []; this.error = ""; this.refused = null; this.busy = ""; this.folded = false;
+    // The write on its way, with the reading of the list after it; null where there is none.
+    this.going = null;
     // The rows opened, by the row and not by its number: a number freed is given to another row (#708).
     this.expanded = new Set();
     this.query = "";
@@ -53,6 +56,13 @@ export class EngineIds {
 
   row(number) { return this.rows.find((row) => row.number === number) || null; }
 
+  /** The row of `engine` most of its builds are on (#772); of rows with as many, or with none at all, the one of the newest version. null for an engine with no row. */
+  rowOf(engine) {
+    const version = (row) => ({ key: row.number, version: row.resolvedVersion });
+    const rows = this.rows.filter((row) => row.engine === engine);
+    return rows.sort((a, b) => b.assemblies - a.assemblies || VersionOrder.compare(version(a), version(b)))[0] || null;
+  }
+
   /** How many commands an agent offered on row `row` wait for a person's choice (#714): an offer of no command is none, and an offer a
    *  person took or declined waits no more. */
   static offered(row) {
@@ -83,18 +93,42 @@ export class EngineIds {
   /** What a write would move, written nowhere (POST /api/engine-ids/preview); the answer, or a refusal thrown. */
   preview(body) { return this.call(`${EngineIds.PATH}/preview`, { method: "POST", body }); }
 
-  /** A write: the list read again after it, done or not. Returns `{done, error, answer}`: the refusal as it came (AliasRefusal says it), never thrown. With
-   *  `show` the block keeps it (`refused`) and says it itself, for a write no window asked (the order); a window says its own. */
-  async write(path, body, { show = false } = {}) {
+  /** A write a window asks for: the list read again after it, done or not. Returns `{done, error, answer}`: the refusal as it came (EngineIdRefusal says it), never
+   *  thrown. While another is on its way nothing is sent, and there is no refusal: the window's button is shut then. */
+  async write(path, body) {
     if (this.busy) return { done: false, error: null, answer: null };
-    this.busy = path; this.refused = null; this.paint();
+    this.refused = null;
+    return this.send(path, body);
+  }
+
+  /** The same once the one on its way is over, for a write that is not to be lost without a word: a drag, a press in the table, the second half of a window's. `body` says
+   *  what is written, by the rows as they are then. With `show` the block keeps the refusal (`refused`) and says it itself: no window asked. It stays until the next
+   *  press, whatever was waiting behind the refused one. */
+  async inTurn(path, body, { show = false } = {}) {
+    this.refused = null;
+    while (this.going) await this.going;
+    return this.send(path, body(), show);
+  }
+
+  async send(path, body, show = false) {
+    const going = this.post(path, body, show);
+    this.going = going;
+    const written = await going;
+    if (this.going === going) this.going = null;
+    return written;
+  }
+
+  async post(path, body, show) {
+    this.busy = path; this.paint();
     try {
       const answer = await this.call(`${EngineIds.PATH}/${path}`, { method: "POST", body });
       this.busy = "";
       await this.load();
       return { done: true, error: null, answer };
     } catch (error) {
-      this.busy = ""; this.refused = show ? error : null; this.paint();
+      this.busy = "";
+      if (show) this.refused = error;
+      this.paint();
       // The list as it is now stands under the refusal: it may have changed meanwhile, and a write nobody answered may have been done.
       const read = this.load();
       if (show) await read;
@@ -113,6 +147,6 @@ export class EngineIds {
   /** Row `number` dragged before row `before` (null: to the end). The order is the controller's: the list is read again from it. */
   move(number, before) {
     if (!this.admin() || number === before) return false;
-    return this.write("order", { order: this.order(number, before) }, { show: true });
+    return this.inTurn("order", () => ({ order: this.order(number, before) }), { show: true });
   }
 }

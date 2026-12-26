@@ -578,22 +578,6 @@ PINS = [
      'defect-history: тумблер свёрнутой строки спрашивал «Start the server on :22001?» без имени модели — искал её в '
      'карточке через closest("article"), а вокруг строки карточки нет; теперь имя едет в атрибутах ▶/⏹ (живая проверка '
      '2026-09-26); negative: у кнопки без имени — вопрос о ячейке по её id, ни в одном вопросе нет порта; отказ — ни одного запроса'),
-    ('csa_the_question_knows_its_press',
-     'globalThis.__asked = []; globalThis.__stubReturns["dialogs.appConfirm"] = async (text, opts) => { globalThis.__asked.push(opts.from); return false; };',
-     r'''await (async () => {
-       const press = async (sel, dataset) => {
-         const handlers = [];
-         const btn = { dataset, addEventListener: (ev, fn) => handlers.push(fn) };
-         const root = { querySelectorAll: (q) => (q === sel ? [btn] : []) };
-         document.body ||= {}; document.body.dataset ||= { vramHoverBound: "1" };
-         rc.bindServerSlotControls(root);
-         await handlers[0]();
-         return globalThis.__asked.at(-1) === btn;
-       };
-       return [await press("[data-node-cell-launch]", { nodeCellLaunch: "h1", cellId: "c22001", nodeCellRunner: "llama-server", nodeCellModel: "Q" }),
-               await press("[data-node-cell-stop]", { nodeCellStop: "h1", cellId: "c22001", nodeCellModel: "Q" })]; })()''',
-     '[true, true]',
-     'issue #676: вопрос старта и вопрос стопа называют кнопку, с которой заданы, — ей диалог вернёт клавиатуру, и следующее нажатие попадёт в тот же тумблер'),
     ('csa_engine_start_short_asks_then_forces',
      'globalThis.__asked = [];'
      ' globalThis.__stubReturns["dialogs.appConfirm"] = async (msg, opts) => { globalThis.__asked.push({ msg, opts }); return true; };'

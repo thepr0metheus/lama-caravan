@@ -4,6 +4,7 @@ mod steps;
 use super::told::{heard, ready};
 use super::*;
 use crate::fleet::on_demand::{OnDemandGroups, PageTalk};
+use phase::Phase;
 
 #[test]
 fn restart_only_the_build_running_at_commit() {
@@ -22,7 +23,8 @@ impl Yard {
     }
     fn phase(&self, phase: &str) {
         let job = self.job();
-        self.moves().advance("sierra", &job, Some(job.changed(phase, None))).unwrap();
+        let next = job.changed(Phase::read(phase).unwrap(), None);
+        self.moves().advance("sierra", &job, Some(next)).unwrap();
     }
     fn undo(&self) -> Result<Value, AppError> {
         self.moves().back(&json!({"engine":"sierra","at":self.told()["last"]["at"]}))
@@ -42,7 +44,7 @@ fn undo_before_stop_removes_the_hold_and_a_late_step_does_not_restore_it() {
     let job = yard.job();
     assert!(yard.moves().held(NIGHT));
     yard.undo().unwrap();
-    yard.moves().advance("sierra", &job, Some(job.changed("stopping", None))).unwrap();
+    yard.moves().advance("sierra", &job, Some(job.changed(Phase::Stopping, None))).unwrap();
     assert!(!yard.moves().held(NIGHT));
     assert!(yard.told()["restarts"].is_null());
 }
@@ -65,6 +67,52 @@ fn a_second_move_keeps_the_first_and_only_one_output_is_held() {
     assert!(!yard.moves().held(DAY));
     yard.phase("stopping");
     assert!(yard.undo().is_err());
+}
+
+/// Two builds of one model, or of one name, are one and the same in a sentence that says the name alone (#772).
+#[test]
+fn builds_of_one_name_are_told_apart_by_their_cells() {
+    for (name, label) in [("m", Value::Null), ("Shift", json!("Shift"))] {
+        let yard = Yard::new(&format!("moves-twins-{name}"));
+        for cell in [NIGHT, DAY] {
+            yard.change(cell, |slot| slot["label"] = label.clone());
+        }
+        let request = yard.request(&[NIGHT, DAY]);
+        yard.app.admin.saving(|doc| {
+            let nodes = [(NIGHT, 41), (DAY, 42)].map(|(cell, pid)| {
+                let mut node = ready(pid, 95);
+                Coerce::put(&mut node, "id", json!(cell));
+                node
+            });
+            Topology::of(doc).hosts()["box"]["llamaNodes"] = json!(nodes);
+        });
+        yard.moves().go(&request).unwrap();
+        let [night, day] = [NIGHT, DAY].map(|cell| format!("{name} ({cell})"));
+        let told = yard.told();
+        assert_eq!([&told["restarts"][0]["name"], &told["restarts"][1]["name"]], [&json!(night), &json!(day)]);
+        yard.phase("draining");
+        assert_eq!(yard.moves().check_talk(NIGHT).unwrap_err().answer()["params"], json!({"cell": night}));
+        assert_eq!(yard.moves().accept_cell(NIGHT).unwrap_err().answer()["params"], json!({"name": night}));
+        let request = json!({"engine": "sierra", "restart": NIGHT, "to": Yard::seen("E1", "0.8.0")});
+        assert_eq!(Yard::refusal(yard.moves().go(&request)).2["name"], night);
+    }
+}
+
+/// «✕» of the strip puts the move away, and the way back with it: not while a build of that move restarts (#772).
+#[test]
+fn a_move_is_not_put_away_under_its_restart() {
+    let yard = Yard::running("restart-close");
+    let close = || yard.moves().strip(&json!({"engine": "sierra", "close": yard.told()["stamp"]}));
+    for phase in ["queued", "draining", "stopping", "starting", "loading"] {
+        yard.phase(phase);
+        let (status, key, params) = Yard::refusal(close());
+        assert_eq!((status, key, params["name"].as_str()), (409, "engineRestartBusy", "Night shift"), "{phase}");
+        assert_eq!(yard.told()["last"]["builds"][0]["cellId"], NIGHT, "{phase}");
+    }
+    yard.moves().refused("sierra", &yard.job(), AppError::new("bad flag"), false).unwrap();
+    close().unwrap();
+    let told = yard.told();
+    assert_eq!((&told["last"], &told["restarts"]), (&Value::Null, &Value::Null), "one that came to its end goes with the move");
 }
 
 #[test]
@@ -99,7 +147,7 @@ fn a_stopped_deleted_or_reassigned_build_drops_out_before_stop() {
 }
 
 #[test]
-fn a_preflight_refusal_opens_the_output_and_a_failed_start_is_retried_only_on_return() {
+fn a_preflight_refusal_opens_the_output_and_only_a_failed_start_is_owed_another() {
     for up in [true, false] {
         let yard = Yard::running(&format!("restart-refusal-{up}"));
         yard.phase("draining");
@@ -109,7 +157,7 @@ fn a_preflight_refusal_opens_the_output_and_a_failed_start_is_retried_only_on_re
         }
         yard.moves().refused("sierra", &yard.job(), AppError::new("bad flag"), up).unwrap();
         assert!(!yard.moves().held(NIGHT));
-        assert_eq!(yard.job().phase, if up { "stayed" } else { "failed" });
+        assert_eq!(yard.job().phase.word(), if up { "stayed" } else { "failed" });
         yard.undo().unwrap();
         assert_eq!(yard.moves().held(NIGHT), !up);
     }

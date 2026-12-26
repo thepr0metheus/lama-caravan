@@ -144,7 +144,8 @@ impl MachineEntry {
         }
     }
 
-    /// The running copy that takes a request for `name`: its port, and when it started. A name no cell has, or a model with no running copy, is refused.
+    /// The running copy that takes a request for `name`: its port, and when it started. One that loads is passed over while another answers: it refuses what it is
+    /// handed, and says of no work, so it seemed the least busy (#772). A name no cell has, or a model with no running copy, is refused.
     fn running_copy(&self, name: &str) -> Result<(i64, Option<Value>), (Value, u16)> {
         let copies = self.models.copies(name);
         if copies.is_empty() {
@@ -159,8 +160,9 @@ impl MachineEntry {
             ));
         }
         let running: Vec<&crate::entry::machine_models::Copy> = copies.iter().filter(|copy| copy.state == "running").collect();
+        let answers = running.iter().any(|copy| !copy.loading);
         // A running copy holds the port its start leased: what the request is sent to.
-        let ports: Vec<i64> = running.iter().filter_map(|copy| copy.port).collect();
+        let ports: Vec<i64> = running.iter().filter(|copy| !(answers && copy.loading)).filter_map(|copy| copy.port).collect();
         let busy = |port: i64| {
             let said = self.cells.probe.metrics(port).get("requestsProcessing").and_then(Value::as_i64);
             // absent-ok: a count a server does not say is taken as none.

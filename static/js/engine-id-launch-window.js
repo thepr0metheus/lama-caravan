@@ -1,5 +1,7 @@
 // The modal window «Launch E34 (…)» for editing an engine ID's launch command, health path, and versioned adapter files (#719 Variant A).
-import { AliasRefusal } from "./alias-refusal.js";
+// What a person typed in it is theirs until it is written (#772): a press beside «Save» writes its own and leaves it, and one opening of the window is one object, so
+// an answer that comes after the window was shut finds no other window's fields.
+import { EngineIdRefusal, ReadingRefusal } from "./alias-refusal.js";
 import { AliasWindow } from "./alias-window.js";
 import { CaravanIcon } from "./caravan-icons.js";
 import { EngineIdLabel } from "./engine-id-label.js";
@@ -7,7 +9,7 @@ import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { IsolatedWords } from "./isolated-words.js";
 import { Badge, Button } from "./ui-parts.js";
-import { escapeHtml } from "./utils.js";
+import { escapeHtml, toast } from "./utils.js";
 import { WeightEndingsView } from "./weight-endings-view.js";
 
 export class EngineIdLaunchWindow {
@@ -25,36 +27,30 @@ export class EngineIdLaunchWindow {
     }).join(", ");
   }
 
-  /** `doc`: document; `ids`: EngineIds. */
-  constructor({ doc, ids }) {
+  /** `doc`: document; `ids`: EngineIds; `row`: the engine ID's row, as the table holds it. */
+  constructor({ doc, ids, row }) {
     Object.assign(this, { doc, ids });
     this.win = new AliasWindow(doc);
-    this.number = ""; this.hasLaunch = false; this.command = ""; this.health = "/health"; this.weightFormatsText = ""; this.mode = "none";
-    this.hadAdapter = false; this.adapterRev = null; this.revisionFiles = []; this.rowId = ""; this.files = []; this.selected = -1; this.filesDirty = false;
-    this.loadingFile = false; this.error = null; this.weightWarnings = [];
+    this.number = row.number;
+    this.title = t("engineIdsLaunchWinTitle", { id: new EngineIdLabel(row).text });
+    this.hasLaunch = !!row.launch;
+    this.command = row.launch?.command || "";
+    this.health = row.launch?.health || "/health";
+    this.weightFormatsText = EngineIdLaunchWindow.formatText(row.weightFormats);
+    this.mode = row.launch?.adapter ? "files" : "none";
+    // A file's words are read when it is picked: `rev` is the revision it was listed in.
+    this.files = []; this.selected = -1; this.filesDirty = false; this.loadingFile = false;
+    this.writing = false; this.refusal = null; this.weightWarnings = [];
+    this.adapterRev = null;
+    this.hold(row);
   }
 
   get isOpen() { return this.win.isOpen; }
   close() { this.win.close(); }
 
-  open(number) {
-    const row = this.ids.row(number);
-    if (!row) return;
-    const launch = row.launch || { command: "", health: "/health", adapter: null };
-    const adapter = launch.adapter || null;
-    this.number = row.number;
-    this.hasLaunch = !!row.launch;
-    this.command = launch.command || "";
-    this.health = launch.health || "/health";
-    this.weightFormatsText = EngineIdLaunchWindow.formatText(row.weightFormats);
-    this.hadAdapter = !!adapter;
-    this.rowId = row.rowId || "";
-    this.pinRevision(adapter);
-    this.mode = adapter ? "files" : "none";
-    this.files = (adapter?.files || []).map((f) => ({ name: f.name, size: f.size, executable: !!f.executable, content: null, loaded: false }));
-    this.selected = -1; this.filesDirty = false; this.loadingFile = false; this.error = null; this.weightWarnings = [];
+  open() {
     this.win.open({
-      title: t("engineIdsLaunchWinTitle", { id: new EngineIdLabel(row).text }),
+      title: this.title,
       hook: "engine-id-launch", closeHook: "engine-id-launch-close", cls: "engine-id-window is-launch",
       body: this.bodyHtml(), foot: this.footHtml(),
       click: (target) => this.clicked(target),
@@ -65,11 +61,31 @@ export class EngineIdLaunchWindow {
 
   row() { return this.ids.row(this.number); }
 
+  /** The adapter as `row` holds it: the revision in force and its files. Files a person changed stay — they are the next revision —, and so do those of a revision that
+   *  is in force still. */
+  hold(row) {
+    const adapter = row.launch?.adapter || null, before = this.adapterRev;
+    this.hadAdapter = !!adapter;
+    this.rowId = row.rowId || "";
+    this.pinRevision(adapter);
+    if (this.filesDirty || (before !== null && before === this.adapterRev)) return;
+    this.files = (adapter?.files || []).map((f) => ({ name: f.name, rev: this.adapterRev, executable: !!f.executable, content: null, loaded: false }));
+    this.selected = -1;
+  }
+
   /** The revision the window shows, and its files with their sums: the review mark names exactly them (#714), so a revision that moved
    *  under the window is refused by the controller rather than marked unread. */
   pinRevision(adapter) {
     this.adapterRev = Number.isInteger(adapter?.current) && adapter.current >= 1 ? adapter.current : null;
     this.revisionFiles = (adapter?.files || []).map((file) => ({ name: file.name, sha256: file.sha256 }));
+  }
+
+  /** Whether press `act` can be asked now: no write is on its way, and what «Save» writes is whole. */
+  may(act) { return !this.writing && !this.ids.busy && (act !== "save" || !this.hasLaunch || !!this.command.trim()); }
+
+  /** The page was drawn anew, so a write may have begun or ended: the buttons that ask for one are shut or open by it, and stand where they stood. */
+  follow() {
+    for (const button of this.win.dialog?.querySelectorAll("[data-eid-launch-writes]") ?? []) button.disabled = !this.may(button.dataset.eidLaunchAct);
   }
 
   whenText(epoch) {
@@ -88,7 +104,7 @@ export class EngineIdLaunchWindow {
 
   bodyHtml() {
     const row = this.row(), adapter = row?.launch?.adapter || null;
-    const err = this.error ? new AliasRefusal(this.error).html('data-t="engine-id-launch-error"') : "";
+    const err = this.refusal ? this.refusal.html('data-t="engine-id-launch-error"') : "";
     const slots = ["{home}", "{adapter}", "{model}", "{host}", "{port}", "{name}", "{extra}", "{commands}"]
       .map((s) => `<code>${s}</code>`).join(", ");
     const label = (key) => `<label dir="auto">${escapeHtml(t(key))}</label>`;
@@ -133,7 +149,7 @@ export class EngineIdLaunchWindow {
     const addBtn = new Button({ kind: "plain", text: t("engineIdsAdapterAddFile"), attrs: 'dir="auto" data-eid-launch-act="add-file" data-t="engine-id-launch-file-add"' }).html();
     const revObj = this.adapterRev ? (adapter?.revisions || []).find((r) => r.rev === this.adapterRev) : null;
     const reviewBtn = adapter && this.adapterRev && (revObj ? !revObj.reviewed : !adapter.ready) && !this.filesDirty
-      ? new Button({ kind: "main", text: t("engineIdsAdapterMarkReviewed"), attrs: `dir="auto" data-eid-launch-act="review" data-eid-rev="${this.adapterRev}" data-t="engine-id-launch-review"`, disabled: !!this.ids.busy }).html()
+      ? new Button({ kind: "main", text: t("engineIdsAdapterMarkReviewed"), attrs: `dir="auto" data-eid-launch-act="review" data-eid-launch-writes="" data-eid-rev="${this.adapterRev}" data-t="engine-id-launch-review"`, disabled: !this.may("review") }).html()
       : "";
     return `<div class="eid-files">${chips}${addBtn}${reviewBtn}</div>${this.fileEditorHtml()}`;
   }
@@ -155,16 +171,15 @@ export class EngineIdLaunchWindow {
       const meta = [`<b>v${rev.rev}</b>`, ...said.map((words) => `<bdi>${escapeHtml(words)}</bdi>`)].join(" · ");
       const right = current
         ? new Badge({ tone: rev.reviewed ? "good" : "busy", text: t("engineIdsAdapterCurrent") }).html()
-        : new Button({ kind: "plain", text: t("engineIdsAdapterRevertThis"), attrs: `dir="auto" data-eid-launch-act="revert" data-eid-rev="${rev.rev}" data-t="engine-id-launch-revert"`, disabled: !!this.ids.busy }).html();
+        : new Button({ kind: "plain", text: t("engineIdsAdapterRevertThis"), attrs: `dir="auto" data-eid-launch-act="revert" data-eid-launch-writes="" data-eid-rev="${rev.rev}" data-t="engine-id-launch-revert"`, disabled: !this.may("revert") }).html();
       return `<div class="eid-rev-item"><span>${meta}</span>${right}</div>`;
     }).join("");
     return `<div class="eid-field"><label dir="auto">${escapeHtml(t("engineIdsAdapterPrevRevs"))}</label><div class="eid-rev-list">${rows}</div></div>`;
   }
 
   footHtml() {
-    const canSave = this.hasLaunch ? !!this.command.trim() : true;
-    const save = new Button({ kind: "main", text: t("engineIdsSaveLaunch"), disabled: !canSave || !!this.ids.busy,
-      attrs: 'dir="auto" data-eid-launch-act="save" data-t="engine-id-launch-save"' }).html();
+    const save = new Button({ kind: "main", text: t("engineIdsSaveLaunch"), disabled: !this.may("save"),
+      attrs: 'dir="auto" data-eid-launch-act="save" data-eid-launch-writes="" data-t="engine-id-launch-save"' }).html();
     return new Button({ kind: "quiet", text: t("cancel"), attrs: 'dir="auto" data-win-close' }).html() + save;
   }
 
@@ -182,7 +197,7 @@ export class EngineIdLaunchWindow {
 
   changed(target) {
     const field = target.dataset?.eidLaunchField;
-    if (field === "mode") { this.mode = target.value === "files" ? "files" : "none"; this.error = null; this.repaint(); }
+    if (field === "mode") { this.mode = target.value === "files" ? "files" : "none"; this.refusal = null; this.repaint(); }
     else if (field === "file-exec" && this.files[this.selected]) {
       this.files[this.selected].executable = !!target.checked; this.filesDirty = true;
     }
@@ -199,57 +214,65 @@ export class EngineIdLaunchWindow {
 
   addFile() {
     this.files.push({ name: "", size: 0, executable: true, content: "#!/usr/bin/env bash\nset -euo pipefail\n", loaded: true });
-    this.selected = this.files.length - 1; this.filesDirty = true; this.error = null; this.repaint();
+    this.selected = this.files.length - 1; this.filesDirty = true; this.refusal = null; this.repaint();
   }
 
   delFile(idx) {
     if (idx < 0 || idx >= this.files.length) return;
     this.files.splice(idx, 1);
     this.selected = this.files.length ? Math.min(idx, this.files.length - 1) : -1;
-    this.filesDirty = true; this.error = null; this.repaint();
+    this.filesDirty = true; this.refusal = null; this.repaint();
   }
 
   async pickFile(idx) {
     const file = this.files[idx];
     if (!file) return;
-    this.selected = idx; this.error = null;
+    this.selected = idx; this.refusal = null;
     if (file.loaded) { this.repaint(); return; }
     this.loadingFile = true; this.repaint();
-    try {
-      const answer = await this.ids.adapterFile(this.number, file.name, this.adapterRev);
-      file.content = String(answer.content ?? ""); file.executable = !!answer.executable; file.loaded = true;
-    } catch (error) {
-      this.error = error;
-    }
+    this.refusal = await this.read(file);
     this.loadingFile = false; this.repaint();
   }
 
-  async ensureAllLoaded() {
-    for (const file of this.files) {
-      if (file.loaded) continue;
-      const answer = await this.ids.adapterFile(this.number, file.name, this.adapterRev);
+  /** The words of `file`, as the revision it was listed in has them; why they were not read, or null. */
+  async read(file) {
+    try {
+      const answer = await this.ids.adapterFile(this.number, file.name, file.rev);
       file.content = String(answer.content ?? ""); file.executable = !!answer.executable; file.loaded = true;
-    }
+      return null;
+    } catch (error) { return new ReadingRefusal(error); }
   }
 
+  /** «Save»: the launch line and the weight formats, then the adapter's files. Written, the window goes, unless the caravan warned of a format. Shut meanwhile, it
+   *  writes all the same, and the page says what it was refused. */
   async save() {
-    this.error = null;
-    this.weightWarnings = [];
-    const weightFormats = EngineIdLaunchWindow.parseFormats(this.weightFormatsText);
-    const body = { number: this.number, weightFormats };
+    this.writing = true; this.refusal = null; this.weightWarnings = [];
+    const refusal = await this.put() || await this.putFiles();
+    this.writing = false;
+    if (refusal) this.refuse(refusal);
+    else if (this.weightWarnings.length) this.repaint();
+    else this.win.close();
+  }
+
+  /** Why the caravan did not do what was asked: the window says it, or the page once a person shut the window. */
+  refuse(refusal) {
+    this.refusal = refusal;
+    if (this.isOpen) this.repaint(); else toast(refusal.words);
+  }
+
+  /** The launch line, the health path and the weight formats written: why they were not, or null. */
+  async put() {
+    const body = { number: this.number, weightFormats: EngineIdLaunchWindow.parseFormats(this.weightFormatsText) };
     const cmd = this.command.trim();
     if (this.hasLaunch || cmd) {
       const launch = { command: cmd, health: this.health.trim() || "/health" };
       if (this.mode === "none" && this.hadAdapter) launch.adapter = null;
       body.launch = launch;
     }
-    const put = await this.ids.write("put", body);
-    if (!put.done) { this.error = put.error; this.repaint(); return; }
-    const warnings = Array.isArray(put.answer?.warnings) ? put.answer.warnings : [];
-    this.weightWarnings = warnings;
-    if (put.answer?.engineId) {
-      this.weightFormatsText = EngineIdLaunchWindow.formatText(put.answer.engineId.weightFormats);
-    }
+    const { done, error, answer } = await this.ids.write("put", body);
+    if (!done) return new EngineIdRefusal(error);
+    this.weightWarnings = Array.isArray(answer?.warnings) ? answer.warnings : [];
+    if (answer?.engineId) this.weightFormatsText = EngineIdLaunchWindow.formatText(answer.engineId.weightFormats);
     if (body.launch) {
       this.hasLaunch = true;
       if (this.mode === "none") {
@@ -257,34 +280,40 @@ export class EngineIdLaunchWindow {
         this.pinRevision(null);
       }
     }
-    if (body.launch && this.mode === "files" && (this.filesDirty || !this.hadAdapter)) {
-      try {
-        await this.ensureAllLoaded();
-      } catch (error) {
-        this.error = error; this.repaint(); return;
-      }
-      const files = this.files.map((f) => ({ name: f.name.trim(), content: f.content ?? "", executable: !!f.executable }));
-      const saved = await this.ids.write("adapter/save", { number: this.number, files });
-      if (!saved.done) { this.error = saved.error; this.repaint(); return; }
-      const adapter = saved.answer?.engineId?.launch?.adapter || this.row()?.launch?.adapter || null;
-      this.hadAdapter = !!adapter;
-      this.pinRevision(adapter);
-      this.filesDirty = false;
+    return null;
+  }
+
+  /** The files as the adapter's next revision, where a person changed them or the adapter is new: why they were not written, or null. Whatever is written meanwhile
+   *  from the table, they are not lost: they wait their turn. */
+  async putFiles() {
+    if (!this.hasLaunch || this.mode !== "files" || !(this.filesDirty || !this.hadAdapter)) return null;
+    for (const file of this.files) {
+      const unread = file.loaded ? null : await this.read(file);
+      if (unread) return unread;
     }
-    if (warnings.length) { this.repaint(); return; }
-    this.win.close();
+    const files = this.files.map((f) => ({ name: f.name.trim(), content: f.content ?? "", executable: !!f.executable }));
+    const { done, error, answer } = await this.ids.inTurn("adapter/save", () => ({ number: this.number, files }));
+    if (!done) return new EngineIdRefusal(error);
+    const adapter = answer?.engineId?.launch?.adapter || this.row()?.launch?.adapter || null;
+    this.hadAdapter = !!adapter;
+    this.pinRevision(adapter);
+    this.filesDirty = false;
+    return null;
   }
 
-  async review() {
-    if (!Number.isInteger(this.adapterRev) || this.adapterRev < 1) return;
-    const res = await this.ids.write("adapter/review", { number: this.number, rowId: this.rowId, rev: this.adapterRev, files: this.revisionFiles });
-    if (!res.done) { this.error = res.error; this.repaint(); return; }
-    this.open(this.number);
+  review() {
+    if (this.adapterRev === null) return undefined;
+    return this.adapt("adapter/review", { number: this.number, rowId: this.rowId, rev: this.adapterRev, files: this.revisionFiles });
   }
 
-  async revert(rev) {
-    const res = await this.ids.write("adapter/revert", { number: this.number, rev });
-    if (!res.done) { this.error = res.error; this.repaint(); return; }
-    this.open(this.number);
+  revert(rev) { return this.adapt("adapter/revert", { number: this.number, rev }); }
+
+  /** A press that writes the adapter alone: the window shows the revision in force after it, and what a person typed stays typed. */
+  async adapt(path, body) {
+    const { done, error } = await this.ids.write(path, body);
+    if (!done) { this.refuse(new EngineIdRefusal(error)); return; }
+    const row = this.row();
+    if (row) this.hold(row);
+    this.refusal = null; this.repaint();
   }
 }

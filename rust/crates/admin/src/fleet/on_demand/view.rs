@@ -153,7 +153,7 @@ impl CellView {
             started_at,
             error: node
                 .filter(|node| AssemblyRuns::failed(node))
-                .map(|node| (Coerce::stripped(node.get("lastError")), whole(AssemblyRuns::last_stop(slot).get("at")))),
+                .map(|node| (AssemblyRuns::why_failed(node), whole(AssemblyRuns::last_stop(slot).get("at")))),
             last_run,
             now: HeldNow::of(said.record, node, up && alone, loaded && alone),
             at_work: AtWork::of(fields, slot, node),

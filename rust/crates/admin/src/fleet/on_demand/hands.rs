@@ -69,7 +69,7 @@ impl ScoutHands<'_> {
         }
         let said = |words: String| if words.is_empty() { format!("{cell} failed to start") } else { words };
         let crash = |key: &str| node.get("crash").and_then(|crash| crash.get(key));
-        let words = Coerce::stripped(node.get("lastError"));
+        let words = AssemblyRuns::why_failed(node);
         if AssemblyRuns::falls(node) >= Self::FALLS {
             // The words of the last fall: the start after it says none of its own.
             let fell = Coerce::stripped(crash("reason"));
@@ -247,6 +247,8 @@ mod tests {
         };
         let words = "never ready in 4 starts — not restarting it: CUDA error: out of memory";
         let over = json!({"phase": "error", "crashed": true, "exitCode": 1, "lastError": words});
+        let down = "the on-demand group g1 has no place for c1 now: it does not start again by itself, and a request starts it in its turn";
+        let refused = json!({"error": down, "key": "onDemandStartAfterFall", "params": {"cell": "c1", "group": "g1"}});
         looked(
             "falls",
             &[
@@ -271,6 +273,15 @@ mod tests {
                     with(&over, json!({"count": 1, "failedInRow": 1, "gaveUp": true, "reason": reason})),
                     503,
                     Readiness::Failed(words.to_string()),
+                ),
+                // Its group did not let the machine bring it back, and that stands behind the reason by the numbers of the cell and the group.
+                (
+                    with(
+                        &json!({"phase": "error", "crashed": true, "exitCode": 1, "lastError": format!("{reason} — not restarting it: {down}")}),
+                        json!({"count": 1, "failedInRow": 1, "gaveUp": true, "reason": reason, "refused": refused}),
+                    ),
+                    503,
+                    Readiness::Failed(reason.to_string()),
                 ),
                 (
                     with(

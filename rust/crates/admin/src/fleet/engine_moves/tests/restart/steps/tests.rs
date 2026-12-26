@@ -1,10 +1,18 @@
 //! Drive the saved job with a clock and a machine whose replies are under the test's control.
+#[path = "beside/tests.rs"]
+mod beside;
+#[path = "loaded/tests.rs"]
+mod loaded;
+#[path = "owed/tests.rs"]
+mod owed;
 #[path = "priority/tests.rs"]
 mod priority;
 #[path = "queue/tests.rs"]
 mod queue;
 #[path = "recovery/tests.rs"]
 mod recovery;
+#[path = "silent/tests.rs"]
+mod silent;
 
 use super::*;
 use crate::fleet::on_demand::Readiness;
@@ -15,7 +23,7 @@ struct Machine {
     pulls: std::cell::RefCell<Vec<String>>,
     start_error: Option<&'static str>,
     stop_error: Option<AppError>,
-    prepare_error: bool,
+    prepare_error: Option<AppError>,
     gone_on_check: Option<Arc<App>>,
     at_start: Option<Box<dyn Fn()>>,
     ready: Readiness,
@@ -30,7 +38,7 @@ impl Machine {
             pulls: std::cell::RefCell::new(Vec::new()),
             start_error: None,
             stop_error: None,
-            prepare_error: false,
+            prepare_error: None,
             gone_on_check: None,
             at_start: None,
             ready: Readiness::NotYet,
@@ -57,7 +65,7 @@ impl turn::RestartHands for Machine {
         self.online
     }
     fn prepare(&self, _: &str) -> Result<(), AppError> {
-        if self.prepare_error { Err(AppError::new("no file")) } else { Ok(()) }
+        self.prepare_error.clone().map_or(Ok(()), Err)
     }
 
     fn start(&self, _: &str) -> Result<(), AppError> {
@@ -115,19 +123,19 @@ fn an_unready_first_job_leaves_the_queue_and_the_next_one_gets_its_turn() {
     let mut machine = Machine::new();
     let mut seen = BTreeMap::new();
     yard.step(&machine, &mut seen);
-    assert_eq!(yard.job().phase, "draining");
+    assert_eq!(yard.job().phase.word(), "draining");
     yard.step(&machine, &mut seen);
     yard.clock.pass(2);
     yard.clear_demand();
     yard.step(&machine, &mut seen);
-    assert_eq!(yard.job().phase, "stopping");
+    assert_eq!(yard.job().phase.word(), "stopping");
     yard.step(&machine, &mut seen);
     assert_eq!(machine.count(), (1, 0));
-    assert_eq!(yard.job().phase, "starting");
+    assert_eq!(yard.job().phase.word(), "starting");
     yard.app.admin.saving(|doc| Topology::of(doc).hosts()["box"]["llamaNodes"][0]["running"] = json!(false));
     yard.clock.pass(4);
     yard.step(&machine, &mut seen);
-    assert_eq!(yard.job().phase, "loading");
+    assert_eq!(yard.job().phase.word(), "loading");
     machine.ready = Readiness::Ready(Some(1));
     yard.step(&machine, &mut seen);
     assert_eq!(machine.count(), (1, 1));
@@ -141,7 +149,7 @@ fn a_refused_start_keeps_the_machine_words() {
     let mut machine = Machine::new();
     machine.start_error = Some("bad flag");
     yard.reboot(&machine);
-    assert_eq!(yard.job().phase, "failed");
+    assert_eq!(yard.job().phase.word(), "failed");
     assert_eq!(yard.told()["restarts"][0]["why"]["error"], "bad flag");
     assert!(!yard.moves().held(NIGHT));
 }
@@ -160,7 +168,7 @@ fn a_card_still_releasing_memory_is_retried_only_after_the_delay() {
     yard.clock.pass(4);
     yard.reboot(&machine);
     assert_eq!(machine.count(), (0, 2));
-    assert_eq!(yard.job().phase, "loading");
+    assert_eq!(yard.job().phase.word(), "loading");
 }
 
 #[test]
@@ -170,7 +178,7 @@ fn an_explicit_stop_refusal_with_the_old_process_alive_reopens_the_output() {
     let mut machine = Machine::new();
     machine.stop_error = Some(AppError::new("refused"));
     yard.stopping(&machine);
-    assert_eq!(yard.job().phase, "stayed");
+    assert_eq!(yard.job().phase.word(), "stayed");
     assert_eq!(machine.count(), (1, 0));
     assert!(!yard.moves().held(NIGHT));
 }
@@ -180,14 +188,14 @@ fn a_controller_restarted_before_and_after_saving_the_stop_starts_once() {
     let yard = Yard::to_start("turn-reboot");
     let machine = Machine::new();
     yard.reboot(&machine);
-    assert_eq!(yard.job().phase, "starting");
+    assert_eq!(yard.job().phase.word(), "starting");
     yard.reboot(&machine);
     assert_eq!(machine.count(), (0, 0));
     yard.clock.pass(4);
     yard.reboot(&machine);
     yard.reboot(&machine);
     assert_eq!(machine.count(), (0, 1));
-    assert_eq!(yard.job().phase, "loading");
+    assert_eq!(yard.job().phase.word(), "loading");
 }
 
 #[test]
@@ -197,7 +205,7 @@ fn an_accepted_start_before_the_controller_wrote_loading_is_not_repeated() {
     heard(&yard, NIGHT, json!({"running":true,"loading":true,"phase":"running","pid":55}));
     let mut machine = Machine::new();
     yard.reboot(&machine);
-    assert_eq!(yard.job().phase, "loading");
+    assert_eq!(yard.job().phase.word(), "loading");
     machine.ready = Readiness::Ready(None);
     yard.reboot(&machine);
     assert!(yard.told()["restarts"].is_null());
@@ -213,16 +221,16 @@ fn a_hung_load_times_out_and_can_go_back_while_still_running() {
     yard.clock.pass(2700);
     heard(&yard, NIGHT, json!({"running":true,"loading":true,"phase":"running"}));
     yard.reboot(&machine);
-    assert_eq!(yard.job().phase, "loading");
+    assert_eq!(yard.job().phase.word(), "loading");
     yard.clock.pass(1);
     heard(&yard, NIGHT, json!({"running":true,"loading":true,"phase":"running"}));
     yard.reboot(&machine);
-    assert_eq!(yard.job().phase, "failed");
+    assert_eq!(yard.job().phase.word(), "failed");
     assert_eq!(yard.told()["restarts"][0]["why"]["key"], "engineRestartTimeout");
     assert!(!yard.moves().held(NIGHT));
     yard.undo().unwrap();
     yard.reboot(&machine);
-    assert_eq!(yard.job().phase, "draining");
+    assert_eq!(yard.job().phase.word(), "draining");
 }
 
 #[test]
@@ -255,11 +263,11 @@ fn silence_is_the_report_deadline_and_a_return_needs_a_fresh_drain() {
         assert!(yard.moves().held(NIGHT));
         if phase == "draining" {
             yard.step(&machine, &mut seen);
-            assert_eq!(yard.job().phase, "draining");
+            assert_eq!(yard.job().phase.word(), "draining");
             yard.clock.pass(2);
             yard.clear_demand();
             yard.step(&machine, &mut seen);
-            assert_eq!(yard.job().phase, "stopping");
+            assert_eq!(yard.job().phase.word(), "stopping");
         }
     }
 }
@@ -278,7 +286,7 @@ fn a_restart_stops_nobody_until_its_hold_is_in_the_clients_file() {
         let mut second = || {
             yard.clear_demand();
             yard.step(&machine, &mut seen);
-            yard.job().phase
+            yard.job().phase.word()
         };
         assert_eq!(second(), "draining", "its turn came");
         if held_before {
@@ -293,7 +301,7 @@ fn a_restart_stops_nobody_until_its_hold_is_in_the_clients_file() {
         RouterOutputs::make_good(&yard.app);
         assert_eq!(second(), "draining", "the hold is in the file since this second");
         yard.clock.pass(1);
-        assert_eq!((second().as_str(), machine.count()), ("stopping", (0, 0)), "nobody was stopped meanwhile");
+        assert_eq!((second(), machine.count()), ("stopping", (0, 0)), "nobody was stopped meanwhile");
         second();
         assert_eq!(machine.count(), (1, 0), "negative: once the proxy saw the hold the restart goes on");
     }
@@ -318,12 +326,12 @@ fn a_restart_goes_on_while_its_model_says_nothing_of_itself() {
         yard.clear_demand();
         BoardWatch::pass(&yard.app);
         yard.step(&machine, &mut seen);
-        yard.job().phase
+        yard.job().phase.word()
     };
     assert_eq!([second(), second()], ["draining"; 2], "its hold is in the file, and the proxy has a second to see it");
     assert!(yard.app.outputs.unsaid(f64::MAX), "the condition of this test: the model was asked, and said nothing");
     yard.clock.pass(1);
-    assert_eq!((second().as_str(), machine.count()), ("stopping", (0, 0)));
+    assert_eq!((second(), machine.count()), ("stopping", (0, 0)));
     second();
     assert_eq!(machine.count(), (1, 0));
 }

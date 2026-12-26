@@ -25,8 +25,23 @@ impl RowKey {
     const LEGACY: &'static str = "legacy-";
     const BYTES: usize = 8;
 
-    /// A key no row had: 8 random bytes of the system. Not a parameter of the making: what matters of a key is its form and that it
-    /// differs from every key before it, and a stand-in that counts would hand a reissued number the key it had before a rollback.
+    /// The key the request for a new row gives it, drawn as `fresh` draws one; `None` where it gives none. A browser whose connection
+    /// closed with no answer says the request again by itself, and by the key it is one row and not two (#772).
+    pub(super) fn of_new(body: &Value) -> Result<Option<Self>, AppError> {
+        match body.get(Self::FIELD) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(key)) if Self::holds(key) => Ok(Some(Self::Given(key.clone()))),
+            Some(_) => Err(AppError::new(format!(
+                "{} of a new engine id must be {} and {} lowercase hex digits",
+                Self::FIELD,
+                Self::PREFIX,
+                Self::BYTES * 2
+            ))),
+        }
+    }
+
+    /// A key no row had: 8 random bytes of the system. What matters of a key is its form and that it differs from every key before it,
+    /// and a stand-in that counts would hand a reissued number the key it had before a rollback.
     pub fn fresh() -> Result<Self, AppError> {
         let bytes = Randomness::bytes(Self::BYTES)
             .ok_or_else(|| AppError::with_status("the system gave no randomness for an engine id's key", 500))?;

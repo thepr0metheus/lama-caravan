@@ -26,8 +26,8 @@ impl Yard {
         }
     }
 
-    fn phase_of(&self, cell: &str) -> Option<String> {
-        self.moves().jobs().into_iter().find(|(_, job)| job.cell == cell).map(|(_, job)| job.phase)
+    fn phase_of(&self, cell: &str) -> Option<&'static str> {
+        self.moves().jobs().into_iter().find(|(_, job)| job.cell == cell).map(|(_, job)| job.phase.word())
     }
 }
 
@@ -40,21 +40,21 @@ fn a_silent_machine_skips_its_turn_and_finishes_when_it_reports_again() {
         yard.pass(&machine, &mut seen);
         assert!(yard.moves().jobs().iter().any(|(_, job)| job.cell == NIGHT && job.silent));
     }
-    assert_eq!(yard.phase_of(DAY).as_deref(), Some("starting"));
+    assert_eq!(yard.phase_of(DAY), Some("starting"));
     assert_eq!(machine.count(), (1, 0));
     assert!(!machine.pulls.borrow().iter().any(|host| host == "box"));
     yard.app.admin.saving(|doc| Topology::of(doc).hosts()["second"]["llamaNodes"] = json!([]));
     heard(&yard, NIGHT, ready(41, 95));
     yard.pass(&machine, &mut seen);
-    assert_eq!(yard.phase_of(NIGHT).as_deref(), Some("queued"));
-    assert_eq!(yard.phase_of(DAY).as_deref(), Some("loading"));
+    assert_eq!(yard.phase_of(NIGHT), Some("queued"));
+    assert_eq!(yard.phase_of(DAY), Some("loading"));
     machine.ready = Readiness::Ready(None);
     yard.pass(&machine, &mut seen);
     assert_eq!(yard.phase_of(DAY), None);
     for _ in 0..4 {
         yard.pass(&machine, &mut seen);
     }
-    assert_eq!(yard.phase_of(NIGHT).as_deref(), Some("starting"));
+    assert_eq!(yard.phase_of(NIGHT), Some("starting"));
     yard.stopped();
     for _ in 0..3 {
         yard.pass(&machine, &mut seen);
@@ -81,6 +81,31 @@ fn stale_or_deleted_work_does_not_need_the_old_machine_to_answer() {
         yard.pass(&machine, &mut seen);
         assert_eq!(yard.phase_of(NIGHT), None, "{cause}");
         assert!(!machine.pulls.borrow().iter().any(|host| host == "box"));
+    }
+}
+
+/// The group a build was taken into puts it on a card by its own choice: the restart asked for before that ends in words, and the build works on (#772).
+#[test]
+fn a_queued_build_taken_into_a_group_stays_as_it_is_and_says_why() {
+    for up in [true, false] {
+        let yard = Yard::running(&format!("queue-grouped-{up}"));
+        yard.app.admin.saving(|doc| {
+            let group = json!({"id":"g1","hostId":"box","cellIds":[NIGHT],"cards":[1],"sliceMinutes":1,"waitSeconds":0,"createdAt":1,"on":true});
+            Topology::of(doc).named(OnDemandGroups::SECTION).insert("g1".into(), group);
+        });
+        if !up {
+            yard.stopped();
+        }
+        let machine = Machine::new();
+        yard.reboot(&machine);
+        let said = yard.told()["restarts"].clone();
+        if up {
+            assert_eq!((&said[0]["phase"], &said[0]["why"]["key"]), (&json!("stayed"), &json!("engineRestartPlace")));
+        } else {
+            assert!(said.is_null(), "negative: nothing of it runs, and nothing is said of it: {said}");
+        }
+        assert!(!yard.moves().held(NIGHT));
+        assert_eq!(machine.count(), (0, 0));
     }
 }
 
@@ -113,10 +138,10 @@ fn both_started_jobs_keep_their_marks_and_resume_with_independent_drains() {
     assert!(yard.moves().held(NIGHT));
     assert!(yard.moves().held(DAY));
     yard.pass(&machine, &mut seen);
-    assert_eq!(yard.phase_of(NIGHT).as_deref(), Some("draining"));
-    assert_eq!(yard.phase_of(DAY).as_deref(), Some("starting"));
+    assert_eq!(yard.phase_of(NIGHT), Some("draining"));
+    assert_eq!(yard.phase_of(DAY), Some("starting"));
     yard.pass(&machine, &mut seen);
-    assert_eq!(yard.phase_of(NIGHT).as_deref(), Some("stopping"));
+    assert_eq!(yard.phase_of(NIGHT), Some("stopping"));
 }
 
 impl Yard {
@@ -169,11 +194,11 @@ fn a_failure_keeps_a_loading_build_and_a_return_to_a_different_version() {
         Topology::of(doc).hosts()["box"]["llamaNodes"][0]["running"] = json!(false);
     });
     yard.fail_first();
-    assert_eq!(yard.phase_of(DAY).as_deref(), Some("loading"));
+    assert_eq!(yard.phase_of(DAY), Some("loading"));
     let back = yard.moves().back(&json!({"engine":"sierra","at":yard.told()["last"]["at"],"cells":[NIGHT]})).unwrap();
     assert_eq!(back["returned"], json!([NIGHT]));
-    assert_eq!(yard.phase_of(DAY).as_deref(), Some("loading"));
-    assert_eq!(yard.phase_of(NIGHT).as_deref(), Some("starting"));
+    assert_eq!(yard.phase_of(DAY), Some("loading"));
+    assert_eq!(yard.phase_of(NIGHT), Some("starting"));
     assert_eq!(yard.slot(NIGHT)["engineId"], "E1");
     assert_eq!(yard.slot(DAY)["engineId"], "E2");
     assert!(yard.moves().held(DAY));
@@ -184,7 +209,7 @@ fn a_preflight_refusal_does_not_cancel_the_next_restart() {
     let yard = Yard::three("queue-continue");
     yard.moves().refused("sierra", &yard.job(), AppError::new("no file"), true).unwrap();
     yard.pass(&Machine::new(), &mut BTreeMap::new());
-    assert_eq!(yard.phase_of(DAY).as_deref(), Some("draining"));
+    assert_eq!(yard.phase_of(DAY), Some("draining"));
 }
 
 #[test]
@@ -193,7 +218,7 @@ fn a_later_ready_report_clears_the_failure_but_a_live_process_does_not() {
     yard.phase("loading");
     heard(&yard, NIGHT, json!({"running":true,"phase":"running","pid":42}));
     yard.fail_first();
-    assert_eq!(yard.job().phase, "failed");
+    assert_eq!(yard.job().phase.word(), "failed");
     heard(&yard, NIGHT, ready(42, 105));
     assert_eq!(yard.told()["last"]["builds"][0]["state"], "started");
     assert!(yard.told()["restarts"].is_null());
@@ -208,7 +233,7 @@ fn a_stopped_previous_version_or_a_reassigned_or_deleted_build_loses_its_warning
         let yard = Yard::running(&format!("queue-clear-{why}"));
         yard.phase("draining");
         yard.moves().refused("sierra", &yard.job(), AppError::new("no file"), true).unwrap();
-        assert_eq!(yard.job().phase, "stayed");
+        assert_eq!(yard.job().phase.word(), "stayed");
         match why {
             "move" => yard.put_on(NIGHT, "E3"),
             "delete" => yard.change(NIGHT, |slot| *slot = Value::Null),
@@ -231,7 +256,7 @@ fn a_drain_for_the_bad_version_stays_but_a_queued_return_runs() {
     assert!(!yard.moves().held(DAY));
     assert_eq!(yard.told()["restarts"][1]["phase"], "stayed");
     yard.pass(&Machine::new(), &mut BTreeMap::new());
-    assert_eq!(yard.phase_of(DAWN).as_deref(), Some("draining"));
+    assert_eq!(yard.phase_of(DAWN), Some("draining"));
 }
 
 #[test]
@@ -240,7 +265,7 @@ fn readiness_already_known_when_the_start_failed_does_not_clear_the_refusal() {
     yard.phase("loading");
     heard(&yard, NIGHT, ready(42, 105));
     yard.fail_first();
-    assert_eq!(yard.job().phase, "failed");
+    assert_eq!(yard.job().phase.word(), "failed");
     heard(&yard, NIGHT, ready(43, 115));
     assert!(yard.told()["restarts"].is_null());
 }

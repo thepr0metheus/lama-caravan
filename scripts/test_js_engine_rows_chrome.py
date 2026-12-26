@@ -7,12 +7,13 @@ itself over the made-up caravan of those tests (_js_engine_moves.mjs), with note
 `--only eye`: windows 340, 640, 930, 1440 and 1877 px wide, in six languages, every row of the kinds that differ opened:
   * the table is no wider than its block and the page no wider than the window; a column stands on one line from the head down, none is squeezed to nothing;
   * the head's parts, a row's buttons and each part of an opened row stand inside their place, and nothing of them on another;
-  * the search field and the buttons beside it stand where they stood while a person types in it, whatever is found;
+  * the search field and the buttons beside it stand where they stood while a person types in it, whatever is found, with a scrollbar that takes room as without one;
   * the note of an engine under the mouse is whole in the window at any edge of it, stands off its name where there is room, and moves nothing;
   * the windows a row and the head open stand inside the screen; their buttons are in sight whatever the words above them take, and the ring round a field in the keyboard's
-    hands is not cut; each sentence is read the way its language is; in both themes words stand out by 4.5 to 1.
+    hands is not cut; the mark of a choice stands beside its words; each sentence is read the way its language is; in both themes words stand out by 4.5 to 1.
 `--only hand`: one person's way, by the keys, by the mouse and with a finger:
   * Tab comes to a row's arrow, and the note stands beside it; Esc puts the note away, Enter opens the row, and the rows over it stand;
+  * a question asked before a write is not answered by the key that asked it, and keeps the keyboard till it is answered;
   * a window gives the keyboard back to the button that opened it; a button drawn shut gets it back once it is open again; the button of a version that went
     leaves it to the arrow of its row;
   * the page is drawn anew under the hand — the words in the search, the caret, the opened row and a press half done on Ollama's switch outlive it;
@@ -79,6 +80,7 @@ Object.assign(window.eye, {
       }
     }
     for (const [at, ends] of Object.entries(columns)) if (ends.size > 1) bad.push(`column ${at} ends on ${[...ends].join(" and ")}`);
+    for (const offered of eye.all(".eid-offered", table).filter((one) => one.checkVisibility())) if (offered.scrollWidth > offered.clientWidth + 1) bad.push(`«${offered.textContent}» is cut`);
     return bad;
   },
   // The rows opened: each part of them.
@@ -119,6 +121,10 @@ Object.assign(window.eye, {
     for (const field of eye.all("[data-win-body] :is(input, select, textarea, button)", win).filter((one) => one.checkVisibility())) if (eye.box(field).left - 3 < room.left || eye.box(field).right + 3 > room.right) bad.push(`the ring round «${eye.said(field) || field.dataset.t}» is cut`);
     for (const part of eye.all(held, win).filter((one) => one.checkVisibility())) if (eye.box(part).left < r.left || eye.box(part).right > r.right) bad.push(`«${eye.said(part)}» goes out of the window`);
     eye.apart(eye.all("footer button", win), bad); eye.apart(eye.all("h2, header button", win), bad);
+    for (const choice of eye.all(".eid-radio", win).filter((one) => one.checkVisibility())) {
+      const input = choice.querySelector("input"), mark = eye.box(input), range = document.createRange(); range.setStartAfter(input); range.setEndAfter(choice.lastChild);
+      const words = eye.box(range); if (mark.right > words.left + 1 || mark.height > words.height || mark.top > words.bottom || mark.bottom < words.top) bad.push(`the mark of «${eye.said(choice)}» does not stand beside its words`);
+    }
     return bad;
   },
 });
@@ -235,6 +241,9 @@ class Eye(Rows):
 
     def search(self, person, where):
         person.read("scrollTo(0, 0)")
+        # Where a scrollbar takes room — everywhere but on a Mac of the default settings — a page that grows short must not widen by it. A browser asked for such
+        # scrollbars (CHROME, a script that starts it with `-AppleShowScrollBars Always`) measures the same below.
+        self.expect(f"{where}: the scrollbar's room is kept whatever the page holds", person.read("getComputedStyle(document.documentElement).scrollbarGutter"), "stable")
         stood = person.read("eye.beside()")
         person.press(".engine-ids-find")
         for letter in "card":
@@ -256,6 +265,7 @@ class Hand(Rows):
 
     def run(self):
         self.keys()
+        self.question()
         self.shut()
         self.deletion()
         self.beat()
@@ -292,18 +302,42 @@ class Hand(Rows):
         self.expect("a note written stands in the row, the keyboard on the button again", person.read("[eye.row('E21').querySelector('.engine-row-note').innerText.includes('And more'), eye.at()]"), [True, "engine-ids-edit:E21"])
         person.leave()
 
+    def question(self):
+        """The question a row asks before it writes, and the keys of a real browser (question-keys.js, #772)."""
+        person = self.visit("ru", opened=("E25",))
+        add, enter = "engine-ids-add:E25", {"key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13}
+        asked, sent = "!document.getElementById('confirmOverlay').hidden", "__caravan.calls.filter(([method]) => method === 'POST').map(([, path]) => path)"
+        at = "document.activeElement.id || eye.at()"
+        person.read("eye.row('E25').querySelector('[data-engine-ids-act=add]').focus()")
+        for repeat in (False, *[True] * 6):
+            self.chrome.call("Input.dispatchKeyEvent", {"type": "keyDown", "text": "\r", "autoRepeat": repeat, **enter})
+        self.expect("Enter held on the button asks once and answers nothing", person.read(f"[{asked}, {sent}, {at}]"), [True, [], "confirmDelete"])
+        self.chrome.call("Input.dispatchKeyEvent", {"type": "keyUp", **enter})
+        self.shoot(person, "question")
+        self.expect("Tab goes round inside the question", [(person.tab(), person.read(at))[1] for _ in range(3)], ["confirmCancel", "confirmDelete", "confirmCancel"])
+        person.key("Escape", 27)
+        self.expect("Esc: nothing is written, the keyboard is on the button that asked", person.read(f"[{asked}, {sent}, {at}]"), [False, [], add])
+        person.leave()
+
     def shut(self):
-        """A button is shut while its write is on its way, and the browser takes the keyboard off it a moment later."""
+        """A button is shut while its write is on its way, and the browser takes the keyboard off it a moment later. A refused write leaves the button, a done one takes it."""
         person = self.visit("ru", opened=("E28",))
-        person.read("eye.hold()")
-        button = "document.querySelector('[data-t=\"engine-ids-adapter-revert\"]')"
-        person.read(f"{button}.focus()")
+        path, button = "/api/engine-ids/adapter/revert", "document.querySelector('[data-t=\"engine-ids-adapter-revert\"]')"
+        person.read(f"(eye.hold(), __caravan.refuse['{path}'] = {{ error: 'no such revision', status: 409 }})")
+        self.reverted(person, button, f"{button} && !{button}.disabled")
+        self.expect("the write is refused: the keyboard is on the button that asked for it", person.read("eye.at()"), "engine-ids-revert:E28:2")
+        person.read(f"delete __caravan.refuse['{path}']")
+        self.reverted(person, button, f"!{button} || {button}.dataset.tId !== 'E28:v2'")
+        self.expect("the write is done and its button is gone: the keyboard is on the arrow of its row", person.read("eye.at()"), "engine-ids-toggle:E28")
+        person.leave()
+
+    def reverted(self, person, button, over):
+        """The button pressed by Enter, its answer let go once the browser took the keyboard off it, and `over` waited for."""
+        person.read(f"(delete eye.go, {button}.focus())")
         person.key("Enter", 13)
         person.wait(f"eye.go && {button}.disabled && document.activeElement === document.body")
         person.read("eye.go()")
-        person.wait(f"!{button}.disabled")
-        self.expect("the write is done: the keyboard is on the button that asked for it", person.read("eye.at()"), "engine-ids-revert:E28:2")
-        person.leave()
+        person.wait(over)
 
     def deletion(self):
         person = self.visit("ru", opened=("E7",))

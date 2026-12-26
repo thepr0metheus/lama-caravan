@@ -104,7 +104,7 @@ impl EngineIds {
         }
         let pins = EnginePins::of(doc, registry)?;
         let version = Self::parse_version(fields, existing.as_ref(), engine.as_deref(), &pins, has_launch)?;
-        let copy_from = Self::parse_copy_from(state, body, existing.is_some())?;
+        let copy_from = Self::parse_copy_from(doc, state, body, existing.is_some())?;
         let reassigned = existing.as_ref().filter(|row| row.engine != engine).map(|row| row.number.as_str());
         if let Some(source) = copy_from.as_deref().or(reassigned) {
             Self::check_target_commands(doc, registry, source, engine.as_deref())?;
@@ -234,7 +234,13 @@ impl EngineIds {
     /// Create, rename, or reassign an engine ID (`POST /api/engine-ids/put`).
     pub fn put(doc: &mut Document, registry: &RunnerRegistry, body: &Value) -> Result<Value, AppError> {
         let mut state = Self::state(doc, registry)?;
-        if state.ids.len() >= Self::MOST && body.get("number").filter(|v| !v.is_null()).is_none() {
+        let new = body.get("number").is_none_or(Value::is_null);
+        let given = if new { RowKey::of_new(body)? } else { None };
+        // The same request again: its row is made, and this is its answer.
+        if let Some(made) = given.as_ref().and_then(|key| state.ids.iter().find(|row| row.key == *key)) {
+            return Self::answer(doc, registry, made);
+        }
+        if new && state.ids.len() >= Self::MOST {
             return Err(AppError::new("engine id list is full"));
         }
         let EngineIdDraft { existing, copy_from, name, engine, version, launch, weight_formats, offers } =
@@ -259,7 +265,7 @@ impl EngineIds {
             }
             None => {
                 let place = state.ids.iter().map(|r| r.place).max().unwrap_or(0) + 1; // absent-ok: first row takes place 1
-                let key = RowKey::fresh()?;
+                let key = given.map_or_else(RowKey::fresh, Ok)?;
                 let number = state.issue(doc);
                 let created = EngineIdRow { number, name, engine, version, place, launch, weight_formats, key, offers };
                 state.ids.push(created.clone());
@@ -272,9 +278,14 @@ impl EngineIds {
         if let Some(source) = copy_from {
             Self::copy_commands(doc, &source, &saved.number)?;
         }
+        Self::answer(doc, registry, &saved)
+    }
+
+    /// The answer to a write: the list as it is now, and the row it was of.
+    fn answer(doc: &Document, registry: &RunnerRegistry, saved: &EngineIdRow) -> Result<Value, AppError> {
         let mut out = Self::list(doc, registry)?;
         let pins = EnginePins::of(doc, registry)?;
-        Coerce::put(&mut out, "engineId", Self::describe_row(doc, &pins, &saved));
+        Coerce::put(&mut out, "engineId", Self::describe_row(doc, &pins, saved));
         EngineIdFormats::attach_warnings(&mut out, &saved.weight_formats, registry);
         Ok(out)
     }

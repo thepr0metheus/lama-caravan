@@ -11,6 +11,7 @@
 use super::OnDemandGroups;
 use super::admission::GroupRules;
 use super::hands::ScoutHands;
+use crate::fleet::engine_moves::{EngineMoves, PersonsWord};
 use crate::fleet::start::ScoutStart;
 use plumbing::log::Log;
 use rules::{AppError, CellId, Coerce};
@@ -42,7 +43,7 @@ impl OnDemandGroups<'_> {
     pub(super) fn stop_and_switch_on(&self, id: &str, cell: &str) -> Result<Value, AppError> {
         // A request that would take the same assembly into a group waits: it is not taken in while its stop is under way.
         let _membership = self.app.on_demand.membership();
-        crate::fleet::engine_moves::EngineMoves::of(self.app).reserved(id)?;
+        EngineMoves::of(self.app).reserved(id)?;
         let (host, holds) = self.app.admin.read(|doc| {
             let rules = GroupRules::of(self.app, doc);
             let group = rules.kept.group(id)?;
@@ -58,6 +59,10 @@ impl OnDemandGroups<'_> {
             json!({"sent": false, "why": format!("{cell} holds no card of the on-demand group {id}: nothing was stopped")})
         };
         let (group, switched) = self.app.admin.saving(|doc| {
+            // The operator's own stop of it, as the board's is: it was made, whatever becomes of the switch.
+            if holds {
+                EngineMoves::heard(doc, &[cell.to_string()], PersonsWord::Stop);
+            }
             let rules = GroupRules::of(self.app, &*doc);
             let mut group = rules.kept.group(id)?;
             if !group.on {

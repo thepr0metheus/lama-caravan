@@ -93,6 +93,15 @@ PINS = [
      said([["E21", "E33"], "Takes the whole [card].", ["E21", "E33"], "Takes the whole [card].", ["E7", "E32"], "… its beginning and is found there: the quiet [harbour] at night."]),
      "Слово нашлось только в заметке: её строка видна под строкой таблицы, слово отмечено, далёкое слово видно тоже"),
 
+    ("find_marks_every_word", "", visit("""const by = async (words, note) => { if (note) v.page.engine("basalt").note = note; await v.seek(words); return v.hit("E33"); };
+        return [await by("card main"), await by("card main basalt"), await by("whole card"), await by("day night", `The day begins. ${"Nothing of it is in these words. ".repeat(3)}Then the night comes.`), await by("emb ember berth", "The embers of Emberth."), await by("<b> card", "A card & a <b> tag"),
+          await by("ember berth", "Emberth stands."), await by("loud quiet", "Quiet nights.\\nA loud card for quiet days.")]; """),
+     said(["[Main] engine of the day. / Takes the whole [card].", "[Main] engine of the day. / Takes the whole [card].", "Takes the [whole] [card].",
+           "The [day] … Nothing of it is in these words. Then the [night] comes.", "The [ember]s of Em[berth].", "A [card] & a [<b>] tag",
+           "[Ember][th] stands.", "A [loud] card for [quiet] days."]),
+     "Два слова нашлись в заметке: отмечены оба. Они в разных её строках — видны обе строки, в одной — одна. Слова между далёкими знаками пропущены, иначе второго не видно. "
+     "Слова, которые заходят друг на друга, не повторяют букв. Строка, которую показали ради одного слова, годится и для другого"),
+
     ("find_in_a_line_without_spaces", "", visit("""v.page.engine("strata").note = "首".repeat(80) + "港 " + "尾".repeat(5); await v.seek("港"); return v.hit("E7"); """), said("… " + "首" * 48 + "[港] " + "尾" * 5),
      "Строка заметки без пробелов перед словом: видно его начало, а не пустое место"),
 
@@ -131,6 +140,16 @@ PINS = [
         delete v.caravan.refuse["/api/engine-ids/order"]; await drag(); return [...out, words(), v.numbers.slice(0, 2)]; """),
      said(["Айдишники изменились. Прочитайте страницу заново.", [one for one in NUMBERS if one != "E28"], None, ["E33", "E21"]]), "Порядок не записан: таблица говорит почему, под отказом — список как он есть сейчас. Следующая запись прошла — отказа нет"),
 
+    ("drag_before_the_last_one_is_written", "", visit("""const dataTransfer = { setData() {} }, drag = (number, over) => { v.doc.fire("dragstart", { target: v.row(number).hit(".engine-ids-line"), dataTransfer }); v.doc.fire("drop", { target: v.row(over).hit(".engine-ids-line"), clientY: 0, dataTransfer }); };
+        const rest = v.hold("engine-ids/order", v.page.ids); drag("E33", "E21"); drag("E8", "E21"); drag("E28", "E7"); await rest(); return [v.calls.map(([path, { order }]) => [path, order.slice(0, 5)]), v.numbers.slice(0, 5)]; """),
+     said([[["engine-ids/order", one] for one in (["E33", "E21", "E7", "E32", "E8"], ["E33", "E8", "E21", "E7", "E32"], ["E33", "E8", "E21", "E28", "E7"])], ["E33", "E8", "E21", "E28", "E7"]]),
+     "Три строки перетащили подряд, пока первая ещё пишется: записаны все три, каждая — поверх порядка, что вышел до неё"),
+
+    ("drag_refused_before_the_next_one", "", visit("""const { ids } = v.page, { call } = ids, error = "engine ids changed: reload before saving their order"; let refused = false;
+        ids.call = async (path, o) => { if (refused || !path.endsWith("/order")) return call(path, o); refused = true; throw Object.assign(new Error(error), { status: 409, data: { error } }); }; void ids.move("E33", "E7"); void ids.move("E8", "E21"); await settle();
+        return [seen(v.doc.hit('[data-t="engine-ids-refusal"]')), v.numbers.slice(0, 3)]; """),
+     said(["Айдишники изменились. Прочитайте страницу заново.", ["E8", "E21", "E33"]]), "Из двух перестановок подряд первую Караван не принял: вторая записана, а слова о первой остались"),
+
     # ── who sees what, and a table that is not read
     ("table_for_an_admin", "", visit("""return [v.acts("E21"), v.acts("E28"), v.doc.hit('[data-t="engine-ids-new"]') && true]; """), said([["Имя…", "Переназначить…", "Удалить"]] * 2 + [True]),
      "Кнопки строки прежние. «Запуск…» ушла в раскрытую строку"),
@@ -149,6 +168,12 @@ PINS = [
 
     ("table_reading", "", """await (async () => { const v = new Visit(new MadeUpCaravan({ engines: ROWS() })), done = v.page.load(), first = v.note; await done; await settle(); return [first, v.note, v.numbers.length]; })()""",
      said([["reading", "Читаю айдишники движков…"], None, 9]), "Первая страница: пока читает, говорит, что читает"),
+
+    ("table_under_the_incidents", "", """await (async () => { const caravan = new MadeUpCaravan({ engines: ROWS() }), doc = new Page('<div id="enginesIncidents"></div><div id="enginesIds"></div><div id="enginesEndings"></div>'); doc.defaultView = { location: { search: "" }, addEventListener() {} };
+        const page = new EnginesPage(doc, caravan.call), { paint } = page, drawn = [], block = () => doc.querySelector('[data-t="engines-incidents"]'); page.paint = () => { paint.call(page); drawn.push([block() && seen(block()), doc.querySelectorAll('[data-t="engine-ids-row"]').length]); };
+        const done = page.load(), first = [...drawn]; await done; await settle(); const stood = block(); await page.load(); return [first, new Set(drawn.map(([words]) => words)).size, drawn.at(-1)[1], block() === stood]; })()""",
+     said([[["Инциденты весь караван — медленные или неудачные запросы через порты каравана за сутки Открыть", 0]], 1, 9, True]),
+     "Блок «Инциденты» стоит над таблицей с первого рисования, вместо числа тире: таблица под мышью потом не прыгает. Новое чтение страницы его не перерисовывает"),
 
     ("table_unread", "", """await (async () => { const says = async (path) => { const v = await Visit.open({ engines: ROWS(), before: (c) => { c.refuse[path] = { error: "the store is locked", status: 500 }; } }); return [v.note, v.numbers.length, !!v.doc.querySelector('[data-t="engine-ids-new"]')]; };
         return [await says("/api/engine-ids"), await says("/api/engine-catalog"), await says("/api/state")]; })()""",

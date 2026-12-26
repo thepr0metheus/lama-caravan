@@ -4,6 +4,7 @@ import { t } from "./i18n.js";
 import { escapeHtml as esc } from "./utils.js";
 import { DiskPlan } from "./disk-plan.js";
 import { DiskShelf } from "./disk-shelf.js";
+import { ModelOwners } from "./model-owners.js";
 
 export class DiskOutcome {
   // Why a copy goes out of its turn. One that goes by its turn has no word.
@@ -47,9 +48,16 @@ export class DiskOutcome {
 
   fate(copy) {
     const key = DiskOutcome.FATE[copy.word] || "diskUnsure";
-    if (copy.inUse && (key === "diskGoesFirst" || key === "diskWaits")) return esc(t("diskProtected"));
-    const names = [...new Set(copy.neededBy.map(this.name))].join(", ");
-    return esc(t(key)) + (key === "diskNeeded" ? `: <bdi dir="ltr">${esc(names)}</bdi>` : "");
+    if (key === "diskNeeded") return this.needed(copy.neededBy);
+    return [esc(t(copy.inUse && (key === "diskGoesFirst" || key === "diskWaits") ? "diskProtected" : key))];
+  }
+
+  // Who a copy stays for: the assemblies by their names, two of one name said once, and the controller's own launch config, which is none of them (#772).
+  needed(marks) {
+    const { cells, ownConfig } = new ModelOwners(marks), names = [...new Set(cells.map(this.name))], said = [];
+    if (names.length) said.push(`${esc(t("diskNeeded"))}: <bdi dir="ltr">${esc(names.join(", "))}</bdi>`);
+    if (ownConfig) said.push(esc(t("diskNeededByConfig")));
+    return said;
   }
 
   html() {
@@ -72,7 +80,7 @@ export class DiskOutcome {
   unpaired() {
     const copies = this.answer.unpaired || [];
     if (!copies.length) return "";
-    const rows = copies.map((copy) => DiskOutcome.row(copy, [esc(t(copy.library === "other" ? "diskOtherFile" : "diskNoFile")), this.fate(copy)])).join("");
+    const rows = copies.map((copy) => DiskOutcome.row(copy, [esc(t(copy.library === "other" ? "diskOtherFile" : "diskNoFile")), ...this.fate(copy)])).join("");
     const title = DiskOutcome.parts([esc(t("diskUnpaired")), copies.length, esc(DiskShelf.size(DiskShelf.sizeOf(copies.map((copy) => copy.bytes))))]);
     return this.shelf.details("unpaired", title, `<ul>${rows}</ul>`);
   }

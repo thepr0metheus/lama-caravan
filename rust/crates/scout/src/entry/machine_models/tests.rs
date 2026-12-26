@@ -7,15 +7,19 @@ use crate::cells::ready::ReadyNote;
 use crate::cells::ready::tests::Tools;
 use crate::cells::records::NewRecord;
 use crate::commands::Commands;
+use crate::entry::machine_entry::{Forwarded, MachineEntry};
 use crate::errors::AppError;
+use crate::http_client::HttpClient;
 use crate::tests::{AtNextLook, HandClock, NoTools, StandIn, TestCells, TestFolder};
 use os::Signals;
 use os::clock::Clock;
 use rules::RunReady;
-use std::net::TcpListener;
+use std::io::Read;
+use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::channel;
 use std::time::Duration;
+use wire::{Headers, RequestHead};
 
 /// The models of a machine whose controller answers nobody.
 struct Rig {
@@ -143,6 +147,46 @@ fn a_model_loads_until_one_of_its_copies_answers() {
     let served = json!(["running", null, [["c0a1b2c3d", "running", null], ["c0a1b2c3e", "running", null]]]);
     assert_eq!(rig.said("gemma"), served);
     for cell in [first, second] {
+        cell.process.stop();
+    }
+}
+
+/// Two copies of one model on one machine, the second busy, the first on its way (#772): a server that loads says of no work, and the request went to it to be refused.
+#[test]
+fn a_request_goes_past_a_copy_that_loads_while_another_answers() {
+    let rig = Rig::new("past-loading");
+    let [first, second] = [("first", 0), ("second", 3)].map(|(name, busy)| {
+        StandIn::serving(move |head| match head.split(' ').nth(1) {
+            Some("/metrics") => StandIn::answer("200 OK", format!("llamacpp:requests_processing {busy}\n").as_bytes()),
+            Some("/v1/chat/completions") => StandIn::answer("200 OK", name.as_bytes()),
+            _ => StandIn::answer("404 Not Found", b"{}"),
+        })
+    });
+    let start = |server: &StandIn, cell: &str| {
+        rig.started_on(server.address().rsplit(':').next().unwrap().parse().unwrap(), cell, "gemma")
+    };
+    let cells = [start(&first, "c0a1b2c3d"), start(&second, "c0a1b2c3e")];
+    let Rig { folder: _folder, cells: all, models } = rig;
+    let entry = MachineEntry::new(Arc::new(models), all, Arc::new(HttpClient::new()));
+    let head = RequestHead { method: "POST".to_string(), target: "/v1/chat/completions".to_string(), headers: Headers::new() };
+    let line = TcpListener::bind("127.0.0.1:0").unwrap();
+    let waits = TcpStream::connect(line.local_addr().unwrap()).unwrap();
+    let (client, _) = line.accept().unwrap();
+    let asked = || match entry.forward(&head, br#"{"model": "gemma"}"#.to_vec(), &client) {
+        Forwarded::Answer(_, mut body) => {
+            let mut said = String::new();
+            body.read_to_string(&mut said).unwrap();
+            said
+        }
+        Forwarded::Refused(why, status) => panic!("{status}: {why}"),
+    };
+    assert_eq!([asked(), asked()], ["first", "first"], "negative: both load, and the least busy one says so itself");
+    Rig::answers(&cells[1]);
+    assert_eq!([asked(), asked()], ["second", "second"], "busy as it is, it answers");
+    Rig::answers(&cells[0]);
+    assert_eq!([asked(), asked()], ["first", "first"], "both answer: the least busy one, as before");
+    drop(waits);
+    for cell in cells {
         cell.process.stop();
     }
 }

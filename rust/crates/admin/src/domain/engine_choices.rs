@@ -96,23 +96,40 @@ impl EngineUse {
         }
     }
 
-    /// Why a start of `engine` on `machine` is refused, 409 in words; `None` for a start that goes.
+    /// Why a start of `engine` on `machine` is refused, 409 in words, with the key a page says them by in the reader's language (#772);
+    /// `None` for a start that goes.
     pub fn refusal(&self, engine: &str, machine: &str) -> Option<AppError> {
         let only = "runs only from a version of its package";
-        let words = match self {
+        let (words, key, version) = match self {
             Self::Chosen { .. } | Self::Pin { .. } => return None,
-            Self::Missing { version } => format!(
-                "{engine} {version} is not installed whole on {machine}: install the version on the machine or reassign the engine id on /engines"
+            Self::Missing { version } => (
+                format!(
+                    "{engine} {version} is not installed whole on {machine}: install the version on the machine or reassign the engine id on /engines"
+                ),
+                "engineStartNotWhole",
+                Some(version),
             ),
-            Self::None { pin: None, .. } => format!("{engine} {only}, and its package names no source to install one from"),
-            Self::None { listed: false, .. } => format!(
-                "{engine} {only}, and the scout of {machine} says nothing of the versions it installed: update the scout, then install one on /engines"
+            Self::None { pin: None, .. } => {
+                (format!("{engine} {only}, and its package names no source to install one from"), "engineStartNoSource", None)
+            }
+            Self::None { listed: false, .. } => (
+                format!(
+                    "{engine} {only}, and the scout of {machine} says nothing of the versions it installed: update the scout, then install one on /engines"
+                ),
+                "engineStartNotSaid",
+                None,
             ),
-            Self::None { pin: Some(pin), listed: true } => format!(
-                "{engine} {only}: none is in use on {machine} — {pin}, its package's version, is not installed there whole and no other is chosen: install it on /engines, «Install an engine»"
+            Self::None { pin: Some(pin), listed: true } => (
+                format!(
+                    "{engine} {only}: none is in use on {machine} — {pin}, its package's version, is not installed there whole and no other is chosen: install it on /engines, «Install an engine»"
+                ),
+                "engineStartNoneInUse",
+                Some(pin),
             ),
         };
-        Some(AppError::with_status(words, 409))
+        let params =
+            [("engine", engine), ("machine", machine)].into_iter().chain(version.map(|version| ("version", version.as_str())));
+        Some(AppError::with_status(words, 409).said(key, params))
     }
 
     /// As a page reads it: `{state, version, chosen}`.
