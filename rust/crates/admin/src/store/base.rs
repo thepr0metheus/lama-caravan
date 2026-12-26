@@ -31,6 +31,8 @@ pub enum CommitError {
 
 /// A document loaded once. Ordinary changes wait for the writer. A checked change replaces the file before publication.
 pub struct Store {
+    #[cfg(test)]
+    independent: bool,
     path: PathBuf,
     doc: Mutex<Document>,
     /// The text the file holds: the last one written, or the file's own as it was read; none while there is no file to hold one. The lock
@@ -49,15 +51,28 @@ pub struct Store {
 }
 
 impl Store {
+    /// A document acquired after agent grants. Its edits must never look up settings or take any other lock.
+    pub(crate) fn independent(path: PathBuf, clock: &dyn Clock) -> Self {
+        Self::start(path, clock, true)
+    }
+
     /// The store of the file at `path`. A file that does not read is a bad start, not a dead process: the document is empty, and `unread` says so.
     /// `clock` counts the seconds a disk that refuses the file is given.
     pub fn open(path: PathBuf, clock: &dyn Clock) -> Self {
+        Self::start(path, clock, false)
+    }
+
+    fn start(path: PathBuf, clock: &dyn Clock, independent: bool) -> Self {
         let (doc, held, unread) = match FirstReading::patient(&path, clock) {
             Reading::Absent => (Document::new(), None, None),
             Reading::Read(doc, text) => (doc, Some(text), None),
-            Reading::Broken(why) | Reading::Refused(why) => (Document::new(), None, Some(FirstReading::unread(&path, why))),
+            Reading::Broken(why) | Reading::Refused(why) => {
+                (Document::new(), None, Some(FirstReading::unread(&path, why, independent)))
+            }
         };
         Self {
+            #[cfg(test)]
+            independent,
             path,
             doc: Mutex::new(doc),
             held: Mutex::new(held),
@@ -95,7 +110,11 @@ impl Store {
 
     fn locked(&self) -> impl std::ops::DerefMut<Target = Document> + '_ {
         #[cfg(test)]
-        crate::tests::RightsHeld::assert_none();
+        if self.independent {
+            crate::tests::DocumentHeld::forbid("independent document");
+        } else {
+            crate::tests::RightsHeld::assert_none();
+        }
         let doc = self.doc.lock().unwrap_or_else(PoisonError::into_inner);
         #[cfg(test)]
         let doc = crate::tests::DocumentHeld::new(doc);

@@ -3,6 +3,34 @@
 use super::device::SignInDevice;
 use super::*;
 
+/// An account whose password was just looked at and is right, and what it was looked at by. The accounts may change before its session is written.
+pub struct ProvedAccount {
+    row: Value,
+}
+
+impl ProvedAccount {
+    /// Whose account it is, and what its password is told by.
+    const PROOF: [&'static str; 4] = ["username", "salt", "hash", "iters"];
+
+    /// The account's name.
+    pub fn name(&self) -> String {
+        Coerce::text(self.row.get("username"))
+    }
+
+    /// The account's id in `doc`; none where it is there no more, or has another password by now.
+    fn id_in(&self, doc: &Map<String, Value>) -> Option<i64> {
+        let is_it = |row: &&Value| Self::PROOF.iter().all(|field| row.get(*field) == self.row.get(*field));
+        AuthStore::rows(doc, "users").find(is_it)?.get("id")?.as_i64()
+    }
+}
+
+impl std::fmt::Debug for ProvedAccount {
+    /// The name alone: what the password is told by goes to no log.
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "ProvedAccount({})", self.name())
+    }
+}
+
 impl AuthStore {
     pub(super) fn fails(&self) -> MutexGuard<'_, HashMap<String, (i64, f64)>> {
         self.login_fails.lock().unwrap_or_else(PoisonError::into_inner)
@@ -12,8 +40,12 @@ impl AuthStore {
         if ip.is_empty() { "?".to_string() } else { ip.to_string() }
     }
 
+    fn refused() -> AppError {
+        AppError::with_status("invalid username or password", 401)
+    }
+
     /// The account of a name and a password, or a refusal: "too many attempts" is said before a password is looked at.
-    pub fn verify_login(&self, username: &str, password: &str, ip: &str, now: f64) -> Result<(i64, String), AppError> {
+    pub fn verify_login(&self, username: &str, password: &str, ip: &str, now: f64) -> Result<ProvedAccount, AppError> {
         let key = Self::fail_key(ip);
         // absent-ok: an address that failed nothing is locked until the epoch.
         let locked_until = self.fails().get(&key).map_or(0.0, |held| held.1);
@@ -24,7 +56,7 @@ impl AuthStore {
         let row = self.with(|doc| {
             Ok(Self::rows(doc, "users").find(|row| row.get("username").and_then(Value::as_str) == Some(&wanted)).cloned())
         })?;
-        let ok = match &row {
+        let is_right = match &row {
             Some(row) => {
                 // absent-ok: a salt or a hash not kept reads as empty: the password then does not match.
                 let word = |key: &str| Self::unhex(row.get(key).and_then(Value::as_str).unwrap_or_default());
@@ -38,28 +70,45 @@ impl AuthStore {
                 false
             }
         };
-        if !ok {
+        let Some(row) = row.filter(|_| is_right) else {
             let mut fails = self.fails();
             let held = fails.entry(key).or_insert((0, 0.0));
             held.0 += 1;
             if held.0 >= Self::MAX_FAILS {
                 *held = (0, now + Self::LOCKOUT_SECONDS);
             }
-            return Err(AppError::with_status("invalid username or password", 401));
-        }
+            return Err(Self::refused());
+        };
         self.fails().remove(&key);
-        // absent-ok: no such session is an empty row, refused just below.
-        let row = row.unwrap_or_default();
-        // absent-ok: a row that matched has its id; an old file's rows all do.
-        Ok((Coerce::i64_or_zero(row.get("id")), Coerce::text(row.get("username"))))
+        Ok(ProvedAccount { row })
     }
 
-    /// A new session's token: only its hash is kept.
+    /// A new session of `account`: its token. A settings import may put other accounts in the place of these after the password was looked at, and the number of
+    /// this one is somebody else's then; or the password was changed. So the account is looked up under the lock its session is written under, the lock an import
+    /// takes, and one that is not there with that password is refused in the words of a wrong one (#768).
+    pub fn open_session(&self, account: &ProvedAccount, ip: &str, ua: &str, now: i64) -> Result<String, AppError> {
+        self.put_session(|doc| account.id_in(doc).ok_or_else(Self::refused), ip, ua, now)
+    }
+
+    /// A session of user `user_id` with no password asked: how the tests sign in.
+    #[cfg(test)]
     pub fn create_session(&self, user_id: i64, ip: &str, ua: &str, now: i64) -> Result<String, AppError> {
+        self.put_session(|_| Ok(user_id), ip, ua, now)
+    }
+
+    /// A session of the user `whose` finds in the accounts, under their lock: its token, of which only the hash is kept.
+    fn put_session(
+        &self,
+        whose: impl FnOnce(&Map<String, Value>) -> Result<i64, AppError>,
+        ip: &str,
+        ua: &str,
+        now: i64,
+    ) -> Result<String, AppError> {
         let token =
             Randomness::token_urlsafe(32).ok_or_else(|| AppError::with_status("the system gives no random bytes", 500))?;
         let hash = Sha256::of(token.as_bytes());
         self.changing(|doc| {
+            let user_id = whose(doc)?;
             if let Some(sessions) = Self::rows_mut(doc, "sessions") {
                 sessions.retain(|row| row.get("expiresAt").and_then(Value::as_i64).is_some_and(|until| until >= now));
                 sessions.push(json!({"tokenHash": hash, "userId": user_id, "createdAt": now, "expiresAt": now + Self::SESSION_TTL, "lastSeen": now, "ip": Coerce::first_letters(ip, 64), "ua": Coerce::first_letters(ua, 160)}));

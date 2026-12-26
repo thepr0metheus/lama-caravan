@@ -1,7 +1,7 @@
 //! The index on the site's list: whose a number is, who reads the list and when, and what a list that does not come costs. The models are
 //! made up; the reference ones are the table's own.
 
-use super::super::page::tests::Stand;
+use super::super::tests::Stand;
 use super::{BenchTables, IndexMap, Listed, QualityIndex};
 use crate::app::App;
 use crate::tests::{HandClock, StandIn, TestApp, TestFolder};
@@ -135,7 +135,7 @@ fn a_list_that_does_not_come_takes_no_number_away_and_is_asked_for_ten_minutes_l
     let site = Site::of("failure", Stand::index(&LIST));
     let index = QualityIndex::of(&site.app);
     let otter = json!({"acme/Otter-7B": 41.5});
-    assert_eq!((site.scores(&["acme/Otter-7B"])["scores"].clone(), index.failure()), (otter.clone(), String::new()));
+    assert_eq!((site.scores(&["acme/Otter-7B"])["scores"].clone(), index.held().failure.clone()), (otter.clone(), String::new()));
     let otherwise =
         Stand::app_page(&json!({"models": [{"id": "0149249d", "release": {"slug": "crane-1b", "name": "Crane 1B"}}]}));
     // No answer; a page of another kind; a list whose rows have no index any more.
@@ -155,7 +155,8 @@ fn a_list_that_does_not_come_takes_no_number_away_and_is_asked_for_ten_minutes_l
                 "{words}: nobody is to ask again at once"
             );
         }
-        assert!(index.failure().contains(words), "{words}: {}", index.failure());
+        let failure = index.held().failure.clone();
+        assert!(failure.contains(words), "{words}: {failure}");
         assert_eq!(site.asked(), asked + 1, "{words}: the site is left alone for a while");
         site.clock.pass(600);
         site.scores(&["acme/New-2B"]);
@@ -164,7 +165,7 @@ fn a_list_that_does_not_come_takes_no_number_away_and_is_asked_for_ten_minutes_l
     site.says(Stand::index(&[("new-two", "New 2B", Some(33.0))]));
     site.clock.pass(600);
     assert_eq!(site.scores(&["acme/Otter-7B", "acme/New-2B"])["scores"], json!({"acme/Otter-7B": 41.5, "acme/New-2B": 33.0}));
-    assert_eq!(index.failure(), "");
+    assert_eq!(index.held().failure.clone(), "");
 }
 
 #[test]
@@ -181,7 +182,7 @@ fn what_was_read_is_known_for_a_week_after_a_restart_but_not_the_misses_of_the_m
     let known = json!({"ok": true, "scores": {"acme/Old-1B": 5.0, "acme/Otter-7B": 41.5}, "misses": ["acme/Whale-3B"]});
     assert_eq!(site.scores(&models), known, "a page without a number was no word of the list");
     assert_eq!(site.scores(&[reference.slug])["scores"], json!({reference.slug: reference.aa}));
-    assert!(!QualityIndex::of(&site.app).known().contains_key(reference.slug));
+    assert!(!QualityIndex::of(&site.app).held().scores.clone().contains_key(reference.slug));
     site.says(String::new());
     site.restart();
     assert_eq!((site.scores(&models), site.asked()), (known.clone(), 1), "all three are known: nobody is asked");
@@ -199,7 +200,7 @@ fn a_list_read_for_one_model_of_the_hf_page_is_known_to_all_and_after_a_restart(
     let mut site = Site::of("known", Stand::index(&LIST));
     let reference = &BenchTables::FRONTIER[0];
     let known = |site: &Site| {
-        let known = QualityIndex::of(&site.app).known();
+        let known = QualityIndex::of(&site.app).held().scores.clone();
         [known.get("otter-7b").cloned(), known.get(reference.slug).cloned()]
     };
     site.scores(&["acme/Otter-7B"]);
@@ -239,4 +240,218 @@ fn the_reference_models_have_the_lists_number_or_the_one_written_here() {
     let said = index.reference_models(true);
     assert_eq!((of(&said, 0), &said["source"]), ((json!(first.slug), json!(70.0)), &json!("aa")));
     assert_eq!(of(&said, 1), (json!(second.slug), json!(second.aa)), "the list has no index of it");
+}
+
+#[test]
+fn nominations_publish_only_dated_scores_of_the_plain_model() {
+    let html = Stand::app_page(&json!({"models":[{"id":"id","release":{"name":"Lake","slug":"lake"},"intelligenceIndex":34,
+        "scores":{"terminalbench-4-1":0.26}}]}));
+    let site = Site::of("nominations", html);
+    site.scores(&["Lake"]);
+    let mut page = json!({"nominations":{"back":{"source":"terminal41"}},"participants":{
+        "a":{"file":"Lake/default/blue.gguf","passes":0},
+        "b":{"file":"Lake/default/blue.gguf","passes":2},
+        "c":{"file":"Lake-Uncensored/default/model","passes":0}
+    }});
+    let app = &site.app;
+    app.bench_page.held().reading = true;
+    super::Benchmarks::of(app).nominations(&mut page);
+    let source = &page["sources"]["terminal41"];
+    assert_eq!(source["numbers"], json!({"a":26.0}));
+    assert_eq!(source["at"], 1000000.0);
+    assert_eq!(site.asked(), 1);
+    site.says(String::new());
+    site.clock.pass(4000);
+    site.scores(&["Another"]);
+    super::Benchmarks::of(app).nominations(&mut page);
+    let source = &page["sources"]["terminal41"];
+    assert_eq!(source["numbers"], json!({"a":26.0}));
+    assert_eq!(source["at"], 1000000.0);
+    assert_eq!(source["error"], "read_failed");
+}
+
+#[test]
+fn nominations_need_the_reference_rating_from_the_same_board() {
+    use crate::benchmarks::sources::{Reading, SourceRow, Values};
+    let site = Site::of("front", String::new());
+    let app = &site.app;
+    let bench = super::Benchmarks::of(app);
+    let mut page = json!({"nominations":{"front":{"source":"arena_webdev"}},"participants":{"a":{"file":"Blue/default/blue.gguf","passes":0}}});
+    let row = |name: &str, value| SourceRow {
+        name: name.to_owned(),
+        slug: name.to_owned(),
+        values: [("arena_webdev".to_owned(), Values::of(value, "", "", None, ""))].into_iter().collect(),
+    };
+    let publish = |rows| {
+        let mut held = app.bench_page.held();
+        held.reading = true;
+        held.states.entry("lmarena".into()).or_default().came(Ok(Reading { rows, snapshot: String::new() }), 100.);
+    };
+    publish(vec![row("blue", 1607.05)]);
+    bench.nominations(&mut page);
+    assert_eq!(page["sources"]["arena_webdev"]["error"], "missing_baseline");
+    assert_eq!(page["sources"]["arena_webdev"]["numbers"], json!({}));
+    publish(vec![row("blue", 1607.05), row("qwen4-35b-a3b", 1563.57)]);
+    bench.nominations(&mut page);
+    assert_eq!(page["sources"]["arena_webdev"]["numbers"]["a"], 56.2);
+    assert_eq!(page["sources"]["arena_webdev"]["ratings"]["a"], 1607.05);
+}
+
+#[test]
+fn nominations_choose_all_columns_from_the_highest_index_only() {
+    let html = Stand::app_page(&json!({"models":[{
+        "id":"a","release":{"slug":"blue","name":"Blue"},"intelligenceIndex":33,
+        "omniscience":-2.5,"scores":{"omniscience-non-hallucination":0.73,"terminalbench-4-1":0.34,"critpt-v2-hard":0.27,"automationbench-aa":0.45}
+    }, {"id":"b","release":{"slug":"blue","name":"Blue"},"intelligenceIndex":32,"scores":{"critpt-v2-hard":0.81}},
+    {"id":"c","release":{"slug":"blue","name":"Blue"},"scores":{"critpt-v2-hard":0.99}}]}));
+    let site = Site::of("multiple-indexed", html);
+    site.scores(&["Blue", "Green"]);
+    let numbers = json!(QualityIndex::of(&site.app).columns().0);
+    assert_eq!(numbers["terminal41"]["numbers"]["blue"], 34.0);
+    assert_eq!(numbers["critpt"]["numbers"]["blue"], 27.0);
+    assert_eq!(numbers["automation"]["numbers"]["blue"], 45.0);
+    assert_eq!(numbers["omniscience"]["numbers"]["blue"], 73.0);
+}
+
+#[test]
+fn nominations_keep_scores_of_a_single_variant_without_an_index() {
+    let html = Stand::app_page(&json!({"models":[
+        {"id":"a","release":{"slug":"blue","name":"Blue"},"intelligenceIndex":7},
+        {"id":"b","release":{"slug":"green","name":"Green"},"intelligenceIndex":null,"scores":{"critpt-v2-hard":0.66}}]}));
+    let site = Site::of("single-no-index", html);
+    site.scores(&["Blue", "Green"]);
+    let numbers = json!(QualityIndex::of(&site.app).columns().0);
+    assert_eq!(numbers["critpt"]["numbers"]["green"], 66.0);
+    assert!(numbers["aa_index"]["numbers"]["green"].is_null());
+}
+
+#[test]
+fn nominations_leave_multiple_unindexed_variants_empty() {
+    let html = Stand::app_page(&json!({"models":[
+        {"id":"a","release":{"slug":"blue","name":"Blue"},"intelligenceIndex":7},
+        {"id":"b","release":{"slug":"green","name":"Green"},"scores":{"critpt-v2-hard":0.66}},
+        {"id":"c","release":{"slug":"green","name":"Green"},"scores":{"critpt-v2-hard":0.81}}]}));
+    let site = Site::of("several-no-index", html);
+    site.scores(&["Blue", "Green"]);
+    let numbers = json!(QualityIndex::of(&site.app).columns().0);
+    assert!(numbers["critpt"]["numbers"]["green"].is_null());
+    assert_eq!(numbers["aa_index"]["numbers"]["blue"], 7.0);
+}
+
+#[test]
+fn nominations_recheck_missing_columns_even_when_every_index_is_known() {
+    let html = Stand::app_page(&json!({"models":[{"id":"one","release":{"name":"Lake","slug":"lake"},"intelligenceIndex":25,
+        "scores":{"terminalbench-4-1":0.47}}]}));
+    let site = Site::of("migration", html);
+    let app = &site.app;
+    let file = &app.paths.aa_scores_cache;
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, json!({"cached_at":app.now(),"scores":{"lake":25}}).to_string()).unwrap();
+    assert_eq!(QualityIndex::of(app).held().score("lake"), Some(json!(25)));
+    let get = || {
+        let book = crate::nominations::Book::read(&app.nominations).unwrap();
+        let builds = json!({"a":{"id":"a","file":"Lake/default/blue.gguf","passes":0,"auto":true}});
+        let mut page = crate::nominations::Book::page(&book, &builds, false);
+        super::Benchmarks::of(app).nominations(&mut page);
+        page["sources"].clone()
+    };
+    let reads = || site.outside.targets().iter().filter(|p| p.contains("artificialanalysis.ai/leaderboards/models")).count();
+    let first = get();
+    assert_eq!(first.as_object().unwrap().len(), 12);
+    assert!(first.as_object().unwrap().values().all(|v| v["loading"] == true), "{first}");
+    let ready = || Stand::until("all nomination sources", || get().as_object().unwrap().values().all(|s| s["loading"] == false));
+    ready();
+    assert_eq!(get()["terminal41"]["numbers"]["a"], 47.0);
+    assert_eq!(reads(), 1);
+    site.clock.pass(43_201);
+    assert_eq!(get()["terminal41"]["loading"], true);
+    ready();
+    assert_eq!(reads(), 2);
+    site.says(String::new());
+    site.clock.pass(43_201);
+    ready();
+    let failed = get();
+    assert_eq!(failed["terminal41"]["error"], "read_failed");
+    assert_eq!(failed["terminal41"]["numbers"]["a"], 47.0);
+    site.clock.pass(599);
+    assert_eq!(get()["terminal41"]["loading"], false);
+    assert_eq!(reads(), 3);
+    site.clock.pass(1);
+    ready();
+    assert_eq!(reads(), 4);
+}
+#[test]
+fn nominations_use_verified_files_unique_names_and_persisted_columns() {
+    let html = Stand::app_page(&json!({"models":[
+        {"id":"one","release":{"name":"Lake","slug":"lake"},"intelligenceIndex":25,"scores":{"terminalbench-4-1":0.47}},
+        {"id":"two","release":{"name":"Blue","slug":"blue-one"},"intelligenceIndex":23,"scores":{"terminalbench-4-1":0.56}},
+        {"id":"three","release":{"name":"Blue","slug":"blue-two"},"intelligenceIndex":34,"scores":{"terminalbench-4-1":0.67}}]}));
+    let mut site = Site::of("saved-columns", html);
+    site.scores(&["Lake"]);
+    site.restart();
+    let app = &site.app;
+    app.bench_page.held().reading = true;
+    let mut page = json!({"nominations":{"back":{"source":"terminal41"},"count":{"source":"critpt"}},"participants":{
+        "a":{"file":"Lake/default/weight.gguf","passes":0},
+        "b":{"file":"Lake/default/weight.gguf","passes":0,"hidden":true},
+        "c":{"file":"Lake/default/lake-uncensored.gguf","passes":0},
+        "d":{"file":"Lake/default/lake-Abliterated.gguf","passes":0},
+        "e":{"file":"Lake/default/heretic.gguf","passes":0},
+        "f":{"file":"Blue/default/weight.gguf","passes":0}
+    }});
+    super::Benchmarks::of(app).nominations(&mut page);
+    assert_eq!(page["sources"]["terminal41"]["numbers"], json!({"a":47.0}));
+    assert_eq!(page["sources"]["critpt"]["error"], "missing_column");
+    assert_eq!(site.asked(), 1);
+}
+
+#[test]
+fn nominations_apply_the_site_dictionary_to_each_reader() {
+    use crate::benchmarks::naming::Naming;
+    use crate::benchmarks::sources::{Reading, SourceRow, Values};
+    let pair = |site: &str| Naming::SITE_NAMES.iter().find(|row| row.0 == site).copied().unwrap();
+    let (_, ours, there) = pair("aa");
+    let (_, plain, webdev) = pair("lmarena");
+    let html = Stand::app_page(&json!({"models":[{"id":"one","release":{"name":there,"slug":there},"intelligenceIndex":29}]}));
+    let site = Site::of("site-dictionary", html);
+    let api = QualityIndex::of(&site.app);
+    assert_eq!(api.score_of(ours), Some(29.0));
+    site.scores(&[ours]);
+    assert_eq!(api.held().score(ours), Some(json!(29.0)));
+    let mut page = json!({"nominations":{"all":{"source":"aa_index"},"front":{"source":"arena_webdev"}},"participants":{
+        "a":{"file":format!("{ours}/default/blue.gguf"),"passes":0},
+        "b":{"file":format!("{plain}/default/green.gguf"),"passes":0}
+    }});
+    let value = Values::of(1376., "", "", None, "");
+    let row = SourceRow {
+        name: webdev.into(),
+        slug: webdev.into(),
+        values: [("arena_webdev".to_owned(), value)].into_iter().collect(),
+    };
+    {
+        let mut held = site.app.bench_page.held();
+        held.reading = true;
+        held.states
+            .entry("lmarena".into())
+            .or_default()
+            .came(Ok(Reading { rows: vec![row], snapshot: String::new() }), site.app.now());
+    }
+    super::Benchmarks::of(&site.app).nominations(&mut page);
+    assert_eq!(page["sources"]["aa_index"]["numbers"]["a"], 29.0);
+    assert_eq!(page["sources"]["arena_webdev"]["ratings"]["b"], 1376.);
+}
+
+#[test]
+fn nominations_share_model_numbers_across_builds_and_reads() {
+    let site = Site::of("model-numbers", String::new());
+    site.app.bench_page.held().reading = true;
+    let mut page = json!({"nominations":{}, "participants":{
+        "c":{"file":"Lake/default/other.gguf","passes":0},
+        "b":{"file":"Blue/default/weight.gguf","passes":0},
+        "a":{"file":"Lake/default/weight.gguf","passes":0}
+    }});
+    for _ in 0..2 {
+        super::Benchmarks::of(&site.app).nominations(&mut page);
+        assert_eq!(page["models"], json!({"a":1,"b":2,"c":1}));
+    }
 }

@@ -36,21 +36,6 @@ pub struct Reading {
     pub snapshot: String,
 }
 
-/// What a read brought when it did not bring the whole: a failure, with as much of a reading as there is all the same.
-#[derive(Debug)]
-pub struct Shortfall {
-    /// What is missing and why, for the source's state.
-    pub words: String,
-    /// What the page shows meanwhile in the last good reading's place; `None` leaves that one where it is.
-    pub rest: Option<Reading>,
-}
-
-impl From<String> for Shortfall {
-    fn from(words: String) -> Self {
-        Self { words, rest: None }
-    }
-}
-
 /// One source as the page knows it.
 #[derive(Default)]
 pub struct SourceState {
@@ -79,7 +64,7 @@ impl SourceState {
     }
 
     /// Puts down what a read brought, `now`.
-    pub fn came(&mut self, came: Result<Reading, Shortfall>, now: f64) {
+    pub fn came(&mut self, came: Result<Reading, String>, now: f64) {
         self.loading = false;
         match came {
             Ok(reading) => {
@@ -88,8 +73,7 @@ impl SourceState {
                 self.tried = Attempt::Came(now);
                 self.error = String::new();
             }
-            Err(Shortfall { words, rest }) => {
-                self.reading = rest.or(self.reading.take());
+            Err(words) => {
                 self.tried = Attempt::Failed(now);
                 self.error = words;
             }
@@ -105,6 +89,8 @@ pub struct Sources {
     pub states: HashMap<String, SourceState>,
     /// Whether a reading runs.
     pub reading: bool,
+    pub(super) pending_cards: Option<Vec<super::ours::OurModel>>,
+    pub(super) cards_loading: bool,
 }
 
 /// What the page's readers keep. One owner (the App), one lock; the refresh thread and the
@@ -210,18 +196,6 @@ impl<'app> PageFetch<'app> {
         Ok(raw)
     }
 
-    /// A JSON document asked with a POST body (the Terminal-Bench registry reads this way).
-    pub fn json_post(&self, url: &str, body: &Value) -> Result<Value, String> {
-        let fields =
-            [("Content-Type", "application/json".to_string()), ("User-Agent", super::Benchmarks::USER_AGENT.to_string())];
-        let sent = serde_json::to_vec(body).map_err(|error| error.to_string())?;
-        let raw = self.app.http.json("POST", url, &fields, &sent, Self::TIMEOUT).map_err(|error| error.to_string())?;
-        if !raw.is_object() && !raw.is_array() {
-            return Err("not a JSON document".to_string());
-        }
-        Ok(raw)
-    }
-
     /// A page's text, an hour in memory; `Err(words)` when it did not come.
     pub fn html(&self, url: &str) -> Result<String, String> {
         let memory = &self.app.bench_page;
@@ -234,14 +208,6 @@ impl<'app> PageFetch<'app> {
         let text = String::from_utf8_lossy(&raw).into_owned();
         memory.html_cache.put(url.to_string(), text.clone(), self.app.now());
         Ok(text)
-    }
-
-    /// Bytes of a file (the OSWorld table is an xlsx); no cache — it is read once a refresh.
-    pub fn bytes(&self, url: &str) -> Result<Vec<u8>, String> {
-        let fields = [("User-Agent", Self::BROWSER.to_string())];
-        let fetched = self.app.http.following_with(url, &fields, Self::TIMEOUT);
-        let raw = fetched.map_err(|error| error.to_string())?.text(64 << 20).map_err(|error| error.to_string())?;
-        Ok(raw)
     }
 }
 

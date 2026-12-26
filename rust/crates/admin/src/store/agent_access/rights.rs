@@ -24,6 +24,8 @@ impl AgentRequest {
         ("sets.write", &["engineId"]),
         // The operator's list of weight endings (#722): one list for the whole caravan, so a grant for it names no resource at all.
         ("weightEndings.write", &[]),
+        ("nominations.write", &[]),
+        ("nominations.results", &[]),
         // Engine ID custom launch & versioned adapters (#719): caravan-wide grants, with strict self-review prohibition on agents.
         ("engine_ids.write", &[]),
         ("engine_ids.review", &[]),

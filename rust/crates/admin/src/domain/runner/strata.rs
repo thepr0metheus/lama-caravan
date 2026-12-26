@@ -144,6 +144,16 @@ impl StrataRunner {
 }
 
 impl Runner for StrataRunner {
+    fn passes(&self, config: &BuildFields, line: &str) -> Option<u32> {
+        let setting = BuildRoles::of(self.row(), config).word(AliasRole::Loop).unwrap_or_else(|| config.word(Field::STRATA_LOOP));
+        let [flag, _] = Loop::WORDS;
+        super::LayerPasses::read(line, Some((flag, &setting)))
+    }
+
+    fn pass_choices(&self, file: &str, _line: &str) -> &'static [u32] {
+        if self.builds.as_ref().and_then(|table| table.of(file)).is_some() { &[2] } else { &[] }
+    }
+
     /// Its builder splits `EXTRA_ARGS` into the line (`command_with`).
     fn takes_extra_args(&self) -> bool {
         true
@@ -329,6 +339,20 @@ mod tests {
     /// The registry the controller runs: Strata's runner with the table of its builds its package's folder holds.
     fn registry() -> RunnerRegistry {
         RunnerRegistry::new(&RunnerDefaults { models_dir: "/models".into(), home: "/home/test".into() }).unwrap()
+    }
+
+    #[test]
+    fn nominations_use_the_same_build_table_and_setting_as_a_start() {
+        let runners = registry();
+        let runner = runners.get("strata");
+        assert_eq!(runner.pass_choices(COMPACT, ""), &[2]);
+        assert!(runner.pass_choices(MODEL.1, "").is_empty());
+        assert!(runner.pass_choices("Qwen4-35B/unknown.gguf", "").is_empty());
+        let enabled = config(&[("MODEL_FILE", COMPACT), ("STRATA_LOOP", "1")]);
+        assert_eq!(runner.passes(&enabled, ""), Some(2));
+        assert_eq!(runner.passes(&enabled, "--loop off"), Some(0));
+        assert_eq!(runner.passes(&config(&[]), "--loop on"), Some(2));
+        assert_eq!(runner.passes(&config(&[("STRATA_LOOP", "broken")]), ""), None);
     }
 
     fn config(pairs: &[(&str, &str)]) -> BuildFields {

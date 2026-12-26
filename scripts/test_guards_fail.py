@@ -1560,26 +1560,6 @@ BREAKAGES = {
         # A composed name whose builder is gone: the source and the doc still both name it, so only this check sees it.
         (["--check"], "static/js/models-page.js", 'hook: "models-fits", editable', 'hook: "models-fitted", editable'),
     ],
-    "check_bench_catalog": [
-        # A benchmark's explanation renamed in the table's words: the page would render the key itself.
-        ([], "static/js/i18n/en.js", '  benchDescTerminalBench: "Real terminal work', '  benchDescTerminalBenchX: "Real terminal work'),
-        # A row pointing at a source the catalogue does not name.
-        ([], "rust/crates/admin/src/benchmarks/benches.rs",
-         '        key: "terminal_bench",\n        group: "agentic",\n        name: "Terminal-Bench",\n        version: "4.1 and 4.0",\n        snapshot: BenchCatalog::CHECKED,\n        source: "tbench",',
-         '        key: "terminal_bench",\n        group: "agentic",\n        name: "Terminal-Bench",\n        version: "4.1 and 4.0",\n        snapshot: BenchCatalog::CHECKED,\n        source: "no-such-source",'),
-        # One of the issue's named keys lost from the table.
-        ([], "rust/crates/admin/src/benchmarks/benches.rs", 'key: "aa_coding_agent",', 'key: "aa_coding_agent_gone",'),
-        # A row showing a kind of work the catalogue does not name (issue #331): the page would draw a key, not a word.
-        ([], "rust/crates/admin/src/benchmarks/benches.rs",
-         'anchors_key: "benchAnchorTauBench",\n        unit: "%",\n        shows: &["reliability"],',
-         'anchors_key: "benchAnchorTauBench",\n        unit: "%",\n        shows: &["politeness"],'),
-        # A row that says nothing of the work it shows.
-        ([], "rust/crates/admin/src/benchmarks/benches.rs",
-         'anchors_key: "benchAnchorAime",\n        unit: "%",\n        shows: &["reasoning"],',
-         'anchors_key: "benchAnchorAime",\n        unit: "%",\n        shows: &[],'),
-        # A kind's plain sentence gone from one language: the legend would show the key itself there.
-        ([], "static/js/i18n/de.js", '  benchKindPlanningDesc: "', '  benchKindPlanningDescX: "'),
-    ],
     "check_boot_guard": [
         ([], "static/system.html", 'data-t-state', 'data-t-state-DRIFTED'),
         # The /quants page (issue #17) without its inline guard: a lost module would strand it at "loading".

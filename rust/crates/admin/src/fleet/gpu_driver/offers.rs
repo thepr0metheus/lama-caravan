@@ -18,8 +18,9 @@ impl DriverOffers {
         Coerce::text(row.get(key))
     }
 
-    fn version(row: &Value) -> Vec<u64> {
-        DriverReading::version_key(&Self::word(row, "version"))
+    /// The numbers of a version, without the epoch: that is each package's own, and says nothing of two of them.
+    fn numbers(row: &Value) -> Vec<u64> {
+        DriverReading::version_key(&Self::word(row, "version")).1
     }
 
     /// The series a driver is of: the first number of its version. The number in the package's name is not it: once a series ends, Ubuntu's package of it
@@ -44,8 +45,8 @@ impl DriverOffers {
         let (package, series) = (Self::word(top, "package"), Self::series(top));
         let is_open = |row: &Value| Self::word(row, "package").ends_with("-open");
         let newer: Vec<&Value> =
-            available.iter().filter(|row| is_open(row) == is_open(top) && Self::version(row) > Self::version(top)).collect();
-        let newest = |rows: Vec<&Value>| rows.into_iter().max_by_key(|row| (Self::version(row), Self::is_named_so(row))).cloned();
+            available.iter().filter(|row| is_open(row) == is_open(top) && DriverReading::is_newer(row, top)).collect();
+        let newest = |rows: Vec<&Value>| rows.into_iter().max_by_key(|row| (Self::numbers(row), Self::is_named_so(row))).cloned();
         let of_series = |row: &Value| series.is_some() && Self::series(row) == series && Self::word(row, "package") == package;
         let same = newest(newer.iter().copied().filter(|row| of_series(row)).collect());
         let next = newest(newer.iter().copied().filter(|row| Self::series(row) > series).collect());
@@ -143,6 +144,30 @@ mod tests {
         );
         assert_eq!(offers(&had, &next), said(&[("new", "710-open", "1:710.05.01-0ubuntu1")]), "the package of its own name");
         assert_eq!(offers(&had, &[newer]), said(&[("same", "700-open", "1:700.20.02-0ubuntu1")]));
+    }
+
+    /// The driver that is installed has an epoch, and the one `apt` has is without: `apt` would have to go back for it, and does not. Offered, it was asked for by
+    /// the watcher at every pass, and never came.
+    #[test]
+    fn a_version_without_the_epoch_of_the_installed_one_is_no_offer() {
+        let had = [row("nvidia-driver-700-open", "1:700.20.02-0ubuntu1")];
+        for version in ["700.10.01-0ubuntu1", "700.30.03-0ubuntu1", "710.05.01-0ubuntu1"] {
+            assert_eq!(offers(&had, &[row("nvidia-driver-700-open", version)]), said(&[]), "{version}");
+        }
+    }
+
+    /// The package of another series counts its own epochs: neither hides a newer driver, nor makes one of an older.
+    #[test]
+    fn the_newest_series_is_offered_whatever_epochs_the_packages_have() {
+        let had = [row("nvidia-driver-700-open", "1:700.20.02-0ubuntu1")];
+        for (tenth, twentieth) in [
+            ("710.05.01-0ubuntu1", "720.01.00-0ubuntu1"),
+            ("1:710.05.01-0ubuntu1", "720.01.00-0ubuntu1"),
+            ("710.05.01-0ubuntu1", "1:720.01.00-0ubuntu1"),
+        ] {
+            let available = [row("nvidia-driver-710-open", tenth), row("nvidia-driver-720-open", twentieth)];
+            assert_eq!(offers(&had, &available), said(&[("new", "720-open", twentieth)]), "{tenth}, {twentieth}");
+        }
     }
 
     #[test]

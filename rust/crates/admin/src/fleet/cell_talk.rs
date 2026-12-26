@@ -124,6 +124,12 @@ impl<'app> CellTalk<'app> {
         if address.is_empty() { Coerce::text(host.get("name")) } else { address }
     }
 
+    /// The same mode check as a text message, without asking the model.
+    pub(crate) fn takes_text(&self, doc: &Document, slot: &Value) -> bool {
+        let (config, trial) = self.build(doc, slot);
+        trial || self.runner_of(&config).row().talk.modes.contains(&"text-chat")
+    }
+
     /// The runner of a config.
     pub fn runner_of(&self, config: &Value) -> &'app dyn Runner {
         self.app.runners.for_config(&BuildFields::of_value(config))

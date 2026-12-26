@@ -152,7 +152,7 @@ impl EngineIdRoutes {
     }
 
     /// The caravan's address as the asking page reached it: its `Host`, over https when the reverse proxy says the browser asked so.
-    fn caravan(h: &Exchange<'_>) -> Result<String, AppError> {
+    pub(super) fn caravan(h: &Exchange<'_>) -> Result<String, AppError> {
         let host = h.head().headers.text_of("Host");
         let host = Coerce::strip(&host);
         if host.is_empty() || !host.chars().all(|letter| letter.is_ascii_alphanumeric() || ".-:[]".contains(letter)) {

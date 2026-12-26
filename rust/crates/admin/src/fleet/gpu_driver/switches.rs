@@ -14,8 +14,10 @@ use serde_json::{Value, json};
 /// The switches of one machine.
 pub struct DriverSwitches<'app> {
     app: &'app App,
-    /// The machine under `hosts`; none for the controller's own.
-    host: Option<String>,
+    /// The machine's id; none where the controller's own is meant and nothing names it.
+    id: Option<String>,
+    /// Whether it is the controller's own machine: its two are kept beside `hosts`, and not under it.
+    is_own: bool,
 }
 
 impl<'app> DriverSwitches<'app> {
@@ -24,13 +26,18 @@ impl<'app> DriverSwitches<'app> {
 
     /// Of the controller's own machine.
     pub fn own(app: &'app App) -> Self {
-        Self { app, host: None }
+        Self { app, id: None, is_own: true }
     }
 
     /// Of machine `host_id`, which may be the controller's own.
     pub fn of(app: &'app App, host_id: &str) -> Self {
         let is_own = MachineScout::of(app).host_id() == host_id;
-        Self { app, host: (!is_own).then(|| host_id.to_string()) }
+        Self { app, id: Some(host_id.to_string()), is_own }
+    }
+
+    /// The machine's id under `hosts`; none for the controller's own.
+    fn host(&self) -> Option<&str> {
+        self.id.as_deref().filter(|_| !self.is_own)
     }
 
     fn object(said: Option<&Value>) -> Value {
@@ -40,7 +47,7 @@ impl<'app> DriverSwitches<'app> {
     /// What `doc` keeps for this machine; none where nobody touched its switches.
     fn row<'doc>(&self, doc: &'doc Document) -> Option<&'doc Value> {
         let section = doc.get(Self::SECTION)?;
-        match &self.host {
+        match self.host() {
             None => Some(section),
             Some(id) => section.get(Self::HOSTS)?.get(id),
         }
@@ -84,7 +91,7 @@ impl<'app> DriverSwitches<'app> {
     fn write(&self, fields: &Value) {
         self.app.admin.saving(|doc| {
             let mut section = Self::object(doc.get(Self::SECTION));
-            if let Some(id) = &self.host {
+            if let Some(id) = self.host() {
                 let mut hosts = Self::object(section.get(Self::HOSTS));
                 let mut row = Self::object(hosts.get(id));
                 Coerce::extend(&mut row, fields);
@@ -111,16 +118,17 @@ impl<'app> DriverSwitches<'app> {
     }
 
     /// The switches of a machine that leaves the caravan go with it, the controller's own too: one that comes back has both off, as any other new one. The
-    /// others' stay.
+    /// others' stay. The controller's own may have a row under `hosts` besides, of the days when it was taken for another machine: its computer had two records,
+    /// or another name. That row goes too, or it would be the machine's again.
     pub fn forget(&self, doc: &mut Document) {
         let Some(section) = doc.get_mut(Self::SECTION).and_then(Value::as_object_mut) else {
             return;
         };
-        let Some(id) = &self.host else {
+        if self.is_own {
             section.retain(|word, _| word == Self::HOSTS);
-            return;
-        };
-        if let Some(hosts) = section.get_mut(Self::HOSTS).and_then(Value::as_object_mut) {
+        }
+        let hosts = section.get_mut(Self::HOSTS).and_then(Value::as_object_mut);
+        if let (Some(hosts), Some(id)) = (hosts, &self.id) {
             hosts.shift_remove(id);
         }
     }

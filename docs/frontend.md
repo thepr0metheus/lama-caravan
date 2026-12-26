@@ -6538,6 +6538,21 @@ before. Pinned by `test_js_river_frogs.py`: only what can break unseen; how they
 - Pinned by `scripts/test_js_river.py`, `scripts/test_js_river_minnow.py`, `scripts/test_js_river_trout.py` and
   `scripts/test_js_river_frogs.py`.
 
+## Model nominations on /benchmarks (#777)
+
+`nominations-page.js` reads `/api/nominations` and keeps the current filter, expanded row, scroll position and focus.
+While any source reports `loading`, the page retries every 2.5 seconds even after an unsuccessful request.
+`nomination-list.js` filters the ranked participants and keeps one external score per model.
+`nomination-rows.js` shows solved tasks out of those asked. The threshold and strip cover all scored tasks.
+A narrow collapsed row shows the fraction solved. The expanded strip wraps. Each external score has its own
+source, date and scale.
+
+`nomination-window.js` keeps the administrator's dialog and input in the document during refresh.
+`nomination-edit.js` remembers accepted changes so a retry sends only the unsaved part. A conflict refreshes
+the page and waits for the user to retry. `nomination-people.js` manages launch variants.
+`nomination-brief.js` asks the server for instructions and enables copying only the latest response.
+Tests live in `scripts/test_js_nominations.py` and `scripts/test_js_nominations_chrome.py`.
+
 ## hf-page.js / hf-dialog.js / hf-catalog.js / hf-stars.js / hf-bench.js / hf-repo-view.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js / hf-tour.js
 
 The HuggingFace browser at `/hf`, as classes. Two columns and a dock: on the left the search, its

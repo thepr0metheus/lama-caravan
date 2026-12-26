@@ -3,23 +3,17 @@
 mod aa_page;
 pub mod arena;
 pub mod attempt;
-pub mod benches;
 pub mod cards;
-pub mod catalog;
-pub mod coding;
+mod kodus;
 pub mod livebench;
 mod naming;
-pub mod osworld;
+mod nominations;
 mod ours;
-pub mod page;
 pub mod quality;
 mod refresh;
 mod shelf;
 pub mod sources;
-pub mod swebench;
 pub mod tables;
-pub mod tau;
-pub mod terminal;
 
 use crate::app::App;
 use crate::models::hf::HubBrowser;
@@ -28,7 +22,7 @@ use plumbing::{HttpError, Log};
 use quality::{BenchMemory, OpenLeaderboard, QualityIndex};
 use rules::{Coerce, PythonJson};
 use serde_json::{Map, Value, json};
-use shelf::{BenchShelf, KeptScores};
+use shelf::BenchShelf;
 use std::path::PathBuf;
 use std::time::Duration;
 use tables::BenchTables;
@@ -171,11 +165,6 @@ impl<'app> Benchmarks<'app> {
     /// The cached readings, listed once; None when their folder cannot be read.
     fn shelf(&self) -> Option<BenchShelf<'app>> {
         BenchShelf::of(&self.app.paths.bench_cache_dir, &self.memory().dash_run)
-    }
-
-    /// The cached readings' scores by the model they were read from, for the benchmarks page.
-    fn kept(&self) -> KeptScores {
-        KeptScores::on(self.shelf().as_ref())
     }
 
     /// Cached scores of a locally-running model, by a fuzzy match of its name.

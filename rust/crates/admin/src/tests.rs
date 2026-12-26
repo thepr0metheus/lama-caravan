@@ -64,6 +64,7 @@ thread_local! {
     static DOCUMENTS: Cell<usize> = const { Cell::new(0) };
     static RIGHTS_HELD: Cell<bool> = const { Cell::new(false) };
     static BEFORE_A_CHANGE: Cell<Option<Box<dyn FnMut() -> bool>>> = const { Cell::new(None) };
+    static ASKED: Cell<Option<Vec<(String, u64)>>> = const { Cell::new(None) };
 }
 
 /// The document guard itself carries the count, including through publication and unwinding.
@@ -132,8 +133,8 @@ impl Drop for RightsHeld {
     }
 }
 
-/// Another hand that changes `admin.json` at the worst moment for whoever looks at it, decides, and writes under a lock of its own: after the last look
-/// and before that write (#763). Two threads meet there by luck, so the one that writes does the other's work too, as it asks for the lock. The
+/// Another hand that changes `admin.json`, or the accounts, at the worst moment for whoever looks at them, decides, and writes under a lock of its own: after
+/// the last look and before that write (#763). Two threads meet there by luck, so the one that writes does the other's work too, as it asks for the lock. The
 /// controller's own build has none of this.
 ///
 /// The value is the hand: gone, it does nothing any more.
@@ -146,7 +147,7 @@ impl Meanwhile {
         Self(())
     }
 
-    /// This thread is about to change the document.
+    /// This thread is about to change the document, or the accounts.
     pub fn comes() {
         // Taken out first: what it does is a change of its own.
         if let Some(mut act) = BEFORE_A_CHANGE.take()
@@ -160,6 +161,27 @@ impl Meanwhile {
 impl Drop for Meanwhile {
     fn drop(&mut self) {
         BEFORE_A_CHANGE.set(None);
+    }
+}
+
+/// What this thread asks the scouts, and how long it waits for each answer at most. That limit is given with the question: a test that adds up the constants
+/// goes by, when a question takes another one (#768). The controller's own build has none of this.
+pub struct Asked;
+
+impl Asked {
+    /// What `work` came to, and what it asked: the path of each question, and its limit in seconds.
+    pub fn during<T>(work: impl FnOnce() -> T) -> (T, Vec<(String, u64)>) {
+        ASKED.set(Some(Vec::new()));
+        let out = work();
+        (out, ASKED.take().unwrap())
+    }
+
+    /// This thread asks a scout for `path`, and waits `seconds` for it.
+    pub fn note(path: &str, seconds: u64) {
+        ASKED.set(ASKED.take().map(|mut asked| {
+            asked.push((path.to_string(), seconds));
+            asked
+        }));
     }
 }
 

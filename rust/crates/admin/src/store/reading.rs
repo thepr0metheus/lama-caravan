@@ -38,11 +38,12 @@ impl FirstReading {
     }
 
     /// The file at `path`, found at a start and not read because of `why`; said in the log.
-    pub fn unread(path: &Path, why: String) -> Unread {
+    pub fn unread(path: &Path, why: String, independent: bool) -> Unread {
         let unread = Unread::of(path, why);
+        let alternative = if independent { "" } else { ", or load a settings file on the System page" };
         Log::line(&format!(
             "store: {} did not read ({}). It stays as it is, and the caravan goes on with an empty document in memory: edits are refused. \
-             Repair the file and start the caravan again, or load a settings file on the System page",
+             Repair the file and start the caravan again{alternative}",
             unread.file, unread.why
         ));
         unread

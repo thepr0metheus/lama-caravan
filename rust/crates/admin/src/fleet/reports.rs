@@ -106,7 +106,7 @@ pub struct FleetReads<'app> {
 
 impl<'app> FleetReads<'app> {
     /// How long a machine is waited for, in seconds, when it is asked what it says of itself.
-    pub(crate) const STATE_TIMEOUT: u64 = 2;
+    const STATE_TIMEOUT: u64 = 2;
 
     /// The reads of `app`.
     pub fn of(app: &'app App) -> Self {

@@ -5,7 +5,7 @@
 use crate::app::App;
 use crate::routes::AllRoutes;
 use crate::store::auth::AuthStore;
-use crate::tests::{HandClock, TestApp, TestFolder};
+use crate::tests::{HandClock, Meanwhile, TestApp, TestFolder};
 use crate::web::{RouteTable, server::ServedOnce};
 use net::Sha256;
 use serde_json::{Value, json};
@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 const OVERVIEW: &str = "/api/auth/overview";
 const CLOSE: &str = "/api/auth/sessions/revoke";
+const LOGIN: &str = "/api/auth/login";
 const DAY: u64 = 24 * 3600;
 const MAC: &str =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Safari/605.1.15";
@@ -51,7 +52,8 @@ impl SignIns {
         Sha256::of(token.as_bytes()).chars().take(12).collect()
     }
 
-    fn call(&self, method: &str, path: &str, cookie: &str, body: Option<&Value>) -> (u16, Value) {
+    /// The head and the body of the answer to `method path`, asked with `cookie`.
+    fn answer(&self, method: &str, path: &str, cookie: &str, body: Option<&Value>) -> (String, Value) {
         let body = body.map_or_else(String::new, Value::to_string);
         let request = format!(
             "{method} {path} HTTP/1.1\r\nHost: localhost\r\nCookie: {cookie}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -59,7 +61,12 @@ impl SignIns {
         );
         let response = ServedOnce::answer(&self.app, &self.routes, &request).unwrap();
         let (head, body) = response.split_once("\r\n\r\n").unwrap();
-        (head.split_ascii_whitespace().nth(1).unwrap().parse().unwrap(), serde_json::from_str(body).unwrap())
+        (head.to_string(), serde_json::from_str(body).unwrap())
+    }
+
+    fn call(&self, method: &str, path: &str, cookie: &str, body: Option<&Value>) -> (u16, Value) {
+        let (head, said) = self.answer(method, path, cookie, body);
+        (head.split_ascii_whitespace().nth(1).unwrap().parse().unwrap(), said)
     }
 
     /// The sign-ins as the page that holds `cookie` reads them.
@@ -239,4 +246,35 @@ fn the_last_administrator_is_not_deleted_though_a_viewer_is_there() {
     assert_eq!((status, &said["error"]), (400, &json!("cannot delete the last admin")), "{said}");
     assert_eq!(stand.listed(&own).len(), 1, "the operator is still in");
     assert_eq!(ask(&json!({"action": "delete", "username": "observer"})).0, 200, "negative: a viewer goes");
+}
+
+/// A settings import comes between the look at a password and the writing of its sign-in (#768). Nobody is signed in: the browser gets no cookie, and the person
+/// reads what a wrong password reads. The same request with no import in between signs the person in.
+#[test]
+fn a_sign_in_that_an_import_overtook_is_answered_as_a_wrong_password() {
+    let stand = SignIns::new("sign-ins-import");
+    let enter = |password: &str| stand.answer("POST", LOGIN, "", Some(&json!({"username": "operator", "password": password})));
+    let cookie_of = |head: &str| {
+        let set = head.lines().find_map(|line| line.strip_prefix("Set-Cookie: "));
+        set.and_then(|set| set.split(';').next()).map(str::to_string)
+    };
+    let mut imported = stand.app.auth.document().unwrap();
+    imported["users"][0]["username"] = json!("imported");
+
+    let (wrong, told_wrong) = enter("another password");
+    assert!(wrong.starts_with("HTTP/1.1 401 "), "{wrong}");
+    let (entered, _) = enter("a test password");
+    let (_, who) = stand.call("GET", OVERVIEW, &cookie_of(&entered).unwrap(), None);
+    assert_eq!((&who["user"], &who["role"]), (&json!("operator"), &json!("admin")), "negative: no import, and the person is in");
+
+    let app = Arc::clone(&stand.app);
+    let import = Meanwhile::before_a_change(move || {
+        app.auth.replace_document(imported.as_object().unwrap().clone()).unwrap();
+        true
+    });
+    let (overtaken, told) = enter("a test password");
+    drop(import);
+    assert!(overtaken.starts_with("HTTP/1.1 401 "), "{overtaken}");
+    assert_eq!((told, cookie_of(&overtaken)), (told_wrong, None));
+    assert_eq!(stand.app.auth.document().unwrap()["sessions"], json!([]), "nobody is signed in to the accounts that came");
 }

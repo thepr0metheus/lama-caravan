@@ -432,46 +432,6 @@ themselves.
 **app**
 - `app-toast`
 
-**bench**
-- `bench-bar`
-- `bench-bars`
-- `bench-bars-add`
-- `bench-cell`
-- `bench-center`
-- `bench-chart-foot`
-- `bench-chart-key`
-- `bench-chart-source`
-- `bench-charts`
-- `bench-empty`
-- `bench-frontier`
-- `bench-group`
-- `bench-intro`
-- `bench-kill-zone`
-- `bench-kind`
-- `bench-kind-none`
-- `bench-kind-row`
-- `bench-kinds`
-- `bench-kinds-legend`
-- `bench-links`
-- `bench-model-col`
-- `bench-ours`
-- `bench-refresh`
-- `bench-resource`
-- `bench-resources`
-- `bench-row`
-- `bench-scatter`
-- `bench-scatter-point`
-- `bench-scatter-svg`
-- `bench-source-chip`
-- `bench-source-row`
-- `bench-source-view`
-- `bench-sources`
-- `bench-tab`
-- `bench-tabs`
-
-**benchmarks**
-- `benchmarks-page`
-
 **board**
 - `board-agent-card`
 - `board-client-caption`
@@ -1487,6 +1447,26 @@ themselves.
 - `node-scout-update`
 - `node-scout-waiting`
 - `node-strata`
+
+**nom**
+- `nom-best`
+- `nom-detail`
+- `nom-mark-detail`
+- `nom-more`
+- `nom-open`
+- `nom-passed`
+- `nom-rename`
+- `nom-row`
+- `nom-score`
+- `nom-site`
+- `nom-summary`
+- `nom-task`
+
+**nomination**
+- `nomination-dialog`
+
+**nominations**
+- `nominations`
 
 **on-demand**
 - `on-demand-cell-enable`

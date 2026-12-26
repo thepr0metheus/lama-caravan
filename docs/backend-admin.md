@@ -37,7 +37,7 @@ holds the clock, the machine's tools and the environment, and a test says each.
 | `proxies/` | The proxy's document and the proxy itself: `config.rs` and `config/`, `dsl.rs` and `dsl/`, `output_refs.rs`, `queues.rs`, `queue_thresholds.rs`, `entry_settings.rs`, `as_consumer.rs`, `ops.rs`, `stats.rs` and `stats/`, `latency.rs`, `token_history.rs`, `service.rs` and `service/`. |
 | `topology/` | The board's picture of the fleet: `mod.rs`, `nodes.rs`, `server.rs` and `server/`, `assignments.rs`, `board_proxy.rs`, `unread.rs` (the lists whose file does not read), `windows.rs`. |
 | `monitoring/` | The system monitor: `sampler.rs`, `machine.rs`, `activity.rs`, `incidents.rs`. |
-| `benchmarks/` | Model quality metadata (`mod.rs`, `quality.rs`, `tables.rs`) and the /benchmarks page: `page.rs`, `naming.rs`, `refresh.rs`, a file for each source. |
+| `benchmarks/` | Model quality metadata (`mod.rs`, `quality.rs`, `tables.rs`) and public readings for nominations in `nominations.rs`, `naming.rs`, `refresh.rs`. |
 | `common/` | The rules the controller reads and the proxy does not need: `account_credit.rs`, `artifacts.rs`, `checkout.rs`, `cloud_file.rs` and `cloud_file/`, `cloud_pools.rs`, `cloud_sources.rs`, `daytime.rs`, `draft.rs`, `entry.rs`, `freshness.rs`, `misc.rs`, `model_jobs.rs`, `model_kinds.rs`, `model_prices.rs`, `window.rs`, `zone.rs`. |
 | `board_layout.rs`, `data_tree.rs`, `metrics.rs`, `packages.rs`, `settings.rs` and `settings/`, `status.rs` | The order of the board's cards; the data folder's subfolders; `/metrics`; `/api/packages`; the settings file, out and in; `/api/state` and the Controller card. |
 
@@ -259,7 +259,10 @@ controller's way out (`save_seen`; once in 10 minutes until 2026-11-14, once a m
 board), or once one of them is a day ahead of what the file holds of that session (`SIGHT_LAG`, #768: a controller that lost its
 power forgot them all, and a sign-in in use would have read as one nobody came by). So a plain request writes the file too, and a
 settings import holds the document's lock over both the file and the memory (`replace_document`): a request in between would put
-the accounts of before over the imported ones. There is no command line any more: `POST /api/auth/users`
+the accounts of before over the imported ones. A sign-in is written under that lock too. Its password was looked at before it
+(`verify_login`), so `open_session` looks the account up once more: one that an import replaced meanwhile, or that has another
+password by then, is refused in the words of a wrong password, and no session is written (#768).
+There is no command line any more: `POST /api/auth/users`
 («People and sign-ins» of the System page) makes an account, changes its role or its password, and deletes it,
 and `POST /api/auth/fleet-token` gives or regenerates the token. The panel lists a session
 under the first 12 characters of its hash and ends one by exactly that id: an empty
@@ -273,9 +276,9 @@ NAS was busy, and the board threw the owner to `/login`). A cookie that is missi
 parse, a token the store does not know or has expired stay no session.
 Owns: `state/auth.json`, the login failures.
 Key names: `AuthStore` (`enabled`, `create_user`, `set_role`, `set_password`, `delete_user`, `list_users`,
-`verify_login`, `create_session`, `validate_session`, `delete_session`, `list_sessions`,
+`verify_login`, `open_session`, `validate_session`, `delete_session`, `list_sessions`,
 `revoke_session`, `revoke_old_sessions`, `revoke_other_sessions`, `fleet_token`, `fleet_token_ensure`, `fleet_token_regenerate`,
-`fleet_token_verify`, `cookie_header`).
+`fleet_token_verify`, `cookie_header`), `ProvedAccount`.
 
 ## `config/builder.rs`, `config/args.rs`, `config/extra.rs`, `config/fields.rs`, `config/text.rs`
 
@@ -1059,7 +1062,9 @@ The scout reads the facts (`GET /api/host/driver`) and runs the install; the con
 - `DriverOffers`: at most two rows, a newer version of the installed series (`same`) and the newest of a later series
   (`new`), with the same kind of kernel module (`-open` or not). The series is the first number of the version, not
   of the package's name: once a series ends, Ubuntu's package of it installs the next one under the old name. An epoch of
-  Debian's before the version (`1:`) is no part of it.
+  Debian's before the version (`1:`) is no part of it. Of two versions of one package the epoch decides first which is newer, as
+  for `apt`, which does not go back to a version without it; a driver whose own version is lower is no newer one under any epoch.
+  Two packages count their epochs apart (`DriverReading::is_newer`).
 - An install puts on the machine the version that the request names, and only when it is still offered: the machine is looked
   at anew first (`MachineDriver::offered`), and only the `StandingOffer` that comes of it installs. One request at a time asks
   a machine (`DriverMemory::asking`), and its scout runs one install at a time,
@@ -1070,18 +1075,25 @@ The scout reads the facts (`GET /api/host/driver`) and runs the install; the con
 - `DriverSwitches` (`switches.rs`): `check` and `install` of each machine, its last check and its last install by the
   watcher. `admin.json` keeps them in `gpuDriverAuto`: the controller's own machine's as the two words of before, every
   other's under `gpuDriverAuto.hosts.<id>`. A release of before writes the two words and leaves `hosts`. The switches of
-  a machine that is removed go with it, the controller's own machine's too: of its section `hosts` alone stays.
+  a machine that is removed go with it, the controller's own machine's too: of its section `hosts` alone stays, and a row of
+  its own there goes as well. It has one when its computer was recorded twice, or was taken for another machine at first.
 - `DriverWatch` (`watch.rs`) looks every six hours (`LLAMA_DRIVER_WATCH_SECONDS`) at each machine whose `check` is on,
   each on a thread of its own, so one that is off or slow holds up no other. By itself it installs only the `same`
   offer: after an install no model starts anew on the machine until a person restarts it, and a new series is a person's
   choice. The rule is one for every machine, the controller's own too, where the newest series was installed before.
   `install` is read twice: when the offer is found, and after the look that confirms it, right before the machine is asked.
 - An install of the watcher's is its last one (`lastInstall`) once the machine has the package, not when it began. The watcher
-  asks about the job every 10 s, for an hour at most, and then looks at the packages (`MachineDriver::how`). If another
-  machine answers, the watch ends immediately and leaves `lastInstall` unchanged. The job’s code
+  asks about the job every 10 s, for an hour at most, and then looks at the packages (`MachineDriver::how`). The job’s code
   alone is no answer: under Secure Boot the script of an older scout goes on after an `apt` that failed and ends with the code of
   its last command (`driver_packages.rs` of the scout ends with that of `apt` since #768). The next pass comes an interval after that. A controller that starts anew meanwhile forgets the install, and
   the last one stays the one of before.
+- Three things are no end of that install, and the machine is asked on: a silence; an empty job, which a scout that started anew
+  has while `apt` goes on without it; and another machine that answers at the address. What that one says is not taken, and the
+  machine is looked up at every question, so its next report brings its new address. A job that began at another time is
+  somebody else's: the watch ends, and `lastInstall` stays as it was.
+- The answer to the request for an install may be lost, and the install run all the same. The machine is asked for it then, for
+  two minutes, because its scout reads the packages before it begins; it is never asked to install once more. The job it had
+  before is not taken for this one, and a press on the page is refused meanwhile, as one during an install is.
 
 `GpuDriver` is the controller's own machine through `MachineScout`: what a request with no `hostId` asks, as before #768.
 Owns: the looks and the requests under way (`App::driver`), `gpuDriverAuto` of the settings.
@@ -1305,14 +1317,15 @@ index + its loader thread), `state/bench-cache/` files.
 Key functions: `hf_get_benchmarks`, `hf_get_aa_scores`, `hf_get_reference_models`,
 `hf_bench_search`, `_ensure_llm_lb`/`_llm_lb_status` (used by the status route).
 
-### The /benchmarks page (#31, #776)
+### Model nominations on /benchmarks (#777)
 
-`page.rs` answers from memory alone. `refresh.rs` reads behind it, one reading at a time: the models' cards (`cards.rs`), the seven sources
-(`livebench.rs`, `arena.rs`, `swebench.rs`, `terminal.rs`, `tau.rs`, `osworld.rs`, `coding.rs`), then the list of the AA index.
+`GET /api/nominations` returns the scores, thresholds and pairs. The server collects launch facts before locking
+`state/nominations.json`. This file holds tasks, reference answers, marks, timings and the last 200 changes with their
+inverse edits. The server rejects model answers. A write based on an outdated revision returns 409.
+See [agent access](agent-access.md) for rights, operations and limits.
 
-**One name.** `naming.rs` alone decides whose scores a model bears. Its name serves all four places a score comes from: the seven sources, the
-AA index, the readings the /hf page kept (`KeptScores`, only those read from that very model) and the links. The rules, in order, at the
-folder's repository and at each base on the way, two steps at the most:
+**One name.** `naming.rs` decides whose scores a model can carry. Check the folder's repository and each base
+on the way in this order, up to two steps away.
 
 1. The repository is in the table `EXCEPTIONS`: the name that stands there, or none.
 2. The name of the repository, its author's left out, says the model was changed (`uncensored`, `abliterated`, `heretic`, `looped`, `varloop`,
@@ -1323,33 +1336,28 @@ folder's repository and at each base on the way, two steps at the most:
 5. The card says `adapter`, `finetune` or `merge`. On the folder's own card: none. On the card of a base: that model's own name, and none
    when it is the name of a model the card names and another author made (`tuner/Otter-7B`, made out of `acme/Otter-7B`), since the numbers
    under it are of that one. An author's own two models may share a name: `-it` is no part of it, and the sources measured the finished one.
-6. The card says nothing of a base, or did not come: the repository's own name.
+6. The card says nothing of a base, or did not come. The candidate is the repository's own name.
 
 The last base, two steps away, is held to the same rules, and what it was packed out of is not looked at.
 
-A model with no name has `slug: null`, no values and no links. Files of two authors in one folder give it a name when they agree on one and
-do not lead to two repositories.
+Nominations require a successful card read for every repository on that path. A missing card leaves the participant
+without external scores. A file name that signals a modified model also disqualifies it, as does a launch with layer
+repetition. Only then can `SITE_NAMES` give a particular site its spelling of the same model. The response maps
+participant IDs to model names in `models`. The page uses these names to display each external score once.
 
-**The cards** are read before the sources, since the page looks again only while a source is being read. Eight questions are out at once, 12 s
-each, and 30 s for all of them (`Pace`): a silent hub holds the sources up no longer. A card that did not come is no card without a label. The
-folder keeps its own name, and the next reading asks again.
+**The cards** are read before the sources. Only eligible participants and their bases are queried, even when
+a participant's file has left the library. The Hugging Face page requests the Open LLM Leaderboard independently.
+`Pace` allows eight requests at a time, 12 seconds each and 30 seconds for the pass. A failed refresh preserves
+the last successful card. Unread cards keep their scores blank until a successful retry.
 
-**When a source is read again** (`attempt.rs`): a page that opens asks `/api/benchmarks/page/status`, and that has the sources read that were never
-read, are older than 12 hours, or failed 10 minutes ago or more. The button has all seven read. What is asked for during a reading joins it.
+**Refresh.** `benchmarks/nominations.rs` queues LiveBench, WebDev Arena, Kodus and the shared Artificial Analysis
+model list. `attempt.rs` gives each successful reading 12 hours and each failure a ten-minute pause. The previous
+numbers keep their date after failure. Missing columns have their own error. The page polls while any source or
+card is loading. External scores never contribute to the local totals.
 
-**A part of a source.** A read may bring a `Shortfall`: what is missing, in words, and the rest of the reading. LMArena's two boards are asked
-apart, each question up to three times, 10 s each, and once when the server says it is asked too much (429). When one board does not come the
-source is in `error` with that board named. The other board is shown, and the missing one keeps its last good numbers.
-
-**The AA index** comes from one page, the site's list of models. A number is a model's only under its exact name: the name in the list, written
-by the same rule as ours. Of the ways a model was run the best one counts. A name two models of the list share gives no number. The source is a
-`cache` with no tab of its own. When the list does not come, or has no index on it any more, the source's `error` says why, the numbers stay,
-and the log has one line: `benchmarks: the index of Artificial Analysis was not read: …`. The site is asked again 10 minutes later.
-
-The list is read once an hour at the most: when a model of the caravan has no index and was not looked for on the list for a day, and when
-the /hf page asks for an index. Whoever has it read, its numbers are kept for all. The button has it read no sooner, and a model that left
-the list keeps its last number. A model's index is the list's. With none there it is the one the /hf page kept, and then the one written in
-`tables.rs` for a reference model.
+The former `/api/benchmarks/page`, `/api/benchmarks/page/status` and `/api/benchmarks/page/refresh` routes are gone.
+The HF browser still uses `/api/hf/benchmarks` and `/api/hf/reference-models`. Its text Elo comes from the separate
+chatbot arena dataset via `Benchmarks::arena_elo`.
 
 ## `fleet/terminal.rs`
 

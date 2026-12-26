@@ -1655,3 +1655,5 @@ first account exists ([docs/security.md](docs/security.md)). If the UI is ever
 exposed outside the LAN, put it behind a reverse proxy with TLS.
 
 Bonsai GGUF models use the [PrismML runner](docs/prismml.md).
+
+[Local nominations and agent permissions](docs/agent-access.md#номинации-моделей-777)

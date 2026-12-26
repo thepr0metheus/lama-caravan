@@ -25,6 +25,8 @@ pub struct ViewerSight {
     roles: BTreeMap<String, bool>,
     /// What the answer passes on of another server's words.
     others: OthersWords,
+    /// A nomination has free text of its own, and no build settings.
+    nominations: bool,
 }
 
 impl ViewerSight {
@@ -47,6 +49,9 @@ impl ViewerSight {
         "/api/engine-catalog",
         "/api/model-notes",
     ];
+    /// Words a person may have entered in the book or the launch the participant came from.
+    const NOMINATION_WORDS: [&'static str; 9] =
+        ["name", "meaning", "title", "text", "answer", "file", "engine", "user", "version"];
     /// How the address of an installation's progress ends, whatever is installed: it tells the lines its programs print.
     const PROGRESS: &'static str = "update-status";
     /// The variables whose values say the card of a build, which the page draws it by.
@@ -56,6 +61,9 @@ impl ViewerSight {
 
     /// The sight of the answer to a read of `path`, by the aliases of `doc`; none for an answer that tells nothing of the kind.
     pub fn of(path: &str, doc: &Document) -> Option<Self> {
+        if path == "/api/nominations" {
+            return Some(Self { nominations: true, ..Self::default() });
+        }
         let others = OthersWords::of(path);
         (others != OthersWords::None || Self::ANSWERS.contains(&path) || path.ends_with(Self::PROGRESS)).then(|| {
             let mut sight = Self { others, ..Self::default() };
@@ -101,6 +109,7 @@ impl ViewerSight {
             return Some(seen);
         }
         Some(match (holder, name) {
+            _ if self.nominations && Self::NOMINATION_WORDS.contains(&name) => Self::open(said),
             (_, "cloudHeaders" | "lastTextPreview") => return None,
             (_, "slotConfig") | ("" | "configs", "config") => self.settings(said),
             (_, "slotValues") | ("sets", "values" | "seed") | ("makerNow", _) => Self::values(|id| self.open.contains(id), said),

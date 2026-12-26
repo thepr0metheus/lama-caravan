@@ -578,8 +578,8 @@ mod tests {
     fn serving(folder: &TestFolder, intake: Admission) -> (SocketAddr, String) {
         let app = TestApp::over(&folder.path, &[]);
         app.auth.create_user("owner", "a-long-password", "admin", 1).unwrap();
-        let (user, _) = app.auth.verify_login("owner", "a-long-password", "127.0.0.1", app.now()).unwrap();
-        let session = app.auth.create_session(user, "127.0.0.1", "test", app.now_whole()).unwrap();
+        let account = app.auth.verify_login("owner", "a-long-password", "127.0.0.1", app.now()).unwrap();
+        let session = app.auth.open_session(&account, "127.0.0.1", "test", app.now_whole()).unwrap();
         let mut routes = RouteTable::default();
         let get = Routes {
             get: &[("/api/packages", plain), ("/api/health", plain)],

@@ -2,7 +2,7 @@
 //! the page's answer looks at what is kept and waits for nobody.
 //!
 //! A silent hub costs the sources one pass at the most (`Pace`), whatever the number of the models. A card that did not come is no card
-//! without a label: its folder keeps the name it had, and the next reading asks for it again.
+//! without a label: only a successful read establishes a name, and retries respect the failure pause.
 
 use super::attempt::Attempt;
 use super::naming::Naming;
@@ -102,7 +102,7 @@ impl CardPass<'_> {
         let mut silence = None;
         while clock.monotonic() < until {
             let now = app.now();
-            let mut wanted = app.bench_page.cards.those(Self::looked_for(app, models), |tried| !tried.stands(now));
+            let mut wanted = app.bench_page.cards.those(Self::looked_for(app, models), |tried| tried.due(now));
             wanted.retain(|repo| !asked.contains(repo));
             if wanted.is_empty() {
                 break;

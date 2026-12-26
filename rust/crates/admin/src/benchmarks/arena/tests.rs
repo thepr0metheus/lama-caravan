@@ -1,33 +1,33 @@
-//! The two boards of LMArena over a server of the dataset that leaves questions unanswered. The models are made up.
+//! WebDev Arena over a server of the dataset that leaves questions unanswered. The models are made up.
 
-use super::super::page::tests::Stand;
-use super::super::sources::{Reading, Shortfall};
+use super::super::sources::Reading;
+use super::super::tests::Stand;
 use super::Arena;
 use crate::tests::StandIn;
 use serde_json::{Value, json};
-use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
 /// How long the reader waits for an answer here.
 const PATIENCE: Duration = Duration::from_millis(700);
 
-/// The dataset's server, one model on each board. `hangs` says of a board and of how many times it was asked for whether it stays silent.
-fn dataset(hangs: impl Fn(&str, usize) -> bool + Send + Sync + 'static) -> StandIn {
-    let asked: Mutex<HashMap<&str, usize>> = Mutex::default();
-    StandIn::serving_at_once(move |head| {
-        let (board, rating) = if head.contains("config=webdev&") { ("webdev", 1500.0) } else { ("text", 1400.0) };
-        let nth = *asked.lock().unwrap().entry(board).and_modify(|times| *times += 1).or_insert(1);
-        if hangs(board, nth) {
+/// Simulate a server that does not answer some of the requests.
+fn read(name: &str, hangs: impl Fn(usize) -> bool + Send + Sync + 'static) -> (Stand, Result<Reading, String>) {
+    let asked = Mutex::new(0);
+    let dataset = StandIn::serving_at_once(move |head| {
+        assert!(head.contains("config=webdev&"));
+        let nth = {
+            let mut n = asked.lock().unwrap();
+            *n += 1;
+            *n
+        };
+        if hangs(nth) {
             std::thread::sleep(PATIENCE * 2);
             return Vec::new();
         }
-        StandIn::answer("200 OK", "", Stand::board("otter-7b", rating).as_bytes())
-    })
-}
-
-fn read(name: &str, hangs: impl Fn(&str, usize) -> bool + Send + Sync + 'static) -> (Stand, Result<Reading, Shortfall>) {
-    let stand = Stand::of(name, &[], StandIn::table(Vec::new()), dataset(hangs));
+        StandIn::answer("200 OK", "", Stand::board("otter-7b", 1500.0).as_bytes())
+    });
+    let stand = Stand::of(name, &[], StandIn::table(Vec::new()), dataset);
     let read = Arena { app: &stand.app, patience: PATIENCE }.read();
     (stand, read)
 }
@@ -40,23 +40,17 @@ fn numbers(reading: &Reading) -> Value {
 }
 
 #[test]
-fn a_board_that_does_not_answer_is_named_and_the_other_one_is_shown() {
-    for (silent, other) in [("webdev", json!({"arena_elo": 1400.0})), ("text", json!({"arena_webdev": 1500.0}))] {
-        let (stand, read) = read(&format!("arena-no-{silent}"), move |board, _| board == silent);
-        let short = read.err().unwrap();
-        assert!(short.words.starts_with(&format!("{silent} board: ")), "the source's state names it: {}", short.words);
-        assert_eq!(short.words.matches(" board: ").count(), 1, "and the other one is not named: {}", short.words);
-        assert_eq!(numbers(&short.rest.unwrap()), other);
-        let asked = stand.outside.targets().iter().filter(|target| target.contains(&format!("config={silent}&"))).count();
-        assert_eq!(asked, Arena::TRIES, "asked for three times, and then given up");
-    }
+fn arena_requests_only_webdev() {
+    let (stand, read) = read("arena-webdev-only", |_| false);
+    assert_eq!(numbers(&read.unwrap()), json!({"arena_webdev": 1500.0}));
+    assert_eq!(stand.outside.targets().len(), 1);
 }
 
 #[test]
 fn a_question_left_unanswered_once_is_asked_again() {
-    let (stand, read) = read("arena-one-try", |_, nth| nth == 1);
-    assert_eq!(numbers(&read.ok().unwrap()), json!({"arena_elo": 1400.0, "arena_webdev": 1500.0}));
-    assert_eq!(stand.outside.targets().len(), 4, "each board twice");
+    let (stand, read) = read("arena-one-try", |nth| nth == 1);
+    assert_eq!(numbers(&read.ok().unwrap()), json!({"arena_webdev": 1500.0}));
+    assert_eq!(stand.outside.targets().len(), 2, "the WebDev board twice");
 }
 
 #[test]
@@ -66,16 +60,15 @@ fn a_question_is_asked_three_times_ten_seconds_each_and_once_of_a_server_that_wa
         let refuses = StandIn::serving_at_once(move |_| StandIn::answer(status, "", b"later"));
         let stand = Stand::of(&format!("arena-refused-{times}"), &[], StandIn::table(Vec::new()), refuses);
         let short = Arena::of(&stand.app).read().err().unwrap();
-        let why = |board: &str| format!("{board} board: HTTP Error {}{tail}", status.replacen(' ', ": ", 1));
-        assert_eq!(short.words, [why("text"), why("webdev")].join("; "));
-        assert_eq!(stand.outside.targets().len(), 2 * times, "{status}: for each of the two boards");
+        let why = format!("HTTP Error {}{tail}", status.replacen(' ', ": ", 1));
+        assert_eq!(short, why);
+        assert_eq!(stand.outside.targets().len(), times, "{status}");
     }
 }
 
 #[test]
-fn with_no_board_at_all_there_is_no_reading_and_both_are_named() {
-    let (_stand, read) = read("arena-no-board", |_, _| true);
-    let short = read.err().unwrap();
-    assert!(short.rest.is_none(), "the last good reading stays where it is");
-    assert!(short.words.contains("text board: ") && short.words.contains("; webdev board: "), "{}", short.words);
+fn a_silent_site_exhausts_its_retries() {
+    let (stand, result) = read("arena-unavailable", |_| true);
+    assert!(result.is_err());
+    assert_eq!(stand.outside.targets().len(), Arena::TRIES);
 }

@@ -26,7 +26,7 @@ impl<'app> MachineDriver<'app> {
     /// A look at the packages, and the one a scout takes itself before it installs: about a second, and a minute and a half by its tools' own limits. With the
     /// short questions beside it a look ends within the minute a proxy before the browser waits, so a page hears of a slow machine from here: the limits of
     /// all its questions are 42 s together, or 52 s with two identity checks (`a_look_ends_before_a_proxy_gives_it_up`).
-    pub(crate) const PACKAGES_TIMEOUT: u64 = 30;
+    const PACKAGES_TIMEOUT: u64 = 30;
     /// Each of the short questions: the install, and which machine answers.
     pub(crate) const JOB_TIMEOUT: u64 = 5;
     /// What a scout says of its install beside the lines, which are the answer of `job` alone.
@@ -155,7 +155,8 @@ impl<'app> MachineDriver<'app> {
             return Err(self.under_way());
         };
         let look = self.look()?;
-        if look.get("job").is_some_and(Self::runs) {
+        let before = look.get("job").cloned().unwrap_or(Value::Null); // absent-ok: a look that says no job has none that runs
+        if Self::runs(&before) {
             return Err(self.under_way());
         }
         let is_it =
@@ -166,24 +167,40 @@ impl<'app> MachineDriver<'app> {
             let said = [("host", name.as_str()), ("package", package), ("version", version)];
             return Err(AppError::with_status(words, 409).said("driverOfferGone", said));
         }
-        Ok(StandingOffer { driver: self, package: package.to_string(), version: version.to_string(), _asking: asking })
+        Ok(StandingOffer { driver: self, package: package.to_string(), version: version.to_string(), before, _asking: asking })
     }
 
-    /// How the install `begun` stands now. That its job is over says half of it: under Secure Boot an older scout's script goes on after an `apt` that failed and
-    /// ends with the code of its last command, and a scout that started anew remembers no install. So the machine is looked at, and what it has decides.
+    /// The install of `standing`, whose request got no answer, as this machine tells of it: the job of that package it did not have when the offer was looked at.
+    /// None while there is no such job: its scout reads the packages first, or the request never came.
+    pub(super) fn begun(&self, standing: &StandingOffer<'_, '_>) -> Result<Option<BegunInstall>, AppError> {
+        let begun = standing.begun(self.job()?);
+        let is_of_package = begun.job.get("tag") == Some(&json!(format!("driver:{}", standing.package)));
+        Ok(Some(begun).filter(|begun| is_of_package && !begun.is(&standing.before)))
+    }
+
+    /// How the install `begun` stands now. That its job is over says half of it: under Secure Boot an older scout's script goes on after an `apt` that failed
+    /// and ends with the code of its last command. So the machine is looked at, and what it has decides. A scout that started anew remembers no install, while
+    /// `apt` goes on without it: that is no end, and a machine that does not have the package yet may still get it. A job begun at another time is somebody
+    /// else's: a scout begins one when the last is over, and the driver that is there then may be of either.
     pub(super) fn how(&self, begun: &BegunInstall) -> Result<InstallStands, AppError> {
         let job = self.job()?;
         let is_its = begun.is(&job);
-        if is_its && Self::runs(&job) {
+        if !is_its && !BegunInstall::is_none(&job) {
+            return Ok(InstallStands::Failed(
+                "was followed by another one: whose the driver there is now is not known".to_string(),
+            ));
+        }
+        if Self::runs(&job) {
             return Ok(InstallStands::Runs);
         }
-        if let Some(code) = job.get("rc").and_then(Value::as_i64).filter(|code| is_its && *code != 0) {
+        if let Some(code) = job.get("rc").and_then(Value::as_i64).filter(|code| *code != 0) {
             return Ok(InstallStands::Failed(format!("ended with code {code}")));
         }
         let look = self.look()?;
         Ok(match begun.version_in(&Coerce::list(look.get("installedAll"))) {
             Some(version) => InstallStands::Done(version),
-            None => InstallStands::Failed("is over, and the machine does not have it".to_string()),
+            None if is_its => InstallStands::Failed("is over, and the machine does not have it".to_string()),
+            None => InstallStands::Unknown,
         })
     }
 
@@ -199,19 +216,25 @@ pub(super) struct StandingOffer<'driver, 'app> {
     driver: &'driver MachineDriver<'app>,
     package: String,
     version: String,
+    /// The last job its scout told of then: that one is over, and no install of this offer.
+    before: Value,
     _asking: Asking<'app>,
 }
 
 impl StandingOffer<'_, '_> {
     /// Installed as a job of the machine's. The scout installs what `apt` has for the package at that moment, and it reads no new lists for it.
-    pub(super) fn install(self) -> Result<BegunInstall, AppError> {
+    pub(super) fn install(&self) -> Result<BegunInstall, AppError> {
         let driver = self.driver;
         let named = json!({"package": self.package});
         let asked = driver.scout.post_or_silent("/api/host/driver/install", &named, MachineDriver::PACKAGES_TIMEOUT);
         driver.app.driver.forget();
         // The scout says 409 for one thing: an install it has begun already, whoever asked for it.
         let job = asked.map_err(|refused| if refused.status == 409 { driver.under_way() } else { refused })?;
-        Ok(BegunInstall { package: self.package, version: self.version, job })
+        Ok(self.begun(job))
+    }
+
+    fn begun(&self, job: Value) -> BegunInstall {
+        BegunInstall { package: self.package.clone(), version: self.version.clone(), job }
     }
 }
 
@@ -228,6 +251,11 @@ impl BegunInstall {
         ["startedAt", "tag"].iter().all(|field| self.job.get(*field) == job.get(*field))
     }
 
+    /// Whether `job` tells of no install at all: what a scout has to say once it started anew.
+    fn is_none(job: &Value) -> bool {
+        !Coerce::truthy(job.get("startedAt"))
+    }
+
     /// The version `installed` has of the package, when it is the one offered, or the later one `apt` had by then.
     fn version_in(&self, installed: &[Value]) -> Option<String> {
         let offered = DriverReading::version_key(&self.version);
@@ -240,6 +268,8 @@ impl BegunInstall {
 pub(super) enum InstallStands {
     /// It runs.
     Runs,
+    /// Nobody can say: its scout started anew and remembers no install, and the machine does not have the package yet.
+    Unknown,
     /// It is over, and the machine has this version of the package.
     Done(String),
     /// It is over, and it is no install: why.

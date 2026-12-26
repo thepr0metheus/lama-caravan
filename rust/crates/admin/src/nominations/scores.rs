@@ -1,0 +1,119 @@
+//! Count each question once, then project the same marks into a category and the overall row.
+use super::Book;
+use serde_json::{Value, json};
+
+pub(super) struct Scores<'a> {
+    book: &'a Value,
+    people: Vec<&'a Value>,
+}
+
+impl<'a> Scores<'a> {
+    pub fn of(book: &'a Value, people: &'a Value) -> Self {
+        Self { book, people: Book::rows(people).filter(|p| p["hidden"] != true).collect() }
+    }
+
+    fn marks(&self, p: &Value) -> &'a Value {
+        &self.book["results"][Self::id(p)]
+    }
+
+    fn id(v: &Value) -> &str {
+        // absent-ok: no saved row can be addressed by the empty string.
+        v["id"].as_str().unwrap_or("")
+    }
+
+    fn state(solved: usize, asked: usize, total: usize, need: usize) -> &'static str {
+        if asked == 0 {
+            "none"
+        } else if solved >= need {
+            "yes"
+        } else if solved + total - asked < need {
+            "no"
+        } else {
+            "part"
+        }
+    }
+
+    fn score(&self, p: &Value, ids: &[&str], need: usize) -> Value {
+        let marks = self.marks(p);
+        let (mut solved, mut asked, mut seconds, mut timed, mut stale) = (0, 0, 0.0, 0, false);
+        for id in ids {
+            let m = &marks[*id];
+            if m.is_null() || m["mark"] == "skip" {
+                continue;
+            }
+            asked += 1;
+            solved += usize::from(m["mark"] == "yes");
+            if let Some(time) = m["seconds"].as_f64() {
+                seconds += time;
+                timed += 1;
+            }
+            stale |= p["version"].is_string() && m["version"].is_string() && p["version"] != m["version"];
+        }
+        json!({"participant":p["id"],"solved":solved,"asked":asked,"stale":stale,
+         "seconds":(timed>0).then(||seconds/f64::from(timed)), "state":Self::state(solved,asked,ids.len(),need)})
+    }
+
+    fn pairs(&self, ids: &[&str]) -> Vec<Value> {
+        let mut pairs = Vec::new();
+        for p in self.people.iter().filter(|p| p["passes"].as_u64().is_some_and(|n| n > 0) && p["builtIn"] != true) {
+            let Some(q) = self
+                .people
+                .iter()
+                .find(|q| q["passes"] == 0 && ["file", "engine", "thinking", "reasoning"].iter().all(|k| p[*k] == q[*k]))
+            else {
+                continue;
+            };
+            let (plain, repeated) = (self.marks(q), self.marks(p));
+            let (mut common, mut delta) = (0, 0);
+            for id in ids {
+                let (a, b) = (&plain[*id]["mark"], &repeated[*id]["mark"]);
+                if a.is_null() || b.is_null() || a == "skip" || b == "skip" {
+                    continue;
+                }
+                common += 1;
+                delta += i32::from(b == "yes") - i32::from(a == "yes");
+            }
+            pairs.push(json!({"plain":q["id"],"repeated":p["id"],"common":common,"delta":(common>0).then_some(delta)}));
+        }
+        pairs
+    }
+
+    fn row(&self, n: &Value, tasks: &[(&str, bool)]) -> Value {
+        let ids: Vec<_> = tasks.iter().filter_map(|(id, asked)| asked.then_some(*id)).collect();
+        let total = ids.len();
+        let need = n["threshold"].as_u64().map_or_else(|| (total * 4).div_ceil(5), |v| total.min(v as usize));
+        let mut scores: Vec<_> = self.people.iter().map(|p| self.score(p, &ids, need)).collect();
+        let time = |v: &Value| v["seconds"].as_f64().unwrap_or(f64::INFINITY);
+        scores.sort_by(|a, b| b["solved"].as_u64().cmp(&a["solved"].as_u64()).then_with(|| time(a).total_cmp(&time(b))));
+        let tried = scores.iter().filter(|s| s["state"] != "none");
+        let best = tried.clone().next().map(|s| &s["participant"]);
+        let passed = scores.iter().filter(|s| s["state"] == "yes").count();
+        json!({"total":total,"fresh":tasks.len()-total,"scored":ids,"need":need,"best":best,
+            "tried":tried.count(),"passed":passed,"scores":scores,"pairs":self.pairs(&ids)})
+    }
+
+    pub fn page(&self) -> Value {
+        let active: Vec<_> = Book::rows(&self.book["tasks"])
+            .filter(|t| t["removed"] != true)
+            .map(|t| {
+                let id = Self::id(t);
+                let asked = self.people.iter().any(|p| {
+                    let mark = &self.marks(p)[id]["mark"];
+                    mark.is_string() && mark != "skip"
+                });
+                (id, &t["nomination"], asked)
+            })
+            .collect();
+        let mut out = json!({});
+        for n in Book::rows(&self.book["nominations"]) {
+            let id = Self::id(n);
+            let tasks: Vec<_> = active
+                .iter()
+                .filter(|(_, category, _)| id == "all" || *category == id)
+                .map(|(id, _, asked)| (*id, *asked))
+                .collect();
+            out[id] = self.row(n, &tasks);
+        }
+        out
+    }
+}

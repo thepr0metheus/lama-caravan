@@ -34,6 +34,10 @@ pub use package::{
 };
 mod package_runner;
 pub use package_runner::PackageRunner;
+mod passes;
+mod thinking;
+pub(crate) use passes::{LayerPasses, PassEngines};
+pub(crate) use thinking::Thinking;
 mod pinned_card;
 pub use pinned_card::PinnedCard;
 mod row_fields;
@@ -290,6 +294,16 @@ pub const MODELS_ROOT: &str = "\"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/
 pub trait Runner: Send + Sync {
     /// Its row.
     fn row(&self) -> &RunnerRow;
+
+    /// Layer passes requested by the effective command. An unreadable request is unknown.
+    fn passes(&self, _config: &BuildFields, line: &str) -> Option<u32> {
+        LayerPasses::read(line, None)
+    }
+
+    /// Additional counts this launch supports, empty without evidence of layer repetition.
+    fn pass_choices(&self, _file: &str, line: &str) -> &'static [u32] {
+        LayerPasses::choices(line)
+    }
 
     /// Split modes verified for this release. "auto" means an ordered list with no user mode or ratio.
     fn split_modes(&self, _version: Option<&str>) -> &'static [&'static str] {

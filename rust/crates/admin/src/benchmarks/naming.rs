@@ -41,6 +41,19 @@ pub(super) struct Naming<'page> {
 }
 
 impl Naming<'_> {
+    /// Only after the folder has been attributed. An alias on one site has no effect on any other.
+    pub(super) const SITE_NAMES: [(&'static str, &'static str, &'static str); 3] = [
+        ("aa", "hy4-flash", "tencent-hy4-flash"),
+        ("aa", "north-mini-code-1-0", "north-mini-code"),
+        ("lmarena", "deepseek-v4-1-flash-1214", "deepseek-v4-1-flash-20261214"),
+    ];
+    fn at<'s>(site: &str, slug: &'s str, names: &[(&str, &str, &'s str)]) -> &'s str {
+        names.iter().find(|(s, ours, _)| *s == site && *ours == slug).map_or(slug, |(_, _, there)| *there)
+    }
+    pub(super) fn at_site<'s>(site: &str, slug: &'s str) -> &'s str {
+        Self::at(site, slug, &Self::SITE_NAMES)
+    }
+
     /// How far a copy of a copy is followed.
     const STEPS: usize = 2;
     /// The repositories the cards would name wrongly: what the sources call the model, or nothing where no source measured what is in it.
@@ -61,13 +74,12 @@ impl Naming<'_> {
         ("jesdga/Gemma-4-Basalt", None),
     ];
     /// The words of a repository's name that say the model was changed, whatever its card calls it; `loop` with a figure is one more.
-    const CHANGED: [&'static str; 5] = ["uncensored", "abliterated", "heretic", "looped", "varloop"];
+    const CHANGED: [&'static str; 3] = ["uncensored", "abliterated", "heretic"];
 
     /// Whether the name of `repo` has such a word. Its author's name says nothing of the model.
-    fn changed(repo: &str) -> bool {
+    pub(super) fn changed(repo: &str) -> bool {
         let name = repo.rsplit_once('/').map_or(repo, |(_, name)| name).to_lowercase();
-        let numbered = (0..10).any(|figure| name.contains(&format!("loop{figure}")));
-        numbered || Self::CHANGED.iter().any(|word| name.contains(word))
+        super::Benchmarks::has_loop(&name) || Self::CHANGED.iter().any(|word| name.contains(word))
     }
 
     /// What the table says of `repo`, where it has it.
@@ -135,11 +147,6 @@ impl Naming<'_> {
             Way { name: all.name.and(way.name), cards: all.cards }
         })
     }
-
-    /// The name of a cloud model: its provider sells the model by its own name.
-    pub fn of_cloud(&self, name: &str) -> BenchName {
-        self.named(name, None)
-    }
 }
 
 impl BenchName {
@@ -165,3 +172,18 @@ impl BenchName {
 #[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
+
+impl super::Benchmarks<'_> {
+    /// The label of the local model. Keep a changed model's own name even if its scores cannot be attributed.
+    pub(crate) fn model_label(file: &str) -> &str {
+        let folder = file.split('/').next().filter(|f| !f.is_empty()).unwrap_or(file);
+        let repo = crate::models::walk::RelPath::repository(file);
+        Naming::excepted(&repo).flatten().unwrap_or(folder)
+    }
+
+    /// A model with repeated layers in the file, even when the command says nothing.
+    pub(crate) fn has_loop(file: &str) -> bool {
+        let name = file.to_lowercase();
+        name.contains("looped") || name.contains("varloop") || (0..10).any(|n| name.contains(&format!("loop{n}")))
+    }
+}

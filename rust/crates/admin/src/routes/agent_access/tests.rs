@@ -120,6 +120,10 @@ fn agent_access_proves_identity_without_granting_the_browser_or_fleet_roles() {
             "model_fits_find",
             "model_fits_set",
             "model_search",
+            "nominations_find",
+            "nominations_results",
+            "nominations_save",
+            "nominations_tasks",
             "operation_status",
             "weight_endings_find",
             "weight_endings_save"

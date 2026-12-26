@@ -23,6 +23,8 @@ mod document;
 
 mod sessions;
 
+pub use sessions::ProvedAccount;
+
 /// Who a session is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionInfo {
@@ -101,6 +103,8 @@ impl AuthStore {
     /// A change, saved, with the sessions' last sights kept in memory. A file that does not take it fails the request: an account that
     /// exists only in memory is gone at the next start.
     fn changing<R>(&self, work: impl FnOnce(&mut Map<String, Value>) -> Result<R, AppError>) -> Result<R, AppError> {
+        #[cfg(test)]
+        crate::tests::Meanwhile::comes();
         self.with(|doc| {
             let out = work(doc)?;
             self.keep(doc).map_err(|error| AppError::with_status(error.to_string(), 500))?;
@@ -281,11 +285,22 @@ impl AuthStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::Meanwhile;
+    use std::sync::Arc;
 
     fn folder(name: &str) -> PathBuf {
         let folder = std::env::temp_dir().join(format!("auth-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         folder
+    }
+
+    /// The accounts a settings file brings: one, and no password fits it.
+    fn imported() -> Map<String, Value> {
+        let row =
+            json!({"id": 1, "username": "imported", "salt": "00", "hash": "00", "iters": 1, "createdAt": 1, "role": "admin"});
+        let mut doc = AuthStore::empty();
+        doc.insert("users".to_string(), json!([row]));
+        doc
     }
 
     #[test]
@@ -297,14 +312,14 @@ mod tests {
         assert!(store.enabled().unwrap());
         assert_eq!(store.create_user("me", "password1", "", 1).unwrap_err().status, 409);
         assert_eq!(store.create_user("x", "short", "", 1).unwrap_err().message, "password must be at least 8 characters");
-        let (id, name) = store.verify_login(" me ", "password1", "ip", 10.0).unwrap();
-        assert_eq!(name, "me");
+        let account = store.verify_login(" me ", "password1", "ip", 10.0).unwrap();
+        assert_eq!(account.name(), "me");
         for _ in 0..5 {
             assert_eq!(store.verify_login("me", "wrong", "ip", 10.0).unwrap_err().status, 401);
         }
         assert_eq!(store.verify_login("me", "password1", "ip", 11.0).unwrap_err().status, 429);
         assert!(store.verify_login("me", "password1", "ip", 71.0).is_ok());
-        let token = store.create_session(id, "ip", "ua", 100).unwrap();
+        let token = store.open_session(&account, "ip", "ua", 100).unwrap();
         assert_eq!(
             store.validate_session(&token, 100.0).unwrap(),
             Some(SessionInfo { user: "me".to_string(), role: "admin".to_string() })
@@ -327,8 +342,7 @@ mod tests {
         let root = folder("seen");
         let store = AuthStore::open(&root.join("auth.db"), "s");
         store.create_user("me", "password1", "", 1).unwrap();
-        let (id, _) = store.verify_login("me", "password1", "ip", 1.0).unwrap();
-        let token = store.create_session(id, "ip", "ua", 100).unwrap();
+        let token = store.create_session(1, "ip", "ua", 100).unwrap();
         let file = || std::fs::read(root.join("auth.json")).unwrap();
         let on_disk = || -> Value { serde_json::from_slice(&file()).unwrap() };
         let seen = || store.list_sessions("", 100).unwrap().first().and_then(|row| row.get("lastSeen")).cloned();
@@ -426,10 +440,7 @@ mod tests {
             let doc: Value = serde_json::from_slice(&std::fs::read(root.join("auth.json")).unwrap()).unwrap();
             names(doc["users"].as_array().unwrap())
         };
-        let mut imported = AuthStore::empty();
-        let row =
-            json!({"id": 1, "username": "imported", "salt": "00", "hash": "00", "iters": 1, "createdAt": 1, "role": "admin"});
-        imported.insert("users".to_string(), json!([row]));
+        let imported = imported();
         std::thread::scope(|scope| {
             let store = &store;
             let under_way = store.changing(|_| {
@@ -447,6 +458,81 @@ mod tests {
         });
         assert_eq!(names(&store.list_users().unwrap()), ["imported"]);
         assert_eq!(on_disk(), ["imported"], "what a restart reads");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A person signs in, and a settings import comes in the last moment before the session is written: the password was looked at in the accounts of before. The
+    /// number the person had there is somebody else's by now, or the account has another password. Nobody is signed in then, and the person is told what a wrong
+    /// password is told. An account that came with the same password is the person's still, whatever number and role it has (#768).
+    #[test]
+    fn a_sign_in_is_of_the_accounts_that_are_there_when_it_is_written() {
+        let root = folder("import-sign-in");
+        let store = Arc::new(AuthStore::open(&root.join("auth.db"), "s"));
+        store.create_user("me", "password1", "", 1).unwrap();
+        let before = store.document().unwrap().as_object().unwrap().clone();
+        let wrong = store.verify_login("me", "password2", "ip", 1.0).unwrap_err();
+        let account = store.verify_login("me", "password1", "ip", 1.0).unwrap();
+        let cases = [
+            ("somebody else", json!({"username": "imported", "salt": "00", "hash": "00"}), false),
+            ("another name", json!({"username": "imported"}), false),
+            ("another password", json!({"hash": "00"}), false),
+            ("another salt", json!({"salt": "00"}), false),
+            ("other rounds", json!({"iters": 1}), false),
+            ("another number", json!({"id": 7}), true),
+            ("another role", json!({"role": "viewer"}), true),
+        ];
+        for (name, fields, is_in) in cases {
+            store.replace_document(before.clone()).unwrap();
+            let (mut imported, importing) = (before.clone(), Arc::clone(&store));
+            Coerce::extend(&mut imported["users"][0], &fields);
+            let import = Meanwhile::before_a_change(move || {
+                importing.replace_document(imported.clone()).unwrap();
+                true
+            });
+            let answer = store.open_session(&account, "ip", "ua", 100);
+            drop(import);
+            if is_in {
+                let session = store.validate_session(&answer.unwrap(), 100.0).unwrap().unwrap();
+                assert_eq!(session.user, "me", "{name}");
+                continue;
+            }
+            let told = answer.unwrap_err();
+            assert_eq!((told.status, &told.message), (wrong.status, &wrong.message), "{name}");
+            assert_eq!(store.document().unwrap()["sessions"], json!([]), "{name}: nobody is signed in");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// An import goes to the file first, and to the memory after it. A disk that does not take it refuses the import, and nothing changes: the accounts of before
+    /// are what a restart reads, so whoever is signed in by them stays (#768).
+    #[test]
+    fn an_import_the_disk_did_not_take_leaves_the_accounts_of_before() {
+        let root = folder("import-disk");
+        let store = AuthStore::open(&root.join("auth.db"), "s");
+        store.create_user("me", "password1", "", 1).unwrap();
+        let token = store.create_session(1, "ip", "ua", 100).unwrap();
+        let file = root.join("auth.json");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert_eq!(store.replace_document(imported()).unwrap_err().status, 500);
+        let session = store.validate_session(&token, 100.0).unwrap();
+        assert_eq!(session.map(|session| session.user).as_deref(), Some("me"), "its session goes on");
+        assert!(store.verify_login("me", "password1", "ip", 100.0).is_ok());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The attempts that failed were at the accounts that went. The address they locked signs in at once by the ones that came.
+    #[test]
+    fn attempts_that_failed_before_an_import_hold_nobody_after_it() {
+        let root = folder("import-fails");
+        let store = AuthStore::open(&root.join("auth.db"), "s");
+        store.create_user("me", "password1", "", 1).unwrap();
+        for _ in 0..AuthStore::MAX_FAILS {
+            assert_eq!(store.verify_login("me", "wrong", "ip", 10.0).unwrap_err().status, 401);
+        }
+        assert_eq!(store.verify_login("me", "password1", "ip", 10.0).unwrap_err().status, 429);
+        store.replace_document(store.document().unwrap().as_object().unwrap().clone()).unwrap();
+        assert!(store.verify_login("me", "password1", "ip", 10.0).is_ok());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -547,14 +633,19 @@ mod from_the_old_file {
         assert_eq!(users.first().and_then(|row| row.get("role")), Some(&json!("admin")));
         assert_eq!(users.get(1).and_then(|row| row.get("role")), Some(&json!("viewer")));
         assert_eq!(users.get(41).and_then(|row| row.get("username")), Some(&json!("user-39")));
-        assert_eq!(store.verify_login("old-admin", "password-of-old", "", 1.0).unwrap().0, 1);
-        assert_eq!(store.verify_login("user-39", "password-39", "", 1.0).unwrap().0, 42);
         assert_eq!(store.verify_login("old-admin", "other", "", 1.0).unwrap_err().status, 401);
         assert_eq!(store.fleet_token().unwrap(), "caravan-test-token");
         let sessions = store.list_sessions("", 100).unwrap();
         assert_eq!(sessions.len(), 31);
         assert!(sessions.iter().any(|row| row.get("ua").and_then(Value::as_str) == Some(&"x".repeat(60))));
         assert!(root.join("auth.json").exists());
+        for (name, password, id) in [("old-admin", "password-of-old", 1), ("user-39", "password-39", 42)] {
+            let account = store.verify_login(name, password, "", 1.0).unwrap();
+            store.open_session(&account, "", "", 1).unwrap();
+            let doc = store.document().unwrap();
+            let newest = doc.get("sessions").and_then(Value::as_array).and_then(|rows| rows.last()).cloned().unwrap();
+            assert_eq!(newest.get("userId"), Some(&json!(id)), "{name} signs in as the account of that number");
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

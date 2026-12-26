@@ -555,8 +555,8 @@ fn train_draft_is_not_available_to_a_viewer() {
     let routes = AllRoutes::table().unwrap();
     app.auth.create_user("owner", "a-long-password", "admin", 1).unwrap();
     app.auth.create_user("reader", "a-long-password", "viewer", 2).unwrap();
-    let (user, _) = app.auth.verify_login("reader", "a-long-password", "127.0.0.1", app.now()).unwrap();
-    let session = app.auth.create_session(user, "127.0.0.1", "test", app.now_whole()).unwrap();
+    let account = app.auth.verify_login("reader", "a-long-password", "127.0.0.1", app.now()).unwrap();
+    let session = app.auth.open_session(&account, "127.0.0.1", "test", app.now_whole()).unwrap();
     let body = json!({"hostId":"box","train":true,"config":{},"values":{},"engineId":"E33"}).to_string();
     let raw = format!(
         "POST /api/cell-ram-plan HTTP/1.1\r\nHost: board\r\nCookie: caravan_session={session}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

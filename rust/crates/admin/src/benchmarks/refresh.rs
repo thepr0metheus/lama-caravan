@@ -1,31 +1,18 @@
-//! The reading behind the benchmarks page (#776): what is asked for again and when, and the one thread that asks.
-//!
-//! A page that opens asks how the sources stand, and that question has what is due read (`Attempt::due`): a source or a model's card that
-//! was never read, is older than twelve hours, or failed ten minutes ago or more; and the list of the index, when a model was not looked for
-//! on it. The button has every source read. One reading runs at a time, and what is asked for while it runs joins it.
-//!
-//! The cards come first and take thirty seconds at the most (`Pace`): the page looks again only while a source is reading, so the names must
-//! be there before the last source is, and a hub that is silent holds the sources up no longer than that. The index of Artificial
-//! Analysis comes last, when the reading is over for the page: its site may be silent, and the next reading does not wait.
-
+//! Batch refresh for nominations. The cards establish model identities before the boards and
+//! the shared index list are read. One thread drains the queue, including requests that joined it.
 use super::arena::Arena;
 use super::cards::{CardPass, Pace};
-use super::coding::CodingAgents;
+use super::kodus::Kodus;
 use super::livebench::LiveBench;
-use super::naming::{BenchName, Naming};
-use super::osworld::OsWorld;
-use super::ours::{OurModel, OurModels};
-use super::quality::{OpenLeaderboard, QualityIndex};
-use super::sources::{Reading, Shortfall};
-use super::swebench::SweBench;
-use super::tau::TauBench;
-use super::terminal::TerminalBench;
+use super::ours::OurModel;
+use super::quality::QualityIndex;
+use super::sources::Reading;
 use crate::app::App;
 use plumbing::Log;
 use std::sync::Arc;
 
 /// One source's read: the whole of it, from fetch to parsed rows.
-type Reader = fn(&App) -> Result<Reading, Shortfall>;
+type Reader = fn(&App) -> Result<Reading, String>;
 
 /// The reading.
 pub(super) struct BenchRefresh<'app> {
@@ -36,15 +23,8 @@ pub(super) struct BenchRefresh<'app> {
 
 impl<'app> BenchRefresh<'app> {
     /// The sources the page reads itself, in the order a reading takes them.
-    const SOURCES: [(&'static str, Reader); 7] = [
-        ("livebench", |app| Ok(LiveBench::of(app).read()?)),
-        (Arena::ID, |app| Arena::of(app).read()),
-        ("swebench", |app| Ok(SweBench::of(app).read()?)),
-        ("tbench", |app| Ok(TerminalBench::of(app).read()?)),
-        ("tau", |app| Ok(TauBench::of(app).read()?)),
-        ("osworld", |app| Ok(OsWorld::of(app).read()?)),
-        ("aa-coding", |app| Ok(CodingAgents::of(app).read()?)),
-    ];
+    const SOURCES: [(&'static str, Reader); 3] =
+        [("livebench", |app| LiveBench::of(app).read()), (Arena::ID, |app| Arena::of(app).read()), (Kodus::ID, Kodus::read)];
 
     /// The view.
     pub fn of(app: &'app App) -> Self {
@@ -56,19 +36,25 @@ impl<'app> BenchRefresh<'app> {
         Self::SOURCES.into_iter().map(|(id, _)| id)
     }
 
-    /// Has every source read: gives those that were not waiting for it already.
-    pub fn all(&self) -> Result<Vec<&'static str>, String> {
-        self.read(Self::ids())
+    /// Queue cards only for participants eligible for external scores.
+    pub(super) fn nominations(&self, models: Vec<OurModel>) {
+        if CardPass::due(self.app, &models, self.app.now()) {
+            let mut held = self.app.bench_page.held();
+            if !held.cards_loading {
+                held.pending_cards = Some(models);
+            }
+        }
+        let columns = QualityIndex::of(self.app).columns_due().then_some(QualityIndex::ID);
+        self.due_for(Self::ids().chain(columns));
     }
 
-    /// Has what is due read, and nothing when nothing is.
-    pub fn due(&self) {
+    fn due_for(&self, ids: impl Iterator<Item = &'static str>) {
         let now = self.app.now();
         let sources: Vec<&'static str> = {
             let held = self.app.bench_page.held();
-            Self::ids().filter(|id| held.states.get(*id).is_none_or(|state| !state.loading && state.tried.due(now))).collect()
+            ids.filter(|id| held.states.get(*id).is_none_or(|state| !state.loading && state.tried.due(now))).collect()
         };
-        if sources.is_empty() && !self.names_due(now) {
+        if sources.is_empty() && self.app.bench_page.held().pending_cards.is_none() {
             return;
         }
         if let Err(words) = self.read(sources.into_iter()) {
@@ -76,42 +62,23 @@ impl<'app> BenchRefresh<'app> {
         }
     }
 
-    /// Whether a model has something read though no source is due: a card its name waits for, or the index.
-    fn names_due(&self, now: f64) -> bool {
-        let ours = OurModels::of(self.app).list();
-        let index = || QualityIndex::of(self.app).due(Self::names(self.app, &ours).iter().filter_map(BenchName::slug));
-        CardPass::due(self.app, &ours, now) || index()
-    }
-
-    /// Whose scores each of `models` bears, as the cards that came have it.
-    fn names(app: &App, models: &[OurModel]) -> Vec<BenchName> {
-        let cards = app.bench_page.cards.said();
-        let naming = Naming { memory: &app.bench, cards: &cards };
-        models.iter().map(|model| model.bench_name(&naming)).collect()
-    }
-
     /// Marks `sources` as being read, so that a state asked for right after says so, and starts a reading unless one runs: that one takes
     /// them then.
-    fn read(&self, sources: impl Iterator<Item = &'static str>) -> Result<Vec<&'static str>, String> {
-        let (marked, runs) = self.mark(sources);
+    fn read(&self, sources: impl Iterator<Item = &'static str>) -> Result<(), String> {
+        let runs = self.mark(sources);
         if !runs {
             self.start()?;
         }
-        Ok(marked)
+        Ok(())
     }
 
-    /// Those of `sources` that were not marked yet, and whether a reading was running.
-    fn mark(&self, sources: impl Iterator<Item = &'static str>) -> (Vec<&'static str>, bool) {
+    /// Mark the sources pending and return whether a thread is already draining the queue.
+    fn mark(&self, sources: impl Iterator<Item = &'static str>) -> bool {
         let mut held = self.app.bench_page.held();
-        let mut marked = Vec::new();
         for id in sources {
-            let state = held.states.entry(id.to_string()).or_default();
-            if !state.loading {
-                state.loading = true;
-                marked.push(id);
-            }
+            held.states.entry(id.to_string()).or_default().loading = true;
         }
-        (marked, std::mem::replace(&mut held.reading, true))
+        std::mem::replace(&mut held.reading, true)
     }
 
     fn start(&self) -> Result<(), String> {
@@ -127,14 +94,30 @@ impl<'app> BenchRefresh<'app> {
     /// The thread's work. A failure is the source's own state; it never takes another source's reading away.
     fn run(app: &Arc<App>, pace: Pace) {
         let mut turn = Turn { app, over: false };
-        let ours = OurModels::of(app).list();
-        CardPass { app, pace }.read(&ours);
-        while let Some((id, read)) = turn.next() {
-            turn.put(id, read(app));
+        let cards = CardPass { app, pace };
+        while let Some(work) = turn.next() {
+            match work {
+                Work::Cards(models) => {
+                    cards.read(&models);
+                    app.bench_page.held().cards_loading = false;
+                }
+                Work::Source(id, read) => turn.put(id, read(app)),
+                Work::Columns => {
+                    QualityIndex::of(app).read_columns();
+                    if let Some(state) = app.bench_page.held().states.get_mut(QualityIndex::ID) {
+                        state.loading = false;
+                    }
+                }
+            }
         }
-        QualityIndex::of(app).read(Self::names(app, &ours).iter().filter_map(BenchName::slug));
-        OpenLeaderboard::of(app).ensure();
     }
+}
+
+/// The index list has its own disk cache and retry time, but shares the turn and its cancellation.
+enum Work {
+    Cards(Vec<OurModel>),
+    Source(&'static str, Reader),
+    Columns,
 }
 
 /// The one reading's turn. It ends when no source waits any more, and is let go when its thread breaks off or never starts: the sources
@@ -146,18 +129,26 @@ struct Turn<'app> {
 
 impl Turn<'_> {
     /// The next source that waits. When none does the turn ends in the same breath: what is asked for after that starts a reading of its own.
-    fn next(&mut self) -> Option<(&'static str, Reader)> {
+    fn next(&mut self) -> Option<Work> {
         let mut held = self.app.bench_page.held();
-        let next = BenchRefresh::SOURCES.into_iter().find(|(id, _)| held.states.get(*id).is_some_and(|state| state.loading));
-        if next.is_none() {
-            held.reading = false;
-            self.over = true;
+        if let Some(models) = held.pending_cards.take() {
+            held.cards_loading = true;
+            return Some(Work::Cards(models));
         }
-        next
+        let next = BenchRefresh::SOURCES.into_iter().find(|(id, _)| held.states.get(*id).is_some_and(|state| state.loading));
+        if let Some((id, read)) = next {
+            return Some(Work::Source(id, read));
+        }
+        if held.states.get(QualityIndex::ID).is_some_and(|s| s.loading) {
+            return Some(Work::Columns);
+        }
+        held.reading = false;
+        self.over = true;
+        None
     }
 
     /// Puts down what came of a source.
-    fn put(&self, id: &str, came: Result<Reading, Shortfall>) {
+    fn put(&self, id: &str, came: Result<Reading, String>) {
         let now = self.app.now();
         self.app.bench_page.held().states.entry(id.to_string()).or_default().came(came, now);
     }
@@ -175,6 +166,8 @@ impl Drop for Turn<'_> {
         }
         let mut held = self.app.bench_page.held();
         held.reading = false;
+        held.pending_cards = None;
+        held.cards_loading = false;
         held.states.values_mut().for_each(|state| state.loading = false);
     }
 }

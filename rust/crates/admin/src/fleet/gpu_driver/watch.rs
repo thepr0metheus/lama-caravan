@@ -1,7 +1,7 @@
 //! The watcher of the drivers: every six hours it looks at each machine whose switch says so, and installs a newer version of the driver it has where the
 //! second switch says so too (`DriverSwitches`).
 
-use super::machine::{BegunInstall, InstallStands, MachineDriver};
+use super::machine::{BegunInstall, InstallStands, MachineDriver, StandingOffer};
 use super::offers::DriverOffers;
 use super::switches::DriverSwitches;
 use crate::app::App;
@@ -22,6 +22,9 @@ impl<'app> DriverWatch<'app> {
     const INSTALL_REST: Duration = Duration::from_secs(10);
     /// How long the end of an install is waited for, in seconds: one that builds its kernel module takes minutes.
     const INSTALL_MOST: f64 = 3600.0;
+    /// How long a machine is asked for an install whose answer was lost, in seconds: its scout reads the packages before it begins, a minute and a half by its
+    /// tools' own limits.
+    const ANSWER_MOST: f64 = 120.0;
 
     /// The watcher of `app`.
     pub fn of(app: &'app App) -> Self {
@@ -74,15 +77,34 @@ impl<'app> DriverWatch<'app> {
         if !switches.installs() {
             return Ok(None);
         }
-        let begun = standing.install()?;
+        let begun = self.begun(host_id, standing)?;
         Log::line(&format!("[gpu-driver] {host_id}: {package} {version} installs, by the machine's own switch"));
         let version = self.end_of(host_id, &begun)?;
         switches.installed(&package, &version, self.app.now_whole());
         Ok(Some(format!("{package} {version}")))
     }
 
-    /// The version machine `host_id` has once the install `begun` is over. A machine that does not answer for a while may still install, so that is no end. The
-    /// machine is looked up each time: one that left the caravan is asked no more, and one with a new address is asked there.
+    /// The install of `standing`, begun. Its answer may be lost and the install run all the same: the machine is asked for it then, and never to install once
+    /// more. `standing` is held as long, so a press that comes meanwhile begins no other install, which nobody could tell from this one.
+    fn begun(&self, host_id: &str, standing: StandingOffer<'_, '_>) -> Result<BegunInstall, AppError> {
+        let lost = match standing.install() {
+            Err(refused) if ScoutCall::unanswered(&refused) => refused,
+            said => return said,
+        };
+        let clock = &self.app.clock;
+        let until = clock.monotonic() + Self::ANSWER_MOST;
+        while clock.monotonic() < until {
+            if let Ok(Some(begun)) = MachineDriver::of(self.app, host_id)?.begun(&standing) {
+                return Ok(begun);
+            }
+            clock.sleep(Self::INSTALL_REST);
+        }
+        Err(lost)
+    }
+
+    /// The version machine `host_id` has once the install `begun` is over. A machine that does not answer for a while may still install, so that is no end, and
+    /// neither is a scout that started anew and remembers none, nor another machine that answers at the address: what that one says is not taken (`ScoutCall`).
+    /// The machine is looked up each time: one that left the caravan is asked no more, and one that reported a new address is asked there.
     fn end_of(&self, host_id: &str, begun: &BegunInstall) -> Result<String, AppError> {
         let clock = &self.app.clock;
         let until = clock.monotonic() + Self::INSTALL_MOST;
@@ -90,8 +112,7 @@ impl<'app> DriverWatch<'app> {
             match MachineDriver::of(self.app, host_id)?.how(begun) {
                 Ok(InstallStands::Done(version)) => return Ok(version),
                 Ok(InstallStands::Failed(why)) => return Err(AppError::new(format!("{host_id}: the install {why}"))),
-                Err(error) if ScoutCall::wrong_machine(&error) => return Err(error),
-                Ok(InstallStands::Runs) | Err(_) => clock.sleep(Self::INSTALL_REST),
+                Ok(InstallStands::Runs | InstallStands::Unknown) | Err(_) => clock.sleep(Self::INSTALL_REST),
             }
         }
         Err(AppError::new(format!("{host_id}: the end of the install was not heard in an hour")))

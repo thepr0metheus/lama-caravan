@@ -107,11 +107,30 @@ fn the_last_install_is_kept_when_the_machine_says_it_has_it() {
     assert_eq!(stand.switches("alpha")["lastInstall"], last);
 }
 
-/// An install that was begun and brought nothing is no last install: the one of before stays. Its code is no word to go by alone, and an install a person began
-/// right after it is not the watcher's.
+/// `apt` goes by the lists of the moment it installs, and they may have moved on since the look: the version that is kept is the one the machine has then.
+#[test]
+fn the_last_install_is_the_version_the_machine_has_and_not_the_one_it_was_offered() {
+    let stand = DriverStand::new("driver-watch-later");
+    let ends = Ends::With("nvidia-driver-700-open", "700.30.03-0ubuntu1");
+    let alpha = Scout::at(&stand, "Alpha", Says { ends_after: Some(1), ends, ..Says::whole() });
+    assert_eq!(stand.driver("alpha")["offers"][0]["version"], "700.20.02-0ubuntu1");
+    stand.switch("alpha", true, true);
+    DriverWatch::of(&stand.app).pass();
+    let last = json!({"package": "nvidia-driver-700-open", "version": "700.30.03-0ubuntu1", "at": 1_000_010});
+    assert_eq!((alpha.installs().len(), &stand.switches("alpha")["lastInstall"]), (1, &last));
+}
+
+/// An install that was begun and brought nothing is no last install: the one of before stays. Its code is no word to go by alone, and another package is not the
+/// one that was asked for. An install a person began right after it is not the watcher's, neither while it runs nor once it brought the same package.
 #[test]
 fn an_install_that_brought_nothing_is_no_last_install() {
-    let ends = [("failed", Ends::Badly(100)), ("nothing", Ends::Badly(0)), ("replaced", Ends::Replaced)];
+    let ends = [
+        ("failed", Ends::Badly(100)),
+        ("nothing", Ends::Badly(0)),
+        ("replaced", Ends::Replaced { over: false }),
+        ("replaced-over", Ends::Replaced { over: true }),
+        ("another", Ends::With("nvidia-driver-710-open", "710.05.01-0ubuntu1")),
+    ];
     for (name, ends) in ends {
         let stand = DriverStand::new(&format!("driver-watch-{name}"));
         let before = json!({"package": "nvidia-driver-700-open", "version": "700.10.01-0ubuntu1", "at": 900_000});
@@ -125,12 +144,26 @@ fn an_install_that_brought_nothing_is_no_last_install() {
     }
 }
 
+/// A version with an epoch (`1:`) is offered in place of one without, and the install brought nothing. The driver of before is not taken for it, though its first
+/// number is higher than the epoch.
+#[test]
+fn the_driver_of_before_is_not_taken_for_an_offered_one_with_an_epoch() {
+    let stand = DriverStand::new("driver-watch-epoch");
+    let mut says = Says { ends_after: Some(1), ends: Ends::Badly(0), ..Says::whole() };
+    says.facts["available"] = json!([Says::row("nvidia-driver-700-open", "1:700.20.02-0ubuntu1")]);
+    let alpha = Scout::at(&stand, "Alpha", says);
+    stand.switch("alpha", true, true);
+    DriverWatch::of(&stand.app).pass();
+    assert_eq!(alpha.installs(), ["nvidia-driver-700-open"], "it is a newer version, by its epoch");
+    assert_eq!(stand.switches("alpha")["lastInstall"], Value::Null);
+}
+
 /// A machine that installs may not answer for a while, and its scout may start anew and remember no install. Neither is the end, and neither is a failure:
 /// the machine has the package.
 #[test]
 fn an_install_is_followed_over_a_silence_and_a_scout_that_started_anew() {
     let stand = DriverStand::new("driver-watch-silence");
-    let says = Says { silent: 2, ends_after: Some(1), ends: Ends::Forgotten, ..Says::whole() };
+    let says = Says { silent: 2, ends_after: Some(1), ends: Ends::Forgotten(0), ..Says::whole() };
     let _alpha = Scout::at(&stand, "Alpha", says);
     stand.switch("alpha", true, true);
     DriverWatch::of(&stand.app).pass();
@@ -138,22 +171,103 @@ fn an_install_is_followed_over_a_silence_and_a_scout_that_started_anew() {
     assert_eq!(stand.switches("alpha")["lastInstall"], last);
 }
 
-/// The next pass waits for the end of an install, so an end nobody hears is not waited for without a limit.
+/// The machine began the install, and its answer was lost. It is asked for it, and never to install once more. Its scout reads the packages first, so for a while
+/// it tells of the install of before: that one is not taken for this one, though it is of the same package.
 #[test]
-fn an_install_whose_end_is_not_heard_is_left_after_an_hour() {
-    let stand = DriverStand::new("driver-watch-endless");
-    let alpha = Scout::at(&stand, "Alpha", Says::whole());
+fn an_install_whose_answer_was_lost_is_followed_all_the_same() {
+    let stand = DriverStand::new("driver-watch-unheard");
+    let mut says = Says { unheard: Some((3, "nvidia-driver-700-open")), ends_after: Some(1), ..Says::whole() };
+    says.job = Says::started(900, "nvidia-driver-700-open");
+    says.ended(0);
+    let alpha = Scout::at(&stand, "Alpha", says);
     stand.switch("alpha", true, true);
     DriverWatch::of(&stand.app).pass();
-    assert_eq!((alpha.installs().len(), &stand.switches("alpha")["lastInstall"]), (1, &Value::Null));
-    assert_eq!(stand.app.now_whole(), 1_003_600);
+    let last = json!({"package": "nvidia-driver-700-open", "version": "700.20.02-0ubuntu1", "at": 1_000_030});
+    assert_eq!(stand.switches("alpha")["lastInstall"], last);
+    assert_eq!(alpha.requests(), 1);
 }
 
-/// A different scout answering the last look is a refusal, not a silence to wait out.
+/// The request may have been lost on its way, and then nothing is installed; and an install of another package is somebody else's. The machine is asked for two
+/// minutes: its scout may take most of them to begin.
 #[test]
-fn a_different_machine_cannot_confirm_an_install_or_keep_the_watcher_waiting() {
+fn an_install_nobody_heard_of_in_two_minutes_was_not_begun() {
+    for (name, unheard) in [("lost", (usize::MAX, "nvidia-driver-700-open")), ("other", (0, "nvidia-driver-710-open"))] {
+        let stand = DriverStand::new(&format!("driver-watch-unheard-{name}"));
+        let says = Says { unheard: Some(unheard), ends_after: Some(0), ..Says::whole() };
+        let alpha = Scout::at(&stand, "Alpha", says);
+        stand.switch("alpha", true, true);
+        DriverWatch::of(&stand.app).pass();
+        assert_eq!((alpha.requests(), &stand.switches("alpha")["lastInstall"]), (1, &Value::Null), "{name}");
+        assert_eq!(stand.app.now_whole(), 1_000_120, "{name}");
+    }
+}
+
+/// While nobody knows whether an install began, a press on the page begins no other one: the two could not be told apart.
+#[test]
+fn a_press_begins_nothing_while_a_machine_is_asked_for_an_install_whose_answer_was_lost() {
+    let stand = DriverStand::new("driver-watch-unheard-press");
+    let says = Says {
+        unheard: Some((0, "nvidia-driver-700-open")),
+        held_unheard: true,
+        held_from: usize::MAX,
+        ends_after: Some(0),
+        ..Says::whole()
+    };
+    let alpha = Scout::at(&stand, "Alpha", says);
+    stand.switch("alpha", true, true);
+    let (status, said) = std::thread::scope(|scope| {
+        let held = alpha.hold.lock().unwrap();
+        scope.spawn(|| DriverWatch::of(&stand.app).pass());
+        alpha.wait_until("a question about the install whose answer was lost", |scout| {
+            let asked = scout.stand_in.targets();
+            asked
+                .iter()
+                .skip_while(|path| *path != "/api/host/driver/install")
+                .any(|path| path == "/api/host/driver/install-status")
+        });
+        let press = stand.update("alpha", "nvidia-driver-700-open", "700.20.02-0ubuntu1");
+        drop(held);
+        press
+    });
+    assert_eq!((status, &said["key"]), (409, &json!("driverInstallRuns")), "{said}");
+    assert_eq!(alpha.requests(), 1);
+    assert_eq!(stand.switches("alpha")["lastInstall"]["version"], "700.20.02-0ubuntu1");
+}
+
+/// The scout starts anew in the middle of an install, and `apt` goes on without it. The empty record it has then is a silence and no end: the machine is asked
+/// on, and the moment it has the package is kept.
+#[test]
+fn a_scout_that_started_anew_in_the_middle_of_an_install_is_no_end_of_it() {
+    let stand = DriverStand::new("driver-watch-anew");
+    let alpha = Scout::at(&stand, "Alpha", Says { ends_after: Some(1), ends: Ends::Forgotten(3), ..Says::whole() });
+    stand.switch("alpha", true, true);
+    DriverWatch::of(&stand.app).pass();
+    let last = json!({"package": "nvidia-driver-700-open", "version": "700.20.02-0ubuntu1", "at": 1_000_040});
+    assert_eq!(stand.switches("alpha")["lastInstall"], last);
+    assert_eq!(alpha.installs(), ["nvidia-driver-700-open"], "negative: it was not asked for once more");
+}
+
+/// The next pass waits for the end of an install, so an end nobody hears is not waited for without a limit: neither of an install that runs, nor of one its
+/// scout remembers no more.
+#[test]
+fn an_install_whose_end_is_not_heard_is_left_after_an_hour() {
+    let forgotten = Says { checked: true, ends_after: Some(1), ends: Ends::Forgotten(usize::MAX), ..Says::whole() };
+    for (name, says) in [("runs", Says::whole()), ("forgotten", forgotten)] {
+        let stand = DriverStand::new(&format!("driver-watch-endless-{name}"));
+        let alpha = Scout::at(&stand, "Alpha", says);
+        stand.switch("alpha", true, true);
+        DriverWatch::of(&stand.app).pass();
+        assert_eq!((alpha.installs().len(), &stand.switches("alpha")["lastInstall"]), (1, &Value::Null), "{name}");
+        assert_eq!(stand.app.now_whole(), 1_003_600, "{name}");
+    }
+}
+
+/// Another machine answers at the address while the install is followed. Whatever it says of its own install and its own driver is not this machine's, though the two
+/// have the same card and the same package: nothing is kept by it, for as long as it is asked.
+#[test]
+fn another_machine_at_the_address_confirms_no_install() {
     let stand = DriverStand::new("driver-watch-other");
-    let alpha = Scout::at(&stand, "Alpha", Says { held_from: 3, ends_after: Some(0), ..Says::whole() });
+    let alpha = Scout::at(&stand, "Alpha", Says { held_from: 3, checked: true, ends_after: Some(0), ..Says::whole() });
     stand.switch("alpha", true, true);
     std::thread::scope(|scope| {
         let held = alpha.hold.lock().unwrap();
@@ -164,10 +278,34 @@ fn a_different_machine_cannot_confirm_an_install_or_keep_the_watcher_waiting() {
     });
     assert_eq!(alpha.installs(), ["nvidia-driver-700-open"]);
     assert_eq!(stand.switches("alpha")["lastInstall"], Value::Null);
-    assert_eq!(stand.app.now_whole(), 1_000_000, "the refusal ends the watch immediately");
+    assert_eq!(stand.app.now_whole(), 1_003_600, "it may come back, and is asked for as long as an install may last");
 }
 
-/// A machine leaves the caravan while its install is followed: it is asked no more, and nothing is written of it.
+/// The machine has a new address by the end of its install, and another one has the old. Its next report says where it is, and it is asked there: the driver is on
+/// it, and its last install is kept.
+#[test]
+fn a_machine_with_a_new_address_is_asked_there_how_its_install_ended() {
+    let stand = DriverStand::new("driver-watch-moved");
+    let before = Scout::at(&stand, "Alpha", Says { held_from: 3, ends_after: Some(0), ..Says::whole() });
+    stand.switch("alpha", true, true);
+    let moved = std::thread::scope(|scope| {
+        let held = before.hold.lock().unwrap();
+        scope.spawn(|| DriverWatch::of(&stand.app).pass());
+        // Two looks before the install, and the one at its end.
+        before.wait_for_looks(3);
+        let mut says = Says { job: Says::started(1_000, "nvidia-driver-700-open"), ..Says::whole() };
+        says.installed("nvidia-driver-700-open");
+        let moved = Scout::at(&stand, "Alpha", says);
+        before.say(|says| says.taken_by = Some("Bravo"));
+        drop(held);
+        moved
+    });
+    let last = json!({"package": "nvidia-driver-700-open", "version": "700.20.02-0ubuntu1", "at": 1_000_010});
+    assert_eq!(stand.switches("alpha")["lastInstall"], last);
+    assert_eq!((before.requests(), moved.requests()), (1, 0), "negative: it is asked how it stands, and not to install again");
+}
+
+/// A machine leaves the caravan while its install is followed: it is asked no more, though it would answer, and nothing is written of it.
 #[test]
 fn a_machine_that_leaves_during_its_install_is_followed_no_more() {
     let stand = DriverStand::new("driver-watch-left");
@@ -178,14 +316,17 @@ fn a_machine_that_leaves_during_its_install_is_followed_no_more() {
         scope.spawn(|| DriverWatch::of(&stand.app).pass());
         // Two looks before the install, and the one at its end.
         alpha.wait_for_looks(3);
-        let (status, said) =
-            stand.call(&stand.admin, "POST", "/api/topology/scout/disconnect", Some(&json!({"hostId": "alpha"})));
-        assert_eq!(status, 200, "{said}");
-        alpha.say(|says| says.taken_by = Some("Bravo"));
+        stand.remove("alpha");
+        // The look under way ends in one silence, which is no end of an install: the machine would be asked again, and would say that it has the package.
+        alpha.say(|says| {
+            says.job = Says::started(1_000, "nvidia-driver-700-open");
+            says.silent = 1;
+        });
         drop(held);
     });
+    assert_eq!(alpha.looks(), 3, "it was looked at no more");
     assert_eq!(stand.kept(), json!({"hosts": {}}));
-    assert_eq!(stand.app.now_whole(), 1_000_000, "the other machine answered, so no retry was needed");
+    assert_eq!(stand.app.now_whole(), 1_000_010, "the next question is not asked");
 }
 
 /// A machine that refuses an install has none: what runs there already was begun by somebody else.

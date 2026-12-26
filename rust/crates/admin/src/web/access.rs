@@ -69,7 +69,7 @@ impl RouteAccess {
     ];
     const AGENT_ADMIN: [(&'static str, &'static str); 3] =
         [("GET", "/api/auth/agents"), ("POST", "/api/auth/agents"), ("GET", "/api/auth/agent-audit")];
-    const AGENT: [(&'static str, &'static str); 34] = [
+    const AGENT: [(&'static str, &'static str); 38] = [
         ("GET", "/api/agent/me"),
         ("POST", "/api/agent/access-check"),
         ("GET", "/api/agent/aliases/find"),
@@ -79,6 +79,10 @@ impl RouteAccess {
         ("POST", "/api/agent/engine-ids/adapter/save"),
         ("POST", "/api/agent/engine-ids/adapter/review"),
         ("POST", "/api/agent/engine-ids/adapter/revert"),
+        ("GET", "/api/agent/nominations"),
+        ("POST", "/api/agent/nominations/save"),
+        ("POST", "/api/agent/nominations/tasks"),
+        ("POST", "/api/agent/nominations/results"),
         ("GET", "/api/agent/weight-endings"),
         ("POST", "/api/agent/weight-endings/save"),
         ("GET", "/api/agent/model-fits"),
@@ -108,7 +112,7 @@ impl RouteAccess {
     /// The POSTs that edit nothing: the ways out of an account, the settings file taken and loaded, the questions that are a POST because they
     /// carry a body or start a reading of other sites, and the stop of a move, whose source is where it was but when a restart broke the move off
     /// while it was putting the source away. They answer while the settings are unread (`edits`).
-    const NO_EDIT_POST: [&'static str; 29] = [
+    const NO_EDIT_POST: [&'static str; 28] = [
         "/api/auth/logout",
         "/api/auth/sessions/revoke",
         "/api/settings/export",
@@ -122,7 +126,6 @@ impl RouteAccess {
         "/api/aliases/basis",
         "/api/aliases/preview",
         "/api/aliases/role/preview",
-        "/api/benchmarks/page/refresh",
         "/api/cell-ram-plan",
         "/api/cell-talk",
         "/api/cell-talk/message",

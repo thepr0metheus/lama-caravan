@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="/css/ui.css">
 <link rel="stylesheet" href="/css/cards.css">
 <link rel="stylesheet" href="/css/form.css">
-<link rel="stylesheet" href="/css/benchmarks.css">
+<link rel="stylesheet" href="/css/nominations.css">
 </head><body data-t-page="benchmarks" data-t-state="loading" aria-busy="true">
   <!-- header:begin — made by scripts/gen_header.py from its template; change the template, never one page -->
   <header class="topbar" data-t="header">
@@ -60,7 +60,8 @@
     </div>
   </header>
   <!-- header:end -->
-<main class="benchmarks-page" id="benchmarksRoot" data-t="benchmarks-page" aria-live="polite"></main>
+<main class="nom" id="nominations" data-t="nominations"></main>
+<dialog class="nom nom-dialog" id="nomWindow" aria-labelledby="nomTitle" data-t="nomination-dialog"></dialog>
 <div id="toast" role="status" data-t="app-toast"></div>
 <script>
   /* Inline ON PURPOSE, and it must stay inline. Every other line of this app
@@ -135,5 +136,5 @@
     setTimeout(fail, 20000);
   })();
   </script>
-<script type="module" src="/js/benchmarks-page.js"></script>
+<script type="module" src="/js/nominations-page.js"></script>
 </body></html>

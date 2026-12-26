@@ -11,7 +11,6 @@ mod agent_weights;
 pub mod aliases;
 pub mod asked;
 pub mod auth;
-pub mod benchmarks;
 pub mod cells;
 pub mod cloud;
 pub mod engine_ids;
@@ -62,7 +61,6 @@ impl AllRoutes {
             agent_weights::AgentWeightRoutes::ROUTES,
             health::HealthRoutes::ROUTES,
             pages::PageRoutes::ROUTES,
-            benchmarks::BenchRoutes::ROUTES,
             models::ModelRoutes::ROUTES,
             model_fits::ModelFitRoutes::ROUTES,
             model_fits::ModelFitRoutes::AGENT_ROUTES,
@@ -74,7 +72,9 @@ impl AllRoutes {
             engine_ids::EngineIdRoutes::ROUTES,
             engine_moves::EngineMoveRoutes::ROUTES,
             weight_endings::WeightEndingRoutes::ROUTES,
+            nominations::NominationRoutes::ROUTES,
             weight_endings::WeightEndingRoutes::AGENT_ROUTES,
+            nominations::NominationRoutes::AGENT_ROUTES,
             engine_installs::EngineInstallRoutes::ROUTES,
             cells::CellRoutes::ROUTES,
             on_demand::OnDemandRoutes::ROUTES,
@@ -92,6 +92,7 @@ impl AllRoutes {
     }
 }
 
+mod nominations;
 #[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 #[path = "unread_lists/tests.rs"]

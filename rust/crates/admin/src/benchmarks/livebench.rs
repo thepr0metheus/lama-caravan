@@ -20,7 +20,13 @@ impl<'app> LiveBench<'app> {
     /// The releases last seen in the bundle (2026-11-12); the fallback when it cannot be read.
     const KNOWN_RELEASES: [&'static str; 3] = ["20261106", "20261025", "20261014"];
     /// The categories whose scores the page carries, and the key each gives.
-    const CARRIED: [(&'static str, &'static str); 2] = [("long_agentic", "livebench_agentic"), ("coding", "livebench_coding")];
+    const CARRIED: [(&'static str, &'static str); 5] = [
+        ("reasoning", "livebench_reasoning"),
+        ("browser", "livebench_browser"),
+        ("research", "livebench_research"),
+        ("long_agentic", "livebench_agentic"),
+        ("coding", "livebench_coding"),
+    ];
 
     /// The view.
     pub fn of(app: &'app App) -> Self {
@@ -90,6 +96,9 @@ impl<'app> LiveBench<'app> {
         };
         if !header.iter().any(|said| said == "model") {
             return Err("no model column".to_string());
+        }
+        if Self::CARRIED.iter().all(|(column, _)| !header.iter().any(|name| name == column)) {
+            return Err("missing LiveBench category".to_string());
         }
         if release.len() != 8 {
             return Err("release is no date".to_string());

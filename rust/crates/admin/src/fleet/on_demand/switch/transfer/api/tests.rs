@@ -20,8 +20,8 @@ impl<'a> Panel<'a> {
         let sign = |role: &str| {
             let pass = "a-long-password";
             app.auth.create_user(role, pass, role, 1).unwrap();
-            let (id, _) = app.auth.verify_login(role, pass, "127.0.0.1", app.now()).unwrap();
-            let token = app.auth.create_session(id, "127.0.0.1", "test", app.now_whole()).unwrap();
+            let account = app.auth.verify_login(role, pass, "127.0.0.1", app.now()).unwrap();
+            let token = app.auth.open_session(&account, "127.0.0.1", "test", app.now_whole()).unwrap();
             format!("Cookie: caravan_session={token}\r\n")
         };
         Self { app, routes: AllRoutes::table().unwrap(), admin: sign("admin"), viewer: sign("viewer") }

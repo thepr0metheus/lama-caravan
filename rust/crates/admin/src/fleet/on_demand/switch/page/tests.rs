@@ -1391,8 +1391,8 @@ impl Page {
     fn signed(&self, role: &str) -> String {
         let (app, pass) = (&self.stand.app, "a-long-password");
         app.auth.create_user(role, pass, role, 1).unwrap();
-        let (id, _) = app.auth.verify_login(role, pass, "127.0.0.1", app.now()).unwrap();
-        format!("Cookie: caravan_session={}\r\n", app.auth.create_session(id, "127.0.0.1", "test", app.now_whole()).unwrap())
+        let account = app.auth.verify_login(role, pass, "127.0.0.1", app.now()).unwrap();
+        format!("Cookie: caravan_session={}\r\n", app.auth.open_session(&account, "127.0.0.1", "test", app.now_whole()).unwrap())
     }
 
     /// The status and the answer of a request through the session guard, the route table and the handler: a POST of `body`, else a GET.

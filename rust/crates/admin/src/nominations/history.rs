@@ -1,0 +1,216 @@
+//! Keep inverse edits private. Permanent removal also discards the inverses that could bring a question back.
+use super::{Book, Change};
+use rules::AppError;
+use serde_json::{Value, json};
+
+impl Change<'_> {
+    pub(super) fn category(&mut self, id: &str) {
+        if let Some(ids) = self.entry["categories"].as_array_mut()
+            && !ids.iter().any(|v| v == id)
+        {
+            ids.push(json!(id));
+        }
+    }
+
+    pub(super) fn put(&mut self, section: &str, id: &str, value: Value) -> Result<(), AppError> {
+        self.entry["before"][section][id] = self.book[section][id].clone();
+        Self::set(&mut self.book[section], id, value)
+    }
+
+    pub(super) fn put_mark(&mut self, p: &str, id: &str, value: Value) -> Result<(), AppError> {
+        self.entry["before"]["results"][p][id] = self.book["results"][p][id].clone();
+        Self::set(&mut self.book["results"][p], id, value)
+    }
+
+    fn set(rows: &mut Value, id: &str, value: Value) -> Result<(), AppError> {
+        if value.is_null() {
+            rows.as_object_mut().ok_or_else(Book::unavailable)?.shift_remove(id);
+        } else {
+            rows[id] = value
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish(mut self) -> Result<Value, AppError> {
+        if self.entry["before"] == json!({}) && self.entry["action"] != "delete" {
+            return Err(Self::bad("change"));
+        }
+        self.book["results"]
+            .as_object_mut()
+            .ok_or_else(Book::unavailable)?
+            .retain(|_, marks| !marks.as_object().is_some_and(|o| o.is_empty()));
+        let revision = self.entry["id"].clone();
+        self.book["revision"] = revision.clone();
+        let changes = self.book["changes"].as_array_mut().ok_or_else(Book::unavailable)?;
+        let answer = json!({"ok":true,"revision":revision,"change":Self::public(&self.entry),
+            "ids":self.entry["ids"],"participant":self.entry["participant"]});
+        changes.push(self.entry.take());
+        if changes.len() > 200 {
+            changes.remove(0);
+        }
+        Ok(answer)
+    }
+
+    pub(crate) fn public(change: &Value) -> Value {
+        let mut out = json!({});
+        for (k, v) in change.as_object().into_iter().flatten() {
+            if k != "before" {
+                out[k] = v.clone()
+            }
+        }
+        out
+    }
+
+    fn touches(c: &Value, task: &str) -> bool {
+        let patch = &c["before"];
+        patch["tasks"].get(task).is_some() || Book::rows(&patch["results"]).any(|m| m.get(task).is_some())
+    }
+
+    fn conflicts(first: &Value, later: &Value) -> bool {
+        let (a, b) = (&first["before"], &later["before"]);
+        for (id, old) in a["nominations"].as_object().into_iter().flatten() {
+            if b["nominations"].get(id).is_some() || (old.is_null() && Self::in_category(later, id)) {
+                return true;
+            }
+        }
+        for (id, _) in a["participants"].as_object().into_iter().flatten() {
+            if b["participants"].get(id).is_some() || b["results"].get(id).is_some() {
+                return true;
+            }
+        }
+        for (id, _) in a["tasks"].as_object().into_iter().flatten() {
+            if Self::touches(later, id) {
+                return true;
+            }
+        }
+        for (p, marks) in a["results"].as_object().into_iter().flatten() {
+            for (id, _) in marks.as_object().into_iter().flatten() {
+                if b["results"][p].get(id).is_some() || b["tasks"].get(id).is_some() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub(crate) fn in_category(c: &Value, id: &str) -> bool {
+        c["categories"].as_array().is_some_and(|ids| ids.iter().any(|v| v == id))
+    }
+
+    pub(super) fn undo(&mut self, b: &Value) -> Result<(), AppError> {
+        Self::fields(b, &["change", "revision"])?;
+        let changes = self.book["changes"].as_array().ok_or_else(Book::unavailable)?;
+        let start = changes.iter().position(|c| c["id"] == b["change"]).ok_or_else(|| Self::bad("change"))?;
+        let mut since = changes.iter().skip(start);
+        let c = since.next().filter(|c| c["action"] != "delete").ok_or_else(|| Self::bad("change"))?;
+        if let Some(later) = since.rev().find(|later| Self::conflicts(c, later)) {
+            let who = later["by"]["name"].as_str().or_else(|| later["by"]["user"].as_str()).ok_or_else(Book::unavailable)?;
+            let at = later["at"].to_string();
+            return Err(AppError::with_status(format!("Changed by {who} at {at}"), 409)
+                .said("nominationConflict", [("who", who.to_owned()), ("at", at)]));
+        }
+        self.entry["categories"] = c["categories"].clone();
+        self.entry["added"] = c["removed"].clone();
+        self.entry["removed"] = c["added"].clone();
+        self.entry["undone"] = b["change"].clone();
+        if let Some(p) = c.get("participant") {
+            self.entry["participant"] = p.clone();
+        }
+        let before = c["before"].clone();
+        for section in ["nominations", "tasks", "participants"] {
+            for (id, v) in before[section].as_object().into_iter().flatten() {
+                self.put(section, id, v.clone())?;
+            }
+        }
+        for (p, marks) in before["results"].as_object().into_iter().flatten() {
+            for (id, v) in marks.as_object().into_iter().flatten() {
+                self.put_mark(p, id, v.clone())?
+            }
+        }
+        Ok(())
+    }
+
+    /// A mixed batch must still block undo of an earlier mark on a surviving task.
+    fn forget(change: &mut Value, tasks: &[String], category: Option<&str>) -> bool {
+        let erased = |id: &str| tasks.iter().any(|task| task == id);
+        if let Some(ids) = change.get_mut("ids").and_then(Value::as_array_mut) {
+            ids.retain(|id| !id.as_str().is_some_and(erased));
+        }
+        if let Some(category) = category {
+            if let Some(categories) = change["categories"].as_array_mut() {
+                categories.retain(|id| id != category);
+            }
+            if let Some(rows) = change["before"].get_mut("nominations").and_then(Value::as_object_mut) {
+                rows.shift_remove(category);
+            }
+        }
+        let before = &mut change["before"];
+        if let Some(rows) = before.get_mut("tasks").and_then(Value::as_object_mut) {
+            rows.retain(|id, _| !erased(id));
+        }
+        if let Some(results) = before.get_mut("results").and_then(Value::as_object_mut) {
+            results.retain(|_, marks| {
+                if let Some(rows) = marks.as_object_mut() {
+                    rows.retain(|id, _| !erased(id));
+                    return !rows.is_empty();
+                }
+                true
+            });
+        }
+        if let Some(rows) = before.as_object_mut() {
+            rows.retain(|_, v| !v.as_object().is_some_and(|m| m.is_empty()));
+            if !rows.is_empty() {
+                return true;
+            }
+        }
+        change["action"] == "delete" && change["categories"].as_array().is_some_and(|ids| !ids.is_empty())
+    }
+
+    pub(super) fn delete(&mut self, b: &Value) -> Result<(), AppError> {
+        Self::fields(b, &["revision", "task", "nomination"])?;
+        let mut ids = Vec::new();
+        let (nom, whole) = match (b.get("task"), b.get("nomination")) {
+            (Some(Value::String(id)), None) => {
+                let t = &self.book["tasks"][id];
+                if t["removed"] != true {
+                    return Err(Self::bad("task"));
+                }
+                ids.push(id.clone());
+                (Self::word(t, "nomination", 120)?.to_owned(), false)
+            }
+            (None, Some(Value::String(id))) if id == "all" => {
+                return Err(AppError::new("The overall nomination can be hidden but not deleted")
+                    .said("nominationKeepAll", [] as [(&str, &str); 0]));
+            }
+            (None, Some(Value::String(id))) if self.book["nominations"][id].is_object() => {
+                // A reversed addition can live only in the inverse of that undo.
+                let history =
+                    self.book["changes"].as_array().into_iter().flatten().flat_map(|c| Book::rows(&c["before"]["tasks"]));
+                for t in Book::rows(&self.book["tasks"]).chain(history).filter(|t| t["nomination"] == *id) {
+                    ids.push(Self::word(t, "id", 120)?.to_owned());
+                }
+                ids.sort_unstable();
+                ids.dedup();
+                Self::set(&mut self.book["nominations"], id, Value::Null)?;
+                (id.clone(), true)
+            }
+            _ => return Err(Self::bad("delete")),
+        };
+        self.category(&nom);
+        // Tasks kept only for undo must be erased too, but they were already gone from the book.
+        self.entry["removed"] = json!(ids.iter().filter(|id| self.book["tasks"].get(id.as_str()).is_some()).count());
+        for id in &ids {
+            Self::set(&mut self.book["tasks"], id, Value::Null)?;
+            for marks in self.book["results"].as_object_mut().ok_or_else(Book::unavailable)?.values_mut() {
+                if let Some(o) = marks.as_object_mut() {
+                    o.shift_remove(id);
+                }
+            }
+        }
+        self.book["changes"]
+            .as_array_mut()
+            .ok_or_else(Book::unavailable)?
+            .retain_mut(|c| Self::forget(c, &ids, whole.then_some(nom.as_str())));
+        Ok(())
+    }
+}

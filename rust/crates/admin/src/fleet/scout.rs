@@ -137,7 +137,10 @@ impl<'app> ScoutCall<'app> {
     /// The one transport for a known machine, including reads and the identity question.
     fn ask(&self, path: &str, payload: Option<&Value>, timeout: u64) -> Result<(Value, bool), HttpError> {
         #[cfg(test)]
-        crate::tests::DocumentHeld::forbid("ScoutCall::ask");
+        {
+            crate::tests::DocumentHeld::forbid("ScoutCall::ask");
+            crate::tests::Asked::note(path, timeout);
+        }
         let mut fields = ScoutAuth::fields(self.app);
         fields.push((ScoutTarget::HEADER, Percent::encode(&self.host_id)));
         let (method, body, mark) = match payload {
@@ -164,7 +167,8 @@ impl<'app> ScoutCall<'app> {
         Self::wrong_machine(error) || Self::unanswered(error)
     }
 
-    /// An identity check timed out or returned no usable id. No order was sent.
+    /// The machine gave no answer. An identity check timed out or returned no usable id, and no order was sent; or the order itself got none, and may have run
+    /// all the same (`post_or_silent`, `post_keyed`).
     pub(super) fn unanswered(error: &AppError) -> bool {
         error.said.as_ref().is_some_and(|said| said.key == Self::SILENT)
     }

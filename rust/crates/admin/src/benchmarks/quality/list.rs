@@ -21,6 +21,7 @@ pub(super) struct Listed {
     name: String,
     /// The index of its best variant; `None` when the site has none of it.
     pub index: Option<f64>,
+    extra: Map<String, Value>,
 }
 
 impl Listed {
@@ -40,15 +41,61 @@ impl Listed {
                 continue;
             }
             let index = Values::number(found.get("intelligenceIndex"));
-            match list.iter_mut().find(|listed| listed.slug == slug) {
-                Some(listed) => listed.index = listed.index.into_iter().chain(index).reduce(f64::max),
-                None => list.push(Self { slug, name: memory.page_slug(&name), index }),
+            if let Some(listed) = list.iter_mut().find(|listed| listed.slug == slug) {
+                // Two variants without an index give no basis for choosing one. Keep every column of the winning row together.
+                if listed.index.is_none() && index.is_none() {
+                    listed.extra.clear();
+                } else if index > listed.index {
+                    listed.index = index;
+                    listed.extra.clear();
+                    listed.add(&found);
+                }
+            } else {
+                let mut listed = Self { slug, name: memory.page_slug(&name), index, extra: Map::new() };
+                listed.add(&found);
+                list.push(listed);
             }
         }
         if list.iter().all(|listed| listed.index.is_none()) {
             return Err("no model has an index on the site's list: the page is written otherwise now".to_string());
         }
         Ok(list)
+    }
+
+    const COLUMNS: [(&'static str, &'static str); 5] = [
+        ("aa_index", "intelligenceIndex"),
+        ("omniscience", "omniscience-non-hallucination"),
+        ("terminal41", "terminalbench-4-1"),
+        ("critpt", "critpt-v2-hard"),
+        ("automation", "automationbench-aa"),
+    ];
+
+    fn add(&mut self, row: &Value) {
+        for (key, column) in Self::COLUMNS {
+            let number = if key == "aa_index" {
+                Values::number(row.get(column))
+            } else {
+                Values::number(row.get("scores").and_then(|scores| scores.get(column))).map(|v| v * 100.0)
+            };
+            if let Some(n) = number {
+                self.extra.insert(key.into(), json!(Coerce::rounded(n, 2)));
+            }
+        }
+    }
+
+    fn columns(list: &[Self], out: &mut Map<String, Value>, now: f64) {
+        let unique: Vec<_> = list.iter().filter(|m| list.iter().filter(|t| t.name == m.name).count() == 1).collect();
+        for (key, _) in Self::COLUMNS {
+            let numbers: Map<String, Value> =
+                unique.iter().filter_map(|m| Some((m.name.clone(), m.extra.get(key)?.clone()))).collect();
+            if numbers.is_empty() {
+                let mut column = out.get(key).cloned().filter(Value::is_object).unwrap_or_else(|| json!({}));
+                Coerce::put(&mut column, "error", json!("missing_column"));
+                out.insert(key.into(), column);
+            } else {
+                out.insert(key.into(), json!({"at":now,"numbers":numbers}));
+            }
+        }
     }
 
     /// The scores of the list by the names they are looked up by. A name two models of the list share gives none: it does not say whose the
@@ -87,6 +134,7 @@ impl IndexMap {
         match came {
             Ok(list) => {
                 self.list.clone_from(list);
+                Listed::columns(list, &mut self.columns, now);
                 self.scores.extend(Listed::scores(list));
                 self.tried = Attempt::Came(now);
                 None
@@ -101,6 +149,27 @@ impl IndexMap {
 }
 
 impl QualityIndex<'_> {
+    pub(in crate::benchmarks) fn columns(&self) -> (Map<String, Value>, bool) {
+        let held = self.held();
+        (held.columns.clone(), !held.failure.is_empty())
+    }
+
+    /// Scores from an earlier release can outlive the list, or predate its columns entirely.
+    /// Every successful list has an index. Missing measurements keep their own earlier dates.
+    pub(in crate::benchmarks) fn columns_due(&self) -> bool {
+        let held = self.held();
+        let now = self.app.now();
+        let last = held.columns.get("aa_index").and_then(|v| v.get("at")).and_then(Value::as_f64);
+        held.asks(now)
+            && (last.is_none_or(|at| Attempt::Came(at).due(now))
+                || Listed::COLUMNS.iter().any(|(key, _)| !held.columns.contains_key(*key)))
+    }
+
+    pub(in crate::benchmarks) fn read_columns(&self) {
+        // listed records a failed attempt without discarding earlier numbers.
+        let _attempt = self.listed();
+    }
+
     const LIST: &'static str = "https://artificialanalysis.ai/leaderboards/models";
     const PAGE_TIMEOUT: u64 = 20;
     const BROWSER: &'static str =
@@ -137,12 +206,6 @@ impl QualityIndex<'_> {
         came
     }
 
-    /// Whether looking for `slugs` would have the site asked.
-    pub(in crate::benchmarks) fn due<'slug>(&self, slugs: impl Iterator<Item = &'slug str>) -> bool {
-        let (held, now) = (self.held(), self.app.now());
-        held.asks(now) && !held.unknown(slugs, now).is_empty()
-    }
-
     /// Has the list read when one of `slugs` is unknown, and notes those it has no score of. A list that did not come is no word of any model:
     /// whoever asks later has it read again. Whoever only looks at what is known waits for none of this.
     pub(in crate::benchmarks) fn read<'slug>(&self, slugs: impl Iterator<Item = &'slug str>) {
@@ -157,7 +220,7 @@ impl QualityIndex<'_> {
         }
         let mut held = self.held();
         for slug in unknown {
-            if !held.scores.contains_key(slug) {
+            if held.score(slug).is_none() {
                 held.misses.insert(slug.to_string(), now);
             }
         }

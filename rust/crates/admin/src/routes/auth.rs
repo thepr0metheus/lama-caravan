@@ -1,7 +1,7 @@
 //! Accounts, sessions and the fleet token: the pages and the routes.
 
 use crate::app::App;
-use crate::store::auth::AuthStore;
+use crate::store::auth::{AuthStore, ProvedAccount};
 use crate::web::{Exchange, Routes};
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
@@ -84,21 +84,21 @@ impl AuthRoutes {
     }
 
     /// A session for an account just proved, and the cookie that says it.
-    fn answer_session(app: &App, h: &mut Exchange<'_>, id: i64, name: &str) -> Result<(), AppError> {
+    fn answer_session(app: &App, h: &mut Exchange<'_>, account: &ProvedAccount) -> Result<(), AppError> {
         let ua = h.field_or_empty("User-Agent");
-        let token = app.auth.create_session(id, &h.client_address(), &ua, app.now_whole())?;
-        h.send_json_with(&json!({"ok": true, "user": name}), "Set-Cookie", AuthStore::cookie_header(&token, false));
+        let token = app.auth.open_session(account, &h.client_address(), &ua, app.now_whole())?;
+        h.send_json_with(&json!({"ok": true, "user": account.name()}), "Set-Cookie", AuthStore::cookie_header(&token, false));
         Ok(())
     }
 
     fn sign_in(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        let (id, name) = app.auth.verify_login(
+        let account = app.auth.verify_login(
             &Self::word(&body, "username"),
             &Self::word(&body, "password"),
             &h.client_address(),
             app.now(),
         )?;
-        Self::answer_session(app, h, id, &name)
+        Self::answer_session(app, h, &account)
     }
 
     fn first_account(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
@@ -108,8 +108,8 @@ impl AuthRoutes {
         let password = Self::word(&body, "password");
         let user = app.auth.create_user(&Self::word(&body, "username"), &password, "", app.now_whole())?;
         app.auth.fleet_token_ensure()?;
-        let (id, name) = app.auth.verify_login(&Coerce::text(user.get("username")), &password, &h.client_address(), app.now())?;
-        Self::answer_session(app, h, id, &name)
+        let account = app.auth.verify_login(&Coerce::text(user.get("username")), &password, &h.client_address(), app.now())?;
+        Self::answer_session(app, h, &account)
     }
 
     fn logout(app: &App, h: &mut Exchange<'_>, _body: Value) -> Result<(), AppError> {

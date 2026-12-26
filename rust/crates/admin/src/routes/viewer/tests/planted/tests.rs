@@ -59,6 +59,7 @@ impl Planted {
             }
         });
         Self::files(&door, now);
+        Self::nominations(&door, now);
         Self::group(&door, now);
         // A run of the cell no record knows: its machine names the first letters of its line, and what follows a slash there is no model's name.
         let ran = json!({"id": Self::STRANGER, "running": true, "pid": 41, "startedAt": now - 60, "modelPath": "run --pw a/zq7-run-of-a-stranger"});
@@ -74,6 +75,22 @@ impl Planted {
         };
         let asked_with = described["paths"].as_object().unwrap().iter().map(|(path, said)| (path.clone(), named(said))).collect();
         Self { door, asked_with, made }
+    }
+
+    fn nominations(door: &Door, now: i64) {
+        crate::nominations::Book::edit(&door.app.nominations, |book| {
+            let by = json!({"user":"admin"});
+            book["nominations"]["code"]["meaning"] = json!("Find sk-zq7-purpose in the sample.");
+            book["tasks"]["t1-1"] = json!({"id":"t1-1","nomination":"code","by":by,"at":now,
+                "title":"Check sk-zq7-title","text":"Read sk-zq7-question","answer":"Use sk-zq7-reference"});
+            book["participants"]["test-run"] = json!({"id":"test-run","name":"Blue sk-zq7-nickname",
+                "cell":Self::FIELDS,"file":"sk-zq7-folder/default/weight.gguf","engine":"river","passes":0,"thinking":null});
+            book["results"]["test-run"] = json!({"t1-1":{"mark":"yes","seconds":1,"version":"old","testedAt":"2026-01-02"}});
+            book["changes"] = json!([{"id":1,"by":by,"at":now,"categories":["code"],"action":"tasks","ids":["t1-1"]}]);
+            book["revision"] = json!(1);
+            Ok(Value::Null)
+        })
+        .unwrap();
     }
 
     /// What the owner wrote of a model and of an engine, with a key in it: a text keeps its words, so a key there is known by its first letters alone.

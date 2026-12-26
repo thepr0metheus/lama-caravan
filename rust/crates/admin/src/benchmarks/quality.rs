@@ -3,6 +3,7 @@
 
 use super::Benchmarks;
 use super::attempt::Attempt;
+use super::naming::Naming;
 use super::tables::BenchTables;
 use crate::app::App;
 use crate::common::misc::TtlCache;
@@ -32,6 +33,7 @@ struct IndexMap {
     read: bool,
     /// The site's list as it last came.
     list: Vec<Listed>,
+    columns: Map<String, Value>,
     /// The last time it was asked for.
     tried: Attempt,
     /// What it said when it did not come the last time; "" when it did.
@@ -41,7 +43,10 @@ struct IndexMap {
 impl IndexMap {
     /// The score of `slug`: the list's, or else the one written here of a reference model.
     fn score(&self, slug: &str) -> Option<Value> {
-        self.scores.get(slug).cloned().or_else(|| BenchTables::reference(slug).map(|score| json!(score)))
+        self.scores
+            .get(Naming::at_site(QualityIndex::ID, slug))
+            .cloned()
+            .or_else(|| BenchTables::reference(slug).map(|score| json!(score)))
     }
 
     /// Whether `slug` was looked for on the list lately, and had no score there.
@@ -158,7 +163,7 @@ impl<'app> QualityIndex<'app> {
     /// The index of a model of the hub, as the site's list has it now.
     pub(super) fn score_of(&self, model_id: &str) -> Option<f64> {
         let list = self.listed().ok()?;
-        Listed::scores(&list).get(&self.memory().slug(model_id, false)).and_then(Value::as_f64)
+        Listed::scores(&list).get(Naming::at_site(Self::ID, &self.memory().slug(model_id, false))).and_then(Value::as_f64)
     }
 
     fn frontier_held(&self) -> MutexGuard<'app, Option<(Vec<Value>, f64)>> {
@@ -218,6 +223,7 @@ impl<'app> QualityIndex<'app> {
         let mut scores = Coerce::fields(raw.get("scores").unwrap_or(&Value::Null));
         scores.retain(|slug, _| misses.is_some() || BenchTables::reference(slug).is_none());
         held.scores = scores;
+        held.columns = Coerce::fields(raw.get("columns").unwrap_or(&Value::Null));
         for (slug, when) in Coerce::fields(misses.unwrap_or(&Value::Null)) {
             if let Some(when) = Coerce::float(&when) {
                 held.misses.entry(slug).or_insert(when);
@@ -227,7 +233,9 @@ impl<'app> QualityIndex<'app> {
 
     fn save_map(&self, held: &IndexMap) {
         let misses: Map<String, Value> = held.misses.iter().map(|(slug, when)| (slug.clone(), json!(when))).collect();
-        let body = PythonJson::spaced_letters(&json!({"cached_at": self.app.now(), "scores": held.scores, Self::MISSES: misses}));
+        let body = PythonJson::spaced_letters(
+            &json!({"cached_at": self.app.now(), "scores": held.scores,"columns":held.columns, Self::MISSES: misses}),
+        );
         let path = &self.app.paths.aa_scores_cache;
         let made = path.parent().map_or(Ok(()), std::fs::create_dir_all);
         if let Err(error) = made.and_then(|()| AtomicFile::write(path, body.as_bytes())) {
@@ -256,16 +264,6 @@ impl<'app> QualityIndex<'app> {
             }
         }
         json!({"ok": true, "scores": result, "misses": bad})
-    }
-
-    /// Every score the site's list gave, by the name it is looked up by. None the /hf page keeps is newer: it takes them from the same list.
-    pub(super) fn known(&self) -> Map<String, Value> {
-        self.held().scores.clone()
-    }
-
-    /// Why the site's list did not come the last time; "" when it did, or was not asked for yet.
-    pub(super) fn failure(&self) -> String {
-        self.held().failure.clone()
     }
 }
 

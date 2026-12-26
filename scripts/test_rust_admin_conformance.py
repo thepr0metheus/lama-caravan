@@ -703,6 +703,10 @@ class Scenarios:
             for method in operations:
                 self.ask(name, method.upper(), path, {} if method == "post" else None)
         for method, path in (
+            # #777 replaced the three old public leaderboard operations.
+            ("GET", "/api/benchmarks/page"),
+            ("GET", "/api/benchmarks/page/status"),
+            ("POST", "/api/benchmarks/page/refresh"),
             ("POST", "/api/topology/client-llama/start"),
             ("POST", "/api/topology/client-llama/stop"),
             ("POST", "/api/param-bindings/put"),

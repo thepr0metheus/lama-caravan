@@ -3,23 +3,46 @@
 
 use rules::Coerce;
 use serde_json::{Value, json};
-use std::cmp::Ordering;
 
 /// The reading of one machine's facts.
 pub(super) struct DriverReading;
 
 impl DriverReading {
     /// A version as a list of numbers: "610.43.02" beats "595.84" part by part, not as a string.
-    pub(super) fn version_key(text: &str) -> Vec<u64> {
+    fn numbers(text: &str) -> Vec<u64> {
         let runs = text.split(|letter: char| !letter.is_ascii_digit()).filter(|run| !run.is_empty());
         let numbers: Vec<u64> = runs.filter_map(|run| run.parse().ok()).collect();
         if numbers.is_empty() { vec![0] } else { numbers }
     }
 
-    /// Just the driver's own version, without what Debian puts around it: an epoch before it (`1:`) and a revision after it.
+    /// Debian's epoch (`1:`), and the version after it. One that is not written is 0, as Debian has it.
+    fn parted(text: &str) -> (u64, &str) {
+        // absent-ok: what stands before the colon and is no number is no epoch.
+        text.split_once(':').map_or((0, text), |(epoch, version)| (epoch.parse().unwrap_or(0), version))
+    }
+
+    /// A version as `apt` orders those of one package: by the epoch, and then by the numbers after it.
+    pub(super) fn version_key(text: &str) -> (u64, Vec<u64>) {
+        let (epoch, version) = Self::parted(text);
+        (epoch, Self::numbers(version))
+    }
+
+    /// Just the driver's own version, without what Debian puts around it: an epoch before it and a revision after it.
     pub(super) fn driver_key(text: &str) -> Vec<u64> {
-        let own = text.split_once(':').map_or(text, |(_, after)| after);
-        Self::version_key(own.split('-').next().unwrap_or(own))
+        let (_, version) = Self::parted(text);
+        Self::numbers(version.split('-').next().unwrap_or(version))
+    }
+
+    /// Whether `row` is newer than `top`, the driver that is installed. Of one package `apt` decides, by the epoch first: it does not go back to a version without
+    /// one, however high its numbers. Every package counts its own epochs, so between two packages they say nothing. A driver whose own version is lower is no
+    /// newer one under any epoch.
+    pub(super) fn is_newer(row: &Value, top: &Value) -> bool {
+        let [version, had] = [row, top].map(|row| Coerce::text(row.get("version")));
+        let ((epoch, numbers), (had_epoch, had_numbers)) = (Self::version_key(&version), Self::version_key(&had));
+        if row.get("package") != top.get("package") {
+            return numbers > had_numbers;
+        }
+        (epoch, numbers) > (had_epoch, had_numbers) && Self::driver_key(&version) >= Self::driver_key(&had)
     }
 
     /// The newest candidate of the same flavor as what is installed.
@@ -40,9 +63,7 @@ impl DriverReading {
         let top = installed.first();
         let newest = Self::pick_newest(&available, top);
         let version = |row: &Value| Coerce::text(row.get("version"));
-        let update = newest.is_some_and(|newest| {
-            top.is_none_or(|top| Self::version_key(&version(newest)).cmp(&Self::version_key(&version(top))) == Ordering::Greater)
-        });
+        let update = newest.is_some_and(|newest| top.is_none_or(|top| Self::is_newer(newest, top)));
         let mut reboot =
             top.is_some_and(|top| !running.is_empty() && Self::driver_key(&version(top)) > Self::driver_key(&running));
         if top.is_some() && running.is_empty() && !running_error.is_empty() {
@@ -90,7 +111,42 @@ mod tests {
     fn a_version_compares_part_by_part() {
         assert!(DriverReading::version_key("610.43.02") > DriverReading::version_key("595.84"));
         assert!(DriverReading::driver_key("610.43.02-0ubuntu1") == DriverReading::driver_key("610.43.02"));
-        assert_eq!(DriverReading::version_key("x"), vec![0]);
+        assert_eq!(DriverReading::version_key("x"), (0, vec![0]));
+    }
+
+    /// Debian's epoch counts before every number of a version, and one that is not written is 0. `apt` goes by that within a package: it would have to go back
+    /// for a version without the epoch, and it does not. The numbers of an epoch are counted too: the tenth comes after the ninth.
+    #[test]
+    fn of_one_package_the_epoch_decides_first_and_never_brings_an_older_driver() {
+        let newer = |version: &str, had: &str| {
+            let row = |version: &str| json!({"package": "nvidia-driver-700-open", "version": version});
+            DriverReading::is_newer(&row(version), &row(had))
+        };
+        assert!(newer("700.20.02-0ubuntu1", "700.10.01-0ubuntu1"));
+        assert!(newer("1:700.20.02-0ubuntu1", "700.10.01-0ubuntu1"));
+        assert!(newer("2:700.20.02-0ubuntu1", "1:700.10.01-0ubuntu1"));
+        assert!(newer("10:700.20.02-0ubuntu1", "9:700.10.01-0ubuntu1"));
+        assert!(newer("1:700.10.01-0ubuntu1", "700.10.01-0ubuntu3"), "the same driver, packed anew");
+        for (version, had) in [
+            ("700.10.01-0ubuntu1", "1:700.20.02-0ubuntu1"),
+            ("700.30.03-0ubuntu1", "1:700.20.02-0ubuntu1"),
+            ("1:700.30.03-0ubuntu1", "2:700.20.02-0ubuntu1"),
+            ("1:700.20.02-0ubuntu1", "1:700.20.02-0ubuntu1"),
+            ("1:700.10.01-0ubuntu1", "700.20.02-0ubuntu1"),
+        ] {
+            assert!(!newer(version, had), "negative: {version} in place of {had}");
+        }
+    }
+
+    /// Two packages count their epochs apart: the one of the next series may have none yet.
+    #[test]
+    fn between_two_packages_the_epochs_say_nothing() {
+        let row = |package: &str, version: &str| json!({"package": package, "version": version});
+        let newer = |version: &str, had: &str| {
+            DriverReading::is_newer(&row("nvidia-driver-710-open", version), &row("nvidia-driver-700-open", had))
+        };
+        assert!(newer("710.05.01-0ubuntu1", "1:700.20.02-0ubuntu1"));
+        assert!(!newer("1:700.10.01-0ubuntu1", "700.20.02-0ubuntu1"), "negative: an epoch makes no driver newer");
     }
 
     #[test]
@@ -129,12 +185,15 @@ mod tests {
     /// Debian's epoch is a number of the packaging: nvidia-smi says the version that runs without it.
     #[test]
     fn an_epoch_is_no_part_of_the_driver_s_version() {
-        assert_eq!(DriverReading::driver_key("1:700.20.02-0ubuntu1"), vec![700, 20, 2]);
+        for epoch in ["", "0:", "1:", "2:", "10:"] {
+            assert_eq!(DriverReading::driver_key(&format!("{epoch}700.20.02-0ubuntu1")), vec![700, 20, 2], "{epoch:?}");
+        }
         let with = |installed: &str| {
             let facts = json!({"running": "700.10.01", "installed": [{"version": installed, "package": "p"}], "available": []});
             DriverReading::decided(&facts)["rebootForDriver"].clone()
         };
         assert_eq!(with("1:700.20.02-0ubuntu1"), true);
+        assert_eq!(with("2:700.20.02-0ubuntu1"), true);
         assert_eq!(with("1:700.10.01-0ubuntu1"), false, "negative: what is installed runs");
     }
 

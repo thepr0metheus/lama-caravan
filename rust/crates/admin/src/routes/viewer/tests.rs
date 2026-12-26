@@ -179,6 +179,7 @@ fn an_administrator_reads_every_secret_where_it_stands() {
         ("/api/engines/installed", "install-words source-password"),
         ("/api/launch-sets", "set-value"),
         ("/api/model-notes", "engine-note model-comment model-note model-params"),
+        ("/api/nominations", "folder nickname purpose question reference title"),
         ("/api/on-demand/groups", "group-failure group-history"),
         (
             "/api/settings/export",
@@ -214,14 +215,24 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
     for target in planted.addresses() {
         let path = target.split('?').next().unwrap();
         if ViewerSight::of(path, &Document::new()).is_some() {
-            let places = Door::moved("", &door.get(&admin, &target).1, &door.get(&viewer, &target).1);
+            let mut before = door.get(&admin, &target).1;
+            // The first read starts the sources. Compare the same finished reading for the two accounts.
+            if path == "/api/nominations" {
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                while before["sources"].as_object().unwrap().values().any(|row| row["loading"] == true) {
+                    assert!(std::time::Instant::now() < until, "the nomination sources did not settle");
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    before = door.get(&admin, &target).1;
+                }
+            }
+            let places = Door::moved("", &before, &door.get(&viewer, &target).1);
             lost.entry(path.to_string()).or_default().extend(places.into_iter().map(|(place, _)| place));
         }
     }
     // What the computer the test runs on does now moves by itself.
     let own = |place: &String| ["cpu.", "gpu.", "memory."].iter().any(|part| place.starts_with(part));
     lost.get_mut("/api/state").unwrap().retain(|place| !own(place));
-    let told: [(&str, &[&str]); 20] = [
+    let told: [(&str, &[&str]); 21] = [
         (
             "/api/agent-proxy-logs",
             &[
@@ -264,6 +275,17 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
         ("/api/gpu-driver/update-status", &[]),
         ("/api/launch-sets", &["sets.values.u-key"]),
         ("/api/machine-runs", &["runs.name"]),
+        (
+            "/api/nominations",
+            &[
+                "nominations.code.meaning",
+                "tasks.t1-1.title",
+                "tasks.t1-1.text",
+                "tasks.t1-1.answer",
+                "participants.test-run.name",
+                "participants.test-run.file",
+            ],
+        ),
         ("/api/model-notes", &["comments.maker", "notes.maker", "params.maker", "runners.note"]),
         ("/api/on-demand/groups", &["groups.cells.run.error", "groups.cells.waits.error", "groups.switch.history.error"]),
         ("/api/state", &["config.API_KEY", "config.EXTRA_ARGS"]),

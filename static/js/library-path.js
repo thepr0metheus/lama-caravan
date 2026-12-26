@@ -44,7 +44,8 @@ export class LibraryPath {
   }
 
   /** The build a path lies in: its quant's folder, of a path laid out as /hf lays it; "" for another. */
-  quant() {
+  quant({ allowFolder = false } = {}) {
+    if (allowFolder && this.parts.length === 3 && !/\.(gguf|bin|safetensors)$/i.test(this.parts[2])) return this.parts[2];
     return this.parts.length >= 4 ? this.parts[2] : "";
   }
 

@@ -56,7 +56,6 @@ LONG = {
                                                            "list, one field to a line, no branch and no loop",
     "rules/src/scope_ceiling.rs": "the ceiling of one cell's scope and the bound its machine draws for one more cell are one arithmetic over one figure: `weigh` weighs by the ceiling's own `need_room`, the ceiling is clamped by the bound's `highest_mib`, and the refusal and the interim log say one head sentence — cut the file in two and each half reaches into the other's private figures, and their tests read each other's numbers",
     "scout/src/process/cell_process.rs": "one process under one change-lock: `start`, `relaunch` and `stop` are the same child's three changes, each saying in place what it does with the machine's figures; the figures themselves already live apart in `bound.rs`",
-    "admin/src/benchmarks/benches.rs": "the catalogue's one table of benchmark rows: data and no logic, one row a benchmark in the page's order — cut in two, the order and the guard's reading of the table would span two tables (issue #336, the 30th row)",
     "admin/src/domain/runner/mod.rs": "what a runner is, in one file: the `Runner` trait, its `RunnerRow`, the `RunnerRegistry` that is the only list, and the unknown stand-in — one reason, the runner abstraction; the runners themselves already live apart, one to a file",
 }
 

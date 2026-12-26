@@ -1,8 +1,8 @@
 //! The cards behind the page: which are asked for and when, and what a hub that does not answer costs. The names are made up.
 
 use super::super::naming::Naming;
-use super::super::ours::{OurModel, OurModels};
-use super::super::page::tests::Stand;
+use super::super::ours::OurModel;
+use super::super::tests::Stand;
 use super::{CardPass, Pace};
 use crate::models::hf::CardBase;
 use crate::tests::{HandClock, StandIn};
@@ -20,7 +20,7 @@ fn no_sites() -> StandIn {
 }
 
 fn ours(stand: &Stand) -> Vec<OurModel> {
-    OurModels::of(&stand.app).list()
+    stand.files.iter().map(|file| OurModel::participant(file)).collect()
 }
 
 /// Reads the cards and waits for the last of them.
@@ -41,7 +41,7 @@ fn asked(stand: &Stand, past: usize) -> Vec<String> {
 fn slugs(stand: &Stand) -> Vec<Option<String>> {
     let cards = stand.app.bench_page.cards.said();
     let naming = Naming { memory: &stand.app.bench, cards: &cards };
-    ours(stand).iter().map(|model| model.bench_name(&naming).slug().map(str::to_string)).collect()
+    ours(stand).iter().map(|model| model.way(&naming).name.slug().map(str::to_string)).collect()
 }
 
 #[test]
@@ -89,6 +89,7 @@ fn a_card_that_did_not_come_is_no_card_without_a_label() {
         pass(&stand);
         assert_eq!(asked(&stand, before), ["packer/Otter-GGUF"], "{status} {body}: asked for again, and once");
         assert_eq!(of_packer(&stand), None, "{status} {body}");
+        clock.pass(600);
         assert_eq!(slugs(&stand), [Some("otter".to_string())], "{status} {body}: the folder keeps the name it had");
     }
     *says.lock().unwrap() = ("200 OK", r#"{"tags": ["base_model:quantized:acme/Otter-7B"]}"#.to_string());
@@ -145,4 +146,140 @@ fn a_card_that_comes_after_the_pass_is_kept_and_nobody_waited_for_it() {
     assert!(took < Duration::from_secs(6), "the pass waited {took:?} for an answer that was on its way");
     stand.quiet();
     assert_eq!(slugs(&stand), [Some("otter-7b".to_string())], "what came late is there for the next answer of the page");
+}
+
+#[test]
+fn nominations_wait_for_every_card_even_after_the_file_left_the_library() {
+    use serde_json::json;
+    let clock = HandClock::at(100_000);
+    let awake = Arc::new(AtomicBool::new(false));
+    let hub = Stand::silent("", &awake, |head| {
+        let tag = if head.contains("tuner/") {
+            "base_model:finetune:acme/Otter"
+        } else if head.contains("packer/") {
+            "base_model:quantized:acme/Otter"
+        } else if head.contains("lost/") {
+            return Stand::nothing(head);
+        } else {
+            return StandIn::answer("200 OK", "", PLAIN);
+        };
+        let data = json!({"tags":[tag],"cardData":{"base_model":["acme/Otter"]}});
+        StandIn::answer("200 OK", "", data.to_string().as_bytes())
+    });
+    let csv = "model,coding,reasoning,browser,long_agentic\nOtter,1,2,3,4\n";
+    let sites = Stand::sites(vec![("table.csv ", csv.to_string())]);
+    let stand = Stand::with_clock("nomination-cards", &[], hub, sites, clock.clone());
+    let app = &stand.app;
+    let mut page = json!({"nominations":{
+        "code":{"source":"livebench_coding"},"logic":{"source":"livebench_reasoning"},
+        "computer":{"source":"livebench_browser"},"finish":{"source":"livebench_agentic"},
+        "research":{"source":"livebench_research"}},"participants":{}});
+    let get = |page: &mut serde_json::Value| super::super::Benchmarks::of(app).nominations(page);
+    get(&mut page);
+    stand.quiet();
+    page["participants"] = json!({"copy":{"file":"Green/packer/file.gguf","passes":0},
+        "changed":{"file":"Otter/tuner/file.gguf","passes":0},"gone":{"file":"Otter/lost/file.gguf","passes":0,"buildGone":true}});
+    get(&mut page);
+    awake.store(true, Ordering::SeqCst);
+    for s in page["sources"].as_object().unwrap().values() {
+        assert_eq!(s["loading"], true);
+        assert_eq!(s["numbers"], json!({}));
+    }
+    stand.quiet();
+    get(&mut page);
+    let sources = &page["sources"];
+    for (column, value) in [("coding", 1.), ("reasoning", 2.), ("browser", 3.), ("agentic", 4.)] {
+        let source = &sources[format!("livebench_{column}")];
+        assert_eq!(source["numbers"], json!({"copy":value}), "{sources}");
+        assert_eq!(source["loading"], false);
+    }
+    assert_eq!(sources["livebench_research"]["error"], "missing_column");
+    assert_eq!(asked(&stand, 0), ["acme/Otter", "lost/Otter", "packer/Green", "tuner/Otter"]);
+    let live = || stand.outside.targets().iter().filter(|p| p.ends_with("table.csv")).count();
+    assert_eq!(live(), 1);
+    clock.pass(601);
+    get(&mut page);
+    stand.quiet();
+    assert_eq!(live(), 1);
+    assert_eq!(asked(&stand, 4), ["lost/Otter"]);
+    clock.pass(42600);
+    get(&mut page);
+    stand.quiet();
+    assert_eq!(live(), 2);
+}
+
+#[test]
+fn nominations_keep_the_last_card_during_a_refresh_and_after_failure() {
+    use serde_json::json;
+    let clock = HandClock::at(100_000);
+    let awake = Arc::new(AtomicBool::new(true));
+    let first = AtomicBool::new(true);
+    let hub = Stand::silent("", &awake, move |head| {
+        if head.contains("acme/") && first.swap(false, Ordering::SeqCst) {
+            StandIn::answer("200 OK", "", PLAIN)
+        } else {
+            Stand::nothing(head)
+        }
+    });
+    let sites = Stand::sites(vec![("table.csv ", "model,coding\nOtter,8\n".to_string())]);
+    let stand = Stand::with_clock("nomination-reread", &[], hub, sites, clock.clone());
+    let get = || {
+        let mut page = json!({"nominations":{"code":{"source":"livebench_coding"}},"participants":{
+            "known":{"file":"Otter/acme/file.gguf","passes":0},
+            "unknown":{"file":"Otter/lost/file.gguf","passes":0}}});
+        super::super::Benchmarks::of(&stand.app).nominations(&mut page);
+        page["sources"]["livebench_coding"].take()
+    };
+    get();
+    stand.quiet();
+    let numbers = json!({"known":8.0});
+    assert_eq!(get()["numbers"], numbers);
+    awake.store(false, Ordering::SeqCst);
+    clock.pass(43_201);
+    get();
+    Stand::until("both cards asked twice", || stand.hub.targets().len() == 4);
+    let during = get();
+    awake.store(true, Ordering::SeqCst);
+    stand.quiet();
+    assert_eq!(during["loading"], true);
+    assert_eq!(during["numbers"], numbers);
+    let after = get();
+    assert_eq!(after["loading"], false);
+    assert_eq!(after["numbers"], numbers);
+    clock.pass(599);
+    get();
+    stand.quiet();
+    assert!(asked(&stand, 4).is_empty());
+    clock.pass(1);
+    get();
+    stand.quiet();
+    assert_eq!(asked(&stand, 4), ["acme/Otter", "lost/Otter"]);
+}
+
+#[test]
+fn opening_nominations_twice_reads_only_the_two_participants_and_their_bases() {
+    use serde_json::json;
+    let library = ["Green/packer", "Blue/packer", "White/spare", "Orange/spare", "Red/spare"];
+    let hub = StandIn::table(vec![
+        Stand::card("packer/Green", &["base_model:quantized:acme/Otter"]),
+        Stand::card("packer/Blue", &["base_model:quantized:acme/Finch"]),
+        Stand::card("acme/Otter", &[]),
+        Stand::card("acme/Finch", &[]),
+    ]);
+    let stand = Stand::of("two-of-five", &library, hub, no_sites());
+    let mut page = json!({"nominations":{"code":{"source":"livebench_coding"}},"participants":{
+        "first":{"file":"Green/packer/model-q4.gguf","passes":0},"second":{"file":"Blue/packer/model-q4.gguf","passes":0}}});
+    let get = |page: &mut serde_json::Value| super::super::Benchmarks::of(&stand.app).nominations(page);
+    get(&mut page);
+    stand.quiet();
+    let outside = stand.outside.targets();
+    assert!(outside.iter().all(|site| !site.contains("open-llm-leaderboard")));
+    get(&mut page);
+    let held = stand.app.bench_page.held();
+    assert!(!held.reading && !held.cards_loading && held.pending_cards.is_none());
+    drop(held);
+    assert_eq!(page["sources"]["livebench_coding"]["loading"], false);
+    stand.quiet();
+    assert_eq!(stand.outside.targets(), outside);
+    assert_eq!(asked(&stand, 0), ["acme/Finch", "acme/Otter", "packer/Blue", "packer/Green"]);
 }

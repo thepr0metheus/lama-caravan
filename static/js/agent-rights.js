@@ -1,4 +1,4 @@
-// The rights of an agent as the page /system shows them (#768): the fourteen things an agent may do, in words, against the records the controller keeps. The page of before
+// The rights of an agent as the page /system shows them (#768): the things an agent may do, in words, against the records the controller keeps. The page of before
 // listed the records themselves — nineteen lines of card and assembly IDs for seven rights — and gave one at a time, so «read the aliases» took thirteen forms.
 //
 // No screen here: which rights there are and what each is limited by is the controller's own table (`actions` with their `fields`), so a right it names and this file does not
@@ -10,7 +10,7 @@ export class AgentRights {
   static GROUPS = [
     ["look", ["catalog.read", "params.read"]],
     ["settings", ["aliases.write", "sets.write", "engine_ids.write", "engine_ids.review", "weightEndings.write", "model_fits.write"]],
-    ["models", ["models.download"]],
+    ["models", ["models.download", "nominations.write", "nominations.results"]],
     ["assemblies", ["drafts.prepare", "assemblies.start", "assemblies.startAssigned", "assemblies.stop", "assemblies.restart"]],
     ["other", []],
   ];
@@ -19,6 +19,7 @@ export class AgentRights {
     "catalog.read": "agentActCatalog", "params.read": "agentActParams", "aliases.write": "agentActAliases", "sets.write": "agentActSets",
     "engine_ids.write": "agentActEngineIdsWrite", "engine_ids.review": "agentActEngineIdsReview", "weightEndings.write": "agentActWeightEndings", "model_fits.write": "agentActModelFitsWrite",
     "models.download": "agentActDownload", "drafts.prepare": "agentActDraft", "assemblies.start": "agentActStart", "assemblies.startAssigned": "agentActStartAssigned",
+    "nominations.write": "agentActNominations", "nominations.results": "agentActResults",
     "assemblies.stop": "agentActStop", "assemblies.restart": "agentActRestart",
     // No right names engines.install since #715: its word stays for the journal's old events, which are history.
     "engines.install": "agentActInstall",

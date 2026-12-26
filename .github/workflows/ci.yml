@@ -549,10 +549,8 @@ jobs:
           python3 scripts/test_quants_css.py
           # A quality band's one colour: five tokens, and the chip, the /quants scale and the launch's bars all take it only there (issue #210).
           python3 scripts/test_quant_scale_css.py
-          # The benchmarks page: the comparison rule, the charts' math, absence never a zero (issue #31).
-          python3 scripts/test_js_benchmarks_page.py
-          # The benchmarks catalogue: one Rust table, its words in all six languages (issue #31).
-          python3 scripts/check_bench_catalog.py
+          # Model nominations and editing (#777).
+          python3 scripts/test_js_nominations.py
           python3 scripts/test_board_cards_fit_css.py
           # The 24h cloud-error block is compact and unfolds on click: yellow while live, green once recovered (issue #9).
           python3 scripts/test_cloud_errors_css.py

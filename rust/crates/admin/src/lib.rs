@@ -36,3 +36,4 @@ pub mod web;
 
 /// The controller's version: the board shows it.
 pub const VERSION: &str = "2.2.0";
+mod nominations;

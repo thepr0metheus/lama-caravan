@@ -216,11 +216,17 @@ fn authors_of_one_folder_give_it_a_name_only_when_they_agree() {
 }
 
 #[test]
-fn a_folder_of_no_author_and_a_cloud_model_go_by_their_own_names() {
+fn a_folder_of_no_author_goes_by_its_own_name() {
     let (memory, cards) = (BenchMemory::new().unwrap(), HashMap::new());
     let naming = Naming { memory: &memory, cards: &cards };
     let folder = |name: &str| naming.of_folder(name, &[]);
     assert_eq!(folder("Otter-7B-Q4"), Way { name: own("otter-7b"), cards: Vec::new() });
     assert_eq!(folder("Otter-7B-abliterated-GGUF").name, BenchName::Nobodys);
-    assert_eq!(naming.of_cloud("acme/otter-7b:free"), own("otter-7b"));
+}
+
+#[test]
+fn nominations_aliases_are_specific_to_one_site() {
+    let names = [("site-a", "river", "river-v2")];
+    assert_eq!(Naming::at("site-a", "river", &names), "river-v2");
+    assert_eq!(Naming::at("site-b", "river", &names), "river");
 }

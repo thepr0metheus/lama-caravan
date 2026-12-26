@@ -149,6 +149,14 @@ impl LlamaServerRunner {
 }
 
 impl Runner for LlamaServerRunner {
+    fn pass_choices(&self, file: &str, line: &str) -> &'static [u32] {
+        if file.to_ascii_lowercase().contains("varloop") {
+            super::LayerPasses::VARIABLE
+        } else {
+            super::LayerPasses::choices(line)
+        }
+    }
+
     fn split_modes(&self, version: Option<&str>) -> &'static [&'static str] {
         if matches!(version, Some("v1.1.0" | "b12854")) { &["layer", "row", "tensor"] } else { &[] }
     }
@@ -325,6 +333,31 @@ mod tests {
 
     /// A model of 40 GiB.
     const GIB: i64 = 1024;
+
+    #[test]
+    fn nominations_take_passes_from_the_launch_line() {
+        let runners = registry();
+        let custom = runners.get("example-runner");
+        for (line, expected) in [
+            ("--loop-passes 3", Some(3)),
+            ("--loop-passes 1", Some(0)),
+            ("--override-kv x.loop.count=int:1", Some(0)),
+            ("--loop-passes '4'", Some(4)),
+            ("--loop-passes '4", None),
+            ("--value 'x --loop-passes 4 y'", Some(0)),
+            ("--override-kv x.loop.count=int:4", Some(4)),
+            ("--loop-passes bad", None),
+            ("--loop-passes", None),
+            ("--loop-passes 2 --loop-passes 4", Some(4)),
+            ("", Some(0)),
+        ] {
+            assert_eq!(custom.passes(&BuildFields::new(), line), expected);
+        }
+        assert!(custom.pass_choices("Blue", "").is_empty());
+        assert_eq!(custom.pass_choices("Blue", "--loop-passes=2"), &[2, 3, 4]);
+        assert_eq!(custom.pass_choices("Blue", "--override-kv x.loop.count=int:2"), &[2, 3, 4, 5, 6]);
+        assert_eq!(runners.get("llama-server").pass_choices("Blue-VarLoop", ""), &[2, 3, 4, 5, 6]);
+    }
 
     fn config(pairs: &[(&str, &str)]) -> BuildFields {
         let fields = pairs.iter().map(|(key, value)| ((*key).to_string(), json!(value))).collect();
