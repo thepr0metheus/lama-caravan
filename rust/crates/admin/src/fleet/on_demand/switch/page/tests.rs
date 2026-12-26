@@ -47,6 +47,7 @@ struct Machine {
 }
 
 impl Machine {
+    const REQUEST: &'static str = "\n\nThink it through. The last line of your reply must be exactly: ANSWER: <value>";
     const CHAT: &'static str = "v1/chat/completions";
 
     /// The answer of the scout to `request`, read whole. Its models read no pictures, and say so themselves, as llama.cpp does.
@@ -79,7 +80,11 @@ impl Machine {
             let refused = json!({"error": {"code": 500, "message": words, "type": "server_error"}}).to_string();
             return StandIn::answer("500 Internal Server Error", "", refused.as_bytes());
         }
-        ok(&json!({"choices": [{"message": {"content": format!("Hello from {cell}")}}],
+        let mut reply = format!("Hello from {cell}");
+        if sent["messages"][0]["content"].as_str().is_some_and(|s| s.ends_with(Self::REQUEST)) {
+            reply.push_str("\nANSWER: cedar");
+        }
+        ok(&json!({"choices": [{"message": {"content": reply}}],
             "usage": {"prompt_tokens": 3, "completion_tokens": 31}, "timings": {"predicted_n": 31, "predicted_per_second": 96.4}}))
     }
 
@@ -1480,9 +1485,11 @@ fn nomination_checks_read_the_model_and_record_only_the_grade() {
     Page::soon("mark", || page.progress()["state"] != "running" || page.machine.asked().len() == 1);
     Page::soon("done", || page.progress()["state"] != "running");
     assert_eq!(page.progress()["state"], "done", "{}", page.progress());
-    assert_eq!(page.machine.chats.lock().unwrap().as_slice(), &[(ON.into(), json!([{"role":"user","content":"Print a tree"}]))]);
     let book = crate::nominations::Book::read(&page.stand.app.nominations).unwrap();
-    assert_eq!(book["results"][&id]["t"]["mark"], "format");
+    assert_eq!(book["results"][&id]["t"]["mark"], "yes");
+    assert_eq!(book["tasks"]["t"]["text"], "Print a tree");
+    let question = format!("Print a tree{}", Machine::REQUEST);
+    assert_eq!(page.machine.chats.lock().unwrap().as_slice(), &[(ON.into(), json!([{"role":"user","content":question}]))]);
     assert!(!book.to_string().contains("Hello from"));
 }
 
@@ -1532,9 +1539,10 @@ fn nomination_checks_retry_after_a_live_request_and_restore_the_first_model() {
     Page::soon("restored", || page.progress()["state"] != "running");
     assert_eq!(page.progress()["state"], "done");
     assert_eq!(page.progress()["done"], 1);
+    let question = json!(format!("Print a tree{}", Machine::REQUEST));
     assert_eq!(
         page.machine.asked(),
-        [(NEXT.into(), json!("Print a tree")), (LONE.into(), json!("A live question")), (NEXT.into(), json!("Print a tree"))]
+        [(NEXT.into(), question.clone()), (LONE.into(), json!("A live question")), (NEXT.into(), question)]
     );
 }
 
@@ -1713,7 +1721,7 @@ impl Page {
         assert_eq!(book["check"]["state"], "stopped");
         assert_eq!(answers.page(&book)["texts"], 1);
         assert!(book["results"][who]["stop"].is_null());
-        let reply = format!("Hello from {NEXT}");
+        let reply = format!("Hello from {NEXT}\nANSWER: cedar");
         assert_eq!(answers.shown(password, "t", Some(who)).unwrap()[who]["text"], reply);
         fn contains(dir: &std::path::Path, needle: &[u8]) -> bool {
             std::fs::read_dir(dir).unwrap().any(|entry| {

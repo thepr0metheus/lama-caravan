@@ -223,15 +223,32 @@ fn agent_gets_an_english_name_and_meaning_unless_renamed() {
 }
 
 #[test]
-fn checks_require_a_final_answer_line_and_never_store_plain_text() {
+fn checks_read_the_answer_line_like_the_original_checks() {
     use super::checks::Reply;
-    assert_eq!(Reply::mark("work\nANSWER: 7\n", Some("7")), "yes");
-    assert_eq!(Reply::mark("ANSWER: 7\nANSWER: 2", Some("7")), "no");
-    for text in ["7", "ANSWER: 7\nmore", "ANSWER:   ", "no ANSWER: 7"] {
-        assert_eq!(Reply::mark(text, Some("7")), "format");
+    for (text, key, mark) in [
+        ("work\n**ANSWER: 7**\n", "7", "yes"),
+        ("ANSWER: -48 minutes", "-48", "yes"),
+        ("ANSWER: 6ц", "6", "yes"),
+        ("ANSWER: 2,035,801", "2035801", "yes"),
+        ("ANSWER: (38, 'question')", "38 question", "yes"),
+        ("ANSWER: [4, 19]", "4 19", "yes"),
+        ("final answer : Blue  SKY.", "blue sky", "yes"),
+        (r"ANSWER: $\boxed{41}$", "41", "yes"),
+        (r"ANSWER: \text{GOOD}", "`<good>`", "yes"),
+        ("ANSWER: TFTF", "TLTL", "yes"),
+        ("ANSWER: 8\nANSWER: 7\nmore", "7", "yes"),
+        ("ANSWER: 7\nANSWER: 2", "7", "no"),
+        ("ANSWER: 7.1", "7", "no"),
+        ("ANSWER: 42 apples", "43", "no"),
+        ("ANSWER: off", "oll", "no"),
+        ("ANSWER: 1,23", "123", "no"),
+        ("ANSWER:   ", "7", "format"),
+        ("**ANSWER:**", "7", "format"),
+        ("7", "7", "format"),
+    ] {
+        assert_eq!(Reply::mark(text, Some(key)).unwrap(), mark, "{text} against {key}");
     }
-
-    assert_eq!(Reply::mark("A spring poem", None), "pending");
+    assert_eq!(Reply::mark("A spring poem", None).unwrap(), "pending");
 }
 
 #[test]
@@ -274,7 +291,7 @@ fn checks_pause_at_seven_and_need_another_night_after_stop() {
 #[test]
 fn checks_send_one_user_message_and_cancel_a_silent_model() {
     use super::checks::Question;
-    let body = Question::body("Print a fruit", None);
+    let body = Question::body("Print a fruit", None, false);
     assert_eq!(body, json!({"messages":[{"role":"user","content":"Print a fruit"}]}));
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1/chat/completions", listener.local_addr().unwrap());
@@ -292,7 +309,7 @@ fn checks_send_one_user_message_and_cancel_a_silent_model() {
         &plumbing::HttpClient::new(),
         &url,
         &[],
-        &Question::body("Print a fruit", None),
+        &Question::body("Print a fruit", None, false),
         0.25,
         &|| true,
     );
@@ -383,7 +400,7 @@ fn checks_with_a_password_keep_the_reply_and_accept_a_task_for_judges() {
     let page = Checks::page(&app, &book, &builds);
     assert_eq!(page["answersReady"], true);
     assert_eq!(page["newCount"], 2);
-    assert_eq!(Reply::mark("A spring poem", None), "pending");
+    assert_eq!(Reply::mark("A spring poem", None).unwrap(), "pending");
     answers.keep("p", "t", text).unwrap();
     assert_eq!(answers.shown(password, "t", Some("p")).unwrap()["p"]["text"], text);
     assert!(!Book::read(&app.nominations).unwrap().to_string().contains("invented response"));

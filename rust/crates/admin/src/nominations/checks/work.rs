@@ -278,7 +278,7 @@ impl Checks {
         if !go() {
             return Err("retry");
         }
-        let answer = Question::ask(app, cell, text, &go);
+        let answer = Question::ask(app, cell, text, expected.is_some(), &go);
         let failed = matches!(answer, Err("model" | "machine"));
         let fell = (failed || matches!(answer, Err("yield"))) && seats.fell(cell, failed)?;
         let reply = Self::settled(app.clock.as_ref(), answer, expected, keep, &go);
@@ -309,7 +309,9 @@ impl Checks {
             return Err("retry");
         }
         match answer {
-            Ok((text, seconds)) => Ok(Reply { mark: Reply::mark(&text, expected), seconds, text: keep.then_some(text) }),
+            Ok((text, seconds)) => {
+                Ok(Reply { mark: Reply::mark(&text, expected).map_err(|_| "worker")?, seconds, text: keep.then_some(text) })
+            }
             Err("timeout") => Ok(Reply { mark: "timeout", seconds: Question::LIMIT, text: None }),
             Err(_) => Err("model"),
         }

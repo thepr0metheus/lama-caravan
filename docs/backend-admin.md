@@ -1390,9 +1390,12 @@ The page shows `check.waiting` while the card is unavailable. Only an idle group
 Three seconds after an answer the worker checks the switch again before accepting the result.
 On a transport or model error it also requests a fresh machine report. A confirmed crash retries the
 same task once. Two crashes on one task count as one failure. Live requests never spend this retry. A failed book write delays the next attempt by 30 seconds.
-The 300-second timer starts after sending the question. Only the question enters the user message.
-The last non-empty line must be `ANSWER:` followed by the reference value. A missing or empty line is a
-`format` mark. A task with a judging rule alone requires the answer store and gets a `pending` mark.
+The 300-second timer starts after sending the question. For a task with a reference answer, the controller
+appends a request to put `ANSWER: <value>` on the last line of the reply. The stored question stays unchanged.
+The check reads the last `ANSWER:` value, ignoring case, markup, extra whitespace, trailing periods and thousands
+separators. It accepts units after integers, brackets and commas around pairs, and F for L in T/L sequences.
+A missing or empty value gets `format`, a match gets `yes` and a different value gets `no`.
+For a task with only a judging rule, the controller sends just the question, requires the answer store and records `pending`.
 The worker skips tasks with neither a reference nor a rule. It commits the mark and progress first, marks any
 previous text as superseded, then asks the answer store to keep the new text. A failed write leaves the mark
 and sets `check.offers[participant].refused`. The next daily run retries pending marks only when both the current text

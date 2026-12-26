@@ -9,15 +9,24 @@ use std::{cell::Cell, time::Duration};
 pub(crate) struct Question;
 
 impl Question {
-    pub fn body(text: &str, model: Option<String>) -> Value {
-        let mut body = json!({"messages":[{"role":"user","content":text}]});
+    const REQUEST: &'static str = "\n\nThink it through. The last line of your reply must be exactly: ANSWER: <value>";
+
+    pub fn body(text: &str, model: Option<String>, has_answer: bool) -> Value {
+        let content = if has_answer { format!("{text}{}", Self::REQUEST) } else { text.to_owned() };
+        let mut body = json!({"messages":[{"role":"user","content":content}]});
         if let Some(model) = model {
             body["model"] = json!(model);
         }
         body
     }
 
-    pub(super) fn ask(app: &App, cell: &str, text: &str, go: &dyn Fn() -> bool) -> Result<(String, f64), &'static str> {
+    pub(super) fn ask(
+        app: &App,
+        cell: &str,
+        text: &str,
+        has_answer: bool,
+        go: &dyn Fn() -> bool,
+    ) -> Result<(String, f64), &'static str> {
         let cells = CellTalk::of(app);
         let (way, config) = cells.cell(cell).map_err(|_| "machine")?;
         let model = cells.runner_of(&config).talk_model(&BuildFields::of_value(&config)).map_err(|_| "model")?;
@@ -28,7 +37,7 @@ impl Question {
             &app.http,
             &way.url("/v1/chat/completions"),
             &fields,
-            &Self::body(text, model),
+            &Self::body(text, model, has_answer),
             Self::LIMIT,
             go,
         )
