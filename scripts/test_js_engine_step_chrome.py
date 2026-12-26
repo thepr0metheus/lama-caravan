@@ -91,7 +91,7 @@ Object.assign(page, {
     const list = document.querySelector("[data-stage-list]") || document.querySelector("[data-build-stage]"), box = document.querySelector("[data-fit-grid]");
     const look = (el) => { const s = getComputedStyle(el); return { line: s.borderTopStyle, color: s.borderTopColor, ring: s.boxShadow }; };
     return {
-      list: { ...at(list), high: list.clientHeight, holds: list.scrollHeight, wide: list.clientWidth, spread: list.scrollWidth },
+      list: { ...at(list), outer: list.offsetWidth, high: list.clientHeight, holds: list.scrollHeight, wide: list.clientWidth, spread: list.scrollWidth },
       columns: getComputedStyle(box.querySelector(".fit-grid")).gridTemplateColumns.split(" ").length, bar: at(box.querySelector(".fit-grid-bar")), empty: all(".fit-grid-empty", box).filter(seen).map(words),
       tiles: all(".engine-tile", box).filter(seen).map((tile) => {
         const said = tile.querySelector(".engine-tile-said"), more = tile.querySelector(".ui-menu > .ui-btn"), box = at(tile), room = said && at(said);
@@ -477,7 +477,7 @@ class DraftCases(Cases):
                 page.eval("page.wide(1187)")
                 got = self.fresh(model)
                 self.filled((lang, model, 1187), got)
-                assert got["list"]["wide"] == 1187 and got["list"]["spread"] <= got["list"]["wide"] and sorted(self.ids(got)) == sorted(self.KEYS), (lang, model, got["list"])
+                assert got["list"]["outer"] == 1187 and got["list"]["spread"] <= got["list"]["wide"] and sorted(self.ids(got)) == sorted(self.KEYS), (lang, model, got["list"])
 
     def stands(self):
         """No tile moves when an ID is picked, when the pick is cleared, when the marks are not known, when the launch is locked: the row and the line

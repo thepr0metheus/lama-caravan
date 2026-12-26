@@ -552,6 +552,8 @@ jobs:
           python3 scripts/test_quants_css.py
           # A quality band's one colour: five tokens, and the chip, the /quants scale and the launch's bars all take it only there (issue #210).
           python3 scripts/test_quant_scale_css.py
+          # The models nobody has identified yet: what /benchmarks says of them and when it reads itself again (#783).
+          python3 scripts/test_js_nomination_unidentified.py
           # Model nominations and editing (#777).
           python3 scripts/test_js_nominations.py
           python3 scripts/test_board_cards_fit_css.py

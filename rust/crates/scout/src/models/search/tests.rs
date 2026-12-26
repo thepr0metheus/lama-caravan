@@ -7,11 +7,11 @@ use crate::errors::AppError;
 use crate::models::held::{Arrival, Asked};
 use crate::models::relocate::FileMove;
 use crate::models::{CacheKeeper, ModelFetcher, Wanted};
+use crate::refused::Refused;
 use crate::tests::{HeldController, Soon, StandIn, TestCells, TestFolder};
 use os::clock::Clock;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -533,10 +533,10 @@ fn breaks_off(head: &str) -> Vec<u8> {
 /// Whichever way a library leaves a question open, the look is taken anew, four times in all; and the refusal does not say that the shelf is full.
 #[test]
 fn a_library_that_does_not_answer_is_no_full_shelf() {
-    let nobody = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let nobody = Refused::new();
     let (entry, breaks) = (StandIn::serving(|_| StandIn::answer("502 Bad Gateway", b"")), StandIn::serving(breaks_off));
     let ways = [
-        ("nobody", format!("http://{nobody}")),
+        ("nobody", format!("http://{}", nobody.address())),
         ("entry", entry.address().to_string()),
         ("breaks", breaks.address().to_string()),
     ];
@@ -650,13 +650,13 @@ fn what_is_here_of_the_files_stays_while_the_library_is_asked_about_the_rest() {
 /// Nobody says what has to come: that is a silent library too. A refusal of its own would begin a new look with every ask.
 #[test]
 fn a_library_that_does_not_say_what_has_to_come_is_a_silent_one() {
-    let nobody = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let nobody = Refused::new();
     let answers = |status: &'static str, body: &'static [u8]| StandIn::serving(move |_| StandIn::answer(status, body));
     // Held to the end of the test: a server that is let go gives its port back, and the next test's server takes it.
     let (entry, token) = (answers("502 Bad Gateway", b""), answers("401 Unauthorized", b"{}"));
     let (nonsense, unlisted) = (answers("200 OK", b"<html>"), answers("200 OK", b"{}"));
     let ways = [
-        ("nobody", format!("http://{nobody}")),
+        ("nobody", format!("http://{}", nobody.address())),
         ("entry", entry.address().to_string()),
         // It does not know the machine by its token: no word on the file.
         ("token", token.address().to_string()),
@@ -799,10 +799,10 @@ fn a_folder_on_the_move_is_a_refusal_with_a_key() {
 /// A model larger than the whole disk can give is refused at once, with its figures: no old copy the library says nothing about would save it.
 #[test]
 fn a_model_too_large_for_the_disk_is_refused_at_once_whatever_the_library_does() {
-    let nobody = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let nobody = Refused::new();
     let (entry, breaks) = (StandIn::serving(|_| StandIn::answer("502 Bad Gateway", b"")), StandIn::serving(breaks_off));
     let ways = [
-        ("nobody", format!("http://{nobody}")),
+        ("nobody", format!("http://{}", nobody.address())),
         ("entry", entry.address().to_string()),
         ("breaks", breaks.address().to_string()),
     ];
@@ -955,8 +955,8 @@ fn a_copy_somebody_wrote_into_is_no_question_to_a_silent_library() {
     fs::write(full.work.join(C), [b'y'; 5000]).unwrap();
     // The other old copy gives half of what is needed.
     full.has_room_for(-5000);
-    let nobody = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-    full.rig.config.set("controllerUrl", json!(format!("http://{nobody}")));
+    let nobody = Refused::new();
+    full.rig.config.set("controllerUrl", json!(format!("http://{}", nobody.address())));
     let (refusal, rested) = full.refuses(B, &json!({ B: {"size": 5000} }));
     assert_eq!((refusal.said.map(|said| said.key), rested), (Some("modelDiskNoRoom"), 0.0));
     assert_eq!(full.left(), [A, C]);

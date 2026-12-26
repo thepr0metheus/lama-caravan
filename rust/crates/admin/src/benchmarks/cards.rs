@@ -1,26 +1,54 @@
 //! The cards the page's models are named by (#776). They are read behind the page, before its sources, and kept in memory as the scores are:
-//! the page's answer looks at what is kept and waits for nobody.
+//! the page's answer looks at what is kept and waits for nobody. What came outlives the controller (`kept.rs`).
 //!
 //! A silent hub costs the sources one pass at the most (`Pace`), whatever the number of the models. A card that did not come is no card
 //! without a label: only a successful read establishes a name, and retries respect the failure pause.
 
 use super::attempt::Attempt;
+use super::kept::KeptReadings;
 use super::naming::Naming;
 use super::ours::OurModel;
 use crate::app::App;
 use crate::models::hf::{CardBase, HubBrowser};
 use plumbing::Log;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+/// What a card said the last time it came.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Said {
+    /// Its word of the model's base.
+    pub base: CardBase,
+    /// When it came.
+    pub at: f64,
+    /// The day it was last asked for, whatever came of that (`Said::day`).
+    pub asked: f64,
+}
+
+impl Said {
+    /// The day of `at`, counted from 1970.
+    pub fn day(at: f64) -> f64 {
+        (at / 86400.0).floor()
+    }
+}
+
+/// The hub asked for a card.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Question {
+    /// The last time, and what came of it.
+    pub last: Attempt,
+    /// It is out: nobody knows yet what comes of it.
+    pub out: bool,
+}
+
 /// One card as last read.
 #[derive(Default)]
 struct KeptCard {
-    /// What it said the last time it came; a failure does not take it away.
-    said: Option<CardBase>,
-    tried: Attempt,
+    /// A failure does not take it away.
+    said: Option<Said>,
+    question: Question,
 }
 
 /// The cards kept, by their repositories. The lock is held for a look and for a word put down, never while the hub is asked.
@@ -36,21 +64,51 @@ impl CardMemory {
 
     /// What each card said, of those that came.
     pub(super) fn said(&self) -> HashMap<String, CardBase> {
+        self.held().iter().filter_map(|(repo, card)| Some((repo.clone(), card.said.as_ref()?.base.clone()))).collect()
+    }
+
+    /// How it stands with the question for each card that was asked for and never came.
+    pub(super) fn unsaid(&self) -> HashMap<String, Question> {
+        self.held().iter().filter(|(_, card)| card.said.is_none()).map(|(repo, card)| (repo.clone(), card.question)).collect()
+    }
+
+    /// What those that came said and when, in the order of their repositories.
+    pub(super) fn dated(&self) -> BTreeMap<String, Said> {
         self.held().iter().filter_map(|(repo, card)| Some((repo.clone(), card.said.clone()?))).collect()
+    }
+
+    /// Puts down what cards said to the controller before this one, before this one asks for any.
+    pub(super) fn recall(&self, cards: BTreeMap<String, Said>) {
+        let kept = |said: Said| KeptCard { question: Question { last: Attempt::Came(said.at), out: false }, said: Some(said) };
+        self.held().extend(cards.into_iter().map(|(repo, said)| (repo, kept(said))));
     }
 
     /// Those of `repos` whose last time is as `wanted` says, each once.
     fn those(&self, repos: impl IntoIterator<Item = String>, wanted: impl Fn(Attempt) -> bool) -> BTreeSet<String> {
         let held = self.held();
-        repos.into_iter().filter(|repo| wanted(held.get(repo).map_or(Attempt::Never, |card| card.tried))).collect()
+        repos.into_iter().filter(|repo| wanted(held.get(repo).map_or(Attempt::Never, |card| card.question.last))).collect()
     }
 
-    fn tried(&self, repo: &str, tried: Attempt) {
-        self.held().entry(repo.to_string()).or_default().tried = tried;
+    /// The hub is asked for `repo` now. Until it comes it did not.
+    fn asks(&self, repo: &str, now: f64) {
+        let mut held = self.held();
+        let card = held.entry(repo.to_string()).or_default();
+        card.question = Question { last: Attempt::Failed(now), out: true };
+        if let Some(said) = &mut card.said {
+            said.asked = Said::day(now);
+        }
     }
 
-    fn came(&self, repo: &str, said: CardBase, now: f64) {
-        self.held().insert(repo.to_string(), KeptCard { said: Some(said), tried: Attempt::Came(now) });
+    /// The question came back with no card.
+    fn failed(&self, repo: &str) {
+        if let Some(card) = self.held().get_mut(repo) {
+            card.question.out = false;
+        }
+    }
+
+    fn came(&self, repo: &str, base: CardBase, now: f64) {
+        let said = Some(Said { base, at: now, asked: Said::day(now) });
+        self.held().insert(repo.to_string(), KeptCard { said, question: Question { last: Attempt::Came(now), out: false } });
     }
 }
 
@@ -150,11 +208,20 @@ impl CardPass<'_> {
                 return;
             };
             let cards = &app.bench_page.cards;
-            cards.tried(&repo, Attempt::Failed(app.now()));
+            cards.asks(&repo, app.now());
             match HubBrowser::of(app).card_base(&repo, question.min(Duration::from_secs_f64(left))) {
-                Ok(said) => cards.came(&repo, said, app.now()),
-                // The pass is over and hears no more: the words are nobody's then.
-                Err(words) => drop(tell.send(format!("{repo}: {words}"))),
+                Ok(said) => {
+                    cards.came(&repo, said, app.now());
+                    // The pass is over and writes no more: a card that comes late is written by whoever brought it.
+                    if app.clock.monotonic() >= until {
+                        KeptReadings::of(app).save();
+                    }
+                }
+                Err(words) => {
+                    cards.failed(&repo);
+                    // The pass is over and hears no more: the words are nobody's then.
+                    drop(tell.send(format!("{repo}: {words}")));
+                }
             }
         }
     }

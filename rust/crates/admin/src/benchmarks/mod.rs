@@ -4,6 +4,7 @@ mod aa_page;
 pub mod arena;
 pub mod attempt;
 pub mod cards;
+mod kept;
 mod kodus;
 pub mod livebench;
 mod naming;

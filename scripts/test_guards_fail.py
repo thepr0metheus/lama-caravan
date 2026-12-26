@@ -912,6 +912,7 @@ BREAKAGES = {
     ],
     # The protected branch relies on this MR's full run, with no second run after merge (#691).
     "check_ci_merge": [
+        ([], ".gitlab-ci.yml", "  dependencies: []\n", "  dependencies: [rust]\n"),
         ([], ".gitlab-ci.yml", "    - python3 --version\n", "    - exit 0\n    - python3 --version\n"),
         ([], ".gitlab-ci.yml", "    CARGO_TERM_COLOR: never\n", '    CARGO_TERM_COLOR: never\n    "RUSTFLAGS": "-C debug-assertions=no"\n'),
         ([], ".gitlab-ci.yml", "      prefix: rust-scout-apart-64-parts-two-halves-light-release-bare-controller\n", "      prefix: rust-line-tables-scout-apart-64-parts-two-halves-light-release\n"),
@@ -1357,6 +1358,8 @@ BREAKAGES = {
         ([], "engines/strata/engine.toml", 'fetches = "signed-feed"\n', ""),
     ],
     "check_messages_i18n": [
+        ([], "static/js/i18n/ru.js", 'pbQueueInvalid: "Нужно целое число от {min} до {max}"',
+         'pbQueueInvalid: "Нужно целое число от {min} до"'),
         ([], "static/js/i18n/ru.js",
          '  grpSampling:', '  grpSamplingRENAMED:'),
         # A Russian value left standing in another language's table — neither the
@@ -2719,6 +2722,8 @@ BREAKAGES = {
         # Two scripts with one probe: beside each other in the `checks` job, each runs the other's pins (#759). The names stand without
         # their beginning: the guard reads this file too.
         ([], "scripts/test_js_topology_render.py", "js_topology_render.tmp.mjs", "js_client_proxies.tmp.mjs"),
+        ([], "scripts/test_js_builds_usage.py", "builds_usage_probe.mjs", "builds_drawer_probe.mjs"),
+        ([], "scripts/test_js_engine_move_windows.py", "engine_move_windows.mjs", "engine_moves.mjs"),
     ],
     # A snapshot's answer is written in one place, emit() in scripts/_js_pins.py (issue #190): the answer
     # printed with console.log and then process.exit(0) is cut at the pipe's ~64 KB, and the reader blames

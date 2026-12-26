@@ -30,3 +30,7 @@ pub mod telemetry;
 #[cfg(test)]
 mod tests;
 pub use plumbing::ticking;
+
+#[cfg(test)]
+#[path = "../../../tests/refused.rs"]
+mod refused;

@@ -96,8 +96,7 @@ fn a_provider_that_takes_no_connection_costs_one_request_its_wait_and_not_every_
     })
     .unwrap();
     let proxy = Proxy::new(config);
-    // An address that was free a moment ago: a connection to it is refused at once, and the test waits for nobody.
-    let nobody = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+    let nobody = crate::refused::Refused::new();
     let (port, asked) = speaking();
     let account = |id: &str, port: u16| json!({"id": id, "name": id, "type": "custom", "baseUrl": format!("http://127.0.0.1:{port}/v1"), "authMode": "apiKey"});
     let rows = json!([{"id": "a", "accountId": "silent", "model": "m"}, {"id": "b", "accountId": "speaking", "model": "m"}]);
@@ -111,7 +110,7 @@ fn a_provider_that_takes_no_connection_costs_one_request_its_wait_and_not_every_
     );
     write(
         &proxy.config.cloud_file,
-        &json!({"accounts": [account("silent", nobody), account("speaking", port)], "pools": [{"id": "p", "name": "words", "steps": rows}]}),
+        &json!({"accounts": [account("silent", nobody.address().port()), account("speaking", port)], "pools": [{"id": "p", "name": "words", "steps": rows}]}),
     );
     write(&proxy.config.secrets_file, &json!({"silent": {"apiKey": "k"}, "speaking": {"apiKey": "k"}}));
     let row_of_the_first = || proxy.pools.snapshot()["pools"]["p"]["steps"][0]["reason"].clone();

@@ -34,6 +34,9 @@ import os, signal, subprocess, sys, time
 mode, said = sys.argv[1], sys.argv[2]
 if mode == "pass":
     sys.exit(0)
+if mode == "certificate":
+    open(said, "w").write(repr(os.environ.get("SSL_CERT_FILE")))
+    sys.exit(0)
 if mode == "fail":
     sys.exit(101)
 if mode == "args":
@@ -255,6 +258,21 @@ class RunnerCases:
         self.check("a binary killed by a signal takes the runner with it, so cargo names the signal",
                    done.returncode == -signal.SIGUSR1, (done.returncode, done.stderr))
 
+    def certificate_files(self):
+        bundle = Path("/etc/ssl/cert.pem")
+        default = str(bundle) if sys.platform == "darwin" and bundle.is_file() else None
+        net = self.write(self.binary.with_name("net-0123456789abcdef"), STAND_IN)
+        for binary, given, expected in ((self.binary, None, default), (self.binary, "explicit.pem", "explicit.pem"),
+                                        (self.binary, "", ""), (self.program, None, None), (net, None, None)):
+            env = self.env()
+            env.pop("SSL_CERT_FILE", None)
+            if given is not None:
+                env["SSL_CERT_FILE"] = given
+            said = self.said(f"certificate-{binary.name}-{given}")
+            subprocess.run([RUNNER, binary, "certificate", said], env=env, check=True, timeout=20)
+            self.check(f"{binary.name} with SSL_CERT_FILE={given!r} gets {expected!r}", said.read_text() == repr(expected),
+                       said.read_text())
+
     def a_program_is_no_test(self):
         code = "import os, sys, time; time.sleep(1.5); open(sys.argv[2], 'w').write(str(os.getpid()))"
         self.write(self.program, code)
@@ -274,7 +292,8 @@ class RunnerCases:
 
     def all(self):
         for case in (self.passes_and_fails, self.spins_past_the_limit, self.deaf_to_sigterm, self.cargo_killed_outright,
-                     self.runner_killed_outright, self.told_to_stop, self.killed_by_a_signal, self.a_program_is_no_test,
+                     self.runner_killed_outright, self.told_to_stop, self.killed_by_a_signal, self.certificate_files,
+                     self.a_program_is_no_test,
                      self.bad_limits):
             case()
 

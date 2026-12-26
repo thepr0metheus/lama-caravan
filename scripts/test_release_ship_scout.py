@@ -358,8 +358,11 @@ def running(module, check):
 def lines(module, check):
     line = module.ReleaseShip.scouts_line
     same = line({"commit": "aaaa1111", "content": "c1"}, "c1")
-    check.that("aaaa1111" in same and "keep theirs" in same, f"the same scout: {same}")
     changed = line({"commit": "aaaa1111", "content": "c1"}, "c2")
+    check.that("aaaa1111" in same and "same" in same and "keep theirs" not in same, f"the same scout: {same}")
+    for line_with_content in (same, changed):
+        check.that("differs" in line_with_content and "cannot be compared" in line_with_content and "next report" in line_with_content,
+                   f"a machine may have missed a release or run one no longer kept: {line_with_content}")
     check.that("changed since aaaa1111" in changed and "next report" in changed, f"a changed scout: {changed}")
     first = line({"commit": "aaaa1111", "sha256": "ff"}, "c2")
     check.that("first time" in first and "next report" in first, f"negative: a release that said nothing is not the same scout: {first}")

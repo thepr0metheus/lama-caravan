@@ -131,6 +131,13 @@ class AdapterCases:
         status = tools.call({"name": "operation_status", "arguments": {"id": "op1"}})
         assert status["isError"] is False and "call operation_status" in status["content"][0]["text"]
         assert TOKEN not in json.dumps([refused, status]), "the token is in no answer"
+        handed = {"operation": {"id": "op1", "kind": "start", "state": "handed"}, "ready": False}
+        for state in ("starting", "failed"):
+            assembly = {"state": state, "error": "engine ID E7: waiting for its health address to answer" if state == "starting"
+                        else "engine ID E7 did not answer at its health address in 45 min"}
+            first = mcp.Answers.of({**handed, "assembly": assembly}, False)["content"][0]["text"]
+            assert assembly["error"] in first, first
+            assert ("call operation_status" in first) == (state == "starting"), first
         try:
             tools.call({"name": "assembly_start", "arguments": {"command": "rm -rf /"}})
             raise AssertionError("negative: a field the tool does not declare")

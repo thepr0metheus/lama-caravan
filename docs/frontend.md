@@ -6361,11 +6361,20 @@ before. Pinned by `test_js_river_frogs.py`: only what can break unseen; how they
 ## Model nominations on /benchmarks (#777)
 
 `nominations-page.js` reads `/api/nominations` and keeps the current filter, expanded row, scroll position and focus.
-While any source reports `loading`, the page retries every 2.5 seconds even after an unsuccessful request.
+While any source reports `loading` or a check runs, the page retries every 2.5 seconds even after an unsuccessful request,
+and every 30 seconds while a check is still to come (#778).
+It also reads itself once at the time the controller asks again for a model nobody knows yet (`unidentified.again`, #783).
+While a source has the error `read_failed`, the page reads itself ten minutes and a second after it first heard of that failure:
+the controller leaves such a source alone for ten minutes. Each source has a time of its own. A reading for another reason does not put it off.
+The page has one timer, `later()`, set for whichever comes first. A hidden tab has none, and reads at once when it is looked at again.
 `nomination-list.js` filters the ranked participants and keeps one external score per model.
 `nomination-rows.js` shows solved tasks out of those asked. The threshold and strip cover all scored tasks.
 A narrow collapsed row shows the fraction solved. The expanded strip wraps. Each external score has its own
 source, date and scale.
+
+`nomination-unidentified.js` says why a model has no outside score yet (#783). Under the site's name and date stand the number of models nobody
+has identified and the time of the next question, or that their pages on Hugging Face are being read. «Which models» opens their names. A collapsed row
+says «scores still being read» in place of «no data yet» where the site's table is here and only the models are not known.
 
 `nomination-window.js` keeps the administrator's dialog and input in the document during refresh.
 `nomination-edit.js` remembers accepted changes so a retry sends only the unsaved part. A conflict refreshes
@@ -6375,7 +6384,8 @@ the page and waits for the user to retry. `nomination-people.js` manages launch 
 It estimates the duration from each participant’s past timings, with 45 seconds for a new participant.
 The switch controls daily checks. The progress strip is visible to viewers. A stop names the current run
 so a stale page cannot interrupt its successor. Refreshes preserve the dialog and its selection.
-Tests live in `scripts/test_js_nominations.py` and `scripts/test_js_nominations_chrome.py`.
+Tests live in `scripts/test_js_nominations.py`, `scripts/test_js_nomination_unidentified.py`, `scripts/test_js_nominations_chrome.py` and
+`scripts/test_js_nomination_unidentified_chrome.py`.
 
 **The models' answers (#778).** `nomination-answers.js` puts «Show the answer…» under a mark and «Show the answers…» under a task, where a text is kept. An open
 text leaves the page with the password that opened it, and with any change of the book. The page is drawn by the clock before it is read again, so a text

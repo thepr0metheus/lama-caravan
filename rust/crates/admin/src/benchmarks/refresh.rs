@@ -2,6 +2,7 @@
 //! the shared index list are read. One thread drains the queue, including requests that joined it.
 use super::arena::Arena;
 use super::cards::{CardPass, Pace};
+use super::kept::KeptReadings;
 use super::kodus::Kodus;
 use super::livebench::LiveBench;
 use super::ours::OurModel;
@@ -94,14 +95,18 @@ impl<'app> BenchRefresh<'app> {
     /// The thread's work. A failure is the source's own state; it never takes another source's reading away.
     fn run(app: &Arc<App>, pace: Pace) {
         let mut turn = Turn { app, over: false };
-        let cards = CardPass { app, pace };
+        let (cards, kept) = (CardPass { app, pace }, KeptReadings::of(app));
         while let Some(work) = turn.next() {
             match work {
                 Work::Cards(models) => {
                     cards.read(&models);
                     app.bench_page.held().cards_loading = false;
+                    kept.save();
                 }
-                Work::Source(id, read) => turn.put(id, read(app)),
+                Work::Source(id, read) => {
+                    turn.put(id, read(app));
+                    kept.save();
+                }
                 Work::Columns => {
                     QualityIndex::of(app).read_columns();
                     if let Some(state) = app.bench_page.held().states.get_mut(QualityIndex::ID) {

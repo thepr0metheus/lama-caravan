@@ -29,7 +29,7 @@ _CEILING_RE = MemoryPeakLine.CEILING.replace("/", "\\/")
 #: The line as it must come out: a measured peak, the ceiling reached in words, or no data at all.
 LINE = re.compile(
     r"^memory\.peak: (?:"
-    r"\d+ байт, \d+ МиБ"
+    r"\d+ байт, \d+ МиБ с файловым кэшем, сколько нужно заданию — неизвестно"
     r"|" + MemoryPeakLine.CEILING_WORDS + r" \(" + _CEILING_RE + r"\), сколько нужно заданию — неизвестно"
     r"|нет данных \(/sys/fs/cgroup/memory\.peak не прочитан\))$",
     re.M,
@@ -110,6 +110,15 @@ class MemoryPeakLineTests(unittest.TestCase):
         code, out = self.run_with_cgroup("1073741824", "4294967296")
         self.assertEqual(code, 0)
         self.assertIn("memory.peak: 1073741824 байт, 1024 МиБ", out)
+
+    def test_even_a_peak_just_below_the_limit_includes_the_file_cache(self):
+        for mib in (4078, 397):
+            for ceiling in ("4294967296", "max", None):
+                with self.subTest(mib=mib, ceiling=ceiling):
+                    code, out = self.run_with_cgroup(str(mib * 1048576), ceiling)
+                    self.assertEqual(code, 0)
+                    self.assertIn(f"{mib} МиБ с файловым кэшем", out)
+                    self.assertIn("сколько нужно заданию — неизвестно", out)
 
     def test_a_peak_that_reached_the_ceiling_says_that_and_prints_no_number(self):
         code, out = self.run_with_cgroup("4294967296", "4294967296")

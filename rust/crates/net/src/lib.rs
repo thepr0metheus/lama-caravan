@@ -20,3 +20,7 @@ pub use kept::{KeptConnections, Target};
 pub use sealed::{Scrypt, SealedBytes};
 pub use stream::Stream;
 pub use tls::{TlsError, TrustedRoots};
+
+#[cfg(test)]
+#[path = "../../../tests/refused.rs"]
+mod refused;

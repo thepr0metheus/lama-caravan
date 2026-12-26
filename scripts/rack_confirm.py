@@ -50,6 +50,18 @@ class RackConfirm(RackTransfer):
         }})""")
         c.eval(self.setup)
         assert c.eval("panel().querySelectorAll('.build-line [data-machine-pick]').length===6")
+        if height == 300 and lang == "ru":
+            # Four pixels of the target in the middle band are not enough to drop. Keep going up, even then.
+            self.drag.settle()
+            assert c.eval("""(id=>{
+              const list=panel().querySelector("[data-machine-legend]"), before=list.scrollTop, box=list.getBoundingClientRect();
+              const last=[...list.children].filter(el=>!el.hidden && el.dataset.odListGroup===id).at(-1);
+              const edge=box.top+box.height/4;
+              list.scrollTop+=last.getBoundingClientRect().bottom-edge-4;
+              const {lean,at}=spot(id), visible=last.getBoundingClientRect().bottom-edge;
+              list.scrollTop=before;
+              return visible>0 && visible<8 && lean && at[1]<edge;
+            })('%s')""" % self.target), "keep scrolling up to the group"
         if menu:
             # A menu left open does not stand in the way of a drag, and stays open under its question.
             c.eval("toggle().scrollIntoView({block:'center'});toggle().focus()")

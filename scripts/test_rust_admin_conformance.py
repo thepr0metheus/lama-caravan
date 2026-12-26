@@ -980,9 +980,10 @@ class Scenarios:
             ("/api/consumers/create", {"name": "Hermes"}), ("/api/consumers/create", {"name": "Hermes"}), ("/api/consumers/create", {"name": ""}), ("/api/consumers/create", {"name": "Built", "kind": "opencode"}),
             ("/api/consumers/deny", {"routeId": "<hermes>", "deny": ["pool:x"]}), ("/api/consumers/deny", {"routeId": "<hermes>", "deny": []}), ("/api/consumers/deny", {"routeId": "client-nope0000", "deny": []}), ("/api/consumers/deny", {"routeId": "<hermes>", "deny": "x"}), ("/api/consumers/key", {"routeId": "<hermes>"}), ("/api/consumers/key", {"routeId": "client-nope0000"}), ("/api/consumers/key", {"port": 23001}), ("/api/consumers/key", {"routeId": "a b"}),
             ("/api/consumers/order", {"order": ["<hermes>", "client-nope0000"]}), ("/api/consumers/order", {"order": ["<hermes>", 23001]}), ("/api/consumers/order", {"order": "x"}),
-            ("/api/consumers/probe", {"routeId": "<hermes>", "path": "/v1/nope"}), ("/api/consumers/probe", {"routeId": "client-nope0000", "path": "/v1/embeddings"}), ("/api/consumers/probe", {"routeId": "<hermes>", "path": "/v1/embeddings", "model": "x"}),
+            ("/api/consumers/probe", {"routeId": "<hermes>", "path": "/v1/nope"}), ("/api/consumers/probe", {"routeId": "client-nope0000", "path": "/v1/embeddings"}),
             ("/api/agent-proxies/route-policy", {"routeId": "<hermes>", "label": "Hermes two"}), ("/api/agent-proxies/route-policy", {"routeId": "<hermes>", "priority": 3}), ("/api/agent-proxies/route-policy", {"routeId": "client-nope0000", "label": "x"}), ("/api/agent-proxies/route-policy", {"routeId": "<hermes>", "portClosed": False}), ("/api/agent-proxies/route-policy", {"port": 9, "label": "x"}),
             ("/api/agent-proxies/policy", {"policy": {"maxSlots": 3, "queueAbortPct": 80}}), ("/api/agent-proxies/policy", {"maxSlots": "x"}),
+            ("<refused>", {}),
             ("/api/agent-proxy-entry", {"port": 23999, "publicUrl": "https://entry.test/v1"}), ("/api/agent-proxy-entry", {"port": 80}), ("/api/agent-proxy-entry", {"port": 23999, "publicUrl": "bad url"}),
             ("/api/agent-proxies/stop", {"routeId": "<hermes>"}), ("/api/agent-proxies/stop", {"requestId": "nope"}), ("/api/agent-proxies/stop", {"port": 23001}),
             ("<entry>", {}),
@@ -990,6 +991,9 @@ class Scenarios:
             ("/api/entry-move/seen", {}), ("/api/cloud-api-health/retry", {"key": "key1:models"}), ("/api/queue-thresholds/recalc", {}),
             ("/api/cloud-accounts/subscription-reset", {"id": "sub1", "creditId": "x", "idempotencyKey": "x", "confirmed": False}), ("/api/cloud-accounts/oauth/device-start", {"id": "key1"}), ("/api/cloud-accounts/key-delete", {"id": "key1"}), ("/api/cloud-accounts/delete", {"id": "key2"}), ("/api/cloud-accounts/delete", {"id": "nope"}),
         ):
+            if path == "<refused>":
+                self.refused_probe(name, hermes)
+                continue
             if path == "<entry>":
                 self.entry_probes(name, hermes)
                 continue
@@ -1029,6 +1033,15 @@ class Scenarios:
         saved = json.loads(raw)["config"]["routers"][0]
         assert set(saved) == {"id", "name", "outputs"} and saved["name"] == "Garden" and saved["outputs"][0]["id"] == "cb:p"
         self.ask(name, "GET", "/api/topology")
+
+    def refused_probe(self, name, hermes):
+        """A client's port refuses incoming connections while the client owns it. A bare bind times out on macOS."""
+        with socket.create_connection(("127.0.0.1", self.world.port)) as client:
+            port = client.getsockname()[1]
+            self.comparison.own.name_port(port, "<closed entry>")
+            status, _, raw = self.program.ask("POST", "/api/agent-proxy-entry", {"port": port})
+            assert status == 200 and json.loads(raw)["port"] == port, (status, raw)
+            self.ask(name, "POST", "/api/consumers/probe", {"routeId": hermes, "path": "/v1/embeddings", "model": "x"})
 
     def entry_probes(self, name, hermes):
         """The entry opened on a port the fake world then answers on: what a client gets for its own questions."""

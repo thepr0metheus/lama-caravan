@@ -1,10 +1,12 @@
 //! The page's outside readings: one reader per source, each keeping what it read in memory with
 //! its version and snapshot. A source that fails says so and keeps its last good reading; it never
-//! answers a zero for a number it does not have. Nothing here writes to the disk: the readings are
-//! the page's own, and a controller that starts fresh starts empty — an absence the page names.
+//! answers a zero for a number it does not have. The last good readings are on the disk too
+//! (`kept.rs`): a controller that starts has them with their own dates, and asks for no source
+//! whose reading still stands.
 
 use super::attempt::Attempt;
 use super::cards::CardMemory;
+use super::kept::KeptFile;
 use crate::app::App;
 use crate::common::misc::TtlCache;
 use plumbing::HttpError;
@@ -101,6 +103,8 @@ pub struct PageMemory {
     pub html_cache: TtlCache<String, String>,
     /// The cards the caravan's models are named by.
     pub cards: CardMemory,
+    /// The file both outlive the controller in.
+    pub(super) kept: KeptFile,
 }
 
 impl Default for PageMemory {
@@ -114,7 +118,8 @@ impl PageMemory {
 
     /// Empty.
     pub fn new() -> Self {
-        Self { sources: Mutex::default(), html_cache: TtlCache::new(Self::URL_TTL), cards: CardMemory::default() }
+        let html_cache = TtlCache::new(Self::URL_TTL);
+        Self { sources: Mutex::default(), html_cache, cards: CardMemory::default(), kept: KeptFile::default() }
     }
 
     /// The states, locked.

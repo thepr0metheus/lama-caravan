@@ -1,7 +1,7 @@
 //! What an assembly is doing, as a scout says it of its cell (issue #289): the node of the cell in a machine's report or in the scout's own
-//! state. The scout says `running` once the server answered its health check (caravan-scout `starts/llama.rs`), so that phase is the
-//! one readiness the controller reports; a cell on its way says its phase, a failed one its error, and no node is no run.
+//! state. The scout can report a running process while its server still loads. Keep its phase and report the wait separately.
 
+use crate::fleet::machine_models::MachineModels;
 use rules::Coerce;
 use serde_json::{Value, json};
 
@@ -28,7 +28,7 @@ impl LiveAssembly {
         })
     }
 
-    /// `{state, phase, error}`: `ready` once the scout says `running`; `starting` on the way; `failed` with the scout's error; `running`
+    /// `{state, phase, error}`: `ready` for a running phase without a load in progress, `starting` on the way, `failed` on error, `running`
     /// for a process up whose scout says no phase, whose health nobody reported; `stopped` for no node, or a node that runs nothing.
     pub fn of(node: Option<&Value>) -> Value {
         let Some(node) = node else {
@@ -38,6 +38,7 @@ impl LiveAssembly {
         let error =
             ["lastError", "error"].iter().find_map(|key| node.get(*key).and_then(Value::as_str).filter(|said| !said.is_empty()));
         let state = match phase {
+            "running" if node.get(MachineModels::LOADING) == Some(&Value::Bool(true)) => "starting",
             "running" => "ready",
             "error" => "failed",
             said if Self::ON_THE_WAY.contains(&said) => "starting",
@@ -55,9 +56,11 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn readiness_is_the_scout_s_running_phase_and_nothing_less() {
+    fn readiness_is_the_scout_s_running_phase_without_a_pending_load() {
         let state = |node: serde_json::Value| LiveAssembly::of(Some(&node))["state"].clone();
         assert_eq!(state(json!({"phase": "running", "running": true})), "ready");
+        assert_eq!(state(json!({"phase": "running", "running": true, "loading": true})), "starting");
+        assert_eq!(state(json!({"phase": "running", "running": true, "loading": false})), "ready");
         assert_eq!(state(json!({"phase": "loading", "running": true})), "starting", "negative: up is not ready");
         assert_eq!(state(json!({"phase": "error", "lastError": "out of memory"})), "failed");
         assert_eq!(state(json!({"running": true})), "running", "negative: a process whose health nobody said is not ready");

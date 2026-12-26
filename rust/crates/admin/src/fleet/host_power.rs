@@ -193,6 +193,16 @@ mod tests {
     use std::time::Instant;
 
     #[test]
+    fn the_first_look_is_after_twenty_seconds() {
+        assert_eq!(HostPower::SETTLES, Duration::from_secs(20));
+    }
+
+    #[test]
+    fn the_timer_looks_every_minute() {
+        assert_eq!(HostPower::LOOKS, Duration::from_secs(60));
+    }
+
+    #[test]
     fn a_schedule_reads_with_its_defaults() {
         let schedule = HostPower::normalized(&json!({"enabled": 1})).unwrap();
         assert_eq!(schedule, json!({"enabled": true, "at": "03:00", "daily": true}));
@@ -283,6 +293,41 @@ mod tests {
         assert!(hotel.app.admin.save().unwrap());
         let next = TestApp::over(&hotel.folder.path, &[]);
         assert_eq!(Hotel::kept(&next), Hotel::kept(&hotel.app));
+    }
+
+    #[test]
+    fn a_late_tick_has_three_minutes_including_the_due_minute() {
+        for (late, requests) in [(0, 1), (1, 1), (2, 1), (3, 0)] {
+            let hotel = Hotel::new("host-power-late");
+            hotel.save(true, 1, false);
+            assert_eq!(hotel.asked_after(1 + late), requests, "{late} minutes late");
+        }
+    }
+
+    #[test]
+    fn a_refusal_by_the_first_machine_does_not_cancel_the_second() {
+        for status in ["200 OK", "503 Service Unavailable"] {
+            let hotel = Hotel::new("host-power-two");
+            let first = StandIn::serving(move |_| StandIn::answer(status, "", br#"{"ok":true}"#));
+            hotel.app.admin.change(|doc| {
+                Topology::of(doc)
+                    .hosts()
+                    .insert("ahead".into(), json!({"id":"ahead","agentUrl":first.address(),"checksHostId":true}));
+            });
+            hotel.save(true, 1, false);
+            hotel.app.admin.change(|doc| {
+                let mut topology = Topology::of(doc);
+                let schedules = topology.power_schedules();
+                let later = schedules.shift_remove("hotel").unwrap();
+                schedules.insert("ahead".into(), later.clone());
+                schedules.insert("hotel".into(), later);
+            });
+            let requests = hotel.asked_after(1);
+            assert_eq!(first.targets(), ["/api/host/poweroff?addressed"]);
+            assert_eq!(requests, 1, "the first scout returned {status}");
+            assert_eq!(hotel.asked_after(1), 1);
+            assert_eq!(first.targets().len(), 1);
+        }
     }
 
     #[test]

@@ -91,6 +91,9 @@ def flag(*names, default=""):
         if name in argv and argv.index(name) + 1 < len(argv):
             return argv[argv.index(name) + 1]
     return default
+if "--version" in argv:
+    # No version in the recorded machine. Refuse immediately instead of serving on a new port for every report.
+    sys.exit("stand-in: no version")
 if "--help" in argv:
     # What a real llama.cpp does with the question: says its flags and goes. The scout asks it every minute
     # (rust/crates/scout/src/runtimes/build_flags.rs); a stand-in that served instead was still serving when its scout was
@@ -393,7 +396,9 @@ class Asker:
                     if not part:
                         break
                     got += part
-            except (ConnectionResetError, TimeoutError):
+            except TimeoutError as error:
+                raise TimeoutError(f"{method} {path}: no complete answer from the scout in {timeout} s") from error
+            except ConnectionResetError:
                 pass
         top, _, rest = got.partition(b"\r\n\r\n")
         lines = top.decode("latin-1").split("\r\n")

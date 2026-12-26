@@ -194,6 +194,26 @@ fn what_was_read_is_known_for_a_week_after_a_restart_but_not_the_misses_of_the_m
     assert_eq!(site.scores(&models), json!({"ok": true, "scores": {}, "misses": models}), "a week is over");
 }
 
+#[test]
+fn nominations_have_their_columns_from_a_file_of_any_age_and_the_scores_in_it_stand_a_week() {
+    let mut site = Site::of("old-columns", Stand::index(&LIST));
+    let models = ["acme/Otter-7B"];
+    site.scores(&models);
+    let read = site.app.now();
+    site.says(String::new());
+    site.clock.pass(60 * 86_400);
+    site.restart();
+    let app = &site.app;
+    assert_eq!(QualityIndex::of(app).scores(&models.map(str::to_string), false)["scores"], json!({}));
+    app.bench_page.held().reading = true;
+    let mut page = json!({"nominations":{"all":{"source":"aa_index"}},
+        "participants":{"a":{"file":"Otter-7B/default/blue.gguf","passes":0}}});
+    super::Benchmarks::of(app).nominations(&mut page);
+    let source = &page["sources"]["aa_index"];
+    assert_eq!((&source["numbers"], &source["at"]), (&json!({"a":41.46}), &json!(read)), "with the date they were read");
+    assert_eq!(source["loading"], true, "and they are read again");
+}
+
 /// The /hf page keeps the number it is given, and the benchmarks page puts the known one over it: the known one is never the older.
 #[test]
 fn a_list_read_for_one_model_of_the_hf_page_is_known_to_all_and_after_a_restart() {

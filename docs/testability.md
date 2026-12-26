@@ -1464,6 +1464,7 @@ themselves.
 - `nom-site`
 - `nom-summary`
 - `nom-task`
+- `nom-unidentified`
 
 **nomination**
 - `nomination-dialog`

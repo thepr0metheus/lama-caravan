@@ -15,6 +15,7 @@ Run: (cd rust && cargo build --release -p admin -p proxy -p scout)
      python3 scripts/stand/stand.py   (in the foreground, until SIGTERM; .claude/launch.json can run it as a preview)
 The board: http://127.0.0.1:8799, signed in with the account in <folder>/account.json (made here, for here).
 """
+import argparse
 import http.cookiejar
 import json
 import os
@@ -350,6 +351,10 @@ class Stand:
 
 
 def main():
+    argparse.ArgumentParser(
+        description="Run a local controller, proxy and scout with simulated hardware until interrupted.",
+        epilog="CARAVAN_STAND_DIR selects the data folder. CARAVAN_STAND_PROGRAMS selects the folder with the three binaries.",
+    ).parse_args()
     stand = Stand()
     signal.signal(signal.SIGTERM, stand.down)
     signal.signal(signal.SIGINT, stand.down)

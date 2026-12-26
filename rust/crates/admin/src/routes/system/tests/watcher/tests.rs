@@ -55,7 +55,7 @@ fn the_controller_s_own_machine_goes_by_the_same_rule() {
 fn a_machine_that_is_slow_or_off_holds_up_no_other() {
     let stand = DriverStand::new("driver-watch-slow");
     let slow = Scout::at(&stand, "Slow", Says::whole());
-    drop(Scout::at(&stand, "Offone", Says::whole()));
+    let _off = Scout::silent(&stand, "Offone");
     let alpha = Scout::at(&stand, "Alpha", Says { ends_after: Some(0), ..Says::whole() });
     for id in ["slow", "offone", "alpha"] {
         stand.switch(id, true, true);

@@ -142,6 +142,15 @@ class TestBinaryRun:
         sys.stderr.write(f"rust_test_runner: {words}\n")
         sys.stderr.flush()
 
+    def environment(self):
+        """Avoid repeated keychain reads on a Mac. The net tests exercise the real system roots in tls.rs."""
+        env = os.environ.copy()
+        if sys.platform == "darwin" and "SSL_CERT_FILE" not in env and not self.name.startswith("net-"):
+            bundle = Path("/etc/ssl/cert.pem")
+            if bundle.is_file():
+                env["SSL_CERT_FILE"] = str(bundle)
+        return env
+
     def run(self):
         """The binary's exit, or how it was stopped."""
         for number in self.STOP_SIGNALS:
@@ -157,7 +166,7 @@ class TestBinaryRun:
             pass  # the sentinel has set it already
         os.close(pipe_out)
         try:
-            self.process = subprocess.Popen([self.binary, *self.args], process_group=self.group)
+            self.process = subprocess.Popen([self.binary, *self.args], process_group=self.group, env=self.environment())
             self.tell_sentinel(pipe_in)
             return self.supervise()
         except Told as told:

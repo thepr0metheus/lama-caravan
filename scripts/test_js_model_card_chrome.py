@@ -250,6 +250,14 @@ class Page:
     def middle(self, selector):
         return self.eval(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
 
+    def open_models(self):
+        self.click("#machine-edge-models .edge-label")
+        assert self.eval("""(async () => {
+          const panel = document.querySelector('#machine-edge-models-panel');
+          await Promise.all(panel.getAnimations().map(animation => animation.finished));
+          return document.querySelector('#machine-edge-models').dataset.open === 'pinned' && getComputedStyle(panel).opacity === '1';
+        })()"""), "the drawer is open before reading the rows"
+
     def over(self, selector):
         self.mouse(*self.middle(selector))
 
@@ -525,7 +533,7 @@ class CardCases(Cases):
                 assert one["value"]["top"] >= one["at"]["bottom"] - 1 and abs(one["value"]["left"] - one["at"]["left"]) < .6, (name, "a value stands under its caption", one)
             assert len({round(one["at"]["top"]) for one in got["facts"]}) == 1, (name, "the facts stand in one row", got["facts"])
         # The words are the list's own: read off the model's row with the drawer open.
-        page.click('#machine-edge-models')
+        page.open_models()
         for name in said:
             row = page.eval(f"""(() => {{ const row = [...document.querySelectorAll("[data-machine-model]")].find((one) => one.dataset.machineModel === {json.dumps(name)});
               return ["job", "context", "sizes"].map((what) => row.querySelector(".machine-model-" + what).innerText.replace(/\\s+/g, " ").trim()); }})()""")
@@ -615,8 +623,7 @@ class CardCases(Cases):
         assert mark() == ["true,false ×4"] * 2, ("a press in the block moves the list's row too", mark())
         page.eval("page.draw()")
         assert mark() == ["true,false ×4"] * 2, ("and a drawing keeps it", mark())
-        page.click('#machine-edge-models')
-        time.sleep(.3)
+        page.open_models()
         page.click(f'[data-machine-model="{name}"] [data-model-rate="dislike"]')
         assert mark() == ["true,false ×3"] * 2 and page.eval("page.models.picked") == name, ("a press in the list moves the block's, and picks nothing", mark())
         page.eval("page.refuses = 'the controller said no'")

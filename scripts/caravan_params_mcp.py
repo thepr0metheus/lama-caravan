@@ -169,7 +169,7 @@ class Refusals:
 
 
 class Progress:
-    """The next step after an operation's answer: an operation under way is read again, a handed start until it is ready."""
+    """The next step after an operation's answer: an operation under way is read again, a handed start until ready or failed."""
 
     UNDER_WAY = {"accepted", "handing", "reconciling"}
 
@@ -189,7 +189,11 @@ class Progress:
         if op.get("state") in cls.UNDER_WAY:
             return f"Operation {op.get('id')} is {op.get('state')}: call operation_status with id {op.get('id')}."
         if op.get("state") == "handed" and op.get("kind") != "stop" and not answer.get("ready"):
-            return f"Started, not ready yet: call operation_status with id {op.get('id')} until ready is true."
+            assembly = answer.get("assembly") or {}
+            if assembly.get("state") == "failed":
+                return f"Assembly failed: {assembly.get('error') or 'no reason given'}."
+            wait = assembly.get("error") or "Started, not ready yet"
+            return f"{wait}: call operation_status with id {op.get('id')} until ready is true or the assembly fails."
         if op.get("state") in {"failed", "refused"}:
             reason = op.get("reason") or {}
             return f"Operation {op.get('id')} {op.get('state')}: {reason.get('message', reason.get('code', ''))}."
@@ -204,7 +208,7 @@ class Unknowns:
     NEXT = {
         "engine_help_unread": ("the scout found this engine on the machine but could not read its help; the plan's command comes from the "
                                "parameter dictionary, not from the help, and nobody has checked that this build takes its flags or answers "
-                               "at all. You may start it: call operation_status until ready is true, and a failed operation gives the "
+                               "at all. You may start it: call operation_status until ready or failed. A failed operation gives the "
                                "engine's own words. A flag of yours for this engine stays unverified until the scout reads its help."),
     }
     OTHER = "a code this adapter does not know: read the API document's AgentPlanUnknown."

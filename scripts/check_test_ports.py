@@ -24,6 +24,7 @@ class TestPorts:
     #: Scripts the guard must not flag, each with the kind of what it does and the reason: `bind` — it binds port 0, and
     #: that is not a free port it asks for; `pool` — its own `free_port` only hands the ask to scripts/_ports.py.
     ALLOWED = {
+        "test_scout_machine_stand.py": ("bind", "silent listener held until the scout request times out"),
         "test_cell_servers.py": ("bind", "holder: another process's listener on every address, kept open on purpose"),
         "check_boot_smoke.py": ("pool", "wrapper: its `free_port` is `PORTS.take()`, so the port still comes from the one pool"),
     }

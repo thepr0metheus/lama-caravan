@@ -130,7 +130,8 @@ class RackTransfer:
         const part=(a,b)=>[Math.max(a,rows[0].top),Math.min(b,rows.at(-1).bottom)];
         const [from,to]=part(box.top+box.height/4,box.bottom-box.height/4);
         if(to-from>8)return {lean:false,at:[x,(from+to)/2]};
-        const up=to<=from && rows.at(-1).bottom<box.top+box.height/2;
+        // A thin strip (up to 8 px) is already inside the middle half. Keep leaning towards the section.
+        const up=rows.at(-1).bottom<box.top+box.height/2;
         const left=up?list.scrollTop:list.scrollHeight-list.clientHeight-list.scrollTop;
         const [a,b]=part(box.top,box.bottom);
         return left<1?{lean:false,at:[x,(a+b)/2]}:{lean:true,at:[x,up?box.top+2:box.bottom-2]};

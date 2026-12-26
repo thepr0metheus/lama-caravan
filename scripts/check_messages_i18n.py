@@ -84,7 +84,7 @@ _ENG_PHRASE = re.compile(r"\b[A-Za-z]{3,}(\s+[A-Za-z']{2,}){2,}\b")   # 3+ latin
 # BRANCH), not by a second copy of it here: which var each block counts and
 # which plural forms it names, and whether a ", plural," is left that the rule
 # does not read as a block. `forms` is what the language has, by Intl.
-NODE_SNIPPET = """
+NODE_SNIPPET = r"""
 import(process.argv[1]).then(async ({ LANGS, allMessages, Counting }) => {
   const messages = await allMessages();
   const out = {};
@@ -92,13 +92,17 @@ import(process.argv[1]).then(async ({ LANGS, allMessages, Counting }) => {
     const m = messages[code] || {};
     const strings = {};
     for (const [k, v] of Object.entries(m)) if (typeof v === "string") strings[k] = v;
-    const counts = {};
+    const counts = {}, slots = {};
     for (const [k, v] of Object.entries(strings)) {
+      // A translation may write a bare {n} as a plural with a figure. A one-word branch is not a placeholder.
+      const plain = v.replace(Counting.BLOCK, (_, name, branches) => branches.includes("#") ? "{" + name + "}" : "");
+      const names = [...plain.matchAll(/\{(\w+)\}/g)].map(match => match[1]);
+      if (names.length) slots[k] = names;
       if (!v.includes(", plural,")) continue;
       const blocks = [...v.matchAll(Counting.BLOCK)].map(([, name, branches]) => ({ name, forms: [...branches.matchAll(Counting.BRANCH)].map((b) => b[1]) }));
       counts[k] = { blocks, unread: v.replace(Counting.BLOCK, "").includes(", plural,") };
     }
-    out[code] = { strings, fieldHelp: m.fieldHelp || {}, counts, forms: new Intl.PluralRules(code).resolvedOptions().pluralCategories };
+    out[code] = { strings, fieldHelp: m.fieldHelp || {}, counts, slots, forms: new Intl.PluralRules(code).resolvedOptions().pluralCategories };
   }
 """ + emit("out") + """
 });
@@ -377,6 +381,9 @@ def main() -> int:
         missing = sorted(en_keys - set(strings))
         missing_help = sorted(set(en_help) - set(fh))
         problems = []
+        for key, names in data["en"]["slots"].items():
+            for name in sorted(set(names) - set(entry["slots"].get(key, []))):
+                problems.append((key, f"missing placeholder {{{name}}}"))
         for k, v in strings.items():
             verdict = untranslated(lang, k, v, en_strings.get(k, ""))
             if verdict:
@@ -390,7 +397,7 @@ def main() -> int:
         if missing or missing_help or problems:
             failed = True
             print(f"{lang}: missing {len(missing)} keys, {len(missing_help)} fieldHelp, "
-                  f"{len(problems)} untranslated", file=sys.stderr)
+                  f"{len(problems)} translation problems", file=sys.stderr)
             for k in missing[:10]:
                 print(f"  - missing {k}", file=sys.stderr)
             for k, verdict in problems[:10]:

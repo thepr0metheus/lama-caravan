@@ -105,10 +105,7 @@ mod tests {
 
     const DIAL: Dial = Dial { turn: Duration::from_secs(1), limit: Duration::from_secs(2) };
 
-    fn a_closed_address() -> SocketAddr {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap()
-    }
+    use crate::refused::Refused;
 
     fn walk(addresses: &[SocketAddr]) -> io::Result<TcpStream> {
         let found = DIAL.first_that_answers::<io::Error>(addresses, &mut TcpStream::connect_timeout, &mut || Ok(()));
@@ -150,6 +147,24 @@ mod tests {
         assert_eq!(refused, [vec![2 * SECOND], one], "one that refuses costs the others nothing");
     }
 
+    /// On a successful connection the handshake gets only what the previous address left.
+    #[test]
+    fn the_first_address_spends_part_of_the_handshake_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let open = listener.local_addr().unwrap();
+        let first = Refused::new();
+        let mut knock = |address: &SocketAddr, wait: Duration| {
+            if *address == first.address() {
+                Err(io::Error::from(io::ErrorKind::TimedOut))
+            } else {
+                TcpStream::connect_timeout(address, wait)
+            }
+        };
+        let (socket, left) = DIAL.first_that_answers::<io::Error>(&[first.address(), open], &mut knock, &mut || Ok(())).unwrap();
+        assert_eq!(socket.peer_addr().unwrap(), open);
+        assert_eq!(left, SECOND);
+    }
+
     /// A limit of minutes is for the last: a download is not to spend them on an address that says nothing.
     #[test]
     fn one_of_many_gets_ten_seconds_at_the_most() {
@@ -173,15 +188,17 @@ mod tests {
     fn the_first_address_that_answers_serves_whatever_stands_before_it() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let open = listener.local_addr().unwrap();
+        let (first, second) = (Refused::new(), Refused::new());
         assert_eq!(walk(&[open]).unwrap().peer_addr().unwrap(), open);
-        assert_eq!(walk(&[a_closed_address(), open]).unwrap().peer_addr().unwrap(), open);
-        assert_eq!(walk(&[a_closed_address(), a_closed_address(), open]).unwrap().peer_addr().unwrap(), open);
-        assert_eq!(walk(&[open, a_closed_address()]).unwrap().peer_addr().unwrap(), open);
+        assert_eq!(walk(&[first.address(), open]).unwrap().peer_addr().unwrap(), open);
+        assert_eq!(walk(&[first.address(), second.address(), open]).unwrap().peer_addr().unwrap(), open);
+        assert_eq!(walk(&[open, first.address()]).unwrap().peer_addr().unwrap(), open);
     }
 
     #[test]
     fn with_no_address_answering_the_last_one_s_error_is_said() {
-        let error = walk(&[a_closed_address(), a_closed_address()]).unwrap_err();
+        let (first, second) = (Refused::new(), Refused::new());
+        let error = walk(&[first.address(), second.address()]).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::ConnectionRefused);
     }
 

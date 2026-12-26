@@ -32,6 +32,15 @@ impl Attempt {
             Self::Failed(at) => now - at >= Self::PAUSE,
         }
     }
+
+    /// The time from which a page that opens has it asked for.
+    pub fn again(self, now: f64) -> f64 {
+        match self {
+            Self::Never => now,
+            Self::Came(at) => at + Self::STANDS,
+            Self::Failed(at) => at + Self::PAUSE,
+        }
+    }
 }
 
 #[cfg(not(feature = "half_two"))]
@@ -48,5 +57,6 @@ mod tests {
         let failed = Attempt::Failed(1000.0);
         assert!(!failed.due(1060.0) && !failed.due(1599.0) && failed.due(1600.0));
         assert!(!failed.stands(1000.0), "what did not come does not stand: a reading under way asks for it");
+        assert_eq!([Attempt::Never, came, failed].map(|last| last.again(1500.0)), [1500.0, 44_200.0, 1600.0]);
     }
 }

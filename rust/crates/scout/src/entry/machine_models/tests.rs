@@ -10,6 +10,7 @@ use crate::commands::Commands;
 use crate::entry::machine_entry::{Forwarded, MachineEntry};
 use crate::errors::AppError;
 use crate::http_client::HttpClient;
+use crate::refused::Refused;
 use crate::tests::{AtNextLook, HandClock, NoTools, StandIn, TestCells, TestFolder};
 use os::Signals;
 use os::clock::Clock;
@@ -86,9 +87,9 @@ impl Rig {
     }
 
     /// Starts a cell of the model `model` and waits for its process and its record.
-    fn started(&self, cell: &str, model: &str) -> Arc<Cell> {
-        // A port nobody holds: the listener lets it go at once.
-        self.started_on(TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port(), cell, model)
+    fn started(&self, cell: &str, model: &str) -> (Arc<Cell>, Refused) {
+        let silent = Refused::new();
+        (self.started_on(silent.address().port(), cell, model), silent)
     }
 
     /// The same, its server at `port`.
@@ -132,9 +133,9 @@ impl Rig {
 #[test]
 fn a_model_loads_until_one_of_its_copies_answers() {
     let rig = Rig::new("loads");
-    let first = rig.started("c0a1b2c3d", "gemma");
+    let (first, _first_port) = rig.started("c0a1b2c3d", "gemma");
     assert_eq!(rig.said("gemma"), json!(["running", true, [["c0a1b2c3d", "running", true]]]), "one copy, on its way");
-    let second = rig.started("c0a1b2c3e", "gemma");
+    let (second, _second_port) = rig.started("c0a1b2c3e", "gemma");
     let both = json!(["running", true, [["c0a1b2c3d", "running", true], ["c0a1b2c3e", "running", true]]]);
     assert_eq!(rig.said("gemma"), both, "two copies, neither answers");
     Rig::answers(&first);
@@ -198,7 +199,7 @@ fn a_model_is_found_and_told_of_with_no_word_from_the_server_of_another() {
     let rig = Rig::new("beside");
     let beside = StandIn::serving(|_| StandIn::answer("503 Service Unavailable", b"{}"));
     let other = rig.started_on(beside.address().rsplit(':').next().unwrap().parse().unwrap(), "c0a1b2c3d", "willow");
-    let cell = rig.started("c0a1b2c3e", "gemma");
+    let (cell, _port) = rig.started("c0a1b2c3e", "gemma");
     let copies = rig.models.copies("gemma");
     assert_eq!(copies.iter().map(|copy| (copy.id.as_str(), copy.state)).collect::<Vec<_>>(), [("c0a1b2c3e", "running")]);
     let alone = rig.models.model("gemma").unwrap();
@@ -235,7 +236,7 @@ fn a_copy_that_ends_while_the_list_is_made_is_not_said_to_run_without_its_load()
 fn a_copy_gone_between_the_two_questions_says_no_load() {
     let clock = Arc::new(AtNextLook::default());
     let rig = Rig::by("gone-between", clock.clone());
-    let cell = rig.started("c0a1b2c3d", "gemma");
+    let (cell, _port) = rig.started("c0a1b2c3d", "gemma");
     clock.set(move || drop(cell.process.stop()));
     assert_eq!(rig.said("gemma"), json!(["stopped", null, [["c0a1b2c3d", "stopped", null]]]));
 }
@@ -307,7 +308,7 @@ fn a_model_keeps_the_name_of_its_run_and_takes_the_settings_name_once_the_run_is
     let (starting, running) = ("c0a1b2c01", "c0a1b2c02");
     rig.keeps(&[(starting, "gemma"), (running, "willow")]);
     assert_eq!(rig.asked(starting, "llama", "gemma", &json!({})).unwrap()["ok"], true);
-    let cell = rig.started(running, "willow");
+    let (cell, _port) = rig.started(running, "willow");
     rig.keeps(&[(starting, "gemma-long"), (running, "willow-long")]);
     assert_eq!(rig.called(starting), ("gemma".to_string(), "starting"), "its file still comes");
     assert_eq!(rig.called(running), ("willow".to_string(), "running"));

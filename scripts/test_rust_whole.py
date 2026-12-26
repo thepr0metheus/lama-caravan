@@ -13,7 +13,6 @@ tells three beside the main one; a desk's machine, which other desks load, one, 
 Run: python3 scripts/test_rust_whole.py [--beside N]    (after `cargo build --release -p proxy -p admin -p scout` in rust/)
 """
 import argparse
-import contextlib
 import hashlib
 import http.client
 import io
@@ -79,9 +78,6 @@ class Scout:
         server = server.replace('print(f"cell on {port}', 'print("started with " + " ".join(argv), flush=True)\nprint(f"cell on {port}')
         # Asked to, it leaves a child with no environment: the mark gone, as vLLM's engine has it when it renames itself.
         server = server.replace('print("started with "', 'import os, subprocess\nif os.environ.get("STAND_IN_CHILD"): print("a child " + str(subprocess.Popen(["env", "-i", "sleep", "300"]).pid), flush=True)\nprint("started with "')
-        # Asked to, it says its version and goes, as llama-server does (`quick_reports`).
-        self.says_version = base / "says-version"
-        server = server.replace('if "--help" in argv:', f'if "--version" in argv and os.path.exists({str(self.says_version)!r}):\n    print("version: 1 (stand-in)")\n    sys.exit(0)\nif "--help" in argv:', 1)
         # Only the named copy refuses, so the next row gets the same request and can answer it.
         server = server.replace("        seen = {", '        if body.get("failPort") == port: return self.reply(502, {"error": "unavailable"})\n        seen = {')
         # Asked to, it pauses after each piece of a stream.
@@ -132,18 +128,6 @@ class Scout:
 
     def token(self):
         return json.loads(self.config.read_text()).get("controllerToken") or ""
-
-    @contextlib.contextmanager
-    def quick_reports(self):
-        """The stand-in says its version meanwhile. The scout asks it with every report: one that serves instead holds each report for the
-        five seconds the scout waits, and the controller, which reads the machine itself after a stop and a start, gives up on it (issue #746).
-        Not for every story: a report that comes this soon can find a server that does not answer yet, and the scout keeps that silence as
-        the model's places for half a minute. The two-card story gives them 6 s, and with quick reports they came later in 4 runs of 13."""
-        self.says_version.touch()
-        try:
-            yield
-        finally:
-            self.says_version.unlink()
 
     def stop(self):
         """The scout and what it started. It was asked for a session of its own, so everything it runs — a stand-in reading its help,
@@ -430,47 +414,45 @@ class Whole:
         """A person writes on the machine's page to the assembly of a group that stands (issue #746). The message is kept under a number at
         once, the switch starts the assembly for it, and the answer comes under the same number. Nobody asks the scout to report here: the
         controller reads the machine itself after its own start."""
-        with self.scout.quick_reports():
-            group, other = self.a_group_of_two()
-            message = {"cellId": other, "mode": "text-chat", "text": "hello", "history": []}
-            status, said, _ = self.ask("POST", "/api/cell-talk/message", message)
-            number = said.get("id")
-            self.check.that(status == 200 and number and said.get("state") == "waiting", f"a page's message to an assembly that stands: {status} {said}")
-            became = lambda: self.ask("GET", f"/api/cell-talk/message?id={number}")[1]  # noqa: E731
-            over = until(lambda: became().get("state") not in ("waiting", "running"), 60)
-            said = became()
-            self.check.that(over and said.get("state") == "done" and (said.get("answer") or {}).get("status") == 200,
-                            f"the message brings its assembly onto the card, and is answered: {said}")
-            # The removal stops the assembly, and the controller reads the machine after it: the next story makes its group on this card.
-            self.group_goes(group, other)
+        group, other = self.a_group_of_two()
+        message = {"cellId": other, "mode": "text-chat", "text": "hello", "history": []}
+        status, said, _ = self.ask("POST", "/api/cell-talk/message", message)
+        number = said.get("id")
+        self.check.that(status == 200 and number and said.get("state") == "waiting", f"a page's message to an assembly that stands: {status} {said}")
+        became = lambda: self.ask("GET", f"/api/cell-talk/message?id={number}")[1]  # noqa: E731
+        over = until(lambda: became().get("state") not in ("waiting", "running"), 60)
+        said = became()
+        self.check.that(over and said.get("state") == "done" and (said.get("answer") or {}).get("status") == 200,
+                        f"the message brings its assembly onto the card, and is answered: {said}")
+        # The removal stops the assembly, and the controller reads the machine after it: the next story makes its group on this card.
+        self.group_goes(group, other)
 
     def a_retry_starts_the_next_assembly(self):
         """After a 502, the next assembly still needs the card. Counting the first one's slot as its own would leave it stopped (#773)."""
-        with self.scout.quick_reports():
-            group, other = self.a_group_of_two()
-            self.on_scout("POST", "/api/heartbeat", {})
+        group, other = self.a_group_of_two()
+        self.on_scout("POST", "/api/heartbeat", {})
 
-            def shown():
-                groups = self.ask("GET", f"/api/on-demand/groups?hostId={self.host}")[1]["groups"]
-                return next(row for row in groups if row["id"] == group)
+        def shown():
+            groups = self.ask("GET", f"/api/on-demand/groups?hostId={self.host}")[1]["groups"]
+            return next(row for row in groups if row["id"] == group)
 
-            outputs = {cell["cellId"]: cell["output"] for cell in shown()["cells"]}
-            pool = self.ask("POST", "/api/pools/create", {"name": "fallback", "target": {"output": outputs[self.board_id]}})[1]["pool"]
-            pool = self.ask("POST", "/api/pools/add-row", {"poolId": pool["id"], "target": {"output": outputs[other]}})[1]["pool"]
-            state = self.caravan.base / "data/state/agent-proxy-state.json"
+        outputs = {cell["cellId"]: cell["output"] for cell in shown()["cells"]}
+        pool = self.ask("POST", "/api/pools/create", {"name": "fallback", "target": {"output": outputs[self.board_id]}})[1]["pool"]
+        pool = self.ask("POST", "/api/pools/add-row", {"poolId": pool["id"], "target": {"output": outputs[other]}})[1]["pool"]
+        state = self.caravan.base / "data/state/agent-proxy-state.json"
 
-            def both_rows():
-                rows = json.loads(state.read_text())["nextRows"].get(pool["id"], {})
-                return rows.get("order") == [step["id"] for step in pool["steps"]]
+        def both_rows():
+            rows = json.loads(state.read_text())["nextRows"].get(pool["id"], {})
+            return rows.get("order") == [step["id"] for step in pool["steps"]]
 
-            self.check.that(until(both_rows, 15), "the proxy did not see both rows")
-            chat = {"model": pool["name"], "messages": [{"role": "user", "content": "hi"}], "failPort": self.cell}
-            status, said, _ = self.ask("POST", "/v1/chat/completions", chat, port=self.entry, headers={"Authorization": f"Bearer {self.key}"})
-            starts = shown()["switch"]["history"]
-            self.check.that(status == 200 and said.get("path") == "/v1/chat/completions" and starts and starts[-1]["to"] == other,
-                            f"the retry did not start the second assembly: {status} {said} {starts}")
-            self.ask("POST", "/api/pools/delete", {"id": pool["id"]})
-            self.group_goes(group, other)
+        self.check.that(until(both_rows, 15), "the proxy did not see both rows")
+        chat = {"model": pool["name"], "messages": [{"role": "user", "content": "hi"}], "failPort": self.cell}
+        status, said, _ = self.ask("POST", "/v1/chat/completions", chat, port=self.entry, headers={"Authorization": f"Bearer {self.key}"})
+        starts = shown()["switch"]["history"]
+        self.check.that(status == 200 and said.get("path") == "/v1/chat/completions" and starts and starts[-1]["to"] == other,
+                        f"the retry did not start the second assembly: {status} {said} {starts}")
+        self.ask("POST", "/api/pools/delete", {"id": pool["id"]})
+        self.group_goes(group, other)
 
     def both_assemblies_answer_on_one_card(self):
         """The card holds both requested assemblies of its group (issue #468). The second waits to start during the first one's
@@ -744,7 +726,16 @@ class Whole:
         model_output = "mm:" + hashlib.sha1(f"{self.host}\n{NAME}".encode()).hexdigest()[:12]
         status, said, _ = self.ask("POST", "/api/pools/add-row", {"poolId": said.get("pool", {}).get("id"), "target": {"output": model_output}})
         self.check.that(status == 200, f"the pool's row on the cell: {status} {said}")
-        self.documents_kept = self.documents()
+        # Two reports carry the new slot out and its model back. Reading the board updates the router outputs.
+        self.kept_output = model_output
+
+        def published():
+            self.on_scout("POST", "/api/heartbeat", {})
+            self.ask("GET", "/api/topology")
+            self.documents_kept, outputs = self.documents()
+            return self.kept_output in outputs
+
+        self.check.that(until(published, 15), f"the machine's model is missing from the router outputs: {model_output}")
         # What the operator set on the machine: the new scout is to get it back.
         answer = self.ask("POST", "/api/topology/client-llama/cache-budget", {"hostId": self.host, "budgetBytes": 3 << 30})
         self.check.that(answer[0] == 200, f"the cache's limit: {answer[1]}")
@@ -762,10 +753,11 @@ class Whole:
         data = self.caravan.base / "data"
         admin = json.loads((data / "state" / "admin.json").read_text(encoding="utf-8"))
         kept = {path.name: json.loads(path.read_text(encoding="utf-8")) for path in sorted((data / "config").glob("*.json"))}
-        for router in kept.get("agent-proxies.json", {}).get("routers", []):
-            router.pop("outputs", None)  # Made anew from what runs at the moment, and from nothing kept: ProxiesConfig::sync_router_outputs.
+        # ProxiesConfig::sync_router_outputs rebuilds the outputs from the current runs. Check the model ID separately.
+        routers = kept.get("agent-proxies.json", {}).get("routers", [])
+        outputs = {output.get("id") for router in routers for output in router.pop("outputs", [])}
         kept["topology"] = {key: value for key, value in admin.get("topology", {}).items() if key != "hosts"}
-        return kept
+        return kept, outputs
 
     @classmethod
     def differences(cls, before, after, path=""):
@@ -775,6 +767,14 @@ class Whole:
         if isinstance(before, list) and isinstance(after, list) and len(before) == len(after):
             return [found for at, pair in enumerate(zip(before, after)) for found in cls.differences(*pair, f"{path}[{at}]")]
         return [] if before == after else [f"{path}: {str(before)[:300]} -> {str(after)[:300]}"]
+
+    def changes_after_pairing(self):
+        """The same saved documents and the same model among the outputs rebuilt from the new scout's reports."""
+        kept, outputs = self.documents()
+        changes = [place for place in self.differences(self.documents_kept, kept) if not place.startswith(".topology.machineSettings")]
+        if self.kept_output not in outputs:
+            changes.append(f"missing router output {self.kept_output}")
+        return changes
 
     def a_new_scout_finds_its_cells(self):
         """A cell's settings are the controller's, not the machine's (the owner, 2026-11-02: "they must be kept on the caravan, not on the machines with a scout"). The
@@ -800,12 +800,11 @@ class Whole:
         self.check.that((self.boards_cell() or {}).get("phase") in ("stopped", ""), f"the cell did not stand as it stood: {self.boards_cell()}")
         # A machine's model returns to the router outputs after the scout reports its cells, then its models.
         # Reading the board synchronizes the outputs with that report.
-        moved = lambda: [place for place in self.differences(self.documents_kept, self.documents()) if not place.startswith(".topology.machineSettings")]  # noqa: E731
         def settled():
             SlowClient(self.scout.port).post("/api/heartbeat", b"{}", {"X-Caravan-Token": self.scout.token()})
             self.ask("GET", "/api/topology")
-            return not moved()
-        self.check.that(until(settled, 30), f"letting a machine go and pairing it again changed more than its record: {moved()}")
+            return not self.changes_after_pairing()
+        self.check.that(until(settled, 30), f"letting a machine go and pairing it again changed more than its record: {self.changes_after_pairing()}")
         self.scout.stop()
 
     def let_go(self):
@@ -1130,6 +1129,12 @@ def one_machine(base, found, check, its_cell_runs):
     library = base / "controller" / "data" / "models" / MODEL
     library.parent.mkdir(parents=True)
     library.write_bytes(MODEL_BYTES)
+    # The controller runs in UTC. Include midnight if it passes before the first tick. Neither id names a real host.
+    document = base / "controller/data/state/admin.json"
+    document.parent.mkdir(parents=True, exist_ok=True)
+    schedules = {f"timer-{index}": {"enabled": True, "at": minute, "daily": False}
+                 for index, minute in enumerate((time.strftime("%H:%M", time.gmtime()), "00:00"))}
+    document.write_text(json.dumps({"topology": {"hostPowerSchedules": schedules}}))
     caravan = Caravan(base / "controller", found["admin"], found["proxy"], {"LLAMA_TOPOLOGY_SERVER_URL": "http://127.0.0.1:{port}"})
     scout = None
     try:
@@ -1139,6 +1144,8 @@ def one_machine(base, found, check, its_cell_runs):
         scout = Scout(base / "machine", found["scout"])
         until(lambda: listening(scout.port), 15)
         Whole(caravan, scout, check).run(its_cell_runs)
+        log = (caravan.base / "controller.log").read_text(errors="replace")
+        check.that("[host-power-schedule] timer-" in log, "the controller did not start its power schedule timer")
         if not check.failed:
             scout.stop()
             scout = None
@@ -1192,6 +1199,20 @@ def told(base, found, beside_at_once):
     return stories
 
 
+def wait_for_exit(base, check):
+    """A final check shared by a completed run and an interrupted one. Its folder must still exist."""
+    # Nothing of the run outlives it (AGENTS.md; issue #247, where stand-ins of these runs slept on the owner's Mac with no parent
+    # left). Each program of the run carries the run's folder in its command line, so the run can name what it left. The negative
+    # self-test comes first, on a process left running on purpose: a check that cannot see a leak checks nothing.
+    left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", str(base)], start_new_session=True)
+    check.that(any(pid == str(left.pid) for pid in (line.split(maxsplit=1)[0] for line in left_running(str(base)))),
+               f"the run does not see a process it left behind: {left.pid} names {base} and is alive")
+    left.kill()
+    left.wait()
+    gone = lambda: not left_running(str(base))  # noqa: E731
+    check.that(until(gone, 15), f"processes of this run are left running: {left_running(str(base))}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="The caravan in Rust whole, its three programs together.")
     parser.add_argument("--beside", type=int, default=1, metavar="N", help="how many stories are told beside the main one at a time (default: 1)")
@@ -1207,18 +1228,10 @@ def main():
     check = Check()
     with tempfile.TemporaryDirectory(prefix="rust-whole-") as raw:
         base = Path(raw).resolve()
-        failed = told(base, found, beside).run()
-
-    # Nothing of the run outlives it (AGENTS.md; issue #247, where stand-ins of these runs slept on the owner's Mac with no parent
-    # left). Each program of the run carries the run's folder in its command line, so the run can name what it left. The negative
-    # self-test comes first, on a process left running on purpose: a check that cannot see a leak checks nothing.
-    left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", str(base)], start_new_session=True)
-    check.that(any(pid == str(left.pid) for pid in (line.split(maxsplit=1)[0] for line in left_running(str(base)))),
-               f"the run does not see a process it left behind: {left.pid} names {base} and is alive")
-    left.kill()
-    left.wait()
-    gone = lambda: not left_running(str(base))  # noqa: E731
-    check.that(until(gone, 15), f"processes of this run are left running: {left_running(str(base))}")
+        try:
+            failed = told(base, found, beside).run()
+        finally:
+            wait_for_exit(base, check)
     if check.failed:
         failed.append("nothing of the run outlives it")
     if failed:

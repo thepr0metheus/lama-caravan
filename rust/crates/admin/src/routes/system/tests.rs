@@ -222,6 +222,12 @@ struct Scout {
 }
 
 impl Scout {
+    fn silent(stand: &DriverStand, name: &str) -> crate::fleet::refused::Refused {
+        let port = crate::fleet::refused::Refused::new();
+        stand.heard(name, &format!("http://{}", port.address()), &Says::whole());
+        port
+    }
+
     /// Machine `name` of `stand`, its id in small letters, heard now.
     fn at(stand: &DriverStand, name: &'static str, says: Says) -> Self {
         let id = name.to_lowercase();
@@ -517,8 +523,7 @@ fn a_machine_that_is_silent_old_bare_or_unknown_is_refused_in_words() {
     let ask = |id: &str| stand.get(&format!("{DRIVER}?hostId={id}&force=1"));
     let old = Scout::at(&stand, "Oldone", Says { scout: "2.23.9", ..Says::whole() });
     let bare = Scout::at(&stand, "Bare", Says { cards: json!([]), boot: Value::Null, ..Says::whole() });
-    let off = Scout::at(&stand, "Offone", Says::whole());
-    drop(off);
+    let _off = Scout::silent(&stand, "Offone");
     let (status, said) = ask("offone");
     assert_eq!(
         (status, &said["key"], &said["params"]),
@@ -735,7 +740,7 @@ fn a_look_during_an_install_is_not_kept() {
 #[test]
 fn the_job_of_a_silent_machine_is_a_refusal_and_not_an_empty_job() {
     let stand = DriverStand::new("driver-job-silent");
-    drop(Scout::at(&stand, "Offone", Says::whole()));
+    let _off = Scout::silent(&stand, "Offone");
     let (status, said) = stand.get(&format!("{JOB}?hostId=offone"));
     assert_eq!((status, &said["key"]), (502, &json!("engineMachineSilent")), "{said}");
 }

@@ -164,13 +164,13 @@ mod tests {
         assert_eq!(named(&app), expected(&said), "c22005 is a process no build of the board is kept for");
     }
 
-    /// Until a build works, its row names the card its start goes to: one on its way holds nothing of a card yet, a failed one stands, and
-    /// a machine not heard since the controller started says nothing of what its cards hold.
+    /// Until a process holds a card, the build names the card its start goes to. Once it holds one, even during loading,
+    /// the process tells which card it is on.
     #[test]
     fn a_build_on_its_way_names_the_card_its_start_goes_to() {
         let folder = TestFolder::new("card-names-coming");
         let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
-        let cells = ["c22001", "c22002", "c22003", "c22004", "c22005"];
+        let cells = ["c22001", "c22002", "c22003", "c22004", "c22005", "c22006"];
         for cell in cells {
             build(&app, cell, llama("CUDA1"));
         }
@@ -180,12 +180,14 @@ mod tests {
             json!({"id": "c22003", "running": true, "phase": "running", "pid": 30, "listening": false}),
             json!({"id": "c22004", "running": false, "phase": "error", "lastError": "no memory"}),
             json!({"id": "c22005", "running": true, "phase": "running", "pid": 50}),
+            json!({"id": "c22006", "running": false, "phase": "loading", "pid": 60, "pids": [60]}),
         ];
-        report(&app, 2, &nodes, &[(50, 0)]);
+        report(&app, 2, &nodes, &[(50, 0), (60, 0)]);
         let second = |cell: &str| (cell.to_string(), SECOND.to_string());
         let mut said: BTreeMap<String, String> = cells.iter().map(|cell| second(cell)).collect();
         said.insert("c22005".to_string(), FIRST.to_string());
-        assert_eq!(named(&app), said, "the last one works, and on the other card");
+        said.insert("c22006".to_string(), FIRST.to_string());
+        assert_eq!(named(&app), said, "both the working and the loading process hold the other card");
         app.admin.save().unwrap();
         drop(app);
         let app = TestApp::with_clock(&folder.path, &[], HandClock::at(2000));

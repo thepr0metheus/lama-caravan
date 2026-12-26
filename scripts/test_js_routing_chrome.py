@@ -45,7 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _page_in_chrome import LANGUAGES, PageController, PageInChrome  # noqa: E402
 from test_js_build_focus import Chrome  # noqa: E402
 
-NORTH, SOUTH, EAST = "north-35b-a3b-nvfp4.basalt", "south-27b-it-ud-iq3_xxs-uncensored-heretic-max-i1-gguf.basalt", "east-5-nano-preview-mxfp4.basalt"
+NORTH, SOUTH, EAST = "north-35b-a3b-nvfp4.basalt", "south-27b-it-ud-iq3_xxs-uncensored-heretic-max-i1-extended-context-preview-gguf.basalt", "east-5-nano-preview-mxfp4.basalt"
 EAR, VOICE, GUEST = "hearing-rnnt-turbo-v3-e2e", "speaking-large-v3-turbo", "guest-31b-it-ud-q4_k_m"
 #: Off, and of no group: as many as a person has on one machine. The first one is a pool's row too, the other 72 are folded.
 OLD = [f"old-{number:02d}-{words}" for number, words in zip(range(1, 74), itertools.cycle(("7b-instruct-q4_k_m", "32b-a4b-thinking-ud-q3_k_xl", "vision-8b", "coder-next-80b-a3b-instruct-ud-q4_k_xl-mtp")))]
@@ -589,6 +589,7 @@ class HandCases(Cases):
         person.wait("document.querySelector('.pb-dock-step')")
         for what in (".pb-tile > .pb-model", '[data-pb-pool="p3"] .pb-row', ".pb-direct-row", ".pb-dock-step"):
             row = f"eye.all({json.dumps(what)}).find((el) => el.textContent.includes({json.dumps(SOUTH)}))"
+            self.expect(f"{what}: the name needs to move", person.read(f"eye.gone({row}.querySelector('.launch-path-line')).wide"), True)
             person.over(row)
             self.comes(person, f"{what}: the name is on its way", f"(() => {{ const gone = eye.gone({row}.querySelector('.launch-path-line')); return gone.left < -30 || gone.left < 0 && gone.last <= 1; }})()")
             self.apart(what, person.read(f"eye.parts({row})"))

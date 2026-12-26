@@ -110,7 +110,7 @@ export class NominationRows {
     const first = r.external[0];
     if (!r.total && !r.fresh && first) return `<span class="nm-lead"><b>${esc(d.participants[first.id].name)}</b>
       <span>${w.points(first.number)}</span>${this.flat(first.number)}</span>`;
-    return `<span class="nm-muted">${r.site?.loading ? t("nomLoading") : r.total || r.fresh ? "" : t("nomNoData")}</span>`;
+    return `<span class="nm-muted">${r.site?.loading ? t("nomLoading") : r.total || r.fresh ? "" : t(this.page.unidentified.explains(r) ? "nomMarksLater" : "nomNoData")}</span>`;
   }
 
   flat(number) {
@@ -259,7 +259,7 @@ export class NominationRows {
     const error = site.error === "missing_column" ? "nomColumn" : site.error === "missing_baseline" ? "nomBaseline" : "nomFailed";
     const label = [w.source(r),site.at && w.date(site.at),site.loading && t("nomLoading"),site.error && t(error)].filter(Boolean);
     const note = this.words.scale(r);
-    return `<h3>${t("nomExternal")} <small>${esc(label.join(" · "))}</small></h3>
+    return `<h3>${t("nomExternal")} <small>${esc(label.join(" · "))}</small></h3>${this.page.unidentified.html()}
       ${r.external.map(({id,number,rating}) => `<div class="nm-site" data-t="nom-site">
         <span>${esc(this.data.participants[id].name)}</span>${this.flat(number)}
         <b>${w.points(number)}${rating == null ? "" : ` (${w.points(rating)})`}</b></div>`).join("")}

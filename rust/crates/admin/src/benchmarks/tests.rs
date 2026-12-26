@@ -252,7 +252,7 @@ pub(in crate::benchmarks) struct Stand {
     pub files: Vec<String>,
     pub hub: StandIn,
     pub outside: StandIn,
-    _folder: TestFolder,
+    folder: TestFolder,
 }
 
 impl Stand {
@@ -264,15 +264,26 @@ impl Stand {
     /// With a clock of the test's.
     pub fn with_clock(name: &str, library: &[&str], hub: StandIn, outside: StandIn, clock: Arc<dyn Clock>) -> Self {
         let folder = TestFolder::new(&format!("bench-page-{name}"));
-        let vars = [("CARAVAN_HUB_URL", hub.address()), ("CARAVAN_OUTSIDE_URL", outside.address())];
-        let app = TestApp::with_clock(&folder.path, &vars, clock);
+        let app = Self::started(&folder, &hub, &outside, clock);
         for place in library {
             let file = app.models_dir().join(place).join("model-q4.gguf");
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(file, b"x").unwrap();
         }
         let files = library.iter().map(|place| format!("{place}/model-q4.gguf")).collect();
-        Self { app, files, hub, outside, _folder: folder }
+        Self { app, files, hub, outside, folder }
+    }
+
+    fn started(folder: &TestFolder, hub: &StandIn, outside: &StandIn, clock: Arc<dyn Clock>) -> Arc<App> {
+        let vars = [("CARAVAN_HUB_URL", hub.address()), ("CARAVAN_OUTSIDE_URL", outside.address())];
+        TestApp::with_clock(&folder.path, &vars, clock)
+    }
+
+    /// The controller stopped and started over the same files, the sites as they are now: of what it read it knows what its files say.
+    pub fn restart(&mut self, hub: StandIn, outside: StandIn, clock: Arc<dyn Clock>) {
+        self.quiet();
+        self.app = Self::started(&self.folder, &hub, &outside, clock);
+        (self.hub, self.outside) = (hub, outside);
     }
 
     /// Outside sites: each a word of its address and what it says. A space marks where the address ends.

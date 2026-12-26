@@ -205,6 +205,8 @@ pub struct AdminPaths {
     pub model_pricing_cache: PathBuf,
     /// The benchmark scores' cache.
     pub aa_scores_cache: PathBuf,
+    /// The rest of what the benchmarks page read outside: the models' cards and the sites' last tables (`benchmarks/kept.rs`, issue #783).
+    pub outside_marks_cache: PathBuf,
     /// The controller's address as clients see it.
     pub topology_server_ip: String,
     /// The controller as the fleet reaches it by name; empty: the address and the port.
@@ -326,6 +328,7 @@ impl AdminPaths {
             agent_download_reserve_gib: env.number("CARAVAN_AGENT_DOWNLOAD_RESERVE_GIB", 20)?,
             model_pricing_cache: default("logs/model-pricing-cache.json", project_root.join("logs/model-pricing-cache.json")),
             aa_scores_cache: default("logs/aa-scores-cache.json", project_root.join("logs/aa-scores-cache.json")),
+            outside_marks_cache: default("logs/outside-marks-cache.json", project_root.join("logs/outside-marks-cache.json")),
             topology_server_ip: env.get("LLAMA_TOPOLOGY_SERVER_IP").unwrap_or("127.0.0.1").to_string(),
             // absent-ok: empty says "the address and the port".
             topology_server_url: rules::Coerce::strip(env.get("LLAMA_TOPOLOGY_SERVER_URL").unwrap_or_default()).to_string(),
@@ -402,6 +405,12 @@ mod tests {
         assert_eq!(with.admin_state_file, PathBuf::from("/data/state/admin.json"));
         assert_eq!(with.default_models_dir, PathBuf::from("/data/models"));
         assert_eq!(with.start_script, PathBuf::from("/data/config/start-server.sh"));
+        assert_eq!(
+            with.outside_marks_cache,
+            PathBuf::from("/data/logs/outside-marks-cache.json"),
+            "beside the index's own cache"
+        );
+        assert_eq!(with.outside_marks_cache.parent(), with.aa_scores_cache.parent());
         let without = paths(&[]);
         assert_eq!(without.admin_state_file, PathBuf::from("/home/me/.local/state/llamacpp-easy-admin/admin.json"));
         assert_eq!(

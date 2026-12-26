@@ -144,7 +144,7 @@ files. The first build under a new key is cold so the archive does not carry wha
 artifacts of before #691, those of the controller in 16 parts, some 680 MiB, those with all of its tests or with their
 lines, the release programs with the whole optimisation and the scout's old build folder. The existing `rust-` cleanup still covers
 old keys. Compare warm runs separately. Cargo's test-profile time covers all compiling targets, not just admin. The
-container peak at its limit cannot measure memory demand: it counts the file cache.
+container peak includes the file cache even below the limit. It cannot tell how much memory a job needs.
 
 The job makes its two release builds at the same time, the controller and the proxy in `rust/target`,
 the scout in `rust/target/scout` (#759). Two cargo commands on one build folder wait for each other,

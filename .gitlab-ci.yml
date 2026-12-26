@@ -38,19 +38,19 @@ default:
   before_script:
     - &memory-peak |
       memory_peak() {
-        local peak ceiling
+        local peak ceiling measured
         peak=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || true)
         case "$peak" in
           ''|*[!0-9]*) echo "memory.peak: нет данных (/sys/fs/cgroup/memory.peak не прочитан)"; return 0 ;;
         esac
-        # The ceiling the runner lends this container. A peak that reached it says only that: what the job needs is unknown,
-        # and a number of the ceiling's size would be read as one (issue #550).
+        # Even below the ceiling the container peak includes the file cache. It cannot size the job (#550, #772).
+        measured="memory.peak: $peak байт, $((peak / 1048576)) МиБ с файловым кэшем, сколько нужно заданию — неизвестно"
         ceiling=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || true)
         case "$ceiling" in
-          ''|*[!0-9]*) echo "memory.peak: $peak байт, $((peak / 1048576)) МиБ"; return 0 ;;
+          ''|*[!0-9]*) echo "$measured"; return 0 ;;
         esac
         if [ "$peak" -lt "$ceiling" ]; then
-          echo "memory.peak: $peak байт, $((peak / 1048576)) МиБ"
+          echo "$measured"
         else
           echo "memory.peak: дошёл до потолка контейнера (/sys/fs/cgroup/memory.max), сколько нужно заданию — неизвестно"
         fi

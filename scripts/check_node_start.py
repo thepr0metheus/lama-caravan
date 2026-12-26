@@ -41,7 +41,7 @@ class NodeStarts:
     HOOK = re.compile(r"data:text/javascript,.*register\(")
     STARTERS = ("node_args", "probe_args")
     #: The name of a probe, or the start of the names a script makes from it (`f".probe_js_river_{name}.tmp.mjs"`).
-    PROBE = re.compile(r"(?:scripts/)?(\.probe_\w+)(?:\.tmp\.mjs)?")
+    PROBE = re.compile(r"(?:scripts/)?(?:(\.probe_\w+)(?:\.tmp\.mjs)?|((?:_probe_\w+|_js_(?:\w+_probe|probe_\w+))\.mjs))")
     #: The path given to the starters when _node.py is checked: any path will do.
     SAMPLE = "/opt/node/bin/node"
 
@@ -110,7 +110,7 @@ class NodeStarts:
     def probes(cls, tree) -> set:
         """The names of the probes a script writes."""
         said = (n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str))
-        return {found.group(1) for found in map(cls.PROBE.fullmatch, said) if found}
+        return {found[2] or found[1] + ".tmp.mjs" for found in map(cls.PROBE.fullmatch, said) if found}
 
     def problems(self):
         bad, starts, writers = self.home_problems(), 0, {}
@@ -121,7 +121,7 @@ class NodeStarts:
             starts += sum(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in self.STARTERS for n in ast.walk(tree))
             for name in self.probes(tree):
                 writers.setdefault(name, []).append(rel)
-        bad += [f"{' и '.join(scripts)} пишут пробу под одним именем {name}.tmp.mjs — задание checks пускает скрипты рядом (#759), "
+        bad += [f"{' и '.join(scripts)} пишут пробу под одним именем {name} — задание checks пускает скрипты рядом (#759), "
                 "и один запускает node на пробе другого" for name, scripts in sorted(writers.items()) if len(scripts) > 1]
         return bad, starts
 

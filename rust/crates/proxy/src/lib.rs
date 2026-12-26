@@ -36,3 +36,7 @@ pub mod subscription_usage;
 pub mod unreached;
 pub mod upstream;
 pub mod watch;
+
+#[cfg(test)]
+#[path = "../../../tests/refused.rs"]
+mod refused;

@@ -458,7 +458,7 @@ fn end_to_end_fake_engine_with_adapter_and_custom_health_path_starts_and_answers
     let engine_home = rig.folder.path.join("engines/fake-engine/v1.0");
     fs::create_dir_all(&engine_home).unwrap();
     let fake_server = r#"#!/usr/bin/env python3
-import http.server, json, os, sys
+import http.server, json, os, socket, sys
 port = int(sys.argv[sys.argv.index("--port") + 1])
 adapter_dir = sys.argv[sys.argv.index("--adapter") + 1]
 marker = open(os.path.join(adapter_dir, "marker.txt"), encoding="utf-8").read().strip()
@@ -476,25 +476,30 @@ class H(http.server.BaseHTTPRequestHandler):
         else:
             self.send_response(404)
             self.end_headers()
-http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
+with http.server.HTTPServer(("127.0.0.1", port), H, bind_and_activate=False) as server:
+    server.socket.close()
+    server.socket = socket.socket(fileno=int(os.environ["FAKE_LISTENER"]))
+    assert server.socket.getsockname() == server.server_address
+    server.serve_forever()
 "#;
     fs::write(engine_home.join("fake_server.py"), fake_server).unwrap();
 
-    // 3. Pick an unused port range via ephemeral bind so parallel tests never collide.
-    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let free_port = probe.local_addr().unwrap().port() as i64;
-    drop(probe);
+    // 3. Keep the port from lease to first request. NoTools reports no listeners to this scout.
+    use std::os::fd::AsRawFd;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
 
     let payload_val = json!({
         "cellId": "c22977",
         "cellKind": "command",
-        "ports": {"base": free_port, "upper": free_port + 5},
+        "ports": {"base": port, "upper": port},
         "modelPath": "",
         "modelFiles": [],
         "command": "\"$CARAVAN_ADAPTER_DIR\"/run_fake.sh",
         "shellLine": "set -euo pipefail; export PORT={{PORT}}; exec \"$CARAVAN_ADAPTER_DIR\"/run_fake.sh",
         "healthPath": "/readyz",
         "env": {
+            "FAKE_LISTENER": listener.as_raw_fd().to_string(),
             "CARAVAN_ENGINE_HOME": "~/engines/fake-engine/v1.0",
             "CARAVAN_ADAPTER_DIR": "~/caravan-adapters/E34"
         },
@@ -509,6 +514,7 @@ http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
         "config": {"RUNNER": "fake-engine"}
     });
     let payload: Map<String, Value> = payload_val.as_object().unwrap().clone();
+    os::Handed::across_exec(&listener).unwrap();
     let started = StartRequest::of(std::sync::Arc::clone(&rig.cells), payload).run().unwrap();
     assert_eq!(started["ok"], true, "{started}");
     let leased_port = started["port"].as_i64().unwrap();

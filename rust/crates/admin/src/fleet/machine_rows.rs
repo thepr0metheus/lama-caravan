@@ -384,6 +384,41 @@ mod tests {
         assert_eq!(pool["steps"], json!([{"id": "a", "output": "mm:x", "enabled": true}, {"id": "c", "output": "srv:6"}]));
     }
 
+    #[test]
+    fn merging_preserves_a_first_row_that_was_enabled() {
+        let mut pool = json!({"steps": [{"id":"a","output":"mm:x","enabled":true},{"id":"b","output":"srv:5","enabled":false}]});
+        MachineRows::recable(&mut pool, &[("srv:5".into(), "mm:x".into())].into());
+        assert_eq!(pool["steps"], json!([{"id":"a","output":"mm:x","enabled":true}]));
+    }
+
+    #[test]
+    fn a_cell_listed_by_two_machines_has_no_single_owner() {
+        let host = serving(&[("one", "c22001", 22001)]);
+        let mut other = host.clone();
+        other["id"] = json!("second");
+        let rows = json!({"pools":[{"steps":[{"output":"srv:22001"}]}]});
+        let owners = MachineRows::owners(&[host, other]);
+        assert_eq!(owners["c22001"].len(), 2);
+        assert!(MachineRows::cells_named(&rows, &owners).0.is_empty());
+    }
+
+    #[test]
+    fn every_pool_follows_a_rename_and_a_port_in_the_same_report() {
+        let folder = TestFolder::new("machine-rows-both");
+        let app = TestApp::over(&folder.path, &[]);
+        let mm = |name: &str| MachineOutputs::output_id("h", name);
+        let steps = json!([{"id":"r1","output":mm("one")},{"id":"r2","output":"srv:22002"}]);
+        put_down(&app.paths.cloud_providers_file, &json!({"pools":[{"id":"a","steps":steps},{"id":"b","steps":steps}]}));
+        let before = serving(&[("one", "c22001", 22001)]);
+        let after = serving(&[("uno", "c22001", 22001), ("two", "c22002", 22002)]);
+        MachineRows::of(&app).heard(&before, &after, std::slice::from_ref(&after)).unwrap();
+        let data = CloudData::of(&app).load();
+        for pool in [0, 1] {
+            assert_eq!(data["pools"][pool]["steps"][0]["output"], mm("uno"));
+            assert_eq!(data["pools"][pool]["steps"][1]["output"], mm("two"));
+        }
+    }
+
     /// The machine `h` with these models, each of one cell at a port: name, cell, port.
     fn serving(models: &[(&str, &str, i64)]) -> Value {
         let listed: Vec<Value> =

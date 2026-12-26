@@ -113,14 +113,15 @@ fn an_address_is_remembered_and_not_an_account() {
 
 #[test]
 fn the_watch_finds_a_provider_that_is_back_and_sends_it_nothing() {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let place = listener.local_addr().unwrap();
-    drop(listener);
+    let nobody = crate::refused::Refused::new();
+    let place = nobody.address();
+    assert_eq!(std::net::TcpStream::connect(place).unwrap_err().kind(), ErrorKind::ConnectionRefused);
     let over = Over::new("back", place.port());
     over.clients();
     over.proxy.pools.unreached.note(&over.provider);
     UnreachedWatch::round(&over.proxy);
     assert!(over.holds(), "nobody listens there yet");
+    drop(nobody);
     let listener = TcpListener::bind(place).unwrap();
     UnreachedWatch::round(&over.proxy);
     assert!(!over.holds(), "the address takes a connection: the next request goes there as before");

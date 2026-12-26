@@ -319,6 +319,13 @@ fn an_agent_starts_its_draft_and_sees_it_ready_and_a_retry_is_the_same_operation
     assert_eq!(status, 403, "negative: a stop needs its own right: {reused}");
 
     stand.clock.pass(5);
+    stand.report(&[json!({"id": cell, "running": true, "phase": "running", "loading": true})]);
+    let (_, loading) = stand.operation(&token, op["id"].as_str().unwrap());
+    assert_eq!(loading["ready"], false, "the process is up, but the server has not answered its health check");
+    assert_eq!(loading["assembly"]["state"], "starting");
+    assert_eq!(loading["assembly"]["phase"], "running", "keep the scout's phase");
+
+    stand.clock.pass(5);
     stand.report(&[json!({"id": cell, "running": true, "phase": "running"})]);
     let (_, read) = stand.operation(&token, op["id"].as_str().unwrap());
     assert_eq!((read["assembly"]["state"].clone(), read["assembly"]["source"].clone()), (json!("ready"), json!("report")));
@@ -900,7 +907,7 @@ fn an_agent_drafts_and_starts_an_assembly_on_an_engine_id_with_its_own_line() {
     use crate::fleet::adapter_assets::AdapterAssets;
     let stand = Stand::new("agent-run-own-line");
     let runners = &stand.app.runners;
-    let line = json!({"command": "bash {adapter}/run.sh --host {host} --port {port} --model {model}", "health": "/health"});
+    let line = json!({"command": "bash {adapter}/run.sh --host {host} --port {port} --model {model}", "health": "/model-up"});
     let number = stand.app.admin.saving(|doc| {
         let made = EngineIds::put(
             doc,
@@ -944,6 +951,44 @@ fn an_agent_drafts_and_starts_an_assembly_on_an_engine_id_with_its_own_line() {
     assert!(shell.contains("/run.sh"), "the start goes by the line: {sent}");
     assert!(shell.contains("; export CUDA_DEVICE_ORDER=\"PCI_BUS_ID\"; "), "its cards numbered as the board's (#762): {sent}");
     assert_eq!(sent["adapterAssets"]["engineId"], json!(number), "{sent}");
+    stand.check_health_wait(&token, &started["operation"], &number);
+}
+
+impl Stand {
+    /// Even a working chat can return 404 at the health address. The scout keeps saying loading until a 2xx answer.
+    fn check_health_wait(&self, token: &str, op: &Value, number: &str) {
+        use crate::fleet::on_demand::OnDemandSwitch;
+        let seconds = OnDemandSwitch::START_LIMIT as u64;
+        let read = |after, loading| {
+            self.clock.pass(after);
+            self.report(&[json!({"id": op["cellId"], "phase": "running", "running": true, "loading": loading})]);
+            let (status, answer) = self.operation(token, op["id"].as_str().unwrap());
+            assert_eq!(status, 200, "{answer}");
+            assert_eq!(answer["operation"]["state"], "handed", "{answer}");
+            answer
+        };
+        for after in [5, seconds - 5] {
+            let wait = read(after, true);
+            assert_eq!(wait["ready"], false);
+            assert_eq!(wait["assembly"]["state"], "starting");
+            assert!(!wait.to_string().contains("/model-up"), "an operation does not publish the address");
+            assert_eq!(
+                wait["assembly"]["error"],
+                format!("engine ID {number}: waiting for its health address to answer"),
+                "{wait}"
+            );
+        }
+        let late = read(1, true);
+        assert_eq!(late["ready"], false);
+        assert_eq!(late["assembly"]["state"], "failed", "{late}");
+        assert!(!late.to_string().contains("/model-up"));
+        let why = format!("engine ID {number} did not answer at its health address in {} min", seconds / 60);
+        assert_eq!(late["assembly"]["error"], why);
+        let ready = read(1, false);
+        assert_eq!(ready["ready"], true, "{ready}");
+        assert_eq!(ready["assembly"]["state"], "ready");
+        assert!(ready["assembly"]["error"].is_null());
+    }
 }
 
 /// #721, the review of !1202: an agent's assembly on an engine ID whose own line takes the commands of the aliases (`{commands}`, as
@@ -1037,4 +1082,73 @@ fn an_agent_draft_on_an_engine_id_with_its_own_line_takes_the_files_of_its_weigh
         let (status, planned) = stand.post(&token, "/api/agent/drafts/preview", target.clone());
         assert_eq!((status, planned["reasons"].clone()), (200, json!([])), "formats {formats}: {planned}");
     }
+}
+
+/// The wait begins with the process, even after a long download or a restart of a build that was ready before.
+#[test]
+fn a_new_process_gets_its_own_time_to_load_on_an_old_operation() {
+    use crate::fleet::on_demand::OnDemandSwitch;
+    let stand = Stand::new("agent-new-process");
+    let (_, token) = stand.agent(start_grants());
+    let (draft, revision) = stand.draft(&token, json!(["GPU-a"]));
+    let (_, start) = stand.post(&token, "/api/agent/cells/start", start(&draft, revision, "k"));
+    let op = &start["operation"];
+    let handed = op["handedAt"].as_i64().unwrap();
+    let seconds = OnDemandSwitch::START_LIMIT as u64;
+    let read = |after, phase: &str, loading, began: i64| {
+        stand.clock.pass(after);
+        stand.report(&[json!({"id": op["cellId"], "phase": phase, "running": phase == "running",
+            "loading": loading, "startedAt": began})]);
+        let (_, answer) = stand.operation(&token, op["id"].as_str().unwrap());
+        assert_eq!(answer["operation"]["state"], "handed", "{answer}");
+        answer["assembly"]["state"].clone()
+    };
+    assert_eq!(read(1, "running", true, handed - seconds as i64), "starting", "a process older than the handover");
+    assert_eq!(read(seconds, "downloading", false, handed), "starting");
+    let first = stand.app.now_whole();
+    assert_eq!(read(1, "running", true, first), "starting", "the copy took longer than the health deadline");
+    assert_eq!(read(1, "running", false, first), "ready");
+    // The handover is already older than the deadline. The restart must get its own full wait.
+    let next = stand.app.now_whole();
+    assert_eq!(read(7, "running", true, next), "starting", "the operator restarted the build");
+    assert_eq!(read(seconds - 7, "running", true, next), "starting");
+    assert_eq!(read(1, "running", true, next), "failed");
+    assert_eq!(read(1, "running", false, next), "ready");
+}
+
+/// A lost answer is reconciled from the running process. Its pending health check survives another read (#772).
+#[test]
+fn a_lost_answer_of_a_run_that_still_loads_is_not_ready() {
+    let stand = Stand::new("agent-run-lost-loading");
+    let (_, token) = stand.agent(start_grants());
+    let (draft, revision) = stand.draft(&token, json!(["GPU-a"]));
+    {
+        let mut book = stand.scout.book();
+        book.start = "lost";
+        book.state = false;
+    }
+    let (_, lost) = stand.post(&token, "/api/agent/cells/start", start(&draft, revision, "k"));
+    assert_eq!(lost["operation"]["state"], "reconciling");
+    let op = lost["operation"]["id"].as_str().unwrap().to_string();
+    {
+        let mut book = stand.scout.book();
+        book.state = true;
+        for node in &mut book.nodes {
+            node["running"] = json!(true);
+            node["phase"] = json!("running");
+            node["loading"] = json!(true);
+        }
+    }
+    let (_, read) = stand.operation(&token, &op);
+    assert_eq!(read["operation"]["state"], "handed", "{read}");
+    let (_, again) = stand.operation(&token, &op);
+    assert_eq!((read["ready"].clone(), again["ready"].clone()), (json!(false), json!(false)), "the model still loads: {read}");
+    assert_eq!(again["operation"]["scout"]["loading"], true);
+    assert_eq!(again["assembly"]["source"], "scout");
+    assert!(again["assembly"]["error"].as_str().unwrap().contains("waiting for its health address to answer"));
+    assert!(!again.to_string().contains("/health"));
+    stand.clock.pass(1);
+    let cell = &again["operation"]["cellId"];
+    stand.report(&[json!({"id": cell, "running": true, "phase": "running"})]);
+    assert_eq!(stand.operation(&token, &op).1["ready"], true, "a new report supersedes the recovered state");
 }

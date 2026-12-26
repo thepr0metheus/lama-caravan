@@ -117,7 +117,10 @@ class MergeChecks:
             if name.endswith("-conformance"):
                 if not self.ci.jobs[name].needs_rust or outline.scalars.get(("variables", "CARAVAN_RUST_REQUIRED")) != '"1"':
                     yield f"{name}: нужны программы rust и CARAVAN_RUST_REQUIRED"
-        if sorted(self.ci.outline("mr-report").items.get(("needs",), [])) != sorted(set(self.STEPS) - {"mr-report"}):
+        report = self.ci.outline("mr-report")
+        if report.scalars.get(("dependencies",)) != "[]":
+            yield "mr-report: keep dependencies: [] so the report downloads no build artifacts"
+        if sorted(report.items.get(("needs",), [])) != sorted(set(self.STEPS) - {"mr-report"}):
             yield "mr-report: стартует последним из шести, иначе он ищет доклад раньше, чем доклад написан (#654): в needs — остальные пять"
         yield from self.cargo_problems()
         yield from self.doc_problems()
@@ -163,7 +166,7 @@ class MergeChecks:
             yield "checks: изменены команды перед проверками"
         default = self.ci.outline("default").items.get(("before_script",), [])
         digest = hashlib.sha256(default[0].encode()).hexdigest() if len(default) == 1 else None
-        if digest != "900352a35b055843639ef60d273de8685390855019e62b71c5a68804ea931adb":
+        if digest != "693ec75af5895c7415a4cdde67ba8c30c5f0be665754b49fce50ddc23d347ef9":
             yield f"default: перед запуском допустим только сбор пика памяти, проверьте изменения ({digest})"
         manifest = tomllib.loads((self.root / "rust/Cargo.toml").read_text())
         if manifest.get("profile") != {"release": {"codegen-units": 1, "lto": "fat", "opt-level": 3,

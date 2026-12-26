@@ -172,6 +172,7 @@ for any of them.
 | `server-backups/<host>/<gpu-or-CPU>/…` | controller | controller | Named launch-config snapshots for every node, kept on the controller so they survive the machine. |
 | `settings-backups/<YYYYMMDD-HHMMSS-micros>-before-import.json` | controller | controller | The settings as they were before a settings import, secrets included, so the import can be undone. One file per import, named to the microsecond and never written over: two imports in one second keep both. |
 | `state/bench-cache/`, `logs/model-pricing-cache.json`, `logs/aa-scores-cache.json` | controller | controller | HF benchmark, LiteLLM pricing and Artificial Analysis score caches. |
+| `logs/outside-marks-cache.json` | controller | controller | What /benchmarks read outside besides Artificial Analysis: the cards of the models and the last tables of LiveBench, WebDev Arena and Kodus, each with its time. A controller that starts shows them at once. It may be deleted: everything is read anew. |
 | `config/start-server.sh` | controller | controller | The controller's own config: its models directory and the defaults every new cell starts from. Rewritten whole by `POST /api/config`. |
 
 `config/agent-proxies.json`, `config/cloud-providers.json`, `secrets/provider-secrets.json` and `state/admin.json` are the settings nothing

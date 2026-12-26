@@ -5,6 +5,7 @@ import { api, fillVersionChipFromHealth, markPageState, toast } from "./utils.js
 import { NominationAnswers } from "./nomination-answers.js";
 import { NominationWindow } from "./nomination-window.js";
 import { NominationRows } from "./nomination-rows.js";
+import { NominationUnidentified } from "./nomination-unidentified.js";
 
 export class NominationsPage {
   constructor(doc) {
@@ -16,6 +17,7 @@ export class NominationsPage {
     this.serial = 0;
     this.editor = new NominationWindow(this);
     this.answers = new NominationAnswers(this);
+    this.unidentified = new NominationUnidentified(this);
   }
 
   async start() {
@@ -78,6 +80,7 @@ export class NominationsPage {
       const next = await api("/api/nominations");
       if (turn !== this.serial) return;
       this.data = next;
+      this.unidentified.read(next);
       this.answers.read(next);
       this.paint();
       return next.revision;
@@ -86,14 +89,23 @@ export class NominationsPage {
       if (!this.data) this.root.textContent = t("nominationUnavailable");
       toast(error.message);
     } finally {
-      if (turn === this.serial && this.data && !this.doc.hidden) {
-        const { sources, check } = this.data;
-        const busy = Object.values(sources).some(s => s.loading) || ["running","stopping"].includes(check?.state);
-        if (busy || check?.state === "scheduled" || check?.enabled) {
-          this.timer = setTimeout(() => this.load(), busy ? 2500 : 30000);
-        }
-      }
+      // A tab nobody looks at reads nothing by itself: `back` reads the page when it is looked at again.
+      if (turn === this.serial && this.data && !this.doc.hidden) this.later();
     }
+  }
+
+  /** The next reading by itself, for whichever reason comes first. The page has this one timer. */
+  later() {
+    const { sources, check } = this.data;
+    const paces = [
+      // An outer source is being read, or a check runs.
+      Object.values(sources).some(s => s.loading) || ["running","stopping"].includes(check?.state) ? 2500 : 0,
+      // A check is still to come.
+      check?.state === "scheduled" || check?.enabled ? 30000 : 0,
+      // The caravan asks again for a model nobody knows yet, or for a site that did not answer.
+      this.unidentified.wait(),
+    ].filter(Boolean);
+    if (paces.length) this.timer = setTimeout(() => this.load(), Math.min(...paces));
   }
 
   /** The person's menu in the header. Who logs out leaves no answer on the screen: the browser's Back may bring this very page again. */
@@ -109,6 +121,7 @@ export class NominationsPage {
 
   async press(action,value) {
     if (["answer","answers"].includes(action)) return this.answers.show(value);
+    if (action === "names") return this.unidentified.toggle();
     if (!["filter","open","task","mark","dismiss"].includes(action)) {
       const menu = this.root.querySelector(".nm-menu[open]");
       if (menu) {

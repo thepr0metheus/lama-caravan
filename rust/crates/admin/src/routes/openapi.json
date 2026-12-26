@@ -19566,6 +19566,30 @@
                         "$ref": "#/components/schemas/NominationSource"
                       }
                     },
+                    "unidentified": {
+                      "type": "object",
+                      "description": "Participants without external scores because nobody knows their model yet: its card on Hugging Face has not come. Hidden, built-in and changed models are never here: they have no external scores at all.",
+                      "properties": {
+                        "participants": {
+                          "type": "object",
+                          "description": "Participant ID to what became of the card: it is being read, or it did not come.",
+                          "additionalProperties": {
+                            "type": "string",
+                            "enum": [
+                              "reading",
+                              "no_answer"
+                            ]
+                          }
+                        },
+                        "again": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "Unix seconds from which this request has the first of the cards that did not come asked for again. Null when none did not come."
+                        }
+                      }
+                    },
                     "models": {
                       "type": "object",
                       "description": "Model number within this response. Equal numbers group external scores.",
@@ -19693,7 +19717,8 @@
         "x-caravan-roles": [
           "admin",
           "viewer"
-        ]
+        ],
+        "description": "`unidentified` names the participants whose card on Hugging Face has not come (`reading` or `no_answer`), and when it is asked for again."
       }
     },
     "/api/nominations/save": {
@@ -20600,6 +20625,30 @@
                         "$ref": "#/components/schemas/NominationSource"
                       }
                     },
+                    "unidentified": {
+                      "type": "object",
+                      "description": "Participants without external scores because nobody knows their model yet: its card on Hugging Face has not come. Hidden, built-in and changed models are never here: they have no external scores at all.",
+                      "properties": {
+                        "participants": {
+                          "type": "object",
+                          "description": "Participant ID to what became of the card: it is being read, or it did not come.",
+                          "additionalProperties": {
+                            "type": "string",
+                            "enum": [
+                              "reading",
+                              "no_answer"
+                            ]
+                          }
+                        },
+                        "again": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "Unix seconds from which this request has the first of the cards that did not come asked for again. Null when none did not come."
+                        }
+                      }
+                    },
                     "models": {
                       "type": "object",
                       "description": "Model number within this response. Equal numbers group external scores.",
@@ -20627,7 +20676,7 @@
           "nominations.write",
           "nominations.results"
         ],
-        "description": "Read the current revision, tasks, reference answers, visible participants and scores. The passes field is the layer repetition count. Use this revision when writing. Requires either nominations.write or nominations.results."
+        "description": "Read the current revision, tasks, reference answers, visible participants and scores. The passes field is the layer repetition count. The unidentified field names the participants whose card on Hugging Face has not come. Use this revision when writing. Requires either nominations.write or nominations.results."
       }
     },
     "/api/agent/nominations/save": {
@@ -22693,7 +22742,7 @@
             "description": "Why it failed, was refused, or is still reconciling: `answer_lost`, `scout_unanswered`, `still_running`, `not_started`, `scout_refused`, `short_of_memory`, `start_refused`, `assembly_kept`, `assembly_refused`, `insufficient_scope`, `revision_changed`, `token_not_current`, `access_unavailable`."
           },
           "scout": {
-            "description": "What the scout said of the run when it took it, or its state's node when it was reconciled."
+            "description": "What the scout said of the run when it took it, or its state when reconciled, including loading while its health check is pending."
           },
           "handedAt": {
             "type": "integer"
@@ -22763,11 +22812,11 @@
                 ]
               }
             },
-            "description": "What the assembly is doing: by the machine's report once one came after the hand-over, else by the scout's word when it took it. `ready` is the scout's `running` phase, said after the server's health check; `unknown` for a machine whose report is not fresh."
+            "description": "What the assembly is doing: by the machine's report once one came after the hand-over, else by the scout's word when it took it. A running process with loading is still starting. The error names the engine ID while it waits for the health check. The assembly fails after 45 minutes from handedAt or the reported start of its process, whichever is later. A successful check can still make it ready. A stale report gives `unknown`."
           },
           "ready": {
             "type": "boolean",
-            "description": "A start or restart the scout took, whose assembly is ready."
+            "description": "True for a handed start or restart in the running phase without a pending load. Stop polling on a failed assembly or operation."
           }
         },
         "required": [

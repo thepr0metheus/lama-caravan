@@ -69,7 +69,7 @@ every other module as a parameter (`app.paths`). `project_root` is the release (
 (`CARAVAN_DATA_DIR`): every mutable default goes under it, and a variable of its own still wins for
 one file. Covers the llama.cpp install (`LLAMA_HOME`, `start_script` — the controller's config
 script, `config/start-server.sh` under the data folder — `default_models_dir`), the AA scores cache
-(`aa_scores_cache`), the two service names, the config-backup dir (`server-backups`), the
+(`aa_scores_cache`), the rest of what /benchmarks read outside (`outside_marks_cache`), the two service names, the config-backup dir (`server-backups`), the
 settings-backup dir (`settings-backups` — the copy taken before each settings import), the shared
 JSON files (`config/agent-proxies.json`, `state/agent-proxy-state.json`,
 `config/cloud-providers.json`, `state/token-history.json`), the state (`state/admin.json`, monitor
@@ -1439,10 +1439,32 @@ a participant's file has left the library. The Hugging Face page requests the Op
 `Pace` allows eight requests at a time, 12 seconds each and 30 seconds for the pass. A failed refresh preserves
 the last successful card. Unread cards keep their scores blank until a successful retry.
 
+**Who is not known yet (#783).** `unidentified` in the answer names the participants whose card has not come. The word is `reading` while
+the pass asks for the card or still comes to it, and `no_answer` after that. `again` is the time from which a look at the page has the first of
+them asked for again: ten minutes after it was asked for. The words of the failure stand in the log alone. A participant that never has outside
+scores (hidden, built in, a changed model) is not among them.
+
 **Refresh.** `benchmarks/nominations.rs` queues LiveBench, WebDev Arena, Kodus and the shared Artificial Analysis
 model list. `attempt.rs` gives each successful reading 12 hours and each failure a ten-minute pause. The previous
 numbers keep their date after failure. Missing columns have their own error. The page polls while any source or
-card is loading. External scores never contribute to the local totals.
+card is loading. It looks once more at the time `unidentified` names, and ten minutes after it heard that a source failed.
+External scores never contribute to the local totals.
+
+**What outlives a start (#783).** `benchmarks/kept.rs` keeps the words of the cards and the last tables of LiveBench, WebDev Arena and Kodus in
+`logs/outside-marks-cache.json`. The index of Artificial Analysis has a file of its own beside it (`logs/aa-scores-cache.json`). Its columns are
+shown whatever the age of that file. The scores and the misses in it still stand a week.
+
+- The file is looked at once a run, for the first answer of the page. The controller's start does not wait for it.
+- The thread that reads the sites writes it, after the cards and after each source, where the text is another. The locks are held for a copy only.
+  A card that comes after its pass is over is written by whoever brought it.
+- Each record bears the time it was read, and nothing later than now. What is younger than 12 hours is not asked for again. What is older is shown
+  and read again. A failure is not written.
+- A file that is missing, broken or of another `kind` costs one line of the log, and everything is read anew. A record that does not read, or says a
+  word this controller does not know, is left out alone.
+- `asked` is the day a card was last asked for, counted from 1970. After 90 days without a question the card is left out.
+
+Raise `KeptReadings::KIND` when a record means something else, and when a reader takes one more column of its site: a table kept without the
+column would say for 12 hours that the site has none.
 
 ### What the models answered, shut under a password (#778)
 

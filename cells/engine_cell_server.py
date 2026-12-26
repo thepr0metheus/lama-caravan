@@ -235,6 +235,8 @@ class EngineCell(CellServer):
         self.clock = clock
         self.sleep = sleep
         self.job = "llm"
+        self._stopping = threading.Event()
+        self._holding = threading.Lock()
         self._checked_at = None
         self._verdict = ""
 
@@ -280,7 +282,9 @@ class EngineCell(CellServer):
 
     def stop(self):
         """Let the model go — the cell no longer holds it."""
-        reason = self.api.unload(self.model)
+        self._stopping.set()
+        with self._holding:
+            reason = self.api.unload(self.model)
         self.log(f"[{self.engine}] {'unload refused: ' + reason if reason else 'unloaded ' + self.model}")
         return reason
 
@@ -389,8 +393,14 @@ class EngineCell(CellServer):
     def after(self, path):
         """Once a request is through: hold the model again where the engine may
         have loosened it (Ollama resets its timer on the OpenAI-style paths)."""
-        if path.startswith("/v1/"):
-            threading.Thread(target=self.api.hold, args=(self.model,), daemon=True).start()
+        if path.startswith("/v1/") and not self._stopping.is_set():
+            threading.Thread(target=self._hold, daemon=True).start()
+
+    def _hold(self):
+        """A queued worker can start after stop. Never reload the model it just released."""
+        with self._holding:
+            if not self._stopping.is_set():
+                self.api.hold(self.model)
 
     def handler_class(self):
         """The base's handler, forwarding instead of answering whole bodies."""

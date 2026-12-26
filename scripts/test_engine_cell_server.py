@@ -26,6 +26,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "cells"))
@@ -349,6 +350,43 @@ reason = c.stop()
 check(reason == "" and oll.calls[before:] == [("POST", "/api/generate", {"model": "qwen2.5:0.5b", "keep_alive": 0})]
       and "qwen2.5:0.5b" not in oll.loaded, "стоп выгружает модель: keep_alive 0")
 oll.stop()
+
+# A worker already scheduled when stop begins may first run after the unload.
+late, _ = cell("ollama", 1, "model")
+late.api = mock.Mock()
+late.api.unload.return_value = ""
+with mock.patch.object(threading.Thread, "start", autospec=True) as schedule:
+    late.after("/v1/chat/completions")
+    worker = schedule.call_args.args[0]
+    late.stop()
+    late.after("/v1/chat/completions")
+    worker.run()
+    check(schedule.call_count == 1 and not late.api.hold.called, "no hold starts after stop")
+
+# A hold already sent must finish before unload, even if the engine answers it late.
+busy, _ = cell("ollama", 1, "model")
+started, release = threading.Event(), threading.Event()
+order = []
+
+
+def delayed_hold(model):
+    started.set()
+    release.wait(10)
+    order.append("held")
+
+
+busy.api.hold = delayed_hold
+busy.api.unload = lambda model: order.append("unloaded") or ""
+busy.after("/v1/chat/completions")
+assert started.wait(5)
+stopper = threading.Thread(target=busy.stop)
+stopper.start()
+try:
+    assert busy._stopping.wait(5)
+finally:
+    release.set()
+stopper.join(5)
+check(not stopper.is_alive() and order == ["held", "unloaded"], f"stop waits for a hold already in flight: {order}")
 
 # ── LM Studio ────────────────────────────────────────────────────────────
 print("LM Studio:")

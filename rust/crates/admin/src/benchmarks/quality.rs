@@ -213,6 +213,8 @@ impl<'app> QualityIndex<'app> {
         let Some(raw) = raw else {
             return;
         };
+        // The page's columns bear dates of their own: they are shown however old they are, and read again (#783).
+        held.columns = Coerce::fields(raw.get("columns").unwrap_or(&Value::Null));
         // absent-ok: `raw.get("cached_at", 0)`: a file that does not say when is as old as can be.
         let cached_at = Coerce::float_or_zero(raw.get("cached_at"));
         if self.app.now() - cached_at >= Self::MAP_TTL {
@@ -223,7 +225,6 @@ impl<'app> QualityIndex<'app> {
         let mut scores = Coerce::fields(raw.get("scores").unwrap_or(&Value::Null));
         scores.retain(|slug, _| misses.is_some() || BenchTables::reference(slug).is_none());
         held.scores = scores;
-        held.columns = Coerce::fields(raw.get("columns").unwrap_or(&Value::Null));
         for (slug, when) in Coerce::fields(misses.unwrap_or(&Value::Null)) {
             if let Some(when) = Coerce::float(&when) {
                 held.misses.entry(slug).or_insert(when);

@@ -1,14 +1,21 @@
 //! Project only dated readings. The old page's hand-picked reference values are deliberately absent.
+use super::cards::Question;
 use super::ours::OurModel;
 use super::{
-    Benchmarks, arena::Arena, kodus::Kodus, naming::Naming, quality::QualityIndex, refresh::BenchRefresh, sources::SourceState,
+    Benchmarks, arena::Arena, kept::KeptReadings, kodus::Kodus, naming::Naming, quality::QualityIndex, refresh::BenchRefresh,
+    sources::SourceState,
 };
 use rules::Coerce;
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Visible participants with a measured, unmodified model.
-struct Measured<'page>(BTreeMap<&'page str, String>);
+struct Measured<'page> {
+    /// The name each one's scores are looked up by.
+    names: BTreeMap<&'page str, String>,
+    /// Those whose model nobody knows yet, each with the card that has not come (#783).
+    waiting: BTreeMap<&'page str, String>,
+}
 
 impl<'page> Measured<'page> {
     fn candidates(page: &'page Value) -> impl Iterator<Item = (&'page str, OurModel)> {
@@ -28,21 +35,38 @@ impl<'page> Measured<'page> {
     }
 
     fn of(page: &'page Value, naming: &Naming<'_>) -> Self {
-        let names = Self::candidates(page)
-            .filter_map(|(id, model)| {
-                let way = model.way(naming);
-                if !way.cards.iter().all(|repo| naming.cards.contains_key(repo)) {
-                    return None;
-                }
-                Some((id, way.name.slug()?.to_owned()))
-            })
-            .collect();
-        Self(names)
+        let mut out = Self { names: BTreeMap::new(), waiting: BTreeMap::new() };
+        for (id, model) in Self::candidates(page) {
+            let way = model.way(naming);
+            if let Some(repo) = way.cards.iter().find(|repo| !naming.cards.contains_key(*repo)) {
+                out.waiting.insert(id, repo.clone());
+            } else if let Some(slug) = way.name.slug() {
+                out.names.insert(id, slug.to_owned());
+            }
+        }
+        out
+    }
+
+    /// What became of the card of each one that waits for it, and the time from which a look at the page has the first of those that did not come
+    /// asked for again. `questions` are those of the cards that never came; `verifying`: cards are being read, or are about to be.
+    fn unidentified(&self, questions: &HashMap<String, Question>, verifying: bool, now: f64) -> Value {
+        let mut participants = Map::new();
+        let mut silent = Vec::new();
+        for (id, repo) in &self.waiting {
+            // absent-ok: a card nobody asked for yet has no question, and that is what `Question::default` says.
+            let Question { last, out } = questions.get(repo).copied().unwrap_or_default();
+            let reading = verifying && (out || last.due(now));
+            if !reading {
+                silent.push(last.again(now));
+            }
+            participants.insert((*id).to_string(), json!(if reading { "reading" } else { "no_answer" }));
+        }
+        json!({"participants": participants, "again": silent.into_iter().reduce(f64::min)})
     }
 
     fn numbers(&self) -> BTreeMap<&str, usize> {
         let mut assigned = BTreeMap::new();
-        self.0
+        self.names
             .iter()
             .map(|(id, slug)| {
                 let next = assigned.len() + 1;
@@ -52,7 +76,7 @@ impl<'page> Measured<'page> {
     }
 
     fn values(&self, source: &str, lookup: impl Fn(&str) -> Option<f64>) -> Map<String, Value> {
-        self.0
+        self.names
             .iter()
             .filter_map(|(id, slug)| {
                 let score = lookup(Naming::at_site(source, slug))?;
@@ -103,7 +127,11 @@ impl<'page> Measured<'page> {
 
 impl Benchmarks<'_> {
     pub(crate) fn nominations(&self, page: &mut Value) {
+        KeptReadings::of(self.app).recall();
         BenchRefresh::of(self.app).nominations(Measured::candidates(page).map(|(_, model)| model).collect());
+        // The questions first, then whether a pass runs, then the cards. A pass that starts between the looks is seen to run, and a card that comes
+        // between them is known: nobody is said to have got no answer while it is on its way.
+        let questions = self.app.bench_page.cards.unsaid();
         let verifying = {
             let held = self.app.bench_page.held();
             held.cards_loading || held.pending_cards.is_some()
@@ -134,7 +162,13 @@ impl Benchmarks<'_> {
             sources.insert(key.to_string(), values);
         }
         drop(held);
+        let unidentified = names.unidentified(&questions, verifying, self.app.now());
         Coerce::put(page, "models", json!(names.numbers()));
         Coerce::put(page, "sources", Value::Object(sources));
+        Coerce::put(page, "unidentified", unidentified);
     }
 }
+
+#[cfg(not(feature = "half_two"))]
+#[cfg(test)]
+mod tests;

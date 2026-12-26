@@ -409,6 +409,11 @@ mod tests {
             "a silence it had waited out would be counted here"
         );
         assert_eq!(read(), first, "nor does the next read, while npm is being asked");
+        // The first reply is still blocked. A rejected duplicate drops its sender before returning.
+        // A second worker would either keep the channel open or put a message on it, even if it ran late.
+        let (duplicate, started) = std::sync::mpsc::channel();
+        ModelCatalog::of(&app).in_background(ModelCatalog::NPM_ENDPOINT, move |_| duplicate.send(()).unwrap());
+        assert_eq!(started.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected));
         speak.send(()).unwrap();
         let answered = (0..500).any(|_| {
             std::thread::sleep(Duration::from_millis(10));

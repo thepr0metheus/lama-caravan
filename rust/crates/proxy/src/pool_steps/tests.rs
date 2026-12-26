@@ -429,6 +429,17 @@ fn a_subscription_row_goes_by_its_limits() {
 }
 
 #[test]
+fn a_refused_request_waits_only_for_the_remaining_seconds() {
+    let stand = Stand::new(json!([on_account("r", "sub", "levelled")]));
+    stand.reads(96, Some(NOW as i64 + 199));
+    let RowChoice::Refused(reason) = stand.resolve_on(CHAT, b"{}", &[]).0 else { panic!("expected a refusal") };
+    let reply = reason.told(&rules::OpenAiDialect::new("model"));
+    assert_eq!(reply.status, 429);
+    assert!(reply.headers.contains(&("Retry-After", "199".into())), "{:?}", reply.headers);
+    assert!(String::from_utf8(reply.body).unwrap().contains("4 min"));
+}
+
+#[test]
 fn a_limit_says_when_it_resets() {
     let later = NOW as i64 + 1000;
     let stand = Stand::new(json!([on_account("r", "sub", "levelled")]));

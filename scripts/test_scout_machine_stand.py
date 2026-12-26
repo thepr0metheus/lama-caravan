@@ -19,12 +19,15 @@ ledger and the bound of a start weigh by. Pinned here, each with its red:
 
 Run: python3 scripts/test_scout_machine_stand.py
 """
+import socket
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_rust_scout_conformance import Differences, Shape, Side, StandIns  # noqa: E402
+from test_rust_scout_conformance import Asker, Differences, Shape, Side, StandIns  # noqa: E402
 
 _fail = []
 
@@ -42,6 +45,32 @@ class Stand:
         self.folder = folder
         self.stand_ins = StandIns(folder / "bin")
         self.side = Side("stand", folder / "side", {"scout": 1}, self.stand_ins, ["true"])
+
+    def version(self):
+        """Both stand-ins have no real version. Neither may turn the version probe into a model server."""
+        from test_rust_whole import Scout
+
+        with mock.patch.object(Scout, "start"):
+            whole = Scout(self.folder / "machine", None, two_cards=True)
+        whole.log.close()
+        for cell in (self.stand_ins.cell, whole.stand_ins.cell):
+            try:
+                said = subprocess.run([cell, "--version"], capture_output=True, text=True, timeout=2)
+                check(said.returncode == 1 and "no version" in said.stderr and not said.stdout, f"{cell}: no version")
+            except subprocess.TimeoutExpired:
+                check(False, f"{cell} served instead of answering --version")
+
+    def silent(self):
+        """A connection without a response must fail at the request, before anyone reads its JSON."""
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            try:
+                Asker(listener.getsockname()[1]).ask("GET", "/api/llama-node/status", timeout=.05)
+            except TimeoutError as error:
+                check("GET /api/llama-node/status" in str(error) and "0.05" in str(error), str(error))
+            else:
+                check(False, "a silent scout gave no answer")
 
     def memory_said(self) -> str:
         """The file the run points the scout to, as the scout would read it. "" where it points at nothing it wrote."""
@@ -132,6 +161,8 @@ def main() -> int:
     the_run_calls_it()
     with tempfile.TemporaryDirectory(prefix="caravan-machine-") as folder:
         stand = Stand(Path(folder))
+        stand.silent()
+        stand.version()
         names_the_machine(stand)
         says_both_figures(stand)
         the_whole_story_runs_on_the_stand_s_machine(Path(folder))

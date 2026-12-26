@@ -157,6 +157,21 @@ mod tests {
     use crate::tests::{TestApp, TestFolder, put_down};
 
     #[test]
+    fn an_unreadable_pools_file_is_named_among_the_rows_that_did_not_follow() {
+        let folder = TestFolder::new("cell-outputs-unread");
+        let app = TestApp::over(&folder.path, &[]);
+        let path = &app.paths.cloud_providers_file;
+        let output = MachineOutputs::output_id("h", "rose-4");
+        two_assemblies(&app, json!([{"id":"a","output":output,"enabled":true}]));
+        assert!(app.cloud_file.look().unread.is_none());
+        std::fs::write(path, "{").unwrap();
+        let refusal = app.cloud_file.look().unread.unwrap().refusal();
+        let result = CellOutputs::of(&app).dropped("c1", Some("h"));
+        assert_eq!(result, json!({"routers": false, "pools": [], "notFollowed": [refusal.message]}));
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "{");
+    }
+
+    #[test]
     fn a_deleted_cell_dates_only_the_model_it_alone_served() {
         let folder = TestFolder::new("cell-outputs-dropped");
         let app = TestApp::over(&folder.path, &[]);

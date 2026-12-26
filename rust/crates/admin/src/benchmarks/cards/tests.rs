@@ -1,11 +1,13 @@
 //! The cards behind the page: which are asked for and when, and what a hub that does not answer costs. The names are made up.
 
+use super::super::kept::KeptReadings;
 use super::super::naming::Naming;
 use super::super::ours::OurModel;
 use super::super::tests::Stand;
 use super::{CardPass, Pace};
 use crate::models::hf::CardBase;
 use crate::tests::{HandClock, StandIn};
+use os::clock::SystemClock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -137,7 +139,7 @@ fn a_card_that_comes_after_the_pass_is_kept_and_nobody_waited_for_it() {
         }
         StandIn::answer("307 Temporary Redirect", "Location: /api/models/packer/Otter-GGUF\r\n", b"")
     });
-    let stand = Stand::of("cards-late", &["Otter-GGUF/packer"], hub, no_sites());
+    let mut stand = Stand::of("cards-late", &["Otter-GGUF/packer"], hub, no_sites());
     let began = Instant::now();
     CardPass { app: &stand.app, pace: Pace { question: LONG, pass: Duration::from_secs(2) } }.read(&ours(&stand));
     let took = began.elapsed();
@@ -146,6 +148,9 @@ fn a_card_that_comes_after_the_pass_is_kept_and_nobody_waited_for_it() {
     assert!(took < Duration::from_secs(6), "the pass waited {took:?} for an answer that was on its way");
     stand.quiet();
     assert_eq!(slugs(&stand), [Some("otter-7b".to_string())], "what came late is there for the next answer of the page");
+    stand.restart(no_sites(), no_sites(), Arc::new(SystemClock::new()));
+    KeptReadings::of(&stand.app).recall();
+    assert_eq!(slugs(&stand), [Some("otter-7b".to_string())], "and for the controller that starts after this one");
 }
 
 #[test]

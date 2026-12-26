@@ -61,3 +61,8 @@ pub mod set_provenance;
 pub mod start;
 pub mod start_refusal;
 pub mod terminal;
+
+#[cfg(not(feature = "half_one"))]
+#[cfg(test)]
+#[path = "../../../../tests/refused.rs"]
+pub(crate) mod refused;

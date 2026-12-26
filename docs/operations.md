@@ -309,7 +309,7 @@ What changes inside (`CARAVAN_CONTAINER=1`):
 - All mutable state lives under the `/data` volume (`CARAVAN_DATA_DIR`) — the
   controller's own config script too (`config/start-server.sh`: the models
   directory and the defaults for new cells, the `controller-config` of a settings
-  file), and the scores cache (`logs/aa-scores-cache.json`);
+  file), and the scores caches (`logs/aa-scores-cache.json`, `logs/outside-marks-cache.json`);
   the System modal shows synthetic service chips (`lama-caravan (container)`,
   `agent-proxies (child)`) and hides systemd diagnostics.
 - The version chip reads the commit `git archive` wrote into the release's `VERSION`:

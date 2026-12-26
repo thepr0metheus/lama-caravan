@@ -36,6 +36,7 @@ EXEMPT = {
     "test_js_settings_step_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#752): the «Settings» step of a machine's page.
     "test_js_engine_moves_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#760): the strip over the engine IDs and its two windows, seen and pressed.
     "test_js_engine_rows_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#760): the table of the engine IDs, its opened rows and the notes under the mouse.
+    "test_js_nomination_unidentified_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#783): the models nobody has identified yet.
     "test_js_nominations_chrome.py",  # A real Chrome, four widths and six languages on /benchmarks (#777).
     "test_js_routing_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#754): Routing's tiles, rows and panel, seen and pressed.
     "test_js_step_carry_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#764): Routing's rows and cards carried by a quick hand.

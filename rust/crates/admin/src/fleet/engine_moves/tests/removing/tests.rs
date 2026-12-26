@@ -50,12 +50,16 @@ impl Scout {
                 other => answer("404 Not Found", &json!({"error": other})),
             }
         });
+        Self::record(yard, name, versions, stand_in.address());
+        Self { stand_in, has, refuses, hold }
+    }
+
+    fn record(yard: &Yard, name: &str, versions: &[&str], address: &str) {
         yard.app.admin.saving(|doc| {
             let mut record = Yard::machine(name, versions);
-            Coerce::put(&mut record, "agentUrl", json!(stand_in.address()));
+            Coerce::put(&mut record, "agentUrl", json!(address));
             Topology::of(doc).hosts().insert(name.to_lowercase(), record);
         });
-        Self { stand_in, has, refuses, hold }
     }
 
     fn list(name: &str, versions: &[String]) -> Value {
@@ -255,7 +259,8 @@ fn a_folder_that_is_gone_already_is_not_asked_for() {
 fn a_version_goes_from_no_machine_while_one_of_them_is_silent() {
     let yard = Yard::new("removal-silent");
     let scout = Scout::at(&yard, "Box", &["0.8.0", "0.10.0"]);
-    drop(Scout::at(&yard, "Far", &["0.8.0"]));
+    let far = crate::fleet::refused::Refused::new();
+    Scout::record(&yard, "Far", &["0.8.0"], &format!("http://{}", far.address()));
     yard.moved(&[NIGHT, DAY]);
     let said = removed(&yard, &["0.8.0"]);
     let left = &said["left"][0];

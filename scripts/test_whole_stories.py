@@ -8,6 +8,7 @@ that wait for the first one do not begin when it did not get as far as a running
 Run: python3 scripts/test_whole_stories.py
 """
 import contextlib
+import hashlib
 import io
 import sys
 import tempfile
@@ -18,6 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_rust_whole as whole  # noqa: E402
 from _whole_stories import Stories, Story  # noqa: E402
 from test_rust_alone import until  # noqa: E402
 
@@ -61,6 +63,31 @@ class Told(unittest.TestCase):
     def own(self, *names):
         """The lines the stories said themselves, without the ones about them."""
         return [line for line in self.lines() if line.startswith(names)]
+
+
+class Snapshot(Told):
+    def test_the_scout_goes_only_after_the_model_is_among_the_router_outputs(self):
+        story = whole.Whole(mock.Mock(), mock.Mock(), whole.Check())
+        story.host = "box"
+        model = "mm:" + hashlib.sha1(f"box\n{whole.NAME}".encode()).hexdigest()[:12]
+        ready = {"agent-proxies.json": {"routers": [{"id": "router:default"}]}}
+        other = {"cb:pool", "mm:another"}
+        story.documents = mock.Mock(side_effect=[(ready, other), (ready, other | {model})])
+        story.boards_cell = lambda: {"slotConfig": {"roleWords": {"parallel": "3"}}}
+        story.saved = lambda config, cell: cell
+        story.act = mock.Mock(return_value=(200, {}))
+        story.ask = mock.Mock(return_value=(200, {"cell": {"id": "c12345678"}, "pool": {"id": "pool"},
+                                                  "nodes": [{"id": "box", "modelCache": {"budgetBytes": 3 << 30}}]}, {}))
+        with mock.patch.object(whole, "SlowClient") as client:
+            client.return_value.post.return_value = 200
+            story.a_cell_to_keep()
+        self.assertFalse(story.check.failed)
+        self.assertEqual(story.documents.call_count, 2)
+        self.assertEqual(story.documents_kept, ready)
+        story.documents = mock.Mock(side_effect=[(ready, other), ({"topology": {}}, {model}), (ready, {model})])
+        self.assertEqual(story.changes_after_pairing(), [f"missing router output {model}"])
+        self.assertTrue(story.changes_after_pairing(), "the model returned but the documents changed")
+        self.assertEqual(story.changes_after_pairing(), [])
 
 
 class InTheirOrder(Told):
@@ -200,6 +227,38 @@ class WhenTheLaterOnesBegin(Told):
         later = [self.story(f"later {n}", lambda check, waits=n < 2: tell(check, waits)) for n in range(3)]
         self.assertEqual(self.run_stories(lambda check, begin: begin(), later=later, at_once=2), [])
         self.assertEqual((max(most), len(most)), (2, 3))  # The one in the queue is told too.
+
+    def test_a_ready_process_may_not_have_reported_its_places_yet(self):
+        machine = mock.Mock()
+        machine.scout.base = self.base
+        machine.caravan.base = self.base
+        (self.base / "device").write_text("card 0")
+        group = whole.GroupTransfer(machine, "m", b"", "model")
+        group.member = mock.Mock(return_value={"run": {"state": "ready", "card": 0}, "mark": "open"})
+        group.beat = group.commands = group.retained = group.note = mock.Mock()
+        machine.on_scout.side_effect = [(200, {"caravan": {"slots": count}}, {}) for count in (None, 2)]
+        with mock.patch("time.sleep"):
+            group.wait_run("a", "ready", 0, places=2)
+        self.assertEqual(machine.on_scout.call_args_list, [mock.call("GET", "/v1/models/model")] * 2)
+
+    def test_the_folder_stays_until_the_last_process_has_left(self):
+        for interrupted in (False, True):
+            with self.subTest(interrupted=interrupted), mock.patch.object(sys, "argv", ["whole"]), \
+                    mock.patch.object(whole, "programs", return_value={}), mock.patch.object(whole, "told") as told, \
+                    mock.patch.object(whole, "left_running", wraps=whole.left_running) as processes:
+                seen = []
+                processes.side_effect = lambda folder: seen.append(Path(folder).is_dir()) or mock.DEFAULT
+                run = told.return_value.run
+                if interrupted:
+                    run.side_effect = KeyboardInterrupt
+                    with self.assertRaises(KeyboardInterrupt):
+                        whole.main()
+                else:
+                    run.return_value = []
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(whole.main(), 0)
+                self.assertTrue(seen and all(seen), seen)
+                self.assertFalse(told.call_args.args[0].exists())
 
     def test_a_run_given_up_does_not_begin_the_ones_in_the_queue(self):
         begun, given_up = [], threading.Event()

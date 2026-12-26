@@ -168,13 +168,18 @@ class GroupTransfer:
         status, _, _ = self.w.on_scout("POST", "/api/heartbeat", {})
         self.require(status == 200, status)
 
-    def wait_run(self, group, state, card):
+    def wait_run(self, group, state, card, *, places=None):
         limit = time.monotonic() + 40
         while True:
             self.beat()
             row = self.member(group)
             run = row["run"]
-            if run["state"] == state and run["card"] == card and (state != "ready" or row["mark"] == "open"):
+            ready = run["state"] == state and run["card"] == card and (state != "ready" or row["mark"] == "open")
+            # A fast first report can cache an empty /props for 30 s. Establish capacity before timing the queue.
+            if ready and places is not None:
+                status, model, _ = self.w.on_scout("GET", f"/v1/models/{self.name}")
+                ready = status == 200 and model["caravan"]["slots"] == places
+            if ready:
                 if state == "ready":
                     device = (self.machine / "device").read_text().split()
                     self.require(int(device[1]) == card, (run, device))
@@ -208,7 +213,7 @@ class GroupTransfer:
         self.beat()
         self.group("add", groupId=a, cellId=self.cell, switchOn=True)
         self.group("switch", groupId=b, on=True)
-        self.wait_run(a, "ready", 0)
+        self.wait_run(a, "ready", 0, places=2)
         self.write_failure(a, b)
         self.key = self.w.ask("POST", "/api/consumers/create", {"name": "Transfer"})[1]["key"]
         with ThreadPoolExecutor(max_workers=3) as clients:

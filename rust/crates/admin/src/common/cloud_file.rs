@@ -54,6 +54,7 @@ mod tests {
     fn what_is_said_of_a_keys_model_is_in_the_vocabulary() {
         let mut jobs = AccountModelJobs::new(&json!({"modelJobs": {"a": {"m": ["tts", "llm", "voice-chat"]}}}));
         assert_eq!(jobs.of("a", "m"), Some(vec!["llm", "tts"]));
+        assert_eq!(jobs.of("  a ", " m "), Some(vec!["llm", "tts"]));
         assert_eq!(jobs.put("a", "m", &[]), None);
         assert_eq!(AccountModelJobs::unknown(&[json!("llm"), json!("x"), json!(1)]), [json!("x"), json!(1)]);
     }

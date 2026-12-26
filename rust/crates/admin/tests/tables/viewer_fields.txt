@@ -21,6 +21,7 @@
 #/api/nominations/check
 #/api/nominations/models
 #/api/nominations/sources
+#/api/nominations/unidentified
 #/api/on-demand/groups/groups
 #/api/on-demand/groups/ok
 #/api/on-demand/groups/transferVersion
@@ -151,6 +152,8 @@
 #runs/kept
 #runs/name
 #runs/to
+#unidentified/again
+#unidentified/participants
 #users/createdAt
 #users/role
 #users/username
@@ -1648,6 +1651,8 @@ terminal41.source
 to.number
 to.rowId
 to.version
+unidentified.again
+unidentified.participants
 use.chosen
 use.state
 use.version

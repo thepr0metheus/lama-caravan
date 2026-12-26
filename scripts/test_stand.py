@@ -350,6 +350,12 @@ def section_disk(tmp):
 def section_stand(tmp):
     print("сам стенд:")
     stand = Stand(root=tmp / "f", programs=tmp / "no-programs")
+    isolated = {**os.environ, "CARAVAN_STAND_DIR": str(stand.root), "CARAVAN_STAND_PROGRAMS": str(stand.programs)}
+    for flag in ("-h", "--help"):
+        help_run = subprocess.run([sys.executable, HERE / "stand.py", flag], env=isolated, capture_output=True, text=True)
+        check(help_run.returncode == 0 and "stand.py" in help_run.stdout and "CARAVAN_STAND_DIR" in help_run.stdout,
+              f"{flag} prints usage without requiring any binaries: {help_run.stderr.strip()}")
+        check(not stand.root.exists(), f"{flag} leaves the stand directory untouched")
     env = stand.controller_env()
     check(env["LLAMACPP_ADMIN_HOST"] == "127.0.0.1" and env["CARAVAN_DATA_DIR"] == str(stand.data) and env["HOME"] == str(stand.home),
           "контроллер: только loopback, свои данные, свой HOME: от настоящего флота ничего")
