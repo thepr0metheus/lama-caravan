@@ -6596,6 +6596,20 @@ the page and waits for the user to retry. `nomination-people.js` manages launch 
 `nomination-brief.js` asks the server for instructions and enables copying only the latest response.
 Tests live in `scripts/test_js_nominations.py` and `scripts/test_js_nominations_chrome.py`.
 
+**The models' answers (#778).** `nomination-answers.js` puts «Show the answer…» under a mark and «Show the answers…» under a task, where a text is kept. An open
+text leaves the page with the password that opened it, and with any change of the book. The page is drawn by the clock before it is read again, so a text
+goes in its time with no network too. The page is of the account it was loaded for: `NominationsPage.own()` asks for the name before the remembered password is
+used and when the tab is looked at again, and loads the page anew under another one. `nomination-password.js` holds the four windows: make a
+password up, type it, change it, forget it. Two of its functions are for the rest of the page:
+
+- `await page.answers.password.ready()` before a check begins. True: there is a password, or the person has just made one up. False: they shut the window,
+  or the file of the answers does not read.
+- `await page.answers.password.open(run, sentence)` where a password is needed. `run(password)` asks the controller, and the window stays until that
+  takes the password. `sentence` is the key of the words that say what it opens. `null`: the window was shut, or the page is being loaded anew.
+
+`password-memory.js` remembers the password for 15 minutes by the clock, for a timer stands still while the computer sleeps. The password is in that object
+alone, and «Log out» in the header takes it away with every open answer. The field asks for a one-time code (`autocomplete="one-time-code"`): Chrome offers to save what is typed into any other password field, `off` or not.
+
 ## hf-page.js / hf-dialog.js / hf-catalog.js / hf-stars.js / hf-copies.js / hf-bench.js / hf-repo-view.js / hf-rows.js / hf-standing.js / hf-deletion.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js / hf-format.js / hf-tour.js
 
 The HuggingFace browser at `/hf`, as classes. Two columns and a dock: on the left the search, its

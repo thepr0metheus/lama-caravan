@@ -13,6 +13,8 @@ publish = false
 [workspace.dependencies]
 httparse = "1"
 libc = "0.2"
+# libsodium's sealed box, whole: what a model answered is shut with an open key and opens with the other (docs/security.md). The controller's alone.
+crypto_box = { version = "0.9", default-features = false, features = ["getrandom", "salsa20", "seal"] }
 emojis = "0.8"
 image-webp = "0.2"
 png = "0.18"

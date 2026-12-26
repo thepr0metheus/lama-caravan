@@ -65,6 +65,39 @@ assert.deepEqual(calls,[["save",{revision:3,name:"Green"}],["tasks",{revision:4,
 await edit.save({...values,threshold:2},{});
 assert.deepEqual(calls.at(-1),["save",{revision:8,id:"c",threshold:2}]);
 console.log("Partial save, manual retry and stale revision OK");
+import { PasswordMemory } from "./static/js/password-memory.js";
+{
+  const MINUTE=60000;
+  let now=1000*MINUTE, gone=0;
+  const memory=new PasswordMemory(()=>gone++,()=>now);
+  // The timers of the page, pulled by hand: the computer slept, and a timer comes late, or early by the clock.
+  const timers=[];
+  globalThis.setTimeout=(run,after)=>{timers.push({run,after});return timers.length-1;};
+  globalThis.clearTimeout=at=>{if(timers[at])timers[at].run=()=>{};};
+  assert.equal(memory.password,"");
+  memory.keep("the right words");
+  assert.equal(timers.at(-1).after,15*MINUTE);
+  now+=14.9*MINUTE;
+  timers.at(-1).run();
+  assert.equal(memory.password,"the right words","a timer that came early lets nothing go");
+  assert.equal(gone,0);
+  assert.ok(Math.abs(timers.at(-1).after-0.1*MINUTE)<1);
+  now+=0.2*MINUTE;
+  assert.equal(memory.password,"","by the clock, with no timer at all");
+  memory.keep("again");
+  now-=1;
+  assert.equal(memory.password,"","a clock set back does not make the time longer");
+  memory.keep("and again");
+  now+=15*MINUTE;
+  timers.at(-1).run();
+  assert.equal(gone,1,"the page is told to paint itself without the texts");
+  memory.keep("once more");
+  const late=timers.at(-1);
+  memory.forget();
+  late.run();
+  assert.equal(gone,1,"a password forgotten leaves no timer behind");
+}
+console.log("The password is remembered by the clock OK");
 """
 if __name__ == "__main__":
     node = find_node()

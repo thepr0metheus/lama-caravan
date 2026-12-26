@@ -1449,12 +1449,15 @@ themselves.
 - `node-strata`
 
 **nom**
+- `nom-answer-text`
+- `nom-answers-refused`
 - `nom-best`
 - `nom-detail`
 - `nom-mark-detail`
 - `nom-more`
 - `nom-open`
 - `nom-passed`
+- `nom-password-hint`
 - `nom-rename`
 - `nom-row`
 - `nom-score`
@@ -1464,6 +1467,7 @@ themselves.
 
 **nomination**
 - `nomination-dialog`
+- `nomination-password`
 
 **nominations**
 - `nominations`

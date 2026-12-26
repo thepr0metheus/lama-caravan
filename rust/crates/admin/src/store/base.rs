@@ -33,6 +33,8 @@ pub enum CommitError {
 pub struct Store {
     #[cfg(test)]
     independent: bool,
+    /// Whether the file's owner alone may read it.
+    private: bool,
     path: PathBuf,
     doc: Mutex<Document>,
     /// The text the file holds: the last one written, or the file's own as it was read; none while there is no file to hold one. The lock
@@ -56,6 +58,12 @@ impl Store {
         Self::start(path, clock, true)
     }
 
+    /// The same, in a file its owner alone reads: the operator's password is guessed from it by whoever has a copy.
+    pub(crate) fn private(path: PathBuf, clock: &dyn Clock) -> Self {
+        AtomicFile::narrow(&path);
+        Self { private: true, ..Self::independent(path, clock) }
+    }
+
     /// The store of the file at `path`. A file that does not read is a bad start, not a dead process: the document is empty, and `unread` says so.
     /// `clock` counts the seconds a disk that refuses the file is given.
     pub fn open(path: PathBuf, clock: &dyn Clock) -> Self {
@@ -73,6 +81,7 @@ impl Store {
         Self {
             #[cfg(test)]
             independent,
+            private: false,
             path,
             doc: Mutex::new(doc),
             held: Mutex::new(held),
@@ -172,7 +181,8 @@ impl Store {
     }
 
     fn write(&self, text: &str) -> std::io::Result<()> {
-        AtomicFile::write(&self.path, text.as_bytes())?;
+        let replaced = if self.private { AtomicFile::write_private } else { AtomicFile::write };
+        replaced(&self.path, text.as_bytes())?;
         self.replacements.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }

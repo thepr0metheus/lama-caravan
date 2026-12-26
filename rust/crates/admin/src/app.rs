@@ -72,6 +72,8 @@ pub struct App {
     pub admin: AdminStore,
     /// Local tasks, marks and their history, outside the transferable settings.
     pub nominations: crate::store::base::Store,
+    /// What the models answered, shut under the owner's password (#778): outside the transferable settings as well.
+    pub(crate) answers: crate::nominations::AnswerFile,
     /// `agent-proxies.json`.
     pub proxies: ProxyStore,
     /// `cloud-providers.json`.
@@ -209,6 +211,7 @@ impl App {
                 paths.admin_state_file.with_file_name("nominations.json"),
                 clock.as_ref(),
             ),
+            answers: crate::nominations::AnswerFile::beside(&paths.admin_state_file, clock.as_ref()),
             agent_access: AgentAccess::open(paths.auth_db.with_file_name("agent-access.json")),
             cloud_file: CloudStore::new(paths.cloud_providers_file.clone(), proxies.turn()),
             proxies,

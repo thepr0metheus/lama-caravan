@@ -201,6 +201,26 @@ the like, `SecretSigns`), in an address (`//name:password@host`, `?token=…`), 
 `lcv1_`). A line inside a line (`bash -c "…"`) is read by the same rule, and a line no shell would split is hidden whole. A key under a
 name that says nothing (`--pw`, `curl -u name:secret`) cannot be told in the line an administrator is shown; a viewer gets no such line.
 
+## The models' answers
+
+What a model answered to a task of /benchmarks is kept shut (#778, `rust/crates/admin/src/nominations/answers.rs`). The caravan can shut a text and cannot
+open one. The key that opens stands in `state/nomination-answers.json` under a password the owner makes up on the page, and that password is in no file.
+
+- **An administrator** opens an answer with the password. The page remembers it for 15 minutes in the memory of its tab, then asks again. The page is of
+  one account: under another name it is loaded anew and remembers nothing. The password goes to the controller in the body of a request. It is in no
+  address, no log, no refusal and no storage of the browser.
+- **A viewer and an agent** see the marks and how many models solved a task. They get no text, no shut line and no list of the answers that are kept. The
+  addresses `/api/nominations/answers/…` let an administrator alone in.
+- **A forgotten password cannot be restored.** Without it the texts are lost, and the marks stay.
+- **A password is no shorter than an account's**, 8 characters. Whoever takes the file away can try passwords on it: a laptop of 2025 tries 97 in a second
+  with all its cores. A list of 100 000 common words takes it 17 minutes, so a word from a dictionary protects nothing. Eight random letters and digits
+  take it centuries. A video card is faster than a laptop, and by how much was not measured here.
+- **The file says in the open** whose each answer is, to which task, about how long it is, and whether its mark was changed since. Its text alone is shut.
+- **Whoever can write the file** can put an open key of their own in place of ours, and read what is shut after that. The next password shows it: the
+  caravan says that the two keys are not a pair, and opens nothing. Where the whole lock was changed for another, it cannot tell that from a mistyped
+  password: it says that the password does not open the answers.
+- An answer stands in the memory of the program while it is shut and while it is shown. Nothing here keeps it from somebody who reads that memory.
+
 ## What this does NOT cover
 
 - **Cells' own ports** answer with no key: keep them closed to all but the controller

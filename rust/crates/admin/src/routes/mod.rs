@@ -73,6 +73,7 @@ impl AllRoutes {
             engine_moves::EngineMoveRoutes::ROUTES,
             weight_endings::WeightEndingRoutes::ROUTES,
             nominations::NominationRoutes::ROUTES,
+            nomination_answers::NominationAnswerRoutes::ROUTES,
             weight_endings::WeightEndingRoutes::AGENT_ROUTES,
             nominations::NominationRoutes::AGENT_ROUTES,
             engine_installs::EngineInstallRoutes::ROUTES,
@@ -92,6 +93,7 @@ impl AllRoutes {
     }
 }
 
+mod nomination_answers;
 mod nominations;
 #[cfg(not(feature = "half_one"))]
 #[cfg(test)]

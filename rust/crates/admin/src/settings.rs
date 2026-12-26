@@ -1,8 +1,8 @@
 //! Every setting the GUI can change, in one file, and back again. One difference, named: the accounts live in a JSON document here (`AuthStore`), so an export carries that document, and an import still takes the old database file.
 
 use crate::app::App;
+use crate::common::under_password::UnderPassword;
 use files::{AtomicFile, CredentialVault, Look, Unread};
-use net::{Base64Std, Randomness, Scrypt, SealedBytes};
 use os::LocalTime;
 use rules::{AppError, Coerce, PythonJson};
 use serde_json::{Map, Value, json};
@@ -59,13 +59,6 @@ impl<'app> SettingsBundle<'app> {
     const FORMAT: i64 = 1;
     const KIND: &'static str = "lama-caravan-settings";
     const REDACTED: &'static str = "__redacted__";
-    const LOCK_MARK: &'static str = "aes-256-gcm/scrypt";
-    const SCRYPT_COST: usize = 1 << 15;
-    const SCRYPT_SIZE: usize = 8;
-    const SCRYPT_PARALLEL: usize = 1;
-    const KEY_BYTES: usize = 32;
-    const SALT_BYTES: usize = 16;
-    const NONCE_BYTES: usize = 12;
     const SECRETS: &'static str = "provider-secrets";
     const ACCOUNTS: &'static str = "auth-db";
     const RETIRED: [(&'static str, &'static str); 2] = [
@@ -259,16 +252,11 @@ impl<'app> SettingsBundle<'app> {
         }))
     }
 
-    fn lock_key(passphrase: &str, salt: &[u8]) -> Vec<u8> {
-        Scrypt::derive(passphrase.as_bytes(), salt, Self::SCRYPT_COST, Self::SCRYPT_SIZE, Self::SCRYPT_PARALLEL, Self::KEY_BYTES)
-    }
-
     /// Locks ONLY the accounts and the cloud keys.
     pub fn encrypt_credentials(mut bundle: Value, passphrase: &str) -> Result<Value, AppError> {
         if passphrase.is_empty() {
             return Ok(bundle);
         }
-        let no_random = || AppError::with_status("the system gives no random bytes", 500);
         for name in [Self::SECRETS, Self::ACCOUNTS] {
             let Some(entry) = bundle.get_mut("files").and_then(|files| files.get_mut(name)) else {
                 continue;
@@ -276,17 +264,8 @@ impl<'app> SettingsBundle<'app> {
             let Some(content) = entry.get("content").filter(|content| !content.is_null()) else {
                 continue;
             };
-            let salt = Randomness::bytes(Self::SALT_BYTES).ok_or_else(no_random)?;
-            let nonce = Randomness::bytes(Self::NONCE_BYTES).ok_or_else(no_random)?;
-            let raw = PythonJson::spaced(content);
-            let sealed = SealedBytes::seal(&Self::lock_key(passphrase, &salt), &nonce, raw.as_bytes())
-                .ok_or_else(|| AppError::with_status("the credentials did not lock", 500))?;
-            let locked = json!({
-                "enc": Self::LOCK_MARK,
-                "salt": Base64Std::encode(&salt),
-                "nonce": Base64Std::encode(&nonce),
-                "data": Base64Std::encode(&sealed),
-            });
+            let locked = UnderPassword::shut(PythonJson::spaced(content).as_bytes(), passphrase)
+                .ok_or_else(|| AppError::with_status("the credentials did not lock: the system gives no random bytes", 500))?;
             Coerce::put(entry, "content", locked);
             Coerce::put(entry, "encrypted", json!(true));
         }
@@ -301,16 +280,14 @@ impl<'app> SettingsBundle<'app> {
     /// The content; `None` when it stays locked.
     fn opened(entry: &Value, passphrase: &str) -> Result<Option<Value>, AppError> {
         let content = entry.get("content");
-        let Some(locked) = content.filter(|content| Coerce::text(content.get("enc")) == Self::LOCK_MARK) else {
+        let Some(locked) = content.filter(|content| UnderPassword::holds(content)) else {
             return Ok(content.cloned());
         };
         if passphrase.is_empty() {
             return Ok(None);
         }
         let wrong = || AppError::new("wrong passphrase for the credentials in this settings file");
-        let part = |name: &str| Base64Std::decode(&Coerce::text(locked.get(name))).ok_or_else(wrong);
-        let key = Self::lock_key(passphrase, &part("salt")?);
-        let raw = SealedBytes::open(&key, &part("nonce")?, &part("data")?).ok_or_else(wrong)?;
+        let raw = UnderPassword::open(locked, passphrase).ok_or_else(wrong)?;
         serde_json::from_slice(&raw).map(Some).map_err(|_| wrong())
     }
 }

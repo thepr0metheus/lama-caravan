@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""Exercise /benchmarks with a synthetic fleet in Chrome. Run after changes to nomination rows, dialogs or styles."""
+"""Exercise /benchmarks with a synthetic fleet in Chrome. Run after changes to nomination rows, dialogs or styles.
+
+`--only page` is the page, `--only password` the password of the answers and what it opens (#778). They may run at once."""
+import argparse
+import contextlib
+import threading
+import time
+import unicodedata
+from urllib.parse import unquote_plus
+
 from _page_in_chrome import LANGUAGES, PageController, PageInChrome
 from test_js_build_focus import Chrome
 
@@ -25,7 +34,7 @@ class Fleet:
                          builds={p["cell"]:dict(p) for p in people.values()},changes=[],
                          sources={"aa_index":dict(at=100000,numbers={"p0":12})},
                          nominations={"all":dict(id="all",order=0,source="aa_index"),"code":dict(id="code",order=1)},
-                         scores={"all":row, "code":row})
+                         scores={"all":row, "code":row}, answers=dict(lock=None,kept={},texts=0))
         self.data["nominations"]["code"]["last"] = dict(id=1,action="tasks",by=dict(name="Green"),at=100000,added=5,removed=1)
         self.said["/api/nominations"] = self.data
         self.said["/api/auth/agents"] = dict(accounts=[
@@ -229,7 +238,439 @@ class Person(PageInChrome):
         print("300 tasks and 25 participants, first display and expand (ms)", elapsed)
 
 
+class Vault:
+    """The controller's side of the answers, its password in plain words: what the page asks and shows is under test here."""
+    TEXT = "The seventh lamp was never lit.\n\nTwo of six are dark.\nANSWER: 4"
+
+    def __init__(self, fleet):
+        self.data = fleet.data
+        self.shut(None)
+        for op in ("make", "open", "change", "forget"):
+            fleet.said[f"POST /api/nominations/answers/{op}"] = getattr(self, op)
+
+    def shut(self, password):
+        """Six participants with their answers under `password`, or none and no lock. The lock keeps its name while the password is only changed. Two texts more
+        were given to another book."""
+        kept = {f"p{person}": ["t1", "t2"] for person in range(6)}
+        self.locks = getattr(self, "locks", 0) + (password is None)
+        self.password = password
+        self.data["answers"] = dict(lock=f"lock {self.locks}", kept=kept, texts=14) if password else dict(lock=None, kept={}, texts=0)
+        return 200, dict(ok=True)
+
+    @staticmethod
+    def no(status, key, **params):
+        return status, dict(ok=False, error=key, key=key, params=params)
+
+    def make(self, body):
+        return self.no(409, "answersMade") if self.password else self.shut(body["password"])
+
+    def open(self, body):
+        if body["password"] != self.password:
+            return self.no(403, "answersWrong")
+        said = dict(p0=dict(text=self.TEXT), p1=dict(text=self.TEXT*40, tail="ANSWER: <b>5</b>", cut=1204), p2=dict(text=self.TEXT, remarked=True),
+                    p3=dict(broken=True), p4=dict(text="<b>bold</b> "+"long"*200), p5=dict(pending=True))
+        one, kept = body.get("participant"), self.data["answers"]["kept"]
+        return 200, dict(ok=True, answers={who: said[who] for who in said if one in (None, who) and body["task"] in kept.get(who, [])})
+
+    def change(self, body):
+        return self.shut(body["next"]) if body["password"] == self.password else self.no(403, "answersWrong")
+
+    def forget(self, body):
+        return self.shut(None) if body["lock"] == self.data["answers"]["lock"] else self.no(409, "answersMade")
+
+
+class Owner(Person):
+    """Whoever holds the password: makes it up, opens answers with it, changes it and forgets it."""
+    WORDS = "the right words"
+    BOX = "#nomPassword"
+
+    def __init__(self, chrome, server, vault):
+        super().__init__(chrome, server)
+        self.vault = vault
+
+    def text(self, selector):
+        return self.chrome.eval(f"document.querySelector('{selector}')?.innerText ?? ''")
+
+    def type(self, name, words):
+        self.chrome.eval(f"""(()=>{{const field=document.querySelector('{self.BOX} [name={name}]');field.focus();field.value={words!r};
+          field.dispatchEvent(new Event('input',{{bubbles:true}}))}})()""")
+
+    def address(self):
+        """Where the browser is, by its own history: a page that is not served has no script to ask. Empty while it goes from one page to another."""
+        try:
+            return self.chrome.call("Page.getNavigationHistory")["entries"][-1]["url"]
+        except RuntimeError:
+            return ""
+
+    def anew(self, what):
+        """Waits for what is true of the page once it is loaded anew: while one page goes and another comes there is nobody to ask."""
+        until = time.monotonic() + 10
+        while time.monotonic() < until:
+            with contextlib.suppress(RuntimeError):
+                if self.chrome.eval(f"!!({what})"):
+                    return
+            time.sleep(.02)
+        raise AssertionError(f"the page was not loaded anew: {what}")
+
+    def network(self, on):
+        self.chrome.call("Network.enable")
+        self.chrome.call("Network.emulateNetworkConditions", dict(offline=not on, latency=0, downloadThroughput=-1, uploadThroughput=-1))
+
+    def back(self):
+        """The tab is looked at again."""
+        self.chrome.eval("document.dispatchEvent(new Event('visibilitychange'))")
+
+    def enter(self):
+        """The mark of the first participant, and its answer open with the password typed."""
+        self.vault.shut(self.WORDS)
+        self.open("ru")
+        self.mark()
+        self.click("[data-do=answer]")
+        self.type("password", self.WORDS)
+        self.chrome.key("Enter", 13)
+        self.wait("document.activeElement.matches('.nm-answer')")
+
+    def off(self, action):
+        return self.chrome.eval(f"document.querySelector('{self.BOX} [data-do={action}]').disabled")
+
+    def window_is(self, open_):
+        self.wait(f"{'' if open_ else '!'}document.querySelector('{self.BOX}[open]')")
+
+    def fit(self):
+        super().fit()
+        # Chrome offers to keep what is typed into any other password field.
+        field = "f.type==='password'&&f.autocomplete==='one-time-code'&&!f.form"
+        assert self.chrome.eval(f"[...document.querySelectorAll('{self.BOX} input')].every(f=>{field})"), "the browser would offer to keep the password"
+
+    def mark(self, person="p0", task=2):
+        """The page anew, with the mark of `person` at a task under the eyes."""
+        self.click("[data-do=open][data-value=code]")
+        self.click(f".nm-score[data-t-id={person}] .nm-active button:nth-child({task+1})")
+
+    def ready(self):
+        """The one function whoever starts a check calls: it stands on a page of its own here, for the page has no such button yet."""
+        self.chrome.eval("""(async()=>{const old=document.getElementById('nomPassword');old.replaceWith(old.cloneNode());
+          const {NominationPassword}=await import('/js/nomination-password.js'),{NominationRows}=await import('/js/nomination-rows.js');
+          const page={doc:document,rows:{button:NominationRows.prototype.button},paint(){},async load(){this.data=await (await fetch('/api/nominations')).json()}};
+          await page.load();window.asked='waits';new NominationPassword(page).ready().then(said=>{window.asked=said});return true})()""")
+
+    def look(self):
+        for language in LANGUAGES:
+            for width in (340, 660, 930, 1440):
+                self.vault.shut(None)
+                self.window(width)
+                self.open(language)
+                self.ready()
+                self.window_is(True)
+                self.type("one", "long enough")
+                self.type("two", "long enouhg")
+                assert self.text(f"{self.BOX} [data-t=nom-password-hint]"), "it does not say why the button is off"
+                self.fit()
+                self.vault.shut(self.WORDS)
+                self.open(language)
+                self.mark()
+                self.click("[data-do=answer]")
+                self.window_is(True)
+                self.type("password", "wrong")
+                self.click(f"{self.BOX} [data-do=unlock]")
+                self.wait(f"document.querySelector('{self.BOX} [role=alert]').textContent")
+                self.fit()
+                for action in ("change", "forgot"):
+                    self.click(f"{self.BOX} [data-do={action}]")
+                    self.fit()
+                    self.click(f"{self.BOX} [data-do=close]")
+                    self.window_is(False)
+                    self.click("[data-do=answer]")
+                self.type("password", self.WORDS)
+                self.click(f"{self.BOX} [data-do=unlock]")
+                self.wait("document.querySelector('.nm-answer')")
+                self.fit()
+                self.click("[data-do=task][data-value=t2]")
+                self.click("[data-do=answers]")
+                self.wait("document.querySelectorAll('.nm-question .nm-answer').length===4")
+                self.fit()
+                assert not self.chrome.eval(r"/\bnom[A-Z]\w+|\{\w+\}|answers[A-Z]/.test(document.body.innerText)"), "a word without its translation"
+            print("the password's windows and open answers", language, "OK")
+
+    def hand(self):
+        self.window(1440)
+        self.vault.shut(None)
+        self.open("ru")
+        self.ready()
+        self.window_is(True)
+        self.fit()
+        word = "длинный пароль"  # one keyboard gives its «й» as one sign, another as two
+        for one, two, off, hint in (("", "", True, ""), ("7 signs", "7 signs", True, "короче 8"), ("long enough", "long enouhg", True, "не совпадают"),
+                                    (unicodedata.normalize("NFD", word), word, False, "")):
+            self.type("one", one)
+            self.type("two", two)
+            said = self.text(f"{self.BOX} [data-t=nom-password-hint]")
+            assert self.off("save") is off and (hint in said if hint else not said), (one, two, said)
+        self.chrome.key("Enter", 13)
+        self.window_is(False)
+        self.wait("window.asked===true")
+        assert self.vault.password == word
+        self.ready()
+        self.wait("window.asked===true")
+        self.vault.shut(None)
+        self.ready()
+        self.window_is(True)
+        self.chrome.key("Escape", 27)
+        self.wait("window.asked===false")
+        print("a password is made up once, twice the same, and nobody is asked again OK")
+
+    def opened(self):
+        self.vault.shut(self.WORDS)
+        self.open("ru")
+        self.mark()
+        assert "The seventh" not in self.text("main")
+        self.click("[data-do=answer]")
+        self.window_is(True)
+        self.type("password", "Not it")
+        self.click(f"{self.BOX} [data-do=unlock]")
+        self.wait(f"document.querySelector('{self.BOX} [role=alert]').textContent==='Пароль не подошёл.'")
+        assert "The seventh" not in self.text("main")
+        self.type("password", self.WORDS)
+        self.chrome.key("Enter", 13)
+        self.window_is(False)
+        self.wait("document.activeElement.matches('.nm-answer')")
+        assert self.text(".nm-answer") == Vault.TEXT
+        assert not self.chrome.eval(f"!!document.querySelector('{self.BOX} input')"), "what was typed stays on the page"
+        self.click("[data-do=dismiss]")
+        self.click(".nm-score[data-t-id=p4] .nm-active button:nth-child(3)")
+        self.click("[data-do=answer]")
+        self.wait("document.querySelector('.nm-answer')")
+        assert "<b>bold</b>" in self.text(".nm-answer") and not self.chrome.eval("!!document.querySelector('.nm-answer b')"), "a text is no markup"
+        self.click("[data-do=task][data-value=t2]")
+        shut = self.text(".nm-question .nm-note")
+        assert shut.count("ответ закрыт") == 4 and shut.count("ответила неверно") == 2, shut
+        self.click("[data-do=answers]")
+        self.wait("document.querySelectorAll('.nm-question .nm-answer').length===4")
+        said = " ".join(self.text(".nm-question .nm-note").split())
+        for words in ("пропущено 1 204 знака", "ANSWER: <b>5</b>", "Отметку после этого ответа меняли.", "Этот ответ не открылся", "Ответ закрыт, пока судьи не закончат"):
+            assert words in said, words
+        assert self.chrome.eval("!document.querySelector('[data-do=answers]')"), "nothing is left to open"
+        self.vault.data["revision"] += 1
+        self.back()
+        self.wait("!document.querySelector('.nm-answer')")
+        self.click("[data-do=answers]")
+        self.wait("document.querySelectorAll('.nm-question .nm-answer').length===4")
+        kept = "JSON.stringify([{...localStorage},{...sessionStorage},document.cookie,location.href,history.state])"
+        assert self.WORDS not in self.chrome.eval(kept) and self.WORDS not in self.chrome.eval("document.documentElement.outerHTML")
+        assert not any(self.WORDS in unquote_plus(address) for address in self.controller.addresses), "the password is in an address"
+        # Nobody answers. A text stays till its time is over, and then goes all the same.
+        self.network(False)
+        self.back()
+        self.wait("document.getElementById('toast').textContent")
+        assert self.text(".nm-answer"), "its time is not over"
+        self.chrome.eval("(()=>{const now=Date.now;Date.now=()=>now()+15*60000})()")
+        self.back()
+        self.wait("!document.querySelector('.nm-answer')")
+        assert "The seventh" not in self.text("main")
+        self.network(True)
+        self.click("[data-do=answers]")
+        self.window_is(True)
+        self.chrome.key("Escape", 27)
+        self.window_is(False)
+        self.wait("document.activeElement.dataset.do==='answers'")
+        # Another window has the texts of this task deleted meanwhile: nothing comes, and the page says so by reading anew.
+        self.vault.data["answers"]["kept"] = {}
+        self.click("[data-do=answers]")
+        self.type("password", self.WORDS)
+        self.click(f"{self.BOX} [data-do=unlock]")
+        self.window_is(False)
+        self.wait("!document.querySelector('[data-do=answers],.nm-answer')")
+        print("a wrong password opens nothing, the right one for a quarter of an hour OK")
+
+    def late(self):
+        """Esc pressed twice shuts a window whose answer is on its way. That answer is not the next window's, which asks about another task."""
+        way = "POST /api/nominations/answers/open"
+        usual, came, go = self.controller.said[way], threading.Event(), threading.Event()
+
+        def slow(body):
+            if body["task"] == "t2":
+                came.set()
+                go.wait(20)
+            return 200, dict(ok=True, answers=dict(p0=dict(text=f"to {body['task']}")))
+
+        self.controller.said[way] = slow
+        self.vault.shut(self.WORDS)
+        self.open("ru")
+        self.mark()
+        self.click("[data-do=answer]")
+        self.type("password", self.WORDS)
+        self.chrome.key("Enter", 13)
+        assert came.wait(20)
+        assert self.off("unlock"), "one request at a time"
+        self.click(f"{self.BOX} [data-do=close]")
+        self.chrome.key("Escape", 27)
+        assert self.chrome.eval(f"!!document.querySelector('{self.BOX}[open]')"), "a cross and one Esc leave a window that waits"
+        self.chrome.key("Escape", 27)
+        self.window_is(False)
+        self.click("[data-do=dismiss]")
+        self.click(".nm-score[data-t-id=p0] .nm-active button:nth-child(2)")
+        self.click("[data-do=answer]")
+        self.window_is(True)
+        self.chrome.eval("performance.clearResourceTimings()")
+        go.set()
+        self.wait(f"performance.getEntriesByType('resource').some(one=>one.name.endsWith('{way.split()[1]}'))")
+        self.chrome.eval("new Promise(done=>setTimeout(()=>requestAnimationFrame(()=>done(true)),50))")
+        assert not self.text(".nm-answer"), self.text("[data-t=nom-mark-detail]")
+        assert self.chrome.eval(f"!!document.querySelector('{self.BOX}[open]')"), "it shuts no window but its own"
+        self.chrome.key("Escape", 27)
+        self.window_is(False)
+        self.click("[data-do=answer]")
+        self.window_is(True)  # the tab has not remembered what was typed into the window that was shut
+        self.type("password", self.WORDS)
+        self.click(f"{self.BOX} [data-do=unlock]")
+        self.window_is(False)
+        self.wait("document.querySelector('.nm-answer')?.innerText==='to t1'")
+        self.controller.said[way] = usual
+        print("an answer that comes after its window was shut is not the next window's OK")
+
+    def out(self):
+        """The person's menu in the header and the way out in it. The answers leave the screen, and the password the tab, before the controller says a word."""
+        came, go = threading.Event(), threading.Event()
+
+        def slow(_):
+            came.set()
+            go.wait(20)
+            return 200, dict(ok=True)
+
+        self.controller.said["POST /api/auth/logout"] = slow
+        self.vault.shut(self.WORDS)
+        self.open("ru")
+        assert self.text("#userChipName") == "Tester"
+        for press, shown in (("#userChipBtn", True), ("#userChipBtn", False), ("#userChipBtn", True), (".page-title", False), ("#userChipBtn", True)):
+            self.chrome.click(press)
+            now = self.chrome.eval("[!!document.getElementById('userMenu').offsetHeight,document.getElementById('userChipBtn').getAttribute('aria-expanded')]")
+            assert now == [shown, str(shown).lower()], (press, now)
+        self.mark()
+        assert not self.chrome.eval("!!document.getElementById('userMenu').offsetHeight"), "a press in the page shuts the menu"
+        self.enter()
+        self.chrome.click("#userChipBtn")
+        assert self.text("#userMenuLogout") == "Выйти"
+        self.chrome.click("#userMenuLogout")
+        assert came.wait(20), "nobody was asked to end the session"
+        assert "The seventh" not in self.text("main") and self.chrome.eval("!!document.querySelector('[data-do=answer]')"), "the answer stays on the screen"
+        self.click("[data-do=answer]")
+        self.window_is(True)
+        go.set()
+        until = time.monotonic() + 10
+        while not self.address().endswith("/login"):
+            assert time.monotonic() < until, self.address()
+            time.sleep(.02)
+        print("the menu of the header, and nothing left open by who logs out OK")
+
+    def own(self):
+        """The page is of the account it was loaded for. Under another name it is loaded anew, when its tab is looked at again and before it uses what it remembers."""
+        who, way = "/api/auth/me", "/api/nominations/answers/open"
+        me = self.controller.said[who]
+        count = lambda path: sum(path == asked for _, _, asked in self.controller.asked)
+        for said in (me, dict(enabled=False)):  # the same name, and a caravan without accounts
+            self.controller.said[who] = said
+            self.enter()
+            self.chrome.eval("window.stays=true")
+            for asked in (said, None):  # and nobody who says it
+                self.controller.said[who] = asked
+                before, page, until = count(who), count("/api/nominations"), time.monotonic() + 10
+                self.back()
+                while count(who) == before or count("/api/nominations") == page:
+                    assert time.monotonic() < until, "nobody was asked whose the page is"
+                    time.sleep(.02)
+                self.chrome.eval("new Promise(done=>setTimeout(()=>done(true),150))")
+                assert self.chrome.eval("window.stays===true") and self.text(".nm-answer"), said
+        for press in (False, True):
+            self.controller.said[who] = me
+            self.enter()
+            self.chrome.eval("window.stays=true")
+            self.controller.said[who] = {**me, "user": "Another"}
+            before = count(way)
+            if press:
+                self.click("[data-do=dismiss]")
+                self.click(".nm-score[data-t-id=p4] .nm-active button:nth-child(3)")
+                self.click("[data-do=answer]")
+            else:
+                self.back()
+            self.anew("!window.stays && document.body.dataset.tState==='ready' && document.getElementById('userChipName').textContent==='Another'")
+            assert count(way) == before and "The seventh" not in self.text("main"), "nothing of the first account's is left"
+            self.mark()
+            self.click("[data-do=answer]")
+            self.window_is(True)
+        self.controller.said[who] = me
+        print("the page is loaded anew for another account OK")
+
+    def changed(self):
+        self.vault.shut(self.WORDS)
+        self.open("ru")
+        self.mark()
+        self.click("[data-do=answer]")
+        self.click(f"{self.BOX} [data-do=change]")
+        self.type("one", "another one")
+        self.type("two", "another one")
+        assert self.off("renew"), "the old password is not asked for"
+        self.type("password", self.WORDS)
+        self.click(f"{self.BOX} [data-do=renew]")
+        self.wait("document.querySelector('.nm-answer')")
+        assert self.vault.password == "another one"
+        self.vault.shut("changed elsewhere")
+        self.click("[data-do=dismiss]")
+        self.click(".nm-score[data-t-id=p1] .nm-active button:nth-child(3)")
+        self.click("[data-do=answer]")
+        self.window_is(True)
+        self.click(f"{self.BOX} [data-do=forgot]")
+        assert "14 ответов" in self.text(self.BOX), "the question names every text that goes, another book's too"
+        cancel = "document.activeElement.textContent==='Отмена'"
+        assert self.chrome.eval(cancel), "the keyboard is not on «Cancel»"
+        # Another window forgets it first, and makes up a new one: that one is not what the person was asked about.
+        self.vault.shut(None)
+        self.vault.shut("made up elsewhere")
+        self.click(f"{self.BOX} [data-do=erase]")
+        self.wait(f"document.querySelector('{self.BOX} [role=alert]').textContent==='Пароль уже придумали в другом окне.'")
+        assert self.vault.password == "made up elsewhere"
+        self.wait(f"!document.querySelector('{self.BOX} [data-do=erase]').disabled")
+        self.wait(cancel)  # and after a refusal
+        self.click(f"{self.BOX} [data-do=erase]")
+        self.window_is(False)
+        assert self.vault.password is None
+        self.wait("!document.querySelector('[data-do=answer],.nm-answer')")
+        assert "ответила неверно" in self.text("[data-t=nom-mark-detail]"), "the marks stay"
+        print("the password is changed, and forgotten with every text OK")
+
+    def told(self):
+        """A file that does not read, an answer that waits for its judges, a question that takes texts along, and a viewer."""
+        fleet = self.vault.data
+        fleet["answers"] = dict(lock=None, kept={}, refused=dict(ok=False, error="no", key="answersUnread", params=dict(file="nomination-answers.json", why="it ends early")))
+        self.open("ru")
+        assert "nomination-answers.json: it ends early" in self.text("[data-t=nom-answers-refused]")
+        self.ready()
+        self.wait("window.asked===false")
+        assert not self.chrome.eval(f"!!document.querySelector('{self.BOX}[open]')")
+        self.vault.shut(self.WORDS)
+        fleet["results"]["p0"]["t2"]["mark"] = "pending"
+        self.open("ru")
+        self.mark()
+        assert "Ответ закрыт, пока судьи не закончат" in self.text("[data-t=nom-mark-detail]")
+        assert not self.chrome.eval("!!document.querySelector('[data-do=answer]')")
+        fleet["results"]["p0"]["t2"]["mark"] = "no"
+        self.click(".nm-menu summary")
+        self.click("[data-do=confirm]")
+        assert "Тексты ответов на них тоже пропадут." in self.text("#nomWindow")
+        self.chrome.key("Escape", 27)
+        del fleet["answers"]
+        self.controller.said["/api/auth/me"]["role"] = "viewer"
+        self.open("ru")
+        self.mark()
+        self.click("[data-do=task][data-value=t2]")
+        assert self.text(".nm-question .nm-note").count("ответила неверно") == 6
+        assert not self.chrome.eval("!!document.querySelector('[data-do=answer],[data-do=answers],[data-t=nom-answers-refused]')")
+        print("an unread file, a judged answer, a deleted task and a viewer OK")
+
+
 if __name__ == "__main__":
+    asked = argparse.ArgumentParser()
+    asked.add_argument("--only", choices=("page", "password"))
+    only = asked.parse_args().only
     binary = Chrome.find()
     if not binary:
         print("SKIPPED: Chrome not found")
@@ -238,13 +679,23 @@ if __name__ == "__main__":
     server = PageController("benchmarks", fleet.said)
     chrome = Chrome(binary)
     try:
-        person = Person(chrome, server)
-        person.deletion()
-        person.readings()
-        server.said.update(fleet.said)
-        person.look()
-        person.access()
-        person.large()
+        if only != "password":
+            person = Person(chrome, server)
+            person.deletion()
+            person.readings()
+            server.said.update(fleet.said)
+            person.look()
+            person.access()
+            person.large()
+        if only != "page":
+            fleet = Fleet()
+            vault = Vault(fleet)
+            server.said.update(fleet.said)
+            owner = Owner(chrome, server, vault)
+            for walk in (owner.hand, owner.opened, owner.late, owner.out, owner.own, owner.changed, owner.told):
+                walk()
+            fleet.me["role"] = "admin"
+            owner.look()
     finally:
         chrome.close()
         server.shutdown()

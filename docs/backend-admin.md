@@ -1357,7 +1357,7 @@ Key functions: `hf_get_benchmarks`, `hf_get_aa_scores`, `hf_get_reference_models
 
 `GET /api/nominations` returns the scores, thresholds and pairs. The server collects launch facts before locking
 `state/nominations.json`. This file holds tasks, reference answers, marks, timings and the last 200 changes with their
-inverse edits. The server rejects model answers. A write based on an outdated revision returns 409.
+inverse edits. A request that carries a model's answer is refused. A write based on an outdated revision returns 409.
 See [agent access](agent-access.md) for rights, operations and limits.
 
 **One name.** `naming.rs` decides whose scores a model can carry. Check the folder's repository and each base
@@ -1390,6 +1390,39 @@ the last successful card. Unread cards keep their scores blank until a successfu
 model list. `attempt.rs` gives each successful reading 12 hours and each failure a ten-minute pause. The previous
 numbers keep their date after failure. Missing columns have their own error. The page polls while any source or
 card is loading. External scores never contribute to the local totals.
+
+### What the models answered, shut under a password (#778)
+
+`nominations/answers.rs` keeps the texts of the answers in `state/nomination-answers.json`, a file of its own with the rights 0600. The program shuts
+an answer with no password (`Answers::keep`). Only the owner's password opens one (`Answers::unlock`, `shown`): the caravan has no other key.
+[Security](security.md) says who gets what.
+
+**The lock** is a pair of keys (`answers/lock.rs`). The open one stands in the file as it is, and shuts. The one that opens stands beside it under the
+password (`common/under_password.rs`: scrypt and AES-256-GCM, as in a file of the settings). An answer is one sealed box of libsodium, made whole by the
+crate `crypto_box`. Another password locks the same key anew and touches no answer. `Answers::name` tells one lock from the next.
+
+```json
+{"lock": {"open": "<base64>", "shut": {"enc": "aes-256-gcm/scrypt", "…": "…"}},
+ "texts": {"<participant>": {"t2-1@1798261200": "<base64>"}},
+ "remarked": {"<participant>": {"t2-1@1798261200": true}}}
+```
+
+**A line is named by its question**, `<task>@<when it was made>` (`Book::question`), and the box holds the participant and the question too. A lost book is
+begun anew and counts its tasks from one again, so a number alone would put an old answer under a new question. A line somebody moved to another name
+does not open there.
+
+**What takes a text away.** A newer answer of the same participant to the same question. A password forgotten: then all of them. And a task or a nomination
+deleted for good: the change names its questions in `erased`, which stays on the disk, and `Answers::follow` lets those go. The next write of the file
+does it too, for the caravan may have been stopped between the two files. A task the book merely does not know keeps its texts. So does a task put away.
+A mark put anew or taken back leaves the text and notes it in `remarked`: the page says that the mark is a later one.
+
+**Limits.** 32 KiB of one answer: a longer one keeps its two halves, the beginning and the end, and says how many letters are missing. 32 MiB for all of
+them, since each answer writes the file whole. With no room left `keep` refuses, and nothing goes by itself. One password is counted at a time: a count takes
+32 MiB of memory, so a second one is refused at once with 429. No lock is held meanwhile.
+
+**Refusals.** `keep` says one word: `password` (none is made up), `unread` (the file does not read), `task` (the book has no such task), `full`, `write`. A
+person gets a sentence with a key (`answers/refusal.rs`). An answer whose mark is `pending` waits for its judges and opens to nobody. A file that does not
+read stays as it is: every change of it gets 409 with the reason, and the marks go on.
 
 The former `/api/benchmarks/page`, `/api/benchmarks/page/status` and `/api/benchmarks/page/refresh` routes are gone.
 The HF browser still uses `/api/hf/benchmarks` and `/api/hf/reference-models`. Its text Elo comes from the separate

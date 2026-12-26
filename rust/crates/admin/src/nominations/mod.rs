@@ -87,6 +87,7 @@ impl Book {
     }
 }
 
+mod answers;
 mod builds;
 mod change;
 mod history;
@@ -95,6 +96,7 @@ mod history;
 mod tests;
 #[cfg(test)]
 use crate::domain::author::Author;
+pub(crate) use answers::{AnswerFile, Answers, Refusal};
 pub(crate) use builds::Builds;
 pub(crate) use change::Change;
 mod page;

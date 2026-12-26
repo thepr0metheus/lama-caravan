@@ -30,7 +30,7 @@ export class NominationRows {
     const old = stale.length ? " · " + t("nomOld", { n: stale.length, engines:engines.join(", ") }) : "";
     const empty = !Object.keys(this.data.tasks).length && !Object.keys(this.data.participants).length;
     return `<div class="nm-flex nm-toolbar"><div class="nm-flex">${modes}</div>${this.actions()}</div>
-      <p class="nm-muted" data-t="nom-summary">${esc(empty ? t("nomStart") : checked + old)}</p>
+      <p class="nm-muted" data-t="nom-summary">${esc(empty ? t("nomStart") : checked + old)}</p>${page.answers.refused()}
       ${list.rows.map(r => this.row(r)).join("")}
       ${list.omitted ? `<p class="nm-muted">${t("nomOmitted", {n:list.omitted})}</p>` : ""}
       ${this.hidden()}`;
@@ -185,10 +185,11 @@ export class NominationRows {
   mark(r,p) {
     const [person, id] = this.page.mark.split("/");
     if (p.id !== person || !r.scored.includes(id)) return "";
-    const answer = this.data.results[person]?.[id];
-    const info = [this.question(this.data.tasks[id]), this.words.mark(answer?.mark), this.words.time(answer?.seconds)].filter(Boolean);
-    return `<div class="nm-note nm-between" data-t="nom-mark-detail">${esc(info.join(" · "))}
-      ${this.button("dismiss","×","",`aria-label="${t("close")}"`)}</div>`;
+    const answer = this.data.results[person]?.[id], pending = answer?.mark === "pending";
+    const info = [this.question(this.data.tasks[id]), pending ? t("nomShutJudges") : this.words.mark(answer?.mark), this.words.time(answer?.seconds)].filter(Boolean);
+    const text = pending ? "" : this.page.answers.one(person,id);
+    return `<div class="nm-note" data-t="nom-mark-detail"><div class="nm-between"><span>${esc(info.join(" · "))}</span>
+      ${this.button("dismiss","×","",`aria-label="${t("close")}"`)}</div>${text}</div>`;
   }
 
   pairs(r) {
@@ -232,8 +233,21 @@ export class NominationRows {
       <span>${i+1}</span><span>${esc(this.question(q))}</span><small>${easy ? t("nomEasy") + " · " : ""}${result}</small>
       <i class="nm-arrow"></i></button>${open ? `<div class="nm-note"><p>${esc(q.text)}</p>
       ${q.answer ? `<p>${t("nomExpected")} · ${esc(q.answer)}</p>` : ""}
-      ${wrong.map(p => `<small>${esc(p.name)} · ${this.words.mark(this.data.results[p.id][q.id].mark)}</small>`).join("")}
+      ${this.unsolved(q,wrong)}
       <div class="nm-between"><small>${esc(this.words.author(q))}</small>${this.taskAction(q)}</div></div>` : ""}</div>`;
+  }
+
+  /** Who did not solve it. An answer that is kept is shut until the password opens it, and one button opens them all. */
+  unsolved(q,people) {
+    if (!people.length) return "";
+    const { answers } = this.page;
+    const shut = p => answers.kept(p.id,q.id) && !answers.open(p.id,q.id);
+    const lines = people.map(p => {
+      const text = answers.open(p.id,q.id), { mark } = this.data.results[p.id][q.id];
+      return `<div class="nm-unsolved"><span>${this.words.person(p)} · <span class="nm-muted">${
+        esc(mark === "no" && shut(p) ? t("nomShut") : this.words.mark(mark))}</span></span>${text ? answers.html(text) : ""}</div>`;
+    });
+    return `<h5>${esc(t("nomUnsolved"))}</h5>${lines.join("")}${people.some(shut) ? answers.button("nomShowAnswers",q.id) : ""}`;
   }
 
   site(r) {

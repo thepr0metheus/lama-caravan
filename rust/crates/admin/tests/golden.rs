@@ -8,11 +8,14 @@
 //! Most builds write their line from their config alone. A few read something of a model — the header of its file, or the list of places its files lie — and for
 //! those the test stands in for the machine that has them, `reads_something` naming each one and what it needs. A line of that machine is kept under `HOME`, so the
 //! files say the same thing here, in CI, and on the controller.
+//!
+//! And a secret under a password, locked by another program: a settings file of yesterday opens tomorrow.
 // A test may stop where it found something wrong; clippy sees only `#[test]` bodies as tests, not their helpers.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 #![allow(clippy::print_stdout, reason = "nothing compared is said out loud")]
 
 use admin::app::{App, Outside};
+use admin::common::under_password::UnderPassword;
 use admin::config::text::ConfigText;
 use admin::domain::aliases::{
     AliasIdMint, AliasIdsMove, AliasRecord, Aliases, AliasesLang, AliasesMove, BuildLines, BuildRoles, CaravanValues,
@@ -567,4 +570,17 @@ fn says_every_line(moved: bool, stand_in: &str) {
     assert_eq!(refused_starts, STAY_ON_FIELDS.len());
     assert_eq!(refused_alike, 3, "the three Strata builds whose line of before refused them are held to the same reason");
     assert!(wrong.is_empty(), "a moved engine's build moves otherwise than the snapshot says:\n{}", wrong.join("\n"));
+}
+
+/// Node locked it: `scryptSync` with N = 2^15, r = 8, p = 1, then `aes-256-gcm` with the tag after the text. The controller's own tests count a password with less
+/// (`UnderPassword::COST`), so the program's number is held here.
+#[test]
+fn a_secret_locked_by_another_program_opens() {
+    let said = json!({
+        "enc": "aes-256-gcm/scrypt",
+        "salt": "ABEiM0RVZneImaq7zN3u/w==",
+        "nonce": "AQIDBAUGBwgJCgsM",
+        "data": "ftcy90ZHfDdcu6qGBxZcJ0PIu/6o3ANJSVTVNuZtQYWdKfcd/RoDAtg=",
+    });
+    assert_eq!(UnderPassword::open(&said, "a password of yesterday").unwrap(), b"what was locked yesterday");
 }

@@ -109,6 +109,8 @@ impl ViewerSight {
             return Some(seen);
         }
         Some(match (holder, name) {
+            // Which answers are kept, and under which lock: no page of a viewer opens one.
+            ("", "answers") if self.nominations => return None,
             _ if self.nominations && Self::NOMINATION_WORDS.contains(&name) => Self::open(said),
             (_, "cloudHeaders" | "lastTextPreview") => return None,
             (_, "slotConfig") | ("" | "configs", "config") => self.settings(said),

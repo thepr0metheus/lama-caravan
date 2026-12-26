@@ -59,6 +59,8 @@ impl AuthStore {
     pub const SESSION_TTL: i64 = 30 * 24 * 3600;
     /// PBKDF2 rounds for a NEW password. Stored per user, so raising this does not invalidate anybody.
     const ITERATIONS: u32 = 200_000;
+    /// The shortest password the caravan takes, in characters: an account's, and the one that shuts the models' answers.
+    pub(crate) const PASSWORD_LEAST: usize = 8;
     /// Wrong passwords from one address before it is made to wait.
     const MAX_FAILS: i64 = 5;
     const LOCKOUT_SECONDS: f64 = 60.0;
@@ -166,6 +168,16 @@ impl AuthStore {
         if role == "admin" || role == "viewer" { Ok(role) } else { Err(AppError::new("role must be admin or viewer")) }
     }
 
+    /// Whether `password` is too short to take.
+    pub(crate) fn short(password: &str) -> bool {
+        password.chars().count() < Self::PASSWORD_LEAST
+    }
+
+    fn long_enough(password: &str) -> Result<(), AppError> {
+        let least = Self::PASSWORD_LEAST;
+        if Self::short(password) { Err(AppError::new(format!("password must be at least {least} characters"))) } else { Ok(()) }
+    }
+
     /// Makes an account.
     pub fn create_user(&self, username: &str, password: &str, role: &str, now: i64) -> Result<Value, AppError> {
         let username = Coerce::strip(username).to_string();
@@ -173,9 +185,7 @@ impl AuthStore {
         if username.is_empty() || username.chars().count() > 64 {
             return Err(AppError::new("username is required (max 64 chars)"));
         }
-        if password.chars().count() < 8 {
-            return Err(AppError::new("password must be at least 8 characters"));
-        }
+        Self::long_enough(password)?;
         let (salt, digest) = Self::salted(password)?;
         self.changing(|doc| {
             if Self::rows(doc, "users").any(|row| row.get("username").and_then(Value::as_str) == Some(&username)) {
@@ -218,9 +228,7 @@ impl AuthStore {
 
     /// Changes a password.
     pub fn set_password(&self, username: &str, password: &str) -> Result<(), AppError> {
-        if password.chars().count() < 8 {
-            return Err(AppError::new("password must be at least 8 characters"));
-        }
+        Self::long_enough(password)?;
         let (salt, digest) = Self::salted(password)?;
         self.changing(|doc| {
             let found = Self::rows_mut(doc, "users")

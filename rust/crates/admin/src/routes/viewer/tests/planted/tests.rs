@@ -91,6 +91,7 @@ impl Planted {
             Ok(Value::Null)
         })
         .unwrap();
+        door.app.answers.plant("sk-zq7-kept-answer", &format!("t1-1@{now}"));
     }
 
     /// What the owner wrote of a model and of an engine, with a key in it: a text keeps its words, so a key there is known by its first letters alone.

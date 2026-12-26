@@ -2,6 +2,43 @@
 use super::{Book, Change};
 use rules::AppError;
 use serde_json::{Value, json};
+use std::collections::{BTreeSet, HashSet};
+
+impl Book {
+    /// The questions a change deleted for good. It stays on the disk, like the inverse of a change.
+    const ERASED: &'static str = "erased";
+
+    /// What tells a question from every other, of any book: its number, and when it was made. The number alone does not. A lost book is begun anew, and it
+    /// counts from one again.
+    fn question(number: &str, task: &Value) -> String {
+        format!("{number}@{}", task["at"])
+    }
+
+    /// The question `book` asks under `number` now. None for a number it does not know.
+    pub(super) fn asked(book: &Value, number: &str) -> Option<String> {
+        book["tasks"].get(number).map(|task| Self::question(number, task))
+    }
+
+    /// The number `book` asks `question` under. None when it does not ask it.
+    pub(super) fn number<'said>(book: &Value, question: &'said str) -> Option<&'said str> {
+        let (number, _) = question.rsplit_once('@')?;
+        (Self::asked(book, number).as_deref() == Some(question)).then_some(number)
+    }
+
+    /// The questions `book` says were deleted for good. One it does not know may still stand in another copy of it: a lost book is begun anew, and a copy of
+    /// yesterday does not know the tasks of today.
+    pub(super) fn erased(book: &Value) -> HashSet<String> {
+        let said = book["changes"].as_array().into_iter().flatten().filter_map(|change| change[Self::ERASED].as_array());
+        said.flatten().filter_map(Value::as_str).map(str::to_string).collect()
+    }
+
+    /// Whether the change `revision` of `book` put or took back the mark of `person` at `task`.
+    pub(super) fn marked(book: &Value, revision: &Value, person: &str, task: &str) -> bool {
+        let mut last = book["changes"].as_array().into_iter().flatten().rev();
+        last.find(|change| change["id"] == *revision)
+            .is_some_and(|change| change["before"]["results"][person].get(task).is_some())
+    }
+}
 
 impl Change<'_> {
     pub(super) fn category(&mut self, id: &str) {
@@ -54,7 +91,7 @@ impl Change<'_> {
     pub(crate) fn public(change: &Value) -> Value {
         let mut out = json!({});
         for (k, v) in change.as_object().into_iter().flatten() {
-            if k != "before" {
+            if k != "before" && k != Book::ERASED {
                 out[k] = v.clone()
             }
         }
@@ -169,6 +206,7 @@ impl Change<'_> {
     pub(super) fn delete(&mut self, b: &Value) -> Result<(), AppError> {
         Self::fields(b, &["revision", "task", "nomination"])?;
         let mut ids = Vec::new();
+        let mut erased = BTreeSet::new();
         let (nom, whole) = match (b.get("task"), b.get("nomination")) {
             (Some(Value::String(id)), None) => {
                 let t = &self.book["tasks"][id];
@@ -176,6 +214,7 @@ impl Change<'_> {
                     return Err(Self::bad("task"));
                 }
                 ids.push(id.clone());
+                erased.insert(Book::question(id, t));
                 (Self::word(t, "nomination", 120)?.to_owned(), false)
             }
             (None, Some(Value::String(id))) if id == "all" => {
@@ -187,8 +226,12 @@ impl Change<'_> {
                 let history =
                     self.book["changes"].as_array().into_iter().flatten().flat_map(|c| Book::rows(&c["before"]["tasks"]));
                 for t in Book::rows(&self.book["tasks"]).chain(history).filter(|t| t["nomination"] == *id) {
-                    ids.push(Self::word(t, "id", 120)?.to_owned());
+                    let id = Self::word(t, "id", 120)?;
+                    ids.push(id.to_owned());
+                    erased.insert(Book::question(id, t));
                 }
+                // An earlier deletion leaves the history with its nomination, and the answers may not have followed it yet.
+                erased.extend(Book::erased(self.book));
                 ids.sort_unstable();
                 ids.dedup();
                 Self::set(&mut self.book["nominations"], id, Value::Null)?;
@@ -211,6 +254,7 @@ impl Change<'_> {
             .as_array_mut()
             .ok_or_else(Book::unavailable)?
             .retain_mut(|c| Self::forget(c, &ids, whole.then_some(nom.as_str())));
+        self.entry[Book::ERASED] = json!(erased);
         Ok(())
     }
 }

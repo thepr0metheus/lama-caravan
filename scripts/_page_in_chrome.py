@@ -20,8 +20,8 @@ KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 class PageController(http.server.ThreadingHTTPServer):
     """The controller one page asks: the page's files, and its answers from `said` (path → answer, or what makes it of the query; «POST path» → what makes
     of a press's body the code and the answer). What `said` has no word for is refused, as a controller without that way would. `asked` — every
-    question of the page in their order: when, its kind and its path. `file` — the page's file where it is not named as its address: a machine's page
-    is index.html."""
+    question of the page in their order: when, its kind and its path. `addresses` — every address whole, with what stands after its `?`. `file` — the
+    page's file where it is not named as its address: a machine's page is index.html."""
 
     daemon_threads = True
 
@@ -30,6 +30,7 @@ class PageController(http.server.ThreadingHTTPServer):
         self.file = file or f"{page}.html"
         self.said = {"/health": {"ok": True, "version": "0"}, "/api/auth/me": {"enabled": False}, **said}
         self.asked = []
+        self.addresses = []
         super().__init__(("127.0.0.1", port), PageAnswer)
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -49,6 +50,7 @@ class PageController(http.server.ThreadingHTTPServer):
 
 class PageAnswer(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        self.server.addresses.append(self.path)
         asked = urlsplit(self.path)
         if asked.path.startswith("/api/") or asked.path == "/health":
             self.server.asked.append((time.monotonic(), "GET", asked.path))
@@ -61,6 +63,7 @@ class PageAnswer(http.server.BaseHTTPRequestHandler):
         return self.give(200, KINDS.get(file.suffix, "application/octet-stream"), file.read_bytes())
 
     def do_POST(self):
+        self.server.addresses.append(self.path)
         path, body = urlsplit(self.path).path, self.rfile.read(int(self.headers.get("Content-Length") or 0))
         self.server.asked.append((time.monotonic(), "POST", path))
         door = self.server.said.get(f"POST {path}")

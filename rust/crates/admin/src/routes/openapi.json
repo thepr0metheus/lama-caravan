@@ -19557,6 +19557,37 @@
                         "type": "integer",
                         "minimum": 1
                       }
+                    },
+                    "answers": {
+                      "type": "object",
+                      "description": "For an administrator alone: which texts of the models' answers are kept. No text, open or shut.",
+                      "properties": {
+                        "lock": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "The name of the lock. Null until a password is made up."
+                        },
+                        "texts": {
+                          "type": "integer",
+                          "description": "How many texts are kept in all, those of another book too. Every one goes with a forgotten password."
+                        },
+                        "kept": {
+                          "type": "object",
+                          "description": "Task IDs keyed by participant ID, of the tasks this book has now.",
+                          "additionalProperties": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "refused": {
+                          "type": "object",
+                          "description": "Only while the file of the answers does not read: the refusal every change of it meets (error, key, params)."
+                        }
+                      }
                     }
                   }
                 }
@@ -20168,6 +20199,276 @@
         "responses": {
           "200": {
             "description": "Request text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/nominations/answers/make": {
+      "post": {
+        "operationId": "post_api_nominations_answers_make",
+        "summary": "Make up the password that shuts the models' answers",
+        "tags": [
+          "benchmarks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "description": "As it was typed, in the body alone. It is kept nowhere."
+                  }
+                },
+                "required": [
+                  "password"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The password is made up. 400 for a short one, 409 when there is one already or the file did not read, 429 while another password is being checked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/nominations/answers/open": {
+      "post": {
+        "operationId": "post_api_nominations_answers_open",
+        "summary": "Open the kept answers to one task with the password",
+        "tags": [
+          "benchmarks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "As it was typed, in the body alone. It is kept nowhere."
+                  },
+                  "task": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "description": "Task ID."
+                  },
+                  "participant": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "description": "One participant. All of them when left out."
+                  }
+                },
+                "required": [
+                  "password",
+                  "task"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The texts of the answers. 403 for a wrong password, 409 when none is made up, the file did not read or the one answer asked for waits for its judges, 429 while another password is being checked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "answers": {
+                      "type": "object",
+                      "description": "Keyed by participant ID. A participant with no text kept is left out.",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string",
+                            "description": "The answer, or its beginning when it was too long to keep whole."
+                          },
+                          "tail": {
+                            "type": "string",
+                            "description": "The end of an answer that was too long."
+                          },
+                          "cut": {
+                            "type": "integer",
+                            "description": "How many letters are missing between text and tail."
+                          },
+                          "remarked": {
+                            "type": "boolean",
+                            "description": "Somebody put the mark anew or took it back after this answer was kept."
+                          },
+                          "pending": {
+                            "type": "boolean",
+                            "description": "The answer waits for its judges and stays shut until they are done."
+                          },
+                          "broken": {
+                            "type": "boolean",
+                            "description": "The kept line does not open, or belongs to another participant or task."
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/nominations/answers/change": {
+      "post": {
+        "operationId": "post_api_nominations_answers_change",
+        "summary": "Change the password of the answers. The answers stay",
+        "tags": [
+          "benchmarks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The password there is now."
+                  },
+                  "next": {
+                    "type": "string",
+                    "minLength": 8,
+                    "description": "The new password."
+                  }
+                },
+                "required": [
+                  "password",
+                  "next"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new password opens every answer kept so far. 400 for a short new password, 403 for a wrong one, 409 when none is made up or the file did not read, 429 while another password is being checked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/nominations/answers/forget": {
+      "post": {
+        "operationId": "post_api_nominations_answers_forget",
+        "summary": "Forget the password and delete the texts of all answers. The marks stay",
+        "tags": [
+          "benchmarks"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "lock": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "description": "answers.lock of GET /api/nominations: the lock the person saw. A password made up since then is refused."
+                  }
+                },
+                "required": [
+                  "lock"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The texts are gone. 409 when the lock is another one, none is made up or the file did not read.",
             "content": {
               "application/json": {
                 "schema": {

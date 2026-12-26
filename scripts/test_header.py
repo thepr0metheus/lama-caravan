@@ -9,7 +9,7 @@ from one template, and what a page may do differently is the one table AppHeader
 Pinned by value: the way back is the first thing in the bar of every page, to /board, with the same words and hook; the pages
 differ in exactly the table's five things (the title, the tagline, the tour, the «Security» entry, the view the way back is
 for) and in which of the caravan's two model pages the page itself is, and in nothing else; every id a
-script finds the bar's parts by is on every page; the words the bar carries before a language
+script finds the bar's parts by is on every page; a page that shows who is signed in hears «Log out» (#778); the words the bar carries before a language
 is loaded are the English ones of the shared dictionary (a page must not flash other words); the generator puts a bar in once and
 leaves a second run alone; and the rule that hides the way back keys on the link's own word (`data-view-only="machine"`, on the
 board's page alone), not on `data-board-view="main"`: Routing loads the board's script and is marked "main" too, and its
@@ -101,6 +101,32 @@ class PageRow:
             group = next(title for title, page in self.GROUPS if wanted[stop] in page)
             bad.append(f"the row stops reading at icon {stop + 1}: {self.hrefs[stop]} where {group} wants {wanted[stop]} — {self.hrefs}")
         return bad
+
+
+class PageScripts:
+    """Every module a page loads, from its own <script> on through the imports, and what is written in them."""
+
+    def __init__(self, file):
+        page = (ROOT / "static" / file).read_text(encoding="utf-8")
+        waiting = [ROOT / "static" / src.lstrip("/") for src in re.findall(r'<script[^>]*\bsrc="([^"?]+)', page)]
+        self.words = {}
+        while waiting:
+            module = waiting.pop().resolve()
+            if module in self.words or not module.is_file():
+                continue
+            self.words[module] = module.read_text(encoding="utf-8")
+            waiting += [module.parent / src for src in re.findall(r'(?:from|import)\s*\(?"(\.[^"?]+)', self.words[module])]
+
+    def say(self, word):
+        return any(word in words for words in self.words.values())
+
+    @property
+    def shows_who(self):
+        return self.say('"userChip"')
+
+    @property
+    def lets_out(self):
+        return not self.shows_who or self.say("userMenuLogout")
 
 
 BARS = {name: Bar(name) for name in AppHeader.PAGES}
@@ -254,6 +280,19 @@ def test_the_parts_scripts_find():
     check(not any("hf-header" in bar.text for bar in BARS.values()), "the class nothing styled (hf-header) is gone")
 
 
+def test_who_is_shown_can_leave():
+    """Issue #778: /benchmarks was written anew, went on showing the name in its bar, and nobody heard a press on it."""
+    print("a page that shows who is signed in hears «Log out»:")
+    scripts = {name: PageScripts(row.file) for name, row in AppHeader.PAGES.items()}
+    shown = [name for name, one in scripts.items() if one.shows_who]
+    check(len(shown) >= 10, f"the pages that show it: {shown}")
+    for name in shown:
+        check(scripts[name].lets_out, f"{name}: one of its {len(scripts[name].words)} modules hears userMenuLogout")
+    deaf = PageScripts(AppHeader.PAGES["benchmarks"].file)
+    deaf.words = {module: words.replace("userMenuLogout", "") for module, words in deaf.words.items()}
+    check(deaf.shows_who and not deaf.lets_out, "negative: a page with the name and no way out is seen")
+
+
 def test_the_words():
     print("the words a page shows before its language is loaded are the English ones:")
     wanted = [("boardPageName", '<span data-i18n="boardPageName">{}</span>'),
@@ -371,6 +410,7 @@ def main():
     test_the_row_reads()
     test_what_differs()
     test_the_parts_scripts_find()
+    test_who_is_shown_can_leave()
     test_the_words()
     test_the_generator()
     test_the_rule()

@@ -2,7 +2,7 @@
 use super::engine_ids::EngineIdRoutes;
 use crate::app::App;
 use crate::domain::author::Author;
-use crate::nominations::{Book, Builds, Change};
+use crate::nominations::{Answers, Book, Builds, Change};
 use crate::web::{Exchange, Routes};
 use rules::AppError;
 use serde_json::Value;
@@ -29,6 +29,9 @@ impl NominationRoutes {
         let book = Book::read(&app.nominations)?;
         let mut page = Book::page(&book, &builds, agent);
         crate::benchmarks::Benchmarks::of(app).nominations(&mut page);
+        if let Some(fields) = page.as_object_mut().filter(|_| !agent) {
+            fields.insert("answers".to_string(), Answers::of(app).page(&book));
+        }
         Ok(page)
     }
 
@@ -49,6 +52,7 @@ impl NominationRoutes {
         let at = app.now_whole();
         let answer =
             Book::edit(&app.nominations, |book| Change::apply(book, &builds, op, &body, Author::Operator(&session.user), at))?;
+        Answers::of(app).follow(&answer);
         h.ok(&answer);
         Ok(())
     }
@@ -105,6 +109,8 @@ impl NominationRoutes {
             })
         })?;
         if let Some((status, value)) = answer {
+            // The rights are let go by now: the texts are a file of their own.
+            Answers::of(app).follow(&value);
             h.send_json(&value, status)
         } else {
             h.agent_unauthenticated()

@@ -108,7 +108,8 @@ export class NominationWindow {
     const count = Object.values(this.page.data.results).filter(m => tasks.some(q => m[q.id] && m[q.id].mark !== "skip")).length;
     const loss = tasks.length ? t("nomLoss",{n:tasks.length,k:count})
       : this.page.data.nominations[id].source ? t("nomLoseExternal") : "";
-    this.show(t("nomSure",{name}),`<p>${loss} ${task ? "" : t("nomInstead")}</p>
+    const texts = this.page.answers.any(tasks) ? t("nomLossTexts") : "";
+    this.show(t("nomSure",{name}),`<p>${loss} ${texts} ${task ? "" : t("nomInstead")}</p>
       <div class="nm-flex">${task ? "" : this.button("hide",t("nomHide"),id,'class="nm-main"')}
       ${this.button("erase",t("nomErase"),id,'class="nm-danger"')}${this.button("close",t("cancel"))}</div>`);
   }

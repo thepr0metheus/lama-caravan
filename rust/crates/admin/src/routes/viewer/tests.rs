@@ -179,7 +179,7 @@ fn an_administrator_reads_every_secret_where_it_stands() {
         ("/api/engines/installed", "install-words source-password"),
         ("/api/launch-sets", "set-value"),
         ("/api/model-notes", "engine-note model-comment model-note model-params"),
-        ("/api/nominations", "folder nickname purpose question reference title"),
+        ("/api/nominations", "folder kept-answer nickname purpose question reference title"),
         ("/api/on-demand/groups", "group-failure group-history"),
         (
             "/api/settings/export",
@@ -278,6 +278,7 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
         (
             "/api/nominations",
             &[
+                "answers",
                 "nominations.code.meaning",
                 "tasks.t1-1.title",
                 "tasks.t1-1.text",

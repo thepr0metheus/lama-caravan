@@ -4,6 +4,7 @@ use super::*;
 use crate::fleet::engine_moves::EngineMoves;
 use crate::fleet::on_demand::OnDemandGroups;
 use crate::store::auth::AuthStore;
+use net::Base64Std;
 use plumbing::Log;
 use std::sync::Arc;
 

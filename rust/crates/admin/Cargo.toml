@@ -16,6 +16,7 @@ half_one = []
 half_two = []
 
 [dependencies]
+crypto_box.workspace = true
 emojis.workspace = true
 image-webp.workspace = true
 png.workspace = true

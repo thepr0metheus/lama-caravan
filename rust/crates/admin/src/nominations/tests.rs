@@ -90,6 +90,33 @@ fn one_batch_one_revision_one_undo_and_no_generated_text() -> Result<(), AppErro
     Ok(())
 }
 
+/// The answers' file lets a text go by this list alone. A task that can come back is not on it, and nobody is told it but the disk.
+#[test]
+fn the_book_names_the_tasks_it_deleted_for_good() -> Result<(), AppError> {
+    let mut b = Book::initial();
+    let change = |b: &mut Value, op, mut body: Value| {
+        body["revision"] = b["revision"].clone();
+        Change::apply(b, &json!({}), op, &body, Author::Operator("tester"), 123)
+    };
+    let ids = ["t1-1", "t2-1", "t3-1"];
+    for text in ["One?", "Two?", "Three?"] {
+        change(&mut b, "tasks", json!({"nomination":"code","add":[{"text":text}]}))?;
+    }
+    change(&mut b, "undo", json!({"change":3}))?;
+    change(&mut b, "tasks", json!({"nomination":"code","remove":[ids[0], ids[1]]}))?;
+    assert!(Book::erased(&b).is_empty(), "one put away and one whose adding was undone");
+    change(&mut b, "delete", json!({"task":ids[0]}))?;
+    assert_eq!(Book::erased(&b), ["t1-1@123".to_owned()].into(), "the number and its time: another book has the same numbers");
+    let said = change(&mut b, "delete", json!({"nomination":"code"}))?;
+    assert_eq!(said["change"]["removed"], 1);
+    let all = ids.map(|id| format!("{id}@123")).into();
+    assert_eq!(Book::erased(&b), all, "with their nomination: the undone one, and the one deleted before");
+    for told in [said, Book::page(&b, &json!({}), false)["changes"].clone()] {
+        assert!(!told.to_string().contains(ids[1]), "{told}");
+    }
+    Ok(())
+}
+
 #[test]
 fn undoing_the_first_marks_restores_an_empty_results_map() -> Result<(), AppError> {
     let mut book = Book::initial();

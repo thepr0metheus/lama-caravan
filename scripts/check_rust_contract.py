@@ -103,6 +103,32 @@ THIRD_PARTY = {
     "toml_datetime": "toml's days: the day a package was tested on",
     "serde_spanned": "toml's own",
     "winnow": "toml_parser's own",
+    "crypto_box": "the box a model's answer is shut in (#778): libsodium's sealed box, whole. ring exchanges keys once and keeps none, and a lock put "
+                  "together here of its parts is what nobody should write; an older version, 0.7.1, was looked over by Cure53",
+    "crypto_secretbox": "crypto_box's own: the cipher and its seal",
+    "salsa20": "crypto_secretbox's own: the cipher",
+    "poly1305": "crypto_secretbox's own: the seal over the cipher's text",
+    "blake2": "crypto_box's own: a sealed box's nonce, out of the two open keys",
+    "curve25519-dalek": "crypto_box's own: the exchange of keys",
+    "curve25519-dalek-derive": "curve25519-dalek's own, on the build machine: it writes the code for a processor's wide instructions",
+    "aead": "the RustCrypto trait crypto_box is called by",
+    "cipher": "the RustCrypto trait of salsa20",
+    "digest": "the RustCrypto trait of blake2",
+    "universal-hash": "the RustCrypto trait of poly1305",
+    "crypto-common": "the RustCrypto traits' own",
+    "block-buffer": "blake2's own: whole blocks out of any length",
+    "inout": "cipher's own: a buffer written over in place",
+    "generic-array": "the RustCrypto traits' arrays of a length known to the type",
+    "typenum": "generic-array's lengths",
+    "cpufeatures": "whether the processor has the wide instructions, asked by curve25519-dalek and poly1305",
+    "opaque-debug": "poly1305's own: a key is not printed",
+    "rand_core": "crypto_box's random numbers, over getrandom",
+    "rustc_version": "curve25519-dalek's build: which compiler it is",
+    "semver": "rustc_version's own",
+    "version_check": "generic-array's build: which compiler it is",
+    "proc-macro2": "curve25519-dalek-derive's own, on the build machine",
+    "quote": "curve25519-dalek-derive's own, on the build machine",
+    "unicode-ident": "proc-macro2's own, on the build machine",
     "arrayref": "fixed-size pixel references used by tiny-skia",
     "arrayvec": "small fixed-size arrays in SVG geometry and paths",
     "bytemuck": "checked pixel and array casts in the rasterizer",
@@ -140,8 +166,10 @@ THIRD_PARTY = {
 #: Named in Cargo.lock and never built: serde_json and serde hold each other's versions in step under a `cfg(any())`, a target that
 #: never is; and rustls-native-certs, taken on macOS alone, names its halves for the other systems: openssl-probe for the other Unixes,
 #: schannel with its windows-sys and windows-link for Windows; toml names toml_writer, its half that writes, which the controller never does: it
-#: reads packages and writes none. SVG and PNG dependencies also name optional geometry and compression backends. `cargo tree` does not show them, and GET /api/packages names what is built.
-LOCKED_NOT_BUILT = {"aho-corasick", "serde", "serde_derive", "proc-macro2", "quote", "syn", "unicode-ident", "wasi", "windows-sys", "windows-targets",
+#: reads packages and writes none. SVG and PNG dependencies also name optional geometry and compression backends, and curve25519-dalek another arithmetic
+#: (fiat-crypto). `cargo tree` does not show them, and GET /api/packages names what is built. One name stands for two: syn 3 is serde_derive's and never
+#: built, syn 2 is curve25519-dalek-derive's and is, on the build machine.
+LOCKED_NOT_BUILT = {"aho-corasick", "serde", "serde_derive", "fiat-crypto", "syn", "wasi", "windows-sys", "windows-targets",
                     "windows_aarch64_gnullvm", "windows_aarch64_msvc", "windows_i686_gnu", "windows_i686_gnullvm", "windows_i686_msvc",
                     "windows_x86_64_gnu", "windows_x86_64_gnullvm", "windows_x86_64_msvc", "openssl-probe", "schannel", "windows-link",
                     "toml_writer", "autocfg", "euclid", "num-traits", "zlib-rs"}

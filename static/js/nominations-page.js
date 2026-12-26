@@ -2,6 +2,7 @@ import { HeaderMachines } from "./header-machines.js";
 import { HeaderFit } from "./header-fit.js";
 import { applyLanguage, applyTheme, initLanguage, onLangChange, setupLangSelect, t } from "./i18n.js";
 import { api, fillVersionChipFromHealth, markPageState, toast } from "./utils.js";
+import { NominationAnswers } from "./nomination-answers.js";
 import { NominationWindow } from "./nomination-window.js";
 import { NominationRows } from "./nomination-rows.js";
 
@@ -14,6 +15,7 @@ export class NominationsPage {
     this.engines = [];
     this.serial = 0;
     this.editor = new NominationWindow(this);
+    this.answers = new NominationAnswers(this);
   }
 
   async start() {
@@ -22,6 +24,7 @@ export class NominationsPage {
       if (button) this.press(button.dataset.do, button.dataset.value);
     });
     this.doc.addEventListener("click", event => {
+      this.userMenu(event.target);
       const menu = this.root.querySelector(".nm-menu[open]");
       if (menu && !menu.contains(event.target) && !this.editor.box.open) menu.open = false;
     });
@@ -38,15 +41,31 @@ export class NominationsPage {
       }
     });
     onLangChange(() => this.paint());
-    this.doc.addEventListener("visibilitychange", () => { if (!this.doc.hidden) this.load(); });
     const [me, catalog] = await Promise.all([api("/api/auth/me").catch(() => ({})), api("/api/engine-catalog").catch(() => ({}))]);
     this.engines = catalog.engines || [];
     this.admin = me.enabled === false || me.role === "admin";
+    this.user = me.user;
     if (me.authenticated) {
       this.doc.getElementById("userChip").hidden = false;
       this.doc.getElementById("userChipName").textContent = me.user + (me.role === "viewer" ? t("userViewerSuffix") : "");
     }
+    this.doc.addEventListener("visibilitychange", () => { if (!this.doc.hidden) this.back(); });
     await this.load();
+  }
+
+  /** Whether the page is still of the account it was loaded for. Under another name it is loaded anew, and nothing it holds stays. */
+  async own() {
+    const { user } = await api("/api/auth/me");
+    if (user === this.user) return true;
+    this.doc.defaultView.location.reload();
+    return false;
+  }
+
+  /** The tab is looked at again. The page is drawn before anybody answers: an answer whose time is over goes with no network too. */
+  back() {
+    this.paint();
+    this.own().catch(() => {});
+    this.load();
   }
 
   async load() {
@@ -56,6 +75,7 @@ export class NominationsPage {
       const next = await api("/api/nominations");
       if (turn !== this.serial) return;
       this.data = next;
+      this.answers.read(next);
       this.paint();
       return next.revision;
     } catch (error) {
@@ -69,7 +89,19 @@ export class NominationsPage {
     }
   }
 
+  /** The person's menu in the header. Who logs out leaves no answer on the screen: the browser's Back may bring this very page again. */
+  userMenu(target) {
+    const menu = this.doc.getElementById("userMenu"), button = this.doc.getElementById("userChipBtn");
+    menu.hidden = target.closest("#userChipBtn") ? !menu.hidden : target.closest("#userChip") ? menu.hidden : true;
+    button.setAttribute("aria-expanded", String(!menu.hidden));
+    if (!target.closest("#userMenuLogout")) return;
+    this.answers.forget();
+    this.paint();
+    api("/api/auth/logout", { method:"POST", body:{} }).finally(() => { this.doc.defaultView.location.href = "/login"; });
+  }
+
   press(action,value) {
+    if (["answer","answers"].includes(action)) return this.answers.show(value);
     if (!["filter","open","task","mark","dismiss"].includes(action)) {
       const menu = this.root.querySelector(".nm-menu[open]");
       if (menu) {
