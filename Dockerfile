@@ -8,7 +8,7 @@ FROM rust:1.99.1-slim-bookworm AS build
 
 # The commit, for the board's word on what runs and for telling a scout that a newer one came. The image has no .git:
 #   docker build --build-arg CARAVAN_GIT_HEAD=$(git rev-parse --short HEAD) .
-# Without it the board says it does not know, and the scout it hands out says it was built from source.
+# Without it the board says it does not know, and the scout it hands out says it was built from source: no machine takes that one as an update.
 ARG CARAVAN_GIT_HEAD=""
 
 RUN apt-get update \

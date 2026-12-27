@@ -50,8 +50,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # The names the scans stop on, in halves: this file is one of the files the mirror carries, so it must not carry them
 # itself — the same reason scripts/test_guards_fail.py writes them apart.
-ATLAS = "at" + "las"
-FOREMAN = "fore" + "man"
+MACHINE = "at" + "las"
+MACHINE_2 = "fore" + "man"
 GPU_MACHINE = "sky" + "net"  # the GPU machine's name; in small letters, the controller's old id in stored data as well
 GPU_MACHINE_RU = "скай" + "нет"  # the name as Russian writes it
 GMAIL = "@" + "gmail.com"
@@ -87,11 +87,11 @@ NO_KEYS = ["sk-x", "sk-…", "glpat-YOUR-TOKEN", "hf_xet_high_performance", "tas
 CASES = [
     ("docs/clean.md", "Nothing private here, and no machine is named.", True, "an ordinary line"),
     # The two words FLEET_ALLOW lets past the older names: a Turkish one, and a public benchmark's own name.
-    ("docs/prose.md", f"Bunu {ATLAS}\u0131n ard\u0131ndan yapt\u0131k.", True, "a Turkish word, «to skip», not the machine"),
-    ("docs/bench.md", f"Its own dataset name in the table is swe-{ATLAS}.", True, "a public benchmark's name"),
+    ("docs/prose.md", f"Bunu {MACHINE}\u0131n ard\u0131ndan yapt\u0131k.", True, "a Turkish word, «to skip», not the machine"),
+    ("docs/bench.md", f"Its own dataset name in the table is swe-{MACHINE}.", True, "a public benchmark's name"),
     # The names themselves: both readers stop.
-    ("docs/fleet.md", f"The scout runs on {ATLAS}.", False, "a machine's name"),
-    ("docs/fleet.md", f"The build host was named {FOREMAN} once.", False, "another machine's name"),
+    ("docs/fleet.md", f"The scout runs on {MACHINE}.", False, "a machine's name"),
+    ("docs/fleet.md", f"The build host was named {MACHINE_2} once.", False, "another machine's name"),
     # LEAK_ALLOW is one line of one file, and nothing like it anywhere else.
     ("THIRD-PARTY-NOTICES.md", f"Copyright (c) 2020 An Author <an.one{GMAIL}>",
      True, "a crate author's copyright line, the one way past the address rule"),
@@ -130,7 +130,7 @@ CASES = [
     ("docs/notes.md", f'The old id "{GPU_MACHINE}" and "controller" are one machine.', True,
      "the id in quotes, in prose too: the rule's boundary"),
     # An exemption frees the words it matches, not the line they stand in: a name beside an id still stops (#540).
-    ("static/js/topology.js", f'{{ id: "{GPU_MACHINE}:proxy:23001", label: "{ATLAS} hermes" }}', False,
+    ("static/js/topology.js", f'{{ id: "{GPU_MACHINE}:proxy:23001", label: "{MACHINE} hermes" }}', False,
      "an allowed id beside another machine's name"),
     ("docs/frontend.md", f"The input `{GPU_MACHINE}:proxy:23001` is the one {GPU_MACHINE} kept.", False,
      "an allowed id beside the machine's name in prose"),
@@ -155,7 +155,7 @@ CASES = [
     ("tests/fixtures/server.pub", "-----BEGIN " + "PUBLIC KEY-----", True, "a public key"),
     ("docs/setup.md", f"The token is glpat-{WORD[:20]}.", False, "a token"),
     # Negative pins: an allowed word does not carry a line that also breaks another rule.
-    ("docs/mixed.md", f"swe-{ATLAS} runs at {NET}.", False, "the allowed word beside a real address"),
+    ("docs/mixed.md", f"swe-{MACHINE} runs at {NET}.", False, "the allowed word beside a real address"),
     ("docs/mixed.md", f"The input {GPU_MACHINE}:proxy:23001 listens at {NET}.", False, "the allowed id beside a real address"),
 ]
 

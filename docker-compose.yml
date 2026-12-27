@@ -1,15 +1,16 @@
 # LAMA CARAVAN controller in Docker: the quickest way to try the project.
 #
-#   TZ=Europe/Berlin LLAMA_TOPOLOGY_SERVER_IP=<this machine's address> docker compose up -d --build
+#   CARAVAN_GIT_HEAD=$(git rev-parse --short HEAD) TZ=Europe/Berlin LLAMA_TOPOLOGY_SERVER_IP=<this machine's address> docker compose up -d --build
 #   open http://<this machine>:7990
 #
 # The first page makes the first account. Then attach the machines that serve models: ＋ Add scout on the board.
+# A newer version is the same command in the newer tree, and then "Update the scout…" in the ⋯ menu of each machine.
 services:
   caravan:
     build:
       context: .
-      # Names the commit on the board; harmless to omit:
-      #   CARAVAN_GIT_HEAD=$(git rev-parse --short HEAD) docker compose up -d --build
+      # The commit, by which the board and the machines tell one version from another. Built without it, the image names its scout
+      # "source" each time: the board takes an old scout for the same one, and a machine refuses the new one.
       args:
         CARAVAN_GIT_HEAD: "${CARAVAN_GIT_HEAD:-}"
     image: lama-caravan:latest

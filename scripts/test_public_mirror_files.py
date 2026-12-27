@@ -108,8 +108,8 @@ class MirrorFiles:
         """git's list of the tree; in a copy without git, as scripts/test_guards_fail.py makes, every file of it, as
         check_public_leaks.public_files reads such a copy."""
         if (ROOT / ".git").exists():
-            listed = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True)
-            return set(listed.stdout.splitlines())
+            listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True)
+            return {name for name in listed.stdout.split("\0") if name}
         return {str(p.relative_to(ROOT)) for p in ROOT.rglob("*")
                 if p.is_file() and not SKIP_DIRS.intersection(p.relative_to(ROOT).parts)}
 

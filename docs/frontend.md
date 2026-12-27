@@ -71,7 +71,7 @@ ui.usageStatsModalOpen = true;            // fine — property write on an impor
 
 This bug class actually shipped once: after the module split, fourteen sites still rebound imports
 (`topology = ...` in topology-dnd/cloud, `state = ...` in llama-edit,
-`_topologyRenderPending`) and were fixed in commit `9de2510` by converting them to setters. The
+`_topologyRenderPending`) and were fixed on 2026-07-02 by converting them to setters. The
 repo audit for this greps for `importedName =` assignments — keep it clean.
 
 Setters that exist for exactly this reason:
@@ -7050,7 +7050,7 @@ See [the selected behavior](launch-safety.md), `scripts/test_js_launch_safety.py
 1. **Never rebind an imported binding** — it throws `TypeError` at runtime under ES modules.
    Rebind through the owning module’s setter, such as `setState` or `setTopology` in state.js, or
    `markTopologyRenderPending` in topology-render.js. Before shipping, audit for
-   `importedName =` assignments (the check that caught the fourteen sites fixed in `9de2510`).
+   `importedName =` assignments (the check that caught the fourteen sites fixed on 2026-07-02).
 2. **New cross-feature flags go into `ui`** in state.js — property writes need no setters. A
    mutable that is written by exactly one module stays a module-local exported `let` there.
 3. **utils.js stays i18n-free and app-state-free.** The /hf modules import it (with

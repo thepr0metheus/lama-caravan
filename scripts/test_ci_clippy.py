@@ -717,4 +717,9 @@ class Compiler(Crate):
 
 
 if __name__ == "__main__":
+    unknown = [name for name in sys.argv[1:] if name[:1] != "-" and name.split(".")[0] not in globals()]
+    if unknown:
+        # unittest would end with 1, as for a test that failed: scripts/test_guards_fail.py must tell the two apart (#789).
+        print(f"test_ci_clippy: no tests are named {', '.join(unknown)}", file=sys.stderr)
+        sys.exit(2)
     unittest.main()

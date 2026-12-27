@@ -1983,6 +1983,9 @@ no ownership. Incomplete, ungrouped or ambiguous required parts suppress the est
 reports do not call preview. A 409 offers a manual retry. A different host, assembly, destination or inventory
 invalidates a pending result. Read-only viewers get no check button, disk chooser or maintenance actions.
 
+On Linux the scout adds `drives` to `modelCache.disk` and `modelCache.work.disk`: the readings of each physical drive under them, taken
+from UDisks2 over the system bus in the background, without a question for privileges. Temperatures are in kelvin, data totals in bytes.
+
 Each group in `modelCache.inventory` and `modelCache.work.inventory` may carry `fileFacts`.
 Match by shelf and exact relative `file` from `files`. Each entry gives its own `bytes`, boolean `inUse`
 and `lastRun` in Unix seconds or null. The latest successful launch across assemblies naming the file

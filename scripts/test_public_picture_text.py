@@ -40,7 +40,7 @@ SYNC = ROOT / "scripts" / "sync-public.sh"
 CHECK = ROOT / "scripts" / "public_picture_text.py"
 
 GPU_MACHINE = "Sky" + "net"
-ATLAS = "at" + "las"
+MACHINE = "at" + "las"
 NET = "192." + "168.30.20"
 PNG = "png"
 SHOT = f"docs/screenshots/board.{PNG}"
@@ -69,7 +69,7 @@ class StandIn:
 CASES = [
     ({SHOT: ["MAIN BOARD", "sierra-pc", "GPU 0 RTX 3090"]}, (), True, {}, "an English board with a neutral machine"),
     ({SHOT: [f"• {GPU_MACHINE}-pc"]}, (), True, {SHOT: f"{GPU_MACHINE}-pc"}, "the GPU machine's name on a board"),
-    ({SHOT: [f"The scout runs on {ATLAS}."]}, (), True, {SHOT: ATLAS}, "another machine's name"),
+    ({SHOT: [f"The scout runs on {MACHINE}."]}, (), True, {SHOT: MACHINE}, "another machine's name"),
     ({GUIDE: [f"caravan at {NET}:23999"]}, (), True, {GUIDE: NET}, "an address of the home network"),
     ({SHOT: ["Сборки машины"]}, (), True, {SHOT: "Сборки"}, "a Russian line"),
     ({SHOT: ["GPU 0 • Ок"]}, (), True, {}, "two Russian letters are not a Russian line: recognition sees letters, not language"),

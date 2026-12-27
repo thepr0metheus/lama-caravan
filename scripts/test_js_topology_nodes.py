@@ -541,7 +541,7 @@ PINS = [
      'const CLS = (h) => norm(h).match(/<article class="([^"]*)"/)[1]; const ROW = (h) => (norm(h).match(/<div class="node-model-row2 model-status-line[^"]*">.*?<\\/div>/) || [null])[0]; rc._pendingCellActions.set("c22001", "start");',
      '[CLS(m.nodeServerCardHtml(node, mk({ phase: "stopped" }))), ROW(m.nodeServerCardHtml(node, mk({ phase: "stopped" })))]',
      '["node-server loading","<div class=\\"node-model-row2 model-status-line\\"><span class=\\"topology-spinner\\" aria-hidden=\\"true\\"></span><span class=\\"msl-bar indeterminate\\"><span></span></span><span class=\\"msl-text\\" data-live-load>starting</span></div>"]',
-     'defect-history: 87f5ea7: pending action start на stopped-ячейке → класс loading и строка «starting»'),
+     'defect-history: 2026-07-02: pending action start на stopped-ячейке → класс loading и строка «starting»'),
     ('card_pending_start_controls_all_busy',
      'const CTRL = (h) => (norm(h).match(/<div class="node-ctrl-row"> (.*?) <\\/div>/) || [null, null])[1]; rc._pendingCellActions.set("c22001", "start");',
      'CTRL(m.nodeServerCardHtml(node, mk({ phase: "stopped" })))',
@@ -556,14 +556,14 @@ PINS = [
      'const CTRL = (h) => (norm(h).match(/<div class="node-ctrl-row"> (.*?) <\\/div>/) || [null, null])[1]; const ROW = (h) => (norm(h).match(/<div class="node-model-row2 model-status-line[^"]*">.*?<\\/div>/) || [null])[0]; rc._pendingCellActions.set("c22001", "stop");',
      '[ROW(m.nodeServerCardHtml(node, mk({ phase: "running" }))), CTRL(m.nodeServerCardHtml(node, mk({ phase: "running" })))]',
      '["<div class=\\"node-model-row2 model-status-line msl-stop\\"><span class=\\"topology-spinner stopping-spinner\\" aria-hidden=\\"true\\"></span><span class=\\"msl-bar indeterminate msl-bar-stop\\"><span></span></span><span class=\\"msl-text\\">STOPPING…</span></div>","<button class=\\"node-action-btn muted\\" type=\\"button\\" disabled title=\\"Server not stopped\\">⟦start⟧<span class=\\"nab-lbl\\">Start</span></button><button class=\\"node-action-btn muted\\" type=\\"button\\" disabled title=\\"Stopping…\\"><span class=\\"topology-spinner stopping-spinner\\" aria-hidden=\\"true\\"></span><span class=\\"nab-lbl\\">Stop</span></button><button class=\\"node-action-btn muted\\" type=\\"button\\" disabled title=\\"Autostart needs scout 2.4 or newer on this machine\\">⟦boot-off⟧<span class=\\"nab-lbl\\">Autostart</span></button><button class=\\"node-action-btn muted\\" type=\\"button\\" disabled title=\\"Cannot remove while active\\">⟦delete⟧<span class=\\"nab-lbl\\">Delete</span></button>"]',
-     'defect-history: 87f5ea7: pending action stop → строка STOPPING… и кнопка Stop со спиннером (disabled, title Stopping…)'),
+     'defect-history: 2026-07-02: pending action stop → строка STOPPING… и кнопка Stop со спиннером (disabled, title Stopping…)'),
     ('card_pending_start_is_the_cells',
      'const CLS = (h) => norm(h).match(/<article class="([^"]*)"/)[1]; const ROW = (h) => (norm(h).match(/<div class="node-model-row2 model-status-line[^"]*">.*?<\\/div>/) || [null])[0];',
      '[CLS(m.nodeServerCardHtml(node, mk({ phase: "stopped" }))),'
      ' (rc._pendingCellActions.set("c22001", "start"), CLS(m.nodeServerCardHtml(node, mk({ phase: "stopped" })))),'
      ' ROW(m.nodeServerCardHtml(node, mk({ phase: "stopped" })))]',
      '["node-server configured-cell","node-server loading","<div class=\\"node-model-row2 model-status-line\\"><span class=\\"topology-spinner\\" aria-hidden=\\"true\\"></span><span class=\\"msl-bar indeterminate\\"><span></span></span><span class=\\"msl-text\\" data-live-load>starting</span></div>"]',
-     'defect-history (d1256f3, 2026-11-08): запись машины о «старте» (по хосту) больше не делает её стоящие ячейки стартующими — она держала '
+     'defect-history (2026-07-03, 2026-11-08): запись машины о «старте» (по хосту) больше не делает её стоящие ячейки стартующими — она держала '
      'их все в starting, и её больше никто не ставит; стартующей стоящую ячейку делает её собственный старт (по её имени) — спиннер и «starting»'),
     # ── what the cell DOES, beside what runs it ──
     # ── the identity line: the name owns its own row ──

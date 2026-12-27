@@ -21,10 +21,11 @@ This file goes to the mirror too, and a picture's path written whole in it would
 then go out on the strength of this test. So every picture's name here is written with its ending apart.
 
 Negative self-test: scripts/test_guards_fail.py takes the question away from the sync's `--scan`, takes it out of the sync's run,
-and has the guard name no path; each of them must turn this red.
+has the guard name no path, and has it read git's list with the Russian names in quotes; each of them must turn this red.
 
 Run: python3 scripts/test_public_pictures.py
 """
+import os
 import subprocess
 import sys
 import tempfile
@@ -45,6 +46,7 @@ PLANS_BOARD = f"docs/plans/board.{PNG}"
 #: A frame under a name EXCLUDE_RE does not know: the case the review named on #539.
 FRAME = f"docs/screenshots/561-panel.{PNG}"
 FRAME_2 = f"docs/screenshots/561-panel-2.{PNG}"
+FRAME_RU = f"docs/screenshots/кадр.{PNG}"
 MOCKUP_SHOT = f"docs/mockups/561-panel.{PNG}"
 GUIDE_SHOT = f"static/img/a-guide.{WEBP}"
 CARD_SHOT = f"static/img/board.{WEBP}"
@@ -96,6 +98,12 @@ CASES = [
      "a picture of every ending the rule knows, one ending in capitals, and no file shows them"),
 ]
 
+#: Trees with a git of their own, whose list of names the guard reads then: git writes a Russian one in quotes and by the numbers of its bytes,
+#: unless it is asked for names as they are, and a name in quotes ends in no picture's ending.
+IN_GIT = [
+    ({"README.md": PLAIN, FRAME_RU: PICTURE}, [FRAME_RU], "a new frame with a Russian name in a tree of git's, and no file shows it"),
+]
+
 #: The line by which the sync's own run asks the guard about the private tree, and the beginning of the line that carries the files.
 ASKED, CARRIES = 'pictures "$PRIV"', "rsync "
 
@@ -117,11 +125,15 @@ class Doors:
                 path.write_text(body, encoding="utf-8")
 
     @classmethod
-    def asked(cls, tree, doors):
+    def asked(cls, tree, doors, in_git=False):
         """What each door answered about the tree: its exit code and its words."""
+        # Not the GIT_DIR of whoever runs this: `git init` would go there.
+        env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
         with tempfile.TemporaryDirectory(prefix="caravan-mirror-pictures-") as tmp:
             cls.built(tree, Path(tmp))
-            said = {door: subprocess.run([*command, tmp], capture_output=True, text=True) for door, command in doors.items()}
+            if in_git:
+                subprocess.run(["git", "init", "-q", tmp], check=True, env=env)
+            said = {door: subprocess.run([*command, tmp], capture_output=True, text=True, env=env) for door, command in doors.items()}
         return {door: (run.returncode, run.stdout + run.stderr) for door, run in said.items()}
 
     def problems(self):
@@ -131,8 +143,8 @@ class Doors:
             # Said, and the sync is still asked: a door with no rule behind it is the first thing to know, not the only one.
             bad.append(f"{GUARD.relative_to(ROOT)} is not there: the rule has no reader")
             del doors["the guard"]
-        for tree, refused, why in CASES:
-            for door, (code, words) in self.asked(tree, doors).items():
+        for tree, refused, why in CASES + IN_GIT:
+            for door, (code, words) in self.asked(tree, doors, in_git=(tree, refused, why) in IN_GIT).items():
                 if refused and code == 0:
                     bad.append(f"{door} lets {', '.join(refused)} go out ({why}), and no file that goes out shows it")
                     continue
@@ -171,8 +183,8 @@ def main():
             print(f"  - {line}", file=sys.stderr)
         print("  one rule, two doors: scripts/check_public_pictures.py, and scripts/sync-public.sh, which asks it", file=sys.stderr)
         return 1
-    stopped = sum(1 for _, refused, _ in CASES if refused)
-    print(f"public pictures OK: {len(CASES)} trees, {stopped} of them stopped; the guard and the sync answer each of them alike, "
+    stopped = sum(1 for _, refused, _ in CASES + IN_GIT if refused)
+    print(f"public pictures OK: {len(CASES + IN_GIT)} trees, {stopped} of them stopped; the guard and the sync answer each of them alike, "
           "and the sync's run asks the guard before it carries a file")
     return 0
 

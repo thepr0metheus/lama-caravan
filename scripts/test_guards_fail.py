@@ -1138,6 +1138,11 @@ BREAKAGES = {
         ([], "scripts/sync-public.sh", '    pictures "$root"\n', ""),
         ([], "scripts/sync-public.sh", '\npictures "$PRIV"\n', "\n"),
         ([], "scripts/check_public_pictures.py", '            print(f"  - {rel}")', '            print("  - a picture")'),
+        # The names of a tree of git's read as git writes a Russian one, in quotes: a picture of that name is no picture then (#789).
+        ([], "scripts/check_public_leaks.py", '["git", "ls-files", "-z", "-c", "-o", "--exclude-standard"], cwd=root,\n'
+         '                             capture_output=True, text=True, check=True).stdout.split("\\0")',
+         '["git", "ls-files", "-c", "-o", "--exclude-standard"], cwd=root,\n'
+         '                             capture_output=True, text=True, check=True).stdout.splitlines()'),
     ],
     # The words on the pictures the mirror carries (issue #657): the sync's run must ask the check before it carries a file, the
     # check must stop a Russian line, and a picture it could not read, or a machine with no reader, must not pass as clean.
@@ -1171,16 +1176,18 @@ BREAKAGES = {
         ([], "scripts/sync-public.sh", "EXCLUDE_RE='", "EXCLUDE_RE=''\nWAS='"),
         ([], "scripts/sync-public.sh", "EXCLUDE_RE='^(", "EXCLUDE_RE='^$("),
         # The command that applies it: everything goes out, and the private files alone do.
-        ([], "scripts/sync-public.sh", 'ls-files | grep -vE "$EXCLUDE_RE" | sort', "ls-files | sort"),
-        ([], "scripts/sync-public.sh", 'ls-files | grep -vE "$EXCLUDE_RE" | sort', 'ls-files | grep -E "$EXCLUDE_RE" | sort'),
+        ([], "scripts/sync-public.sh", 'names "$1" | grep -vE "$EXCLUDE_RE" | LC_ALL=C sort', 'names "$1" | LC_ALL=C sort'),
+        ([], "scripts/sync-public.sh", 'names "$1" | grep -vE "$EXCLUDE_RE" | LC_ALL=C sort', 'names "$1" | grep -E "$EXCLUDE_RE" | LC_ALL=C sort'),
+        # git's names in quotes and numbers, as it writes a Russian one unless it is asked for names as they are.
+        ([], "scripts/sync-public.sh", """ls-files -z "${@:2}" | tr '\\0' '\\n'""", 'ls-files "${@:2}"'),
         # The mode CI asks, with git's whole list in place of the choice.
-        ([], "scripts/sync-public.sh", 'carried "$PRIV" | tar', 'git -C "$PRIV" ls-files | tar'),
+        ([], "scripts/sync-public.sh", 'carried "$PRIV" | tar', 'names "$PRIV" | tar'),
         # The checks on the copy: the list of guards empty, and the list of tests.
         ([], *SyncList.emptied("g")),
         ([], *SyncList.emptied("t")),
         # From here on each is asked by one question of the test, `--only`, so that it is red for its own reason and costs one run. The
         # release with git's whole list.
-        (["--only", "the release"], "scripts/sync-public.sh", 'carried "$PRIV" > "$LIST"', 'git -C "$PRIV" ls-files | sort > "$LIST"'),
+        (["--only", "the release"], "scripts/sync-public.sh", 'carried "$PRIV" > "$LIST"', 'names "$PRIV" | LC_ALL=C sort > "$LIST"'),
         # A no of a guard and of a test that stops nothing, and a release that goes on over it.
         (["--only", "a no of scripts/check_"], "scripts/sync-public.sh",
          '"scripts/$g.py" 2>&1)" && echo "✓" || { echo "✗"; printf \'%s\\n\' "$out" | tail -40; exit 1; }',
@@ -1197,12 +1204,31 @@ BREAKAGES = {
         (["--only", "a file no commit"], "scripts/sync-public.sh", "status --porcelain --untracked-files=normal", "status --porcelain"),
         (["--only", "a version GitHub has"], "scripts/sync-public.sh", '[[ -z "$NOT_YET" || $DRY -eq 1 ]] || die', '[[ -z "$NOT_YET" || $DRY -eq 1 ]] || say'),
         (["--only", "a version the changelog"], "scripts/sync-public.sh", '|| NOT_YET="${NOT_YET:-', '|| : "${NOT_YET:-'),
+        # Which version is out, asked of the copy and not of GitHub: a tag of a release made and not sent stops the next one. And no answer
+        # taken for «no such tag».
+        (["--only", "the release"], "scripts/sync-public.sh", 'ls-remote -q --exit-code --tags origin "refs/', 'rev-parse -q --verify "refs/'),
+        (["--only", "does not say whether"], "scripts/sync-public.sh", '    *) die "GitHub не ответил', '    *) say "GitHub не ответил'),
         # Its own three scans of the copy, which `--scan` does not stand for.
         (["--only", "an address"], "scripts/sync-public.sh", '\nscan "$PUB" "$SCAN" "$LEAK_RE"', '\n: "$PUB" "$SCAN" "$LEAK_RE"'),
         (["--only", "a machine's name"], "scripts/sync-public.sh", '\nscan "$PUB" "$SCAN" "$FLEET_RE"', '\n: "$PUB" "$SCAN" "$FLEET_RE"'),
         (["--only", "the private list"], "scripts/sync-public.sh", '\nprivate_scan "$PUB" "$SCAN" "$WORDS"\n', "\n"),
+        # The files the scans read: the new ones alone, and all but the scripts, though this script alone is let past them.
+        (["--only", "a file GitHub has already"], "scripts/sync-public.sh",
+         "names \"$PUB\" -c -o --exclude-standard | grep -v '^scripts/", "names \"$PUB\" -o --exclude-standard | grep -v '^scripts/"),
+        (["--only", "a leak in a script"], "scripts/sync-public.sh",
+         " | grep -v '^scripts/sync-public\\.sh$' > \"$SCAN\"\nsay", " | grep -v '^scripts/' > \"$SCAN\"\nsay"),
+        # And what grep makes of them: a name that begins with a hyphen taken for a key, and a file it could not read taken for a clean one.
+        (["--only", "begins with a hyphen"], "scripts/sync-public.sh", """-IHnE -e "$3" --)" \\\n""", """-IHnE -e "$3")" \\\n"""),
+        (["--only", "cannot read"], "scripts/sync-public.sh", '|| die "скан прочитал не все', '|| : "скан прочитал не все'),
+        # A picture with a home word on it, seen and let go: `--scan` does not read the pictures' words, and nothing in CI can.
+        (["--only", "the words on the pictures"], "scripts/sync-public.sh", '|| die "текст на картинках', '|| say "текст на картинках'),
         # What it commits: a file that left the private tree goes, and a new one comes.
         (["--only", "the release"], "scripts/sync-public.sh", '    rm -f "$PUB/$f"\n', ""),
+        # What a run that died has left there: a Russian name taken as git writes it, which `rm` does not find, and one that begins with a hyphen.
+        (["--only", "the release"], "scripts/sync-public.sh", '<(names "$PUB" -c -o --exclude-standard | LC', '<(git -C "$PUB" ls-files -c -o --exclude-standard | LC'),
+        (["--only", "the release"], "scripts/sync-public.sh", '--ignore-unmatch -- "$f"', '--ignore-unmatch "$f"'),
+        # The test itself, started by git: its own runs of git must not go into the repository GIT_DIR names. The question has a made-up one there.
+        (["--only", "started by git"], "scripts/test_public_copy_guards.py", '"sync-public.sh", own(environ)', '"sync-public.sh", dict(environ)'),
         (["--only", "the release"], "scripts/sync-public.sh", 'git -C "$PUB" add -A\nif ', 'git -C "$PUB" add -u\nif '),
         # The commits, one for each change (#791): not put into the copy, made over a refusal of the program that makes them, holding other
         # files than the ones that were checked. And a second run over the same copy.
@@ -3326,6 +3352,10 @@ class GuardTrial:
     copy will do for any start, and the breakages of one guard need not share one (#526).
     """
 
+    #: What a guard answers when it is asked for what it does not have: argparse's own answer to a word it does not know, and a guard's own to
+    #: the name of a question that is not among its questions. A red run ends with 1.
+    ASKED_WRONGLY = 2
+
     def __init__(self, position, guard, by_name, elsewhere, start):
         self.position = position
         self.guard = guard
@@ -3361,8 +3391,15 @@ class GuardTrial:
             # counted apart, so a skip can never pass for a pass.
             tally.skip(f"{guard} (нет {missing})", f"  skip {guard}: не запускается здесь — нет {missing}")
             return tally, False
-        tally.check(f"{guard}: green on an intact tree", code == 0, out)
-        return tally, code == 0                # a red baseline makes the next check meaningless
+        green = code == 0
+        tally.check(f"{guard}: green on an intact tree", green, out)
+        by_name = next((args for args, *_ in self.breakages if args[:1] == ["--only"] or len(args) == 1 and args[0][:1] != "-"), None)
+        if green and by_name:
+            # Its breakages ask one question each by its name: `--only WORDS`, or a lone word. Were the question renamed, its breakage would be
+            # «noticed» for ever, had the guard no other answer for a name it does not have (#789).
+            code, out = self.start.run(tree, guard, [*by_name[:-1], "words no question has"])
+            tally.check(f"{guard}: tells a question it does not have from a breakage", code == self.ASKED_WRONGLY, f"exit {code}. Output: {out[:160]}")
+        return tally, green                    # a red baseline makes the next check meaningless
 
     def broken(self, tree, index):
         """The guard under its breakage `index` (from 0), made in `tree` and written back out of it."""
@@ -3399,8 +3436,8 @@ class GuardTrial:
         if isinstance(edits, AllowedEdits):
             tally.check(f"{label}: green on the allowed change", code == 0, out)
         else:
-            tally.check(f"{label}: RED once broken", code != 0,
-                        f"exit 0 — it did not notice. Output: {out[:160]}")
+            why = "it was asked for what it does not have" if code == self.ASKED_WRONGLY else "it did not notice"
+            tally.check(f"{label}: RED once broken", code not in (0, self.ASKED_WRONGLY), f"exit {code} — {why}. Output: {out[:160]}")
         return tally
 
 

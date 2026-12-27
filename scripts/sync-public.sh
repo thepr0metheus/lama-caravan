@@ -1,15 +1,10 @@
 #!/usr/bin/env bash
 # Prepare the public mirror. Does everything except send it.
 #
-# This was a recipe carried in someone's head, and twice it went wrong in the
-# same way: a parallel session added the PRIVATE remote to the public copy,
-# pulled 1100 commits of private history into it, and pushed five private tags
-# to GitHub. One of those tags carried a thousand commits with the author's
-# personal address. Both times the recovery was manual.
-#
-# So the steps are here, in order, with the refusals first. The last step is not
-# a push — it prints the command and stops. Sending is a human's decision, and
-# after two incidents it should stay one.
+# The steps are here, in order, with the refusals first. The public copy has one
+# remote, GitHub, and never the private repository. The last step is not a push:
+# it prints the command and stops, for sending is a person's decision. A tag
+# goes by its name, never all of them at once.
 #
 #   scripts/sync-public.sh --dry-run    everything, and the commits are not left in the public copy
 #   scripts/sync-public.sh              prepare the commits, one for each merged change, print the push command
@@ -102,7 +97,7 @@ EXCLUDE_RE='^(AGENTS\.md|docs/related-projects\.md|docs/oop-rewrite\.md|docs/cli
 # first line of its PEM, of any kind (RSA, EC, OPENSSH, ENCRYPTED): a ready key
 # of a TLS test lay in the copy's files from 2026-11-15 until !1101, and the scan
 # passed it (issue #657).
-LEAK_RE='192\.168|/home/skynet|/home/foreman|/Users/mac|[Rr]evoice|corbels|@gmail|Skynet|forgejo|[Сс][Кк][Аа][Йй][Нн][Ее][Тт]|skynet-pc|foreman-pc|lan\.home\.arpa|-----BEGIN [A-Z ]*PRIVATE KEY-----'
+LEAK_RE='192\.168|/home/skynet|/home/foreman|/Users/mac|[Rr]evoice|@gmail|Skynet|forgejo|[Сс][Кк][Аа][Йй][Нн][Ее][Тт]|skynet-pc|foreman-pc|lan\.home\.arpa|-----BEGIN [A-Z ]*PRIVATE KEY-----'
 # One way past LEAK_RE: a crate author's copyright line in THIRD-PARTY-NOTICES.md, which carries the licence texts the crates
 # ship as they ship them (scripts/third_party_notices.py) — an address there is the author's own, public on crates.io, and
 # the licence asks for the line whole. Only a whole line `Copyright (c) … <address@gmail.com>` of that one file passes.
@@ -130,10 +125,11 @@ FLEET_RE='\b(cerberus|mason|mimir|foreman|crab|tyche|hephaestus|themis|talos|atl
 FLEET_ALLOW='atlasın|swe-atlas|skynet:(proxy|llama-server):|"skynet"|" skynet "|" SKYNET "|\\"skynet\\"'
 
 # The words the copy must not carry and must not name either: the agents' names and their machine's (issue #658, the owner's
-# word of 2026-12-17: «Сначала убрать имена»). Not written here: this script goes to the copy, so the list is a file of the
-# private tree that EXCLUDE_RE keeps out. Its `rule:` lines are joined into one expression and read without regard to case,
-# `grep -iE` here and `re.I` in scripts/check_public_leaks.py, over every file a sync carries and this script too. A release
-# without the list refuses: it would carry the names unchecked. `--scan` without it, in the public copy, says so and goes on.
+# word of 2026-12-17: «Сначала убрать имена»), and other words of the home (#789). Not written here: this script goes to the
+# copy, so the list is a file of the private tree that EXCLUDE_RE keeps out. Its `rule:` lines are joined into one expression
+# and read without regard to case, `grep -iE` here and `re.I` in scripts/check_public_leaks.py, over every file a sync carries
+# and this script too. A release without the list refuses: it would carry the names unchecked. `--scan` without it, in the
+# public copy, says so and goes on.
 PRIVATE_LIST='scripts/private-words.txt'
 
 say()  { printf '  %s\n' "$*"; }
@@ -150,12 +146,17 @@ die()  { printf '\nОТКАЗ: %s\n' "$*" >&2; exit 1; }
 # line as grep printed it, a space in its place, and the rule reads what is left. Until then the exemption dropped the
 # whole line, so an allowed id let a machine's name beside it out too. sed reads byte by byte, in the C locale: an
 # exemption is spelled letter by letter, and BSD sed refuses a byte that is not UTF-8 in a UTF-8 locale. A cut or a
-# reading that fails stops the sync: a sed or a grep that printed nothing would pass every line.
+# reading that fails stops the sync: a sed or a grep that printed nothing would pass every line. So does a file the greps
+# could not read. Until #789 their errors were thrown away: a file in the root whose name begins with a hyphen was a key to
+# grep, which then read no file at all, and the scan said «clean».
 scan() {   # scan <folder> <list of files> <regex> <allow-regex-or-empty> <message> [-i]
     local root="$1" list="$2" hits cut=$'\001'
     # -H even for one file: hits print as `path:number:line`, which is what an exemption anchored to a path (LEAK_ALLOW) and
     # scripts/check_public_leaks.py both read; without it a one-file list printed no path, and the exemption could not match.
-    hits="$(cd "$root" && tr '\n' '\0' < "$list" | xargs -0 env LC_ALL=C.UTF-8 grep ${6:+"$6"} -IHnE "$3" 2>/dev/null || true)"
+    # grep ends with 1 when it found nothing, and with more when it could not read.
+    hits="$(cd "$root" && tr '\n' '\0' < "$list" \
+        | xargs -0 env LC_ALL=C.UTF-8 sh -c 'grep "$@"; [ $? -le 1 ] || exit 255' - ${6:+"$6"} -IHnE -e "$3" --)" \
+        || die "скан прочитал не все файлы (см. выше)"
     if [[ -n "$4" && -n "$hits" ]]; then
         hits="$(printf '%s\n' "$hits" | env LC_ALL=C sed -E "s${cut}$4${cut} ${cut}g")" || die "исключение не прочитано: $4"
         hits="$(printf '%s\n' "$hits" | env LC_ALL=C.UTF-8 grep -E "$3")" || [[ $? -eq 1 ]] || die "правило не прочитано: $3"
@@ -177,7 +178,7 @@ private_rule() {
 # The private words over a folder: the files of the list, and this script, which holds no such word and is scanned for one.
 private_scan() {   # private_scan <folder> <list of files> <rule>
     scan "$1" <(cat "$2"; [[ -f "$1/scripts/sync-public.sh" ]] && echo scripts/sync-public.sh) "$3" "" \
-        "имена агентов или их машины (список $PRIVATE_LIST): напишите роль — «the review's finding 5 on !1149», «the coordinator»" -i
+        "имена агентов или их машины, другие домашние слова (список $PRIVATE_LIST): напишите роль — «the review's finding 5 on !1149», «the coordinator»" -i
 }
 
 # Keys and tokens in a folder the sync carries (issue #791). Asked before the scans: they print the line they stop, and a key is not to be
@@ -225,9 +226,16 @@ scan_only() {   # scan_only <folder>
     say "чисто"
 }
 
-# The files a sync carries from a tree: git's list minus EXCLUDE_RE. One line for the release and for `--public-checks`.
+# git's list of names, one on a line, as they are. Without -z git writes a name with a Russian letter in quotes and by the numbers of its
+# bytes: EXCLUDE_RE does not know the name so, `rm` does not find it, and no scan can open it (#789).
+names() {   # names <tree> [<words for git ls-files>]
+    git -C "$1" ls-files -z "${@:2}" | tr '\0' '\n'
+}
+
+# The files a sync carries from a tree: git's list minus EXCLUDE_RE. One line for the release and for `--public-checks`. Sorted byte by
+# byte, as `comm` below compares: in some locales of macOS two Russian names of one length are one name to it.
 carried() {   # carried <tree>
-    git -C "$1" ls-files | grep -vE "$EXCLUDE_RE" | sort
+    names "$1" | grep -vE "$EXCLUDE_RE" | LC_ALL=C sort
 }
 
 # The guards and tests the release runs on the public copy, over a folder that holds it. One list for the release and for
@@ -293,8 +301,8 @@ say "частный список слов: $(sed -n 's/^rule: //p' "$PRIV/$PRIVA
 exec 9>"$PUB/.git/caravan-sync.lock"
 python3 -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null || die "другая выгрузка в $PUB ещё идёт: дождитесь её конца"
 
-# 1. The incident, twice. A public copy that can see the private repository is
-#    one fetch away from carrying its history.
+# 1. One remote. A public copy that can see the private repository is one fetch
+#    away from carrying its history.
 # Plain read loop, not mapfile: macOS ships bash 3.2 and this must run on the
 # laptop that does the syncing as well as on Linux.
 while IFS= read -r r; do
@@ -302,8 +310,8 @@ while IFS= read -r r; do
     url="$(git -C "$PUB" remote get-url "$r")"
     if [[ "$url" != "$PUBLIC_REMOTE" ]]; then
         die "в публичной копии посторонний remote: $r → $url
-       Это ровно то, из-за чего приватная история дважды оказывалась
-       в шаге от GitHub. Удалите его: git -C $PUB remote remove $r"
+       У копии один remote: из другого сюда придёт приватная история.
+       Удалите его: git -C $PUB remote remove $r"
     fi
 done < <(git -C "$PUB" remote)
 say "remote только один и правильный: $PUBLIC_REMOTE"
@@ -320,12 +328,18 @@ say "приватное дерево чистое: $(git -C "$PRIV" log -1 --for
 git -C "$PUB" fetch -q origin 9>&-
 say "origin/main: $(git -C "$PUB" log -1 --format='%h %s' origin/main | cut -c1-60)"
 
-# 3. Releases only, as the header says: the number is the code's, GitHub has no tag of it yet, and the changelog has its section. Asked
-#    after the fetch, which brings the tags. A dry run goes on and says it: that is how a tree is looked at before its number is raised (#711).
+# 3. Releases only, as the header says: the number is the code's, GitHub has no tag of it yet, and the changelog has its section. A dry run
+#    goes on and says it: that is how a tree is looked at before its number is raised (#711). The tag is asked of GitHub, not of the copy:
+#    a fetch does not bring a tag that stands outside GitHub's branches, and a tag of a release made and not sent stays in the copy (#789).
 VERSION_NOW="$(sed -n 's/^pub const VERSION: &str = "\(.*\)";$/\1/p' "$PRIV/rust/crates/admin/src/lib.rs")"
 [[ -n "$VERSION_NOW" ]] || die "версия не прочитана из rust/crates/admin/src/lib.rs"
-NOT_YET=""
-git -C "$PUB" rev-parse -q --verify "refs/tags/v$VERSION_NOW" >/dev/null && NOT_YET="версия $VERSION_NOW уже вышла: на GitHub есть тег v$VERSION_NOW"
+NOT_YET="" ASKED=0
+git -C "$PUB" ls-remote -q --exit-code --tags origin "refs/tags/v$VERSION_NOW" >/dev/null || ASKED=$?
+case $ASKED in
+    0) NOT_YET="версия $VERSION_NOW уже вышла: на GitHub есть тег v$VERSION_NOW" ;;
+    2) ;;  # git's own word for «no such tag»
+    *) die "GitHub не ответил, есть ли на нём тег v$VERSION_NOW: git ls-remote, код $ASKED" ;;
+esac
 grep -qF "## $VERSION_NOW — " "$PRIV/CHANGELOG.md" || NOT_YET="${NOT_YET:-в CHANGELOG.md нет раздела версии $VERSION_NOW}"
 [[ -z "$NOT_YET" || $DRY -eq 1 ]] || die "$NOT_YET. В копию уходят только выпуски: поднимите номер в rust/crates/admin/src/lib.rs и соберите раздел,
        python3 scripts/changelog.py release <номер>"
@@ -360,11 +374,11 @@ rsync -a --files-from="$LIST" "$PRIV"/ "$PUB"/
 gone=0
 while IFS= read -r f; do
     [[ -z "$f" ]] && continue
-    git -C "$PUB" rm -q --cached --ignore-unmatch "$f" >/dev/null
+    git -C "$PUB" rm -q --cached --ignore-unmatch -- "$f" >/dev/null
     rm -f "$PUB/$f"
     say "убран из публичного: $f"
     gone=$((gone + 1))
-done < <(comm -13 "$LIST" <(git -C "$PUB" ls-files -c -o --exclude-standard | sort -u))
+done < <(LC_ALL=C comm -13 "$LIST" <(names "$PUB" -c -o --exclude-standard | LC_ALL=C sort -u))
 [[ $gone -eq 0 ]] && say "лишних файлов нет"
 
 head1 "лик-скан"
@@ -378,8 +392,7 @@ head1 "лик-скан"
 # patterns. The limit is real — a leak written INTO this file would not be
 # caught here — and it is the file most likely to be read before it is changed.
 SCAN="$(mktemp)"; trap 'rm -f "$LIST" "$SCAN"' EXIT
-( cd "$PUB" && git ls-files -c -o --exclude-standard ) \
-    | grep -v '^scripts/sync-public\.sh$' > "$SCAN"
+names "$PUB" -c -o --exclude-standard | grep -v '^scripts/sync-public\.sh$' > "$SCAN"
 say "под сканом: $(wc -l < "$SCAN" | tr -d ' ') файлов (отслеживаемые + неигнорируемые)"
 
 keys "$PUB"
@@ -436,7 +449,7 @@ cat <<EOF
 
   Тег ставят на последнюю запись, от имени издателя, и тоже отправляют по имени. Никогда --tags.
 
-      GIT_COMMITTER_NAME="$IDENT_NAME" GIT_COMMITTER_EMAIL="$IDENT_MAIL" git -C "$PUB" tag -a v$VERSION_NOW -m $VERSION_NOW $BRANCH
+      GIT_COMMITTER_NAME="$IDENT_NAME" GIT_COMMITTER_EMAIL="$IDENT_MAIL" git -C "$PUB" tag -a -f v$VERSION_NOW -m $VERSION_NOW $BRANCH
       git -C "$PUB" push origin v$VERSION_NOW
 
   После пуша сверить, что на той стороне ровно то, что ожидалось:

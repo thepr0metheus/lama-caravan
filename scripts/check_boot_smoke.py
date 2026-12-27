@@ -248,7 +248,7 @@ class BootSmoke:
             # non-zero exit would read as a pass in a log (#370).
             if os.environ.get("CARAVAN_RUST_REQUIRED"):
                 print(f"boot smoke: FAILED — нет {self.program().name} ({self.program()}), а CARAVAN_RUST_REQUIRED требует запуска")
-                return 2
+                return 1
             print(f"boot smoke: SKIPPED — нет {self.program().name} ({self.program()}): nothing started")
             return 0
         try:
@@ -257,7 +257,7 @@ class BootSmoke:
                 tail = self.log.read_text(errors="replace")[-1500:] if self.log.exists() else ""
                 print(f"boot smoke: FAILED — the server did not answer /health on 127.0.0.1:{self.port} "
                       f"within {self.START_SECONDS} s (exit {self.proc.poll() if self.proc else None})\n{tail}")
-                return 2
+                return 1
             self.warm()
             self.fresh()
             self.signed_in(self.first_account())

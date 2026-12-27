@@ -59,8 +59,9 @@ controller hands it at the machine's next report (rust/crates/admin/src/fleet/sc
 compares the two releases by `content` in the facts of the machine's own kind of bundle
 (`scout-bundle.json` for Linux, `scout-bundle-darwin-arm64.json` for a Mac; the program and its scripts),
 asks a busy scout again 2 minutes on, and says each step in its log (`[scout-release]`).
-`CARAVAN_SCOUT_FOLLOW=off` in its environment turns that off. The machine's ⋯ menu on the
-board, **Update the scout**, does the same by hand, and a busy machine is asked again in
+`CARAVAN_SCOUT_FOLLOW=off` in its environment turns that off. A release whose facts say no `content`,
+as one built by README's steps or by the `Dockerfile`, is handed to no machine by itself. The machine's
+⋯ menu on the board, **Update the scout…**, does the same by hand, and a busy machine is asked again in
 the same cycle. Cells outlive the restart. A question the scout asked an engine or a tool of
 its machine (`--version`, `--help`, `nvidia-smi`) ends with it, however long that one hangs
 (issue #787). A copy of a
@@ -157,6 +158,30 @@ version alone and calls such a start good. After a delivery that shows an empty 
 afterwards if you still have to. The same goes for `config/agent-proxies.json`,
 `config/cloud-providers.json` and `secrets/provider-secrets.json`: the log says
 `settings: <file> does not read`, and a release from before that day writes over them too.
+
+An older release also knows less than the files hold. Copy `config/`, `state/` and `secrets/` of the data folder
+before you go back, and see to four things. The third is read in the code of 2.2.0, the other three were tried
+between 2.2.0 and the code of 2026-12-27.
+
+- **Agents' rights.** A release that meets a right it does not know closes the whole
+  `state/agent-access.json`: every agent is answered 503, and so is the list of agents on /system. The
+  file is not touched, and a release that knows the right opens it again. So take off every agent, before
+  you go back, the rights the older release has not got. Those of 2.2.0 do not include
+  `engine_ids.write`, `engine_ids.review`, `model_fits.write`, `weightEndings.write`,
+  `nominations.write` and `nominations.results`.
+- **Fields of a table.** A release writes a table back with the fields it knows. 2.2.0 drops the launch
+  lines, the adapters and the weight formats of all engine IDs at the first change of any engine ID, and the
+  notes at an alias's values when that alias is saved. An assembly on an engine ID with a launch
+  line of its own goes on running there and does not start again. If you mean to come back, change no
+  engine ID and no alias on the older release.
+- **Two files of one name.** A repository on Hugging Face may hold them in two folders, and the library keeps
+  both since 2026-12-25. A release before that knows a file by its name alone. With «…and download the new
+  build over the old file» on, on /models, it writes one of the two over the other. Turn that off before
+  you go back.
+- **An engine without a name.** Since 2026-12-27 a note or an icon may stand on an engine nobody named. 2.2.0
+  refuses a catalogue with such an entry: /engines, /params and the pages of the machines show an error. Give
+  each of these engines a name of your own on /engines before you go back: the word that stands in the field is
+  the page's, and saved as it is it writes no name.
 
 ## Backups & recovery
 
@@ -257,7 +282,8 @@ The release's folder is mounted read-only at `/app/bin` (`current` in it is the 
 data at `/data`, and the restart policy is `unless-stopped`: a new release relies on it.
 The `Dockerfile` at the root of the tree is the other way: it builds the programs, the board's
 files, the cell servers and the scout into one image, and `docker-compose.yml` runs it read-only with
-no capabilities and its two ports published. A new version is then a new build, `docker compose up -d --build`.
+no capabilities and its two ports published. A new version is then a new build, `docker compose up -d --build`
+with the commit in `CARAVAN_GIT_HEAD`, as README's quick start has it, and **Update the scout…** for each machine.
 What changes inside (`CARAVAN_CONTAINER=1`):
 
 - Two settings are required, and the container refuses to start without
@@ -679,12 +705,13 @@ confirmation window. Download the size in `/hf` before deleting it.
 посторонний remote; приватное дерево не
 закоммичено; номер версии в коде уже вышел (на GitHub есть его тег) или в `CHANGELOG.md`
 нет раздела с этим номером: в копию уходят только выпуски, а сухой прогон об этом
-предупреждает и идёт дальше; картинку, которая уехала бы, не показывает ни один файл копии
+предупреждает и идёт дальше; GitHub не ответил, есть ли на нём этот тег; картинку, которая уехала бы, не показывает ни один файл копии
 (`scripts/check_public_pictures.py`: файл пишет путь картинки от корня или от своей
 папки, картинку из `static/` — и по одному имени; журнал изменений и сами картинки
 не в счёт; отказ — до переноса, и скрипт называет путь картинки); лик-скан
 нашёл запретную строку в файле, который мог бы уехать (смотрит отслеживаемые **и**
-неигнорируемые файлы — то есть всё, что взял бы `git add -A`); текст на картинках,
+неигнорируемые файлы — то есть всё, что взял бы `git add -A`) или прочитал не все эти
+файлы; текст на картинках,
 которые уехали бы, не прочитан или не прошёл (`scripts/public_picture_text.py`: читает
 растровые картинки через macOS Vision, SVG — как текст; отказ — на машине без `swift`, на
 картинке, которую не прочесть, на имени или адресе флота и на русской строке; проверка —

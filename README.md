@@ -73,16 +73,17 @@ What that gives you in practice:
   leave the LAN.
 - **Your whole zoo of hardware as one fleet — client GPUs included.** Put the
   caravan-scout sidecar on a box whose GPU or CPU you want in the pool: its hardware and assemblies appear on
-  the board, and you launch assemblies there remotely — **any of the eleven runners,
+  the board, and you launch assemblies there remotely — **any engine of the catalog,
   on that host's own GPU or CPU**, models cached and shipped from the
   controller. Before starting you see a "will it fit" estimate against BOTH
   pools (RAM and VRAM) of that exact host; a running assembly shows what it
   *actually* holds, measured per-process from `nvidia-smi` — on the
   controller and on scout hosts alike. A machine that only *runs* agents
   needs nothing installed — see [Deployment model](#deployment-model-a-scout-only-where-there-is-hardware-to-share).
-- **Eleven runners, one lifecycle.** An assembly is not just llama.cpp — pick the
-  engine per assembly, and they all share the same cards, health checks,
-  start/stop machinery and memory math:
+- **Many engines, one lifecycle.** An assembly is not just llama.cpp. An engine is a package of the
+  catalog, one file `engines/<id>/engine.toml`, and all of them share the same page, health checks,
+  start/stop machinery and memory math. Basalt and InferSSD are [below](#how-a-model-reaches-a-machine),
+  the models that answer in a voice in a [section of their own](#voice-models-answers-in-a-voice); the rest:
   - 🦙 **llama.cpp** — GGUF; a model split across several cards and RAM, each card's share set by a handle on a map
     that places the model as llama.cpp's own fitting will; MTP speculative decoding, KV-cache control
   - 🌱 **PrismML** — the PrismML llama.cpp fork for Bonsai GGUF (PQ2_0/PTQ1_0), run from an installed version of
@@ -110,7 +111,7 @@ What that gives you in practice:
     installs NVIDIA's own Isaac-GR00T runtime once, by its package; the
     checkpoint and its Cosmos-Reason2 backbone come from the library
   - 🎙️ **whisper** — speech-to-text (faster-whisper). Download the CTranslate2
-    model in `/hf` and pick its size in the assembly editor. Whisper opens the
+    model in `/hf` and pick its size in the assembly's settings. Whisper opens the
     model offline. The request sets the language.
   - 🌙 **moonshine** — CPU-only speech (Moonshine v2), both directions: STT
     that beats Whisper large-v3 accuracy on English at 250M params (also
@@ -131,8 +132,8 @@ What that gives you in practice:
   - 🛠️ **Custom command** — any process that listens on `127.0.0.1:$PORT` becomes a
     managed assembly: health-checked, logged, restarted (the scout reaches an assembly on its machine's loopback; the
     network sees one port of the machine, the scout's)
-- **🦜 Voice clone is a runner.** XTTS-v2, CosyVoice2 or F5-TTS, the engine picked on its tab: a text read out in
-  a voice taken from a few seconds of a sample, through OpenAI's `POST /v1/audio/speech` — the board's 🎙 window
+- **🦜 Voice clone is a runner.** XTTS-v2, CosyVoice2 or F5-TTS, picked in its settings: a text read out in
+  a voice taken from a few seconds of a sample, through OpenAI's `POST /v1/audio/speech` — the page's voice window
   and Open WebUI talk to it as to Qwen3-TTS — with a voice kept on the machine under a name, and the voice app's
   own `/v1/audio/speech-clone`. Until 1.3.611 these were custom commands from three presets. CosyVoice2 is the
   engine whose weights allow commercial use (see [Model licences](#model-licences)); on Blackwell GPUs its venv
@@ -140,9 +141,10 @@ What that gives you in practice:
 - **Try text chat with a saved assembly.** For an engine outside the catalog with its own launch line, the assembly window
   offers a chat trial when the library identifies its file as a text or vision-language model. The first message you send tests
   the engine’s OpenAI chat endpoint. The launch line alone does not establish compatibility.
-- **Talk to a voice model from its card.** 🎙 on a running assembly of a model that speaks or hears — Qwen3-Omni,
+- **Talk to a voice model.** On its machine's page a running assembly of a model that speaks or hears — Qwen3-Omni,
   Step-Audio 2, LFM2.5-Audio, Qwen3-TTS, the speech recognizers, a llama.cpp model whose server says it hears —
-  opens a window over the board: record a question in the browser, hear and read the answer, see how long it took.
+  has a **Talk** button with a microphone in its Talk tab. It opens a window over the page: record a question in the
+  browser, hear and read the answer, see how long it took.
   The controller asks the assembly (`POST /api/cell-talk`), so the https board talks to a plain-http assembly. A Qwen3-TTS
   assembly reads a text in the voice of a sample recorded there — on your word that the voice is yours or its owner
   agreed — and keeps that voice under a name, for Open WebUI or any client to ask for.
@@ -181,9 +183,9 @@ The long version of that day — with the Routing page that implements it — li
 **caravan-scout (`rust/crates/scout`) runs only on machines that share
 hardware.** It is the sidecar of a box with a GPU (or
 spare CPU) you want in the pool: it reports the machine — GPUs and what runs
-on them, CPU/RAM, assemblies, the llama.cpp build — runs the assemblies the controller
-configures, and keeps llama.cpp current. On a Mac with Apple Silicon it reports
-the machine and runs no assemblies.
+on them, CPU/RAM, assemblies, the versions of the engines it holds — and runs the assemblies
+the controller configures. On a Mac with Apple Silicon it reports the machine and runs no
+assemblies.
 
 Adding such a box takes two steps. **Machines → ＋ Add scout** on the board shows
 one command; run it on the box (Linux on x86_64, or a Mac with Apple Silicon): `curl -fsSL
@@ -194,14 +196,15 @@ service on Linux, a launchd agent of the user on a Mac, which needs that user lo
 screen, automatic login on a Mac that runs unattended — and prints its address and
 port. Back on the board: that address, Connect — the controller pairs the scout
 itself and hands it the fleet token. From then on the box is a machine node, and
-its assemblies are launched from there; its ✕ lets go again. A new version comes by
-itself: once the controller runs a new release, it hands it to each machine whose
-scout in it is another program, at that machine's next report, and to a busy one a
-little later. The machine's ⋯ menu, **Update the scout**, does the same by hand.
-Assemblies that run keep running while it restarts, and it restarts only once the requests
-passing through it are answered, ten minutes at the most. A controller whose release carries
-no scout has none to hand out and says so: [Install On the controller](#install-on-the-controller)
-says how a release gets one.
+its assemblies are launched from there; its ✕ lets go again.
+
+After an update of the controller, update the scouts too: on the board, **Update the scout…**
+in each machine's ⋯ menu. The scout takes the new program from the controller and restarts. It
+restarts only once the requests passing through it are answered, ten minutes at the most, and
+assemblies that run keep running. The row **Scouts** of `/system` names the machines whose scout
+is an old one. A controller whose release carries no scout has none to hand out and says so:
+[Install On the controller](#install-on-the-controller) says how a release gets one, and what makes
+the machines take it by themselves.
 
 The machine's page links to its **hardware map** (`/hardware?host=<machine>`): its parts where they
 stand and the speed of every link between them — PCIe generation and width of each card and disk,
@@ -230,9 +233,9 @@ your network.
 
 Since scout 2.0 (controller 1.3.353+) this is the whole architecture: a scout
 says nothing about agents; client and agent cards are the operator's records,
-and no report creates, rewrites or deletes them; a client's liveness is its
-agents' traffic — idle after 12 hours without a request, the same on the
-board and in Routing; a machine whose scout went silent is marked on its
+and no report creates, rewrites or deletes them; a client of the entry shows
+the time of its last request and never a guess whether its program is up; a machine
+whose scout went silent is marked on its
 node, and its ✕ lets go of the scout and removes the machine without touching any client.
 
 ## One GPU, many agents
@@ -286,9 +289,9 @@ pools send it requests, and a request whose pool has a ready row further on
 does not wait to the end — after the patience (0 by default: at once) it goes
 on to that row. The patience and the limit are one pair for every model, set
 in seconds and minutes from the head of Routing's Models column. Routing shows
-each model's queue: "1 of 1 · 2 waiting" on its line, and in its strip who
-holds the slots and each waiting request on a scale up to the moment it
-leaves. When an update replaces the proxy, the original process finishes each
+each model's queue: "1 of 1 · 2 waiting" on its line, and in the panel under
+the columns who holds the slots and each waiting request on a scale up to the
+moment it leaves. When an update replaces the proxy, the original process finishes each
 request it accepted. Routing and the controller still count its waiting requests
 and active answers. Clients keep their original deadlines and need no retry (#740).
 
@@ -342,11 +345,16 @@ With Docker, which builds it all, the scout it hands out included:
 ```bash
 git clone https://github.com/thepr0metheus/lama-caravan.git
 cd lama-caravan
-TZ=Europe/Berlin LLAMA_TOPOLOGY_SERVER_IP=<this-machine's-address> docker compose up -d --build
+CARAVAN_GIT_HEAD=$(git rev-parse --short HEAD) TZ=Europe/Berlin \
+  LLAMA_TOPOLOGY_SERVER_IP=<this-machine's-address> docker compose up -d --build
 # open http://<this-machine>:7990
 ```
 
-Without it, you build it with the compiler `rust/rust-toolchain.toml` names:
+`CARAVAN_GIT_HEAD` names the commit the image is built from. A machine takes a newer scout from
+the controller by that name: built without it, the image hands out a scout that no machine can
+take as an update.
+
+Without Docker, you build it with the compiler `rust/rust-toolchain.toml` names:
 
 ```bash
 git clone https://github.com/thepr0metheus/lama-caravan.git
@@ -404,9 +412,9 @@ Linux release and its isolated venv into `~/engines/basalt/0.5.5`, through the m
 then runs on that folder, and a machine that installed the release before the package runs that install until it is removed
 — the launcher installs nothing. Each assembly serves one pack and owns its log/conversation cache; its model
 uses the chosen fast-disk folder. The context, parallel slots (1–8), and KV type are common launch settings.
-For two cards, see [Basalt versions, GPU order and build confirmation](docs/basalt.md#две-карты). The package pin stays at 0.5.5.
+For two cards, see [Basalt versions, GPU order and build confirmation](docs/basalt.md#две-карты) (in Russian). The package pin stays at 0.5.5.
 A release installed in a folder of its own, `~/engines/basalt/<version>`, takes its rules by the number of the folder: 0.8.0 and
-newer speak only the words of 0.8.0's flag table for the build's model ([own folder](docs/basalt.md#версия-в-своей-папке-713)).
+newer speak only the words of 0.8.0's flag table for the build's model ([own folder](docs/basalt.md#версия-в-своей-папке-713), in Russian).
 Leave KV at `auto` to retain the pack's engine-specific default, since Qwen and DeepSeek differ; from 0.5.5 a Qwen3.8-Flash-Next pack
 with more than one slot needs KV `int8`, and the engine refuses any other type at the start, naming it.
 In Assembly Settings, **Image input** offers `dynamic` for packs with a built-in vision projector. The default is `off`.
@@ -434,7 +442,7 @@ The upstream image dependency is updated to Pillow 13.0.0 before installation (0
 A security review of 0.3.2 on 2026-11-11 found no ClamAV detection in its archive, and no credential request, cloud
 activation, autostart or telemetry in the install, start and network paths it read: a signature scan and a targeted
 review, not a full audit.
-[Download links and launch steps in Caravan](docs/basalt.md) include the first pack and a conservative starting configuration.
+[Download links and launch steps in Caravan](docs/basalt.md) (in Russian) include the first pack and a conservative starting configuration.
 
 ### Transfer and cache
 
@@ -511,174 +519,117 @@ window — 32768, a number of its launcher's line — beside the window its mode
 
 ## Screenshots
 
-These were taken on [the stand](docs/stand.md), the main board and Routing on 2026-12-27, the machine page and
-`/hf` on 2026-12-07: the machine (`sierra-pc`), its two cards, the entry's address and the clients are made up,
-the models are GGUF headers with no weights behind them, and the running assemblies are a stand-in that
-computes nothing — a stand's, not a real fleet's. The disk figures are those of the computer the stand ran on,
-and the `/hf` picture shows what Hugging Face answered that day.
+These were taken on [the stand](docs/stand.md) on 2026-12-27: the machine (`sierra-pc`), its two cards, the
+entry's address, the clients and the cloud provider are made up, the models are GGUF headers with no weights
+behind them, and the running assemblies are a stand-in that computes nothing — a stand's, not a real fleet's.
+The disk and processor figures are those of the computer the stand ran on, and the `/hf` picture shows what
+Hugging Face answered that day.
 
 The main board, in three columns — the entry's address and its clients on the left (Open WebUI is
 built in, any other client gets a key of its own), each with its recent requests as marks;
 the Routing card in the middle, with how many clients and how many pools there are; on the right the
-machines, each card with what runs on it and its history, and the cloud providers:
+machines, each card with its load, its memory and their history, and the cloud providers:
 
 ![Main board](docs/screenshots/board.png)
 
-The machine page shows a lane for each GPU, RAM and each reported model disk. The metric switch applies to GPUs and RAM.
-The GPU with the most memory takes the full width, and the lane of any other GPU is shorter in proportion to its memory.
-RAM and disk lanes always take the full width.
-A disk shows free space on its bar or in the key below it. Its right column always shows the lowest drive health
-(100% minus wear, limited to zero). If any member has no wear reading, the column shows a dash.
-Hover over the lane or open it by click, tap or Enter for the readings of each drive. On Linux the scout reads
-UDisks2 through the system bus in the background, without prompting for privileges. The state and heartbeat
-carry optional `drives` under `modelCache.disk` and `modelCache.work.disk` (temperatures in kelvin, data totals in bytes). An assembly that is loading its model already holds memory: it lies there as its own
-blocks, striped, and its row among the assemblies on their way says how much it holds so far. An assembly being stopped keeps its memory
-its own until its machine frees it: its blocks fade under dashes, its row stays with the running ones, saying what it still holds, where it
-lay and that it is stopping, and «stopped» and «ready to start» come only once the card says the memory is free. Its head says how many assemblies run, and how many are in error: a press on that count
-opens the window of the next one. From a Start until the assembly runs the head says which one is starting (a long name cut short, whole in
-its hover), or how many. While an assembly answers a request the board's drops run along its blocks,
-and the line under its name says how many requests it answers, how many wait and how fast. The list beside the rack shows the model name
-and, right after it, its total memory in GB — its cards and, for a runner that keeps a share of its weights in RAM (Basalt, Strata,
-InferSSD), its own piece of the RAM, which the RAM lane draws as its block; a piece nobody measured is said as «RAM not measured», never as
-the system's; placement is shown on the lanes. A stopped Basalt or Strata assembly shows the most memory its runs used, GPU and RAM
-together, and no figure before its first run. Its tooltip gives the figure for each place, the date of the measurement and the RAM limit.
-Hover over an assembly on a lane or in the list, focus it with the keyboard or tap it to see its limits on the RAM lane. A dashed line shows
-its Linux memory threshold (`MemoryHigh`), and a solid line shows a distinct hard limit (`MemoryMax`), each with its figure under the lane.
-The lines show the distance from the RAM charged to the assembly to each limit. The block and row tooltips give the figures or report
-missing readings. The limits reserve no RAM.
-A part of the model — llama.cpp's table of n-grams, its experts, the projector of a vision model — is dragged from «Parts of the assembly»
-onto a card, the RAM or the disk: each lane says before the drop whether it takes the part and why not, and the caravan advises a place
-(issues #504, #514, #517).
-Each group of the list has its caption alone and rows that name their model (issue #157);
-each row wears the icon of its engine at its left, ◌ for one with none (issue #156); and a stopped assembly says when it last stopped, as the
-controller heard it in its machine's reports — «16.11, 11:42» in the page's language, whole in its hover — or «not started yet», or «time
-not known», never a made-up date (issue #158). Under the rack a launch is built for the model picked in one
-block of one height, a path on the side: at the left a state line (a lamp, what is happening and what to do next), then the path itself —
-Model → 1 Engine → 2 Quant → 3 Settings → the Lock assembly switch → 4 Place → the Power switch — and at the right the stage with the
-node pressed. A node says what stands there — in two lines at most, the whole of it in its hover — wears a dot of its colour (engines blue,
-quants yellow, settings green), a tick once done, and a frame when it is the next step to take. The block is low, and reaches the window's bottom: the
-nodes scroll in a room of their own under the state line, read from the top — another assembly or a new draft starts there, and a node
-out of sight is brought in with as many nodes before it as fit. On a phone the block is one column: the path a horizontal strip of steps on
-top, the stage the whole width under it (issue #268). The stage of a step holds its cards in a grid, with «✕ Clear the pick» over them; the
-Quant step shows the model's files as bars (issue #749): one file is one bar, the worst quality at the left (issue #263), as high as the file is
-large, with the quant's name and the size in GiB under it. Bars of one grade share a coloured line with its words, and dashed lines over them are the
-memory of the machine's cards. A file on the machine is filled and has a «✓»; one that is not stands in a dashed frame, and a press only shows it: the
-line over the bars says what it is, and its «Download» opens /hf with that file ticked, no download starts. A quant nobody weighed
-(UD-…) stands among its own by nominal bits, grey and «not graded» (issue #73, #210); the bar of a whole file is pressed,
-or carried onto the path with the mouse, and the stage moves on. Every registered engine stays there: the ones that run the model first,
-the others folded under «Other engines · N ▸», which opens them — dim, each saying why under its name — and stays as it was left while
-the page is open; the last tile opens the shared engine catalog. An engine's ellipsis
-opens a compact card beside it, with its availability, reason and a button to choose it when compatible; an administrator can block the
-engine for this model there — a blocked engine is bright red and cannot be picked or carried, and Remove block makes it selectable again.
-This choice is shared across machines and leaves existing assemblies running. The Model node shows the model's facts with the links to /models and
-Hugging Face, and its Description, Parameters and Comment from /models as a list of rows — an empty one a single line with its «＋ Add», a written
-one the width of the stage — each saying when it is empty or not read yet, and all three written here, in the same box (issue #276). The
-Engine node shows the owner's note on the engine picked under the cards — until he writes one, the engine's own description where its
-runner has one (InferSSD: what it takes and what to expect, from its trial run) — and the engine's hovers say the same, but on /hf,
-whose own small dictionary does not carry it; the engine editor shows that description as the empty note field's placeholder. The Settings
-node is one table, a setting a row, the same for a new assembly and for a saved one (issue #752): its star, its name, its field, what it does and
-its words in the launch command. The main settings stand first — the context window, the parallel requests, the KV-cache type, the temperature, top-p,
-top-k and min-p —, then those with a star, then the others by their groups. Over a new assembly's table stand the sets, tiles of one height: the
-maker's, the caravan's defaults, yours, those of the assemblies, each named by its quant and number, and the draft, which holds what you change over
-a set: the set itself stays as it was. The launch command stands under the table, wherever the table is scrolled to. Lock assembly fixes the values; locked, the Place node holds the assembly as a card carried onto a card or RAM of the rack, with
-the plan's line and its Cancel, and what it takes on the card and in RAM — a share of RAM nobody weighs before it runs is said as such.
-Releasing keeps the selections. Locked, a one-card launch is drawn where it fits best: the card an assembly of the same file is pinned to on this
-machine, else the card with the most room. InferSSD's launcher takes the machine's free RAM at its start less 0.5 GB: its place says that
-share, the RAM lane draws it dashed with what stays free, and «won't fit now» comes when that would leave its launcher no more than 0.5 GB.
-Another runner that keeps a share of its weights in RAM (Basalt, Strata) says on the RAM lane and in the
-plan that this share is not known before it runs, and a Basalt card's memory is its cache's budget, not the pack's size. The Power switch
-becomes available after a valid placement is chosen. Both switches are tiles with one plate in them, Lock assembly framed in blue and Power in red:
-the plate stands at the top in its switch's colour while it is on, at the bottom and grey while it is off, amber and blinking while the model
-starts or stops, hollow when the start failed; a faded tile may not be pressed, and the line beside it says why. The word Power beside its tile, with its ▸, is a press of its own and opens
-the Power node, which lists what a start still waits for, each line with its reason; the tile alone turns the power. Starting and stopping ask for confirmation. Every question there — a start, a stop, a delete, a launch not
-made yet — names the assembly as the page shows it: vendor/model · quant. A quant whose last start on this machine did not load with its
-engine — llama.cpp's own words, «wrong number of tensors» — is dim on its card and on every saved assembly of it, with the cause, the
-engine's build and the day; it may still be started on purpose, and the start asks once, naming the error. The controller keeps that in
-its store and lets it go by itself when the file or the engine's build changes, or once the file loads; only llama.cpp's own server is
-read so, and a file never tried says nothing — not checked, never «loads» (issue #155). With no model picked the stage says how a launch is made, in three
-steps. When inspecting a running assembly, its Lock assembly switch may not be pressed; reduced
-motion is respected. No separate settings window or automatic recommendation banner opens. The «Models» tab at the right edge holds a compact table with a head over each column —
-Model (with its repository), Work, Engines (the engines it is marked for, each named in its hover), Context, Size and Rating; a head pressed
-sorts by its column, again turns the order round, a third time brings back the usual order (by name). Every row looks the same; the model
-picked is the one row ringed in the accent. The «Disk» tab under it
-holds the two model folders and the disk space they share. In the
-picture a running assembly is selected, at its Place step:
+The machine page (`/machine?host=<id>`) has the memory map on top, under it one block that builds a launch or shows a
+saved assembly, and three tabs at the right edge: **Models**, **Disk** and **Assemblies**. In the picture a running
+assembly is open at its Place step, which says how it would stand on each card and in the RAM:
 
 ![Machine page](docs/screenshots/machine.png)
 
-The memory map rotates one column across all devices every five seconds. Use the arrows, pause or
-choose 3, 5, 10 or 15 seconds. Select a device name to see details and press Escape to return.
-Free space shows the current reading. A GPU estimate marked ≈ uses total minus used when the
-reading is missing. Remaining space uses the placement plan when available. Folders on
-the same reported device share one bar. Disk details estimate how much can be added while leaving
-20 GiB free, without assuming any cleanup. If free space is already below 20 GiB, the
-shortfall includes the missing reserve. Selecting a running assembly keeps the measured usage
-on the bars. Device details show its estimated parts. A placement change marks the affected
-bars with a forecast. A replacement credits only the selected copy's measured usage on each
-card. A separate launch gets no credit. The RAM forecast shows the weights and the margin
-below the launch limit after the reserve.
+**The memory map** has a lane for each GPU, for the RAM and for each disk the machine reported. The GPU with the most
+memory takes the full width, and the lane of any other GPU is shorter in proportion to its memory. An assembly lies on the
+lanes as blocks with its name and the memory it holds; what is not the caravan's is striped.
 
-After you lock a new assembly, the train below the bars shows the model and the parts its engine
-can place separately. If the engine needs a GPU, choose one in the model wagon. A suggested GPU
-does not start the assembly. Drag a wagon to a lane or select the wagon and then the lane.
-The − and + beside a number of GiB change it by one, and the forecast follows each press.
-Scroll within the train for more parts. Cancel discards pending edits. For a new assembly,
-Apply updates the local plan. Confirm Start to save and run it. Unlocking discards the plan.
-For an open saved assembly, Apply saves the changes directly. If the forecast changes during
-confirmation, check it and apply again.
+- The column at the right shows one reading of all devices — the free memory, what remains by the plan, the load, the
+  memory, the power — and turns to the next one every five seconds. The arrows turn it by hand, the pause holds it, and
+  its menu sets 3, 5, 10 or 15 seconds. A figure marked ≈ is an estimate. Press a device's name for its details and
+  Escape to return.
+- An assembly that is loading already holds memory, so its blocks are there, striped. The blocks of one that is being
+  stopped fade and stay until the card says that the memory is free; only then is the assembly «stopped». While an
+  assembly answers a request, drops run along its blocks.
+- Hover over an assembly, focus it with the keyboard or tap it to see its limits on the RAM lane: a dashed line is its
+  Linux memory threshold (`MemoryHigh`), a solid line a separate hard limit (`MemoryMax`). The limits reserve no RAM.
+- A disk shows its free space and the lowest health of its drives: 100% minus wear, or a dash when a drive gives no
+  reading. Open the lane for the readings of each drive; on Linux the scout takes them from UDisks2, without privileges.
+  Folders on one device share one bar. What still fits on a disk is counted with 20 GiB left free.
 
-When you choose a model for a new assembly, engines that declare support for its architecture appear first. Other
-compatible engines remain available. The GGUF header identifies speech recognizers, which require a speech engine.
+**The train.** Under the lanes the open assembly stands as a train: a wagon for the model and one for each part its engine
+can place apart — llama.cpp's table of n-grams, its experts, the projector of a vision model. An administrator drags a
+wagon onto a lane, or selects the wagon and then the lane. Each lane says before the drop whether it takes the part, and
+shows the forecast; a shortage is said in GiB. A second card splits the model, and − and + move a share by one GiB.
+**Apply** keeps the plan, a saved assembly's for its next start and a new one's until you start it. **Cancel** drops it. A move the engine cannot make is refused in words, and the saved assembly stays as it was. See
+[the placement guide](docs/params.md#placement-on-the-machine-page).
 
-Selecting an assembly on the machine rack or its list shows it in the same launch block, on a path of its own: its state line says
-whether it runs, starts, stops, stands or failed, read off its power switch; its nodes say its model, engine, quant and settings, and where
-it lies; the foot says one number, the assembly's own («assembly …»), which no edit changes, with its ⋯ —
-autostart, the launch command, a note, and its guarded deletion. No window stands under the block: the path is
-the one navigation, and the node pressed is kept for that assembly while the board updates. It opens on Power (issue #676): one row of facts
-— its state, its speed, how fast it reads a prompt, its context, the video memory and the RAM it holds, its slots — over one card with two
-tabs, Talk and Log. Between them stands what is to be known whichever tab is open: why a start failed, its note, its alerts, the programs in
-its slots. A stopped one says its state alone. The context is a request's as its running server says it, of the one its model was trained
-for («32.8k of 262.1k»), else the one its settings ask for: llama.cpp shares its window among its parallel
-requests, so 5000 for 3 reads 1.8k per request. Engine says how it is changed (a stopped one is released into a
-draft with Lock assembly, a working one is stopped first) and the note on its engine; Quant shows a chip with its average bits and
-quality, and a press opens what each part of the name means and the next quants up the table, as `/quants` explains them; Settings is
-the table of its settings over its launch command, with Discard and Apply once something is changed; Place is the assembly as a card carried onto another card or RAM —
-the plan's Start or Restart moves it there — with what it takes. The Talk tab is its chat, open for a stopped assembly of a switched-on on-demand
-group too: a message starts it (issue #746). The Log tab is its server's own log, read from its machine while that tab is open. A machine keeps one copy of an assembly — the same
-engine ID, model and settings: starting a launch the machine keeps already starts the kept one where the plan lays it, the question naming it
-by its number and saying why, and a second copy is refused. Which assembly that is the controller decides, by one rule for the page and the
-save. A set taken from an assembly is that assembly's settings whole — a switch it left to the engine stays unset, and no default of the
-caravan stands under it — so its card says what starts; a set of values alone says that the rest are the caravan's defaults. Placement stays on the machine's map; there is no second Memory editor or overlay; a longer log or
-conversation scrolls inside the stage. While an assembly starts, its facts say that it starts and no figure of it: how far the start has got stands
-in the path, under Power, and what it does now — its model copied, the assembly starting, its model loading — on its row of the list.
+**The tabs.** Assemblies lists the machine's on-demand groups and the assemblies outside them: the engine's icon with a
+dot of the state, the model with its quant, and the memory the assembly holds, or would take (≈). A stopped one says when
+it last stopped. An emoji at the right names a category of `/benchmarks` the model is first in: in colour by your own
+tasks, in grey by the marks of other sites. Drag an assembly by its dots onto a GPU or the RAM, or from one group to
+another. Models is the table of the library — the work, the engine IDs marked for the model, the context, the size and
+your rating; press a head to sort, and a model to build a launch of it. Disk shows the room left for models and what the
+caravan keeps on the machine.
 
-The ＋ on the engine step opens the table of engine IDs, `/engines`; a search of the settings that finds nothing offers «Add alias», which
-opens `/params`, the dictionary of the settings. Each alias has an editable name, one group and an optional operator comment. Drag groups to reorder them.
-Move an alias by dragging it onto a group or using its ⋯ menu. A star puts the alias in Favorites at the top of
-the dictionary. Assembly Settings uses the same star. See [the alias dictionary](docs/params.md) for package
-mappings, overrides and multi-GPU limits. The alias API stores and previews separate commands for a card, RAM and SSD per engine ID for files
-and parts of a model. Administrators can preview the count and size of matching tensors or sections in a GGUF, split GGUF or Basalt pack.
-The base command stays in effect until you choose a place for that alias.
+**A new launch** goes by the steps at the left of the block. The line over them says what is happening and what to do
+next. A step says what stands on it; it wears a tick once it is done, and an arrow when it is the next one. On a phone
+the steps are a strip over the block.
 
-On a desktop, open a saved assembly on its machine. As an administrator, drag a block under the memory map
-to a GPU, RAM or the SSD cache. The extra strip in each lane previews the new allocation. The projector and draft
-follow the model when they are on a card. Files already in RAM stay there. Select the second card to split the
-model. The engine ID, build and model determine the available modes and whether you can adjust the ratio.
-**Apply** saves the whole preview for the next start. **Cancel** discards it. A shortage in GiB is advice.
-A new machine report updates the forecast and the available pairs while you edit. Changing the budget asks
-the controller to check it again. Switching assemblies cancels the drag. A rejected move shows the reason
-in your language and leaves the saved build intact. See [the placement guide](docs/params.md#placement-on-the-machine-page).
+- **Model** — its author, work, trained context and size, with links to `/models` and Hugging Face. Its description, its
+  parameters and your comment are read and written right there, and a command inside them is copied by one press.
+- **1 · Engine ID** — an engine ID is an engine with its version. The engines stand as tiles, each with its IDs. The IDs
+  marked for the model come first, those it has run on wear «✓» and the day, and any of them can be picked. The «⋯» of a
+  tile opens the engine on `/params`; an administrator can block the engine for this model there, on every machine.
+- **2 · Quant** — every file of the model as a bar, as high as the file is large, the worst quality at the left; dashed
+  lines are the memory of the machine's cards. A filled bar with «✓» is on the machine. A bar in a dashed frame is only
+  on Hugging Face: its «Download» opens `/hf` with that file ticked. A striped bar did not load the last time on this
+  machine, and the page says why; it can still be started, and the start asks once more.
+- **3 · Settings** — one table, a setting a row: its star, its name, its value, what it does and its words in the launch
+  command. The main ones stand first: the context window, the parallel requests, the KV-cache type, the temperature,
+  top-p, top-k and min-p. Over the table stand the sets to begin from: the maker's advice, the caravan's defaults, sets of
+  your own and the settings of other assemblies of the model. What you change over a set is a draft, and the set stays as
+  it was. The launch command stands under the table.
+- **Lock assembly**, the tile in a blue frame, fixes all of that; releasing it keeps the choices.
+- **4 · Place** — the places of the machine, a row each: every GPU, then the RAM. A row shows the memory of the place as a
+  bar and says how the assembly would stand there, or why it cannot; the best place is marked. "Put it here" chooses a
+  place, and so does dragging the assembly onto a lane above. A part that does not fit on the card goes to the RAM, and
+  the row says how much.
+- **Power** lists what a start still waits for, each line with its reason. When every line is ticked, turn on the tile in
+  the red frame. The plate in a tile stands up and in colour while the switch is on, down and grey while it is off. The
+  plate of Power is yellow and blinks while the model starts or stops, and it is hollow when a start has failed. A start,
+  a stop and a deletion ask first and name the assembly: the author, the model and the quant.
+
+A machine keeps one copy of an assembly — the same engine ID, model and settings. A launch that the machine keeps already
+starts the kept one, and the question says so.
+
+**A saved assembly**, pressed in the tab Assemblies or on the map, opens in the same block at **Power**: its state, its
+speed, how fast it reads a prompt, the context of one request, the video memory and the RAM it holds and its slots, over
+two tabs. **Talk** is a chat with it; in an on-demand group that is on, a message brings a stopped assembly up. **Log** is
+its server's own log, read from the machine while the tab is open. Why a start failed stands over the tabs. Settings are
+changed in the same table: **Apply** saves only what you changed, and a running assembly takes it when it restarts. In
+its Place step you choose another place: the foot says what stops for it and which words of the launch command change, and
+a separate button starts it there. The engine and the quant are changed by releasing Lock assembly, which opens the
+assembly as a draft; a running one is stopped first. At the foot stand the assembly's number and its «⋯»: the start with
+the machine, the launch command, a note and the deletion.
+
+The names of the settings are yours. `/params` is their dictionary, and «＋» over the Settings table opens it. Each alias
+has an editable name, one group, an optional comment and a command for every engine ID. Drag the groups to reorder them;
+drag an alias onto a group, or use its «⋯», to move it. A star puts it among the first ones, on `/params` and in the
+Settings table alike. For a file or a part of a model an alias keeps separate commands for a card, the RAM and the SSD; an
+administrator can preview how many tensors or sections of a GGUF, a split GGUF or a Basalt pack they match, and their size.
+The base command stays in effect until you choose a place for that alias. See [the alias dictionary](docs/params.md) for
+the package mappings, the overrides and the multi-GPU limits.
+
 Agents can find aliases by name, role or flag and read engine IDs through the API or the
 [local MCP adapter](docs/params.md#local-mcp-connection). An agent with write grants can preview and save
 up to 50 alias drafts in one request. The controller assigns new alias IDs and saves a batch only if all drafts pass.
 An agent can also save a parameter set for one engine.
 
-[Scoped parameter API](docs/params.md#scoped-agent-token) · [Catalog and drafts](docs/agent-access.md#catalog-and-drafts) · [Starts and operations](docs/agent-access.md#start-and-operations) · [Agent MCP adapter](docs/agent-access.md#mcp-adapter) · [Agent token management](docs/security.md#agent-access-tokens)
+[Scoped parameter API](docs/params.md#scoped-agent-token) · [Catalog and drafts](docs/agent-access.md#catalog-and-drafts) · [Starts and operations](docs/agent-access.md#start-and-operations) · [Agent MCP adapter](docs/agent-access.md#mcp-adapter) · [Agent token management](docs/security.md#agent-access-tokens). The page `docs/agent-access.md` is in Russian.
 
-For a linked engine with its own `[start]` line, Assembly Settings shows the fields that line uses.
-The operator can set `ENV` and can enter `EXTRA_ARGS` when the line includes `{extra}`.
+An engine that is no package of the caravan stands on an engine ID with a launch line of its own, which an agent writes. An assembly on
+such an ID starts by that line.
 
-The page of the engines, `/engines`, holds three blocks (#760): the caravan's incidents — the count of slow or failed requests through
+The page of the engines, `/engines`, holds three blocks: the caravan's incidents — the count of slow or failed requests through
 its ports in the last day and the way into their list —, the table «Engine IDs», and «Weight endings», the endings the caravan takes for
 files of weights. An engine ID, such as `E33`, names an engine and its version, and an assembly stands on one. A row of the table says how
 many assemblies took the ID, how many commands the parameter dictionary has for it, and which machines lack its version. One search over
@@ -694,35 +645,31 @@ address of a picture. A picture must be static and at most 2048 pixels per side;
 survives installs and updates, and «Use package icon» clears it. The table, the build path, the model lists and `/params` show the resulting
 icon, or ◌ if the engine has none.
 
-An agent installs an engine, not the caravan (#714, #715): «Install an engine» over the table asks for the machine and the
+An agent installs an engine, not the caravan: «Install an engine» over the table asks for the machine and the
 project on GitHub and writes the words a person copies to an agent. An admin adds an engine of the catalog to the caravan in its opened row,
 «Add to the caravan…», or by the window «＋ Engine ID», which offers the engines not added yet too: the question shows the licence, and the
-caravan records who agreed to it and when. An engine added by a link before #715 stays added and is read as it
-was; «＋ Add by link», «Install on a machine…», «Update…» of an engine and the copy of its version on the NAS went with #715.
+caravan records who agreed to it and when. An engine added by a link in an earlier release stays and works as it did.
 Once a newer version of an engine stands on the machines, a line over the engine IDs offers an admin to move its assemblies there all at
-once: the window names every setting the new version has no command for, nothing that runs is stopped, and the move can be taken back.
+once: the window names every setting the new version has no command for. The assemblies that run restart on the new version one at a time:
+each finishes the answers it has begun, and new requests wait. The move can be taken back.
 The same line deletes the old versions no assembly needs, their folders together with their engine IDs. «Delete version…» in an opened row
 deletes any one version nothing needs, the engine's only one too, and a folder whose install failed. An engine whose last engine ID is
 deleted leaves the table; its note stays, and «＋ Engine ID» brings it back.
 An assembled launch and its separate draft survive the trip to `/engines` and back.
 
-A new assembly starts from «＋ Add model» on a machine: a wizard asks what the model is for, lists the
-models of that job with the context each was trained with and what it would weigh with its cache,
-proposes the largest window the cards hold whole, picks the runner made for the model, and puts the
-settings that move the memory beside the machine's map — every other flag of llama.cpp folded under
-them, a star bringing any of them up. It drives the same assembly editor: «Full form…» opens it with
-everything set.
-
 Routing — three columns: the clients, the pools ("ID (Pools)": a pool's name is the model id a client puts in
 `model`) with «Direct» on their top — the models clients call by their own name right now — and the models. A
-client's card says how many models it sees and what is blocked for it, and "＋ Block" chooses that. The cables
+client's card says how many models it sees and what is blocked for it, and "＋ Block" chooses that. A machine's
+models stand on tiles of its graphics cards. A tile says how much of the card is free and which on-demand group has it, and switches on a
+group that is off; a tile of its own holds the models that no request brings up. Every model wears one mark for what it does: live, parked until a request
+brings it up, coming onto the card, off, does not start. In a pool a triangle marks the row that takes the next request. The cables
 show for a card pinned by a click and while requests run, never at rest. A click on a card pins its path — the
-clients that called it, its pools, its models lit, the rest stepped back — and its details in the strip under
-the columns: for a pool its rows as the proxy says them, when it goes on to the next row, "＋ row", the pool's
+clients that called it, its pools, its models lit, the rest stepped back — and its details in the panel under
+the columns: for a pool its rows with what the next request does at each, "＋ row", the pool's
 settings and its switch history (in the picture, `coder-auto` is pinned).
 A subscription's limits are drawn once on its card, one small bar for a window, with a red tick where its models stop;
-a model's own two levels stand in its strip, and a model that is on its switch level wears "↓ yielding". With
-nothing pointed at or pinned the strip says what to do and what the marks of the page mean:
+a model's own two levels stand in the panel, and a model that is on its switch level wears "↓ yielding". With
+nothing pointed at or pinned the panel says what to do and what the marks of the page mean:
 
 ![Routing](docs/screenshots/routing.png)
 
@@ -740,8 +687,8 @@ shows their paths and any reported sizes.
 | Controller OS | Linux, tested in a container on `debian:bookworm-slim`; controller-only, assemblies live on scout hosts. It also builds and runs on macOS: that is [the stand](docs/stand.md) |
 | Rust | to build the programs: the version `rust/rust-toolchain.toml` names |
 | Python | none on the controller. `python3` on a machine with a scout, for the cell servers and the install scripts: the scout's installer brings it |
-| llama.cpp | a `llama-server` build **b400+** (needs `--chat-template-file`; see [Tested versions](#tested-versions)) |
-| GPU serving | NVIDIA driver + `nvidia-smi` for telemetry; CUDA build of llama.cpp (CPU-only also works) |
+| llama.cpp | its package, `engines/llama-server`, which an agent installs on the machine: a start runs on no other build ([Install llama.cpp](#install-llamacpp)) |
+| GPU serving | NVIDIA driver + `nvidia-smi`; the CUDA toolkit for the engines compiled on the machine, llama.cpp among them. A machine with no GPU can run moonshine and transcribe.cpp |
 | Scout hosts (share a GPU/CPU) | Linux on x86_64 with `systemd --user`: the static `caravan-scout`, by the command of ＋ Add scout. A Mac with Apple Silicon by the same command, as a launchd agent that reports the machine and runs no assemblies, when the release carries its scout (it is built on a Mac: [Install On the controller](#install-on-the-controller), step 2). On another system build `rust/crates/scout` yourself. A scout on the controller's own machine (2.24+, 2.25+ to say why it lists no card): the controller powers it, reads and updates its GPU driver and reads its cards and processes through that scout |
 | Reading a model with no copy on the machine | `fuse3` on the scout host; see [How a model reaches a machine](#how-a-model-reaches-a-machine) |
 | Agent-only machines | nothing to install — the agent calls the entry with its key |
@@ -771,7 +718,7 @@ what it showed; "not checked since" names the day of the last one.
 | vLLM | 0.30.0 and the 199 other packages of its venv at their exact versions (torch 2.13.0, PyPI's build for CUDA 13.0), the pin of `engines/vllm` | 2026-11-30: the engine started from the package's folder, but its assembly asked for a 262144-token window whose KV cache (28 GiB) the card could not hold. No answer on 0.30.0 recorded; the last answer, on 0.24.0: 2026-09-25 |
 | Ollama | 0.34.4, installed in the user's home from the official release, listening on 127.0.0.1 beside the assemblies. Its own `llama-server` (`lib/ollama/llama-server`) is never taken for an assembly | Not checked since 2026-09-25: its server started and stopped from the board, models downloaded, loaded, unloaded and deleted from it, two loaded at once, the VRAM its runner holds named |
 | LM Studio | headless `llmster` 0.0.25 (LM Studio without its window; runtime `llama.cpp-linux-x86_64-nvidia-cuda12-avx2` 2.45.0), installed in the user's home, listening on 127.0.0.1:1234 | Not checked since 2026-09-25: the board listed its models, their windows and the memory it holds, and loaded and unloaded them; a load with an idle limit went through `lms load --ttl` |
-| caravan-scout | 2.93.0 (`rust/crates/scout/src/report.rs`). On a Mac with Apple Silicon it reports the machine and runs no assemblies | 2.75.0: no run on a machine recorded. The GPU machine ran 2.73.0 on 2026-12-06: it installed an engine package and ran its trial on the processor alone |
+| caravan-scout | 2.93.0 (`rust/crates/scout/src/report.rs`). On a Mac with Apple Silicon it reports the machine and runs no assemblies | 2.93.0: 2026-12-27, on [the stand](docs/stand.md) alone — a machine with a scout of 2.76.0 took it by **Update the scout…**, and the assemblies went on running. On the GPU machine: 2.73.0 on 2026-12-06, it installed an engine package and ran its trial on the processor alone |
 | moonshine-voice | 0.1.6, the pin of `engines/moonshine`; it runs on the processor alone | 2026-12-06: installed from the package in 6 s, its trial on the processor passed, and an assembly recognized English speech |
 | Isaac-GR00T | commit `d2b7e75`, the pin of `engines/gr00t`, with torch 2.9.0+cu128, transformers 4.57.3 and flash-attn 2.8.3 from its own `uv.lock` (uv 0.13.0) | 2026-11-30: an assembly started from the package's folder, 6.7 GB on the card. The last prediction: 2026-10-13, GR00T N1.7 3B (revision `2fc962b`) with Cosmos-Reason2-2B (revision `9ce19a1`) on the RTX 5090 — 40 actions in about 61 ms, 7.0 GB of VRAM, the DROID sample answered through the assembly's HTTP API |
 | Strata | v0.2.19 (commit `c6f6427d`, engine 0.1.65), the pin of `engines/strata`. Its engine is compiled at the install from Strata's source: nvcc 13.2.78 compiles it wrong for `sm_120` (Strata issues #892, #968) and 13.2.86 does not, so the install refuses CUDA 13.2 before 13.2.2 for an RTX 50 card. DeepSeek-V4.1-Flash runs on `engines/strata-ds`, which stays on v0.2.13.1 (commit `628f7495`) with its engine strata-dsv41 0.1.59: Strata 0.2.14 and later refuse a DeepSeek model | v0.2.19: 2026-11-22 on the RTX 5090 — the engine compiled at the install in about 5 minutes; Qwen3.8-Flash-Next UD-Q4_K_XL with its MTP draft layer answered a chat request, 30–40 tokens/s on the first short requests. v0.2.13.1: 2026-11-23 on the RTX 3090 and the RTX 5090 together (`--tp 2`) — DeepSeek-V4.1-Flash at IST-DAS 2.25 bpw answered a chat request at 11.6 tokens/s |
@@ -817,8 +764,13 @@ what it showed; "not checked since" names the day of the last one.
 | [docs/http-api.md](docs/http-api.md) | Every HTTP endpoint of the admin and the proxy surface |
 | [docs/operations.md](docs/operations.md) | Runbook: services, deploy, rollback, backups, the entry with keys and its clients, local dev, quirks |
 | [docs/pools.md](docs/pools.md) | Pools of rows: Routing, the levels on a model, the next row, what a client sees at a limit |
+| [docs/vision-describe.md](docs/vision-describe.md) | A picture for a model that reads only text: the refusal, and the one reader the board can name |
+| [docs/params.md](docs/params.md) | The launch parameters under names of your own (aliases): their groups, the command of each on every engine ID, the places of a model's parts, sets of values, and how an agent fills them in (its first lines are in Russian) |
+| [docs/agent-access.md](docs/agent-access.md) | Agent accounts: the token and its rights, drafts and starts of assemblies, downloads of models, the MCP adapter, the benchmark categories (in Russian) |
+| [docs/basalt.md](docs/basalt.md) | Basalt from the first pack to two cards: files, versions, the launch steps (in Russian) |
+| [docs/prismml.md](docs/prismml.md) | The PrismML fork of llama.cpp for Bonsai GGUF |
 | [docs/robot-policy-api.md](docs/robot-policy-api.md) | A robot policy (GR00T) through the entry: `POST /v1/robot/predict`, the request, the answer, the errors, measured latency |
-| [docs/adding-a-runner.md](docs/adding-a-runner.md) | How a server joins the runner row of the new-assembly form — and why it is never a typed command: the class, the launcher, the places a runner touches, the checks |
+| [docs/adding-a-runner.md](docs/adding-a-runner.md) | How an engine joins the ones an assembly can run on — and why it is never a typed command: the package, the class, the launcher, the places a runner touches, the checks |
 | [docs/engine-packages.md](docs/engine-packages.md) | An engine described by a file, `engines/<id>/engine.toml`: the format, what each field is and which step of the engines-as-packages epic reads it, how the catalog gets into a release, how a scout installs a package into `~/engines/<id>/<version>` (in Russian) |
 | [docs/strata-models.md](docs/strata-models.md) | The packs Strata runs (the original at 2 to 3.5 bits, the Coder, Swift 1.5, Unsloth's ~4-bit): sizes, the RAM and the card each asks, how to get one |
 | [docs/day-with-the-caravan.md](docs/day-with-the-caravan.md) | A worked example: one day of hybrid local/cloud routing and the Routing page behind it |
@@ -947,18 +899,22 @@ first update from 2.1.0 goes the old way: the controller ends once its proxy's s
 shows no request running (ten minutes at the most), and whatever keeps it running starts
 the new one, in a container its restart policy. The board and the entry refuse connections
 for those seconds. The same holds for a move back to a release that does not carry
-`CARAVAN_HAND_OVER`. Details: [docs/operations.md](docs/operations.md). A machine's scout takes that
-release by itself when the scout in it changed: the controller hands it at the machine's next report, and says so in
-its log (`[scout-release]`). Its ⋯ menu on the board, **Update the scout**, hands it by hand. The scout, too, ends only
-once no request passes through it, ten minutes at the most.
+`CARAVAN_HAND_OVER`. Details: [docs/operations.md](docs/operations.md).
+
+A machine's scout stays as it is until **Update the scout…** in the machine's ⋯ menu hands it the
+one of the new release. The controller does it by itself, at the machine's next report, only for a
+release that says what its scout is, `content` in `scout-bundle.json`: then it compares the two and
+hands a changed one, and says so in its log (`[scout-release]`). The steps of this README and the
+`Dockerfile` write no `content`. The scout, too, ends only once no request passes through it, ten
+minutes at the most.
 
 ## Features
 
 **Assemblies & runners**
 
-- Eleven runners per assembly — 🦙 llama.cpp, 🌱 PrismML, ⚡ vLLM, 🪨 Strata, 🦾 GR00T,
-  🎙️ whisper, 🌙 moonshine, 📝 transcribe.cpp, 🌐 Seamless, 🔄 NLLB, 🛠️ custom command — same
-  lifecycle, health checks and cards for all of them.
+- The same lifecycle, health checks and page for every engine of the catalog — 🦙 llama.cpp, 🌱 PrismML,
+  ⚡ vLLM, 🪨 Strata, Basalt, InferSSD, 🦾 GR00T, 🎙️ whisper, 🌙 moonshine, 📝 transcribe.cpp, 🌐 Seamless,
+  🔄 NLLB, 🦜 voice clone, the [voice models](#voice-models-answers-in-a-voice) — and for a 🛠️ custom command.
 - One CPU/GPU/auto compute-target control for every runner; unavailable options
   are disabled per engine. A multi-GPU host picks cards with chips (or a
   checklist beyond four), and llama.cpp gets the matching
@@ -976,21 +932,21 @@ once no request passes through it, ten minutes at the most.
 - Assemblies run on any scout host — the GPUs and CPUs of
   scout hosts are first-class; models are cached and shipped from the
   controller.
-- Reserve globally numbered assemblies from port `22001` (CARAVAN_CELL_BASE_PORT; the entry's
-  port stands in its own block at `23001+` via CARAVAN_PROXY_BASE_PORT — its clients have no
-  numbers) — the controller refuses to start with its own web port (`LLAMACPP_ADMIN_PORT`, default
-  `7990`) inside either block; assemblies are scout-managed processes on
-  the machines with a scout, the controller's own machine included (they
-  survive scout restarts).
+- An assembly is a process its machine's scout manages, on the controller's own machine too, and
+  it survives a restart of the scout.
+- Two blocks of ports are the caravan's, 999 each by default: the assemblies' from `22001`
+  (`CARAVAN_CELL_BASE_PORT`) and the entry's from `23001` (`CARAVAN_PROXY_BASE_PORT`). The entry opens on
+  `23999` until you give it another port on the board. The controller refuses to start with its own web port
+  (`LLAMACPP_ADMIN_PORT`, default `7990`) inside either block.
 - Per-assembly autostart.
   If the controller has lost a build, the scout reports its saved settings and asks once for a fresh start after recovery.
   A deletion marker blocks recovery. Older deletions and markers lost in a rollback cannot be distinguished from missing data,
   so the scout's copy can bring those builds back.
   An assembly is known by its own name and holds a port only while it runs: its scout
   leases a free one from the assemblies' range when it starts and frees it at the stop.
-- llama.cpp lifecycle: fleet-wide update button, build archive with informed
-  one-click restore, a sticky crash watchdog with a server-dismissed banner,
-  and a franken-build guard (stale CUDA build dirs are wiped automatically).
+- A server that crashes is started again 10 s later, at most 3 times in 10 minutes; then it stays down and says why.
+  When assemblies crash on a fresh llama.cpp build of before the packages, the board says so and offers to put the
+  last good build back ([Install llama.cpp](#install-llamacpp)).
 - vLLM weights in RAM: `CPU_OFFLOAD_GB` keeps that many GiB of the weights of each card in RAM and brings them to the
   card for every pass (`--cpu-offload-gb`): the card computes all of it, and each pass takes longer for the trips. On the
   machine's page, a model larger than a card's share gets what it must in RAM when dropped on the card, and a handle on
@@ -1011,13 +967,11 @@ once no request passes through it, ten minutes at the most.
   already laid on its card: one press, and the assembly stays locked where it lies. Nothing turns the
   trust on by itself. Until the assembly trusts the code, its start is refused before anything is saved
   or asked of the scout; a model whose config.json was not read is said as not known.
-- A running assembly is ringed by an animated border comet — on its board card AND
-  around its config window, colored by compute target (CPU assemblies blue).
 - **A sick assembly cannot look healthy.** An assembly whose own health endpoint
-  answers with an error shows as broken — 💔 plus the engine's own diagnosis
-  on the card — instead of a green RUNNING: a live process around a dead
-  engine never masquerades as fine. An assembly running an older copy of its
-  server than the controller ships wears an ⇪ old-server chip (every speech
+  answers with an error is «Not answering», with the engine's own diagnosis,
+  and never «Running»: a live process around a dead engine does not pass for a
+  working one. An assembly that runs an older copy of its server than the
+  controller ships is marked «old server» until it restarts (every speech
   assembly reports a source hash on `/health`).
 - An assembly's line opens it on its machine's page: its path at the left — model, engine, quant, settings,
   place, power — and the step that is open beside it, Power first, with what the assembly does now over two
@@ -1033,19 +987,17 @@ once no request passes through it, ten minutes at the most.
   button stays off until the machine's name is typed, a click is not enough.
   Poweroff warns you first: the board can turn a machine off, not back on.
 - Routing (`/routing`) is three columns — the clients, the pools with «Direct»
-  on their top, and the models — and a strip under them that says the details
-  of the card the pointer is on or a click pinned; with nothing pointed at it says
-  what to do and what the marks of the page mean.
+  on their top, and the models — and a panel under them that says the details
+  of the card the pointer is on or a click pinned, and else what the marks mean.
   Every client sees every pool and every model that runs, but what is blocked
   for it; a pool is a list of rows — subscriptions' models and assemblies — tried
   from the top. The main board shows, in three columns of one width, the
   clients, the Routing card (how many clients, how many pools there are; with no
   pool and no model on a machine it says in words that it has no outputs), and
-  the machines with the cloud providers; the head of Machines
-  opens with two wide buttons, to the Models and Hugging Face pages.
+  the machines with the cloud providers.
 - Each machine shows its load at a glance under Machines — CPU and RAM, each
-  GPU and their history; a click on its card shows the machine in a window of
-  its own (`/machine?host=<id>`) with its servers, engines, models and assemblies.
+  GPU and their history; a click on its card opens the machine's own page
+  (`/machine?host=<id>`) with its memory map, assemblies, models and disks.
 - Cloud providers stand under the machines, each a block of its accounts:
   **＋ Add cloud provider** puts an empty one there, and its **＋** adds a
   ChatGPT subscription (straight to the sign-in code) or an API key. A
@@ -1082,6 +1034,14 @@ once no request passes through it, ten minutes at the most.
   off, while an assembly is busy and a later row is free, or on an error before the
   first byte. A pool has no port of its own: every client comes in through the
   entry with its key.
+- A deleted model does not break a pool silently: the window that deletes it names
+  the pools that call it and offers another model for their rows. A row left without its
+  model keeps the name and the day, the pool passes it over, and Routing offers
+  **Replace** on it; the same model back on the same machine takes its rows again.
+- A picture sent to a model that reads only text: the board can name one reader, a
+  model that sees, and the entry has the picture described for the others. Without a
+  reader the request is refused in words
+  ([docs/vision-describe.md](docs/vision-describe.md)).
 - Route truth-telling: a route is *confirmed* by real traffic in the proxy log
   and *unverified* when nothing can vouch for it — two visually distinct
   states, so silence never masquerades as health.
@@ -1107,6 +1067,13 @@ once no request passes through it, ten minutes at the most.
   answered from the counters and not from a journal that has already forgotten: every request the proxy reports and every
   answer the board's chat gets is counted, all quants of one model add into one row, and a request whose engine never
   stated its tokens says so in words instead of standing there as a nought.
+- **Benchmarks of your own** (`/benchmarks`). A category — arithmetic, logic, code, review, research, or one you add — holds
+  tasks that you or an agent wrote. The page names the model that solves the most of them, shows who solved what and in what time, and
+  compares a model with itself given more passes through its layers (a loop), where its engine can do that. A check asks
+  the text assemblies of the on-demand groups that are on, at once or at night between 02:00 and 07:00, and gives way to
+  your clients' requests. An answer is compared with the right one, or scored from 0 to 10 by judges — agents you choose, or you —
+  who learn whose answer it was only when all of them are done; a mean of 7 solves the task. The texts of the answers are
+  locked with a password of yours. What public sites measured stands beside, apart from your own tasks.
 - System page: seven rows, each with a dot — the controller and the agents' proxy, the scouts, the models' disk with a
   window that frees its room, the card driver of every machine, people and sign-ins, agents, the settings file; a models page for the library on disk, which says
   what each model is for and the context its weights were trained with. If an assembly is reading
@@ -1115,8 +1082,8 @@ once no request passes through it, ten minutes at the most.
   the ✎ beside its name (or through the API, `POST /api/model-stores/move` with `as`): the
   window says before anything changes which assemblies and which machines' copies follow
   the new path, and the row says afterwards what each machine did with its copies.
-- Orphaned assemblies — running units the config no longer knows about — surface
-  as a red ☠ strip with a Stop button, and their ports stay guarded; a
+- A scout that restarts takes the assemblies that ran through its restart back under
+  its hand, and ends a server of its own that no assembly of its list stands for. A
   machine whose scout went silent says so on its node, and its ✕ removes the
   machine without touching any client.
 
@@ -1126,15 +1093,15 @@ once no request passes through it, ten minutes at the most.
 - The header uses local SVG icons. HF opens the Hugging Face browser. Hover over a page icon for its name and purpose.
   In the header's language list, each language has its own picture.
   To change the language with the keyboard, focus the language code, press an arrow key to open the list, move with the arrows and press Enter.
-- Every page fits a phone: the header folds where it does not fit on one line, and the main board stands in one column there;
-  a desktop window narrower than the board still scrolls the whole board sideways.
+- Every page fits a phone: the header folds where it does not fit on one line, and the main board stands in one column there.
+  In a narrower window of a computer the three columns of the board share the width, and from 900 px down they stand one under another.
 - Sign-in: accounts + sessions in one file, a fleet token for the scouts. A fresh
   install asks for its first account at `/setup` before anything else
   (see [docs/security.md](docs/security.md)).
-- Built-in onboarding tours (the floating `?` button) on the board, Routing
-  and the HF browser; with the editor open the same button explains every
-  llama.cpp config field.
-- Light, dark, and black LLM-focused themes.
+- Built-in onboarding tours: the **Tour** button in the header of the board, a
+  machine's page, Routing and the HF browser. With the service fields of a saved
+  assembly open in its Settings step, the same button explains them.
+- A dark interface; there is no light theme.
 - A living brook behind every page, if you want one: water seen from above, trout, frogs of Adjara
   and their tadpoles, leaves and a calm sound made in the browser. One header switch turns it on and off everywhere; it is off until
   you turn it on, and the browser remembers the choice.
@@ -1153,7 +1120,7 @@ once no request passes through it, ten minutes at the most.
 
 ## Speculative decoding
 
-Speculative decoding is set per assembly, in the assembly editor, with upstream
+Speculative decoding is set per assembly, in its settings, with upstream
 llama.cpp's own flags. Picking the model fills it in: a draft or MTP-head GGUF
 stored next to the model becomes `SPEC_DRAFT_MODEL_FILE` (`--model-draft`), and
 the draft depth follows the block size in that file's header when it has one.
@@ -1163,14 +1130,14 @@ name: `mtp-…` is `draft-mtp`, `dflash-…` is `draft-dflash`, `dspark-…` is
 (the older layout, `<model>/mtp/<file>`) is `draft-mtp` too, and any other file
 is `draft-simple`. An assembly whose type is left empty is launched by the same rule.
 Set the type by hand for a file named otherwise. A model with an MTP head inside
-it gets `draft-mtp` and no file. The **Speculation** tab holds the rest: the
+it gets `draft-mtp` and no file. The Settings step holds the rest: the
 type, the draft's GPU layers, its depth and its KV-cache types. The five
 `ngram-*` types draft from the prompt itself: no file, no extra VRAM.
 
 A Strata · DeepSeek assembly takes its drafter otherwise: its set reads Unsloth's
 DSpark file by the name Strata gives it, and the controller finds that file in
 the library when the assembly is saved, with the set's other companions. Picking the
-model does not change it, and the editor shows the file the assembly names.
+model does not change it, and the assembly's settings show the file it names.
 
 A Gemma 4 assembly with its MTP head, as in `scripts/start-server.sh`:
 
@@ -1198,7 +1165,7 @@ An older install may still run one llama.cpp server as the systemd user unit
 
 Its editor left the page in 1.3.365 (2026-09-25): the `start-server.sh` form
 with its backups and revert, the Gemma 4 text and vision mode buttons, and the
-runtime panels. An assembly is edited in its machine's assembly editor; the controller's
+runtime panels. An assembly is edited on its machine's page; the controller's
 own settings are saved as [Safety Model](#safety-model) describes.
 
 ## Model licences
@@ -1236,10 +1203,9 @@ carry beside the programs; the rules are in [docs/licenses.md](docs/licenses.md)
 | GGUF models you download | whatever their publisher says (Llama, Qwen and Gemma each differ) |
 
 The rows in bold are the ones that surprise people: the *engine* is open
-source while the *weights* it loads are not free for commercial use. The engine
-picker in the assembly editor repeats this next to each choice, because a dropdown
-is where the decision actually gets made. CosyVoice2 is the voice-clone engine
-without that restriction.
+source while the *weights* it loads are not free for commercial use. The setting
+that picks the voice-clone engine says this of each choice, because that is where
+the decision actually gets made. CosyVoice2 is the one without that restriction.
 
 ## Safety Model
 
@@ -1339,7 +1305,7 @@ redirect: `/` → `/board`, `/router` → `/routing`; `/kanban`, the page's name
 
 | page | what it is |
 |---|---|
-| `/board` | the main board in three columns: the entry's address and its clients with their recent requests, agents of the older kind; the Routing card with its counts; the machines (two wide buttons to Models and Hugging Face over the scouts' buttons) and the cloud providers at a glance — cables lit by traffic between them |
+| `/board` | the main board in three columns: the entry's address and its clients with their recent requests, agents of the older kind; the Routing card with its counts; the machines and the cloud providers at a glance — cables lit by traffic between them |
 | `/machine?host=<id>` | one machine's memory map and launch builder. Open Models, Disk or Assemblies on the right. Assemblies shows individual assemblies and on-demand groups. A green dot marks a machine with running assemblies. Select an assembly to inspect it or drag it onto a GPU or RAM lane to plan a move. Disk shows storage and activity. Engines and incidents are on `/engines`. |
 | `/routing` | Routing: clients, ID (pools) with «Direct» on their top, and models in three columns — a pool's name is the model id a client puts in `model`; the cables show for a pinned card and while requests run — and under them a panel with the details of the card under the pointer |
 | `/models` | the model library on disk and in the libraries: what each model is for and the context it was trained with, sizes, which assemblies use what, moves and renames, cleanup |
@@ -1348,7 +1314,7 @@ redirect: `/` → `/board`, `/router` → `/routing`; `/kanban`, the page's name
 | `/engines` | the caravan's incidents, the engine IDs — each an engine, its version and its launch line, with the machines that hold it — and the endings of model weight files |
 | `/params` | the launch parameters under names of your own (aliases), in groups, with the command of each on every engine ID |
 | `/quants` | what a quant is, what each letter of its name means, the quants the caravan knows and the formats of model files |
-| `/benchmarks` | the models ranked by the tasks they solved, with their external scores, each with its source and date |
+| `/benchmarks` | the models by categories of work — arithmetic, logic, code, review and others —, each category with tasks of your own that the models of your machines are checked on, and beside them the external scores, each with its source and date |
 | `/tokens` | how many tokens each model gave, in a day, a week, a month or since the counting began |
 | `/hardware?host=<id>` | what one machine is made of, how fast its parts are linked, and the paths a model takes through them |
 
@@ -1483,42 +1449,41 @@ Worth knowing before the first start:
 ## Voice models: answers in a voice
 
 The llama.cpp and vLLM assemblies of the caravan answer in text. The models below have a speech decoder behind the
-language model and answer a question — written or spoken — in a **voice**. Each is a **runner** on the Runner row of
-the new-assembly form, as llama.cpp and vLLM are: pick its tab, pick the model's folder, Start. Each engine is its package
-(issue #229): an agent installs it on a machine, by the words of **Install an engine** on `/engines`, into
+language model and answer a question — written or spoken — in a **voice**. Each is a **runner** with an engine ID of its own,
+as llama.cpp and vLLM are: pick the model, then the engine ID, and start. Each engine is its package:
+an agent installs it on a machine, by the words of **Install an engine** on `/engines`, into
 `~/engines/<runner>/<version>` — a venv or a build of its own in the user's home, nothing system-wide, no `sudo`, several
 minutes — and its launcher installs nothing. The weights are the models library's files, so download the model on `/hf` first.
 `nvidia/personaplex-7b-v1` is gated: accept its terms once on its page (a download the hub refuses opens that page
-by itself). Picking a model's folder lands on its tab, and the tab of a server that cannot read the folder is grey and
-says why; the `voice-chat` chip on a card and on the model's row says it talks.
+by itself). `/models` says which models talk: their work is «speech → speech».
 
-| runner (tab) | model it takes | launcher | speaks | how you talk to it | GPU memory | licence |
+| runner | model it takes | launcher | speaks | how you talk to it | GPU memory | licence |
 |---|---|---|---|---|---|---|
-| PersonaPlex | `nvidia/personaplex-7b-v1` | `run_personaplex.sh` | English | a live conversation (it listens while it speaks) in a page of its own, which the card's 🌐 opens at the https address the assembly names (`PAGE_URL`), or its websocket | 20 GB | NVIDIA Open Model License |
+| PersonaPlex | `nvidia/personaplex-7b-v1` | `run_personaplex.sh` | English | a live conversation (it listens while it speaks) in a page of its own, which **Page** in its Talk tab opens at the https address the assembly names (`PAGE_URL`), or its websocket | 20 GB | NVIDIA Open Model License |
 | LFM2.5-Audio | `LiquidAI/LFM2.5-Audio-1.5B` | `run_lfm_audio.sh` | English | `POST /v1/audio/speech` (text to speech) and `/v1/chat/completions` (a spoken or written question, answered in text and a wav) | 7 GB | LFM Open License v1.0 |
 | Step-Audio 2 | `stepfun-ai/Step-Audio-2-mini` | `run_vllm_omni.sh` | English, Chinese | `/v1/chat/completions` with the recording in and `message.audio` out | 25 GB | Apache-2.0 |
 | Qwen3-Omni | `cyankiwi/Qwen3-Omni-30B-A3B-Instruct-AWQ-4bit` | `run_vllm_omni.sh` | 10 languages, Russian among them | the same; text, images and video go in too | 31 GB — the whole card | Apache-2.0 |
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-1.7B-Base` or `-1.7B-CustomVoice` (the 0.6B ones and VoiceDesign too) | `run_vllm_omni.sh` | 10 languages, Russian among them | `POST /v1/audio/speech` (text to speech): CustomVoice in its nine voices; Base in the voice of a sample, sent with a request or kept on the assembly (`POST /v1/audio/voices`) | about 8.5 GB | Apache-2.0 |
 | Voice clone | from the library, by its package's table (XTTS-v2, CosyVoice2-0.5B, F5-TTS with its vocoder); an agent imports them (`engine_weights_download`) | `run_tts.sh` | XTTS-v2: 17 languages, Russian among them; CosyVoice2: Chinese, English, Japanese, Korean; F5-TTS: English, Chinese | `POST /v1/audio/speech` in the voice of a sample sent with a request or kept on the machine (`POST /v1/audio/voices`); the voice app's `/v1/audio/speech-clone` | XTTS-v2 2.4 GB, CosyVoice2 4.2 GB, F5-TTS 2.2 GB at most (an RTX 3090); left to choose, it takes the card only with a fifth more free, else the CPU | XTTS-v2 and F5-TTS weights non-commercial; CosyVoice2 Apache-2.0 |
-| llama.cpp-omni | `openbmb/MiniCPM-o-4_5-gguf` (any file of it) | `run_minicpm_omni.sh` | English, Chinese | a websocket, `ws://<host>:<port>/backend` (turn by turn, or full duplex), which the board's 📞 live window speaks through the controller; no OpenAI API, no page | 12 GB | Apache-2.0 |
+| llama.cpp-omni | `openbmb/MiniCPM-o-4_5-gguf` (any file of it) | `run_minicpm_omni.sh` | English, Chinese | a websocket, `ws://<host>:<port>/backend` (turn by turn, or full duplex), which the window **Live** speaks through the controller; no OpenAI API, no page | 12 GB | Apache-2.0 |
 
 Step-Audio 2, Qwen3-Omni and Qwen3-TTS are one engine (vLLM-Omni) with a runner each: the family has its own recipe,
-its own stages' budgets of the card and its own footprint. A server that is not on the row is added to it, not started
+its own stages' budgets of the card and its own footprint. A server the caravan does not have is added to it, not started
 by a typed command: [docs/adding-a-runner.md](docs/adding-a-runner.md).
 
-**Talk to them from the board.** A running assembly of LFM2.5-Audio, Step-Audio 2, Qwen3-Omni, Qwen3-TTS or Voice clone has 🎙 on
-its card: a window records your question in the browser, sends it through the controller and plays the voice
-that comes back, with its words and its time. The window keeps the talk (LFM2.5-Audio answers one message at
+**Talk to them from the machine's page.** The Talk tab of a running assembly has the ways to talk to it. LFM2.5-Audio, Step-Audio 2,
+Qwen3-Omni, Qwen3-TTS and Voice clone have **Talk**, with a microphone: a window records your question in the browser, sends it through
+the controller and plays the voice that comes back, with its words and its time. The window keeps the talk (LFM2.5-Audio answers one message at
 a time, and the window says so), offers the model's voices and its system prompt. A Qwen3-TTS assembly is asked its
 own voices; on a Base assembly, which has none of its own, record a sample of a voice with its words, tick that the
 voice is yours or its owner agreed, and the text is read in it — or keep it on the assembly under a name, and it is one
 of the assembly's voices from then on. A voice-clone assembly has no voices of its own either, and is talked to the same way.
 PersonaPlex and llama.cpp-omni talk in both directions at once over a WebSocket of their own. llama.cpp-omni (MiniCPM-o)
-has 📞 Live on its card: a window that streams the microphone a second at a time and plays the voice as it comes — both
+has **Live**: a window that streams the microphone a second at a time and plays the voice as it comes — both
 at once, or turn by turn — through the controller (`wss://<board>/api/cell-live`, admins only). The reverse proxy in
 front of the board must pass WebSocket (Upgrade and Connection headers): when it does not, the window says so. Wear
 headphones in full duplex: through speakers the model hears itself. PersonaPlex talks in a page of its own, which
-finds its WebSocket at the root of the name it is opened at — so not under a path of the board's: its card has 🌐 Page,
+finds its WebSocket at the root of the name it is opened at — so not under a path of the board's: it has **Page**,
 which opens that page in the same tab at the https address the assembly's settings name (`PAGE_URL`), a name of its own on
 the reverse proxy in front of the controller. The controller knows the page's requests by that name and passes them, the
 WebSocket too, to the assembly through its machine's scout, as it reaches every assembly: assemblies listen on their machine's loopback
@@ -1534,7 +1499,7 @@ What to know before the first start:
   Step-Audio 2 speaks only when the answer begins with its cue: the last message is the assistant's
   `"<tts_start>"`, with `"continue_final_message": true` and `"add_generation_prompt": false` (vLLM-Omni's own
   client does so); without it the words come and the voice does not. Its words carry its speech codes
-  (`<audio_1463>`): a reader takes them out. The board's 🎙 window does both.
+  (`<audio_1463>`): a reader takes them out. The window **Talk** does both.
 - **The first spoken answer is slow.** Step-Audio 2's second stage (Token2Wav) loads at the first request: about a
   minute, then 1.5 s for a 2 s answer. Qwen3-Omni answers a 15 s story in 1.5 s once started.
 - **The first start reads the checkpoint from the library**, 26 GB for Qwen3-Omni: at 20–50 MB/s from a NAS that
@@ -1564,20 +1529,20 @@ What to know before the first start:
   microphone only on `localhost` or https. Give the page an https name of its own on the reverse proxy in front of the
   controller — a rule like the board's, to the controller's port, that passes the browser's `Host` as it came,
   `X-Forwarded-Proto: https` and WebSocket (Upgrade and Connection headers); DSM's rule passes the first two by itself,
-  and WebSocket is its Custom Header → WebSocket — and write it in the assembly's `PAGE_URL`: the card's 🌐 opens it, whichever machine runs the assembly and whatever port it holds. The page is open
+  and WebSocket is its Custom Header → WebSocket — and write it in the assembly's `PAGE_URL`: **Page** opens it, whichever machine runs the assembly and whatever port it holds. The page is open
   to whoever reaches that name: the board's sign-in does not cover it. With no reverse proxy, from the machine you are
-  sitting at: `ssh -N -L <port>:localhost:<port> <the GPU machine>` with the port the card shows, then open
+  sitting at: `ssh -N -L <port>:localhost:<port> <the GPU machine>` with the port the assembly holds while it runs, then open
   `http://localhost:<port>`.
-- **MiniCPM-o builds its server.** `llama-omni-server` (llama.cpp-omni, one pinned commit) is compiled at the first
-  start, 2 to 8 minutes by how busy the machine is, with `cmake`, `git` and the CUDA toolkit installed, for the
-  architecture of every card of the machine (`sm_86` and `sm_120` for an RTX 3090 beside an RTX 5090; `CUDA_ARCH`
-  overrules), and again when a card of another architecture is added; the ten GGUF files
-  of the library are linked into the folder layout it expects. One line of its source is patched before the build: in full duplex
+- **MiniCPM-o's server is built at the install.** The package compiles `llama-omni-server` (llama.cpp-omni, one pinned
+  commit) with `cmake`, `git` and the CUDA toolkit, for the architecture of every card of the machine (`sm_86` and
+  `sm_120` for an RTX 3090 beside an RTX 5090). A start on a card the build was not made for is refused and says which:
+  have the version installed again. At a start the ten GGUF files of the library are linked into the folder layout it expects.
+  One line of its source is patched before the build: in full duplex
   the step that ends a turn is voiced to its end (upstream stops it at about a second). Its models load at the first session
   (30 to 90 s from a NAS), and its Russian is text only: the voice for a Russian sentence is not speech.
 - **One conversation at a time** for PersonaPlex and MiniCPM-o (one model stream each); the vLLM-Omni assemblies queue 1–2 requests.
-- **The assembly's card says `unknown`, not ⇪, for the stale-server check** of these assemblies: PersonaPlex, vLLM-Omni
-  and llama.cpp-omni are not our servers and report no stamp.
+- **No «old server» mark for these assemblies:** PersonaPlex, vLLM-Omni and llama.cpp-omni are not the caravan's servers and
+  report no stamp, so nothing is said of their age.
 - **The jobs.** PersonaPlex and llama.cpp-omni are `voice-chat` and nothing else (a page and a websocket): a pool of
   them is refused any request the entry has a path for. Step-Audio 2 and Qwen3-Omni are `llm` and `voice-chat`: the
   entry serves them as chat models. LFM2.5-Audio says `tts` itself; Qwen3-TTS is `tts`, and so is a voice-clone assembly.
@@ -1595,7 +1560,7 @@ model stays as it is; the two audio settings name pools of the entry.
      key; STT Model the hearing model's name as Open WebUI's model list shows it.
    - **Text-to-Speech** — engine *OpenAI*; the same URL and key; TTS Model the speaking model's name; TTS Voice a voice
      of that assembly: one of a CustomVoice checkpoint's nine (`vivian`, `ryan`, …), or one kept on a Base assembly — or on the
-     machine of a Voice clone assembly — from its 🎙 window.
+     machine of a Voice clone assembly — from its **Talk** window.
 3. In a chat, 🎤 dictates a message and 🔊 under an answer reads it aloud; the call button does both, turn by turn.
 
 Before Open WebUI, the path can be tried from the client's card in Routing, under **Test as the client**: its
@@ -1628,6 +1593,10 @@ and pair it from the board, as on any other machine.
    printf '{"commit": "%s", "sha256": "%s", "bytes": %s}' "$(git -C <clone> rev-parse --short HEAD)" \
        "$(sha256sum scout-bundle.tar.gz | cut -d' ' -f1)" "$(wc -c < scout-bundle.tar.gz)" > scout-bundle.json
    ```
+
+   The machines take this scout by **Update the scout…**. A fourth field, `content`, makes the
+   controller hand it to them by itself. Its value is one sum of the program and the scripts, not of
+   the archive: an archive holds the times of its files, and its sum is another at each build.
 
    The scout for a Mac with Apple Silicon is built on such a Mac, the same way, with the target
    `aarch64-apple-darwin`, into `scout-bundle-darwin-arm64.tar.gz` and
@@ -1670,4 +1639,4 @@ exposed outside the LAN, put it behind a reverse proxy with TLS.
 
 Bonsai GGUF models use the [PrismML runner](docs/prismml.md).
 
-[Local nominations and agent permissions](docs/agent-access.md#номинации-моделей-777)
+[Agent permissions of the benchmark categories](docs/agent-access.md#номинации-моделей-777) (in Russian)

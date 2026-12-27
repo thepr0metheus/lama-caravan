@@ -5,7 +5,7 @@ What's pinned for an action: WHAT goes out on the wire (calls(): path,
 method, body), WHAT the operator sees (toastText()), and WHAT stays in state
 (the sets _stoppingCells/_pendingCellActions/_deletingSlots/_reservingCells/
 _newReservedCells). A history of fixes: instant busy and
-pending state (87f5ea7), a "starting" card shown before the real one appears.
+pending state (2026-07-02), a "starting" card shown before the real one appears.
 Since 2026-11-08 a cell is known by its id alone (cellId): it holds a port only
 while it runs, the one its scout leased — no body, key, question or title here
 names a port, and the port picker, swap, exclusions and scan are gone.
@@ -348,7 +348,7 @@ PINS = [
      '',
      'await (async () => { await rc.cellServiceAction("c22001", "stop"); return ({ calls: calls(), toast: toastText(), pending: rc._pendingCellActions.get("c22001") ?? null, stopping: [...rc._stoppingCells] }); })()',
      '{"calls": [{"path": "/api/topology/server-cell/action", "method": "POST", "body": "{\\"cellId\\":\\"c22001\\",\\"action\\":\\"stop\\"}"}], "toast": "", "pending": "stop", "stopping": ["c22001"]}',
-     'defect-history: cellServiceAction (87f5ea7): stop — на провод {cellId, action}; после ответа pending="stop" и _stoppingCells держат id ячейки, пока топология не скажет «отпустила» (CellStopHold, issue #87); тоста нет'),
+     'defect-history: cellServiceAction (2026-07-02): stop — на провод {cellId, action}; после ответа pending="stop" и _stoppingCells держат id ячейки, пока топология не скажет «отпустила» (CellStopHold, issue #87); тоста нет'),
     ('csh_holds_until_the_topology_says_stopped',
      'st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", servers: [{ isSlot: true, clientId: "h1", cellId: "c22001", phase: "running" }] }] });'
      ' globalThis.__seen = []; globalThis.__n = 0;'

@@ -149,10 +149,10 @@ class MirrorRules:
 
 def public_files(rules, root=ROOT):
     """The files the sync would carry from `root`, this tree unless another is named: relative to it, the sync script itself
-    left out."""
+    left out. The names as they are, -z: git writes a Russian one in quotes otherwise, and no reader finds the file (#789)."""
     if (root / ".git").exists():
-        out = subprocess.run(["git", "ls-files", "-c", "-o", "--exclude-standard"], cwd=root,
-                             capture_output=True, text=True, check=True).stdout.splitlines()
+        out = subprocess.run(["git", "ls-files", "-z", "-c", "-o", "--exclude-standard"], cwd=root,
+                             capture_output=True, text=True, check=True).stdout.split("\0")
     else:
         out = [str(p.relative_to(root)) for p in root.rglob("*")
                if p.is_file() and not SKIP_DIRS.intersection(p.relative_to(root).parts)]
