@@ -193,9 +193,9 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
     PathPhase.ofCell({ power: SwitchState.powerOfCell({ admin: true, phase: "stopped", launch }) }).waits,
   ], ["power", "", ""]);
   assert.equal(PathPhase.ofCell({}).state, "unknown", "no switch at all is no state guessed");
-  assert.deepEqual([undefined, null, { passes: null }, { passes: 3 }, { passes: 0 }].map((check) => [CheckRun.words(check), CheckRun.apart(check)]),
-    [["", false], ["", false], ["a check is running", false], ["a check is running: loop × 3", true], ["a check is running, without loop", true]],
-    "#778: a number is the check's own, 0 one pass among them; null is a run of the saved settings, and it serves everybody");
+  assert.deepEqual([undefined, null, { passes: null }, { passes: 3 }, { passes: 0 }, { passes: null, unsure: true }].map((check) => [CheckRun.words(check), CheckRun.apart(check)]),
+    [["", false], ["", false], ["a check is running", false], ["a check is running: loop × 3", true], ["a check is running, without loop", true], ["a check is running", true]],
+    "#778: a number is the check's own, 0 one pass among them; null is a run of the saved settings, and it serves everybody. #787: one of which nobody can say the number serves nobody");
   // Issue #753: a viewer is not told to turn on a switch that is not theirs. Said as for the launch being built; what else a build does is said to everybody.
   assert.deepEqual([
     at({ phase: "stopped", launch, admin: false }), at({ phase: "stopped", launch, admin: false }, { since: "not started yet" }),

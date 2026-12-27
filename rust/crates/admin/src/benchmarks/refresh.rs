@@ -50,9 +50,10 @@ impl<'app> BenchRefresh<'app> {
     }
 
     fn due_for(&self, ids: impl Iterator<Item = &'static str>) {
-        let now = self.app.now();
         let sources: Vec<&'static str> = {
+            // The time of now after the turn at the states: an answer that came meanwhile is not later than it.
             let held = self.app.bench_page.held();
+            let now = self.app.now();
             ids.filter(|id| held.states.get(*id).is_none_or(|state| !state.loading && state.tried.due(now))).collect()
         };
         if sources.is_empty() && self.app.bench_page.held().pending_cards.is_none() {

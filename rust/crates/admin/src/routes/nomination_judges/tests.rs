@@ -103,12 +103,11 @@ fn keys_are_not_taken_back_over_a_score_the_owner_was_not_told_of() {
         (status, refused["key"].clone(), refused["params"]["n"].clone())
     };
     assert_eq!(since(0), (409, json!("judgesSince"), json!("1")));
-    for body in [
-        json!({"nomination": "review"}),
-        json!({"nomination": "review", "done": -1}),
-        json!({"nomination": "review", "done": "1"}),
-    ] {
-        assert_eq!(s.owner("judges/revoke", body.clone()).0, 400, "{body}");
+    let until = s.judging()["round"]["until"].clone();
+    for done in [Value::Null, json!(-1), json!("1")] {
+        let body = json!({"nomination": "review", "done": done, "until": until});
+        let (status, refused) = s.owner("judges/revoke", body.clone());
+        assert_eq!((status, &refused["params"]["field"]), (400, &json!("done")), "{body}");
     }
     assert_eq!(s.file("nomination-judging.json"), held, "nothing is changed");
     assert_eq!((judges[1].judge(1).0, judges[2].judge(2).0), (200, 200));
@@ -515,12 +514,9 @@ fn nobody_is_left_out_over_a_judge_the_owner_was_not_told_of() {
     let held = s.file("nomination-judging.json");
     let since = s.finish(1);
     assert_eq!((since.0, &since.1["key"], &since.1["params"]["n"]), (409, &json!("judgesSince"), &json!("2")));
-    for body in [
-        json!({"nomination": "review"}),
-        json!({"nomination": "review", "done": -1}),
-        json!({"nomination": "review", "done": "2"}),
-        json!({"nomination": "review", "done": null}),
-    ] {
+    let until = s.judging()["round"]["until"].clone();
+    for done in [Value::Null, json!(-1), json!("2")] {
+        let body = json!({"nomination": "review", "done": done, "until": until});
         let (status, refused) = s.owner("judges/finish", body.clone());
         assert_eq!((status, &refused["params"]["field"]), (400, &json!("done")), "{body}");
     }
@@ -982,4 +978,36 @@ fn a_model_that_names_itself_is_read_without_the_name() {
     let texts: Vec<&str> = read["answers"].as_array().unwrap().iter().map(|one| one["text"].as_str().unwrap()).collect();
     assert!(texts.contains(&"I, ▇▇▇, tell of a lamp, told the 0th way."), "{texts:?}");
     assert!(!s.page(&s.admin)["answers"].to_string().contains("Zorblax"));
+}
+
+/// A question left open in one window ends the round it was asked about, and none given since: with as many judges done, nothing else would tell the two apart (#787).
+#[test]
+fn a_question_about_a_round_ends_no_later_one() {
+    let s = Stand::answered("judges-new-round");
+    let about = |op: &str, until: &Value| {
+        let (status, refused) = s.owner(&format!("judges/{op}"), json!({"nomination": "review", "done": 1, "until": until}));
+        (status, refused["key"].clone())
+    };
+    assert_eq!(s.trial()[0].judge(0).0, 200);
+    let asked = s.judging()["round"]["until"].clone();
+    assert_eq!(s.revoke(1).0, 200);
+    for op in ["finish", "revoke"] {
+        assert_eq!(about(op, &asked), (409, json!("judgesSeat")), "{op}: no round is there");
+    }
+    s.clock.pass(1);
+    assert_eq!(s.trial()[0].judge(0).0, 200);
+    let held = s.file("nomination-judging.json");
+    for op in ["finish", "revoke"] {
+        assert_eq!(about(op, &asked), (409, json!("judgesAnew")), "{op}: another round is there");
+        for until in [Value::Null, json!(asked.to_string()), json!(0.5)] {
+            assert_eq!(about(op, &until), (400, json!("nominationStale")), "{op} of {until}");
+        }
+        // A window of the program before this one names no round.
+        assert_eq!(s.owner(&format!("judges/{op}"), json!({"nomination": "review", "done": 1})).0, 400);
+    }
+    assert_eq!(s.file("nomination-judging.json"), held, "nothing is changed");
+    assert_eq!(s.finish(1).0, 200);
+    assert_eq!(about("revoke", &asked), (409, json!("judgesAnew")), "it is over, and still another one");
+    assert_eq!(names(&s).0, 200);
+    assert_eq!(about("revoke", &asked), (409, json!("judgesSeat")), "a round whose names are open is ended by nobody");
 }

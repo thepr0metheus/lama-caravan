@@ -217,11 +217,17 @@ PINS = [
      "and so does the participant whose answer is open, when it goes over a neighbour in the table"),
     ("holds_a_pair", "const made = put(pressed(laid(page({ mode: 'pairs' })), 'open count', 'mark looped/n2'), 'open count', 90);", "stood(made, ['open count', 'mark looped/n2'], (data) => { data.nominations.count.last = change('results'); })",
      '["mark looped/n2"]', "or one of a pair, when a line comes over them"),
-    ("holds_what_is_seen", "const next = removed('c1'), held = (y) => stood(put(fresh('m12'), 'task m12', y), ['open code', 'task m12'], next)[0];"
+    ("holds_what_is_seen", "const next = removed('c1'), held = (y) => stood(put(fresh('m12'), 'task m12', y), ['open code', 'task m12', 'open front'], next)[0];"
      " const marked = (low) => { const made = pressed(laid(page()), 'open count', 'mark looped/n1'); globalThis.innerHeight = low; return stood(made, ['open count', 'mark looped/n1'], (data) => { data.nominations.count.last = change('results'); })[0]; };"
      " const line = stands(pressed(laid(page()), 'open count', 'mark looped/n1'), 'mark looped/n1') + 48.2;",
-     "[[599, 601, -79, -81].map(held), [line + 1, line - 1].map(marked)]", '[["task m12", "open code", "task m12", "open code"], ["mark looped/n1", "open count"]]',
-     "what is open and has gone off the screen, or under the bar of the site, leaves the place to the head of the row"),
+     "[[599, 601, -79, -81].map(held), [line + 1, line - 1].map(marked)]", '[["task m12", "open code", "task m12", "task m12"], ["mark looped/n1", "open count"]]',
+     "what is open and has gone off the screen leaves the place to the head of the row, and a row that has gone under the bar of the site with all it holds leaves it to the next one"),
+    ("holds_the_row_under_the_open_one", "const after = (key, y, keys, ...changes) => stood(put(pressed(laid(page()), 'open code', 'part tasks'), key, y), keys, ...changes), works = (data) => { data.check = working(); };"
+     " const last = 'task c2', gone = 80 - 39.2;",
+     "[after(last, gone - 1, ['open code', 'open front'], removed('c1')), after(last, gone + 1, ['open code', 'open front'], removed('c1')), after(last, gone - 1, ['open front'], works),"
+     " after('open code', 601, ['open count', 'open code'], added('count', 0), works)]",
+     '[["open front"], ["open code"], ["open front"], ["open count", "open code"]]',
+     "with the open row above the screen the one under it stands, whatever goes in the open one or comes over them; with one line of the open row still on the screen its head does"),
     ("holds_the_head", "const made = put(pressed(laid(page({ check: working() })), 'open code', 'task c1'), 'open code', 100);",
      "[!!made.root.querySelector('.nm-progress'), stood(made, ['open code'], (data) => { finished(data); data.tasks.c1.removed = true; }), !!made.root.querySelector('.nm-progress')]", '[true, ["open code"], false]',
      "and so does a task that is no more on the page"),

@@ -45,7 +45,7 @@ class Waiting(Person):
     def look(self):
         """Nothing sticks out and nothing is said in a key's name, whichever of its states the line is in."""
         for language in LANGUAGES:
-            for word in ("no_answer", "reading"):
+            for word in ("no_answer", "reading", "no_page"):
                 self.says(word, time.time() + 480 if word == "no_answer" else None)
                 self.window(1440)
                 self.open(language)
@@ -55,7 +55,7 @@ class Waiting(Person):
                     self.window(width)
                     self.fit()
                     assert "Heron-9B" in self.text(self.LINE), (language, word, width)
-                assert ("3" in self.text(self.LINE)) == (word == "no_answer"), self.text(self.LINE)
+                assert ("3" in self.text(self.LINE)) == (word != "reading"), self.text(self.LINE)
             print("the line of the models nobody knows yet", language, "OK")
 
     def names(self):

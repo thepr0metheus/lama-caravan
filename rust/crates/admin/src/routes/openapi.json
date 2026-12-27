@@ -19439,12 +19439,13 @@
                       "properties": {
                         "participants": {
                           "type": "object",
-                          "description": "Participant ID to what became of the card: it is being read, or it did not come.",
+                          "description": "Participant ID to what became of the card: it is being read, Hugging Face did not answer, or it said that there is no such page or that the page is closed.",
                           "additionalProperties": {
                             "type": "string",
                             "enum": [
                               "reading",
-                              "no_answer"
+                              "no_answer",
+                              "no_page"
                             ]
                           }
                         },
@@ -19453,7 +19454,7 @@
                             "number",
                             "null"
                           ],
-                          "description": "Unix seconds from which this request has the first of the cards that did not come asked for again. Null when none did not come."
+                          "description": "Unix seconds from which this request has the first of the cards that did not come asked for again. Null when none did not come. Of a card with no page nothing is said here: it is asked for again after 12 hours, as one that was read, and at once with another Hugging Face token."
                         }
                       }
                     },
@@ -19495,6 +19496,10 @@
                           "type": "boolean",
                           "description": "The current participant is waiting for a card."
                         },
+                        "resuming": {
+                          "type": "boolean",
+                          "description": "The program was updated in the middle of this check. It goes on by itself once the machines have reported to the new one."
+                        },
                         "skipped": {
                           "type": "integer",
                           "description": "Tasks passed over without a new mark in this run."
@@ -19516,7 +19521,7 @@
                             "object",
                             "null"
                           ],
-                          "description": "What this run still has to ask, by its own queue: participants and whole seconds. Null unless the state is running or scheduled.",
+                          "description": "What this run still has to ask, by its own queue: participants and whole seconds. With the model that is asked now not on its card yet, the start of it is counted, and so is the pause of whoever holds that card. Null unless the state is running or scheduled.",
                           "properties": {
                             "people": {
                               "type": "integer"
@@ -19796,7 +19801,7 @@
           "admin",
           "viewer"
         ],
-        "description": "`unidentified` names the participants whose card on Hugging Face has not come (`reading` or `no_answer`), and when it is asked for again."
+        "description": "`unidentified` names the participants whose card on Hugging Face has not come (`reading`, `no_answer` or `no_page`), and when it is asked for again."
       }
     },
     "/api/nominations/save": {
@@ -20910,7 +20915,7 @@
       "post": {
         "operationId": "post_api_nominations_judges_finish",
         "summary": "End a round without the judges who are not done",
-        "description": "`done` is how many judges were done when the administrator was asked. With more of them by now nothing is changed (409, `judgesSince`).",
+        "description": "`done` is how many judges were done when the administrator was asked. With more of them by now nothing is changed (409, `judgesSince`). `until` is the end of the round the administrator was asked about. Where another round is on by now nothing is changed (409, `judgesAnew`).",
         "tags": [
           "benchmarks"
         ],
@@ -20931,11 +20936,16 @@
                     "type": "integer",
                     "minimum": 0,
                     "description": "How many judges are done, as whoever ends the round was told of it: the `done` of the round."
+                  },
+                  "until": {
+                    "type": "integer",
+                    "description": "Which round it is, by its end: the `until` of the round as whoever ends the round was told of it."
                   }
                 },
                 "required": [
                   "nomination",
-                  "done"
+                  "done",
+                  "until"
                 ],
                 "additionalProperties": false
               }
@@ -20944,7 +20954,7 @@
         },
         "responses": {
           "200": {
-            "description": "The scores of whoever is done count, the keys of the others are dead. 409 when no round is on or nobody is done, and when more judges are done by now than `done` says (key judgesSince, the number in `n`): nothing is changed then.",
+            "description": "The scores of whoever is done count, the keys of the others are dead. 409 when no round is on or nobody is done, and when more judges are done by now than `done` says (key judgesSince, the number in `n`), or the round is another one than `until` says (key judgesAnew): nothing is changed then.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20971,6 +20981,7 @@
       "post": {
         "operationId": "post_api_nominations_judges_revoke",
         "summary": "Take the keys back and drop the round with its scores",
+        "description": "`until` is the end of the round the administrator was asked about. Where another round is on by now nothing is changed (409, `judgesAnew`).",
         "tags": [
           "benchmarks"
         ],
@@ -20991,11 +21002,16 @@
                     "type": "integer",
                     "minimum": 0,
                     "description": "How many judges are done, as whoever takes the keys back was told of it: the `done` of the round."
+                  },
+                  "until": {
+                    "type": "integer",
+                    "description": "Which round it is, by its end: the `until` of the round as whoever takes the keys back was told of it."
                   }
                 },
                 "required": [
                   "nomination",
-                  "done"
+                  "done",
+                  "until"
                 ],
                 "additionalProperties": false
               }
@@ -21004,7 +21020,7 @@
         },
         "responses": {
           "200": {
-            "description": "Every key of the round is dead and its answers wait again. The scores of the rounds before are as they were. 409 when there is no round whose names are closed, and when more judges are done by now than `done` says (key judgesSince, the number in `n`): nothing is changed then.",
+            "description": "Every key of the round is dead and its answers wait again. The scores of the rounds before are as they were. 409 when there is no round whose names are closed, and when more judges are done by now than `done` says (key judgesSince, the number in `n`), or the round is another one than `until` says (key judgesAnew): nothing is changed then.",
             "content": {
               "application/json": {
                 "schema": {
@@ -21686,12 +21702,13 @@
                       "properties": {
                         "participants": {
                           "type": "object",
-                          "description": "Participant ID to what became of the card: it is being read, or it did not come.",
+                          "description": "Participant ID to what became of the card: it is being read, Hugging Face did not answer, or it said that there is no such page or that the page is closed.",
                           "additionalProperties": {
                             "type": "string",
                             "enum": [
                               "reading",
-                              "no_answer"
+                              "no_answer",
+                              "no_page"
                             ]
                           }
                         },
@@ -21700,7 +21717,7 @@
                             "number",
                             "null"
                           ],
-                          "description": "Unix seconds from which this request has the first of the cards that did not come asked for again. Null when none did not come."
+                          "description": "Unix seconds from which this request has the first of the cards that did not come asked for again. Null when none did not come. Of a card with no page nothing is said here: it is asked for again after 12 hours, as one that was read, and at once with another Hugging Face token."
                         }
                       }
                     },

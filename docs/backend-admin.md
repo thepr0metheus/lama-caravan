@@ -1383,7 +1383,24 @@ the edit `revision`. Use the history entry's `id` for undo. A failed question le
 An entry of one participant names it, and `count` says how many marks the entry holds. One of several says besides how many participants (`people`)
 and how many tasks (`tasks`) it was of (`Change::join_check`, #779). An older entry has `count` alone, which is neither of the two.
 The check moves on to the next participant after three consecutive failures to answer. The page reports
-`check.skipped` and `check.offers[participant].missed`, counts by reason. A restart ends an interrupted run with `restarted`. A scheduled run retains its queue.
+`check.skipped` and `check.offers[participant].missed`, counts by reason. A run whose program fell ends as `restarted`. After an update it goes on (#790, below). A scheduled run retains its queue.
+
+**Which build is asked (#787).** `Plan::offer` takes the build whose version the page names of the participant, for a mark is compared with that version. Where no such build is
+left it takes another one, and the mark brings the version of the build that answered. A window stands open for a while: whom it offered and nobody can ask any more is refused
+by the word the page has over such a participant (`Plan::refused`), and a check that another one replaced meanwhile by `nomCheckChanged`.
+
+**A check across a release (#790).** The program that leaves for a new release writes `check.handed`, the number of the check at work (`Checks::handing_over`, both ways out in
+`release_watch.rs`). It writes no mark after that. The next program takes the sign off the file before anything else (`Checks::recover`) and goes on with that check: the same
+number, queue and marks, and first the task that has no mark yet. A check of the night still stops at seven. Until the machines of the check have reported, nothing is asked and
+the page says so (`check.resuming`). The switch hears a machine sooner than the check names its model: meanwhile a run with a check's passes keeps its card, and leaves it only for
+a request that waits (`unwanted` in `wish_turn.rs`). Once the check is over the models from before it come back as ever.
+
+- A program that ended in any other way left no sign: the check may have been what it fell over. The run ends as `restarted` and the models go back. A container that is stopped
+  leaves none either.
+- The sign is for one program and one check. The next program finds none, and a sign with another number is a leftover. A file of a release before has none.
+- Where the file cannot be written, as on a full disk, no check is at work until it can.
+- A program that has just started knows neither its machines nor the list of the models. A night that is due waits for the first report of every machine that is not silent and
+  reads the list first (`Seats::all_known`, `ModelList::whole`): it would find nobody to ask, and the night would be over with that.
 
 The local window opens at 02:00 and closes at 07:00. Daily runs select each participant’s own missing marks,
 including tasks marked `skip`. A mark entered while a daily task waits removes that task from the queue.
@@ -1413,8 +1430,11 @@ The group grants a temporary run only while live requests allow it. Once release
 
 **How long a check takes (#784).** `Plan::time` counts it for the bar, the window and the nightly switch. A task takes the participant's mean time of an answer and the pause after it,
 or 45 seconds in all where nobody has timed the participant. The time of an answer that waits for judges is not counted. The start of a model is added once per participant,
-where the last start of the build was measured (`CellView::start_seconds`), and not for the participant at work. The group's least time on the card
-is not counted: a model that answered somebody a moment ago keeps the card for `sliceMinutes`, and the bar says the same figure until the check gets it.
+where the last start of the build was measured (`CellView::start_seconds`).
+
+The bar knows more of the model that is asked now: in how many seconds it may be asked (`GroupView::check_begins_in`, #787). That is nothing where it stands on its card. Else it is
+its start, and before it the rest of the pause of those who have the card: a model that answered somebody a moment ago keeps it for `sliceMinutes`. The rule is the one the switch
+goes by, asked for its moment. What nobody knows is not added: how long an answer under way takes, whom a silent proxy serves, a change of models under way.
 
 | Field of `check` | What it says |
 |---|---|
@@ -1465,9 +1485,13 @@ the pass asks for the card or still comes to it, and `no_answer` after that. `ag
 them asked for again: ten minutes after it was asked for. The words of the failure stand in the log alone. A participant that never has outside
 scores (hidden, built in, a changed model) is not among them.
 
+A page that Hugging Face does not show is an answer, and no silence (#787): 401, 403 and 404 give the word `no_page` (`HubAccess::no_page`). Such a card is asked for again after
+12 hours, as one that was read, and `again` says nothing of it. Another token may open the page: once one is saved, whatever never came is asked for at once
+(`CardMemory::forget`), and a refusal that was on its way to the token of before counts for nobody. A card that came before its page was closed stays.
+
 **Refresh.** `benchmarks/nominations.rs` queues LiveBench, WebDev Arena, Kodus and the shared Artificial Analysis
 model list. `attempt.rs` gives each successful reading 12 hours and each failure a ten-minute pause. The previous
-numbers keep their date after failure. Missing columns have their own error. The page polls while any source or
+numbers keep their date after failure. A reading dated later than now was made while the clock ran ahead: its age is not known, and it is read again at once (#787). Missing columns have their own error. The page polls while any source or
 card is loading. It looks once more at the time `unidentified` names, and ten minutes after it heard that a source failed.
 External scores never contribute to the local totals.
 
@@ -1609,6 +1633,8 @@ Nothing but its forgotten password takes it out of the file: with a copy of its 
 its scores into the book once, however many windows open it: an answer that has a line of this round, or of a later one, stays as it is
 (`Change::together`). The number of a new round is above every number the book speaks of. `revoke` and `finish` say how many judges were done when the
 owner was asked (`done`): with more of them by now nothing is changed, and the refusal (`judgesSince`) tells the new number (`Refused::since`).
+They say too which round the question was about, by its end (`until`, #787). A question left in one window ends no round that was given in another: the refusal
+is `judgesAnew`, and so is that of a round that is over. A request without `until` comes from a page of a release before, and is refused as such.
 Before `finish` the owner was told whom it leaves out and how many scores go. With one more judge done that is another list, so the page asks again.
 
 **What a round takes away.** `again` puts new scores in the place of the old ones. An answer it does not deal, for its text is gone or its participant is
@@ -3443,12 +3469,27 @@ whatever stood on a card, a check's run too, and the row of the build reads its 
 A report sampled before the machine was asked for such a run may come after it, as late as a minute from a machine that hangs, and it names the run of
 before. It must not take the record away: the run with a check's number would answer everybody. So the record keeps those processes, as the record of runs has
 them, and the fall said last (`Before`, the field `before`), and for 80 s after the asking a report is read without them. The process that fell and whose place
-the machine's watchdog gave to another is one of them from then on, and the 80 s go anew from the start of that other one (`VariantRun::is_young`).
+the machine's watchdog gave to another is one of them from then on, and the 80 s go anew from the start of that other one, or from the first word of it where
+the machine does not say when it began (`VariantRun::is_young`, `namedAt`).
 
 Another process may come in the place of the one named first in that time, and no watchdog put it there: a run of before that nobody had named was said late, or
 the machine rebooted and brought the build up by its saved line. Nothing tells one from the other. So the record goes over to that process and says so (`unsure`):
 with how many passes it runs nobody can say. Its entry stays held and its check asks it nothing, the group stops it, and starts it anew while the check still
 asks for it. An unsure run is over with its stop alone, however long that takes, and both processes are runs of before from then on.
+
+A scout of 2.93.0 says how long its machine is up (`uptimeSec`, #787). A machine that booted after the asking has no run of the check, so whatever it names of the
+build then is unsure: the first process it names, where it rebooted before it had named the check's, and a start or a fall by the saved line. It is unsure and
+not over, for a late report puts the boot later than it was: the price is one start more. The fall of such a run is no word on the check's one: the group asks
+the machine for its whole report before it says so (`OnDemandSwitch::is_of_a_boot`), and gives the card anew. No page names a number of passes of an unsure run:
+`check` is `{passes: null, unsure: true}` of it (`Wishes::said_of_run`), and `{passes: null}` alone is a run by the saved line, which serves everybody.
+
+Until the first report after a boot the caravan has the word of before, and that names the check's run. So a check goes by no such word. After an answer of a run
+with its own number, and after every question that failed, it asks the machine what runs there (`Seats::hears`), and writes a mark only if three things hold. By
+that word the run is the one the check asked for (`GroupView::stands_for_check`): a pass of the groups may have read the word of before, and gives the model its
+place at its end, when it has waited for whatever it asked of the machines. The passes still give the check that model. And no pass took the model away since the
+question (`Wishes::sits`): the run asked for may stand in that place again before the check looks, and what came of the question was the other's. A machine that
+does not answer is waited for, for as long as the check may go on. The question that failed with it is asked once more: the machine went away, and the model did
+not refuse. An answer of the build as it is saved needs no such word, for that line brings the same run up after a boot.
 
 A report sampled before the stop of such a run may come after it, when the slot keeps no record any more. So the machine's record keeps, in the place of the
 run, whose it was (`StoppedRun`, the node's `checkStopped`): a report of the next minute that names that process, or a fall while the machine was asked for no

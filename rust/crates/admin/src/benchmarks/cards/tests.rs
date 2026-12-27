@@ -107,6 +107,42 @@ fn a_card_that_did_not_come_is_no_card_without_a_label() {
     assert_eq!(of_packer(&stand), Some(packed));
 }
 
+/// The page was closed after its card had come once: what the card said stays, and the hub's answer stands twelve hours. An answer to a question of the token
+/// before is nobody's: the page may be open to the one that came since (#787).
+#[test]
+fn a_page_closed_since_keeps_its_card_and_a_late_refusal_is_of_no_other_token() {
+    let clock = HandClock::at(100_000);
+    let (closed, speaks) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(true)));
+    let shut = Arc::clone(&closed);
+    let hub = Stand::silent("", &speaks, move |_| {
+        if shut.load(Ordering::SeqCst) {
+            StandIn::answer("403 Forbidden", "", b"{}")
+        } else {
+            StandIn::answer("200 OK", "", PLAIN)
+        }
+    });
+    let stand = Stand::with_clock("cards-closed", &["Otter/packer", "Heron/packer"], hub, no_sites(), clock.clone());
+    let models = ours(&stand);
+    let (kept, late) = (&models[..1], &models[1..]);
+    let read = |those: &[OurModel]| CardPass { app: &stand.app, pace: Pace::OWN }.read(those);
+    read(kept);
+    closed.store(true, Ordering::SeqCst);
+    clock.pass(12 * 3600 + 1);
+    read(kept);
+    clock.pass(12 * 3600);
+    read(kept);
+    assert_eq!(stand.hub.targets().len(), 2, "the refusal stands as long as a card");
+    assert_eq!(stand.app.bench_page.cards.said().len(), 1, "and takes nothing away");
+    speaks.store(false, Ordering::SeqCst);
+    std::thread::scope(|scope| {
+        scope.spawn(|| read(late));
+        Stand::until("the question is out", || stand.hub.targets().len() == 3);
+        stand.app.bench_page.cards.forget();
+        speaks.store(true, Ordering::SeqCst);
+    });
+    assert!(CardPass::due(&stand.app, late, stand.app.now()), "it is asked for with the token there is now");
+}
+
 #[test]
 fn a_silent_hub_holds_a_pass_up_no_longer_than_its_time_however_many_models_wait() {
     let speaks = Arc::new(AtomicBool::new(false));
@@ -164,7 +200,7 @@ fn nominations_wait_for_every_card_even_after_the_file_left_the_library() {
         } else if head.contains("packer/") {
             "base_model:quantized:acme/Otter"
         } else if head.contains("lost/") {
-            return Stand::nothing(head);
+            return Stand::broken(head);
         } else {
             return StandIn::answer("200 OK", "", PLAIN);
         };
@@ -223,7 +259,7 @@ fn nominations_keep_the_last_card_during_a_refresh_and_after_failure() {
         if head.contains("acme/") && first.swap(false, Ordering::SeqCst) {
             StandIn::answer("200 OK", "", PLAIN)
         } else {
-            Stand::nothing(head)
+            Stand::broken(head)
         }
     });
     let sites = Stand::sites(vec![("table.csv ", "model,coding\nOtter,8\n".to_string())]);

@@ -134,7 +134,7 @@ impl OnDemandSwitch<'_> {
                     // A check gives way to everybody who works with the models, however long the one that answers has had the card.
                     first || waiting.for_check() || now - *since < stay.slice
                 } else {
-                    !stay.paused(said.last_done, *since, now)
+                    stay.quiet_at(said.last_done, *since) > now
                 };
                 if keeps || (!pair && said.running > 0) {
                     continue;

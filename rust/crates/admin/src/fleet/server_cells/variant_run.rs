@@ -4,7 +4,9 @@
 //!
 //! The record speaks of one run and not of the build. The first report that names the run binds it to the process, and it goes with that process: a
 //! machine that rebooted brings the build up by its saved line, and nobody takes that run for a check's. A process that came in the place of one that
-//! fell is the same run: the watchdog of a machine whose controller did not answer runs the line it ran.
+//! fell is the same run: the watchdog of a machine whose controller did not answer runs the line it ran. A machine that booted after the asking has no such
+//! run, whether it had named one or not, and whether the one it names stands or fell (#787). It is `unsure`, below, and not over: a report that is late
+//! puts the boot later than it was.
 //!
 //! The first reports after the asking may be older than it, as late as a machine that hangs sends them, and name the run of before (`Before`). The first
 //! ones after a fall may name the process that fell. They are read without that word. Another process than the one named first is told from it by nothing
@@ -82,7 +84,9 @@ pub(crate) struct VariantRun {
     before: Before,
     /// Its process; none until a report names one.
     process: Option<Named>,
-    /// Whether that is not the first one named, and no watchdog put it there: with how many passes it runs nobody can say.
+    /// When a report named that one first: a machine may not say when it began.
+    named_at: Option<i64>,
+    /// Whether that is not the first one named, and no watchdog put it there, or the machine booted since: with how many passes it runs nobody can say.
     pub(crate) unsure: bool,
     /// Since when no report names it; none while one does.
     missed: Option<i64>,
@@ -107,6 +111,7 @@ impl VariantRun {
             at: number("at")?,
             before: Before::kept(said),
             process: Named::kept(said),
+            named_at: number("namedAt"),
             unsure: Coerce::truthy(said.get("unsure")),
             missed: number("missedAt"),
         })
@@ -126,6 +131,7 @@ impl VariantRun {
         let mut said =
             json!({"passes": self.run.marker(), "at": self.at, "missedAt": self.missed, Before::FIELD: self.before.json()});
         Coerce::extend(&mut said, &Named::json(self.process.as_ref()));
+        Coerce::put(&mut said, "namedAt", json!(self.named_at));
         Coerce::put(&mut said, "unsure", json!(self.unsure));
         said
     }
@@ -161,7 +167,8 @@ impl VariantRun {
         run: CheckRun,
         ask: impl FnOnce() -> Result<Value, Unmet>,
     ) -> Result<Value, AppError> {
-        let run = Self { run, at: app.now_whole(), before: Before::now(app, cell), process: None, unsure: false, missed: None };
+        let (at, before) = (app.now_whole(), Before::now(app, cell));
+        let run = Self { run, at, before, process: None, named_at: None, unsure: false, missed: None };
         let kept = Self::put(app, cell, Some(run));
         if let Err(error) = app.admin.save() {
             Self::put(app, cell, kept);
@@ -252,10 +259,22 @@ impl VariantRun {
         }
     }
 
-    /// Follows the runs with other passes of machine `host` by its `report`, heard at `now` after `previous`: those it names are marked in it, and
-    /// the record of a run that is over goes.
-    pub(crate) fn follow(topology: &mut Topology, host: &str, (previous, report): (&Value, &mut Value), now: i64) {
+    /// When the machine that sent `said`, heard at `now`, booted, by this controller's clock: later than it did where the report is late. None where its scout
+    /// does not say how long it is up (before 2.93.0).
+    fn booted(said: &Value, now: i64) -> Option<i64> {
+        said.get("uptimeSec").and_then(Value::as_i64).map(|up| now - up)
+    }
+
+    /// Follows the runs with other passes of machine `host` by its `report`, read out of what it sent, `said`, and heard at `now` after `previous`: those it
+    /// names are marked in it, and the record of a run that is over goes.
+    pub(crate) fn follow(
+        topology: &mut Topology,
+        host: &str,
+        (previous, report): (&Value, &mut Value),
+        (said, now): (&Value, i64),
+    ) {
         StoppedRun::sift(previous, report, now);
+        let booted = Self::booted(said, now);
         let host = HostIds::canonical(host);
         let here = |slot: &Value| Self::host_of(slot) == host;
         let runs = topology.slots().iter().filter(|(_, slot)| here(slot));
@@ -267,7 +286,7 @@ impl VariantRun {
                 AssemblyRuns::say(report, &cell, before);
                 continue;
             }
-            let (is, named) = was.heard(before, node, now);
+            let (is, named) = was.heard((before, node), booted, now);
             if named {
                 Self::mark(report, &cell, was.run);
             }
@@ -279,17 +298,21 @@ impl VariantRun {
         }
     }
 
-    /// The record once a report, heard at `now`, says `node` of its cell, and `before` was said of it by the one before; none where the run is over.
-    /// And whether `node` is of this run.
-    fn heard(&self, before: Option<&Value>, node: Option<&Value>, now: i64) -> (Option<Self>, bool) {
+    /// The record once a report, heard at `now` from a machine that booted at `booted`, says `node` of its cell, and `before` was said of it by the one before;
+    /// none where the run is over. And whether `node` is of this run.
+    fn heard(&self, (before, node): (Option<&Value>, Option<&Value>), booted: Option<i64>, now: i64) -> (Option<Self>, bool) {
         let ours = node.filter(|node| self.is_run(before, node, now));
         if let Some(node) = ours {
             // One that fell, or is brought back and has no process yet, is known by the process it had.
             let process = Named::of(node).or(self.process);
             let mut run = Self { process, missed: None, ..self.clone() };
-            if let Some(was) = self.process.filter(|was| process.is_some_and(|is| !was.is(&is))) {
-                run.unsure |= AssemblyRuns::falls(node) <= 0;
-                run.before.add(was);
+            run.unsure |= booted.is_some_and(|at| at > self.at);
+            if process.is_some_and(|is| self.process.is_none_or(|was| !was.is(&is))) {
+                run.named_at = Some(now);
+                if let Some(was) = self.process {
+                    run.unsure |= AssemblyRuns::falls(node) <= 0;
+                    run.before.add(was);
+                }
             }
             return (Some(run), true);
         }
@@ -304,9 +327,9 @@ impl VariantRun {
     }
 
     /// Whether a report heard at `now` may be of before this run, or of before its process: its watchdog puts another there however long after the asking,
-    /// and the one that fell may be named still. A machine that does not say when a process began leaves the asking alone to go by.
+    /// and the one that fell may be named still. Of a machine that does not say when a process began, its first word of that one is gone by.
     fn is_young(&self, now: i64) -> bool {
-        let began = self.process.and_then(|named| named.from).unwrap_or(self.at);
+        let began = self.process.and_then(|named| named.from).or(self.named_at).unwrap_or(self.at);
         now <= began.max(self.at) + Self::YOUNG_SECONDS
     }
 

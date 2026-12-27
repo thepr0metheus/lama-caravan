@@ -192,15 +192,20 @@ export class NominationsPage {
   /** How much is left blank over the rows, see `paint`. */
   get blank() { return parseFloat(this.root.style.paddingTop) || 0; }
 
+  /** Whether something of what stands from the top of `first` to the bottom of `last` is on the screen. */
+  seen(first, last = first) { return last.getBoundingClientRect().bottom > this.covered && first.getBoundingClientRect().top < window.innerHeight; }
+
   /** What keeps its place on the screen while the page draws itself: the first of these that is there afterwards. The open task, or the participant whose answer is open, while that is seen;
-   *  then the head of the open row, else of the first row that is seen where the page is scrolled or has something blank over them. */
+   *  then the head of the open row, while something of the row is, for a reader is in it. Else the head of the first row that is seen, where the page is scrolled or has something blank over them. */
   held() {
     const tasks = this.part === "tasks", read = tasks ? { do:"task", value:this.task } : { do:"mark", value:this.mark }, line = this.line(read);
     // A task holds its text, and an answer stands under the line of its participant.
-    const box = (tasks ? line : line?.nextElementSibling)?.getBoundingClientRect();
-    const seen = !this.open && (window.scrollY || this.blank) ? [...this.root.querySelectorAll(".nm-row")].find(row => row.getBoundingClientRect().bottom > 0) : null;
-    const head = { do:"open", value:seen?.dataset.tId ?? this.open };
-    return box && box.bottom > this.covered && box.top < window.innerHeight ? [read,head] : [head];
+    const box = tasks ? line : line?.nextElementSibling, rows = [...this.root.querySelectorAll(".nm-row")];
+    // An open row ends with a blank band: whoever has only that on the screen reads the row under it.
+    const shown = row => this.seen(row,row.querySelector(".nm-detail")?.lastElementChild ?? row);
+    const row = rows.find(one => one.dataset.tId === this.open && shown(one)) ?? (window.scrollY || this.blank ? rows.find(shown) : null);
+    const head = { do:"open", value:row?.dataset.tId ?? "" };
+    return box && this.seen(box) ? [read,head] : [head];
   }
 
   /** Where the line of `key` is to stand on the screen, none where it is not there. A browser goes by whole points, so what was held stands a part of one beside its place. It is taken for

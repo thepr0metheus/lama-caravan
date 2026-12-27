@@ -558,6 +558,52 @@ fn checks_choose_a_saved_build_before_a_temporary_launch() {
     assert_eq!(offer(&builds)["reason"], "variant");
 }
 
+/// Two builds of one file on two versions of its engine are one participant. The page names the version of one of them and compares the marks with it, so its check
+/// goes to a build of that version, and to another one only where no such build can be asked (#787).
+#[test]
+fn a_check_goes_to_the_version_of_the_page_and_its_mark_is_not_outdated() -> Result<(), AppError> {
+    use super::checks::Plan;
+    let build = |cell: &str, version: &str| json!({"id":"p","file":"Blue","engine":"toy","passes":0,"cell":cell,"auto":true,"version":version});
+    let mut builds = json!({"first":build("first", "v1"),"second":build("second", "v2")});
+    let mut book = Book::initial();
+    book["tasks"]["t"] = json!({"id":"t","nomination":"code","text":"Print a tree","answer":"cedar"});
+    book["participants"]["p"] = builds["second"].clone();
+    book["results"]["p"]["t"] = json!({"mark":"no","version":"v0"});
+    let offer = |book: &Value, builds: &Value, can: bool| {
+        Plan::of(book, book, builds, &[], None, &|_, _| can).offers["p"]["cell"].clone()
+    };
+    let page = |book: &Value, builds: &Value| {
+        let page = Book::page(book, builds, false);
+        (page["participants"]["p"]["version"].clone(), page["scores"]["all"]["scores"][0]["stale"].clone())
+    };
+    assert_eq!(page(&book, &builds), (json!("v2"), json!(true)));
+    assert_eq!(offer(&book, &builds, true), "second", "the version of the page, and not the first of the two");
+    // With other passes on its line it goes by a start of the check's own, and its version goes before the line of the other one.
+    builds["second"]["passes"] = json!(2);
+    assert_eq!(offer(&book, &builds, true), "second");
+    assert_eq!(offer(&book, &builds, false), "first", "it takes no other number");
+    builds["second"]["passes"] = json!(0);
+    builds["second"]["checkRefusal"] = json!("logFile");
+    assert_eq!(offer(&book, &builds, true), "first", "it cannot be asked as it is");
+    builds["second"]["checkRefusal"] = Value::Null;
+    builds["second"]["auto"] = json!(false);
+    assert_eq!(offer(&book, &builds, true), "first", "it is in no group any more");
+    book["tasks"]["u"] = json!({"id":"u","nomination":"code","text":"Print a river","answer":"Ob"});
+    book["check"] = json!({"state":"running","done":0,"queue":[["p","t","first"],["p","u","first"]]});
+    let mut said = Value::Null;
+    for (done, task) in ["t", "u"].iter().enumerate() {
+        book["check"]["done"] = json!(done);
+        let body = json!({"revision":0,"participant":"p","results":[{"task":task,"mark":"yes","seconds":2}]});
+        said = Change::apply(&mut book, &builds, "checked", &body, Author::Operator("tester"), 123)?;
+        assert_eq!(page(&book, &builds), (json!("v1"), json!(false)), "{task}: the page names the version that answered");
+    }
+    book["check"] = json!({"state":"done"});
+    let undo = json!({"revision":0,"change":said["change"]["id"]});
+    Change::apply(&mut book, &builds, "undo", &undo, Author::Operator("tester"), 124)?;
+    assert_eq!(page(&book, &builds), (json!("v2"), json!(true)), "an undo brings back all of it");
+    Ok(())
+}
+
 #[test]
 fn checks_with_a_password_keep_the_reply_and_accept_a_task_for_judges() {
     use super::{
@@ -869,6 +915,57 @@ fn checks_mark_only_the_last_answer_as_replaced() -> Result<(), AppError> {
         assert!(answers.current(&book, "p", task));
     }
     Ok(())
+}
+
+/// A new release comes in the place of this program just as a mark is written (#790). A mark whose text is lost would have its task asked again, so the program leaves
+/// with both or with neither.
+#[test]
+fn a_check_is_handed_over_with_the_text_of_its_last_mark() {
+    use super::checks::{Checks, Reply};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+    let folder = crate::tests::TestFolder::new("handed-with-text");
+    let app = crate::tests::TestApp::over(&folder.path, &[]);
+    let builds = json!({"x":{"id":"p","cell":"x","auto":true,"file":"toy"}});
+    let answers = Answers::of(&app);
+    answers.make("A road beyond a small town").unwrap();
+    Book::edit(&app.nominations, |b| {
+        b["check"] = json!({"state":"running","number":1,"done":0,"user":"tester","queue":[["p","a","x"],["p","b","x"]]});
+        for task in ["a", "b"] {
+            b["tasks"][task] = json!({"id":task,"nomination":"code","text":"Write a poem","rule":"A rhyme"});
+        }
+        Ok(Value::Null)
+    })
+    .unwrap();
+    let read = || Book::read(&app.nominations).unwrap();
+    let record = |task: &str, meanwhile: &dyn Fn()| {
+        let reply = Reply { mark: "pending", seconds: 1., text: Some("A poem".into()) };
+        let keep = |text: &str| {
+            meanwhile();
+            answers.keep("p", task, text)
+        };
+        Checks::record(&app, &builds, "p", task, &read()["tasks"][task], reply, keep).unwrap();
+    };
+    // A third of a second: whoever does not wait for the other is long done by then.
+    let long = || std::thread::sleep(Duration::from_millis(300));
+    let (whole, left) = (AtomicBool::new(false), AtomicBool::new(false));
+    std::thread::scope(|threads| {
+        record("a", &|| {
+            threads.spawn(|| {
+                Checks::handing_over(&app, || {
+                    whole.store(answers.current(&read(), "p", "a"), Ordering::Release);
+                    threads.spawn(|| record("b", &|| ()));
+                    long();
+                    assert!(read()["results"]["p"]["b"].is_null(), "no mark is written as the program leaves");
+                    left.store(true, Ordering::Release);
+                });
+            });
+            long();
+            assert!(!left.load(Ordering::Acquire), "the program waits for the text");
+        });
+    });
+    assert!(whole.load(Ordering::Acquire));
+    assert_eq!(read()["check"]["handed"], 1);
 }
 
 /// The time of an answer that waits for judges is told with the names. The plan of a check says how long a participant takes, and it is no way around that.

@@ -181,12 +181,15 @@ impl Stand {
     }
 
     fn report_nodes(&self, nodes: Vec<Value>, used_gb: f64, free_mib: Option<f64>) {
-        let payload = json!({"host": {"id": "hotel", "name": "hotel"}, "gpus": [{"index": 0, "name": "NVIDIA GeForce RTX 5090",
+        FleetReads::of(&self.app).record(&Self::payload(nodes, used_gb, free_mib), false).unwrap();
+    }
+
+    fn payload(nodes: Vec<Value>, used_gb: f64, free_mib: Option<f64>) -> Value {
+        json!({"host": {"id": "hotel", "name": "hotel"}, "gpus": [{"index": 0, "name": "NVIDIA GeForce RTX 5090",
             "memoryTotalMiB": 32_607, "memoryFreeMiB": free_mib}],
             "cpu": {"ram": {"usedGb": used_gb, "totalGb": 64}}, "llamaNodes": nodes,
             // The fast disk this machine's group keeps its assemblies' files on (issue #303): a scout says its shelves in every report.
-            "modelCache": {"keep": 1, "work": {"dir": "/nvme/work", "chosen": true}}});
-        FleetReads::of(&self.app).record(&payload, false).unwrap();
+            "modelCache": {"keep": 1, "work": {"dir": "/nvme/work", "chosen": true}}})
     }
 
     /// Record a completed measurement for the current configuration: a run that answered, and took a MiB more of the card then than as it got ready.

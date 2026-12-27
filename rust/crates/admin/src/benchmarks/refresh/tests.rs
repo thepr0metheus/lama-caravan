@@ -91,6 +91,19 @@ fn what_was_never_read_is_read_at_the_first_opening_and_what_came_after_twelve_h
     assert_eq!(opened(&stand), BenchRefresh::ids().collect::<Vec<_>>());
 }
 
+/// The clock ran ahead as the page was opened, and somebody put it right since.
+#[test]
+fn what_is_dated_later_than_now_is_asked_of_the_sites_again_and_not_of_the_memory() {
+    let clock = HandClock::at(NOW);
+    let stand = Stand::with_clock("clock-put-back", &[], no_hub(), arena_alone(), clock.clone());
+    let all: Vec<_> = BenchRefresh::ids().collect();
+    let board = || hosts(&stand).iter().filter(|host| *host == "datasets-server.huggingface.co").count();
+    assert_eq!((opened(&stand), board()), (all.clone(), 1));
+    clock.put(-3 * 86_400);
+    assert_eq!((opened(&stand), board()), (all, 2), "the site itself, and not the page it gave by the other clock");
+    assert_eq!(state(&stand, "lmarena")["at"], json!(stand.app.now()));
+}
+
 #[test]
 fn numbers_of_a_packed_copy_come_to_the_page_that_opened_on_an_empty_memory() {
     // The hub is slower than the sources: were the names read after them, the page would look for the last time too early.

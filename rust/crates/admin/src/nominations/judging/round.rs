@@ -101,7 +101,8 @@ impl<'file> Round<'file> {
         self.0["judges"].as_array().into_iter().flatten().map(move |said| Seat { said, of })
     }
 
-    fn until(&self) -> i64 {
+    /// When its keys end. The page has this moment of the round it shows, and no two rounds of a category have the same one: an order to end a round names it by that.
+    pub(super) fn until(&self) -> i64 {
         // absent-ok: `whole` lets no round without its end in.
         self.0["until"].as_i64().unwrap_or(0)
     }

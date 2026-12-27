@@ -49,6 +49,13 @@ impl NominationJudgeRoutes {
         body.get("done").and_then(Value::as_u64).ok_or_else(|| Change::bad("done"))
     }
 
+    /// The end of the round the owner was asked about, which names it. A page of the program before this one says none: it does not know by itself which round it ends,
+    /// and is told to load anew.
+    fn until(body: &Value) -> Result<i64, AppError> {
+        let until = body.get("until").and_then(Value::as_i64);
+        until.ok_or_else(|| Change::bad("until").said("nominationStale", [] as [(&str, &str); 0]))
+    }
+
     fn give(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         Change::fields(&body, &["nomination", "kind", "judges", "own", "language", "password"])?;
         let (user, address) = (Self::user(app, h)?, EngineIdRoutes::caravan(h)?);
@@ -59,15 +66,15 @@ impl NominationJudgeRoutes {
     }
 
     fn finish(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        Change::fields(&body, &["nomination", "done"])?;
-        Judging::of(app).finish(Self::category(&body)?, Self::told(&body)?, app.now_whole())?;
+        Change::fields(&body, &["nomination", "done", "until"])?;
+        Judging::of(app).finish(Self::category(&body)?, Self::told(&body)?, Self::until(&body)?, app.now_whole())?;
         h.ok(&json!({"ok": true}));
         Ok(())
     }
 
     fn revoke(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        Change::fields(&body, &["nomination", "done"])?;
-        Judging::of(app).revoke(Self::category(&body)?, Self::told(&body)?, app.now_whole())?;
+        Change::fields(&body, &["nomination", "done", "until"])?;
+        Judging::of(app).revoke(Self::category(&body)?, Self::told(&body)?, Self::until(&body)?, app.now_whole())?;
         h.ok(&json!({"ok": true}));
         Ok(())
     }

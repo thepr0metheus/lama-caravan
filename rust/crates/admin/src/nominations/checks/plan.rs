@@ -111,10 +111,10 @@ impl Plan {
         }
     }
 
-    /// How many participants stand in `parts` and how long they take, in whole seconds: each its tasks, and the start of its model unless it is `at_work` already.
-    /// The window of the page adds up its choice from the same numbers of the offers.
-    fn time<'a>(&self, parts: impl Iterator<Item = (&'a str, usize, bool)>) -> Value {
-        let (mut people, mut seconds) = (0, 0.0);
+    /// How many participants stand in `parts` and how long they take after the first `ahead` seconds, in whole seconds: each its tasks, and the start of its model
+    /// unless it is `at_work` already. The window of the page adds up its choice from the same numbers of the offers.
+    fn time<'a>(&self, ahead: f64, parts: impl Iterator<Item = (&'a str, usize, bool)>) -> Value {
+        let (mut people, mut seconds) = (0, ahead);
         for (id, tasks, at_work) in parts {
             // absent-ok: nobody has measured this start, or the one at work cannot be asked any more and its tasks are to be passed over.
             let said = |key: &str| self.offers[id][key].as_f64().unwrap_or_default();
@@ -126,12 +126,13 @@ impl Plan {
 
     /// What the next nightly check has to ask.
     pub fn due(&self) -> Value {
-        self.time(self.missing.iter().map(|(id, tasks)| (id.as_str(), tasks.len(), false)))
+        self.time(0.0, self.missing.iter().map(|(id, tasks)| (id.as_str(), tasks.len(), false)))
     }
 
     /// What the check `run` has still to ask; null where it asks nothing more. A task that was taken off since is to be passed over, and so is whoever was
-    /// hidden or switched off: neither is counted, as in `due`. A nightly one that broke off in the morning keeps no queue, and asks what is new by then.
-    pub fn left(&self, run: &Value) -> Value {
+    /// hidden or switched off: neither is counted, as in `due`. A nightly one that broke off in the morning keeps no queue, and asks what is new by then. Its
+    /// model may be asked in `ahead` seconds, the start counted; none where the check has not asked for that model yet.
+    pub fn left(&self, run: &Value, ahead: Option<f64>) -> Value {
         let running = run["state"] == "running";
         if !running && run["state"] != "scheduled" {
             return Value::Null;
@@ -141,14 +142,16 @@ impl Plan {
         let asked = at.checked_sub(1).filter(|_| running).and_then(|before| queue.get(before)).map(|item| &item[0]);
         let rest = queue.get(at..).unwrap_or(&[]); // absent-ok: every item of the queue is behind.
         let people = rest.chunk_by(|a, b| a[0] == b[0]).enumerate();
-        self.time(people.filter_map(|(i, items)| {
+        let parts = people.filter_map(|(i, items)| {
             let person = &items.first()?[0];
-            let (id, at_work) = (person.as_str()?, i == 0 && asked == Some(person));
+            let (id, at_work) = (person.as_str()?, i == 0 && (ahead.is_some() || asked == Some(person)));
             let offer = &self.offers[id];
             let tasks = items.iter().filter(|item| self.tasks.iter().any(|task| item[1] == *task)).count();
             let goes = tasks > 0 && (at_work || offer["cell"].is_string() && offer["reason"].is_null());
             goes.then_some((id, tasks, at_work))
-        }))
+        });
+        // absent-ok: before the check asks for the model, its start alone is known.
+        self.time(ahead.unwrap_or_default(), parts)
     }
 
     pub fn fresh(&self) -> Vec<Value> {
@@ -165,9 +168,11 @@ impl Plan {
         looping && b["passChoices"].as_array().is_none_or(Vec::is_empty)
     }
 
+    /// The build that a check of participant `p` asks, or the word why none can be. One whose version the page names of it goes first: the mark is compared
+    /// with that version, and one of another version would be outdated the moment it came. Of two alike goes the one its own line starts as it is.
     pub(super) fn offer(p: &Value, builds: &Value, can: &dyn Fn(&Value, u64) -> bool) -> Value {
         let mut reason = "group";
-        let mut temporary = None;
+        let mut found = Vec::new();
         for b in Book::rows(builds).filter(|b| b["auto"] == true && Book::same_build(p, b)) {
             if let Some(word) = b["checkRefusal"].as_str() {
                 reason = word;
@@ -176,26 +181,35 @@ impl Plan {
             if reason == "group" {
                 reason = "variant";
             }
-            if !p["reasoning"].is_null() {
-                continue;
-            }
-            if p["passes"] == b["passes"] || Self::as_saved(p, b) {
-                return json!({"cell":b["cell"]});
-            }
-            if temporary.is_none()
-                && (p["passes"] == 0 || b["passChoices"].as_array().is_some_and(|choices| choices.contains(&p["passes"])))
-                && p["passes"].as_u64().is_some_and(|n| can(b, n))
-            {
-                temporary.get_or_insert(&b["cell"]);
+            let saved = p["passes"] == b["passes"] || Self::as_saved(p, b);
+            let takes = p["passes"] == 0 || b["passChoices"].as_array().is_some_and(|choices| choices.contains(&p["passes"]));
+            if p["reasoning"].is_null() && (saved || takes) {
+                found.push((b["version"] != p["version"], !saved, b));
             }
         }
-        temporary.map_or_else(|| json!({"reason":reason}), |cell| json!({"cell":cell}))
+        found.sort_by_key(|&(other, temporary, _)| (other, temporary));
+        let goes = |temporary: bool, b: &Value| !temporary || p["passes"].as_u64().is_some_and(|n| can(b, n));
+        let first = found.into_iter().find(|&(_, temporary, b)| goes(temporary, b));
+        first.map_or_else(|| json!({"reason":reason}), |(_, _, b)| json!({"cell":b["cell"]}))
     }
 
     fn ids<'a>(b: &'a Value, key: &str) -> Result<Vec<&'a str>, AppError> {
         let ids = b[key].as_array().filter(|l| !l.is_empty()).ok_or_else(|| Change::bad(key))?;
         let mut seen = HashSet::new();
         ids.iter().map(|v| v.as_str().filter(|id| seen.insert(*id)).ok_or_else(|| Change::bad(key))).collect()
+    }
+
+    /// Why a participant the window offered cannot be asked by now, by the word the page has over one like it (`NominationCheck`). One that is no longer there at
+    /// all left the page with its build.
+    fn refused(reason: &Value) -> AppError {
+        let key = match reason.as_str() {
+            Some("off") => "nomGroupOff",
+            Some("variant") => "nomNoVariant",
+            Some("logFile") => "nomOwnLog",
+            Some("quietScout") => "nomQuietScout",
+            _ => "nomNoGroup",
+        };
+        AppError::with_status("A participant cannot be asked now", 409).said(key, [] as [(&str, &str); 0])
     }
 
     pub fn selected(&self, book: &Value, b: &Value) -> Result<Vec<Value>, AppError> {
@@ -223,10 +237,9 @@ impl Plan {
             tasks
         };
         for id in Self::ids(b, "participants")? {
-            if !self.offers[id]["reason"].is_null() {
-                return Err(Change::bad("participant"));
-            }
-            let cell = self.offers[id]["cell"].as_str().ok_or_else(|| Change::bad("participant"))?;
+            let offer = &self.offers[id];
+            let cell =
+                offer["cell"].as_str().filter(|_| offer["reason"].is_null()).ok_or_else(|| Self::refused(&offer["reason"]))?;
             for task in &tasks {
                 let t = &book["tasks"][*task];
                 if !t["text"].is_string() || t["removed"] == true || (!t["answer"].is_string() && !t["rule"].is_string()) {

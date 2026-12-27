@@ -65,11 +65,12 @@ impl<K: Eq + Hash, V: Clone> TtlCache<K, V> {
         Self { ttl, data: Mutex::new(HashMap::new()) }
     }
 
-    /// What is held, while younger than `ttl` (the cache's own, when none is said).
+    /// What is held, while younger than `ttl` (the cache's own, when none is said). What was put later than `now` says that the clock was put
+    /// back since: nobody can say how old it is, and it is not given.
     pub fn get(&self, key: &K, now: f64, ttl: Option<f64>) -> Option<V> {
         let limit = ttl.unwrap_or(self.ttl);
         let data = self.data.lock().unwrap_or_else(PoisonError::into_inner);
-        data.get(key).filter(|(when, _)| now - when < limit).map(|(_, value)| value.clone())
+        data.get(key).filter(|(when, _)| (0.0..limit).contains(&(now - when))).map(|(_, value)| value.clone())
     }
 
     /// Holds a value.
@@ -363,6 +364,7 @@ mod tests {
         assert_eq!(cache.get(&"a", 104.0, None), Some(0));
         assert_eq!(cache.get(&"a", 105.0, None), None);
         assert_eq!(cache.get(&"a", 110.0, Some(20.0)), Some(0));
+        assert_eq!(cache.get(&"a", 99.0, None), None, "the clock was put back since: nobody can say how old it is");
     }
 
     #[test]

@@ -2,7 +2,8 @@
 //! the page's answer looks at what is kept and waits for nobody. What came outlives the controller (`kept.rs`).
 //!
 //! A silent hub costs the sources one pass at the most (`Pace`), whatever the number of the models. A card that did not come is no card
-//! without a label: only a successful read establishes a name, and retries respect the failure pause.
+//! without a label: only a successful read establishes a name, and retries respect the failure pause. A page that is not there, or is closed to the
+//! caravan's token, is the hub's answer: it stands as long as a card does (#787).
 
 use super::attempt::Attempt;
 use super::kept::KeptReadings;
@@ -10,6 +11,7 @@ use super::naming::Naming;
 use super::ours::OurModel;
 use crate::app::App;
 use crate::models::hf::{CardBase, HubBrowser};
+use crate::models::hub::HubAccess;
 use plumbing::Log;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::mpsc::{Sender, channel};
@@ -67,7 +69,7 @@ impl CardMemory {
         self.held().iter().filter_map(|(repo, card)| Some((repo.clone(), card.said.as_ref()?.base.clone()))).collect()
     }
 
-    /// How it stands with the question for each card that was asked for and never came.
+    /// How it stands with the question for each card that was asked for and never came. One that did come back brought the word that there is no page.
     pub(super) fn unsaid(&self) -> HashMap<String, Question> {
         self.held().iter().filter(|(_, card)| card.said.is_none()).map(|(repo, card)| (repo.clone(), card.question)).collect()
     }
@@ -103,6 +105,21 @@ impl CardMemory {
     fn failed(&self, repo: &str) {
         if let Some(card) = self.held().get_mut(repo) {
             card.question.out = false;
+        }
+    }
+
+    /// The question came back with the hub's word that it has no such page, or keeps it closed for the token it was asked with. That of a question
+    /// `forget` has put away since is nobody's.
+    fn no_page(&self, repo: &str, now: f64) {
+        if let Some(card) = self.held().get_mut(repo).filter(|card| card.question.out) {
+            card.question = Question { last: Attempt::Came(now), out: false };
+        }
+    }
+
+    /// The caravan has another token for the hub, which may show it what the one before was not shown: whatever did not come is asked for again at once.
+    pub(crate) fn forget(&self) {
+        for card in self.held().values_mut().filter(|card| card.said.is_none()) {
+            card.question = Question::default();
         }
     }
 
@@ -217,10 +234,14 @@ impl CardPass<'_> {
                         KeptReadings::of(app).save();
                     }
                 }
-                Err(words) => {
-                    cards.failed(&repo);
+                Err(error) => {
+                    if HubAccess::no_page(&error) {
+                        cards.no_page(&repo, app.now());
+                    } else {
+                        cards.failed(&repo);
+                    }
                     // The pass is over and hears no more: the words are nobody's then.
-                    drop(tell.send(format!("{repo}: {words}")));
+                    drop(tell.send(format!("{repo}: {error}")));
                 }
             }
         }

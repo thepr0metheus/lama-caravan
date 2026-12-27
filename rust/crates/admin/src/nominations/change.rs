@@ -301,6 +301,27 @@ impl<'a> Change<'a> {
             .ok_or_else(|| Self::bad("testedAt"))
     }
 
+    /// The version participant `p` answered on, and its build from now on. The page names the version of that build and compares the marks with it, so one that
+    /// answered a check on another version takes its place.
+    fn answered_by(&self, b: &Value, p: &Value, checked: bool) -> Result<(Value, Value), AppError> {
+        if checked {
+            // One participant may have several matching builds. Only the one in the queue answered.
+            let item = super::checks::Checks::current(&self.book["check"]).ok_or_else(Book::unavailable)?;
+            let cell = item[2].as_str().ok_or_else(Book::unavailable)?;
+            let version = self.builds[cell]["version"].clone();
+            let cell = if version == p["version"] { p["cell"].clone() } else { json!(cell) };
+            return Ok((version, cell));
+        }
+        if b.get("version").is_none() {
+            return Ok((p["version"].clone(), p["cell"].clone()));
+        }
+        let version = Self::word(b, "version", EngineFolder::MOST)?;
+        if !EngineFolder::holds(version) {
+            return Err(Self::bad("version"));
+        }
+        Ok((json!(version), p["cell"].clone()))
+    }
+
     fn results(&mut self, b: &Value, checked: bool) -> Result<(), AppError> {
         Self::fields(b, &["revision", "participant", "version", "testedAt", "results"])?;
         let day = self.tested_at(b)?;
@@ -310,20 +331,7 @@ impl<'a> Change<'a> {
         if p.is_null() || (self.agent && p["hidden"] == true) {
             return Err(Self::bad("participant"));
         }
-        let version = if checked {
-            // One participant may have several matching builds. Only the one in the queue answered.
-            let item = super::checks::Checks::current(&self.book["check"]).ok_or_else(Book::unavailable)?;
-            let cell = item[2].as_str().ok_or_else(Book::unavailable)?;
-            self.builds[cell]["version"].clone()
-        } else if b.get("version").is_some() {
-            let version = Self::word(b, "version", EngineFolder::MOST)?;
-            if !EngineFolder::holds(version) {
-                return Err(Self::bad("version"));
-            }
-            json!(version)
-        } else {
-            p["version"].clone()
-        };
+        let (version, cell) = self.answered_by(b, p, checked)?;
         let items = Self::list(b, "results")?;
         if items.is_empty() {
             return Err(Self::bad("results"));
@@ -353,8 +361,11 @@ impl<'a> Change<'a> {
             })();
             checked.map_err(|e| Self::item(i, e))?;
         }
-        if self.book["participants"][id].is_null() {
-            self.put("participants", id, p.clone())?
+        let stored = &self.book["participants"][id];
+        if stored.is_null() || cell != p["cell"] {
+            let mut person = if stored.is_null() { p.clone() } else { stored.clone() };
+            person["cell"] = cell;
+            self.put("participants", id, person)?
         }
         self.entry["count"] = json!(items.len());
         self.entry["participant"] = json!(id);

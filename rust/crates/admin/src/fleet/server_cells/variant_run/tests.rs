@@ -45,12 +45,21 @@ fn stopped(app: &App) {
 
 /// A report of the machine that says `node` of the cell, or does not name it: the passes that node is marked with, and whether the slot keeps the run.
 fn heard(app: &App, node: Option<&Value>) -> (Option<u32>, bool) {
+    heard_up_for(app, None, node)
+}
+
+/// The same of a machine that says for how many seconds it is up itself.
+fn heard_up_for(app: &App, seconds: Option<i64>, node: Option<&Value>) -> (Option<u32>, bool) {
     let mut node = node.cloned();
     if let Some(node) = &mut node {
         Coerce::put(node, "id", json!(CELL));
     }
     let nodes: Vec<Value> = node.into_iter().collect();
-    FleetReads::of(app).record(&json!({"host": {"id": "box", "name": "box"}, "llamaNodes": nodes}), false).unwrap();
+    let mut said = json!({"host": {"id": "box", "name": "box"}, "llamaNodes": nodes});
+    if let Some(seconds) = seconds {
+        Coerce::put(&mut said, "uptimeSec", json!(seconds));
+    }
+    FleetReads::of(app).record(&said, false).unwrap();
     says(app)
 }
 
@@ -282,6 +291,60 @@ fn a_record_that_goes_over_to_another_process_is_unsure_until_the_stop() {
             assert!(!up, "{way}: a late word of {node}");
         }
     }
+}
+
+/// Issue #787: a machine that booted after it was asked for a run with a check's passes has no such run, whatever it names of the build. It brought the build up by
+/// its saved line, whether it had named the check's run before or not. Each row says, after so many seconds, for how long the machine is up, what it says of the
+/// cell, and whether anybody is unsure of the run then.
+#[test]
+fn a_run_of_a_machine_that_booted_after_the_asking_is_unsure() {
+    type Row = (u64, Option<i64>, Value, bool);
+    let first = || (5, Some(900), up(42, 4), false);
+    let loading = json!({"running": false, "phase": "downloading"});
+    let ways: Vec<(&str, Vec<Row>)> = vec![
+        ("nobody had named one", vec![(60, Some(20), up(977, 5), true), (5, Some(25), up(977, 10), true)]),
+        ("and it fell by its saved line", vec![(60, Some(20), fell("t1"), true)]),
+        ("its files come first", vec![first(), (60, Some(20), loading, true)]),
+        ("it fell, and its watchdog began it again", vec![first(), (60, Some(20), again(978, 1), true)]),
+        ("the number came again within a minute", vec![first(), (40, Some(20), up(42, 5), true)]),
+        ("a boot of the second before the asking", vec![(5, Some(5), up(42, 4), false), (60, Some(65), up(42, 64), false)]),
+        ("a scout that does not say it", vec![(60, None, up(977, 5), false)]),
+        ("a boot before the asking, said late", vec![(9, Some(5), up(42, 1), true)]),
+    ];
+    for (at, (way, rows)) in ways.into_iter().enumerate() {
+        let (_folder, app, clock) = fleet(&format!("booted-{at}"));
+        asked(&app);
+        for (seconds, booted, node, unsure) in rows {
+            clock.pass(seconds);
+            assert_eq!(heard_up_for(&app, booted, Some(&node)), (Some(3), true), "{way}: {node}");
+            assert_eq!(VariantRun::kept(&slot(&app)).unwrap().unsure, unsure, "{way}: {node}");
+        }
+    }
+}
+
+/// Issue #787: a machine may not say when a process began. Its watchdog puts another in the place of the one that fell five minutes after the asking, and a report
+/// that comes 20 s late names the one that fell: the time in which a report may be late goes by the first word of the new one.
+#[test]
+fn a_late_report_of_a_machine_that_says_no_start_leaves_the_record_with_its_run() {
+    let (_folder, app, clock) = fleet("no-start");
+    let numbered = |pid: i64| json!({"running": true, "phase": "running", "pid": pid});
+    let mut again = numbered(43);
+    Coerce::put(&mut again, "crash", json!({"count": 1, "at": "t1", "reason": "exit code 3", "failedInRow": 1}));
+    asked(&app);
+    for (seconds, node, process) in
+        [(5, numbered(42), 42), (295, numbered(42), 42), (5, again.clone(), 43), (20, numbered(42), 43), (55, again, 43)]
+    {
+        clock.pass(seconds);
+        assert_eq!(heard(&app, Some(&node)), (Some(3), true), "{node}");
+        let run = VariantRun::kept(&slot(&app)).unwrap();
+        assert_eq!((run.process.unwrap().pid, run.unsure), (Some(process), false), "{node}");
+    }
+    clock.pass(6);
+    assert_eq!(
+        heard(&app, Some(&numbered(44))),
+        (None, false),
+        "no report can be as late as that: it is a run of the build's own"
+    );
 }
 
 /// A record another version of the caravan wrote has no word of whether anybody is unsure of it, and reads as it was meant.

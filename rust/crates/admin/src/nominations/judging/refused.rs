@@ -38,6 +38,8 @@ pub(super) enum Refused<'said> {
     Seat,
     /// So many judges are done, and the owner who ends the round was told of fewer: scores would go that nobody asked about.
     Since(usize),
+    /// The owner was asked about a round that is no more, and another one stands in its place.
+    Anew,
     /// The file is there and is not to be trusted, and why.
     Unread(String),
     /// The disk or the system did not take the change, and why.
@@ -47,8 +49,8 @@ pub(super) enum Refused<'said> {
 impl Refused<'_> {
     /// The refusal as an answer.
     pub(super) fn told(&self) -> AppError {
-        const NOTHING: [(&str, &str); 0] = [];
         let conflict = |words: &str| AppError::with_status(words, 409);
+        let plain = |words: &str, key| conflict(words).said(key, [] as [(&str, &str); 0]);
         match self {
             Self::Stranger => AppError::with_status(
                 "This key opens nothing. Either it is not a judge's key, or its 24 hours are over, or its owner took it back, or its last score is in. If you have scored every answer, your work is done: tell your person so",
@@ -74,14 +76,12 @@ impl Refused<'_> {
             Self::Own => conflict(
                 "This very model wrote some of the answers. No model judges its own: tell your person, and do not try other names. A key with 5 refusals opens nothing",
             ),
-            Self::Deck => {
-                conflict("The answers do not read any more. It is no fault of yours: ask your person to make the texts anew")
-                    .said("judgesDeck", NOTHING)
-            }
+            Self::Deck => plain(
+                "The answers do not read any more. It is no fault of yours: ask your person to make the texts anew",
+                "judgesDeck",
+            ),
             Self::Score(at, what) => AppError::new(format!("Score {at} of the list: {what}. None of the list was taken")),
-            Self::On => {
-                conflict("The judges are at work, and names and answers are closed until they are done").said("judgesOn", NOTHING)
-            }
+            Self::On => plain("The judges are at work, and names and answers are closed until they are done", "judgesOn"),
             Self::Working(category) => conflict(&format!(
                 "Judges are scoring the nomination {category} now, and this cannot be undone. Take their keys back, and then it can"
             ))
@@ -90,13 +90,14 @@ impl Refused<'_> {
                 "The judges of the nomination {category} are done, and its names are still closed. While they are, this cannot be undone"
             ))
             .said("judgesDone", [("nomination", *category)]),
-            Self::Nothing => conflict("No answer waits for judges here").said("judgesNothing", NOTHING),
-            Self::Closed => conflict("There are no names to open here yet").said("judgesClosed", NOTHING),
-            Self::Seat => conflict("You are no judge of these answers any more").said("judgesSeat", NOTHING),
+            Self::Nothing => plain("No answer waits for judges here", "judgesNothing"),
+            Self::Closed => plain("There are no names to open here yet", "judgesClosed"),
+            Self::Seat => plain("You are no judge of these answers any more", "judgesSeat"),
             Self::Since(done) => conflict(&format!(
                 "{done} of the judges are done by now, more than \"done\" says. Nothing is changed: read the round again before you end it"
             ))
             .said("judgesSince", [("n", done.to_string())]),
+            Self::Anew => plain("A new round has begun, with another \"until\". Nothing is changed", "judgesAnew"),
             Self::Unread(why) => conflict(&format!(
                 "the caravan did not read {} ({why}). Nothing is changed. Repair the file and start the caravan again",
                 JudgeFile::NAME

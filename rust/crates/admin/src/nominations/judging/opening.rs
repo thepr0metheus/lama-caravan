@@ -293,13 +293,22 @@ impl Judging<'_> {
         rows.collect()
     }
 
+    /// Where the round of a category stands among `rounds` whose names are not open: there is one at the most. `until` is the end of the one the owner was asked
+    /// about. The question may have stood open for hours, and an answer to it ends no round given since.
+    fn asked_about(rounds: &[Value], book: &Value, nomination: &str, until: i64, now: i64) -> Result<usize, AppError> {
+        let mut own = rounds.iter().map(Round).enumerate().filter(|(_, round)| round.is_about(book, nomination));
+        let (at, round) = own.find(|(_, round)| round.state(now) != State::Opened).ok_or_else(|| Refused::Seat.told())?;
+        if round.until() == until { Ok(at) } else { Err(Refused::Anew.told()) }
+    }
+
     /// «Finish without the rest»: the judges who are done are those who count. One at least has to be. `told` is how many were when the owner was asked: with more of them by
-    /// now nobody is left out, and the owner is asked again.
-    pub(crate) fn finish(&self, nomination: &str, told: u64, now: i64) -> Result<(), AppError> {
+    /// now nobody is left out, and the owner is asked again. `until` names the round (`asked_about`).
+    pub(crate) fn finish(&self, nomination: &str, told: u64, until: i64, now: i64) -> Result<(), AppError> {
         let book = Book::read(&self.app.nominations)?;
         self.change(now, |held| {
-            let on = |round: &&mut Value| Round(round).is_about(&book, nomination) && Round(round).state(now) == State::On;
-            let round = held.rounds.iter_mut().find(on).ok_or_else(|| Refused::Seat.told())?;
+            let at = Self::asked_about(&held.rounds, &book, nomination, until, now)?;
+            let on = held.rounds.get_mut(at).filter(|round| Round(round).state(now) == State::On);
+            let round = on.ok_or_else(|| Refused::Seat.told())?;
             let done: Vec<bool> = Round(round).seats().map(|seat| seat.done()).collect();
             let count = done.iter().filter(|done| **done).count();
             if count == 0 {
@@ -314,16 +323,14 @@ impl Judging<'_> {
     }
 
     /// Takes the keys back: the round is as if it had never been given, and whatever its judges said goes with it. Names it had closed are open again. `told` is
-    /// how many judges were done when the owner was asked. With more of them by now their scores stay, and the owner is asked again.
-    pub(crate) fn revoke(&self, nomination: &str, told: u64, now: i64) -> Result<(), AppError> {
+    /// how many judges were done when the owner was asked. With more of them by now their scores stay, and the owner is asked again. `until` names the round
+    /// (`asked_about`).
+    pub(crate) fn revoke(&self, nomination: &str, told: u64, until: i64, now: i64) -> Result<(), AppError> {
         let book = Book::read(&self.app.nominations)?;
         self.change(now, |held| {
-            let goes = |round: &Value| Round(round).is_about(&book, nomination) && Round(round).state(now) != State::Opened;
-            let seats = held.rounds.iter().filter(|round| goes(round)).flat_map(|round| Round(round).seats());
-            Refused::since(seats.filter(|seat| seat.done()).count(), told)?;
-            let before = held.rounds.len();
-            held.rounds.retain(|round| !goes(round));
-            if held.rounds.len() == before { Err(Refused::Seat.told()) } else { Ok(()) }
+            let round = held.rounds.remove(Self::asked_about(&held.rounds, &book, nomination, until, now)?);
+            // Refused here, the change is not written, and the round stays.
+            Refused::since(Round(&round).seats().filter(Seat::done).count(), told)
         })
     }
 }

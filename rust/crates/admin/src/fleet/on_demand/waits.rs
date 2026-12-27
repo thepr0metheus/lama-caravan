@@ -195,17 +195,18 @@ impl Line<'_> {
         places.min_by(|left, right| left.1.sooner(&right.1))
     }
 
-    /// That, as the list says it: null while the word of its machine or of the proxy is not of now, for nothing is promised by an older
-    /// one, and while the card is in a swap already.
+    /// That, while it can be promised: not by a word of its machine or of the proxy that is not of now, nor while the card is in a swap already.
+    pub(super) fn promised(&self, cell: &CellView) -> Option<(u32, Place)> {
+        self.soonest(cell).filter(|(card, _)| self.told(*card))
+    }
+
+    /// That, as the list says it; null where nothing is promised.
     pub(super) fn place_said(&self, cell: &CellView) -> Value {
         let alone = cell.sharing_need().card.is_none();
         if self.swap.barred(self.view, cell) {
             return self.occupied(cell).first().map_or(Value::Null, |card| Place::Failed.json(*card, alone));
         }
-        match self.soonest(cell) {
-            Some((card, place)) if self.told(card) => place.json(card, alone),
-            _ => Value::Null,
-        }
+        self.promised(cell).map_or(Value::Null, |(card, place)| place.json(card, alone))
     }
 
     /// Since when the oldest request of `cell` waits; none while none does, or the proxy does not say.

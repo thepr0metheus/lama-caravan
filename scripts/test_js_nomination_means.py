@@ -100,14 +100,17 @@ for (const id of ["all", "count"]) made.data.scores[id] = row(TRIAL.map(({ mean,
      "[pair(1, [3, 5], [19 / 3, 7]), pair(1, [6, 10], [7, 7]), pair(0, [3, 5], [19 / 3, 6]), pair(0, [19 / 3, 6], [3, 5]), pair(0, [3, 5], [5, 3]), pair(0, [3, null], [4, 9]), pair(0, [3, 5], [19 / 3, 6], 'count'), pair(0, [13 / 3, 13 / 3], [20 / 3, 20 / 3])]",
      '[["yes: loop +1", "yes: loop +1"], ["yes: loop +1", "yes: loop +1"], ["yes: loop +2.2 points", "yes: loop +2.2 points"], ["no: loop −2.2 points", "no: loop −2.2 points"], ["zero: tie", "zero: tie"], ["yes: loop +1 point", "yes: loop +1 point"], ["zero: tie", "zero: tie"], ["yes: loop +2.4 points", "yes: loop +2.4 points"]]',
      "what the loop changed: by the tasks solved, by the points over the tasks both were scored in where those are as many, and the tasks alone where nobody judges. The points are the difference of the two figures the rows show"),
-    ("waits", """const two = (amber, birch) => { const made = page([amber, birch].map((mark, at) => score(["amber", "birch"][at], 0, 0, undefined, { state: mark ? "wait" : "none" })), { mode: "pairs" });
-  Object.assign(made.data.results, { amber: amber ? { t1: { mark: amber } } : {}, birch: birch ? { t1: { mark: birch } } : undefined }); made.data.scores.tale.pairs[0].delta = null;
+    ("waits", """const two = (amber, birch, more = {}) => { const made = page([amber, birch].map((mark, at) => score(["amber", "birch"][at], 0, 0, undefined, { state: mark === "pending" ? "wait" : "none" })), { mode: "pairs" });
+  made.data.tasks.t2 = { ...made.data.tasks.t1, id: "t2" }; made.data.scores.tale.scored = ["t1", "t2"];
+  Object.assign(made.data.results, { amber: amber ? { t1: { mark: amber }, ...more } : {}, birch: birch ? { t1: { mark: birch } } : undefined }); made.data.scores.tale.pairs[0].delta = null;
   const r = made.rows.list.row("tale"); return [strip(made.rows.pairSummary(r)), strip(made.rows.pairs(r))]; };""",
-     "[two('pending', 'pending'), two('pending', ''), two('', '')]",
+     "[two('pending', 'pending'), two('pending', ''), two('', ''), two('skip', 'skip'), two('pending', 'pending', { t2: { mark: 'pending' } })]",
      json.dumps([["amber waiting for judges", "amber river · Q4 waiting for judges plain waiting for judges loop × 2 waiting for judges"],
                  ["amber no shared tasks", "amber river · Q4 no shared tasks plain waiting for judges loop × 2 Not tested yet"],
-                 ["amber no shared tasks", "amber river · Q4 no shared tasks plain Not tested yet loop × 2 Not tested yet"]], ensure_ascii=False),
-     "a pair with no marks yet says so in words: whose answers wait for the judges, and whom nobody has asked. «0 of 0» stands nowhere"),
+                 ["amber no shared tasks", "amber river · Q4 no shared tasks plain Not tested yet loop × 2 Not tested yet"],
+                 ["amber no shared tasks", "amber river · Q4 no shared tasks plain Not tested yet loop × 2 Not tested yet"],
+                 ["amber waiting for judges", "amber river · Q4 waiting for judges plain waiting for judges loop × 2 waiting for judges"]], ensure_ascii=False),
+     "a pair with no marks yet says so in words: whose answers wait for the judges, and whom nobody has asked. One task both have answered is enough, a task passed over is no answer. «0 of 0» stands nowhere"),
 ]
 
 if __name__ == "__main__":

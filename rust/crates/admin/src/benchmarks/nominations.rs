@@ -1,4 +1,5 @@
 //! Project only dated readings. The old page's hand-picked reference values are deliberately absent.
+use super::attempt::Attempt;
 use super::cards::Question;
 use super::ours::OurModel;
 use super::{
@@ -47,7 +48,7 @@ impl<'page> Measured<'page> {
         out
     }
 
-    /// What became of the card of each one that waits for it, and the time from which a look at the page has the first of those that did not come
+    /// What became of the card of each one that waits for it, and the time from which a look at the page has the first of those the hub was silent about
     /// asked for again. `questions` are those of the cards that never came; `verifying`: cards are being read, or are about to be.
     fn unidentified(&self, questions: &HashMap<String, Question>, verifying: bool, now: f64) -> Value {
         let mut participants = Map::new();
@@ -55,11 +56,16 @@ impl<'page> Measured<'page> {
         for (id, repo) in &self.waiting {
             // absent-ok: a card nobody asked for yet has no question, and that is what `Question::default` says.
             let Question { last, out } = questions.get(repo).copied().unwrap_or_default();
-            let reading = verifying && (out || last.due(now));
-            if !reading {
+            let word = if verifying && (out || last.due(now)) {
+                "reading"
+            } else if matches!(last, Attempt::Came(_)) {
+                // The hub answered, and not with a card.
+                "no_page"
+            } else {
                 silent.push(last.again(now));
-            }
-            participants.insert((*id).to_string(), json!(if reading { "reading" } else { "no_answer" }));
+                "no_answer"
+            };
+            participants.insert((*id).to_string(), json!(word));
         }
         json!({"participants": participants, "again": silent.into_iter().reduce(f64::min)})
     }

@@ -63,7 +63,7 @@ export class NominationWindow {
       } else if (["judgesWorking","judgesDone"].includes(e.data?.key)) {
         // An undo may wait for the judges of another category than the one on the screen: a check writes one row for all of its.
         message = t(e.data.key,{name:this.words.title(this.page.data.nominations[e.data.params.nomination])});
-      } else if (e.status === 409 && [undefined,"nominationStale"].includes(e.data?.key) && changes.length) {
+      } else if (e.status === 409 && e.data?.key === "nominationStale" && changes.length) {
         message = t("nomChanged",{who:this.words.author(changes.at(-1))});
       }
       if (e.status === 409 && ["confirm","forget"].includes(this.action)) {
@@ -73,8 +73,8 @@ export class NominationWindow {
         else this.box.close();
       }
       if (e.status === 409 && ["finish","revoke"].includes(this.action)) {
-        await this.page.load();
-        if (!this.sure()) this.box.close();
+        // One more judge may have been done meanwhile: the owner is asked anew. Of a round that is no more there is nothing to ask.
+        if (await this.page.load() === undefined || this.ended() || !this.sure()) this.box.close();
       }
       if (this.edit.saved) message = t("nomPartial") + " " + message;
       const area = this.box.querySelector("[role=alert]");
@@ -123,9 +123,30 @@ export class NominationWindow {
     return this.part.show();
   }
 
-  /** Ends the round by what the caravan says at this minute: the page may be older. Where scores go with it, the owner is asked about them first. */
+  /** Ends the round by what the caravan says at this minute: the page may be older. Where scores go with it, the owner is asked about them first. The round is the one that stood on the screen
+   *  as the button was pressed, and is named by the moment its keys end (`until`): another window may have given a new one. */
   async over() {
-    if (await this.page.load() !== undefined && !this.sure()) return this.write(this.action,this.id);
+    this.until = this.rows.judges.round(this.id)?.until;
+    if (await this.page.load() === undefined) return;
+    const ended = this.ended();
+    if (ended) return toast(t(ended));
+    if (!this.sure()) return this.write(this.action,this.id);
+  }
+
+  /** Why that round is not to be ended any more, by the key of the words that say it: another one stands in its place, or nobody judges here now. Empty while its judges are at work. */
+  ended() {
+    // A viewer is not told when the keys end: an account that became one is refused by the caravan.
+    const { state, until = this.until } = this.rows.judges.round(this.id) ?? {};
+    if (until !== this.until) return "judgesAnew";
+    return state === "on" ? "" : "judgesSeat";
+  }
+
+  /** The owner has agreed. The question may have stood open for hours, so the round is looked at once more. Where the caravan does not say how it stands, its refusal tells why. */
+  async agreed() {
+    const ended = await this.page.load() !== undefined && this.ended();
+    if (!ended) return this.write(this.action,this.id);
+    this.box.close();
+    toast(t(ended));
   }
 
   async checkCommand(body) {
@@ -155,7 +176,7 @@ export class NominationWindow {
       await this.edit.send("tasks",{nomination:this.page.data.tasks[id].nomination,[action]:[id]});
     }
     if (action === "undo") await this.edit.send("undo",{change:Number(id)});
-    if (["finish","revoke"].includes(action)) await this.post("judges/" + action,{nomination:id,done:this.told});
+    if (["finish","revoke"].includes(action)) await this.post("judges/" + action,{nomination:id,done:this.told,until:this.until});
     if (action === "show" && this.page.open !== id) this.page.unfold(id);
     if (["erase","hide"].includes(action) && this.page.open === id) this.page.open = "";
     await this.page.load();
@@ -331,6 +352,7 @@ export class NominationWindow {
     }
     if (action === "queue") this.add();
     if (action === "save") return this.save();
-    if (["erase","hide","finish","revoke"].includes(action)) return this.write(action,value);
+    if (["erase","hide"].includes(action)) return this.write(action,value);
+    if (["finish","revoke"].includes(action)) return this.agreed();
   }
 }

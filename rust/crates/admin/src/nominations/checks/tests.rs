@@ -285,3 +285,29 @@ fn checks_number_a_task_within_its_category() {
     }
     assert_eq!(two.told(TwoModels::run("done", &Value::Null, 6, 0))["step"], Value::Null);
 }
+
+/// A window stands open for a while, and whoever it offered may be asked no more. It is told why, by the very words the page has over such a participant (#787).
+#[test]
+fn a_check_is_refused_by_the_word_the_page_has_for_it() {
+    const PAGE: &str = include_str!("../../../../../../static/js/nomination-check.js");
+    let book = TwoModels::book(json!({}));
+    let mut plan = Plan::of(&book, &book, &json!({}), &[], None, &|_, _| true);
+    let mut refused = |offer: Value| {
+        plan.offers["q"] = offer;
+        plan.offers["p"] = json!({"cell": "x"});
+        let refused = plan.selected(&book, &json!({"participants": ["p", "q"], "task": "a"})).expect_err("nobody to ask");
+        (refused.status, refused.said.map(|said| said.key))
+    };
+    for (reason, key) in [
+        ("off", "nomGroupOff"),
+        ("group", "nomNoGroup"),
+        ("variant", "nomNoVariant"),
+        ("logFile", "nomOwnLog"),
+        ("quietScout", "nomQuietScout"),
+    ] {
+        assert!(PAGE.contains(&format!("{reason}:\"{key}\"")), "the page says {reason} by other words");
+        assert_eq!(refused(json!({"cell": "y", "reason": reason})), (409, Some(key)), "{reason}");
+    }
+    // Nobody marked it, and its build left the group: no row of it is on the page any more.
+    assert_eq!(refused(Value::Null), (409, Some("nomNoGroup")));
+}

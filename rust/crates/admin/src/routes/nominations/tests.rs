@@ -320,6 +320,84 @@ fn nominations_preserve_template_json_from_alias_commands() {
     assert_eq!(page["participants"].as_object().unwrap().len(), 3);
 }
 
+impl Stand {
+    /// An engine ID with a start line of its own: the program, its port and its model, then `places`.
+    fn own_line(&self, engine: &str, name: &str, places: &str) -> String {
+        use crate::domain::engine_ids::EngineIds;
+        let command = format!("serve --port {{port}} --model {{model}} {places}");
+        let version = json!({"kind":"exact","value":name});
+        let body = json!({"name":name,"engine":engine,"version":version,"launch":{"command":command,"health":"/health"}});
+        let app = &self.app;
+        let made = app.admin.saving(|doc| EngineIds::put(doc, &app.runners, &body)).unwrap();
+        made["engineId"]["number"].as_str().unwrap().to_owned()
+    }
+
+    /// An alias that says `on` on each of `engines`: its id.
+    fn alias(&self, name: &str, engines: &[&String], on: Value) -> String {
+        use crate::domain::aliases::Aliases;
+        let app = &self.app;
+        let mut draft =
+            json!({"name":name,"group":"tabChat","comment":"A made-up one","template":{"type":"boolean"},"commands":{}});
+        for engine in engines {
+            draft["commands"][engine.as_str()] = json!({"on":on,"off":[]});
+        }
+        let made = app.admin.saving(|doc| Aliases::put(doc, &app.runners, &app.alias_ids, &draft)).unwrap();
+        made["id"].as_str().unwrap().to_owned()
+    }
+
+    /// These builds, all in one group.
+    fn group_of(&self, slots: &Value) {
+        let cells: Vec<_> = slots.as_object().unwrap().keys().collect();
+        let topology = json!({"onDemandGroups":{"g1":{"hostId":"test","cellIds":cells}},"serverSlots":slots});
+        self.app.admin.change(|doc| doc.insert("topology".into(), topology));
+    }
+}
+
+/// The values and the own words of a build say how it runs only where its start writes them: the line of an engine ID with no place for them leaves
+/// them lying in the build, and takes none of its fields (#787).
+#[test]
+fn nominations_read_off_a_build_only_what_its_start_writes() {
+    let s = Stand::new("nominations-silent-values");
+    let all = ["", "{commands}", "{extra}", "{commands} {extra}"];
+    let ids: Vec<String> = all.iter().enumerate().map(|(i, places)| s.own_line("example", &format!("v{i}"), places)).collect();
+    let engines: Vec<&String> = ids.iter().collect();
+    let (loops, thinks) =
+        (s.alias("Passes", &engines, json!(["--loop-passes", "4"])), s.alias("Thinking", &engines, json!(["--reasoning", "on"])));
+    let mut slots = json!({});
+    for (i, id) in ids.iter().enumerate() {
+        slots[format!("c1234567{i}")] = json!({"engineId":id,"values":{&loops:true,&thinks:true},
+            "config":{"MODEL_FILE":"Lake/default/blue.gguf","EXTRA_ARGS":"--loop-passes 3","ENABLE_THINKING":"off"}});
+    }
+    // The switch of this engine is a value of its build as well.
+    slots["c12345679"] = json!({"engineId":s.own_line("strata", "v9", ""),
+        "config":{"MODEL_FILE":"Lake/default/blue.gguf","STRATA_LOOP":"1"}});
+    s.group_of(&slots);
+    let builds = s.page()["builds"].clone();
+    for (i, (passes, thinking)) in [(0, Value::Null), (4, json!(true)), (3, Value::Null), (3, json!(true))].iter().enumerate() {
+        let build = &builds[format!("c1234567{i}")];
+        assert_eq!((&build["passes"], &build["thinking"]), (&json!(passes), thinking), "«{}»", all[i]);
+    }
+    assert_eq!(builds["c12345679"]["passes"], 0);
+}
+
+/// Two builds of one file on two versions of its engine are one participant. Its check asks the one whose version the page names (#787).
+#[test]
+fn a_check_asks_the_build_whose_version_the_page_names() {
+    let s = Stand::new("nominations-two-versions");
+    let (older, newer) = (s.own_line("vllm", "v1", ""), s.own_line("vllm", "v2", ""));
+    let build = |id: &str| json!({"engineId":id,"config":{"VLLM_MODEL":"Lake/default/blue.gguf"}});
+    s.group_of(&json!({"c12345671":build(&older)}));
+    let task = s.edit_book("tasks", json!({"nomination":"code","add":[{"text":"Sky?","answer":"blue"}]}))["ids"][0].clone();
+    let person = s.page()["builds"]["c12345671"]["id"].clone();
+    s.edit_book("results", json!({"participant":person,"results":[{"task":task,"mark":"yes"}]}));
+    s.group_of(&json!({"c12345670":build(&newer),"c12345671":build(&older)}));
+    let page = s.page();
+    let id = person.as_str().unwrap();
+    assert_eq!(page["participants"].as_object().unwrap().len(), 1, "one participant");
+    assert_eq!(page["participants"][id]["version"], "v1");
+    assert_eq!(page["check"]["offers"][id]["cell"], "c12345671");
+}
+
 #[test]
 fn nominations_share_pass_flags_within_one_engine_id_but_never_model_metadata() {
     use crate::domain::{aliases::Aliases, engine_ids::EngineIds};
@@ -587,6 +665,69 @@ fn checks_reject_a_second_run_and_explain_a_restart() {
     assert_eq!(status["state"], "restarted");
     assert_eq!(status["done"], 0);
     assert!(status.get("queue").is_none());
+}
+
+/// After an update the page has the check at work, and says that it is about to go on until the machines have reported: to a viewer as well (#790).
+#[test]
+fn a_check_that_an_update_broke_off_is_told_to_go_on() {
+    use crate::nominations::checks::Checks;
+    let s = Stand::new("check-goes-on");
+    s.launches("Lake/default/blue.gguf", "llama-server", &[""]);
+    s.edit_book(
+        "tasks",
+        json!({"nomination":"code","add":[{"text":"Add two ones","answer":"2"},{"text":"Add two twos","answer":"4"}]}),
+    );
+    let page = s.page();
+    let id = page["participants"].as_object().unwrap().keys().next().unwrap();
+    let start = json!({"action":"start","participants":[id],"nominations":["code"],"when":"now","revision":page["revision"]});
+    assert_eq!(s.as_admin("POST", "/api/nominations/check", Some(start)).0, 200);
+    let told = || {
+        let check = s.as_viewer("GET", "/api/nominations", None).1["check"].clone();
+        assert_eq!(check, s.page()["check"]);
+        (check["state"].clone(), check["resuming"].clone(), check["total"].clone())
+    };
+    assert_eq!(told(), (json!("running"), json!(false), json!(2)));
+    Checks::handing_over(&s.app, || ());
+    Checks::recover(&s.app);
+    assert_eq!(told(), (json!("running"), json!(true), json!(2)));
+}
+
+/// What a window asks for may have changed while it stood open. The refusal names that change, and lays an edit of the nominations on nobody who made none (#787).
+#[test]
+fn a_check_says_what_has_changed_since_its_window_opened() {
+    let s = Stand::new("check-late-window");
+    s.launches("Lake/default/blue.gguf", "llama-server", &["", "--loop-passes 2"]);
+    s.app.admin.change(|doc| {
+        for slot in doc["topology"]["serverSlots"].as_object_mut().unwrap().values_mut() {
+            slot["hostId"] = json!("local");
+        }
+        for (key, said) in [("cards", json!([0])), ("sliceMinutes", json!(5)), ("waitSeconds", json!(10))] {
+            doc["topology"]["onDemandGroups"]["g"][key] = said;
+        }
+    });
+    let set = |key: &str, said: Value| s.app.admin.change(|doc| doc["topology"]["onDemandGroups"]["g"][key] = said);
+    s.edit_book("tasks", json!({"nomination":"code","add":[{"text":"Add two ones","answer":"2"}]}));
+    let page = s.page();
+    let [one, two] = [0, 1].map(|at| page["builds"][format!("c{at:08}")]["id"].clone());
+    let said = |body: Value| {
+        let (status, refused) = s.as_admin("POST", "/api/nominations/check", Some(body));
+        (status, refused["key"].clone())
+    };
+    let start = |people: &[&Value]| {
+        said(json!({"action":"start","participants":people,"nominations":["code"],"when":"night","revision":page["revision"]}))
+    };
+    set("on", json!(false));
+    assert_eq!(start(&[&one]), (409, json!("nomGroupOff")));
+    set("on", json!(true));
+    set("cellIds", json!(["c00000000"]));
+    assert_eq!(start(&[&one, &two]), (409, json!("nomNoGroup")), "its row left the page with its build");
+    assert_eq!(start(&[&one]).0, 200);
+    let number = s.page()["check"]["number"].as_u64().unwrap();
+    assert_eq!(start(&[&one]), (409, json!("nomCheckChanged")), "the nominations are as they were");
+    assert_eq!(said(json!({"action":"stop","number":number + 1})), (409, json!("nomCheckChanged")));
+    assert_eq!(said(json!({"action":"stop","number":number})).0, 200);
+    s.edit_book("save", json!({"id":"code","hidden":false}));
+    assert_eq!(start(&[&one]), (409, json!("nominationStale")), "somebody edited them");
 }
 
 impl Stand {

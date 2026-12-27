@@ -520,6 +520,64 @@ fn a_run_of_which_nobody_can_say_the_passes_is_stopped_and_started_anew() {
     }
 }
 
+/// Issue #787: the machine booted after a check asked it for a start, and before it named that one. Whether the build stands by its saved line then or fell by it, that is
+/// no run and no fall of the check: it is asked nothing and hears of no failure, the group stops that run and starts the one asked for. Of a machine that booted
+/// before the asking the one is the check's run, and the other its fall: the check is over, and the model from before it has its card back.
+#[test]
+fn a_boot_after_the_asking_leaves_a_check_no_run_and_no_fall() {
+    let stands = json!({"id": NEXT, "running": true, "phase": "running", "pid": 977});
+    let fell = json!({"id": NEXT, "running": false, "phase": "error", "crashed": true, "lastError": "no memory"});
+    let goes = |name: &str, node: &Value, word: &Readiness, up_for: i64| {
+        let stand = Stand::asked_for_a_check(&format!("check-boot-{name}-{up_for}"));
+        *stand.hands.0.ready.lock().unwrap() = Some(word.clone());
+        stand.pass(2);
+        let free_mib = if node["running"] == true { 1_000.0 } else { 31_000.0 };
+        let mut said = Stand::payload(vec![node.clone()], 40.0, Some(free_mib));
+        said["uptimeSec"] = json!(up_for);
+        FleetReads::of(&stand.app).record(&said, false).unwrap();
+        let (mut may, mut asked) = (BTreeSet::new(), Vec::new());
+        for _ in 0..5 {
+            let (word, news) = stand.one_pass(&[]);
+            may.insert(word);
+            stand.pass(1);
+            // It does as it is told, and names nobody until its next start is up.
+            if !news.is_empty() {
+                *stand.hands.0.ready.lock().unwrap() = None;
+                stand.report_with_card(&[], 40.0, Some(31_000.0));
+            }
+            asked.extend(news);
+        }
+        // Its lane stops one that fell, and so does the sweep, for its machine names it still. The start waits for both.
+        asked.dedup();
+        (may, asked)
+    };
+    let failed = Readiness::Failed("no memory".to_string());
+    let anew = vec![stops(NEXT), format!("start {NEXT} x3")];
+    assert_eq!(goes("stands", &stands, &Readiness::Ready(None), 1), (BTreeSet::from([Ok(false)]), anew.clone()));
+    assert_eq!(goes("fell", &fell, &failed, 1), (BTreeSet::from([Ok(false)]), anew));
+    assert_eq!(goes("stands", &stands, &Readiness::Ready(None), 900), (BTreeSet::from([Ok(true)]), vec![]));
+    let back = vec![stops(NEXT), format!("start {ON}")];
+    assert_eq!(goes("fell", &fell, &failed, 900), (BTreeSet::from([Err("load")]), back));
+}
+
+/// Issue #787: nobody can say with how many passes such a run goes, and no page names a number: neither the one the check asked for, nor none, which is what a run by
+/// the saved settings says, one that answers everybody.
+#[test]
+fn a_run_of_which_nobody_can_say_the_passes_is_shown_without_a_number() {
+    let shown = |stand: &Stand| {
+        let (listed, board) = stand.told(NEXT);
+        (listed["check"].clone(), board["check"].clone())
+    };
+    let stand = Stand::asked_for_a_check("check-unsure-shown");
+    stand.ready();
+    stand.names(42);
+    assert_eq!(stand.one_pass(&[]), (Ok(true), vec![]));
+    assert_eq!(shown(&stand), (json!({"passes": 3}), json!({"passes": 3})));
+    stand.names(977);
+    let unsure = json!({"passes": null, "unsure": true});
+    assert_eq!(shown(&stand), (unsure.clone(), unsure));
+}
+
 /// The machine takes 20 s over the stop of such a run, and names it all the while. It is asked once. Until it answered the run is held, its check asks it
 /// nothing, and nobody is started in its place.
 #[test]

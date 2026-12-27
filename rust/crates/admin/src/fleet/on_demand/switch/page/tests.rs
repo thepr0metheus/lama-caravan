@@ -2,8 +2,12 @@
 //! requests, the rule of turns brings the assembly, and the answer comes back by the message's number. The stand is the switch's own; behind
 //! it stands the machine's scout, so a message goes the whole way: the desk, the scout's door, the cell.
 
+#[path = "boot/tests.rs"]
+mod boot;
 #[path = "check/tests.rs"]
 mod check;
+#[path = "handover/tests.rs"]
+mod handover;
 #[path = "restart/tests.rs"]
 mod restart;
 
@@ -18,11 +22,11 @@ use crate::models::model_list::ModelList;
 use crate::proxies::config::ProxiesConfig;
 use crate::routes::AllRoutes;
 use crate::store::topology::Topology;
-use crate::tests::{StandIn, StuckDisk};
+use crate::tests::{PinsHeld, StandIn, StuckDisk};
 use crate::web::server::ServedOnce;
 use std::collections::BTreeSet;
 use std::sync::Condvar;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -39,11 +43,25 @@ struct Machine {
     next_pid: AtomicI64,
     /// The cells whose health still says they load.
     loading: Mutex<BTreeSet<String>>,
-    /// The path whose answers wait for the test to let them go.
+    /// The path, or the task of a check, whose answers wait for the test to let them go.
     held: Mutex<Option<&'static str>>,
     let_go: Condvar,
     /// The chats asked of its cells: the cell and what was sent.
     chats: Mutex<Vec<(String, Value)>>,
+    /// The clock of the test.
+    clock: Arc<HandClock>,
+    /// When it booted; none where it does not say for how long it is up.
+    booted: Mutex<Option<f64>>,
+    /// The cells it brought up by their saved lines as it booted: they answer a task otherwise than with the passes of a check, and take a second over it.
+    by_saved_line: Mutex<BTreeSet<String>>,
+    /// Whether it is off: nothing of it answers.
+    off: AtomicBool,
+    /// Whether the answers of its cells break off on their way.
+    cut: AtomicBool,
+    /// How many chats came while their answers wait for the test.
+    at_the_gate: AtomicU64,
+    /// So many of its next reports are asked for in vain.
+    unread: AtomicU64,
 }
 
 impl Machine {
@@ -54,9 +72,17 @@ impl Machine {
     fn answer(&self, request: &str) -> Vec<u8> {
         let target = request.split_whitespace().nth(1).unwrap_or_default();
         let ok = |said: &Value| StandIn::answer("200 OK", "Content-Type: application/json\r\n", said.to_string().as_bytes());
+        let gone = || self.off.load(Ordering::SeqCst);
+        let in_vain = || self.unread.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok();
+        if gone() || (target == "/api/state" && in_vain()) {
+            return Vec::new();
+        }
         if target == "/api/state" {
             let mut state = (self.report)(self.nodes.lock().unwrap().clone());
             state["controllerUrl"] = json!("http://controller.test");
+            if let Some(booted) = *self.booted.lock().unwrap() {
+                state["uptimeSec"] = json!((self.clock.epoch() - booted) as i64);
+            }
             return ok(&state);
         }
         let Some((cell, path)) = target.strip_prefix("/api/cell/").and_then(|rest| rest.split_once('/')) else {
@@ -74,7 +100,16 @@ impl Machine {
         }
         let sent: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
         self.chats.lock().unwrap().push((cell.to_string(), sent["messages"].clone()));
+        if self.held.lock().unwrap().is_some() {
+            self.at_the_gate.fetch_add(1, Ordering::SeqCst);
+        }
         self.wait_on(path);
+        if let Some(task) = sent["messages"][0]["content"].as_str().and_then(|said| said.strip_suffix(Self::REQUEST)) {
+            self.wait_on(task);
+        }
+        if gone() || self.cut.load(Ordering::SeqCst) {
+            return Vec::new();
+        }
         if request.contains("image_url") {
             let words = "image input is not supported - hint: if this is unexpected, you may need to provide the mmproj";
             let refused = json!({"error": {"code": 500, "message": words, "type": "server_error"}}).to_string();
@@ -82,7 +117,9 @@ impl Machine {
         }
         let mut reply = format!("Hello from {cell}");
         if sent["messages"][0]["content"].as_str().is_some_and(|s| s.ends_with(Self::REQUEST)) {
-            reply.push_str("\nANSWER: cedar");
+            let by_saved_line = self.by_saved_line.lock().unwrap().contains(cell);
+            self.clock.pass(u64::from(by_saved_line));
+            reply.push_str(if by_saved_line { "\nANSWER: birch" } else { "\nANSWER: cedar" });
         }
         ok(&json!({"choices": [{"message": {"content": reply}}],
             "usage": {"prompt_tokens": 3, "completion_tokens": 31}, "timings": {"predicted_n": 31, "predicted_per_second": 96.4}}))
@@ -112,13 +149,18 @@ impl Machine {
             .collect()
     }
 
-    fn wait_on(&self, path: &str) {
-        drop(self.let_go.wait_while(self.held.lock().unwrap(), |held| *held == Some(path)).unwrap());
+    fn wait_on(&self, what: &str) {
+        drop(self.let_go.wait_while(self.held.lock().unwrap(), |held| *held == Some(what)).unwrap());
     }
 
     /// The answers of its cells wait until they are let go.
     fn hold(&self) {
         *self.held.lock().unwrap() = Some(Self::CHAT);
+    }
+
+    /// The answers to this task of a check wait until they are let go, and those to the others come.
+    fn hold_task(&self, task: &'static str) {
+        *self.held.lock().unwrap() = Some(task);
     }
 
     /// The word on the health of its cells waits until it is let go.
@@ -154,6 +196,7 @@ impl CardHands for MachineHands<'_> {
         self.0.stand.hands.start(cell)
     }
     fn start_passes(&self, cell: &str, other: &OtherPasses) -> Result<(), rules::AppError> {
+        self.0.machine.by_saved_line.lock().unwrap().remove(cell);
         self.0.stand.hands.start_passes(cell, other)
     }
     fn readiness(&self, host: &str, cell: &str) -> Readiness {
@@ -186,10 +229,29 @@ impl Page {
 
     /// The same group with LONE in it, stopped too.
     fn of_three(name: &str) -> Self {
+        Self::over(Self::three(name), Self::one_card, &[ON])
+    }
+
+    fn three(name: &str) -> Stand {
         let stand = Stand::measured_pair(&format!("page-{name}"), 1_000.0);
         OnDemandGroups::of(&stand.app).add(&json!({"groupId": stand.group(), "cellId": LONE})).unwrap();
         stand.measure(LONE, 8_192, 4_096);
-        Self::over(stand, Self::one_card, &[ON])
+        stand
+    }
+
+    /// Three builds of one group on a machine that says in each report which engines it holds, as a real one does. Without that word no start with passes of
+    /// a check is asked of it, and none of an engine ID's own line.
+    fn holding(name: &str) -> Self {
+        let stand = Self::three(name);
+        let mut held = PinsHeld::list(&stand.app.runners);
+        let own = json!({"engine": "example-server", "version": "v1", "state": "installed", "path": "/home/u/engines/example-server/v1"});
+        held.as_array_mut().unwrap().push(own);
+        let report = move |nodes| {
+            let mut said = Self::one_card(nodes);
+            said["installedEngines"] = held.clone();
+            said
+        };
+        Self::over(stand, report, &[ON])
     }
 
     /// Two groups of one machine: Basalt on the RTX 5090 with a stopped vLLM beside it in its group, and a llama.cpp on the RTX 3090 with a
@@ -224,19 +286,31 @@ impl Page {
             held: Mutex::default(),
             let_go: Condvar::new(),
             chats: Mutex::default(),
+            clock: Arc::clone(&stand.clock),
+            booted: Mutex::default(),
+            by_saved_line: Mutex::default(),
+            off: AtomicBool::default(),
+            cut: AtomicBool::default(),
+            at_the_gate: AtomicU64::default(),
+            unread: AtomicU64::default(),
         });
         let behind = Arc::clone(&machine);
         let scout = StandIn::serving_at_once(move |request| behind.answer(request));
-        let address = scout.address().to_string();
-        stand.app.admin.change(|doc| {
-            Topology::of(doc).hosts()["hotel"]["agentUrl"] = json!(address);
-        });
         machine.runs(running);
         let page =
             Self { stand, machine, scout, says: Mutex::default(), answers: Mutex::default(), health_takes: AtomicU64::default() };
+        page.has_its_door();
         page.heard();
         page.second();
         page
+    }
+
+    /// The controller knows where the machine's door is. A report the stand takes in by itself names none, and the address is gone with it.
+    fn has_its_door(&self) {
+        let address = self.scout.address().to_string();
+        self.stand.app.admin.change(|doc| {
+            Topology::of(doc).hosts()["hotel"]["agentUrl"] = json!(address);
+        });
     }
 
     /// What a card has free: it holds one of its group's assemblies and has no room for another.
@@ -1475,6 +1549,111 @@ impl Page {
     fn progress(&self) -> Value {
         crate::nominations::Book::read(&self.stand.app.nominations).unwrap()["check"].clone()
     }
+
+    /// How many seconds the page says are left of the check, whose one participant has its one task ahead.
+    fn seconds_left(&self) -> u64 {
+        use crate::nominations::{Book, Builds, checks::Checks};
+        let app = &self.stand.app;
+        let book = Book::read(&app.nominations).unwrap();
+        let left = Checks::page(app, &book, &book, &Builds::snapshot(app))["left"].clone();
+        assert_eq!(left["people"], 1, "{left}");
+        left["seconds"].as_u64().unwrap()
+    }
+}
+
+/// The seconds of a task nobody has timed.
+const TASK: u64 = 45;
+/// Those a check gives the client of the model on the card after an answer: the slice of these groups.
+const PAUSE: u64 = 60;
+
+/// Nobody is waited for on the page of a check, and yet its model does not load: a client had an answer a moment ago (#787). The time left has the rest of that
+/// pause and the start after it. What nobody can say is not added.
+#[test]
+fn the_time_left_has_the_pause_of_the_client_on_the_card() {
+    const START: u64 = 30;
+    let page = Page::new("check-rest");
+    page.says(&[(ON, None, 0, Some(page.now()))]);
+    page.second();
+    page.check(NEXT);
+    assert_eq!(page.seconds_left(), PAUSE - 1 + START + TASK);
+    page.seconds(20);
+    assert_eq!(page.seconds_left(), PAUSE - 21 + START + TASK);
+    page.says(&[(ON, None, 0, Some(page.now()))]);
+    page.second();
+    assert_eq!(page.seconds_left(), PAUSE - 1 + START + TASK, "another answer meanwhile");
+    page.stand.pass(20);
+    assert_eq!(page.seconds_left(), START + TASK, "the proxy is silent, and nobody knows whom it answers");
+    page.until("the check has the card", |page| page.hands().last() == Some(&format!("start {NEXT}")));
+    assert_eq!(page.seconds_left(), START + TASK, "it loads");
+    page.machine.hold();
+    page.swapped_to(NEXT);
+    page.heard();
+    page.second();
+    page.machine.reached(1);
+    assert_eq!(page.seconds_left(), TASK, "it stands");
+    // A client takes the card in the middle of the answer: the model is to load again, and its own client has the pause first.
+    page.says(&[(ON, Some(page.now()), 0, None)]);
+    page.swapped_to(ON);
+    page.heard();
+    page.second();
+    page.says(&[(ON, None, 0, Some(page.now()))]);
+    page.second();
+    // Who leaves the card, and when, is said by a report of after the last change there alone.
+    page.heard();
+    Page::soon("the check waits for its card again", || page.seconds_left() == PAUSE - 1 + START + TASK);
+    page.stop_check();
+    page.machine.go();
+}
+
+/// The same of those that leave by the pause alone, whatever memory is free: the model itself, which its client has with other passes than the check asks, the model on
+/// one card of a pair that is to be cleared, and a pair that has the card.
+#[test]
+fn the_time_left_has_the_pause_where_no_memory_is_weighed() {
+    use crate::nominations::checks::Checks;
+    let own = Page::holding("check-rest-own");
+    let who = own.set_up_variant(NEXT, "Two spruces in a forest");
+    own.machine.runs(&[NEXT]);
+    own.heard();
+    own.second();
+    let start = json!({"revision": 1, "action": "start", "participants": [who], "task": "t", "when": "now"});
+    let pairs = [("check-rest-pair", cards::SMALL, NEXT), ("check-rest-by-pair", ON, cards::SMALL)];
+    let of_pairs = pairs.map(|(name, on, next)| {
+        let page = Page::of_a_pair(name);
+        OnDemandGroups::of(&page.stand.app).change(&json!({"groupId": page.stand.group(), "sliceMinutes": 1})).unwrap();
+        page.machine.runs(&[on]);
+        page.heard();
+        page.second();
+        (page, on, next, None)
+    });
+    for (page, on, next, order) in [(own, NEXT, NEXT, Some(start))].into_iter().chain(of_pairs) {
+        page.says(&[(on, None, 0, Some(page.now()))]);
+        page.second();
+        if let Some(order) = order {
+            Checks::command(&page.stand.app, &order, "guest").unwrap();
+            Checks::tick(&page.stand.app);
+            Page::soon("the check asks for its model", || page.stand.app.on_demand.wishes.ready(next, page.now()) == Ok(false));
+        } else {
+            page.check(next);
+        }
+        let view = GroupView::all(&page.stand.app).remove(0);
+        // absent-ok: a start nobody has measured is not counted.
+        let ahead = view.cell(next).unwrap().start_seconds().unwrap_or_default() as u64 + TASK;
+        assert_eq!(page.seconds_left(), PAUSE - 1 + ahead, "{on} has the card, {next} is asked for");
+        page.seconds(PAUSE as usize - 5);
+        assert_eq!(page.seconds_left(), 4 + ahead, "{on} has the card, {next} is asked for");
+        assert!(page.hands().is_empty(), "{:?}", page.hands());
+        page.until("its pause is over", |page| !page.hands().is_empty());
+        assert_eq!((page.hands(), page.seconds_left()), (vec![format!("stop {on}")], ahead));
+        // The check is stopped, and brings the model it found on the card back.
+        page.machine.runs(&[]);
+        page.heard();
+        Checks::command(&page.stand.app, &json!({"action": "stop", "number": 1}), "guest").unwrap();
+        Page::soon("that one is asked back", || page.stand.app.on_demand.wishes.as_saved().contains(on));
+        page.swapped_to(on);
+        page.heard();
+        page.second();
+        Page::soon("the check is over", || page.progress()["state"] == "stopped");
+    }
 }
 
 #[test]
@@ -1759,7 +1938,9 @@ fn nomination_checks_keep_only_the_finished_answer_of_a_temporary_launch() {
         page.machine.runs(&[NEXT]);
         page.stand.ready();
         page.heard();
-        page.until("a temporary run may answer", |p| p.stand.app.on_demand.wishes.ready(NEXT, app.now()) == Ok(true));
+        // Where nothing holds its answer, the check may have its one mark before this thread looks.
+        let may = |p: &Page| p.stand.app.on_demand.wishes.ready(NEXT, app.now()) == Ok(true) || p.progress()["done"] == 1;
+        page.until("a temporary run may answer", may);
     };
     bring();
     page.machine.reached(1);

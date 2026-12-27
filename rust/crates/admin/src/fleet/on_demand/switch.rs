@@ -215,6 +215,8 @@ impl<'app> OnDemandSwitch<'app> {
         // A pass must not put a refusal back after a switch, a card change, or a removal cleared it.
         let _membership = self.app.on_demand.membership();
         super::OnDemandGroups::of(self.app).settle_unswitched();
+        // The word a check hears is as old as this reading, however long the machines take over what the groups ask of them.
+        let read_at = self.app.now();
         let mut views = GroupView::all(self.app);
         let kept: Vec<String> = views.iter().map(|view| view.group.id.clone()).collect();
         for view in &views {
@@ -226,8 +228,6 @@ impl<'app> OnDemandSwitch<'app> {
         let wishes = Wishes::live(self.app);
         // Else nobody is asked to come or to go: the requests would go on to the one that left, and wait for the one that came (issue #769).
         let may = RouterOutputs::stand(self.app);
-        // The word a check hears is as old as this reading, however long the machines take over what the groups ask of them.
-        let read_at = self.app.now();
         // No group, no reading: the proxy's state file is the board's whole picture of the requests, and is read only for a group.
         if !views.is_empty()
             && let Some(demand) = ProxyDemand::of(self.app).read()

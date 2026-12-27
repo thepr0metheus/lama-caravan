@@ -33,7 +33,7 @@ fn a_participant_whose_card_did_not_come_is_named_with_the_time_it_is_asked_for_
     let hub = Stand::silent("", &speaks, move |head| {
         let labels = if head.contains("/packer/") { r#""base_model:quantized:lost/Otter""# } else { "" };
         if head.contains("/lost/") && !whole.load(Ordering::SeqCst) {
-            return Stand::nothing(head);
+            return Stand::broken(head);
         }
         StandIn::answer("200 OK", "", format!(r#"{{"tags": [{labels}]}}"#).as_bytes())
     });
@@ -60,7 +60,7 @@ fn a_participant_whose_card_did_not_come_is_named_with_the_time_it_is_asked_for_
 #[test]
 fn a_card_is_being_read_until_its_question_comes_back() {
     let speaks = Arc::new(AtomicBool::new(false));
-    let hub = Stand::silent("", &speaks, Stand::nothing);
+    let hub = Stand::silent("", &speaks, Stand::broken);
     let stand = Stand::with_clock("unidentified-out", &[], hub, Stand::sites(Vec::new()), HandClock::at(NOW));
     let own = [("own", "Heron/lost/a.gguf")];
     unidentified(&stand, &own);
@@ -77,6 +77,7 @@ fn a_card_is_being_read_until_its_question_comes_back() {
 fn a_card_is_being_read_while_the_pass_asks_for_it_or_comes_to_it() {
     let now = NOW as f64;
     let (never, asked, long_ago) = (Attempt::Never, Attempt::Failed(now - 10.0), Attempt::Failed(now - 600.0));
+    let (refused, before) = (Attempt::Came(now - 10.0), Attempt::Came(now - 43_201.0));
     let measured = Measured { names: BTreeMap::new(), waiting: [("p", "lost/Heron".to_string())].into() };
     for (last, out, verifying, word, again) in [
         (never, false, true, "reading", None),
@@ -85,6 +86,10 @@ fn a_card_is_being_read_while_the_pass_asks_for_it_or_comes_to_it() {
         (long_ago, false, true, "reading", None),
         (asked, true, false, "no_answer", Some(now + 590.0)),
         (never, false, false, "no_answer", Some(now)),
+        (refused, false, true, "no_page", None),
+        (refused, false, false, "no_page", None),
+        (before, false, true, "reading", None),
+        (before, false, false, "no_page", None),
     ] {
         let questions = [("lost/Heron".to_string(), Question { last, out })].into();
         let said = measured.unidentified(&questions, verifying, now);
@@ -92,11 +97,45 @@ fn a_card_is_being_read_while_the_pass_asks_for_it_or_comes_to_it() {
     }
 }
 
+/// The hub answered of one model that it has no page of it, and was silent of another. The page has a word for each, and a time for the silent one alone: the
+/// first is asked for again in twelve hours, as a card that came is, and with another token of the hub at once (#787).
+#[test]
+fn a_page_that_is_not_there_is_no_silence_of_the_hub() {
+    for (at, status) in ["404 Not Found", "401 Unauthorized", "403 Forbidden"].into_iter().enumerate() {
+        let clock = HandClock::at(NOW);
+        let hub = StandIn::serving_at_once(move |head| {
+            if head.contains("/lost/") { StandIn::answer(status, "", b"{}") } else { Stand::broken(head) }
+        });
+        let stand = Stand::with_clock(&format!("no-page-{at}"), &[], hub, Stand::sites(Vec::new()), clock.clone());
+        let files = [("closed", "Heron/lost/a.gguf"), ("silent", "Otter/away/a.gguf")];
+        let read = || {
+            unidentified(&stand, &files);
+            stand.quiet();
+            unidentified(&stand, &files)
+        };
+        let asked = |of: &str| stand.hub.targets().iter().filter(|target| target.contains(of)).count();
+        let told = json!({"participants": {"closed": "no_page", "silent": "no_answer"}, "again": (NOW + 600) as f64});
+        assert_eq!(read(), told, "{status}");
+        clock.pass(600);
+        read();
+        assert_eq!((asked("/lost/"), asked("/away/")), (1, 2), "{status}: after ten minutes the silent one alone");
+        clock.pass(42_600);
+        read();
+        assert_eq!(asked("/lost/"), 1, "{status}: twelve hours are not over");
+        clock.pass(1);
+        assert_eq!(read()["participants"]["closed"], "no_page", "{status}");
+        assert_eq!(asked("/lost/"), 2, "{status}: they are");
+        stand.app.bench_page.cards.forget();
+        read();
+        assert_eq!(asked("/lost/"), 3, "{status}: another token may be shown it");
+    }
+}
+
 #[test]
 fn the_time_named_is_that_of_the_one_asked_for_again_first() {
     let clock = HandClock::at(NOW);
     let speaks = Arc::new(AtomicBool::new(true));
-    let hub = Stand::silent("", &speaks, Stand::nothing);
+    let hub = Stand::silent("", &speaks, Stand::broken);
     let stand = Stand::with_clock("unidentified-two", &[], hub, Stand::sites(Vec::new()), clock.clone());
     let (first, second) = (("first", "Heron/lost/a.gguf"), ("second", "Otter/lost/a.gguf"));
     unidentified(&stand, &[first]);

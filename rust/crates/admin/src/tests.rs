@@ -20,7 +20,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 #[path = "../../../tests/folder_names.rs"]
@@ -531,6 +531,9 @@ pub struct HandClock {
     step: AtomicU64,
     /// By how many seconds the time of day was put, on or back.
     put: AtomicI64,
+    /// Whether whoever sleeps by it sleeps until the test wakes them, and how many do.
+    sleepers: Mutex<(bool, usize)>,
+    woken: Condvar,
 }
 
 impl HandClock {
@@ -549,6 +552,21 @@ impl HandClock {
     /// Somebody puts the time of day `seconds` on, or back where that is below 0. The side that only goes forward knows nothing of it.
     pub fn put(&self, seconds: i64) {
         self.put.fetch_add(seconds, Ordering::SeqCst);
+    }
+
+    /// Whoever sleeps by it from now on sleeps until `wake`: the test has its way meanwhile.
+    pub fn hold_sleepers(&self) {
+        self.sleepers.lock().unwrap().0 = true;
+    }
+
+    /// How many sleep.
+    pub fn sleepers(&self) -> usize {
+        self.sleepers.lock().unwrap().1
+    }
+
+    pub fn wake(&self) {
+        self.sleepers.lock().unwrap().0 = false;
+        self.woken.notify_all();
     }
 
     /// Every look at it from now on takes `seconds`: a wait that counts on the clock ends without waiting.
@@ -572,6 +590,9 @@ impl Clock for HandClock {
 
     fn sleep(&self, duration: Duration) {
         self.millis.fetch_add(u64::try_from(duration.as_millis()).unwrap(), Ordering::SeqCst);
+        let mut sleepers = self.sleepers.lock().unwrap();
+        sleepers.1 += 1;
+        self.woken.wait_while(sleepers, |(held, _)| *held).unwrap().1 -= 1;
     }
 }
 

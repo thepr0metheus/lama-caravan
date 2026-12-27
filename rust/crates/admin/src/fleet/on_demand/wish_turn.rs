@@ -25,6 +25,8 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::{MutexGuard, PoisonError};
 
+mod rest;
+
 /// A run of a build with the passes of a check, as the slot and the machine's last report say it (`VariantRun`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct OtherRun {
@@ -81,9 +83,10 @@ impl CellView {
         self.other_run.map(|run| run.run) == passes && (passes.is_some() || !self.of_old_settings())
     }
 
-    /// A temporary run reports its own fall, outside the saved build's record.
-    pub(crate) fn check_fell(&self) -> bool {
-        self.error.is_some() || self.other_run.is_some_and(|run| run.fell)
+    /// Whether the run a check asked for fell. A `temporary` one, with passes of the check's own, reports its fall outside the saved build's record, and a fall
+    /// of the build is none of its; nor is the fall of a run nobody can say the passes of.
+    pub(crate) fn check_fell(&self, temporary: bool) -> bool {
+        if temporary { self.other_run.is_some_and(|run| run.fell && !run.unsure) } else { self.error.is_some() }
     }
 
     /// Whether the run that `wish` asked for fell. One asked for before it was another check's.
@@ -240,7 +243,8 @@ impl OnDemandSwitch<'_> {
         }
         let live = demand.live(cell);
         if let Some(run) = cell.other_run {
-            return if wish.is_none_or(|wish| !cell.stands_as(wish)) {
+            // The check of the program before has not named its models yet: this may be one of them.
+            return if wish.is_none_or(|wish| !cell.stands_as(wish)) && !self.app.checks.is_resuming() {
                 Some(if run.unsure {
                     "another process came in the place of a check's, and nobody can say with how many passes it runs".to_string()
                 } else {
@@ -255,7 +259,7 @@ impl OnDemandSwitch<'_> {
         }
         let wish = wish.filter(|wish| !cell.stands_as(wish))?;
         let since = lane?.held(&cell.cell)?;
-        let rested = swap.brought.contains_key(&cell.cell) || view.patience().paused(live.last_done, since, now);
+        let rested = swap.brought.contains_key(&cell.cell) || view.patience().quiet_at(live.last_done, since) <= now;
         let free = !waited && live.running == 0 && !cell.arriving() && !view.held_cards().contains(&card);
         let words = || match &wish.other {
             Some(other) => format!("a check asks for it with {}", other.run),

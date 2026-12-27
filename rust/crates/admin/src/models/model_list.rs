@@ -70,6 +70,14 @@ impl<'app> ModelList<'app> {
         }
     }
 
+    /// The rows once each library has been looked at. Right after a start they are short of every file that no look has told of yet. It waits for the look, and is not
+    /// for a page.
+    pub fn whole(&self) -> Arc<Vec<Value>> {
+        drop(Self::locations(self.app, true));
+        self.forget();
+        self.rows()
+    }
+
     /// The rows of the last walk, however old; none before the first one. What a machine's report reads (fleet/load_failures.rs): a scout's
     /// heartbeat never waits for a walk of the library.
     pub fn last(&self) -> Option<Arc<Vec<Value>>> {

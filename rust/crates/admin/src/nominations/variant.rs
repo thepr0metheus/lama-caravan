@@ -154,6 +154,7 @@ impl<'app> Variant<'app> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::aliases::Aliases;
     use crate::domain::engine_ids::EngineIds;
     use crate::fleet::on_demand::OnDemandGroups;
     use crate::fleet::reports::FleetReads;
@@ -255,8 +256,12 @@ mod tests {
         fleet.build("c0a1b2c31", &json!({"MODEL_FILE": PLAIN, "MODEL_NAME": "one", "EXTRA_ARGS": "--loop-passes 2"}), None);
         fleet.build("c0a1b2c32", &json!({"MODEL_FILE": PLAIN, "MODEL_NAME": "two"}), None);
         fleet.build("c0a1b2c33", &json!({"MODEL_FILE": LOOPING, "MODEL_NAME": "three"}), None);
-        // The page reads a count in the own words of this build, and the line of its engine ID takes no own words.
-        fleet.build("c0a1b2c34", &pinned, Some(&on("serve --port {port} --model {model} --alias four")));
+        // An alias says that this engine ID reads the flag, and its line has no place for it: neither for the own words of the build.
+        let closed = on("serve --port {port} --model {model} --alias four");
+        let named = json!({"name": "Passes", "group": "tabChat", "comment": "A made-up one", "template": {"type": "boolean"},
+            "commands": {closed.as_str().unwrap(): {"on": ["--loop-passes", "4"], "off": []}}});
+        app.admin.saving(|doc| Aliases::put(doc, &app.runners, &app.alias_ids, &named).unwrap());
+        fleet.build("c0a1b2c34", &pinned, Some(&closed));
         fleet.build("c0a1b2c35", &json!({"MODEL_FILE": PLAIN, "MODEL_NAME": "five", "EXTRA_ARGS": "--loop-passes 2"}), None);
         fleet.group(&["c0a1b2c31", "c0a1b2c32", "c0a1b2c33", "c0a1b2c34"]);
         let check = Variant::of(app);

@@ -5,10 +5,11 @@ use crate::benchmarks::Benchmarks;
 use crate::domain::aliases::{AliasLine, AliasRecord, Aliases, BuildValues, CaravanValues, LaunchWords};
 use crate::domain::build_fields::{BuildFields, Field};
 use crate::domain::engine_choices::EnginePins;
-use crate::domain::engine_ids::EngineIds;
+use crate::domain::engine_ids::{EngineIdRow, EngineIds};
 use crate::domain::on_demand::OnDemandGroup;
 use crate::domain::runner::{CheckLog, LayerPasses, PassEngines, Runner, Thinking};
 use crate::fleet::cell_talk::CellTalk;
+use crate::fleet::engine_moves::BuildOn;
 use crate::store::{base::Document, topology::Topology};
 use net::digest::Sha256;
 use serde_json::{Value, json};
@@ -39,21 +40,19 @@ impl Builds {
                 continue;
             }
             let auto = members.contains(id) && CellTalk::of(app).takes_text(doc, slot);
-            let line =
-                row.as_ref().and_then(|r| r.launch.as_ref()).map_or_else(|| config.word(Field::COMMAND), |l| l.command.clone());
-            let aliases = Self::commands(runner, aliases.as_deref(), slot, &config);
-            let readable = aliases.is_some();
-            // absent-ok: an unreadable line gets an unknown count and no additional evidence for variants.
-            let line = format!("{} {} {}", line, aliases.unwrap_or_default(), config.word(Field::EXTRA_ARGS));
+            let (line, readable) = Self::line(runner, row.as_ref(), aliases.as_deref(), slot, &config);
+            // The line of an engine ID takes no field of its build: they lie in the build, silent.
+            let own_line = row.as_ref().is_some_and(|r| r.launch.is_some());
+            let fields = if own_line { BuildFields::new() } else { config.clone() };
             let number = row.as_ref().map(|r| r.number.as_str());
             engines.observe(number, &line);
             let folder = Benchmarks::model_label(&file);
             let built = Benchmarks::has_loop(&file);
-            let passes = readable.then(|| runner.passes(&config, &line)).flatten();
+            let passes = readable.then(|| runner.passes(&fields, &line)).flatten();
             let explicit = LayerPasses::explicit(&line);
             let passes = if built && passes == Some(0) && !explicit { None } else { passes };
             let choices = runner.pass_choices(&file, &line);
-            let thinking = readable.then(|| Thinking::read(&config, &line)).flatten();
+            let thinking = readable.then(|| Thinking::read(&fields, &line)).flatten();
             let current = version.resolved(pins.as_ref().and_then(|p| p.pin(&engine)));
             let mut build = json!({"cell":id,"file":file,"name":folder,"engine":engine,"engineId":number,
                 "version":current,"thinking":thinking,"auto":auto,"passes":passes,"explicitPasses":explicit,
@@ -70,6 +69,26 @@ impl Builds {
             }
         }
         builds
+    }
+
+    /// What a start of the build writes after its program, to be read for how the model runs, and whether that is known: `false` where the commands of its
+    /// values are not. The values and the own words lie in the build, silent, where the line of its engine ID names no place for them.
+    fn line(
+        runner: &dyn Runner,
+        row: Option<&EngineIdRow>,
+        records: Option<&[AliasRecord]>,
+        slot: &Value,
+        config: &BuildFields,
+    ) -> (String, bool) {
+        let launch = row.and_then(|row| row.launch.as_ref());
+        let start = launch.map_or_else(|| config.word(Field::COMMAND), |launch| launch.command.clone());
+        let written = BuildOn::line_writes(row, runner);
+        let commands = if written { Self::commands(runner, records, slot, config) } else { Some(String::new()) };
+        let takes_own = launch.map_or_else(|| runner.takes_extra_args(), |launch| launch.uses_extra());
+        let own = if takes_own { config.word(Field::EXTRA_ARGS) } else { String::new() };
+        let readable = commands.is_some();
+        // absent-ok: an unreadable line gets an unknown count and no additional evidence for variants.
+        (format!("{start} {} {own}", commands.unwrap_or_default()), readable)
     }
 
     fn commands(runner: &dyn Runner, records: Option<&[AliasRecord]>, slot: &Value, config: &BuildFields) -> Option<String> {

@@ -234,6 +234,26 @@ fn a_list_read_for_one_model_of_the_hf_page_is_known_to_all_and_after_a_restart(
     assert_eq!((known(&site), site.asked()), (new, 2), "and the list was not read again for it");
 }
 
+/// The clock ran three days ahead as the list was read, and somebody put it right since.
+#[test]
+fn what_is_dated_later_than_now_is_read_again_at_once() {
+    let mut site = Site::of("clock-put-back", Stand::index(&LIST));
+    let reference = |site: &Site| QualityIndex::of(&site.app).reference_models(false)["source"].clone();
+    site.scores(&["acme/Otter-7B", "acme/Whale-3B"]);
+    QualityIndex::of(&site.app).reference_models(true);
+    assert_eq!((site.asked(), reference(&site)), (1, json!("cache")));
+    site.clock.put(-3 * 86_400);
+    assert_eq!(reference(&site), json!("default"), "nobody can say how old the kept ones are");
+    assert!(QualityIndex::of(&site.app).columns_due(), "the columns of the nominations");
+    site.scores(&["acme/Whale-3B"]);
+    assert_eq!(site.asked(), 2, "a model the list had no index of");
+    site.clock.put(-3 * 86_400);
+    site.restart();
+    assert!(QualityIndex::of(&site.app).columns_due(), "a file of the days to come");
+    assert_eq!(site.scores(&["acme/Otter-7B"])["scores"], json!({"acme/Otter-7B": 41.5}));
+    assert_eq!(site.asked(), 3, "a score in that file");
+}
+
 #[test]
 fn a_failure_of_the_list_is_one_line_of_the_log_until_the_list_comes_again() {
     let mut held = IndexMap::default();

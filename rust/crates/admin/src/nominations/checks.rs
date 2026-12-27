@@ -50,6 +50,7 @@ use crate::app::App;
 use crate::fleet::on_demand::GroupView;
 use rules::AppError;
 use serde_json::{Value, json};
+mod handover;
 mod plan;
 pub(super) use plan::Plan;
 
@@ -82,15 +83,31 @@ mod seats;
 mod tests;
 mod work;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 #[derive(Default)]
 pub(crate) struct Checks {
     active: AtomicBool,
+    /// The check at work was left by the program before this one, and its machines have not been heard yet.
+    resuming: AtomicBool,
+    /// The file has not taken yet what became of the check of the program before (`recover`).
+    unsettled: AtomicBool,
+    /// Held while a mark and the text it is of go to their files.
+    marks: Mutex<()>,
 }
 
 impl Checks {
     /// How long the worker waits after an answer before it asks the switch again: a word of readiness lives for three seconds.
     const PAUSE: std::time::Duration = std::time::Duration::from_secs(3);
+
+    fn marks(&self) -> MutexGuard<'_, ()> {
+        self.marks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the check `run` has a card now, or is about to give it back.
+    fn at_work(run: &Value) -> bool {
+        matches!(run["state"].as_str(), Some("running" | "stopping"))
+    }
 
     pub(super) fn current(run: &Value) -> Option<&Value> {
         run["queue"].get(Self::position(run))
@@ -155,9 +172,12 @@ impl Checks {
             }
             plan.offers[id]["missed"] = counts.clone();
         }
-        let (number, due, left) = (Self::number(run), plan.due(), plan.left(run));
+        let asked = Self::current(run).filter(|_| run["state"] == "running").and_then(|item| item[2].as_str());
+        let left = plan.left(run, asked.and_then(|cell| GroupView::check_begins_in(app, cell)));
+        let (number, due) = (Self::number(run), plan.due());
         let mut out = json!({"enabled":run["enabled"]==true, "state":run["state"].as_str().unwrap_or("idle"),
-            "number":number,"waiting":run["waiting"]==true,"error":run["error"],"done":done,"skipped":skipped,
+            "number":number,"waiting":run["waiting"]==true,"resuming":app.checks.is_resuming(),
+            "error":run["error"],"done":done,"skipped":skipped,
             "total":run["total"],"answersReady":plan.ready,"offers":plan.offers,
             "newCount":plan.count,"due":due,"left":left});
         if let Some(item) = Self::current(run) {
@@ -186,6 +206,11 @@ impl Checks {
         AppError::with_status("Check changed", 409).said("nominationStale", [] as [(&str, &str); 0])
     }
 
+    /// Another check stands where the page had none, or another one. Nobody need have edited the nominations for that.
+    fn other() -> AppError {
+        AppError::with_status("There is another check now", 409).said("nomCheckChanged", [] as [(&str, &str); 0])
+    }
+
     pub(crate) fn command(app: &App, body: &Value, user: &str) -> Result<Value, AppError> {
         let night = Night::now(app)?;
         let action = Change::word(body, "action", 16)?;
@@ -208,14 +233,17 @@ impl Checks {
                 "stop" => {
                     Change::fields(body, &["action", "number"])?;
                     if !active || run["number"] != body["number"] {
-                        return Err(Self::busy());
+                        return Err(Self::other());
                     }
                     Self::stop(&mut run, &night);
                 }
                 "start" => {
                     Change::fields(body, &["action", "revision", "participants", "nominations", "task", "when"])?;
-                    if active || run["cards"].is_object() || book["revision"] != body["revision"] {
+                    if book["revision"] != body["revision"] {
                         return Err(Self::busy());
+                    }
+                    if active || run["cards"].is_object() {
+                        return Err(Self::other());
                     }
                     let later = match body["when"].as_str() {
                         Some("now") => false,

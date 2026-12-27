@@ -2,6 +2,7 @@
 //! model's tree of /hf and the name the benchmarks look a model up by (#776) go by the same words.
 
 use super::HubBrowser;
+use plumbing::HttpError;
 use rules::Coerce;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -80,11 +81,11 @@ impl CardBase {
 impl HubBrowser<'_> {
     /// What the card of `repo_id` says, read now: the two fields that say it and no more, under 1 KB of a card's 18. What is no card is an
     /// error, and so is a card that did not come: neither is a card that names no base.
-    pub fn card_base(&self, repo_id: &str, timeout: Duration) -> Result<CardBase, String> {
+    pub fn card_base(&self, repo_id: &str, timeout: Duration) -> Result<CardBase, HttpError> {
         let url = format!("{}/api/models/{}?expand=tags&expand=cardData", self.app.hub(), Percent::encode_path(repo_id));
-        let (card, _) = self.get(&url, timeout).map_err(|error| error.to_string())?;
+        let (card, _) = self.get(&url, timeout)?;
         if !card.get("tags").is_some_and(Value::is_array) {
-            return Err("the hub's answer is no card".to_string());
+            return Err(HttpError::Io(std::io::Error::other("the hub's answer is no card")));
         }
         Ok(CardBase::of(&card))
     }

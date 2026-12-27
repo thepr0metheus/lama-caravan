@@ -275,6 +275,9 @@ impl<'app> SettingsBundle<'app> {
         // which the file does not keep (issue #105): the board said each one waited for a report.
         skipped.extend(credentials.left.iter().cloned());
         written.extend(credentials.write(self.app, &stamp)?);
+        // The file may have brought another token of the hub.
+        self.app.hub_memory.clear();
+        self.app.bench_page.cards.forget();
         let answer = json!({"written": written, "skipped": skipped, "backup": before.to_string_lossy()});
         Ok(self.with_what_stays(answer, brings, &emptied))
     }

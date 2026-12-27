@@ -184,7 +184,7 @@ impl<'app> FleetReads<'app> {
             }
             MachineRuns::say_starts(&mut report, &followed);
             // Which of the runs it names are a check's, with other passes than their builds' (#778). Nothing is kept of those as of the builds' own.
-            VariantRun::follow(&mut topology, &id, (&previous, &mut report), now);
+            VariantRun::follow(&mut topology, &id, (&previous, &mut report), (payload, now));
             let (before, own) = (VariantRun::apart(&previous), VariantRun::apart(&report));
             self.app.on_demand.heard(&id, &report, now);
             let stored = CardGaps::record(doc, &id, &report, payload, received);

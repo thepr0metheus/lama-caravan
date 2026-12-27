@@ -138,11 +138,9 @@ class Court(Vault):
         told.update({} if named else dict(waiting=len(PEOPLE) - self.lost), **(dict(lost=self.lost) if self.lost else {}), **(dict(opened=True) if any(self.said.values()) else {}))
         if self.round:
             judges = self.round["judges"]
-            over = all(judge["done"] or judge.get("out") for judge in judges)
-            state = "on" if not over else "ended" if any(judge["done"] for judge in judges) else "void"
-            told["round"] = dict(state=state, kind=self.round["kind"], judges=judges, done=sum(judge["done"] for judge in judges), until=self.round["until"], of=self.of)
+            told["round"] = dict(state=self.state, kind=self.round["kind"], judges=judges, done=sum(judge["done"] for judge in judges), until=self.round["until"], of=self.of)
         data["judging"] = dict(of=dict(tale=told))
-        if self.round and state != "void" and self.round["kind"] != "more":
+        if self.round and self.state != "void" and self.round["kind"] != "more":
             data["judging"]["closed"] = [self.TASK]
 
     def viewer(self):
@@ -183,9 +181,18 @@ class Court(Vault):
         """How many judges of the round are done, none where there is no round."""
         return self.round and sum(judge["done"] for judge in self.round["judges"])
 
+    @property
+    def state(self):
+        """As the caravan has it (`Round::state`): a round is over once its keys are, and before its next sweep writes who was not done."""
+        judges = self.round["judges"]
+        over = self.round["until"] <= self.NOW or all(judge["done"] or judge.get("out") for judge in judges)
+        return "on" if not over else "ended" if any(judge["done"] for judge in judges) else "void"
+
     def finish(self, body):
-        if self.round is None or self.done == len(self.round["judges"]):
+        if self.round is None or self.state != "on":
             return self.no(409, "judgesSeat")
+        if self.round["until"] != body["until"]:
+            return self.no(409, "judgesAnew")
         if self.done > body["done"]:
             return self.no(409, "judgesSince", n=self.done)
         for judge in self.round["judges"]:
@@ -197,6 +204,8 @@ class Court(Vault):
     def revoke(self, body):
         if self.round is None:
             return self.no(409, "judgesSeat")
+        if self.round["until"] != body["until"]:
+            return self.no(409, "judgesAnew")
         if self.done > body["done"]:
             return self.no(409, "judgesSince", n=self.done)
         self.round = None
@@ -513,7 +522,7 @@ class Umpire(Owner):
     def hand(self):
         self.language_ = "ru"
         self.window(1440)
-        for walk in (self.choose, self.texts, self.seat, self.late, self.behind, self.another, self.older, self.without, self.by_itself, self.both_at_work, self.in_the_middle, self.names_open,
+        for walk in (self.choose, self.texts, self.seat, self.late, self.behind, self.another, self.older, self.without, self.forgotten, self.by_itself, self.both_at_work, self.in_the_middle, self.names_open,
                      self.by_the_mean, self.once_more, self.look_on):
             walk()
 
@@ -765,7 +774,7 @@ class Umpire(Owner):
         self.says("Судьи закончили", "[data-t=nom-judges]")
         # The answer is waited for, and not the request alone: one that comes later would leave out the judges of the next walk.
         self.says("Судейства здесь сейчас нет: оно закончено, или ключи отозваны.", "#toast")
-        self.expect("the page is read before the round is ended", self.asks(before)[:2], ["/api/nominations", "/api/nominations/judges/finish"])
+        self.expect("the page is read, and there is no round to end", self.asks(before), ["/api/nominations"])
         self.expect("nobody is left out", self.left_out(), [None] * 3)
         print("a page that is older than the judges' work takes nothing away OK")
 
@@ -812,6 +821,33 @@ class Umpire(Owner):
         self.says("Судейства здесь сейчас нет: оно закончено, или ключи отозваны.", "#toast")
         self.expect("nobody is left out of a round that is over", self.left_out(), [None] * 3)
         print("a round ends without the rest by a question that says who they are OK")
+
+    def forgotten(self):
+        """The question was left open. The keys were over meanwhile, or another window has given a new round: the first press says so, the question goes, and no score does."""
+        court = self.court
+        court.begin()
+        for action, question in (("finish", "Закончить без остальных?"), ("revoke", "Отозвать ключи?")):
+            for new, said in ((False, "Судейства здесь сейчас нет: оно закончено, или ключи отозваны."), (True, "За это время здесь началось новое судейство. Ничего не изменено.")):
+                court.given_to("Ada", "Ben", "Cyd")
+                court.agents(10, 4, 0)
+                self.open("ru")
+                self.row()
+                self.do(action, home="main")
+                self.says(question)
+                if new:
+                    court.given_to("Green", "Amber")
+                    court.round["until"] += 60
+                    court.agents(10, 1)
+                else:
+                    court.NOW = court.round["until"]
+                    court.tell()
+                scored = [judge["scored"] for judge in court.round["judges"]]
+                self.do(action)
+                self.gone()
+                self.says(said, "#toast")
+                self.expect("nobody is left out, and every score is there", (self.left_out(), [judge["scored"] for judge in court.round["judges"]]), ([None] * len(scored), scored))
+                court.NOW = type(court).NOW
+        print("a forgotten question ends no round but its own OK")
 
     def by_itself(self):
         """While judges are at work the page reads itself, 50 times sooner here than for a person: a test does not wait for 15 s."""

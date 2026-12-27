@@ -1,9 +1,22 @@
 //! One worker. Book commits span a transition or a mark, never a network operation.
-use super::{Answers, App, Book, Builds, Change, Checks, GroupView, Night, Plan, Question, Reply, seats::Seats};
+use super::seats::{Seat, Seats};
+use super::{Answers, App, Book, Builds, Change, Checks, GroupView, Night, Plan, Question, Reply};
 use crate::domain::author::Author;
+use crate::models::model_list::ModelList;
 use rules::AppError;
 use serde_json::{Value, json};
 use std::sync::{Arc, atomic::Ordering};
+
+/// What a worker is started for.
+enum Work {
+    /// The program before this one fell in the middle of a check: the models of these groups go back to their cards. The first pass of the switch may stop a
+    /// temporary process, so they are as the first report said.
+    Return(Vec<GroupView>),
+    /// The check that the program before this one left at work goes on, with the wish for its model placed.
+    GoOn(Option<Seat>),
+    /// The check that a person started, or the one due tonight.
+    Check(Night),
+}
 
 impl Checks {
     pub(super) fn status<T>(app: &App, read: impl FnOnce(&Value) -> T) -> T {
@@ -13,21 +26,6 @@ impl Checks {
     /// Only starts without a request wait for the check to release this group.
     pub(crate) fn holds(app: &App, group: &str) -> bool {
         Self::status(app, |run| run["cards"].get(group).is_some())
-    }
-
-    pub(crate) fn recover(app: &App) {
-        if Self::status(app, |r| matches!(r["state"].as_str(), Some("running" | "stopping")))
-            && Book::edit(&app.nominations, |book| {
-                let run = &mut book["check"];
-                run["state"] = json!("restarted");
-                run["queue"] = Value::Null;
-                run["waiting"] = json!(false);
-                Ok(Value::Null)
-            })
-            .is_err()
-        {
-            plumbing::log::Log::line("Could not record the interruption of the nomination check on restart");
-        }
     }
 
     fn end(app: &App, state: &str, error: Option<&str>) {
@@ -49,53 +47,69 @@ impl Checks {
         }
     }
 
-    pub(crate) fn tick(app: &Arc<App>) {
-        if app.checks.active.load(Ordering::Acquire) {
-            return;
+    /// What there is to do now, if anything.
+    fn work(app: &App) -> Option<Work> {
+        if app.checks.active.load(Ordering::Acquire) || !Self::recovered(app) {
+            return None;
         }
-        let Ok(night) = Night::now(app) else { return };
-        let returning = Self::status(app, |r| r["state"] == "restarted" && r["cards"].is_object());
-        // The first switch pass may stop a temporary process. Keep the report that saw it.
-        let reported = if returning {
-            let Some(views) = Seats::reported(app) else { return };
-            Some(views)
-        } else {
-            None
-        };
-        let wanted =
-            returning || Self::status(app, |r| matches!(r["state"].as_str(), Some("running" | "stopping")) || night.due(r));
-        if !wanted || app.checks.active.swap(true, Ordering::AcqRel) {
+        if app.checks.is_resuming() {
+            return Some(Work::GoOn(Seats::again(app)));
+        }
+        if Self::status(app, |run| run["state"] == "restarted" && run["cards"].is_object()) {
+            return Seats::reported(app).map(Work::Return);
+        }
+        let night = Night::now(app).ok()?;
+        let goes = Self::status(app, Self::at_work) || Self::status(app, |run| night.due(run)) && Seats::all_known(app);
+        goes.then_some(Work::Check(night))
+    }
+
+    pub(crate) fn tick(app: &Arc<App>) {
+        let Some(work) = Self::work(app) else { return };
+        if app.checks.active.swap(true, Ordering::AcqRel) {
             return;
         }
         let worker = Arc::clone(app);
         let spawned = std::thread::Builder::new().name("model-check".into()).spawn(move || {
             let _active = Active(&worker);
-            if let Some(views) = reported {
-                let result = Seats::new(&worker).restore(&views);
-                Self::end(&worker, "restarted", result.err());
-                return;
-            }
-            if matches!(Self::prepare(&worker, &night), Ok(true)) {
-                let mut seats = Seats::new(&worker);
-                let result = Self::run(&worker, &mut seats);
-                let restored = seats.restore(&GroupView::all(&worker));
-                match result {
-                    Ok(()) => Self::end(&worker, "done", restored.err()),
-                    Err("yield") => Self::end(&worker, "scheduled", restored.err()),
-                    Err(e) => Self::end(&worker, "failed", Some(e)),
+            match work {
+                Work::Return(views) => {
+                    let result = Seats::new(&worker).restore(&views);
+                    Self::end(&worker, "restarted", result.err());
+                }
+                Work::GoOn(seat) => Self::whole(&worker, Self::resumed(&worker, seat)),
+                Work::Check(night) => {
+                    if matches!(Self::prepare(&worker, &night), Ok(true)) {
+                        Self::whole(&worker, Seats::new(&worker));
+                    }
                 }
             }
         });
         if spawned.is_err() {
-            Self::end(app, "failed", Some("worker"));
+            // A check left by the program before keeps its wish, and is tried again at the next tick.
+            if !app.checks.is_resuming() {
+                Self::end(app, "failed", Some("worker"));
+            }
             app.checks.active.store(false, Ordering::Release);
         }
     }
 
+    /// The check at work, to its end: the questions, and the models back on their cards.
+    fn whole(app: &App, mut seats: Seats<'_>) {
+        let result = Self::run(app, &mut seats);
+        let restored = seats.restore(&GroupView::all(app));
+        match result {
+            Ok(()) => Self::end(app, "done", restored.err()),
+            Err("yield") => Self::end(app, "scheduled", restored.err()),
+            Err(e) => Self::end(app, "failed", Some(e)),
+        }
+    }
+
     fn prepare(app: &App, night: &Night) -> Result<bool, AppError> {
-        if Self::status(app, |r| matches!(r["state"].as_str(), Some("running" | "stopping"))) {
+        if Self::status(app, Self::at_work) {
             return Ok(true);
         }
+        // A program that has just started has not read the list of the models: it would find nothing to ask, and the night would be over with that.
+        ModelList::of(app).whole();
         let (revision, plan) = Plan::snapshot(app)?;
         Book::edit(&app.nominations, |book| {
             let mut run = book["check"].clone();
@@ -117,6 +131,13 @@ impl Checks {
         .map(|v| v == true)
     }
 
+    /// With how many passes participant `person` is asked on build `cell`; none where its saved line starts it as it is.
+    pub(super) fn passes(app: &App, person: &str, cell: &str) -> Result<Option<u64>, &'static str> {
+        let (builds, book) = Self::validated(app, person, cell)?;
+        let p = &Book::people(&book, &builds)[person];
+        Ok(if Plan::as_saved(p, &builds[cell]) { None } else { p["passes"].as_u64() })
+    }
+
     fn continuing(app: &App) -> bool {
         let (active, night) = Self::status(app, |r| (r["state"] == "running", r["night"] == true));
         active && (!night || Night::now(app).is_ok_and(|n| n.open))
@@ -129,7 +150,9 @@ impl Checks {
         if p[person]["hidden"] == true {
             return Err("hidden");
         }
-        if p[person].is_null() || Plan::offer(&p[person], &builds, &|b, _| b["cell"] == cell)["cell"] != cell {
+        // The queue names its build. Another one of the participant may go before it by now, and this one still answers for it.
+        let own = json!({cell: builds[cell]});
+        if p[person].is_null() || Plan::offer(&p[person], &own, &|_, _| true)["cell"] != cell {
             return Err("group");
         }
         Ok((builds, book))
@@ -145,6 +168,7 @@ impl Checks {
         keep: impl FnOnce(&str) -> Result<(), &'static str>,
     ) -> Result<(), &'static str> {
         let mut refusal = "book";
+        let _marks = app.checks.marks();
         let said = Book::edit(&app.nominations, |book| {
             if book["check"]["state"] != "running" || book["tasks"][task] != *asked {
                 refusal = "task";
@@ -254,10 +278,7 @@ impl Checks {
             return Err("answered");
         }
         if !seats.asked(cell, person) {
-            let (builds, book) = Self::validated(app, person, cell)?;
-            let p = &Book::people(&book, &builds)[person];
-            let passes = if Plan::as_saved(p, &builds[cell]) { None } else { p["passes"].as_u64() };
-            seats.start(cell, person, passes)?;
+            seats.start(cell, person, Self::passes(app, person, cell)?)?;
         }
         seats.await_turn(cell, &|| Self::continuing(app))?;
         let (builds, book) = Self::validated(app, person, cell)?;
@@ -283,10 +304,11 @@ impl Checks {
         // Removal lets just this answer finish. Validation afterwards still requires a seat in the group.
         let during = || Self::continuing(app) && matches!(wishes.ready(cell, app.now()), Ok(true) | Err("left"));
         let ask = || Question::ask(app, cell, text, expected.is_some(), &during);
-        let answer = wishes.question(cell, app.now(), ask).ok_or("retry")?;
-        let failed = matches!(answer, Err("model" | "machine"));
-        let fell = (failed || matches!(answer, Err("yield"))) && seats.fell(cell, failed)?;
-        let reply = Self::settled(app.clock.as_ref(), answer, expected, keep, &go);
+        let (answer, sitting) = wishes.question(cell, app.now(), ask).ok_or("retry")?;
+        let fell = seats.fell(cell, answer.as_ref().err().copied(), &|| Self::continuing(app))?;
+        // The run first: it can be another by the time the sitting is looked at, and then that one has gone.
+        let its_own = || Self::continuing(app) && GroupView::stands_for_check(app, cell) && wishes.sits(cell, sitting, app.now());
+        let reply = Self::settled(app.clock.as_ref(), answer, expected, keep, &its_own);
         if fell {
             seats.retry_after_fall(cell);
             return Err("fell");

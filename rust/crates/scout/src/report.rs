@@ -59,7 +59,7 @@ pub struct Report {
 
 impl Report {
     /// The version this scout reports: the floor a controller checks what it can ask against. It stands still, a release is named by its commit.
-    pub const VERSION: &'static str = "2.91.0";
+    pub const VERSION: &'static str = "2.93.0";
     const DEFAULT_PORT: i64 = 8092;
 
     /// How hot each part of the machine is (2.68.0, #340): every sensor that reads, each part once; `[]` where none reads, and then
@@ -80,7 +80,8 @@ impl Report {
     }
 
     /// The cells' runs, and after them what the cards and the machine's memory have left: in this order, so that a run the report calls ready
-    /// holds what the report says is taken (issue #751). One the report says loads may have got ready meanwhile, and is read by the next.
+    /// holds what the report says is taken (issue #751). One the report says loads may have got ready meanwhile, and is read by the next. Beside them
+    /// how long the machine is up (2.93.0, #787): whatever was asked of it before is over, and a cell it names now came up by its saved settings.
     fn put_runs(cells: &Cells, out: &mut Map<String, Value>) {
         let mut views = cells.views();
         cells.say_own_memory(&mut views);
@@ -98,6 +99,10 @@ impl Report {
         let first = views.first().cloned();
         out.insert("llamaNode".to_string(), first.unwrap_or_else(|| json!({"running": false, "phase": "idle"})));
         out.insert("llamaNodes".to_string(), Value::Array(views));
+        // No word where the system does not say when it booted.
+        if let Some(booted) = cells.processes.booted_at() {
+            out.insert("uptimeSec".to_string(), json!(cells.clock.epoch() as i64 - booted));
+        }
     }
 
     fn cache(&self) -> Value {
@@ -208,7 +213,7 @@ impl Report {
 
     /// The wire body from a snapshot, so the projection can be pinned without reading a machine.
     pub(crate) fn heartbeat_body(state: &Map<String, Value>, port: &str) -> Value {
-        const KEPT: [&str; 32] = [
+        const KEPT: [&str; 33] = [
             ScoutTarget::CHECKS,
             "host",
             "gpus",
@@ -223,6 +228,7 @@ impl Report {
             "driver",
             "llamaNode",
             "llamaNodes",
+            "uptimeSec",
             "llamaBinaryVersion",
             "llamaBinaryMtime",
             "llamaUpdate",
@@ -309,6 +315,28 @@ mod tests {
             (None, json!(1_005), json!(1_009)),
             "negative: a look kept says when it was taken, not when it was read"
         );
+        rig.stop();
+    }
+
+    /// Issue #787: a start asked of a machine that rebooted since is over, and its saved settings bring the cell up under the same name. Nothing else in the
+    /// report tells the one from the other.
+    #[test]
+    fn the_report_says_how_long_the_machine_is_up() {
+        let rig = ReadyRig::new("report-uptime");
+        let said = || {
+            let mut out = Map::new();
+            Report::put_runs(&rig.cells, &mut out);
+            Report::heartbeat_body(&out, "8092").get("uptimeSec").cloned()
+        };
+        assert_eq!(said(), None, "a system that does not say when it booted: no word, and no zero");
+        let stat = rig.folder.path.join("proc/stat");
+        std::fs::create_dir_all(stat.parent().unwrap()).unwrap();
+        std::fs::write(&stat, "cpu  1 2 3\nbtime 400\nprocesses 7\n").unwrap();
+        assert_eq!(said(), Some(json!(600)));
+        rig.clock.pass(5);
+        assert_eq!(said(), Some(json!(605)));
+        std::fs::write(&stat, "cpu  1 2 3\nbtime 1003\nprocesses 1\n").unwrap();
+        assert_eq!(said(), Some(json!(2)), "it booted again");
         rig.stop();
     }
 
@@ -460,8 +488,8 @@ mod tests {
         assert!(body.get("engineInstall").is_none() && body.get("engineTrial").is_none(), "neither job: {body}");
         assert_eq!(
             Report::VERSION,
-            "2.91.0",
-            "the scout that says within a second that nothing starts any more, checks model parts against known folder sizes, can disconnect engine output for a model check, and keeps loading state and the health path across a restart"
+            "2.93.0",
+            "the scout that says how long its machine is up, says within a second that nothing starts any more, checks model parts against known folder sizes, can disconnect engine output for a model check, and keeps loading state and the health path across a restart"
         );
     }
 }

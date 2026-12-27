@@ -48,6 +48,8 @@ const answer = (participants, { again = AGAIN, site = {}, check } = {}) => ({
 });
 const failed = { error: "read_failed" };
 const silent = (...ids) => Object.fromEntries(ids.map(id => [id, "no_answer"]));
+/** The hub answered: it has no page of these, or keeps it closed (#787). */
+const closed = (...ids) => Object.fromEntries(ids.map(id => [id, "no_page"]));
 /** What the caravan says of its own check of the models (#778). */
 const checking = (state, enabled = false) => ({ state, enabled, done: 1, skipped: 0, total: 3, offers: {}, newCount: 0, due: { people: 0, seconds: 0 }, left: { people: 1, seconds: 90 } });
 
@@ -94,6 +96,7 @@ const button = () => (root.innerHTML.match(/<button[^>]*data-do="whichModels"[^>
 """
 
 HF = "Hugging Face не ответил. Спросим снова в 15:53."
+CLOSED = "страницы на Hugging Face нет, или она закрыта."
 
 # How long the caravan leaves alone what did not answer, in seconds.
 PAUSE = int(re.search(r"pub const PAUSE: f64 = (\d+)\.0;", (ROOT / "rust/crates/admin/src/benchmarks/attempt.rs").read_text(encoding="utf-8"))[1])
@@ -108,6 +111,17 @@ PINS = [
      "under()", json.dumps(f"Ещё не узнали 5 моделей: {HF} Какие модели"), "пять моделей — своя форма числа"),
     ("reading", "const page = await opened(answer({ a: 'reading', b: 'no_answer' }, { site: { loading: true } })); page.press('open', 'code');", "under()",
      '"Узнаём модели на Hugging Face… Какие модели"', "идёт чтение — об отказе пока ни слова"),
+    ("no_page", "const page = await opened(answer(closed('a', 'a2', 'b'), { again: null })); const lead = shut(); page.press('open', 'code');",
+     "[lead, under(), waits()]", json.dumps(["пока нет данных", f"Не узнали 2 модели: {CLOSED} Какие модели", []]),
+     "сайт ответил, что страницы нет или она закрыта: времени нового вопроса нет, строка не обещает оценок, и страница ничего не ждёт"),
+    ("silent_and_no_page", "const page = await opened(answer({ ...silent('a', 'b'), ...closed('c') })); const lead = shut(); page.press('open', 'code'); const before = under();"
+                           "page.press('whichModels', '');",
+     "[lead, before, under(), waits()]",
+     json.dumps(["оценки ещё читаются", f"Ещё не узнали 2 модели: {HF} Не узнали 1 модель: {CLOSED} Какие модели",
+                 f"Ещё не узнали 2 модели: {HF} Не узнали 1 модель: {CLOSED} Какие модели Otter-7B, Heron-9B &lt;Crane&gt;", [421000]]),
+     "сайт об одних промолчал, о другой ответил — у каждых своя фраза, своё число и свои имена, а срок — тех, о ком спросим снова"),
+    ("reading_and_no_page", "const page = await opened(answer({ a: 'reading', ...closed('b') }, { again: null, site: { loading: true } })); page.press('open', 'code'); page.press('whichModels', '');",
+     "under()", '"Узнаём модели на Hugging Face… Какие модели Otter-7B, Heron-9B"', "пока читаем, ни о чьей странице приговора нет, и имена — одним списком"),
     ("nobody", "const page = await opened(answer({})); page.press('open', 'code');", "[under(), button()]", '["",""]', "все узнаны — строки нет"),
     ("unseen", "const page = await opened(answer(silent('hidden', 'b'))); page.press('open', 'code'); const all = under(); page.press('filter', 'repeat');"
                "page.press('open', 'code');", "[all, under()]", json.dumps([f"Ещё не узнали 1 модель: {HF} Какие модели", ""]),

@@ -112,7 +112,7 @@ impl IndexMap {
     /// (`Attempt::PAUSE`).
     fn asks(&self, now: f64) -> bool {
         match self.tried {
-            Attempt::Came(at) => now - at >= BenchMemory::URL_TTL,
+            Attempt::Came(at) => !(0.0..BenchMemory::URL_TTL).contains(&(now - at)),
             tried => tried.due(now),
         }
     }

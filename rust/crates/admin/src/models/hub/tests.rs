@@ -396,6 +396,16 @@ fn a_wall_is_401_and_403_and_nothing_a_retry_could_change() {
     assert!(!HubAccess::is_wall(&HttpError::Io(std::io::Error::other("lost"))));
 }
 
+/// Of the hub's statuses three speak of the page. The others speak of the hub: it is out of order, or has had enough questions for now (#787).
+#[test]
+fn a_page_that_is_not_there_is_told_from_a_hub_that_does_not_answer() {
+    for status in 400..600 {
+        let no_page = HubAccess::no_page(&HttpError::Status(status, String::new()));
+        assert_eq!(no_page, matches!(status, 401 | 403 | 404), "{status}");
+    }
+    assert!(!HubAccess::no_page(&HttpError::Io(std::io::Error::other("lost"))));
+}
+
 const GATE: &str = "nvidia/personaplex-7b-v1";
 
 /// What a failed download's wall says, with the hub's record of the repository as this table has it.

@@ -95,6 +95,11 @@ impl HubAccess {
         matches!(error, HttpError::Status(401 | 403, _))
     }
 
+    /// True for the hub's word that it has no such page, or keeps it closed for this token. It is an answer, as a silence or a hub out of order is not.
+    pub fn no_page(error: &HttpError) -> bool {
+        Self::is_wall(error) || matches!(error, HttpError::Status(404, _))
+    }
+
     /// The fields of a request to the hub.
     pub fn fields(token: &str) -> Vec<(&'static str, String)> {
         let mut out = vec![("User-Agent", Self::USER_AGENT.to_string())];

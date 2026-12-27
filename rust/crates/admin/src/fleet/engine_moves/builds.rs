@@ -62,7 +62,7 @@ impl<'doc> BuildOn<'doc> {
 
     /// Whether a start on engine ID `row`, of `runner`, writes the values of its build: the ID's own line names their place (`{commands}`), and an ID with no
     /// line of its own starts by its runner. Where it writes none they lie in the build, silent.
-    pub(super) fn line_writes(row: Option<&EngineIdRow>, runner: &dyn Runner) -> bool {
+    pub(crate) fn line_writes(row: Option<&EngineIdRow>, runner: &dyn Runner) -> bool {
         row.and_then(|row| row.launch.as_ref()).map_or_else(|| runner.starts_from_commands(), |launch| launch.uses_commands())
     }
 

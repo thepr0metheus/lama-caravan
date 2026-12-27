@@ -51,7 +51,7 @@ impl IndexMap {
 
     /// Whether `slug` was looked for on the list lately, and had no score there.
     fn missed(&self, slug: &str, now: f64) -> bool {
-        self.misses.get(slug).is_some_and(|when| now - when < QualityIndex::MISS_TTL)
+        self.misses.get(slug).is_some_and(|when| (0.0..QualityIndex::MISS_TTL).contains(&(now - when)))
     }
 }
 
@@ -186,7 +186,7 @@ impl<'app> QualityIndex<'app> {
             return json!({"ok": true, "models": results, "source": "aa"});
         }
         if let Some((models, when)) = self.frontier_held().as_ref()
-            && self.app.now() - when < Self::FRONTIER_TTL
+            && (0.0..Self::FRONTIER_TTL).contains(&(self.app.now() - when))
         {
             return json!({"ok": true, "models": models, "source": "cache"});
         }
@@ -217,7 +217,7 @@ impl<'app> QualityIndex<'app> {
         held.columns = Coerce::fields(raw.get("columns").unwrap_or(&Value::Null));
         // absent-ok: `raw.get("cached_at", 0)`: a file that does not say when is as old as can be.
         let cached_at = Coerce::float_or_zero(raw.get("cached_at"));
-        if self.app.now() - cached_at >= Self::MAP_TTL {
+        if !(0.0..Self::MAP_TTL).contains(&(self.app.now() - cached_at)) {
             return;
         }
         // Until #776 the numbers written here were kept in the file among the others: of a reference model that file has no word of the list.
@@ -338,7 +338,8 @@ impl<'app> OpenLeaderboard<'app> {
     pub fn ensure(&self) {
         {
             let mut held = self.held();
-            if held.loading || (!held.rows.is_empty() && self.app.now() - held.loaded_at < Self::TTL) {
+            let stands = (0.0..Self::TTL).contains(&(self.app.now() - held.loaded_at));
+            if held.loading || (!held.rows.is_empty() && stands) {
                 return;
             }
             held.loading = true;

@@ -40,7 +40,7 @@ fn sites() -> StandIn {
 
 /// A hub, or sites, where a question stays until `speaks`.
 fn mute(speaks: &Arc<AtomicBool>) -> StandIn {
-    Stand::silent("", speaks, Stand::nothing)
+    Stand::silent("", speaks, Stand::broken)
 }
 
 /// A hub, or sites, that have nothing.

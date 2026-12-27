@@ -191,13 +191,13 @@ PINS = [
      "negative: ключа в ней нет, отдельных моделей (qwen-x, small) тоже"),
     ("opencode_setting_names_the_pools_that_may_hold_a_chat",
      'globalThis.__named = async (models, over = {}) => { const pools = [["Coder / main one", { jobs: ["llm"], inputs: ["text"] }], ["Nobody said", null], ["Rows differ", { mixed: true }], ["Search", { jobs: ["embed"] }], ["Ears", { jobs: ["asr"], languages: ["ru"] }],'
-     ' ["Closed", { jobs: ["llm"], inputs: ["text"] }]].map(([name, kind], at) => ({ id: `p${at}`, name, kind })); st.setTopology({ ...TOPO(), pools, proxies: [{ id: "c1", label: "C", kind: "consumer", deny: ["pool:p5"], models }], ...over }); const [d, log] = desk();'
+     ' ["Closed", { jobs: ["llm"], inputs: ["text"] }], ["Talks and hears", { jobs: ["llm", "asr"], inputs: ["text", "audio"] }]].map(([name, kind], at) => ({ id: `p${at}`, name, kind })); st.setTopology({ ...TOPO(), pools, proxies: [{ id: "c1", label: "C", kind: "consumer", deny: ["pool:p5"], models }], ...over }); const [d, log] = desk();'
      ' await d.showKey({ routeId: "c1", name: "C", key: "lcv1_k" }); return JSON.parse(log.shown[0][1].copies[1].text).providers.caravan.models ?? "no field"; };',
-     'await (async () => { try { const all = ["Coder / main one", "Nobody said", "Rows differ", "Search", "Ears", "qwen-x"];'
+     'await (async () => { try { const all = ["Coder / main one", "Nobody said", "Rows differ", "Search", "Ears", "Talks and hears", "qwen-x"];'
      ' return [await __named(all), await __named(["Search", "qwen-x"]), await __named([]), await __named(undefined), await __named(all, { pools: null }), await __named(all, { proxies: [] })]; } finally { delete globalThis.__named; } })()',
-     json.dumps([{"Coder / main one": {}, "Nobody said": {}, "Rows differ": {}}, *["no field"] * 5], ensure_ascii=False),
+     json.dumps([{"Coder / main one": {}, "Nobody said": {}, "Rows differ": {}, "Talks and hears": {}}, *["no field"] * 5], ensure_ascii=False),
      "в настройке — пулы, которые зовёт ключ и которые могут вести разговор (#786): без имени в файле OpenCode уходит с выбранного пула, пока караван молчит "
-     "или ключ неверен, и молча начинает разговор со своей облачной моделью; о работе пула никто не сказал или его строки заняты разным — вход отвечает и на разговор, имя стоит; negative: пул поиска и пул речи не названы — OpenCode "
+     "или ключ неверен, и молча начинает разговор со своей облачной моделью; о работе пула никто не сказал или его строки заняты разным — вход отвечает и на разговор, имя стоит; пул, который ведёт разговор и слышит речь, назван тоже; negative: пул поиска и пул речи не названы — OpenCode "
      "показала бы их среди собеседников, закрытый клиенту — тоже, работающая модель — тоже: её даёт список; нет таких пулов, список клиента, пулы или сам клиент не прочитаны — поля нет"),
     ("opencode_setting_of_an_address_without_v1",
      '',

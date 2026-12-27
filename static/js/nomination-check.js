@@ -1,5 +1,5 @@
 import { t } from "./i18n.js";
-import { escapeHtml as esc } from "./utils.js";
+import { escapeHtml as esc, toast } from "./utils.js";
 
 /** What a check says once it is over. */
 const ends = { stopped:"nomStopped", restarted:"nomRestarted", done:"nomComplete", failed:"nomCheckFailed" };
@@ -72,9 +72,13 @@ export class NominationCheck {
     return lines;
   }
 
+  /** What was passed over, by participant. One that has left the page is named by its build, which may stand outside its group. Of a deleted one nobody knows the name. */
   missed() {
-    return Object.values(this.data.participants).flatMap(person => this.reasonsFor(person.id)
-      .map(line => "<br>"+this.rows.words.person(person)+" · "+line)).join("");
+    const {participants,builds} = this.data;
+    return Object.keys(this.offers).flatMap(id => {
+      const person = participants[id] ?? Object.values(builds).find(b => b.id === id);
+      return this.reasonsFor(id).map(line => "<br>"+(person ? this.rows.words.person(person)+" · " : "")+line);
+    }).join("");
   }
 
   bar() {
@@ -98,10 +102,14 @@ export class NominationCheck {
 
   /** A check that is to come, is at work or is stopping. While it waits for the card nobody knows how long that takes. */
   goes() {
-    const {state,waiting,participant,nomination,step,done,skipped,total,left} = this.status;
+    const {state,waiting,resuming,participant,nomination,step,done,skipped,total,left} = this.status;
     if (state === "stopping") return `<b>${t("nomStopping")}</b>`;
+    // A release came in the middle of it, and the new one waits for the first word of the machines.
+    if (resuming) return `<b>${t("nomResuming")}</b>`;
     const time = this.minutes(left.seconds);
-    if (state === "scheduled") return `<b>${left.people ? t("nomScheduledFor",{n:left.people,time}) : t("nomScheduled")+" · "+t("nomNothing")}</b>`;
+    // One with a queue of its own had somebody to ask. The night's own asks whatever is new by then.
+    const nobody = () => t("nomScheduled")+" · "+t(participant ? "nomNobodyToAsk" : "nomNothing");
+    if (state === "scheduled") return `<b>${left.people ? t("nomScheduledFor",{n:left.people,time}) : nobody()}</b>`;
     const p = this.data.participants[participant], n = this.data.nominations[nomination];
     const facts = [n && t("nomStep",{name:this.rows.words.title(n),n:step.at,total:step.of}), t("nomInAll",{n:done+skipped+(step ? 1 : 0),total}),
       !waiting && left.people && t(left.seconds < 60 ? "nomLeftMoment" : "nomLeft",{time})];
@@ -128,6 +136,7 @@ export class NominationCheck {
   /** The window with that choice, or with the one of a request the caravan has refused. Where no categories are named every one is chosen. Whoever is chosen as it opens stands first in the list,
    *  which is a few rows high on a phone. A press changes nobody's place. */
   show(editor,{task,participants = [],nominations,when = "night"}) {
+    if (task && !this.eligible(this.data.tasks[task])) return toast(t("nomTaskGone"));
     this.editor = editor;
     this.when = when;
     this.task = task;

@@ -2,19 +2,48 @@
 use super::{App, Book, Checks, GroupView, Variant};
 use crate::fleet::on_demand::demand::ProxyDemand;
 use crate::fleet::reports::FleetReads;
+use plumbing::log::Log;
 use serde_json::{Value, json};
 use std::time::Duration;
+
+/// The build a check asks for, and the participant it is asked for; none for a resident on its way back.
+pub(super) type Seat = (String, Option<String>);
 
 pub(super) struct Seats<'a> {
     app: &'a App,
     variant: Variant<'a>,
-    current: Option<(String, Option<String>)>,
+    current: Option<Seat>,
 }
 
 impl<'a> Seats<'a> {
     pub fn new(app: &'a App) -> Self {
-        Self { app, variant: Variant::of(app), current: None }
+        Self::holding(app, None)
     }
+
+    /// With the wish of `current` placed already.
+    pub fn holding(app: &'a App, current: Option<Seat>) -> Self {
+        Self { app, variant: Variant::of(app), current }
+    }
+
+    /// Asks anew for the model that the check of the program before this one had on a card, or was bringing there. The wish went with that program, and a pass of
+    /// the switch that hears the machine before it is placed again lets go of the model. The same asked again is the same wish.
+    pub fn again(app: &App) -> Option<Seat> {
+        let (item, cards) = Checks::status(app, |run| (Checks::current(run).cloned(), run["cards"].clone()));
+        let item = item?;
+        let (person, cell) = (item[0].as_str()?, item[2].as_str()?);
+        cards.as_object()?.values().find(|card| card["checked"] == cell)?;
+        let passes = Checks::passes(app, person, cell).ok()?;
+        Self::wish(&Variant::of(app), cell, passes).ok()?;
+        Some((cell.to_owned(), Some(person.to_owned())))
+    }
+
+    fn wish(variant: &Variant<'_>, cell: &str, passes: Option<u64>) -> Result<(), &'static str> {
+        match passes {
+            Some(n) => variant.start(cell, n),
+            None => variant.start_saved(cell),
+        }
+    }
+
     pub fn asked(&self, cell: &str, person: &str) -> bool {
         self.current.as_ref().is_some_and(|(id, p)| id == cell && p.as_deref() == Some(person))
     }
@@ -31,8 +60,7 @@ impl<'a> Seats<'a> {
             self.end();
         }
         match participant {
-            Some((_, Some(n))) => self.variant.start(cell, n)?,
-            Some((_, None)) => self.variant.start_saved(cell)?,
+            Some((_, passes)) => Self::wish(&self.variant, cell, passes)?,
             None => self.variant.restore(cell)?,
         }
         self.end();
@@ -115,14 +143,36 @@ impl<'a> Seats<'a> {
         self.variant.ready(id) == Ok(true)
     }
 
-    // The regular heartbeat can be a minute away. A failed HTTP request alone does not prove a crash.
-    pub fn fell(&self, id: &str, refresh: bool) -> Result<bool, &'static str> {
-        if refresh {
-            let host = self.view(id)?.group.host;
-            FleetReads::of(self.app).pull_after(&host, "a failed check question");
+    /// Whether the model of build `id` fell under the question that came to `end`, none for an answer, or its machine went away with it: the question is asked
+    /// once more then. A failed HTTP request alone does not prove a crash, and a machine that rebooted has the build up by its saved line while its last report,
+    /// which can be a minute old, still names the run of before. So the machine is asked for its word first; an answer by that very line is as good from either.
+    pub fn fell(&self, id: &str, end: Option<&str>, go: &dyn Fn() -> bool) -> Result<bool, &'static str> {
+        let temporary = self.app.on_demand.wishes.is_temporary(id);
+        let failed = matches!(end, Some("model" | "machine"));
+        let gave_way = end == Some("yield");
+        if (failed || (temporary && !gave_way)) && !self.hears(id, go)? && failed {
+            return Ok(true);
         }
-        let view = self.view(id)?;
-        Ok(view.cell(id).is_some_and(|c| !c.up && c.check_fell()))
+        Ok((failed || gave_way) && self.view(id)?.cell(id).is_some_and(|cell| !cell.up && cell.check_fell(temporary)))
+    }
+
+    /// Comes back once the machine of build `id` has said what runs there now, and says whether it did so at once.
+    fn hears(&self, id: &str, go: &dyn Fn() -> bool) -> Result<bool, &'static str> {
+        let mut at_once = true;
+        // A build that left its group has no machine to wait for, and is asked nothing more.
+        while let Ok(view) = self.view(id) {
+            let Err(why) = FleetReads::of(self.app).pull(&view.group.host) else { break };
+            if !go() {
+                return Err("yield");
+            }
+            if at_once {
+                Log::line(&format!("[nominations] {}: not read after a question of a check: {why}", view.group.host));
+            }
+            at_once = false;
+            self.waiting(true)?;
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        Ok(at_once)
     }
 
     pub fn retry_after_fall(&mut self, id: &str) {
@@ -175,14 +225,25 @@ impl<'a> Seats<'a> {
     }
 
     // Allow each machine its first report. A silent machine must not hold up the others.
+    fn known(view: &GroupView) -> bool {
+        !view.group.on || view.silent() || view.reported_at.is_some()
+    }
+
+    /// The groups, once the machines of the check are known: of those whose cards it took, and of the build it asks next.
     pub fn reported(app: &App) -> Option<Vec<GroupView>> {
-        let cards = Checks::status(app, |run| run["cards"].clone());
+        let (cards, next) = Checks::status(app, |run| (run["cards"].clone(), Checks::current(run).map(|item| item[2].clone())));
         let views = GroupView::all(app);
         ProxyDemand::of(app).read()?;
-        let heard = cards.as_object().into_iter().flatten().all(|(group, _)| {
-            views.iter().find(|v| v.group.id == *group).is_none_or(|v| !v.group.on || v.silent() || v.reported_at.is_some())
-        });
-        heard.then_some(views)
+        let its = |view: &GroupView| {
+            let asked = next.as_ref().and_then(Value::as_str);
+            cards.get(&view.group.id).is_some() || asked.is_some_and(|cell| view.cell(cell).is_some())
+        };
+        views.iter().filter(|view| its(view)).all(Self::known).then_some(views)
+    }
+
+    /// Whether the first word of no machine is still on its way.
+    pub fn all_known(app: &App) -> bool {
+        GroupView::all(app).iter().all(Self::known)
     }
 
     pub fn restore(&mut self, views: &[GroupView]) -> Result<(), &'static str> {

@@ -83,6 +83,11 @@ PINS = [
      '["Check scheduled for 02:00: 2 participants, about 50 min Stop", ["halt 4"], "no strip"]', "a check to come says whom it will ask and how long that takes: no task and no strip, for nobody is asked yet"),
     ("scheduled_empty", "", "strip_of({ state: 'scheduled', left: { people: 0, seconds: 0 }, total: 9, done: 2 })",
      '["Scheduled for 02:00 · No new tasks Stop", ["halt 4"], "no strip"]', "a nightly one that broke off may have nothing left to ask, and it is stopped as any other"),
+    ("scheduled_nobody", "", "strip_of({ ...middle, state: 'scheduled', done: 0, skipped: 0, left: { people: 0, seconds: 0 } })[0]", '"Scheduled for 02:00 · Nobody to ask Stop"',
+     "one whose chosen participants are all hidden by now has its tasks, and nobody to give them to"),
+    ("resuming", "const back = { ...middle, resuming: true };", "[strip_of(back), strip_of(back, { admin: false }), strip_of({ ...back, state: 'stopping' })[0]]",
+     '[["Caravan was updated. The check will go on in a moment. Stop", ["halt 4"], "13 of 60"], ["Caravan was updated. The check will go on in a moment.", [], "13 of 60"], "Stopping…"]',
+     "after an update the check waits for the first word of its machine, says so, and keeps its place in the strip (#790)"),
     ("running", "", "strip_of(middle)", '["Checking Amber Arithmetic, task 3 of 11 · 14 of 60 in all · about 35 min left Stop", ["halt 4"], "13 of 60"]',
      "a check at work names the model, the category, the task in it, how many in all and the time that is left"),
     ("left", "", "[59, 60, 61, 3600, 5400].map((seconds) => strip_of({ ...middle, left: { people: 1, seconds } })[0].split(' in all · ')[1])",
@@ -99,6 +104,18 @@ PINS = [
      "what was passed over keeps the bar, with the reasons of each"),
     ("over_text", "", "over('done', { offers: { birch: { seconds: 12, refused: 'full' } } })[0].split(' · ').slice(0, 3)", '["Check complete", "11 of 11 Birch", "There is no more room for the texts of the answers. Permanently delete the tasks you do not need."]',
      "and so does a text that was not kept"),
+    ("departed", "const skips = { state: 'done', skipped: 4, offers: { lost: { missed: { group: 4 } } } }, made = page({ status: skips });"
+     " made.data.builds = { c1: { id: 'other', name: 'Other' }, c2: { id: 'lost', name: 'Lost', passes: 3, auto: false } }; made.paint();",
+     "[strip(made.rows.check.missed()), strip_of(skips)[0]]",
+     '["Lost loop × 3 · 4 tasks · No assembly in an on-demand group", "Check complete 4 tasks · No assembly in an on-demand group"]',
+     "whoever left the page is named by its build, and where the build is deleted too the reason still stands"),
+    ("gone_during_password", """globalThis.__fields = {}; globalThis.__fields.toast = { textContent: "", classList: { add() {}, remove() {} } };
+        const made = await opened("check", "c1", {ready: async p => { delete p.data.tasks.c1; p.paint(); return true; }});""",
+     "[made.editor.box.open, globalThis.__fields.toast.textContent]", '[false, "Task removed"]', "the chosen task was erased while the password was asked for"),
+    ("visible_head", """const made = page(); made.open = "count"; Object.defineProperty(made,"covered",{value:20});
+        window.scrollY = 100; window.innerHeight = 600; made.line = () => null;
+        made.root.querySelectorAll = () => [12,80].map((bottom,i) => ({ dataset:{tId:["count","code"][i]}, querySelector: () => null, getBoundingClientRect: () => ({top:bottom-40,bottom}) }));""",
+     "made.held()[0].value", '"code"', "a category above the sticky bar cannot keep the visible one in place"),
     ("over_gone", "", "over('done', { skipped: 2, done: 9 })", '["Check complete · 9 of 11", [], "no strip"]', "tasks passed over with nobody left to name them for keep it too"),
     ("over_error", "", "[over('done', { error: 'hand' })[0].replace(t('nomHandStop'), 'BY HAND'), over('failed', { error: 'worker', done: 0 })[0], over('restarted', { done: 3 })[0]]",
      '["Check complete · 11 of 11 BY HAND", "Check interrupted by an error · 0 of 11 Could not start the check", "Caravan restarted. The check stopped and completed marks were saved. · 3 of 11"]',
@@ -109,10 +126,10 @@ PINS = [
      '["Check new tasks every night from 02:00 New work · 2 participants, 7 tasks, about 4 min", "Check new tasks every night from 02:00 No new tasks"]',
      "the line of the nightly switch says the numbers of the controller: it counts the pauses and the starts too"),
     ("languages", "const said = []; for (const lang of ['ru', 'de', 'es', 'zh', 'ar']) { await setLang(lang); for (const status of [{ ...middle, state: 'scheduled' }, middle, { ...middle, left: { people: 1, seconds: 9 } },"
-     " { ...middle, waiting: true }, { ...middle, state: 'stopping' }, { ...middle, state: 'restarted' }]) said.push(strip_of(status)[0]); } await setLang('en');",
+     " { ...middle, waiting: true }, { ...middle, state: 'stopping' }, { ...middle, state: 'restarted' }, { ...middle, resuming: true }]) said.push(strip_of(status)[0]); } await setLang('en');",
      "[said.slice(0, 3), new Set(said).size, said.some((one) => /nom[A-Z]|[{}]|undefined/.test(one))]",
      '[["Проверка назначена на 02:00: 2 участника, примерно 35 мин Остановить", "Проверяется Amber Счёт, задание 3 из 11 · всего 14 из 60 · осталось около 35 мин Остановить",'
-     ' "Проверяется Amber Счёт, задание 3 из 11 · всего 14 из 60 · осталось меньше минуты Остановить"], 30, false]', "each language has words of its own for them"),
+     ' "Проверяется Amber Счёт, задание 3 из 11 · всего 14 из 60 · осталось меньше минуты Остановить"], 35, false]', "each language has words of its own for them"),
     # The doors of the window.
     ("doors", "const made = page(), html = made.rows.html();", "[doors(html), doors(row(made, 'count')), strip(html).match(/Tested.*?…/)?.[0]]",
      '[["check", "checkAgain"], ["checkCategory count", "checkPerson cedar", "checkPerson looped"], "Tested 3 of 6 · 1 outdated after updating river Check again…"]',

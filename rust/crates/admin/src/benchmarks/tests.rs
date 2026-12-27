@@ -317,6 +317,11 @@ impl Stand {
         StandIn::answer("404 Not Found", "", b"nothing here")
     }
 
+    /// The answer of a site that is out of order.
+    pub fn broken(_: &str) -> Vec<u8> {
+        StandIn::answer("503 Service Unavailable", "", b"come back later")
+    }
+
     /// A repository's card as the hub gives it: what its labels say it is made of.
     pub fn card(repo: &str, labels: &[&str]) -> Row {
         let of_base = labels.iter().filter_map(|label| label.strip_prefix("base_model:"));

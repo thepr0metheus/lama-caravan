@@ -108,9 +108,10 @@ PINS = [
             asked_by_the_group: seen({ passes }, { queue: { waiting: 1, waitingSince: 990, running: 0 } }), asked_by_the_monitor: seen({ passes }, {}, { waiting: ["out:mm:a"] }),
             gives_way: seen({ passes }, {}, { said: read(group([cell("a", { check: { passes } })], lane({ state: "leaving", holders: [{ cellId: "a", since: 900 }] }))) }),
             its_saved_line_is_refused: seen({ passes }, { mark: "failed", waits: { reason: "failed", error: "x", retryAt: null } }),
+            nobody_can_say_the_number: seen({ passes: null, unsure: true }),
             as_it_is_saved: seen({ passes: null }, { mark: "open", goes: { card: 1, reason: "on" } }) }; })()''',
      '''{"nobody_asks": "held", "with_no_loop": "held", "loads": "held", "asked_by_the_group": "ask", "asked_by_the_monitor": "ask", "gives_way": "held",
-        "its_saved_line_is_refused": "dead", "as_it_is_saved": "live"}''',
+        "its_saved_line_is_refused": "dead", "nobody_can_say_the_number": "held", "as_it_is_saved": "live"}''',
      "На карте идёт проверка номинаций со своим числом повторов: запросам она не отвечает и сразу уступает. Модель «заглушена», запрос её поднимет, а не «уступает карту» всю проверку (#778)"),
 
     ("group_switched_off", "",

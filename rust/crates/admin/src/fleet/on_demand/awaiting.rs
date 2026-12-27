@@ -8,6 +8,7 @@ use super::failures::Ended;
 use super::hands::Readiness;
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
 use super::view::GroupView;
+use crate::fleet::server_cells::VariantRun;
 use plumbing::log::Log;
 use serde_json::json;
 
@@ -75,6 +76,7 @@ impl OnDemandSwitch<'_> {
         }
         match said {
             Readiness::Ready(on) => self.opened(view, swap, (card, on), to, from, now),
+            Readiness::Failed(_) | Readiness::FellAgain(_) if self.is_of_a_boot(view, to) => self.lost(view, swap, card, to, now),
             Readiness::Failed(words) => {
                 self.failed(view, swap, card, to, (Ended::Failed, words), now);
                 swap.bar(view, to, || !for_check);
@@ -98,6 +100,16 @@ impl OnDemandSwitch<'_> {
             }
             Readiness::NotYet | Readiness::Absent | Readiness::Stopped | Readiness::Lost | Readiness::Silent => {}
         }
+    }
+
+    /// Whether the run of `to` that came to nothing is not the one with a check's passes that was asked for: the machine rebooted, and brought the build up by its
+    /// saved line (#787). Its word on a start does not say so, its whole report does.
+    fn is_of_a_boot(&self, view: &GroupView, to: &str) -> bool {
+        if VariantRun::now(self.app, to).is_none() {
+            return false;
+        }
+        self.hands.report(&view.group.host);
+        VariantRun::now(self.app, to).is_some_and(|run| run.unsure)
     }
 
     /// Whether the machine has named no run of `to` for long enough (`GONE_FOR`): not while a start of it is being asked of the machine now. An

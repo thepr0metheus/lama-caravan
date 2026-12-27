@@ -3232,8 +3232,9 @@ drawing, and the caret would go to its end.
 
 `CheckRun` reads `check`, the controller's word on a build a check of the nominations has (issue #778): `{passes}`, in the board's row of the build and in the
 group's. `CheckRun.apart(check)` says whether the run is the check's own: a number of passes that is not the build's, a run that answers nobody but the check.
-Null is a run by the saved settings, which serves everybody. `CheckRun.words(check)` is what a page says of it: «a check is running:
-loop × 3», «a check is running, without loop», and «a check is running» for one of the build as it is saved.
+Null is a run by the saved settings, which serves everybody. `{passes: null, unsure: true}` is one of which nobody can say the number: its machine rebooted, or
+named another process in the place of the check's (#787). It serves nobody either and leaves its card, so `apart` is true of it. `CheckRun.words(check)` is what a
+page says of it: «a check is running: loop × 3», «a check is running, without loop», and «a check is running» where there is no number to say.
 
 - The machine's page says it in the state line of the path, beside «Running», and beside «Starting» in the place of the scout's words. The row of the
   Assemblies drawer says it in its hint and in its accessible name; a row shows no word of a state (#737). It reads «Running» there, not «not confirmed ready»:
@@ -6469,8 +6470,9 @@ A narrow collapsed row shows the fraction solved. The expanded strip wraps. Each
 source, date and scale.
 
 `nomination-unidentified.js` says why a model has no outside score yet (#783). Under the site's name and date stand the number of models nobody
-has identified and the time of the next question, or that their pages on Hugging Face are being read. «Which models» opens their names. A collapsed row
-says «scores still being read» in place of «no data yet» where the site's table is here and only the models are not known.
+has identified and the time of the next question, or that their pages on Hugging Face are being read. A page that is not there, or is closed, is told
+apart from a silent site and has no time beside it (`no_page`, #787). «Which models» opens the names, those of the two sorts each under its sentence. A collapsed row
+says «scores still being read» in place of «no data yet» where the site's table is here and only the models are not known. Of a model without a page nothing is awaited.
 
 `nomination-window.js` keeps the administrator's dialog and input in the document during refresh.
 `nomination-edit.js` remembers accepted changes so a retry sends only the unsaved part. A conflict refreshes
@@ -6491,7 +6493,7 @@ the window adds up `startSeconds` and `seconds` of the offers it has chosen.
 | State | The bar |
 |---|---|
 | `scheduled` | «Check scheduled for 02:00: 2 participants, about 50 min» and «Stop». Nobody is asked yet, so there is no task and no strip |
-| `running` | The model, the category, «task 3 of 11», «14 of 60 in all», «about 35 min left», the strip and «Stop». The last seconds are «less than a minute». While the check waits for the card no time is said |
+| `running` | The model, the category, «task 3 of 11», «14 of 60 in all», «about 35 min left», the strip and «Stop». The last seconds are «less than a minute». While the check waits for the card no time is said. After an update of the caravan the bar says «Caravan was updated. The check will go on in a moment.» until the machines report (`resuming`, #790) |
 | `stopping` | «Stopping…» and the strip |
 | `done`, `stopped` | None. Where a task was passed over, a text was not kept or an error is told, the bar stays until the next check and names the reasons |
 | `restarted`, `failed` | It stays until the next check and says what happened |
@@ -6544,6 +6546,8 @@ holds the two together.
 Before «Revoke the keys» and «Finish without the rest» the window reads the page once more and asks by what it says then (`NominationWindow.over`, `sure`). The first
 question says how many judges are done, for their scores go with the keys. The second names every judge who is not, with the number of its scores that go. Where no score
 goes there is nothing to ask. Either request carries how many judges were done when the owner was asked. A refusal brings the new number, and the question is asked again.
+It carries the end of the round as well (`until`, #787). Where that round is over by now, whoever ended it, the window says so and asks nothing more: its keys are dead, or another
+round has been given in another window (`NominationWindow.ended`). A question may stand open for hours, so the window looks at the round once more after the owner has agreed (`agreed`).
 
 A key is told once, so a window with a text nobody copied does not go by itself (`NominationJury.holds`). Chrome shuts a dialog at the second Esc in a
 row without asking the page, so the key itself is caught (`keydown`). Reading the page anew asks first (`beforeunload`).

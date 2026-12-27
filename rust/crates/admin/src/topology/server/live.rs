@@ -54,9 +54,11 @@ impl<'app> TopologyServer<'app> {
             Coerce::put(&mut out, "justFell", json!(true));
         }
         // Whose run it is, while a check of the nominations has it (#778).
-        let passes = VariantRun::marked(row.node);
-        if passes.is_some() || (facts.effective != "error" && reading.checked.contains(&row.cell)) {
-            Coerce::put(&mut out, "check", Wishes::said(passes.and_then(|run| run.count())));
+        if let Some(run) = VariantRun::marked(row.node) {
+            let unsure = row.slot.and_then(VariantRun::kept).is_some_and(|run| run.unsure);
+            Coerce::put(&mut out, "check", Wishes::said_of_run(run, unsure));
+        } else if facts.effective != "error" && reading.checked.contains(&row.cell) {
+            Coerce::put(&mut out, "check", Wishes::said(None));
         }
         // One that fell stands as a parked one does: when its last run ended is its place among the others of its group (issue #737).
         if let Some(slot) = row.slot.filter(|_| facts.effective == "error") {

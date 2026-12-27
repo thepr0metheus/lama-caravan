@@ -166,6 +166,10 @@ PINS = [
         ("checked", f"{CHECK_RU} Старт ≈25 с.", f"{CHECK_RU} Старт ≈25 с."), ("checked", f"{CHECK_EN} A start takes ≈25 s.", f"{CHECK_EN} A start takes ≈25 s."),
         "проверка без повторов сборки, у которой они сохранены: 0 — тоже чужое число", "{ running: true }"),
 
+    row("checked_by_nobody_knows_how_many", "{ mine: { check: { passes: null, unsure: true }, goes: { card: 1, reason: 'free' } }, lanes: [lane({ holders: [holder('c2')] })] }",
+        ("checked", f"{CHECK_RU} Старт ≈25 с.", f"{CHECK_RU} Старт ≈25 с."), ("checked", f"{CHECK_EN} A start takes ≈25 s.", f"{CHECK_EN} A start takes ≈25 s."),
+        "машина перезагрузилась под проверкой, и числа повторов никто не знает: модель отвечает только проверке, а не всем (#787)", "{ running: true }"),
+
     row("checked_as_it_is_saved", "{ mine: { mark: 'open', check: { passes: null }, goes: { card: 1, reason: 'on' } }, lanes: [lane({ holders: [holder('c2')] })] }",
         ("on", "", ""), ("on", "", ""),
         "проверка спрашивает модель, какой она сохранена: модель отвечает всем, и говорить над полем нечего", "{ running: true }"),

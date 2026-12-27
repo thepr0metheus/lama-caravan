@@ -1,14 +1,15 @@
 //! What the checks of the nominations ask of the on-demand groups (#778): a build on its card with a number of passes through its layers, for as long as
 //! its questions last. A wish is one more request of the group, and the last in its line; how a pass goes by it is `wish_turn.rs`.
 //!
-//! The wishes are in this controller's memory alone. One that starts again knows of no check, and a run with a check's passes that still stands on a card
-//! leaves it. What a check hears is worked out by the pass: to read it asks no machine and reads no document.
+//! The wishes are in this controller's memory alone. One that starts again has none, and a run with a check's passes that still stands on a card leaves it. But
+//! where the release before it has handed its check over, that run stays until the check has asked for its model anew (`Checks::is_resuming`, #790). What a check
+//! hears is worked out by the pass: to read it asks no machine and reads no document.
 
 use super::admission::Kept;
 use super::stopping::StopAsked;
 use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
-use crate::domain::runner::OtherPasses;
+use crate::domain::runner::{CheckRun, OtherPasses};
 use crate::fleet::server_cells::{RunEngine, RunMeasure};
 use crate::store::base::Document;
 use crate::store::topology::Topology;
@@ -53,6 +54,13 @@ enum Seat {
     Over(&'static str),
 }
 
+/// The time a wish has its seat on end, from the pass that gave it until the one that takes it away. One run answers through all of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Sitting {
+    wish: u64,
+    lost: u64,
+}
+
 /// A build a check asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Wish {
@@ -64,6 +72,8 @@ pub(super) struct Wish {
     pub(super) since: f64,
     grounds: Grounds,
     seat: Seat,
+    /// How many times a pass took its seat away.
+    lost: u64,
     /// An answer already in flight outlives membership, but gives no right to ask another question.
     answering: bool,
 }
@@ -71,6 +81,10 @@ pub(super) struct Wish {
 impl Wish {
     fn is_over(&self) -> bool {
         matches!(self.seat, Seat::Over(_))
+    }
+
+    fn sitting(&self) -> Sitting {
+        Sitting { wish: self.number, lost: self.lost }
     }
 }
 
@@ -122,9 +136,24 @@ impl Wishes {
         saved.map(|(cell, _)| cell.clone()).collect()
     }
 
+    /// What a check asks of build `cell` now.
+    pub(super) fn of_cell(&self, cell: &str) -> Option<Wish> {
+        self.lock().kept.get(cell).filter(|wish| !wish.is_over()).cloned()
+    }
+
+    /// Whether the last check of build `cell` asked for it with passes of its own, be that check over by now or not.
+    pub(crate) fn is_temporary(&self, cell: &str) -> bool {
+        self.lock().kept.get(cell).is_some_and(|wish| wish.other.is_some())
+    }
+
     /// What a page says of a build a check has on its card: `{passes}`, those of a run that is the check's own, null for one by the saved line.
     pub(crate) fn said(passes: Option<u32>) -> Value {
         json!({"passes": passes})
+    }
+
+    /// The same of a run in the place of a check's, `run`: it answers nobody else either. With how many passes one that is `unsure` runs nobody can say.
+    pub(crate) fn said_of_run(run: CheckRun, unsure: bool) -> Value {
+        if unsure { json!({"passes": null, "unsure": true}) } else { Self::said(run.count()) }
     }
 
     /// The check of build `cell` is over, for `word`. One that is over stays so for its first word.
@@ -167,7 +196,9 @@ impl Wishes {
     /// other wish.
     pub(super) fn seat(&self, ready: &BTreeSet<u64>, read_at: f64) {
         for wish in self.lock().kept.values_mut().filter(|wish| !wish.is_over()) {
-            wish.seat = if ready.contains(&wish.number) { Seat::Ready(read_at) } else { Seat::Waits };
+            let stays = ready.contains(&wish.number);
+            wish.lost += u64::from(!stays && wish.seat != Seat::Waits);
+            wish.seat = if stays { Seat::Ready(read_at) } else { Seat::Waits };
         }
     }
 }
@@ -190,7 +221,7 @@ impl Wishes {
         }
         asked.last += 1;
         let number = asked.last;
-        asked.kept.insert(cell.to_string(), Wish { number, other, since, grounds, seat: Seat::Waits, answering: false });
+        asked.kept.insert(cell.to_string(), Wish { number, other, since, grounds, seat: Seat::Waits, lost: 0, answering: false });
         Ok(())
     }
 
@@ -199,22 +230,28 @@ impl Wishes {
         self.lock().kept.get(cell).ok_or("over")?.seat.ready(now)
     }
 
-    /// Begin a question under the same lock that ends the wish on removal. Never hold it across the network call.
-    pub(crate) fn question<T>(&self, cell: &str, now: f64, ask: impl FnOnce() -> T) -> Option<T> {
-        let number = {
+    /// Begin a question under the same lock that ends the wish on removal. Never hold it across the network call. What came of it, and the sitting it was asked in.
+    pub(crate) fn question<T>(&self, cell: &str, now: f64, ask: impl FnOnce() -> T) -> Option<(T, Sitting)> {
+        let sitting = {
             let mut asked = self.lock();
             let wish = asked.kept.get_mut(cell)?;
             if wish.seat.ready(now) != Ok(true) {
                 return None;
             }
             wish.answering = true;
-            wish.number
+            wish.sitting()
         };
         let answer = ask();
-        if let Some(wish) = self.lock().kept.get_mut(cell).filter(|wish| wish.number == number) {
+        if let Some(wish) = self.lock().kept.get_mut(cell).filter(|wish| wish.number == sitting.wish) {
             wish.answering = false;
         }
-        Some(answer)
+        Some((answer, sitting))
+    }
+
+    /// Whether `sitting` goes on at `now`. Before a check looks whose an answer was, the group may have had that run stopped, and the one asked for up in its place: it
+    /// has a seat again, and another one (#787).
+    pub(crate) fn sits(&self, cell: &str, sitting: Sitting, now: f64) -> bool {
+        self.lock().kept.get(cell).is_some_and(|wish| wish.sitting() == sitting && wish.seat.ready(now) == Ok(true))
     }
 
     pub(super) fn answering(&self, cell: &str) -> bool {

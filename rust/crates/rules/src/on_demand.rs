@@ -232,10 +232,10 @@ impl Stay {
         !resident.busy() && self.free_at(resident, since, now).is_some_and(|at| at <= now)
     }
 
-    /// Whether the agent of a resident with nothing running has been quiet its wait: the one rule of the pause where a path weighs no
-    /// room (a pair's cards, `release_for_pair`).
-    pub fn paused(self, last_done: Option<f64>, since: f64, now: f64) -> bool {
-        Self::quiet_since(last_done, since) + self.wait <= now
+    /// When the agent of a resident with nothing running has been quiet its wait, unless it asks meanwhile: the one rule of the pause where a
+    /// path weighs no room (a pair's cards, `release_for_pair`).
+    pub fn quiet_at(self, last_done: Option<f64>, since: f64) -> f64 {
+        Self::quiet_since(last_done, since) + self.wait
     }
 
     /// Since when its agent is quiet: the end of its last answer, or its arrival where it answered nothing since it came.
@@ -1091,10 +1091,10 @@ mod tests {
 
     #[test]
     fn a_pair_s_path_waits_for_the_same_pause() {
-        assert!(!STAY.paused(Some(NOW - 2.0), OLD, NOW));
-        assert!(STAY.paused(Some(NOW - 10.0), OLD, NOW));
-        assert!(!STAY.paused(None, NOW - 5.0, NOW), "no answer since it came: from its arrival");
-        assert!(Stay { wait: 0.0, ..STAY }.paused(Some(NOW), OLD, NOW));
+        assert!(STAY.quiet_at(Some(NOW - 2.0), OLD) > NOW);
+        assert!(STAY.quiet_at(Some(NOW - 10.0), OLD) <= NOW);
+        assert!(STAY.quiet_at(None, NOW - 5.0) > NOW, "no answer since it came: from its arrival");
+        assert!(Stay { wait: 0.0, ..STAY }.quiet_at(Some(NOW), OLD) <= NOW);
     }
 
     #[test]

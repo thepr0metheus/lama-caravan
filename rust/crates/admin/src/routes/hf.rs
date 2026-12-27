@@ -64,6 +64,7 @@ impl HfRoutes {
         let token = Coerce::stripped(body.get("token"));
         app.admin.saving(|doc| doc.insert("hfToken".to_string(), json!(token)));
         app.hub_memory.clear();
+        app.bench_page.cards.forget();
         h.ok(&Self::masked(&token));
         Ok(())
     }

@@ -5,13 +5,14 @@ import { t } from "./i18n.js";
 
 /** The word `check` of one build; absent — no check has it. */
 export class CheckRun {
-  /** Whether the run is the check's own: `passes` is the number it was given, 0 for one pass. Null is a run by the saved settings, which serves everybody. */
-  static apart(check) { return Number.isInteger(check?.passes); }
+  /** Whether the run is the check's own: `passes` is the number it was given, 0 for one pass. Null is a run by the saved settings, which serves everybody. One
+   *  that is `unsure` serves nobody either: its machine rebooted, or named another run in its place, and nobody can say with how many passes that one goes. */
+  static apart(check) { return Number.isInteger(check?.passes) || check?.unsure === true; }
 
   /** What goes on, in words; "" where no check has the build. */
   static words(check) {
     if (!check) return "";
-    if (!CheckRun.apart(check)) return t("checkRuns");
+    if (!Number.isInteger(check.passes)) return t("checkRuns");
     return check.passes > 1 ? t("checkRunsLoop", { n: String(check.passes) }) : t("checkRunsOnce");
   }
 }

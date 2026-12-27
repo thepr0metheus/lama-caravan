@@ -40,7 +40,7 @@ main.nom { max-width: 1120px; margin: 18px auto; padding: 0 20px 28px; container
 .nm-arrow { display: block; width: 8px; height: 8px; border: solid var(--ui-muted); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); justify-self: center; }
 :is([aria-expanded="true"],.nm-head:has([aria-expanded="true"])) > .nm-arrow { transform: translateY(2px) rotate(225deg); }
 .nm-lead { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 10px; }
-.nm-person, .nom .nm-person small, .nom .nm-more, .nom h3 small { display: inline; }
+.nm-person, .nom .nm-person small, .nom .nm-deltas small, .nom .nm-more, .nom h3 small { display: inline; }
 .nm-person > :not(:first-child) { margin-left: 6px; }
 .nm-end { text-align: right; }
 .nm-loop, .nm-plain { display: inline-block; font: 600 12px/1.35 var(--ui-font); border: 1px solid var(--ui-line); border-radius: 6px; padding: 0 6px; }

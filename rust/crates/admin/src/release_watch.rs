@@ -7,6 +7,7 @@
 use crate::app::App;
 use crate::hand_over::InPlace;
 use crate::leaving::Leaving;
+use crate::nominations::checks::Checks;
 use crate::proxies::service::Services;
 use crate::proxies::stats::ProxyStats;
 use plumbing::{Log, Ticking};
@@ -67,11 +68,13 @@ impl ReleaseWatch {
             ));
             let way_out = Leaving::of(&self.app);
             way_out.save();
-            let error = InPlace::restart(&self.app, program, self.board.as_ref(), &way_out);
-            Log::line(&format!(
-                "the new release could not start in this process's place ({error}): this process ends and the container's restart starts it"
-            ));
-            std::process::exit(0);
+            Checks::handing_over(&self.app, || {
+                let error = InPlace::restart(&self.app, program, self.board.as_ref(), &way_out);
+                Log::line(&format!(
+                    "the new release could not start in this process's place ({error}): this process ends and the container's restart starts it"
+                ));
+                std::process::exit(0)
+            })
         }
         let now = self.app.now();
         let since = *self.waited_since.get_or_insert(now);
@@ -83,7 +86,7 @@ impl ReleaseWatch {
             self.link.display()
         ));
         Leaving::of(&self.app).save();
-        std::process::exit(0);
+        Checks::handing_over(&self.app, || std::process::exit(0))
     }
 
     /// Ending here would cut every process, including a drain whose report cannot be read.

@@ -248,7 +248,7 @@ impl OnDemandSwitch<'_> {
         // One that fell is on no card, though its machine keeps it until it is told to let go (`sweep`).
         let there = cell.up || cell.arriving() || line.swap.moves(&cell.cell);
         if let Some(run) = cell.other_run.filter(|_| there) {
-            Coerce::put(&mut said, "check", Wishes::said(run.run.count()));
+            Coerce::put(&mut said, "check", Wishes::said_of_run(run.run, run.unsure));
         }
         said
     }

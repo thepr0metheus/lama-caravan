@@ -175,12 +175,17 @@ impl Stand {
 
     /// The owner goes on without the judges who are not done, told that `done` are.
     pub fn finish(&self, done: u64) -> (u16, Value) {
-        self.owner("judges/finish", json!({"nomination": "review", "done": done}))
+        self.owner("judges/finish", json!({"nomination": "review", "done": done, "until": self.until()}))
     }
 
     /// The owner takes the keys back, told that `done` judges are done.
     pub fn revoke(&self, done: u64) -> (u16, Value) {
-        self.owner("judges/revoke", json!({"nomination": "review", "done": done}))
+        self.owner("judges/revoke", json!({"nomination": "review", "done": done, "until": self.until()}))
+    }
+
+    /// The end of the round on the owner's page, by which both requests name it; of one that was there before, where the page shows none now.
+    fn until(&self) -> i64 {
+        self.judging()["round"]["until"].as_i64().unwrap_or(1)
     }
 
     /// A change of the book by the administrator, on the revision it stands at.

@@ -44,7 +44,10 @@ export class NominationVerdicts {
   draw() {
     const tasks = Object.keys(this.told.tasks).filter(task => this.answers(task).length), several = tasks.length > 1;
     const list = rows => `<div class="nm-verdicts">${rows.map(row => this.row(row)).join("")}</div>`;
-    const of = (task,rows) => rows.length ? `${several ? `<h4 dir="auto">${esc(this.editor.rows.question(this.page.data.tasks[task]))}</h4>` : ""}${list(rows)}` : "";
+    // Of a task that was taken off since nothing counts any more, and it says so.
+    const heading = q => [several && this.editor.rows.question(q),q.removed && t("nomTaskGone")].filter(Boolean).join(" · ");
+    const title = said => said && `<h4 dir="auto">${esc(said)}</h4>`;
+    const of = (task,rows) => rows.length ? title(heading(this.page.data.tasks[task])) + list(rows) : "";
     const spoiled = tasks.map(task => of(task,this.spoiled(task))).join("");
     const broken = this.told.broken.length ? `<p class="nm-no" dir="auto">${esc(t("nomJudgeBroken",{names:this.told.broken.join(", ")}))}</p>` : "";
     this.editor.show(t("nomNamesTitle",{name:this.editor.words.title(this.page.data.nominations[this.id])}),`<p class="nm-muted" dir="auto">${this.jury(tasks)}</p>${broken}

@@ -1,6 +1,6 @@
-// Models with no outside score because nobody knows them yet (#783): their pages on Hugging Face are being read, or did not come. The caravan says
-// which ones and when it asks again. Here is what a person reads of that, and when the page has to look anew: for their sake, and for that of an outside
-// site that did not answer.
+// Models with no outside score because nobody knows them yet (#783): their pages on Hugging Face are being read, did not come, or are not there for the
+// caravan to see (#787). The caravan says which ones and when it asks again. Here is what a person reads of that, and when the page has to look anew: for
+// their sake, and for that of an outside site that did not answer.
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { escapeHtml as esc } from "./utils.js";
@@ -38,17 +38,24 @@ export class NominationUnidentified {
     const people = this.people();
     if (!people.length) return "";
     const { participants, again } = this.said;
-    const names = [...new Set(people.map(p => p.name))];
-    const text = people.some(p => participants[p.id] === "reading") ? t("nomIdentifying")
-      : t("nomUnidentified", { n: names.length, time: Dating.of(lang).time(again) });
+    const named = those => [...new Set(those.map(p => p.name))];
+    const [closed, silent] = [true, false].map(none => named(people.filter(p => (participants[p.id] === "no_page") === none)));
+    const reading = people.some(p => participants[p.id] === "reading");
+    // Each kind has its sentence and, in the same order, its names.
+    const kinds = reading ? [[t("nomIdentifying"), named(people)]] : [
+      [t("nomUnidentified", { n: silent.length, time: Dating.of(lang).time(again) }), silent],
+      [t("nomNoPage", { n: closed.length }), closed],
+    ].filter(([, names]) => names.length);
     const more = this.page.rows.button("whichModels", t("nomWhichModels"), "", `class="nm-link" aria-expanded="${this.shown}"`);
-    return `<div data-t="nom-unidentified"><p class="nm-muted">${esc(text)} ${more}</p>
-      ${this.shown ? `<p>${esc(names.join(", "))}</p>` : ""}</div>`;
+    return `<div data-t="nom-unidentified"><p class="nm-muted">${esc(kinds.map(([text]) => text).join(" "))} ${more}</p>
+      ${this.shown ? kinds.map(([, names]) => `<p>${esc(names.join(", "))}</p>`).join("") : ""}</div>`;
   }
 
-  /** Whether a row has no number on their account: its site's table came and has the measure, so that a model somebody knows would have one. */
+  /** Whether a row may yet have a number on their account: its site's table came and has the measure, so that a model somebody knows would have one. A model
+   *  with no page to know it by has none to wait for. */
   explains({ site }) {
-    return site?.at != null && (!site.error || site.error === "read_failed") && this.people().length > 0;
+    const { participants } = this.said;
+    return site?.at != null && (!site.error || site.error === "read_failed") && this.people().some(p => participants[p.id] !== "no_page");
   }
 
   /** The names are opened, or put away. */

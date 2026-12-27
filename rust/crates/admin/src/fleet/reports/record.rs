@@ -373,6 +373,7 @@ impl HostReport {
             "driver": state.get("driver"),
             "llamaNode": or_empty("llamaNode", json!({})),
             "llamaNodes": or_empty("llamaNodes", json!([])),
+            "uptimeSec": state.get("uptimeSec"),
             "llamaBinaryVersion": or_empty("llamaBinaryVersion", json!("")),
             "prismRuntime": object("prismRuntime").unwrap_or_else(|| json!({})),
             "buildFlags": object("buildFlags"),

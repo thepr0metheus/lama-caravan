@@ -53,7 +53,7 @@ const round = (more = {}) => ({ state: "on", kind: "waiting", done: 1, until: 17
 const line = (agent, score, more = {}) => ({ agent, model: `${agent} 5`, score, counts: true, round: 1, ...more });
 /** What stands in the row and in the panel of the category, and what may be pressed there. */
 const seen = (one) => [one.line("tale"), strip(one.panel("tale")), presses(one.panel("tale")), presses(one.summary())];
-const names = (told, more) => { const made = page(undefined, more); const editor = { page: made, rows: made.rows, words: made.rows.words, id: "tale", button: (...args) => made.rows.button(...args),
+const names = (told, more) => { const made = page(undefined, more); for (const id of more?.removed ?? []) made.data.tasks[id].removed = true; const editor = { page: made, rows: made.rows, words: made.rows.words, id: "tale", button: (...args) => made.rows.button(...args),
   show: (title, body) => { editor.title = title; editor.body = body; } }; const part = new NominationVerdicts(editor); part.told = { broken: [], ...told }; part.draw(); return editor; };
 const jury = (texts, copied = []) => { const made = page(undefined); const foot = { querySelector: () => ({ focus() {} }), scrollIntoView() {} };
   const part = new NominationJury({ page: made, words: made.rows.words, id: "tale", action: "judge", button: (...args) => made.rows.button(...args), box: { querySelector: () => foot } });
@@ -102,17 +102,19 @@ const checking = (check, ...of) => { const made = page(...of); made.data.check =
 const ending = async (action, rounds, said = [], times = 0) => { const made = page({ round: rounds[0] }), asked = [], sent = [], area = { textContent: "", scrollIntoView() {} }; let read = 0;
   made.load = async () => { read = Math.min(read + 1, rounds.length - 1); if (!rounds[read]) return; made.data.judging.of.tale = { round: rounds[read] }; made.rows = new NominationRows(made); return 1; };
   const box = { open: false, showModal() { this.open = true; }, close() { this.open = false; }, querySelector: () => area, set innerHTML(html) { asked.push(strip(html)); area.textContent = ""; } };
-  const window = Object.assign(Object.create(NominationWindow.prototype), { page: made, box, post: async (op, body) => { sent.push([op, body.nomination, body.done]);
+  const window = Object.assign(Object.create(NominationWindow.prototype), { page: made, box, post: async (op, body) => { sent.push([op, body.nomination, body.done, body.until]);
     const key = said.shift(); if (key) throw Object.assign(new Error(key), { status: 409, data: { error: key, key } }); } });
   const toast = globalThis.__fields.toast = { textContent: "", classList: { add() {}, remove() {} } };
   await window.open(action, "tale"); while (times--) await window.attempt(() => window.press(action, "tale")); return [asked, sent, box.open ? area.textContent : toast.textContent, box.open]; };
 /** What the window says of a refusal: the words, `data` being the answer the refusal came with. */
-const refusal = async (data) => { const made = page({}), area = { scrollIntoView() {} }; made.data.changes = [{ by: { user: "Tester" }, at: 100000 }];
+const refusal = async (data, action = "judge") => { const made = page({}), area = { scrollIntoView() {} }; made.data.changes = [{ by: { user: "Tester" }, at: 100000 }];
   made.data.nominations.logic = { id: "logic", order: 2 };
-  const window = Object.assign(Object.create(NominationWindow.prototype), { page: made, action: "judge", edit: {}, box: { open: true, querySelector: () => area } });
+  const window = Object.assign(Object.create(NominationWindow.prototype), { page: made, action, edit: {}, box: { open: true, querySelector: () => area } });
   await window.attempt(() => { throw Object.assign(new Error(data.error), { status: 409, data }); }); return area.textContent; };
 """
 
+#: What the page says of a round that is not there to be ended.
+OVER, BEGUN = "No judging is under way here: it is over, or its keys were revoked.", "New judging has begun here meanwhile. Nothing was changed."
 #: What the window says before everything is judged anew, and why some answers lose their scores by it.
 ANEW, GONE = "The names close again. The old scores are replaced once the new judges are done.", "the text is gone, or the participant is hidden."
 
@@ -276,32 +278,47 @@ PINS = [
         return made.rows.row(made.rows.list.row("all")).match(/nom-passed">([^<]*)</)[1]; };""",
      "[row('none', 'none'), row('wait', 'none'), row('yes', 'wait')]", '["Not tested yet", "waiting for judges", "1 of 1 passed"]',
      "the row of all the categories says that the answers wait, and not that nobody was tested"),
+    ("removed_task", """const lines = [line("Ada", 7)], told = { answers: { amber: { said: lines } }, spoiled: [{ mean: 3, said: lines }] };
+        const heads = (tasks, removed) => { const said = Object.fromEntries(tasks.map((task) => [task, lines]));
+          const { body } = names({ tasks: Object.fromEntries(tasks.map((task) => [task, told])) }, { removed, said: { amber: said } }); return [...body.matchAll(/<h4[^>]*>([^<]*)/g)].map(([, head]) => head); };""",
+     "[heads(['t1']), heads(['t1'], ['t1']), heads(['t1', 't2'], ['t2']), heads(['t1', 't2'])]",
+     json.dumps([[], ["Task removed"] * 2, ["Tell of t1.", "Tell of t2. · Task removed"] * 2, ["Tell of t1.", "Tell of t2."] * 2], ensure_ascii=False),
+     "a task that was taken off since says so over its answers and over the spoiled ones, alone or among others: its scores count no more"),
     ("finish_asks", """const two = round({ judges: [seat("Ada", 6), seat("Ben", 2), { name: "Cyd", scored: 0, done: false }, seat("Tester", 1, { own: true, model: undefined }), seat("Dot", 3, { out: true })] });""",
      "[await ending('finish', [round()]), (await ending('finish', [two]))[0]]",
      json.dumps([[["Finish without the rest? × This judge is not done yet, and its scores will be lost. Ben Ben 5 2 scores Finish without the rest Cancel"], [], "", True],
                  ["Finish without the rest? × These judges are not done yet, and their scores will be lost. Ben Ben 5 2 scores Cyd 0 scores Myself 1 score Finish without the rest Cancel"]]),
      "the round ends by a question: who is not done, and how many scores of each go with it; one that is out already is not among them"),
     ("finish_sends", "", "[await ending('finish', [round()], [null], 1), await ending('revoke', [round()], [null], 1)]",
-     json.dumps([[["Finish without the rest? × This judge is not done yet, and its scores will be lost. Ben Ben 5 2 scores Finish without the rest Cancel"], [["judges/finish", "tale", 1]], "", False],
-                 [["Revoke the keys? × 1 judge is done already. Those scores will be lost, and the answers will wait for judges again. Revoke the keys Cancel"], [["judges/revoke", "tale", 1]], "", False]]),
+     json.dumps([[["Finish without the rest? × This judge is not done yet, and its scores will be lost. Ben Ben 5 2 scores Finish without the rest Cancel"], [["judges/finish", "tale", 1, 1766786400]], "", False],
+                 [["Revoke the keys? × 1 judge is done already. Those scores will be lost, and the answers will wait for judges again. Revoke the keys Cancel"], [["judges/revoke", "tale", 1, 1766786400]], "", False]]),
      "what is sent says how many judges the question spoke of"),
     ("finish_since", """const three = (ben, cyd) => round({ done: 1 + Number(ben === 6), judges: [seat("Ada", 6), seat("Ben", ben), seat("Cyd", cyd)] });""",
      "await ending('finish', [three(5, 1), three(5, 1), three(6, 2)], ['judgesSince', null], 1)",
      json.dumps([["Finish without the rest? × These judges are not done yet, and their scores will be lost. Ben Ben 5 5 scores Cyd Cyd 5 1 score Finish without the rest Cancel",
-                  "Finish without the rest? × This judge is not done yet, and its scores will be lost. Cyd Cyd 5 2 scores Finish without the rest Cancel"], [["judges/finish", "tale", 1]],
+                  "Finish without the rest? × This judge is not done yet, and its scores will be lost. Cyd Cyd 5 2 scores Finish without the rest Cancel"], [["judges/finish", "tale", 1, 1766786400]],
                  "One more judge was done meanwhile. Nothing was changed, and the scores are safe.", True]),
      "a judge that was done under the open window: nothing is done, and the question stands anew with who is left"),
     ("finish_since_again", """const three = (ben, cyd) => round({ done: 1 + Number(ben === 6), judges: [seat("Ada", 6), seat("Ben", ben), seat("Cyd", cyd)] });""",
-     "(await ending('finish', [three(5, 1), three(5, 1), three(6, 2)], ['judgesSince', null], 2)).slice(1)", '[[["judges/finish", "tale", 1], ["judges/finish", "tale", 2]], "", false]',
+     "(await ending('finish', [three(5, 1), three(5, 1), three(6, 2)], ['judgesSince', null], 2)).slice(1)", '[[["judges/finish", "tale", 1, 1766786400], ["judges/finish", "tale", 2, 1766786400]], "", false]',
      "and a second word goes with the new number"),
-    ("finish_over", """const over = round({ state: "ended", done: 2, judges: [seat("Ada", 6), seat("Ben", 6)] }), anew = round({ done: 0, judges: [seat("Dot", 1)] });""",
-     "[await ending('finish', [round(), over], ['judgesSeat']), await ending('finish', [round(), round(), over], ['judgesSeat'], 1), await ending('finish', [round(), round(), anew], ['judgesClosed'], 1)].map(([asked, sent, ...rest]) => [asked.length, sent.length, ...rest])",
-     json.dumps([[0, 1, "No judging is under way here: it is over, or its keys were revoked.", False], [1, 1, "No judging is under way here: it is over, or its keys were revoked.", False], [1, 1, "There is nothing to open yet: no judge is done.", False]]),
-     "nobody is left out of a round that is over by now, and there is nobody to go on with where another window has begun a new one: the page says so and no question stands"),
+    ("finish_over", """const over = round({ state: "ended" }), done = round({ state: "ended", done: 2, judges: [seat("Ada", 6), seat("Ben", 6)] }), none = { state: "void" };
+        const said = async (action, rounds, ...more) => { const [asked, sent, ...rest] = await ending(action, rounds, ...more); return [asked.length, sent.length, ...rest]; };""",
+     "[await said('finish', [round(), round(), over], [], 1), await said('revoke', [round(), round(), over], [], 1), await said('revoke', [round(), round(), none], [], 1),"
+     " await said('finish', [round(), round(), round(), over], ['judgesSeat'], 1), await said('finish', [round(), over]), await said('revoke', [round(), done])]",
+     json.dumps([[1, 0, OVER, False]] * 3 + [[1, 1, OVER, False]] + [[0, 0, OVER, False]] * 2),
+     "the keys are over under the open question, or in the very moment of the press, or were as the button was pressed: the page says so at once, no question stands, and no score goes"),
+    ("finish_anew", """const anew = round({ until: 1766872800, done: 1, judges: [seat("Dot", 1), seat("Eve", 6)] });""",
+     "[await ending('finish', [round(), round(), anew], [], 1), await ending('revoke', [round(), round(), anew], [], 1), await ending('revoke', [round(), round(), round(), anew], ['judgesAnew'], 1),"
+     " await ending('finish', [round(), anew]), await ending('revoke', [round(), anew])].map(([asked, sent, ...rest]) => [asked.length, sent, ...rest])",
+     json.dumps([[1, [], BEGUN, False]] * 2 + [[1, [["judges/revoke", "tale", 1, 1766786400]], BEGUN, False]] + [[0, [], BEGUN, False]] * 2),
+     "another window has given a new round: a question asked about the former one ends nothing of it, and neither does a button of a page that has not read it yet"),
     ("unread", "", "[await ending('finish', [round(), null], [null], 0), await ending('revoke', [round(), null], [null], 0), await ending('revoke', [round({ done: 0 }), null], [null], 0)]",
      json.dumps([[[], [], "", False]] * 3), "where the caravan does not answer the page cannot tell whose scores go: it neither asks nor ends the round"),
-    ("finish_viewer", "", "await ending('finish', [round(), round({ judges: 2 })], ['judgesSeat'])",
-     json.dumps([[], [["judges/finish", "tale", 1]], "No judging is under way here: it is over, or its keys were revoked.", False]),
+    ("unread_agreed", "", "(await ending('revoke', [round(), round(), null], ['no answer'], 1)).slice(1)", '[[["judges/revoke", "tale", 1, 1766786400]], "no answer", false]',
+     "and once the owner has agreed it says why the round was not ended"),
+    ("finish_viewer", "", "await ending('finish', [round(), { state: 'on', kind: 'waiting', judges: 2, done: 1 }], ['judgesSeat'])",
+     json.dumps([[], [["judges/finish", "tale", 1, 1766786400]], "No judging is under way here: it is over, or its keys were revoked.", False]),
      "an account that is a viewer's by now is told a number in the place of the judges: the page leaves the refusal to the caravan and does not break over it"),
     ("finish_words", "const said = {}; for (const lang of ['ru', 'de', 'es', 'zh', 'ar']) { await setLang(lang); said[lang] = (await ending('finish', [round({ judges: [seat('Ada', 6), seat('Ben', 0), seat('Cyd', 1), seat('Dot', 3), seat('Eve', 5)] })]))[0][0]; } await setLang('en');",
      "said", json.dumps({
@@ -311,8 +328,10 @@ PINS = [
          "zh": "不等其余评审，直接结束？ × 这些评审尚未完成，他们的分数会丢失。 Ben Ben 5 0 个分数 Cyd Cyd 5 1 个分数 Dot Dot 5 3 个分数 Eve Eve 5 5 个分数 不等其余评审，直接结束 取消",
          "ar": "الإنهاء دون الباقين؟ × لم ينتهِ هؤلاء المحكّمون بعد، وستضيع درجاتهم. Ben Ben 5 0 درجة Cyd Cyd 5 درجة واحدة Dot Dot 5 3 درجات Eve Eve 5 5 درجات الإنهاء دون الباقين إلغاء"}, ensure_ascii=False),
      "the question in every language, with the forms of its numbers"),
+    ("check_changed", "", "await refusal({ error: 'other', key: 'nomCheckChanged' }, 'check')", '"The model check has changed meanwhile. The page shows its state."',
+     "a check that another window has begun or stopped is no change of the categories, and nobody is named as the author of one"),
     ("whose_change", "", "[await refusal({ error: 'old', key: 'nominationStale' }), await refusal({ error: 'old' }), await refusal({ error: 'no', key: 'judgesSeat' })]",
-     json.dumps(["Tester · 1/2/1970 just changed the categories. Review your edit and retry."] * 2 + ["No judging is under way here: it is over, or its keys were revoked."]),
+     json.dumps(["Tester · 1/2/1970 just changed the categories. Review your edit and retry.", "old", "No judging is under way here: it is over, or its keys were revoked."]),
      "an old revision names who changed the page, and a refusal of the judges says its own words"),
     ("undo_waits", "", "[await refusal({ error: 'no', key: 'judgesWorking', params: { nomination: 'tale' } }), await refusal({ error: 'no', key: 'judgesDone', params: { nomination: 'logic' } })]",
      json.dumps(["Judges are scoring the category “Tales” now, so this cannot be undone. Revoke their keys, and then it can.",
