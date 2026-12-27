@@ -1627,8 +1627,12 @@ an answer with no password (`Answers::keep`). Only the owner's password opens on
 password (`common/under_password.rs`: scrypt and AES-256-GCM, as in a file of the settings). An answer is one sealed box of libsodium, made whole by the
 crate `crypto_box`. Another password locks the same key anew and touches no answer. `Answers::name` tells one lock from the next.
 
+The lock says of its two halves that they are a pair: `mark` is a digest of both (`Lock::read`). A file whose mark is of other halves does not read, so
+nothing is shut and nothing opened with it. A lock with no mark, as earlier releases wrote it, reads and gets one from the first password that opens it
+(`Answers::mark`).
+
 ```json
-{"lock": {"open": "<base64>", "shut": {"enc": "aes-256-gcm/scrypt", "…": "…"}},
+{"lock": {"open": "<base64>", "shut": {"enc": "aes-256-gcm/scrypt", "…": "…"}, "mark": "<sha256>"},
  "texts": {"<participant>": {"t2-1@1798261200": "<base64>"}},
  "remarked": {"<participant>": {"t2-1@1798261200": true}}}
 ```
@@ -1660,6 +1664,7 @@ nobody reads a score before all of them are done. `nominations/judging.rs` is th
 |---|---|
 | `dealing.rs` | `give`: collects the answers that wait, mixes the spoiled ones in, gives each judge its own order and key. From the reading of the book to the round in its file it has the turn (`Judging::turn`) |
 | `unnamed.rs`, `names.rs` | Cuts the names of participants, their files and the known families out of an answer; takes the model's thoughts away. `names.rs` reads a name in parts and says where each part is looked for |
+| `origin.rs` | The phrases an answer says what it is and who made it with, in seven languages. A family or a maker is cut out of these |
 | `desk.rs` | What a judge does with its key: `start`, `answers`, `scores`. The administrator who judges sits at the same desk with a session |
 | `opening.rs` | `names`: opens the scores with the password and writes them into the book. `finish` and `revoke` end a round early |
 | `closed.rs` | What waits until the names of a round are open: an undo of a mark its judges score, and the texts of its answers |
@@ -1705,8 +1710,18 @@ A score sent again replaces the one before, so a request whose answer was lost i
 
 **What is cut out of an answer.** A word that is no other word tells the model wherever it stands ("Zorblax"). A short one, or a word of the
 language ("Step", "North"), is cut with the version that follows it in the participant's name, and after "I am". Everything of the name that stands
-behind it goes too: figures, sizes, packings, the words after them, whatever dash or colon joins them. A spoiled answer is read by the same rules as
-a model's: up to 64 KiB, of which a long one loses its middle (`Answers::kept_of`), so that neither its length nor its fields tell which it is.
+behind it goes too: figures, sizes, packings, the words after them, whatever dash, colon or sign of emphasis joins them. Emphasis has its pair, before the
+name or behind the figure (`Unnamed::paired`): a sign alone multiplies, and "7B * 2.0" keeps its figure. The letters and the figure of a
+short name may stand apart ("Wy3", "Wy 3"). One of three letters goes however it is written, unless an answer may need the word: it is of a language, a
+month, a person or a thing of a computer (`Names::SHORT`), or a family ("glm" is a library too). Those go with their version and after "I am".
+
+Families and makers whose name is a word as well ("Gemini", "Google") are cut with a version, and in the phrases of `origin.rs`: "a model of the …
+family", "the company … created me", "as …, I". Each phrase speaks of its writer, so "The company Google created Android" keeps its name. "As …, I" is cut
+only where a sentence begins: "companies such as Google, I …" gives an example. A new phrase goes there with a line in both lists of its tests: what is
+cut, and what stays.
+
+A spoiled answer is read by the same rules as a model's: up to 64 KiB, of which a long one loses its middle (`Answers::kept_of`), so that neither its
+length nor its fields tell which it is.
 
 **What was done to a spoiled answer.** An item of `spoiled` is a text, or `{text, what}`: `what` says in up to 120 characters what was done to it. It lies in
 the same box as the text (`Spoiled::kept_of`). The deck of the judges takes the text out of the box and nothing else, so no judge reads it. `names` tells

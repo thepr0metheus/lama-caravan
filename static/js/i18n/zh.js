@@ -2784,6 +2784,7 @@ export default {
   cellStartAnyway: "仍然启动",
   dlgStartLabel: "启动",
   authLogout: "退出登录",
+  authStaysIn: "你仍处于登录状态。{why}",
   agentName: "智能体名称",
   agentGrants: "权限",
   agentActCatalog: "读取机器目录",

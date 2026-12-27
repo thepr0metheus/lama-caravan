@@ -179,8 +179,24 @@ impl<'app> Answers<'app> {
         let counting = Counting::begun(self.file())?;
         let lock = self.held()?;
         let key = lock.key(password)?;
+        if !lock.marked {
+            // Still within the count: a change of the password needs one too, so the lock written is the one the file holds.
+            self.mark(&lock);
+        }
         drop(counting);
         Ok(Unlocked { of: Self::of(self.app), name: lock.name(), key })
+    }
+
+    /// Writes down that the two halves of `lock` are a pair, as a password has just shown: from here on every reading of the file asks it. The answers open
+    /// without it too, so a disk that did not take it is left for the next time.
+    fn mark(&self, lock: &Lock) {
+        let saved = self.save(Some(lock), |doc| {
+            doc.insert(Self::LOCK.to_string(), lock.json());
+            Ok(())
+        });
+        if let Err(refusal) = saved {
+            Log::line(&format!("nominations: {} has no mark of its lock yet: {}", AnswerFile::NAME, refusal.word()));
+        }
     }
 
     /// What a person is shown of the answers to `task`: `Unlocked::answers`, without those that wait for their judges. Until the judges are done nobody is told
@@ -226,7 +242,8 @@ impl<'app> Answers<'app> {
         if !Self::whole(doc, Self::TEXTS, Value::is_string) || !Self::whole(doc, Self::REMARKED, Value::is_boolean) {
             return refused("its lists are not what the caravan writes there");
         }
-        doc.get(Self::LOCK).and_then(Lock::read).map_or_else(|| refused("it holds no lock of the answers"), |lock| Ok(Some(lock)))
+        // absent-ok: a file with texts and no lock is refused as one whose lock is no lock.
+        Lock::read(doc.get(Self::LOCK).unwrap_or(&Value::Null)).map(Some).or_else(refused)
     }
 
     /// Whether the list `name` is `{participant: {question: …}}` with each thing in it what `is` says, or is not there at all.

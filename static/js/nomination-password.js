@@ -12,6 +12,8 @@ export class NominationPassword {
     this.box = page.doc.getElementById("nomPassword");
     this.box.addEventListener("close", () => this.closed());
     this.box.addEventListener("cancel", event => { if (this.job.busy) event.preventDefault(); });
+    // A second Esc in a row shuts a window without asking the page. So the key itself is caught, wherever in the page it is pressed.
+    page.doc.addEventListener("keydown", event => { if (event.key === "Escape" && this.box.open && this.job.busy) event.preventDefault(); });
     this.box.addEventListener("input", () => this.check());
     this.box.addEventListener("keydown", event => {
       if (event.key === "Enter" && !event.repeat && event.target.matches("input")) this.main.click();
@@ -46,7 +48,7 @@ export class NominationPassword {
     return this.ask("enter", { run, opens });
   }
 
-  /** The window `kind`, and what it came to. A job is one window's: a second Esc shuts a window that waits for its answer, and another may stand here when the answer comes. */
+  /** The window `kind`, and what it came to. A job is one window's: the page may shut one that waits for its answer, and another may stand here when the answer comes. */
   ask(kind, job = {}) {
     return new Promise(done => {
       this.job = { ...job, done, result:null, busy:false };
@@ -56,6 +58,8 @@ export class NominationPassword {
 
   closed() {
     if (this.box.open) return;
+    // A browser may shut a window with no question, as a phone does at a second gesture back. The answer is told here and nowhere else, so the window stands until it comes (issue #794).
+    if (this.job.busy) return void this.box.showModal();
     this.box.replaceChildren();
     this.job.done(this.job.result);
   }

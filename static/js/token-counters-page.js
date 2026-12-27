@@ -26,6 +26,7 @@ import { HeaderMachines } from "./header-machines.js";
 import { HeaderFit } from "./header-fit.js";
 import { applyLanguage, applyTheme, initLanguage, lang, onLangChange, setupLangSelect, t } from "./i18n.js";
 import { Counting } from "./i18n-data.js";
+import { SignOut } from "./sign-out.js";
 import { api, escapeHtml, fillVersionChipFromHealth, markPageState } from "./utils.js";
 
 export class TokenCountersPage {
@@ -423,7 +424,7 @@ export class TokenCountersPage {
       const menu = this.doc.getElementById("userMenu");
       if (target.closest("#userChipBtn") && menu) menu.hidden = !menu.hidden;
       else if (!target.closest("#userChip") && menu) menu.hidden = true;
-      if (target.closest("#userMenuLogout")) api("/api/auth/logout", { method: "POST", body: {} }).then(() => { this.doc.defaultView.location.href = "/login"; });
+      if (target.closest("#userMenuLogout")) void new SignOut(this.doc.defaultView).ask();
     });
   }
 }

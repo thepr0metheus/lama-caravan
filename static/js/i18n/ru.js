@@ -2350,6 +2350,7 @@ export default {
   cellStartAnyway: "Запустить всё равно",
   dlgStartLabel: "Запустить",
   authLogout: "Выйти",
+  authStaysIn: "Вы не вышли. {why}",
   agentName: "Имя агента",
   agentGrants: "Права",
   agentActCatalog: "Читать каталог машины",

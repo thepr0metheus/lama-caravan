@@ -312,7 +312,7 @@ class Umpire(Owner):
         self.wait(f"!document.querySelector('{self.WINDOW}').childElementCount")
 
     def shut_by_force(self):
-        """The second Esc shuts a window that waits for an answer: Chrome lets no page forbid it."""
+        """The second Esc in a row shuts a window without asking the page. The password's one catches the key itself, and stands until its answer comes (#794)."""
         for _ in range(2):
             self.key("Escape", 27)
 
@@ -657,14 +657,14 @@ class Umpire(Owner):
         print("the owner scores, stops and goes on OK")
 
     def late(self):
-        """A window was shut while its request was on the way. The keys are told in that answer alone, so the texts come all the same, with their buttons and their question. A score is kept,
-        and no window comes back for it."""
+        """A window is shut while its request is on the way. The keys are told in that answer alone, so the texts come all the same, with their buttons and their question. The password's window
+        is not shut by it. A score is kept, and no window comes back for it."""
         court = self.court
         court.begin()
         self.open("ru")
         self.row()
-        # The password's window that was shut took the password along, so the tab asks for it once more. The one left open leaves it, and the window that waits then is the judges' own.
-        for count, (agent, asked, shut) in enumerate((("Green", True, True), ("Amber", True, False), ("Grey", False, True)), 1):
+        # The first window that waits is the password's. It stands, so the tab remembers the password, and the windows that wait then are the judges' own.
+        for count, (agent, asked, shut) in enumerate((("Green", True, True), ("Amber", False, False), ("Grey", False, True)), 1):
             self.do("judge", home="main")
             self.says(agent, home=".nm-seats")
             self.do("seat", agent)
@@ -678,7 +678,8 @@ class Umpire(Owner):
             if shut:
                 self.shut_by_force()
                 if asked:
-                    self.window_is(False)
+                    self.chrome.eval("new Promise(done=>setTimeout(()=>requestAnimationFrame(()=>done(true)),50))")
+                    self.expect("the password's window stands", self.chrome.eval(f"!!document.querySelector('{self.BOX}[open] input')"), True)
                 else:
                     self.gone()
             go.set()

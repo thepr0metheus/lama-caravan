@@ -618,50 +618,60 @@ class Owner(Person):
         print("a wrong password opens nothing, the right one for a quarter of an hour OK")
 
     def late(self):
-        """Esc pressed twice shuts a window whose answer is on its way. That answer is not the next window's, which asks about another task."""
-        way = "POST /api/nominations/answers/open"
-        usual, came, go = self.controller.said[way], threading.Event(), threading.Event()
+        """A window whose answer is on its way stands until it comes, whatever is pressed: the answer opens what was asked, a refusal is said in it, and then Esc shuts it."""
+        ways = {op: f"POST /api/nominations/answers/{op}" for op in ("open", "change")}
+        usual = {way: self.controller.said[way] for way in ways.values()}
+        came, go = threading.Event(), threading.Event()
 
-        def slow(body):
-            if body["task"] == "t2":
+        def slow(then):
+            def said(body):
                 came.set()
                 go.wait(20)
-            return 200, dict(ok=True, answers=dict(p0=dict(text=f"to {body['task']}")))
+                return then(body)
+            return said
 
-        self.controller.said[way] = slow
+        def waits(what):
+            assert came.wait(20), what
+            self.click(f"{self.BOX} [data-do=close]")
+            for _ in range(3):
+                self.chrome.key("Escape", 27)
+            # The browser shuts it by itself, as a phone does at a second gesture back.
+            self.chrome.eval(f"document.querySelector('{self.BOX}').close()")
+            self.wait(f"document.querySelector('{self.BOX}[open]')")
+            self.chrome.eval("new Promise(done=>setTimeout(()=>requestAnimationFrame(()=>done(true)),50))")
+            assert self.chrome.eval(f"!!document.querySelector('{self.BOX}[open] input')"), what
+
+        self.controller.said[ways["open"]] = slow(lambda body: (200, dict(ok=True, answers=dict(p0=dict(text=f"to {body['task']}")))))
         self.vault.shut(self.WORDS)
         self.open("ru")
         self.mark()
         self.click("[data-do=answer]")
         self.type("password", self.WORDS)
         self.chrome.key("Enter", 13)
-        assert came.wait(20)
+        waits("the window of a password")
         assert self.off("unlock"), "one request at a time"
-        self.click(f"{self.BOX} [data-do=close]")
-        self.chrome.key("Escape", 27)
-        assert self.chrome.eval(f"!!document.querySelector('{self.BOX}[open]')"), "a cross and one Esc leave a window that waits"
-        self.chrome.key("Escape", 27)
-        self.window_is(False)
-        self.click("[data-do=dismiss]")
-        self.click(".nm-score[data-t-id=p0] .nm-active button:nth-child(2)")
-        self.click("[data-do=answer]")
-        self.window_is(True)
-        self.chrome.eval("performance.clearResourceTimings()")
         go.set()
-        self.wait(f"performance.getEntriesByType('resource').some(one=>one.name.endsWith('{way.split()[1]}'))")
-        self.chrome.eval("new Promise(done=>setTimeout(()=>requestAnimationFrame(()=>done(true)),50))")
-        assert not self.text(".nm-answer"), self.text("[data-t=nom-mark-detail]")
-        assert self.chrome.eval(f"!!document.querySelector('{self.BOX}[open]')"), "it shuts no window but its own"
+        self.window_is(False)
+        self.wait("document.querySelector('.nm-answer')?.innerText==='to t2'")
+        self.controller.said[ways["open"]] = usual[ways["open"]]
+        # The same while the password is being changed. A refusal is said in the window, and Esc shuts it then.
+        self.open("ru")
+        self.mark()
+        self.click("[data-do=answer]")
+        self.click(f"{self.BOX} [data-do=change]")
+        came.clear()
+        go.clear()
+        self.controller.said[ways["change"]] = slow(usual[ways["change"]])
+        for name, words in (("password", "not the words"), ("one", "words made up anew"), ("two", "words made up anew")):
+            self.type(name, words)
+        self.click(f"{self.BOX} [data-do=renew]")
+        waits("the window of a new password")
+        go.set()
+        self.wait(f"document.querySelector('{self.BOX} [role=alert]').textContent")
         self.chrome.key("Escape", 27)
         self.window_is(False)
-        self.click("[data-do=answer]")
-        self.window_is(True)  # the tab has not remembered what was typed into the window that was shut
-        self.type("password", self.WORDS)
-        self.click(f"{self.BOX} [data-do=unlock]")
-        self.window_is(False)
-        self.wait("document.querySelector('.nm-answer')?.innerText==='to t1'")
-        self.controller.said[way] = usual
-        print("an answer that comes after its window was shut is not the next window's OK")
+        self.controller.said.update(usual)
+        print("a window stands until its answer comes, and tells it OK")
 
     def out(self):
         """The person's menu in the header and the way out in it. The answers leave the screen, and the password the tab, before the controller says a word."""

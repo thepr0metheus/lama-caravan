@@ -481,11 +481,53 @@ fn the_texts_have_a_room_of_their_own_and_no_more() {
     assert_eq!(stand.json()["texts"]["p"].as_object().unwrap().len(), 2, "the room is there again");
 }
 
+/// The halves of the lock are one pair, and the file says so itself: whichever of them is another one, nothing is shut with it and nothing opened. Another
+/// order of the fields is the same lock.
+#[test]
+fn a_lock_whose_halves_were_not_written_together_is_not_read() {
+    let stand = Stand::shut("answers-mark");
+    stand.answers().keep("p", "t", ANSWER).unwrap();
+    let made = stand.json();
+    let other = Stand::shut("answers-mark-other").json();
+    for place in ["/lock/open", "/lock/shut", "/lock/shut/salt", "/lock/shut/nonce", "/lock/shut/data", "/lock/mark"] {
+        let mut held = made.clone();
+        *held.pointer_mut(place).unwrap() = other.pointer(place).unwrap().clone();
+        let stand = Stand::holding("answers-mark-in", &held.to_string());
+        let answers = stand.answers();
+        assert!(!answers.ready(), "{place}");
+        assert_eq!(answers.keep("p", "u", ANSWER), Err("unread"), "{place}");
+        assert_eq!(answers.page(&json!({}))["refused"]["key"], "answersUnread", "{place}");
+        assert_eq!(stand.json(), held, "{place}: the file stays as it is");
+    }
+    let mut turned = made.clone();
+    let shut = made["lock"]["shut"].as_object().unwrap().iter().rev();
+    turned["lock"]["shut"] = Value::Object(shut.map(|(name, said)| (name.clone(), said.clone())).collect());
+    assert_ne!(turned.to_string(), made.to_string());
+    assert_eq!(Stand::holding("answers-mark-turned", &turned.to_string()).opened(PASSWORD, "t"), json!({"p": {"text": ANSWER}}));
+}
+
+/// A lock an older caravan wrote has no mark. It is read as it was, and gets one from the first password that opens it.
+#[test]
+fn a_lock_of_an_older_caravan_is_marked_when_a_password_opens_it() {
+    let made = Stand::shut("answers-older").json();
+    let mut held = made.clone();
+    held["lock"].as_object_mut().unwrap().shift_remove("mark").unwrap();
+    let stand = Stand::holding("answers-older-in", &held.to_string());
+    stand.answers().keep("p", "t", ANSWER).unwrap();
+    assert_eq!(word(stand.answers().unlock("not it")), "wrong");
+    assert_eq!(stand.json()["lock"], held["lock"], "nobody has shown yet that the two are a pair");
+    assert_eq!(stand.opened(PASSWORD, "t"), json!({"p": {"text": ANSWER}}));
+    assert_eq!(stand.json()["lock"], made["lock"], "the mark a new lock has");
+    assert_eq!(stand.opened(PASSWORD, "t"), json!({"p": {"text": ANSWER}}), "and it opens as before");
+}
+
 #[test]
 fn an_open_key_somebody_put_in_place_of_ours_is_said() {
     let stand = Stand::shut("answers-put");
     let mut held = stand.json();
     held["lock"]["open"] = json!(net::Base64Std::encode(&[7; 32]));
+    // Of a lock with no mark the password tells it.
+    held["lock"].as_object_mut().unwrap().shift_remove("mark").unwrap();
     let stand = Stand::holding("answers-put-in", &held.to_string());
     let refused = stand.answers().unlock(PASSWORD).err().unwrap();
     assert_eq!(refused.told().status, 409);

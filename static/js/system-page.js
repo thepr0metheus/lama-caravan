@@ -20,6 +20,7 @@ import { Reading } from "./system-reading.js";
 import { SystemScouts } from "./system-scouts.js";
 import { SystemSettingsFile } from "./system-settings-file.js";
 import { UnreadSettings } from "./unread-settings.js";
+import { SignOut } from "./sign-out.js";
 import { $, api, fillVersionChipFromHealth, markPageState, toast } from "./utils.js";
 import { VersionChip } from "./version-chip.js";
 
@@ -238,7 +239,7 @@ export class SystemPage {
     if (!menu) return;
     menu.hidden = target.closest("#userChipBtn") ? !menu.hidden : target.closest("#userChip") ? menu.hidden : true;
     button?.setAttribute("aria-expanded", String(!menu.hidden));
-    if (target.closest("#userMenuLogout")) this.get("/api/auth/logout", { method: "POST", body: {} }).finally(() => { this.doc.defaultView.location.href = "/login"; });
+    if (target.closest("#userMenuLogout")) void new SignOut(this.doc.defaultView).ask();
   }
 
   bind() {

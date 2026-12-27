@@ -35,6 +35,7 @@ import { HfRepoView } from "./hf-repo-view.js";
 import { HfRows } from "./hf-rows.js";
 import { HfStars } from "./hf-stars.js";
 import { ModelRating } from "./model-rating.js";
+import { SignOut } from "./sign-out.js";
 import { FitHands, FitPicker, ModelFits, ModelFitsReading } from "./model-fits.js";
 import { StoreCard } from "./store-card.js";
 import { HF_LANGS, LANG_KEY, hfT, hfText } from "./hf-text.js";
@@ -816,12 +817,7 @@ export class HfPage {
       });
       this.doc.addEventListener("click", (ev) => { if (!chip.contains(ev.target)) close(); }, true);
       this.doc.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !menu.hidden) close(); });
-      $("userMenuLogout").addEventListener("click", async () => {
-        try {
-          await fetch("/api/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-        } catch { /* going to /login either way */ }
-        globalThis.location = "/login";
-      });
+      $("userMenuLogout").addEventListener("click", () => new SignOut(globalThis, (why) => this.toast(why)).ask());
     }).catch(() => {});
     const picker = new HeaderLanguage(this.doc);
     if (!picker.trigger || !picker.menu) return;

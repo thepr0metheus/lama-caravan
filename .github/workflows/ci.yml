@@ -571,6 +571,10 @@ jobs:
           python3 scripts/test_js_nomination_emoji.py
           # The bar of a check of the models, and what its window has chosen by the button that opened it (#784).
           python3 scripts/test_js_nomination_check.py
+          # The window of the answers' password while its request is on the way (#794).
+          python3 scripts/test_js_nomination_password.py
+          # Signing out, the same on every page (#794).
+          python3 scripts/test_js_sign_out.py
           # The blind judges of a nomination: what the page says of them and what it offers to press (#779).
           python3 scripts/test_js_nomination_judges.py
           # The judges' mean in the rows of a nomination: its words, its rounding and whom «and N more» counts (#779).

@@ -2784,6 +2784,7 @@ export default {
   cellStartAnyway: "Iniciar de todos modos",
   dlgStartLabel: "Iniciar",
   authLogout: "Cerrar sesión",
+  authStaysIn: "La sesión sigue abierta. {why}",
   agentName: "Nombre del agente",
   agentGrants: "Permisos",
   agentActCatalog: "Leer catálogo de la máquina",

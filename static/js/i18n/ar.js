@@ -2784,6 +2784,7 @@ export default {
   cellStartAnyway: "شغّل على أي حال",
   dlgStartLabel: "تشغيل",
   authLogout: "تسجيل الخروج",
+  authStaysIn: "ما زلت مسجّل الدخول. {why}",
   agentName: "اسم الوكيل",
   agentGrants: "الأذونات",
   agentActCatalog: "قراءة كتالوج الجهاز",

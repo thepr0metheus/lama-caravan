@@ -2784,6 +2784,7 @@ export default {
   cellStartAnyway: "Trotzdem starten",
   dlgStartLabel: "Starten",
   authLogout: "Abmelden",
+  authStaysIn: "Sie sind noch angemeldet. {why}",
   agentName: "Name des Agenten",
   agentGrants: "Berechtigungen",
   agentActCatalog: "Maschinenkatalog lesen",

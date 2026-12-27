@@ -2355,6 +2355,7 @@ export default {
   cellStartAnyway: "Start anyway",
   dlgStartLabel: "Start",
   authLogout: "Log out",
+  authStaysIn: "You are still signed in. {why}",
   agentName: "Agent name",
   agentGrants: "Permissions",
   agentActCatalog: "Read machine catalog",

@@ -1264,7 +1264,7 @@ PINS = [
         await fire($("langTrigger"), "click"); const langOpen = [$("langMenu").hidden, $("langTrigger").attrs["aria-expanded"]];
         const option = node($("langMenu"), { lang: "de" }); option.className = "lang-option"; await fire(node(option, {}), "click"); const picked = [localStorage.getItem("llamacppAdminLang"), reloads, $("langMenu").hidden];
         await fire(node(null, {}), "click"); const langClosed = $("langMenu").hidden;
-        globalThis.__fetchCalls.length = 0; await fire($("userMenuLogout"), "click"); const loggedOut = [calls(), globalThis.location];
+        globalThis.__fetchCalls.length = 0; await fire($("userMenuLogout"), "click"); const loggedOut = [calls(), globalThis.location.href];
         reset(); await boot({ "/api/auth/me": { enabled: true, authenticated: false } });
         return [version, user, menuOpen, menuClosed, lang, langOpen, picked, langClosed, loggedOut, doc.els.userChip.hidden]; })()""",
      J([["v1.3.350", "lama-caravan v1.3.350 @ abc1234"], [False, "operator · viewer"], [False, "true", True], [True, "false"],

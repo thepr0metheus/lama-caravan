@@ -7,6 +7,7 @@ import { NominationEmoji } from "./nomination-emoji.js";
 import { NominationWindow } from "./nomination-window.js";
 import { NominationRows } from "./nomination-rows.js";
 import { NominationUnidentified } from "./nomination-unidentified.js";
+import { SignOut } from "./sign-out.js";
 
 export class NominationsPage {
   constructor(doc) {
@@ -137,7 +138,7 @@ export class NominationsPage {
     if (!target.closest("#userMenuLogout")) return;
     this.answers.forget();
     this.paint();
-    api("/api/auth/logout", { method:"POST", body:{} }).finally(() => { this.doc.defaultView.location.href = "/login"; });
+    void new SignOut(this.doc.defaultView).ask();
   }
 
   async press(action,value) {

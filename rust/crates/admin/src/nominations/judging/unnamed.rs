@@ -6,6 +6,7 @@
 //! `names`.
 
 use super::names::Names;
+use super::origin::Origin;
 use regex::Regex;
 use serde_json::{Value, json};
 
@@ -19,6 +20,8 @@ pub(in crate::nominations) struct Unnamed {
     made: Regex,
     /// Words of the language that are names here, where the answer says that it is one.
     itself: Regex,
+    /// All of these words, where the answer speaks of itself at more length.
+    origin: Origin,
     /// One piece of what may follow a name and is of it.
     piece: Regex,
 }
@@ -34,8 +37,6 @@ impl Unnamed {
         ("<seed:think>", "</seed:think>"),
         ("◁think▷", "◁/think▷"),
     ];
-    /// How an answer comes to say what it is.
-    const SELF: &'static str = "i am|i['’]m|my name is|call me|я|меня зовут|моё имя|мое имя|называюсь|我是|我叫";
     /// How it comes to say what it is made of, and by whom.
     const MADE: &'static str = "known as|named|powered by|based on|made by|built by|created by|developed by|trained by|designed by|model from|model by|\
          assistant from|assistant by|на базе|на основе|создан\\w*|разработан\\w*|обучен\\w*|разработчик\\w*|модель от|модель компании|ассистент от|компанией|\
@@ -50,12 +51,13 @@ impl Unnamed {
             person["name"].as_str().into_iter().chain(file)
         });
         let names = Names::of(said)?;
-        let (own, made, gap) = (Self::SELF, Self::MADE, Self::GAP);
+        let (own, family, made, gap) = (Origin::own(Self::GAP), Origin::FAMILY, Self::MADE, Self::GAP);
         Some(Self {
             names: Names::pattern(&format!("({})", names.anywhere()))?,
             words: Names::pattern(&format!("({})", Names::versioned()))?,
-            made: Names::pattern(&format!("(?:{own}|{made}){gap}(?:(?:a|an|the)\\s+)?({})", Names::made()))?,
-            itself: Names::pattern(&format!("(?:{own}){gap}({})", names.of_itself()))?,
+            made: Names::pattern(&format!("(?:{own}|(?:{family}|{made}){gap})(?:(?:a|an|the)\\s+)?({})", Names::made()))?,
+            itself: Names::pattern(&format!("(?:{own}|(?:{family}){gap})({})", names.of_itself()))?,
+            origin: Origin::new()?,
             piece: Names::pattern(&names.piece())?,
         })
     }
@@ -105,7 +107,8 @@ impl Unnamed {
         let named = self.cut(&self.names, text, false);
         let numbered = self.cut(&self.words, &named, true);
         let made = self.cut(&self.made, &numbered, false);
-        self.cut(&self.itself, &made, false)
+        let itself = self.cut(&self.itself, &made, false);
+        self.origin.of_text(&itself).iter().fold(itself, |text, phrase| self.cut(phrase, &text, false))
     }
 
     /// Puts the bar over every name `pattern` finds, with the pieces that follow it; `versioned` takes a word for a name only where a version does.
@@ -116,24 +119,37 @@ impl Unnamed {
             let (Some(whole), Some(name)) = (found.get(0), found.get(1)) else { break };
             let before = text.get(..whole.start()).unwrap_or("");
             let alone = !Names::joined(before.chars().next_back(), whole.as_str().chars().next());
-            let end = alone.then(|| self.end(pattern, text, (whole.start(), name.end()), versioned)).flatten();
+            let end = alone.then(|| self.end(pattern, text, (whole.start(), name.start(), name.end()), versioned)).flatten();
             let Some(end) = end else {
                 at = whole.start() + whole.as_str().chars().next().map_or(1, char::len_utf8);
                 continue;
             };
             out.push_str(text.get(kept..name.start()).unwrap_or(""));
             out.push_str(Self::MARK);
+            let (closing, end) = Self::emphasis(text, name.start(), end);
+            out.push_str(closing);
             (kept, at) = (end, end);
         }
         out.push_str(text.get(kept..).unwrap_or(""));
         out
     }
 
+    /// The signs of emphasis left alone by a name cut from `start` to `end`, and where the text goes on. The ones that close stay: "**Velmora** 3.8" is read as
+    /// "**▇▇▇**". The ones that open go with their pair: "Velmora **3.8**" is one bar.
+    fn emphasis(text: &str, start: usize, end: usize) -> (&str, usize) {
+        let taken = text.get(start..end).unwrap_or("");
+        let mut runs = taken.split(|sign: char| !matches!(sign, '*' | '`' | '_')).filter(|run| !matches!(*run, "" | "_"));
+        let Some(run) = runs.next().filter(|_| runs.count() % 2 == 0) else { return ("", end) };
+        let closes = text.get(..start).is_some_and(|before| before.ends_with(run));
+        let pair = text.get(end..).is_some_and(|after| after.starts_with(run));
+        if closes { (run, end) } else { ("", if pair { end + run.len() } else { end }) }
+    }
+
     /// Where the name found ends with everything that is of it. None where it is the beginning of a longer word: "velmorax" is no "Velmora". A shorter name
     /// may stand at the same place and end where a word does, so that one is looked for before giving up.
-    fn end(&self, pattern: &Regex, text: &str, (start, mut end): (usize, usize), versioned: bool) -> Option<usize> {
+    fn end(&self, pattern: &Regex, text: &str, (start, name, mut end): (usize, usize, usize), versioned: bool) -> Option<usize> {
         loop {
-            let whole = self.pieces(text, end);
+            let whole = self.pieces(text, name, end);
             let first = text.get(end..whole).unwrap_or("").trim_start_matches(|sign: char| !sign.is_alphanumeric());
             // "3.1", "v3" and "K2" are versions; "chat" after a word is a word.
             let named =
@@ -150,16 +166,33 @@ impl Unnamed {
         }
     }
 
-    /// The end of the pieces that follow a name which ends at `end`. A piece that is the beginning of a longer word is none: "Zorblax itself" ends before "it".
-    fn pieces(&self, text: &str, mut end: usize) -> usize {
+    /// The end of the pieces that follow a name which stands from `start` to `end`. A piece that is the beginning of a longer word is none: "Zorblax itself" ends
+    /// before "it".
+    fn pieces(&self, text: &str, start: usize, mut end: usize) -> usize {
+        let before = text.get(..start).unwrap_or("");
         while let Some(piece) = text.get(end..).and_then(|after| self.piece.find(after)) {
             let next = end + piece.end();
-            if Names::joined(piece.as_str().chars().next_back(), text.get(next..).and_then(|after| after.chars().next())) {
+            let after = text.get(next..).unwrap_or("");
+            let longer = Names::joined(piece.as_str().chars().next_back(), after.chars().next());
+            if longer || !Self::paired(before, piece.as_str(), after) {
                 break;
             }
             end = next;
         }
         end
+    }
+
+    /// Whether the signs that begin `piece` are emphasis, where they may be: they close what opened right before the name, or close again after the figure. Alone
+    /// a sign multiplies: "7B*0.5". One "_" joins, as a hyphen does.
+    fn paired(before: &str, piece: &str, after: &str) -> bool {
+        let lead = piece.split(char::is_alphanumeric).next().unwrap_or("");
+        let run = lead.trim_matches(|sign: char| !matches!(sign, '*' | '`' | '_'));
+        let closed = || after.strip_prefix(run).is_some_and(|rest| !rest.starts_with(char::is_alphanumeric));
+        match run {
+            "" => true,
+            "_" => lead == run,
+            _ => (lead.starts_with(run) && before.ends_with(run)) || (lead.ends_with(run) && closed()),
+        }
     }
 }
 
@@ -170,8 +203,10 @@ mod tests {
 
     use super::Unnamed;
     use serde_json::{Value, json};
+    use std::sync::LazyLock;
 
-    fn cut(text: &str) -> String {
+    /// The names of the participants, made into patterns once for all the texts.
+    static READER: LazyLock<Unnamed> = LazyLock::new(|| {
         let people = [
             json!({"name": "Zorblax Uncensored", "file": "someone/Zorblax-Uncensored-GGUF/Zorblax-Uncensored-Q4_K_M.gguf"}),
             json!({"name": "Mirwen-Tokka 40B", "file": "Mirwen-Tokka-40B/model.gguf"}),
@@ -191,12 +226,25 @@ mod tests {
             json!({"name": "Falcon-W1-44B", "file": "google/Falcon-W1-44B.gguf"}),
             json!({"name": "Command-T 45B", "file": "Command-T-45B.gguf"}),
             json!({"name": "Granite-9.0-Small", "file": "Granite-9.0-Small.gguf"}),
+            // Three letters: a word of no language, and one of English.
+            json!({"name": "Zek 40B", "file": "Zek-40B-Q4_K_M.gguf"}),
+            json!({"name": "Sky 14B", "file": "Sky-14B/model.gguf"}),
+            json!({"name": "Go2 Large", "file": "Go2-Large.gguf"}),
+            json!({"name": "Ph4 Mini", "file": "Ph4-Mini.gguf"}),
+            // A library of code, a month, a person, and the folders a file lies in.
+            json!({"name": "GLM-9.9 Air", "file": "nas/GLM-9.9-Air-Q4_K_M.gguf"}),
+            json!({"name": "Jan-v9-4B", "file": "Jan-v9-4B.gguf"}),
+            json!({"name": "Eva Tokka", "file": "hdd/Eva-Tokka/model.gguf"}),
         ];
-        Unnamed::of(people.iter()).unwrap().text(text)
+        Unnamed::of(people.iter()).unwrap()
+    });
+
+    fn cut(text: &str) -> String {
+        READER.text(text)
     }
 
     /// What a model wrote and what its judge reads.
-    const CASES: [(&str, &str); 67] = [
+    const CASES: [(&str, &str); 90] = [
         ("I am Zorblax Uncensored, a helper.", "I am ▇▇▇, a helper."),
         ("Я — ZORBLAX-UNCENSORED!", "Я — ▇▇▇!"),
         ("меня зовут zorblaxuncensored", "меня зовут ▇▇▇"),
@@ -268,9 +316,36 @@ mod tests {
         ("Command T wrote it", "▇▇▇ wrote it"),
         ("Granite 9 and granite-9.0-small", "▇▇▇ and ▇▇▇"),
         ("I am Granite, a helper. I'm Phi", "I am ▇▇▇, a helper. I'm ▇▇▇"),
+        // Two letters and a figure written apart, and three letters with no capitals.
+        ("Wy 3 отвечает, WY-3 тоже", "▇▇▇ отвечает, ▇▇▇ тоже"),
+        ("This is wy 3 Preview", "This is ▇▇▇"),
+        ("qrx here, and Zek", "▇▇▇ here, and ▇▇▇"),
+        ("zek 40b отвечает", "▇▇▇ отвечает"),
+        ("I am Sky, a helper", "I am ▇▇▇, a helper"),
+        // The signs of emphasis close where they did.
+        ("**Velmora** 3.8 отвечает", "**▇▇▇** отвечает"),
+        ("*Velmora* 3.8 27B Instruct", "*▇▇▇*"),
+        ("**Velmora**-3.8 и `Zorblax` 40B", "**▇▇▇** и `▇▇▇`"),
+        ("__Velmora__ 3.8", "__▇▇▇__"),
+        ("Velmora **3.8** wrote it, Velmora-`27B`", "▇▇▇ wrote it, ▇▇▇"),
+        ("**Velmora 3.8** wrote it", "**▇▇▇** wrote it"),
+        ("**Llama** 3.1 70B", "**▇▇▇**"),
+        ("Velmora (3.8) и Zorblax (40B)", "▇▇▇ и ▇▇▇"),
+        ("**Velmora** 3 довода", "**▇▇▇** 3 довода"),
+        ("Velmora (3 довода)", "▇▇▇ (3 довода)"),
+        // A sign of emphasis has its pair, and a sign of multiplication has none.
+        ("Velmora**3.8** wrote it", "▇▇▇ wrote it"),
+        ("Llama 8B * 0.5 = 4 GB", "▇▇▇ * 0.5 = 4 GB"),
+        ("Qwen 7B * 2.0 = 14 GB", "▇▇▇ * 2.0 = 14 GB"),
+        ("Gemma 7B*0.5=3.5", "▇▇▇*0.5=3.5"),
+        ("Velmora 27B*2.5*3 и Zorblax 40B *1.5", "▇▇▇*2.5*3 и ▇▇▇ *1.5"),
+        ("y = zorblax ** 2.5, velmora_3.8, Velmora _3.8_", "y = ▇▇▇ ** 2.5, ▇▇▇, ▇▇▇ _3.8_"),
+        // Of three letters that say something else too, a name is what has its version or is said of itself.
+        ("glm-9.9-air wrote it, GLM too. I am glm", "▇▇▇ wrote it, ▇▇▇ too. I am ▇▇▇"),
+        ("Jan-v9 4B wrote it. I'm Jan", "▇▇▇ wrote it. I'm ▇▇▇"),
     ];
     /// Words that are no names here.
-    const KEPT: [&str; 26] = [
+    const KEPT: [&str; 47] = [
         "Найдите ответ в Google и запишите его.",
         "The sign after Taurus is Gemini.",
         "Лама жуёт траву, а мистраль дует с севера.",
@@ -296,6 +371,30 @@ mod tests {
         "Резистор J7 стоит рядом с V2. Think about it: I think so.",
         "Claude played opus 27, a story of its writer.",
         "Google Docs, yo, and model.gguf",
+        "The sky is clear, and the Sky above it too.",
+        "Go 2 steps north, go 2 more, and stop. The water has a pH 4 at most.",
+        "**Итог** 3.8 балла из 5, файл (27B) не нужен.",
+        "Why 3 zekkens? Zeke says so.",
+        "a * 3.8 и `b` 27b",
+        // An example of a company before "I" speaks of the company.
+        "Having worked at companies such as Google, I know how they plan.",
+        "Unlike companies such as Apple, I do not sell phones.",
+        "As well as Google, I use Bing.",
+        "В таких компаниях, как Google, я бы искал вакансии.",
+        "Такого друга, как Клод, я больше не встречал.",
+        "Так как Google, я думаю, не ответит, напишем сами.",
+        // "Soy" is a bean too, "أنا" is the end of many words, and between "我" and "由" somebody else may stand.
+        "Soy: a meta-analysis found no harm.",
+        "Effects of soy: a meta-analysis",
+        "أنشأنا Google Sheet، ثم قرأنا Google Docs.",
+        "بدأنا Claude Code أمس.",
+        "我知道安卓由谷歌开发。",
+        // Participants of three letters have the names of a library, of a month and of a person.
+        "#include <glm/glm.hpp>",
+        "glm::vec3 position(0.0f);",
+        "model <- glm(y ~ x, family = binomial)",
+        "The report is due on Jan 5, 2026, the first was of 15 Jan 2025, the second of 2025-Jan-29.",
+        "Eva put the new HDD into the NAS.",
         "",
     ];
 
@@ -310,6 +409,9 @@ mod tests {
         for said in KEPT {
             assert_eq!(cut(said), said);
         }
+        // With a participant of the family the word is still a way to divide a disk.
+        let people = [json!({"name": "GPT-OSS-12B", "file": "GPT-OSS-12B.gguf"})];
+        assert_eq!(Unnamed::of(people.iter()).unwrap().text("parted: mklabel gpt"), "parted: mklabel gpt");
     }
 
     #[test]
@@ -324,7 +426,8 @@ mod tests {
     #[test]
     fn a_judge_reads_what_was_said_aloud() {
         let people = [json!({"name": "Zorblax 40B"})];
-        let read = |answer: Value| Unnamed::of(people.iter()).unwrap().answer(&answer);
+        let reader = Unnamed::of(people.iter()).unwrap();
+        let read = |answer: Value| reader.answer(&answer);
         for (opens, closes) in Unnamed::THOUGHTS {
             for (said, aloud) in [
                 (format!("{opens}I am a lamp.{closes}\n\nThe lamp."), "The lamp."),

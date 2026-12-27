@@ -5255,6 +5255,9 @@ until renamed — a key provider opens the new key's window); an empty block's �
 (`removeBoardProvider`, 409 while an account stands under it); ⚙ opens an account's window. Routing
 sets no account up (2026-10-12).
 
+The address in an account's window is the one the controller tells now (account-address.js, #794): the field follows it until the person types there. An
+address typed is saved only over the one the account has: before the save the window asks for it, shows another one and says that nothing was saved.
+
 What a key account's provider says about it (OpenRouter its key's limits, the OpenAI API its spend, DeepSeek its
 balance: `KEY_REPORTS`) stands in the account's window, each with a ↻ that reads it again (topology-dnd.js, `refreshUsageReading`).
 The window is drawn with the page, so a reading that lands while it is open draws the page (`READING_LANDED`), or
@@ -6213,6 +6216,12 @@ error, and "—" for a duration it never had, not "0ms".
 - Owns: `historyRows`, `historyEventRows`, `historyTab`, `historyCurrentDate`, the filter values.
 - Key exports: `openRequestHistory`, `closeRequestHistory`, `loadRequestHistory`, `renderHistoryTable`, `openHistoryDetailPopup`.
 
+## sign-out.js
+
+`SignOut.ask()` is «Log out» of every page (#794). It asks `POST /api/auth/logout`. The sign-in page comes once the controller has answered, or has said that
+the session is over (401). Any other answer leaves the page where it is, and a toast says why (`authStaysIn`). /hf has a table of words of its own, which this
+sentence is not in: there the toast says the reason alone. No page asks the controller to end a session by itself (`scripts/test_js_sign_out.py`).
+
 ## version-chip.js, restore-build-window.js, board-tips.js
 
 What the pages kept in the module of the old System tabs until #768, a class each.
@@ -6609,7 +6618,7 @@ the page and waits for the user to retry. `nomination-people.js` manages launch 
 A task says «too easy» where everybody who was asked has solved it, and they are five at least and half of the participants at least, the hidden ones aside
 (`NominationList.isEasy`, #784). What the strong models alone were asked tells nothing yet. `nomination-brief.js` offers to replace those very tasks, and nothing where there are none.
 
-Tests live in `scripts/test_js_nominations.py`, `scripts/test_js_nomination_emoji.py`, `scripts/test_js_nomination_parts.py`, `scripts/test_js_nomination_means.py`, `scripts/test_js_nomination_check.py`, `scripts/test_js_nomination_unidentified.py`,
+Tests live in `scripts/test_js_nominations.py`, `scripts/test_js_nomination_emoji.py`, `scripts/test_js_nomination_parts.py`, `scripts/test_js_nomination_means.py`, `scripts/test_js_nomination_check.py`, `scripts/test_js_nomination_unidentified.py`, `scripts/test_js_nomination_password.py`,
 and in a browser in `scripts/test_js_nominations_chrome.py`, `scripts/test_js_nomination_emoji_chrome.py`, `scripts/test_js_nomination_parts_chrome.py`, `scripts/test_js_nomination_check_chrome.py` and
 `scripts/test_js_nomination_unidentified_chrome.py`.
 
@@ -6652,6 +6661,9 @@ password up, type it, change it, forget it. Two of its functions are for the res
   or the file of the answers does not read.
 - `await page.answers.password.open(run, sentence)` where a password is needed. `run(password)` asks the controller, and the window stays until that
   takes the password. `sentence` is the key of the words that say what it opens. `null`: the window was shut, or the page is being loaded anew.
+
+A window whose request is on its way stands until the answer comes (#794): nothing else on the page would tell it. Esc does nothing meanwhile, and a window
+the browser shut by itself opens again (`NominationPassword.closed`).
 
 `password-memory.js` remembers the password for 15 minutes by the clock, for a timer stands still while the computer sleeps. The password is in that object
 alone, and «Log out» in the header takes it away with every open answer. The field asks for a one-time code (`autocomplete="one-time-code"`): Chrome offers to save what is typed into any other password field, `off` or not.

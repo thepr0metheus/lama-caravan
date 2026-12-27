@@ -1,3 +1,4 @@
+import { AccountAddress } from "./account-address.js";
 import { CaravanIcon } from "./caravan-icons.js";
 // The cloud accounts the pools' rows stand on: the provider picker, the account window and the
 // sign-in by a one-time code.
@@ -35,10 +36,9 @@ export let topologyCloudBusy = false;
 // The controller's answer → the board, drawn anew.
 const drawBoard = (top) => { if (top) setTopology(top); renderTopology(); };
 
-// What a key's provider says about it: OpenRouter its key's limits, the OpenAI API its spend (only api.openai.com has the Costs
-// API; elsewhere it 404s), DeepSeek its balance. One table: an account's row and its window (the owner, 2026-10-12: the window
-// holds what is not on the row) both ask it. A key of any other provider has no report: the answer is nothing, not a guess.
-// The QwenCloud cabinet's report stands even with no key yet (`always`): the credits need the cabinet sign-in, not the key.
+// What a key's provider says about it: OpenRouter its key's limits, the OpenAI API its spend (only api.openai.com has the Costs API; elsewhere it 404s), DeepSeek its
+// balance. One table: an account's row and its window (the owner, 2026-10-12: the window holds what is not on the row) both ask it. A key of any other provider has no
+// report: the answer is nothing, not a guess. The QwenCloud cabinet's report stands even with no key yet (`always`): the credits need the cabinet sign-in, not the key.
 const KEY_REPORTS = [
   { of: (a) => a.type === "openrouter" || String(a.baseUrl || "").includes("openrouter.ai"), read: fetchOpenRouterLimits, html: openRouterLimitsHtml },
   { of: (a) => a.type === "openai" || String(a.baseUrl || "").includes("api.openai.com"), read: fetchApiCosts, html: apiCostsHtml },
@@ -187,7 +187,7 @@ export function openCloudAccountModal(accountId) {
     accountId: acct.id,
     type: acct.type || "openai",
     name: acct.name || "",
-    // `openedUrl`: the address the window was opened with. A viewer is told where the server is and no more of it, so only one the person typed is saved (issue #772).
+    // `openedUrl`: the address the caravan told the window (account-address.js). Only one the person typed is saved (issue #772).
     baseUrl: acct.baseUrl || "", openedUrl: acct.baseUrl || "",
     authMode: acct.authMode || "apiKey",
     oauthConfig: {},
@@ -505,6 +505,7 @@ export function renderTopologyCloudAccountModal() {
   READING_LANDED.add(windowRead);
   const f = ui.topologyCloudForm;
   const acct = f.isNew ? null : (topology?.cloudAccounts || []).find((a) => a.id === f.accountId);
+  if (acct) new AccountAddress(f).follow();
   const state = cloudAccountWindowState(f, acct);
   const preset = topologyCloudPresetByType(f.type) || {};
   const provider = cloudProviderName(f.type);
@@ -580,11 +581,10 @@ export async function saveCloudAccount() {
   try {
     let accountId = f.accountId;
     if (!f.isNew) {
-      // An edit sends what changed: the name, the address, how it signs in. It used to send
-      // nothing and still say "saved".
+      // An edit sends what changed: the name, the address, how it signs in. It used to send nothing and still say "saved".
       const stored = (topology?.cloudAccounts || []).find((a) => a.id === accountId) || {};
-      // The credit: as typed against as stored (blank is none; the controller reads a decimal comma and keeps the moment of a figure
-      // that did not change). A window that has no such field — a subscription's — sends nothing.
+      // The credit: as typed against as stored (blank is none; the controller reads a decimal comma and keeps the moment of a figure that did not change). A window that has no such
+      // field — a subscription's — sends nothing.
       const typedCredit = String(f.creditUsd ?? "").trim();
       const storedCredit = stored.creditUsd === null || stored.creditUsd === undefined ? "" : String(stored.creditUsd);
       const creditChanged = f.creditUsd !== undefined && typedCredit !== storedCredit;
@@ -592,6 +592,7 @@ export async function saveCloudAccount() {
       const changed = creditChanged || readdressed || ["name", "authMode"].some((k) => String(f[k] ?? "") !== String(stored[k] ?? ""));
       if (changed) {
         if (readdressed && !/^https?:\/\//.test(f.baseUrl || "")) { toast("base URL must be http(s)"); topologyCloudBusy = false; renderTopology(); return; }
+        if (readdressed && !await new AccountAddress(f).stands()) { topologyCloudBusy = false; renderTopology(); return; }
         const account = { id: accountId, type: f.type, name: f.name, ...(readdressed ? { baseUrl: f.baseUrl } : {}), authMode: f.authMode };
         if (creditChanged) account.creditUsd = typedCredit;
         const editRes = await api("/api/cloud-accounts/save", { method: "POST", body: JSON.stringify({ account }) });
@@ -610,8 +611,7 @@ export async function saveCloudAccount() {
         body: JSON.stringify({ account: { id: accountId, type: f.type, name: f.name, baseUrl: resolvedUrl, authMode: f.authMode, accountType: preset.accountType || "" } }),
       });
       if (acctRes.topology) setTopology(acctRes.topology);
-      // Saved: the window edits this account from here on — a failed key below must not make a
-      // second account on the next Save.
+      // Saved: the window edits this account from here on — a failed key below must not make a second account on the next Save.
       Object.assign(f, { isNew: false, accountId, openedUrl: f.baseUrl });
     }
     if ((f.apiKey || "").trim()) {

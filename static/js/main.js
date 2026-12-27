@@ -50,6 +50,7 @@ import { CELL_FORM, cellConfigChecked, cellServiceAction, purgeRemoteModelCache 
 import { RoomScroll } from "./room-scroll.js";
 import { mountScoutAdd } from "./scout-add.js";
 import { machinePageView, openIncidentsModal } from "./topology-nodes.js";
+import { SignOut } from "./sign-out.js";
 import { state, topology, ui } from "./state.js";
 import { activeView, applyTopologyUpdate, flushPendingTopologyRender, machinePageNode, patchMachinePage, pressHeld, refreshTopology, renderAll, renderTopology, setActiveView } from "./topology-render.js";
 import { openUsageStatsModal, refreshUsageOnReturn } from "./usage-stats.js";
@@ -89,10 +90,6 @@ function initRouterStandalonePage() {
 // This used to live inline in the board's boot path, which is why the
 // standalone Routing — returning before it — had neither.
 function bindUserChip() {
-  const doLogout = async () => {
-    try { await api("/api/auth/logout", { method: "POST", body: "{}" }); } catch { /* ignore */ }
-    window.location = "/login";
-  };
   new HeaderMachines({ get: api, words: t }).bind();
   new HeaderFit().start();
   // Header account chip: shown when sign-in is enabled; menu = Security / Log out.
@@ -120,7 +117,7 @@ function bindUserChip() {
     // stayed open forever. Capture runs before any of that.
     document.addEventListener("click", (e) => { if (!$("userChip").contains(e.target)) closeMenu(); }, true);
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) closeMenu(); });
-    $("userMenuLogout").addEventListener("click", doLogout);
+    $("userMenuLogout").addEventListener("click", () => new SignOut().ask());
     $("userMenuSecurity")?.addEventListener("click", () => {
       closeMenu();
       window.location.href = "/system#security";

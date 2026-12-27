@@ -106,6 +106,10 @@ const esc = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").re
 const out = {};
 """
 
+#: The window of the account `bare`, opened with one address. `of` is the board that tells another one there, WHOLE the one the account has.
+OLDER_TOLD = ('const T = TOPO(), of = (baseUrl) => TOPO({ cloudAccounts: T.cloudAccounts.map((a) => (a.id === "bare" ? { ...a, baseUrl } : a)) }), WHOLE = "http://10.0.0.9:8000/base/v1";'
+              ' st.setTopology(of("http://10.0.0.9:8000")); m.openCloudAccountModal("bare");')
+
 PINS = [
     ("slug_from_display_name", '', 'm.topologyCloudSlug("OpenAI (ChatGPT Plus)")', '"openai-chatgpt-plus"',
      "слаг: строчные, всё лишнее — в дефис, края обрезаны"),
@@ -366,11 +370,27 @@ PINS = [
     ("save_account_edit_keeps_an_address_told_in_part",
      'const T = TOPO(), of = (baseUrl) => TOPO({ cloudAccounts: T.cloudAccounts.map((a) => (a.id === "bare" ? { ...a, baseUrl } : a)) });'
      ' st.ui.accountRole = "viewer"; st.setTopology(of("http://10.0.0.9:8000")); m.openCloudAccountModal("bare"); st.ui.accountRole = "admin"; st.ui.topologyCloudForm.name = "Home"; st.setTopology(of("http://user:example@10.0.0.9:8000/v1"));'
-     ' globalThis.__fetchReply["/api/cloud-accounts/save"] = { ok: true };',
+     ' globalThis.__fetchReply["/api/cloud-accounts/save"] = { ok: true }; globalThis.__fetchReply["/api/topology"] = of("http://user:example@10.0.0.9:8000/v1");',
      'await (async () => { await m.saveCloudAccount(); const said = [calls().map((x) => x.body.account)]; globalThis.__fetchCalls.length = 0;'
-     ' m.openCloudAccountModal("bare"); st.ui.topologyCloudForm.baseUrl = "http://10.0.0.9:9000/v1"; await m.saveCloudAccount(); return [...said, calls().map((x) => x.body.account)]; })()',
-     '[[{"id":"bare","type":"custom","name":"Home","authMode":"apiKey"}],[{"id":"bare","type":"custom","name":"Bare","baseUrl":"http://10.0.0.9:9000/v1","authMode":"apiKey"}]]',
+     ' m.openCloudAccountModal("bare"); st.ui.topologyCloudForm.baseUrl = "http://10.0.0.9:9000/v1"; await m.saveCloudAccount(); return [...said, calls().map((x) => [x.path, x.body?.account])]; })()',
+     '[[{"id":"bare","type":"custom","name":"Home","authMode":"apiKey"}],[["/api/topology",null],["/api/cloud-accounts/save",{"id":"bare","type":"custom","name":"Bare","baseUrl":"http://10.0.0.9:9000/v1","authMode":"apiKey"}]]]',
      "окно открыто, пока вкладка читала как зритель, и адрес показан без конца: правка имени адрес не трогает; negative: набранный адрес уходит"),
+    ("account_window_shows_the_address_the_caravan_tells_now",
+     OLDER_TOLD + ' const field = () => m.renderTopologyCloudAccountModal().match(/data-cloud-field="baseUrl"[^>]*value="([^"]*)"/)?.[1] ?? m.renderTopologyCloudAccountModal().match(/value="([^"]*)"[^>]*data-cloud-field="baseUrl"/)?.[1];',
+     '(() => { const before = field(); st.setTopology(of(WHOLE)); const now = field(); st.ui.topologyCloudForm.baseUrl = WHOLE + "/typed"; st.setTopology(of("http://10.0.0.9:7000")); return [before, now, field()]; })()',
+     '["http://10.0.0.9:8000","http://10.0.0.9:8000/base/v1","http://10.0.0.9:8000/base/v1/typed"]',
+     "окно стоит открытым, а Караван называет другой адрес: поле показывает его; negative: набранное человеком новый доклад не стирает"),
+    ("account_window_saves_no_address_typed_over_another_one",
+     OLDER_TOLD + ' globalThis.__fetchReply["/api/cloud-accounts/save"] = { ok: true }; globalThis.__fetchReply["/api/topology"] = of(WHOLE);',
+     'await (async () => { const f = st.ui.topologyCloudForm; f.baseUrl = f.baseUrl + "/v2"; await m.saveCloudAccount(); const first = [calls().map((x) => x.path), f.baseUrl, toastText() === en.staleCopyNotSaved, m.topologyCloudBusy, st.ui.topologyCloudModalOpen];'
+     ' globalThis.__fetchCalls.length = 0; f.baseUrl = WHOLE.replace("v1", "v2"); await m.saveCloudAccount(); return [...first, calls().map((x) => [x.path, x.body?.account.baseUrl ?? null]), st.ui.topologyCloudModalOpen]; })()',
+     '[["/api/topology"],"http://10.0.0.9:8000/base/v1",true,false,true,[["/api/topology",null],["/api/cloud-accounts/save","http://10.0.0.9:8000/base/v2"]],false]',
+     "адрес набран поверх того, которого у счёта уже нет: окно показывает нынешний, говорит об этом и ничего не сохраняет; набранный поверх нынешнего уходит"),
+    ("account_window_saves_no_address_it_could_not_compare",
+     OLDER_TOLD + ' globalThis.__fetchReply["/api/topology"] = { __status: 503, error: "not now" };',
+     'await (async () => { const f = st.ui.topologyCloudForm; f.baseUrl = "http://10.0.0.9:8000/v2"; await m.saveCloudAccount(); return [calls().map((x) => x.path), f.baseUrl, toastText(), m.topologyCloudBusy, st.ui.topologyCloudModalOpen]; })()',
+     '[["/api/topology"],"http://10.0.0.9:8000/v2","not now",false,true]',
+     "нынешний адрес не прочитался: ничего не сохранено, набранное осталось, причина сказана"),
     ("save_account_edit_rename_and_key",
      'm.openCloudAccountModal("ollama"); st.ui.topologyCloudForm.name = "Ollama (home)"; st.ui.topologyCloudForm.apiKey = "k3";'
      ' globalThis.__fetchReply["/api/cloud-accounts/save"] = { ok: true }; globalThis.__fetchReply["/api/cloud-accounts/key"] = { ok: true };',

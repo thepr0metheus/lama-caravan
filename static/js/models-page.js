@@ -29,6 +29,7 @@ import { ModelsStaged } from "./models-staged.js";
 import { ModelOwners } from "./model-owners.js";
 import { RenamePlaces, RenameQuestion, RenameRule } from "./model-rename.js";
 import { mountStores } from "./model-stores.js";
+import { SignOut } from "./sign-out.js";
 import { ui } from "./state.js";
 import { TextBoxes } from "./text-boxes.js";
 import { $, api, escapeHtml, fmtGb, markPageState, toast, fillVersionChipFromHealth } from "./utils.js";
@@ -1094,10 +1095,6 @@ function bindFreshness() {
 }
 
 function bindUserChip() {
-  const doLogout = async () => {
-    try { await api("/api/auth/logout", { method: "POST", body: "{}" }); } catch { /* ignore */ }
-    window.location = "/login";
-  };
   new HeaderMachines({ get: api, words: t }).bind();
   new HeaderFit().start();
   WhoLooks.answer().then((me) => {
@@ -1115,7 +1112,7 @@ function bindUserChip() {
     });
     document.addEventListener("click", (e) => { if (!$("userChip").contains(e.target)) closeMenu(); }, true);
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) closeMenu(); });
-    $("userMenuLogout").addEventListener("click", doLogout);
+    $("userMenuLogout").addEventListener("click", () => new SignOut().ask());
   }).catch(() => {});
 }
 
