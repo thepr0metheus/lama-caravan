@@ -186,7 +186,7 @@ impl OnDemandGroup {
         format!("GPU {}", cards.iter().map(u32::to_string).collect::<Vec<_>>().join(", "))
     }
 
-    /// Whether the assembly `cell`, which lands on `placed` on a machine of `machine` cards, may be one of this group: every card it
+    /// Whether the assembly named `cell`, which lands on `placed` on a machine of `machine` cards, may be one of this group: every card it
     /// touches is the group's. The refusal otherwise, 409: where it lands and what the group holds, in words and under the key a page
     /// says them by (issue #454: the transfer of an assembly is refused before it is dropped, in the page's six languages).
     pub fn fits(&self, cell: &str, placed: &RunCards, machine: &[u32]) -> Result<(), AppError> {

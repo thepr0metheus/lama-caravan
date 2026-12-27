@@ -311,6 +311,23 @@ fn a_refusal_met_on_routing_names_the_key_of_its_words() {
     assert_eq!(said(cabled), (json!("poolModelCabled"), json!({"model": "two", "pools": "Std"})));
     let carried = desk.order(Some(&json!(["std"])), None).unwrap_err();
     assert_eq!(said(carried), (json!("staleCopyNotSaved"), json!({})));
+    // A box left empty is the pool's own reckoning, and one the page does not name stays as it was: only a window that is no size is refused.
+    let window = |typed: Value| desk.save_pool(&json!({"id": "eco", "contextLength": typed}), None);
+    for typed in [json!(-1), json!(0), json!("0"), json!("many")] {
+        let refused = window(typed.clone()).unwrap_err();
+        assert_eq!((refused.status, said(refused)), (400, (json!("poolWindowBad"), json!({}))), "{typed}");
+    }
+    for typed in [json!(8192), json!(""), Value::Null] {
+        window(typed.clone()).unwrap_or_else(|refused| panic!("{typed}: {}", refused.message));
+    }
+    desk.save_pool(&json!({"id": "eco", "name": "Eco 2"}), None).unwrap();
+    // The move's window deletes the ticked twins one by one: another tab may have deleted one of them before.
+    desk.delete("eco").unwrap();
+    for (id, refused) in [("eco", desk.delete("eco")), ("never", desk.remove_step("never", "r1", None))] {
+        let refused = refused.unwrap_err();
+        assert_eq!((refused.status, refused.message.clone()), (404, format!("unknown pool: {id}")), "a script goes by the words");
+        assert_eq!(said(refused), (json!("poolGone"), json!({})), "{id}");
+    }
 }
 
 #[test]
@@ -464,7 +481,7 @@ fn an_edit_made_from_an_older_pool_is_refused_and_writes_nothing_and_one_made_ag
     desk.delete("eco").unwrap();
     let gone = |seen: Option<&Value>| desk.save_pool(&json!({"id": "eco", "name": "Eco 3"}), seen).unwrap_err();
     assert!(StaleCopy::is(&gone(Some(&seen))));
-    assert_eq!((gone(None).status, gone(None).message), (404, "unknown pool: eco".to_string()));
+    assert_eq!((gone(None).status, gone(None).answer()["key"].clone()), (404, json!("poolGone")));
 }
 
 #[test]

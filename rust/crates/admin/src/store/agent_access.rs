@@ -268,11 +268,15 @@ impl AgentAccess {
     pub fn create(&self, actor: &str, name: &str, now: i64) -> Result<Value, AppError> {
         let name = Coerce::strip(name);
         if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
-            return Err(AppError::new("a name of up to 64 characters is required"));
+            return Err(
+                AppError::new("a name of up to 64 characters is required").said("agentNameLength", [] as [(&str, &str); 0])
+            );
         }
         self.change(|doc| {
             if doc.accounts.iter().any(|row| row["name"] == name) {
-                return Err(AppError::with_status("agent account name already exists", 409));
+                return Err(
+                    AppError::with_status("agent account name already exists", 409).said("sysPeopleNameTaken", [("name", name)])
+                );
             }
             let id = Self::random(16)?;
             let row = json!({"id": id, "name": name, "createdAt": now, "revision": 1});

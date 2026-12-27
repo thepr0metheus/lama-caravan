@@ -16,6 +16,7 @@ pub use mount::MountFacts;
 pub use mount::StoreStatus;
 
 mod edit;
+mod links;
 #[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
@@ -209,7 +210,10 @@ impl<'app> StoreRegistry<'app> {
                 if status.state != "ok" {
                     status.measured.insert("mount".to_string(), MountFacts::at(&store.path));
                 }
-                self.cache().insert(store.id.clone(), (store.path.clone(), status, now));
+                let mut cache = self.cache();
+                let before = cache.get(&store.id).filter(|(path, _, _)| *path == store.path).map(|(_, status, _)| status);
+                let status = status.keeping_links(before);
+                cache.insert(store.id.clone(), (store.path.clone(), status, now));
             }
         }
     }

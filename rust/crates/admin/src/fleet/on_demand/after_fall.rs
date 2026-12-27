@@ -43,16 +43,16 @@ impl<'app> OnDemandGroups<'app> {
             }
         });
         let Some(card) = on else {
-            let words = format!(
-                "the on-demand group {id} has no place for {cell} now: it does not start again by itself, and a request starts it in its turn"
-            );
-            let name = app.admin.read(|doc| {
+            let named = app.admin.read(|doc| {
                 let rules = GroupRules::of(app, doc);
                 rules.kept.slot(cell).map(|slot| rules.name(cell, slot))
             });
-            let cards = OnDemandGroup::words_of(group.cards());
-            let params = [("cell", name.unwrap_or_else(|| cell.to_string())), ("group", cards)];
-            return Err(AppError::with_status(words, 409).said("onDemandStartAfterFall", params));
+            // The machine writes the words behind the reason of the fall, and a page shows them as they came (#787).
+            let (name, cards) = (named.unwrap_or_else(|| cell.to_string()), OnDemandGroup::words_of(group.cards()));
+            let words = format!(
+                "the on-demand group {cards} has no place for {name} now: it does not start again by itself, and a request starts it in its turn"
+            );
+            return Err(AppError::with_status(words, 409).said("onDemandStartAfterFall", [("cell", name), ("group", cards)]));
         };
         let record = app.admin.change(|doc| Topology::of(doc).hosts().get(host).cloned());
         // absent-ok: a machine of no record named no run.

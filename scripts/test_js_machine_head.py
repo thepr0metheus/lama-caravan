@@ -2038,7 +2038,10 @@ out.benchStates =Object.fromEntries(["running", "warming", "broken", "error", ..
 // a cell on its way; what the scout did not promise (it gave up, or the cell has a note without a start owed) stays the failure it was.
 out.benchRetry = (() => { const m = um(""); const at = (crash) => m.benchVerdict({ cellId: "c22005", phase: "error", gpuMem: {}, crash });
   const owed = at({ count: 1, retryTry: 2 }), given = at({ count: 3, gaveUp: true }), bare = at({ count: 2 });
-  return [[owed.state, owed.tone, owed.words === fill("launchPowerRetry") + " \u00b7 " + fill("launchRetryTry", { n: "2" })],
+  // Issue #787: the scout says that it fell, and has not looked at the fall yet: the start is coming, and its number is not said.
+  const fell = m.benchVerdict({ cellId: "c22005", phase: "error", gpuMem: {}, justFell: true });
+  return [[fell.state, fell.tone, fell.words === fill("launchPowerRetry")],
+          [owed.state, owed.tone, owed.words === fill("launchPowerRetry") + " \u00b7 " + fill("launchRetryTry", { n: "2" })],
           [given.state, given.tone, given.words === fill("machinePickFailed")],
           [bare.state, bare.tone, bare.words === fill("machinePickFailed")]]; })();
 // The panes of a machine's page stay where they were when the board draws it anew: the drawing makes new elements, which start at 0.
@@ -3974,7 +3977,7 @@ def main():
           and [b["words"] for b in u["bench"]] == u["benchWant"] and {b["tone"] for b in u["bench"]} == {"idle"},
           "стоящая ячейка с неизвестным размером: «размер не известен · пойдёт на GPU 0» — без пина карта 0, с пином своя; "
           "тон спокойный: «влезет» не обещано")
-    check(got["benchRetry"] == [["retry", "busy", True], ["failed", "bad", True], ["failed", "bad", True]],
+    check(got["benchRetry"] == [["retry", "busy", True], ["retry", "busy", True], ["failed", "bad", True], ["failed", "bad", True]],
           "строка ячейки, которую скаут перезапускает, говорит «перезапуск… · попытка 2» в busy-тоне; отказавшийся скаут и "
           "заметка без обещанного запуска — по-прежнему «не запустилась» (issue #162)")
     untold = "RAM not measured: gigaam <v3>"

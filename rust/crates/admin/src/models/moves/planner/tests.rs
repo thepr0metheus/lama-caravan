@@ -115,7 +115,8 @@ fn a_running_cell_holds_its_file_its_group_and_its_file_in_a_library_and_says_wh
     rig.a_cell_names("A/a.gguf");
     let refused = plan(&rig, &["A/a.gguf"], LIBRARY, None, &[]).err().unwrap();
     assert_eq!(refused.code, "in-use");
-    assert!(refused.error.message.contains("box:c22001"), "{}", refused.error.message);
+    assert_eq!(refused.error.message, "a running cell reads it: box:c22001");
+    assert_eq!(refused.cells, ["box:c22001"], "a page names them by the list it has (#787)");
     rig.a_cell_names("B/b-00002-of-00002.gguf");
     assert_eq!(refusal(&rig, &["B/b-00001-of-00002.gguf"], LIBRARY, None, &[]), "in-use", "the group goes whole");
     rig.a_cell_names("K/k.gguf");

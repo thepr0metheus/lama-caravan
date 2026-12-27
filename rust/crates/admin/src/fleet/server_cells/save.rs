@@ -10,8 +10,7 @@ use crate::store::base::Document;
 #[cfg(test)]
 mod tests;
 
-/// What one save of a build sends, each part where the request sends it: its fields, its values by alias ID, its model, its name on
-/// the board and its engine ID.
+/// What one save of a build sends, each part where the request sends it: its fields, its values by alias ID, its model, its name and its engine ID.
 ///
 /// A build of a moved engine saved with values keeps them as sent, each held to its alias on the build's engine ID
 /// (`BuildValues::check`). The save writes none of its fields from them (#651 step 5, the coordinator's variant 1): a release before
@@ -28,13 +27,16 @@ pub struct BuildSave<'req> {
     pub label: Option<&'req Value>,
     /// The engine ID it is put on (`engineId`).
     pub engine_id: Option<&'req Value>,
-    /// Whether the save is of a build the document keeps already, named by its cell's id (`save-config` with its `cellId`): one the
-    /// document no longer keeps under the lock is not made again — the save is refused with 404, as a request that names no kept cell
-    /// is, and writes nothing (the review's I1 on 03f2ef762: a save read before a delete put the deleted build back). A save that makes a
-    /// build — a cell added or reserved, an agent's draft with no cell, a cell taken from its scout's report — makes it as before.
+    /// Whether the save is of a build the document keeps already, named by its cell's id (`save-config` with its `cellId`): one the document no longer keeps
+    /// under the lock is not made again — 404, as a request that names no kept cell is answered, and nothing is written (the review's I1 on 03f2ef762: a save
+    /// read before a delete put the deleted build back). A save that makes a build (added, reserved, an agent's draft, from its scout's report) makes it as before.
     pub kept: bool,
     /// For an explicit replacement of a waiting record only: its machine and version when Settings opened.
     pub recovery: Option<&'req Value>,
+    /// The build as the page had read it (`OpenedBuild::hold`): none of a save that says nothing of it.
+    pub read: Option<&'req Value>,
+    /// What its request marks beside the settings (`cacheModels`, the set it was launched from), written with them: a second tab reads all of it or none.
+    pub marks: Option<&'req Map<String, Value>>,
     /// The build a start read, where the save is the record the start keeps of the build it started (`ScoutStart::start`): the record
     /// keeps the build's decision whatever fields it writes, and is refused nothing for them (the coordinator's boundary 1.4 on !1149,
     /// and I1 point 3): the start ran, and its record is no operator's change of the build. Over a build changed or moved to another
@@ -86,7 +88,7 @@ impl<'req> BuildSave<'req> {
     /// `None` where the save writes.
     pub(super) fn finds(&self, host_id: &str, id: &str, existing: Option<&Value>) -> Result<Option<Value>, AppError> {
         if self.kept && !existing.is_some_and(|slot| Coerce::truthy(Some(slot))) {
-            return Err(AppError::with_status(format!("no cell {id}"), 404));
+            return Err(ServerCells::gone(id));
         }
         if let Some(recovery) = self.recovery
             && !existing.is_some_and(|slot| KeptCells::matches(slot, host_id, id, recovery))

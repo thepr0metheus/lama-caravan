@@ -19,7 +19,7 @@ pub(in crate::models::gc) struct Sought {
 #[derive(Debug, Clone)]
 pub(in crate::models::gc) struct Rest {
     pub(in crate::models::gc) shelf: Rc<Shelf>,
-    /// Every path that goes, as `plain` writes it (`Shelf::ways`).
+    /// Every path that goes, as `plain` writes it (`Shelf::ways_here`).
     pub(in crate::models::gc) gone: Rc<Vec<String>>,
 }
 

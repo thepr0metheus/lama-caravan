@@ -277,7 +277,8 @@ impl PoolDesk<'_> {
             let steps = Self::edited_rows(data, &stored, raw)?;
             let window = supplied.get("contextLength").or_else(|| stored.get("contextLength")).cloned().unwrap_or(Value::Null);
             if !window.is_null() && window != json!("") && CloudPools::positive(Some(&window)).is_none() {
-                return Err(AppError::new("contextLength must be a positive number or empty"));
+                return Err(AppError::new("contextLength must be a positive number or empty")
+                    .said("poolWindowBad", [] as [(&str, &str); 0]));
             }
             let stored_id = Coerce::text(stored.get("id"));
             let name = Self::name_of(supplied.get("name").or_else(|| stored.get("name")), &Coerce::text(stored.get("name")));

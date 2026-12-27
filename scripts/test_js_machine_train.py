@@ -395,7 +395,9 @@ await Promise.resolve();await Promise.resolve();assert.equal(panel.innerHTML,ori
 late=false;take();await over("gpu-1");assert.match(panel.innerHTML,/Forecast/);events.pointerup({});
 assert.equal(writes.length,0);
 await train.act("save");
-assert.deepEqual(writes,[{train:true,cellId:"c1",hostId:"box",cacheModels:true,engineId:"E1",config:proposal.train.config,values:proposal.train.values}]);
+// #787: beside what it writes, the record the change was made over.
+assert.deepEqual(writes,[{train:true,cellId:"c1",hostId:"box",cacheModels:true,engineId:"E1",config:proposal.train.config,values:proposal.train.values,
+  read:{config:{source:"synthetic"},values:{retain:"keep"},engineId:"E1",cacheModels:true}}]);
 assert.deepEqual(cell.server.slotValues,{retain:"keep"});
 await train.mount(root,null,node);assert.match(panel.innerHTML,/Select an assembly/);
 {
@@ -820,7 +822,7 @@ for(const state of ["starting","running","leaving"]){
       const save=path.endsWith("save-config");
       run.asked.push(body);
       run.waiting.push(refusal=>{
-        if(refusal) return no({error:refusal});
+        if(refusal) return no(typeof refusal==="object"?refusal:{error:refusal});
         if(save) run.record={slotConfig:body.config,slotValues:body.values,engineId:body.engineId};
         ok(save?{ok:true}:plan(body));
       });
@@ -1491,6 +1493,47 @@ for(const state of ["starting","running","leaving"]){
         assert.deepEqual(saves(run,asked).map(body=>body.values),[{keep:"7",wave:ram("31")}]);
         await run.answer();
         shows("saved",[LATER]);
+      }
+      for(const aside of [false,true]){
+        // #787: they save after that reading and before this save lands. The controller writes nothing over a record that is not the one this change was made over.
+        const run=await saved({pid:271});
+        await run.answer();
+        press(1);await tick();await run.answer();
+        const asked=run.asked.length, {id}=run, warnings=[];
+        run.train.warn=words=>warnings.push(words);
+        await run.press("save");
+        assert.deepEqual(saves(run,asked).map(body=>body.read.values),[{wave:"30"}],"the record the change was made over goes with it");
+        const refuse=run.waiting.shift();                                  // the save itself: the plan of another assembly may be asked beside it
+        if(aside){run.id="elsewhere";run.mount();await tick();}
+        else run.board=()=>{run.board=null;return theirs(run,{keep:"7"});};
+        refuse({data:{key:"buildChangedMeanwhile",params:{fields:"keep"},error:"changed"}});await tick();
+        if(aside){
+          assert.deepEqual(warnings,["demo · "+say("rackChanged")],"said over the other assembly");
+          continue;
+        }
+        await run.answer();await run.answer();
+        shows("their record is read, and the change is laid over it",[RESTART],READY);
+        assert.match(column().note,new RegExp(say("rackChanged").slice(0,12)));
+        await run.press("save");
+        assert.deepEqual(saves(run,asked).slice(1).map(body=>[body.values,body.read.values]),[[{keep:"7",wave:ram("31")},{keep:"7",wave:"30"}]]);
+        await run.answer();
+        shows("saved",[LATER]);
+        assert.equal(run.id,id);
+      }
+      {
+        // The same, and the board cannot be read after the refusal: it is said, nothing is lost, and the next reading brings their record.
+        const run=await saved({pid:272});
+        await run.answer();
+        press(1);await tick();await run.answer();
+        await run.press("save");
+        run.board=()=>Promise.reject(new Error("no board"));
+        await run.answer({data:{key:"buildChangedMeanwhile",params:{fields:"keep"},error:"changed"}});
+        shows("refused",[say("rackChanged")],WAITS);
+        assert.equal(number(),"31");
+        run.board=null;
+        await theirs(run,{keep:"7"});await run.answer();await run.answer();
+        shows("their record is here",[RESTART],READY);
+        assert.deepEqual(lies(run),{keep:"7",wave:ram("31")});
       }
       {
         // A text field has the keyboard, and the page waits with its drawing until it leaves (topology-render.js). The record does not wait with it: what the board

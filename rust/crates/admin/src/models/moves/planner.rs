@@ -264,7 +264,7 @@ impl<'app> MovePlanner<'app> {
         let held: Vec<String> = MoveItem::source_paths(&items).collect();
         let reading = ModelGc::of_store(self.app, source.kind).holders(&held);
         if !reading.is_empty() {
-            return Err(StoreRefused::refused(format!("a running cell reads it: {}", reading.join(", ")), "in-use", 409));
+            return Err(StoreRefused::for_cells("a running cell reads it", "in-use", reading));
         }
         Self::check_room(&target, total)?;
         self.job(source.said(&root), target.said(&target.path), items)

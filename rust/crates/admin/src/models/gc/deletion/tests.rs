@@ -202,11 +202,14 @@ fn a_machine_that_does_not_answer_keeps_the_file_of_its_assembly() {
     topology(
         &app,
         &[("box", 1, json!({"MODEL_FILE": "M/m.gguf"}))],
-        json!({"box": {"checksHostId":true,"agentUrl": "http://127.0.0.1:1"}}),
+        json!({"box": {"name": "Studio", "checksHostId":true,"agentUrl": "http://127.0.0.1:1"}}),
     );
     let said = ask(&app, &["M/m.gguf"], json!(["box:c1"])).unwrap();
     assert_eq!((&said["ok"], &said["deleted"], &said["cells"]), (&json!(false), &json!([]), &json!([])));
     assert!(said["kept"][0]["error"].as_str().unwrap().contains("box unreachable"), "{said}");
+    // A person reads it in the language of the page, with the machine as the board calls it (#787).
+    let words = (&said["kept"][0]["key"], &said["kept"][0]["params"]);
+    assert_eq!(words, (&json!("gcKeptSilent"), &json!({"cells": "m (Studio)", "hosts": "Studio"})));
     assert!(file.exists());
     assert_eq!(saved(&app), ["c1"]);
 }
@@ -235,13 +238,45 @@ fn a_silent_machine_is_asked_once_for_all_its_assemblies() {
         let said = ask(&app, &["M/one.gguf", "M/two.gguf"], json!(true)).unwrap();
         assert_eq!(machine.targets(), asked, "{name}: {said}");
         assert_eq!(said["deleted"], json!([]), "{name}: {said}");
-        let kept: Vec<(&Value, &Value)> =
-            said["kept"].as_array().unwrap().iter().map(|row| (&row["key"], &row["params"]["cells"])).collect();
-        let key = json!("gcKeptRunning");
+        let kept: Vec<(&Value, &Value, &Value)> = said["kept"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| (&row["key"], &row["params"]["cells"], &row["params"]["hosts"]))
+            .collect();
+        let silent = name.starts_with("silent");
+        let key = json!(if silent { "gcKeptSilent" } else { "gcKeptRunning" });
         let words = [json!("one (box, c1), one (box, c2)"), json!("two (box)")];
-        assert_eq!(kept, [(&key, &words[0]), (&key, &words[1])], "{name}: every file says why it stays");
+        let hosts = if silent { json!("box") } else { Value::Null };
+        assert_eq!(kept, [(&key, &words[0], &hosts), (&key, &words[1], &hosts)], "{name}: every file says why it stays");
         assert_eq!(saved(&app), ["c1", "c2", "c3"], "{name}");
     }
+}
+
+/// One file, and its assemblies on three machines (#787): the second refuses in words of its own, the last gives no answer. The page says the silence, in the
+/// language of its reader, and of the silent one alone: no other machine is called silent. Who asks the API reads both reasons.
+#[test]
+fn of_the_machines_that_did_not_stop_the_silent_one_is_named() {
+    let (_folder, app) = controller("silent-and-refusing");
+    let file = put(&app, "M/m.gguf", b"m");
+    let (stops, refuses) = (machine(&json!({"ok": true, "pid": 7})), machine(&json!({"ok": false, "error": "no such process"})));
+    let mute = StandIn::serving_at_once(|_| Vec::new());
+    let names = json!({"MODEL_FILE": "M/m.gguf"});
+    let host = |name: &str, url: &str| json!({"name": name, "checksHostId": true, "agentUrl": url});
+    topology(
+        &app,
+        &[("a", 1, names.clone()), ("b", 2, names.clone()), ("c", 3, names)],
+        json!({"a": host("One", stops.address()), "b": host("Two", refuses.address()), "c": host("Three", mute.address())}),
+    );
+    let said = ask(&app, &["M/m.gguf"], json!(true)).unwrap();
+    let kept = &said["kept"][0];
+    assert_eq!(
+        (&kept["key"], &kept["params"]),
+        (&json!("gcKeptSilent"), &json!({"cells": "m (Two), m (Three)", "hosts": "Three"}))
+    );
+    let error = kept["error"].as_str().unwrap();
+    assert!(error.starts_with("b:c2, c:c3 did not stop: ") && error.contains("no such process"), "{error}");
+    assert!(file.exists());
 }
 
 /// Two assemblies name one file and one of them does not stop: the file stays, so the other keeps its record too, and the answer says that

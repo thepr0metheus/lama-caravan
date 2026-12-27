@@ -62,7 +62,7 @@ JS_FILE_LINES = 600
 LONG_MODULES = {
     "build-values.js": 742,
     "cell-config.js": 611,
-    "cell-settings.js": 1190,
+    "cell-settings.js": 1177,
     "charts.js": 1573,
     "cloud.js": 934,
     "form.js": 1858,

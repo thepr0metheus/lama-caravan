@@ -18,7 +18,7 @@ import { LibraryPath } from "./library-path.js";
 import { ModelCopy } from "./model-copy.js";
 import { ModelOwners } from "./model-owners.js";
 import { StoreCard } from "./store-card.js";
-import { api, escapeHtml, fmtGb } from "./utils.js";
+import { api, escapeHtml, fmtGb, refusalSaid } from "./utils.js";
 
 const FINISHED = new Set(["done", "failed", "cancelled"]);
 const ITEM_FINAL = new Set(["done", "skipped", "cancelled"]);
@@ -172,6 +172,13 @@ export class RenameWords {
     return String((answer && answer.error) || code || "?");
   }
 
+  /** Why the server began no move between two stores, in words. A file that a running assembly reads is said with the assemblies, as `name` says their marks
+   *  (#787): «machine:cell», which the server has them by, stands on no page. The rest goes by the refusal's key, else in the server's own words. */
+  static ofMove(answer, name = ModelOwners.by()) {
+    if (answer.code === "in-use") return t("moveNoInUse", { names: new ModelOwners(answer.cells).line(name) });
+    return refusalSaid(answer) || "failed";
+  }
+
   /** What a machine did with its copies after a rename (`followed.copies[]`), by the code the server gives each outcome (issue #240, found on
    *  #238: the server's sentence was all the page had, so a Russian board repeated «the scout 2.54.0 does not rename its copies» in English).
    *  The server's words are not dropped: they say a code the page has no words for yet, exactly as `of` does above. */
@@ -241,7 +248,7 @@ export class RenameQuestion {
 
   /** Asks, and sends the rename from the window when its button is pressed: resolves the job the server took, or null when the operator
    *  said no. `where`: {path, store, folder, place, facts, name}, `name` saying an assembly's mark in words. A refusal keeps the window open with
-   *  its words beside the box, and the server's own sentence in the line's hover. */
+   *  its words beside the box. */
   static async ask(where, { send = api, prompt = appPrompt, copies = RenameCopies.read } = {}) {
     const { path, store, folder, place, facts, name } = where;
     const model = new LibraryPath(path).model();
@@ -253,7 +260,7 @@ export class RenameQuestion {
       if (to === path) return { ok: false, words: t("mdlRenameNoSame") };
       if (!folder && !RenameRule.keepsEnding(path, to)) return { ok: false, words: t("mdlRenameNoEnding", { ending }) };
       const res = await send("/api/model-stores/move", { method: "POST", body: { files: [path], from: store, to: store, as: to } });
-      if (!res || res.ok !== true) return { ok: false, words: RenameWords.of(res, { model, ending, place }, name), detail: String((res && res.error) || "") };
+      if (!res || res.ok !== true) return { ok: false, words: RenameWords.of(res, { model, ending, place }, name) };
       job = res.job || null;
       return { ok: true };
     };
@@ -279,6 +286,9 @@ export class RenameJobs {
     // A path — where a rename took a path from, or where it took it — → {job, row} of the newest rename that names it.
     this.byKey = new Map();
   }
+
+  /** What says an assembly's mark in the words of the page's answer. */
+  get name() { return ModelOwners.by(this.list()); }
 
   /** Whether a row of a job is a rename's: a rename says where it goes. */
   static is(row) {
@@ -408,7 +418,7 @@ export class RenameJobs {
   /** What followed, in a window: resolves true when the operator chose to hide the note. */
   async details(job, { send = api, confirm = appConfirm } = {}) {
     const names = await RenameJobs.machineNames(send);
-    return confirm(RenameJobs.detailsText(job, names, ModelOwners.by(this.list())), {
+    return confirm(RenameJobs.detailsText(job, names, this.name), {
       title: t("mdlRenameDoneTitle"), confirmLabel: t("moveStayedHide"), cancelLabel: t("close"), danger: false, scene: "move",
     });
   }

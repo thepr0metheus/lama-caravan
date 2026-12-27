@@ -235,6 +235,27 @@ fn agent_access_does_not_publish_a_failed_write_or_open_a_corrupt_file() {
     assert_eq!(corrupt.create("owner", "agent", 1).unwrap_err().status, 503);
 }
 
+/// What is wrong with the name of a new agent is said by a key: a page says it in the language of its reader (#787).
+#[test]
+fn a_name_no_agent_can_have_is_said_by_a_key() {
+    let stand = AgentStand::new("agent-access-names");
+    stand.create("Codex");
+    stand.create("Claude Code");
+    let accounts = || stand.call("GET", ACCOUNTS, &[("Cookie", &stand.admin)], None).1;
+    let before = accounts();
+    let long = "я".repeat(65);
+    for name in [json!(""), json!("   "), json!(long), json!("two\nlines")] {
+        let (status, said, _) = stand.change(json!({"action": "create", "name": name}));
+        assert_eq!((status, &said["key"], &said["params"]), (400, &json!("agentNameLength"), &json!({})), "{name}: {said}");
+        assert_eq!(said["error"], "a name of up to 64 characters is required", "{name}: the words of the API stay");
+    }
+    // The second of the list, by another tab that had not read it yet.
+    let (status, said, _) = stand.change(json!({"action": "create", "name": " Claude Code "}));
+    assert_eq!((status, &said["key"], &said["params"]), (409, &json!("sysPeopleNameTaken"), &json!({"name": "Claude Code"})));
+    assert_eq!(accounts(), before, "nothing of a refused name is kept");
+    stand.create(&"я".repeat(64));
+}
+
 const ACCESS_CHECK: &str = "/api/agent/access-check";
 
 impl AgentStand {

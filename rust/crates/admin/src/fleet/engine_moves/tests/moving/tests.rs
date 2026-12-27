@@ -485,9 +485,9 @@ fn a_build_of_an_on_demand_group_has_a_card_after_the_move_or_says_before_it_tha
     let mut nowhere = settings.clone();
     nowhere["takes"] = json!([]);
     nowhere["refused"] = json!([{"card": 1, "reason": "settings", "setCard": 0}]);
-    nowhere["words"] = json!(format!(
-        "{far} runs on GPU 0 by its settings, which is no card of the group (GPU 1), and is not moved: its last run was not measured as it stands"
-    ));
+    nowhere["words"] = json!(
+        "shift-1 runs on GPU 0 by its settings, which is no card of the group (GPU 1), and is not moved: its last run was not measured as it stands"
+    );
     // On the version it stands on `far` is measured, and so goes where it fits. That is no figure of the version it goes to.
     let ready = json!({"at": 4_000, "healthSeconds": 3.0, "vramMiB": [{"card": 1, "mib": 9_000}], "ramMiB": 500});
     yard.app.admin.saving(|doc| {

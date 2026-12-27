@@ -228,16 +228,16 @@ impl<'app> ScoutStart<'app> {
         Ok(weighed)
     }
 
-    /// Refuses a start on a scout older than `need`, in words that say what it cannot do (`cannot`) and which scout it needs.
+    /// Refuses a start on a scout older than `need`, in words that say what it cannot do (`cannot`) and which scout it needs. A person reads on which machine
+    /// it is and which one to put there; what it cannot do is for who asks the API (#787).
     fn needs_scout(&self, body: &Value, need: [u32; 3], cannot: &str) -> Result<(), AppError> {
         let have = Coerce::str_of(self.host_record(body).get("scoutVersion"));
         if !ScoutVersion::older(&have, &need) {
             return Ok(());
         }
-        let [major, minor, patch] = need;
-        Err(AppError::new(format!(
-            "this scout ({have}) {cannot} — it needs caravan-scout {major}.{minor}.{patch}: update the scout"
-        )))
+        let need = need.map(|part| part.to_string()).join(".");
+        let words = format!("this scout ({have}) {cannot} — it needs caravan-scout {need}: update the scout");
+        Err(AppError::new(words).said("startScoutOld", [("host", self.machine_of(body)), ("have", have), ("need", need)]))
     }
 
     /// Refuses the start of a model that loads with its own Python code on a runner the cell does not let run it (issue #154, `OwnCode`). What
@@ -821,6 +821,25 @@ mod tests {
         let args: Vec<String> =
             Coerce::list(start.payload(&body).unwrap().get("args")).iter().map(|word| Coerce::text(Some(word))).collect();
         assert!(args.windows(2).any(|pair| pair == ["--host", "127.0.0.1"]), "on its machine's loopback: {args:?}");
+    }
+
+    /// A start on a machine whose scout is too old for it is said by a key (#787): with the machine as the board calls it, the scout it has and the one it
+    /// needs. Whatever the start needs the scout for, a person has one thing to do.
+    #[test]
+    fn a_start_on_an_old_scout_is_said_by_a_key() {
+        let folder = TestFolder::new("start-old-scout");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        PinsHeld::on(&app, "a");
+        let body = json!({"values": {}, "hostId": "h", "cellId": "c3f9a02b1", "modelPath": "m/q.gguf", "config": {"MODEL_FILE": "m/q.gguf"}});
+        for (have, need) in [("2.45.0", "2.46.0"), ("2.47.1", "2.48.0"), ("2.62.0", "2.63.0")] {
+            app.admin.saving(|doc| {
+                let record = PinsHeld::in_record(&app.runners, json!({"name": "box", "scoutVersion": have}));
+                Topology::of(doc).hosts().insert("h".to_string(), record);
+            });
+            let said = ScoutStart::of(&app).payload(&body).unwrap_err().answer();
+            assert_eq!(said["key"], "startScoutOld", "{said}");
+            assert_eq!(said["params"], json!({"host": "box", "have": have, "need": need}), "{said}");
+        }
     }
 
     /// Issue #229: an engine installed from its package lies in a folder of its version, `~/engines/<id>/<version>`. The start names that

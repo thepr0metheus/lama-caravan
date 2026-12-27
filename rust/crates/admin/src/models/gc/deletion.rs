@@ -250,7 +250,11 @@ impl<'gc> Deletion<'gc> {
                 let (cells, why): (Vec<&String>, Vec<&str>) = runs.iter().map(|(owner, why)| (*owner, why.as_str())).unzip();
                 let (marks, why) = (cells.iter().map(|cell| cell.as_str()).collect::<Vec<_>>().join(", "), why.join("; "));
                 let refused = AppError::with_status(format!("{marks} did not stop: {why}"), 502);
-                return Err(refused.said("gcKeptRunning", [("cells", self.called(cells)), ("why", why)]));
+                let (hosts, cells) = (self.silent_among(&cells), ("cells", self.called(cells)));
+                return Err(match hosts {
+                    Some(hosts) => refused.said("gcKeptSilent", [cells, ("hosts", hosts)]),
+                    None => refused.said("gcKeptRunning", [cells, ("why", why)]),
+                });
             }
             if self.stops.len() == asked {
                 let goes = if who.is_empty() { who } else { self.losing(&Owners::for_good(&found), pick) };
@@ -259,6 +263,15 @@ impl<'gc> Deletion<'gc> {
                 }
             }
         }
+    }
+
+    /// Those of the machines of `cells` that gave no answer, as the board calls them. A page says that in the language of its reader; the words of the network
+    /// stay in `error`, for who asks the API (#787). None where every machine answered.
+    fn silent_among(&self, cells: &[&String]) -> Option<String> {
+        let hosts = cells.iter().map(|cell| Self::address(cell).0).filter(|host| self.silent.contains_key(*host));
+        let hosts: BTreeSet<&str> = hosts.collect();
+        let named = |doc: &Document| hosts.iter().map(|host| HostRecord::shown_name(doc, host)).collect::<Vec<_>>().join(", ");
+        (!hosts.is_empty()).then(|| self.gc.app.admin.read(named))
     }
 
     /// Why `pick` stays for `against`, whom the question did not name. Files of its name went before it, and what tells it now is the name: it was nobody's

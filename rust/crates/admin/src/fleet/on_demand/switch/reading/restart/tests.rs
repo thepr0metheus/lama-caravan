@@ -1,6 +1,9 @@
 //! The controller starts a saved assembly on either of the group's cards. Only the scout is a stand-in.
 use super::*;
 use crate::domain::build_fields::Field;
+use crate::domain::engine_choices::EnginePins;
+use crate::domain::engine_ids::EngineIds;
+use crate::fleet::server_cells::RunEngine;
 use crate::topology::server::TopologyServer;
 use rules::Coerce;
 
@@ -115,16 +118,14 @@ fn restart_distinguishes_the_defaults_of_switches() {
             machine.set("trainLayout", json!({}));
             machine.set("ENV", json!(""));
             assert_eq!(machine.pending(), false);
-            for key in ["MEMORY_CEILING_GB", "KV_OFFLOAD", "ENV"] {
-                machine.set(
-                    key,
-                    json!(match key {
-                        "ENV" => "MODE=one",
-                        "KV_OFFLOAD" => "0",
-                        _ => "16",
-                    }),
-                );
-                assert_eq!(machine.pending(), true, "{key}");
+            for (key, said, waits) in [
+                ("MEMORY_CEILING_GB", "16", true),
+                ("ENV", "MODE=one", true),
+                // The build is on values: its start reads this switch there and never this field (#787).
+                ("KV_OFFLOAD", "0", false),
+            ] {
+                machine.set(key, json!(said));
+                assert_eq!(machine.pending(), waits, "{key}");
                 machine.set(key, json!(""));
                 assert_eq!(machine.pending(), false, "{key}");
             }
@@ -148,6 +149,40 @@ fn restart_sees_an_edit_before_the_first_report() {
             assert_eq!(machine.pending(), true, "early report {early}");
             machine.set("ENABLE_AGENT", json!("0"));
             assert_eq!(machine.pending(), false);
+        });
+    }
+}
+
+/// What the process goes on is what was sent: its engine ID may name another version by the time the machine answers (#787), and the first report may come before
+/// that answer.
+#[test]
+fn a_run_is_of_the_version_it_was_sent_on() {
+    fn moved(machine: &Machine) -> Option<u16> {
+        let app = &machine.stand.app;
+        app.admin.saving(|doc| {
+            let row = EngineIds::ensure_for_engine(doc, &app.runners, "llama-server").unwrap();
+            let said = json!({"number": row.number, "engine": "llama-server", "version": {"kind": "exact", "value": "v9.9"}});
+            EngineIds::put(doc, &app.runners, &said).unwrap();
+        });
+        None
+    }
+    fn moved_and_reported(machine: &Machine) -> Option<u16> {
+        moved(machine);
+        machine.tell();
+        None
+    }
+    for early in [false, true] {
+        Machine::with(&format!("restart-version-{early}"), 1, if early { moved_and_reported } else { moved }, |machine| {
+            let app = &machine.stand.app;
+            let ran = || {
+                machine.tell();
+                app.admin.read(|doc| RunEngine::kept(&doc["topology"]["serverSlots"][cards::SMALL])).unwrap().version
+            };
+            let pin = app.admin.read(|doc| EnginePins::of(doc, &app.runners).unwrap().pin("llama-server").map(str::to_string));
+            assert!(pin.is_some() && pin.as_deref() != Some("v9.9"), "{pin:?}");
+            assert_eq!(ran(), pin, "sent before the ID was moved, early report {early}");
+            machine.starts.lock().unwrap().push(Value::Null);
+            assert_eq!(ran().as_deref(), Some("v9.9"), "negative: its machine started it again by itself, early report {early}");
         });
     }
 }

@@ -437,11 +437,11 @@ PINS = [
      '[[7,8],"all","all"]',
      "select: a prompt chooses the part of its words it is told — the last name of a path, so that typing over it keeps the folders and the ending; "
      "a prompt without it chooses all, and a typed confirm, which starts empty, takes no such choice"),
-    ("prompt_refusal_detail_stands_in_the_lines_hover", '',
-     'await (async () => { let answer = { ok: false, words: "Something already lies at the new path.", detail: "M/a/Q8 is taken: M/a/Q8/y.gguf is there" }; const p = m.appPrompt("Rename", { check: async () => answer }); const why = F().confirmInputWhy; F().confirmInput.value = "M/a/Q8"; F().confirmInput.oninput(); m.settleAppConfirm(true); await flush(); const refused = [why.textContent, why.dataset.tone, why.title]; F().confirmInput.value = "M/a/Q9"; F().confirmInput.oninput(); const edited = [why.hidden, why.title]; answer = { ok: false, words: "No such folder." }; m.settleAppConfirm(true); await flush(); const plain = [why.textContent, why.title]; m.settleAppConfirm(false); await p; return [refused, edited, plain, why.title]; })()',
-     '[["Something already lies at the new path.","refused","M/a/Q8 is taken: M/a/Q8/y.gguf is there"],[true,""],["No such folder.",""],""]',
-     "detail: a refusal's words stand beside the box and its detail (the server's own sentence, with the names it gives) in their hover; new words take both "
-     "away, a refusal with no detail has an empty hover, and a closed dialog leaves none"),
+    ("prompt_refusal_is_its_words_alone", '',
+     'await (async () => { let answer = { ok: false, words: "Something already lies at the new path.", detail: "a running cell reads it: box:c3f9a02b1" }; const p = m.appPrompt("Rename", { check: async () => answer }); const why = F().confirmInputWhy; const hover = () => why.title || ""; F().confirmInput.value = "M/a/Q8"; F().confirmInput.oninput(); m.settleAppConfirm(true); await flush(); const refused = [why.textContent, why.dataset.tone, hover()]; F().confirmInput.value = "M/a/Q9"; F().confirmInput.oninput(); const edited = [why.hidden, hover()]; answer = { ok: false, words: "No such folder." }; m.settleAppConfirm(true); await flush(); const plain = [why.textContent, hover()]; m.settleAppConfirm(false); await p; return [refused, edited, plain, hover()]; })()',
+     '[["Something already lies at the new path.","refused",""],[true,""],["No such folder.",""],""]',
+     "a refusal is its words beside the box, in the language of the page; the line has no hover: the server's own English sentence stood in it, and named an "
+     "assembly by its machine and number (#787); new words take the refusal away, and a closed dialog leaves none"),
 ]
 
 

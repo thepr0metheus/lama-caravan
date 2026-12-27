@@ -4,10 +4,10 @@
 
 use crate::domain::engine_choices::EnginePins;
 use crate::domain::engine_ids::EngineIdRow;
-use crate::fleet::server_cells::RunEngine;
 use crate::store::base::{Document, Store};
 use rules::AppError;
 use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
 
 /// An engine ID as somebody saw it: its number, the key of its row — a number is given again to another row (#708) —, and the version it named.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -249,9 +249,6 @@ impl super::EngineMoves<'_> {
     /// would start a build that a person stopped since. One of now, forgotten, would leave a build stopped that the caravan itself stopped and owes a
     /// start. A removal goes on over the load, and what it wrote of itself with it. The last move and the hidden offer are the file's: they speak of the
     /// builds and the versions it was saved with.
-    ///
-    /// What was last heard of the build of each restart stays with it. By the file a build that waits for its turn would be one that stands, or one that
-    /// runs on the new version already: its restart would leave the queue, and the build would stay on the version of before.
     pub(crate) fn work_stays(brought: &mut Document, now: &Document) {
         const WORK: [&str; 2] = [Kept::RESTARTS, Kept::REMOVAL];
         let moves = Store::section(brought, Kept::KEY, &[]);
@@ -269,12 +266,15 @@ impl super::EngineMoves<'_> {
         if moves.is_empty() {
             brought.shift_remove(Kept::KEY);
         }
-        let kept = now.get(Kept::KEY).and_then(Value::as_object).into_iter().flat_map(Map::values);
-        for job in kept.filter_map(|record| record.get(Kept::RESTARTS)?.as_array()).flatten() {
-            if let Some((host, cell)) = Kept::word(job, "hostId").zip(Kept::word(job, "cellId")) {
-                RunEngine::stays(brought, now, &host, &cell);
-            }
-        }
+    }
+
+    /// The builds of `doc` whose restart goes on, each by its machine and its cell. What was last heard of each stays with it over the load of a settings file
+    /// (`RunEngine::stay`), whether it stands or runs: by the file a build that waits for its turn would be one that stands, or one that runs on the new version
+    /// already. Its restart would leave the queue, and the build would stay on the version of before.
+    pub(crate) fn restarts_of(doc: &Document) -> BTreeSet<(String, String)> {
+        let kept = doc.get(Kept::KEY).and_then(Value::as_object).into_iter().flat_map(Map::values);
+        let jobs = kept.filter_map(|record| record.get(Kept::RESTARTS)?.as_array()).flatten();
+        jobs.filter_map(|job| Kept::word(job, "hostId").zip(Kept::word(job, "cellId"))).collect()
     }
 
     /// Refuses the document `brought` by a settings file that says a last move, or a hidden offer, which does not read (#772). Loaded, it would stop the

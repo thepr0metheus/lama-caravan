@@ -176,8 +176,7 @@ impl EngineMoves<'_> {
 
     pub(super) fn refused(&self, engine: &str, job: &Restart, why: AppError, up: bool) -> Result<(), AppError> {
         Log::line(&format!("[engine-moves] {engine} {}: {why}", job.cell));
-        let reason = self.app.admin.read(|doc| job.reason(doc, why));
-        self.advance(engine, job, Some(job.changed(if up { Phase::Stayed } else { Phase::Failed }, Some(reason))))
+        self.advance(engine, job, Some(job.changed(if up { Phase::Stayed } else { Phase::Failed }, Some(why.answer()))))
     }
 
     fn expired(&self, doc: &Document, job: &Restart) -> bool {

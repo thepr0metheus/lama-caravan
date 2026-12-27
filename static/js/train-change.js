@@ -1,4 +1,5 @@
 // A save belongs to the assembly under the press. The one editor may be showing another by the time the board answers.
+import { BuildEdit } from "./build-edit.js";
 import { errorWords, t } from "./i18n.js";
 import { toast } from "./utils.js";
 
@@ -10,7 +11,8 @@ export class TrainChange {
   constructor(commit) {
     const { editor } = commit;
     const { key, run, current, proposal, inputs, asked, inspection } = editor;
-    this.body = { ...editor.request(editor.draft), cacheModels: inspection.server.cacheModels === true };
+    // The record the change was made over goes with it: another one saved after `fresh` read the board is not written over (#787).
+    this.body = { ...editor.request(editor.draft), cacheModels: inspection.server.cacheModels === true, read: BuildEdit.recorded(inspection.server) };
     this.title = inspection.title || inspection.id;
     this.change = { current, proposal, inputs, asked };
     Object.assign(this, { commit, editor, key, run, visit: editor.visit });

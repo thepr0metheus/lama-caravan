@@ -81,17 +81,18 @@ impl DeletedRuns {
         }
     }
 
-    /// The deleted builds the board has no row of: those that no machine names with a run now. A silent machine named one in a report older than the
-    /// deletion, and may stay silent for good; a heard one may go on naming a start that failed. What a heard machine does run holds its cards, and is
-    /// shown until it is stopped.
-    pub fn without_a_row(app: &App, doc: &Document) -> BTreeSet<String> {
+    /// The deleted builds the board has no row of, each by the machine that names it and by its cell: those that this machine does not name with a run now. A
+    /// silent machine named one in a report older than the deletion, and may stay silent for good; a heard one may go on naming a start that failed. What a
+    /// heard machine does run holds its cards, and is shown until it is stopped, whatever another machine says of the same cell (#787).
+    pub fn without_a_row(app: &App, doc: &Document) -> BTreeSet<(String, String)> {
         // absent-ok: a caravan of no machine has no build that one names.
-        let machines = Topology::hosts_in(doc).into_iter().flat_map(Document::values);
-        let named = machines.flat_map(|host| {
+        let machines = Topology::hosts_in(doc).into_iter().flatten();
+        let named = machines.flat_map(|(name, host)| {
             let heard = Self::is_heard(app, host);
-            AssemblyRuns::nodes(host).into_iter().filter(move |(_, node)| !(heard && AssemblyRuns::up(node)))
+            let idle = AssemblyRuns::nodes(host).into_iter().filter(move |(_, node)| !(heard && AssemblyRuns::up(node)));
+            idle.map(move |(id, _)| (name.clone(), id))
         });
-        named.map(|(id, _)| id).filter(|id| Topology::deleted_and_gone(doc, id)).collect()
+        named.filter(|(_, id)| Topology::deleted_and_gone(doc, id)).collect()
     }
 
     /// Whether what the last report of machine `host` says of build `id` counts no more: the build is deleted, and the machine is silent. Switched off for

@@ -173,10 +173,16 @@ fn an_assembly_placed_on_another_card_is_refused_in_words() {
     let (_folder, app) = controller("cards");
     let id = made(&app, json!([1]), &[])["id"].as_str().unwrap().to_string();
     let add = |cell: &str| desk(&app).add(&json!({"groupId": id, "cellId": cell}));
+    let gone = add("c0a1b2c3e").unwrap_err();
+    assert_eq!(
+        (gone.status, said(&gone).0.as_str()),
+        (404, "cellGone"),
+        "one deleted from another tab since the page read the machine"
+    );
     assembly(&app, "hotel", "c0a1b2c3e", json!({"MODEL_FILE": "a/b.gguf"}));
     assert_eq!(
         refused(add("c0a1b2c3e")),
-        (409, "c0a1b2c3e must name both cards explicitly".to_string()),
+        (409, "b must name both cards explicitly".to_string()),
         "llama.cpp with no DEVICE splits over every card it sees"
     );
     assembly(
@@ -187,7 +193,7 @@ fn an_assembly_placed_on_another_card_is_refused_in_words() {
     );
     assert_eq!(
         refused(add("c0a1b2c3a")),
-        (409, "c0a1b2c3a runs on GPU 0, the group holds GPU 1".to_string()),
+        (409, "sierra runs on GPU 0, the group holds GPU 1".to_string()),
         "vLLM is not moved: its settings' card alone (the owner, 2026-11-30)"
     );
     assembly(&app, "hotel", "c0a1b2c40", json!({"MODEL_FILE": "a/c.gguf", "N_GPU_LAYERS": "0"}));
@@ -335,7 +341,7 @@ fn a_change_keeps_its_assemblies_on_the_group_s_cards() {
     desk(&app).add(&json!({"groupId": id, "cellId": "c0a1b2c3a"})).unwrap();
     assert_eq!(
         refused(desk(&app).change(&json!({"groupId": id, "cards": [0]}))),
-        (409, "c0a1b2c3a runs on GPU 1, the group holds GPU 0".to_string()),
+        (409, "sierra runs on GPU 1, the group holds GPU 0".to_string()),
         "new cards are held to every assembly of the group a pin does not move"
     );
     desk(&app).remove(&json!({"groupId": id, "cellId": "c0a1b2c3a"})).unwrap();
@@ -491,7 +497,7 @@ fn new_settings_of_an_assembly_of_a_group_keep_the_group_s_rules() {
         (
             409,
             format!(
-                "{LLAMA} is in the on-demand group {}: {LLAMA} runs on GPU 0, 1, the group holds GPU 1 — keep it on the group's cards, or take it out of the group first",
+                "{LLAMA} is in the on-demand group {}: mini-Q4 runs on GPU 0, 1, the group holds GPU 1 — keep it on the group's cards, or take it out of the group first",
                 group_of(&app)
             )
         )
@@ -579,12 +585,12 @@ fn a_group_is_made_off_and_switched_on_only_while_no_assembly_outside_it_holds_i
     let error = switch(json!(true)).unwrap_err();
     assert_eq!(
         (error.status, error.message.as_str()),
-        (409, format!("the on-demand group {id} cannot take its cards: GPU 1: {OTHER} «sierra-other» — an assembly outside the group holds them; stop it, then try again").as_str())
+        (
+            409,
+            "the on-demand group GPU 1 cannot take its cards: GPU 1: «sierra-other» — an assembly outside the group holds them; stop it, then try again"
+        )
     );
-    assert_eq!(
-        said(&error),
-        ("onDemandCardsHeld".to_string(), json!({"group": id, "held": format!("GPU 1: {OTHER} «sierra-other»")}))
-    );
+    assert_eq!(said(&error), ("onDemandCardsHeld".to_string(), json!({"group": "GPU 1", "held": "GPU 1: «sierra-other»"})));
     assert_eq!(desk(&app).list("").unwrap()["groups"][1]["on"], json!(false), "negative: a refusal switched nothing on");
     report(&app, json!([]), json!([]));
     assert_eq!(switch(json!(true)).unwrap()["group"]["on"], json!(true), "the operator stopped it: the group is on");
@@ -715,12 +721,11 @@ fn while_a_group_is_on_no_assembly_of_no_group_starts_on_its_cards() {
         (error.status, error.message.clone()),
         (
             409,
-            format!(
-                "{OTHER} would start on GPU 1, which the on-demand group {id} holds while it is on: run it on another card, or switch the group off first"
-            )
+            "b would start on GPU 1, which the on-demand group GPU 1 holds while it is on: run it on another card, or switch the group off first"
+                .to_string()
         )
     );
-    assert_eq!(said(&error), ("onDemandStartHeld".to_string(), json!({"cell": OTHER, "cards": "GPU 1", "group": id})));
+    assert_eq!(said(&error), ("onDemandStartHeld".to_string(), json!({"cell": "b", "cards": "GPU 1", "group": "GPU 1"})));
     let restart = crate::fleet::cell_ops::CellOps::of(&app).action(&json!({"cellId": OTHER, "action": "restart"}));
     assert_eq!(restart.unwrap_err().status, 409, "a restart is a start");
     assembly(&app, "hotel", "c0a1b2c3e", json!({"MODEL_FILE": "a/c.gguf"}));
@@ -729,9 +734,16 @@ fn while_a_group_is_on_no_assembly_of_no_group_starts_on_its_cards() {
         "onDemandStartHeld",
         "every card of its machine is the group's too"
     );
-    assembly(&app, "hotel", "c0a1b2c3f", json!({"RUNNER": "custom", "COMMAND": "serve.sh"}));
+    assembly(&app, "hotel", "c0a1b2c3f", json!({"RUNNER": "custom", "COMMAND": "serve.sh", "MODEL_NAME": "sierra-own"}));
     let unsaid = start("c0a1b2c3f", json!({})).unwrap_err();
-    assert_eq!(said(&unsaid), ("onDemandStartUnsaid".to_string(), json!({"cell": "c0a1b2c3f", "cards": "GPU 1", "group": id})));
+    assert_eq!(
+        said(&unsaid),
+        ("onDemandStartUnsaid".to_string(), json!({"cell": "sierra-own", "cards": "GPU 1", "group": "GPU 1"}))
+    );
+    assert!(
+        unsaid.message.contains("which card sierra-own starts on") && unsaid.message.contains("holds GPU 1 of hotel"),
+        "{unsaid:?}"
+    );
     let ours = |error: &AppError| error.message.contains("on-demand group");
     for cell in ["c0a1b2c40", "c0a1b2c41"] {
         let config = if cell == "c0a1b2c40" {
@@ -752,7 +764,8 @@ fn while_a_group_is_on_no_assembly_of_no_group_starts_on_its_cards() {
     let free = start(OTHER, json!({}));
     assert!(free.as_ref().is_err_and(|error| !ours(error)), "negative: the group off, its cards are anybody's: {free:?}");
     let error = start(PINNED, json!({})).unwrap_err();
-    assert_eq!(said(&error), ("onDemandStartGroupOff".to_string(), json!({"cell": PINNED, "group": id})), "{}", error.message);
+    assert_eq!(said(&error), ("onDemandStartGroupOff".to_string(), json!({"cell": "sierra-basalt", "group": "GPU 1"})));
+    assert!(error.message.starts_with("sierra-basalt is in the on-demand group GPU 1, which is off"), "{}", error.message);
 }
 
 /// Issue #346: the refusal of a start is kept with the assembly, and its row on the machine's page says it after the popup line is gone —
@@ -761,7 +774,7 @@ fn while_a_group_is_on_no_assembly_of_no_group_starts_on_its_cards() {
 #[test]
 fn the_last_refusal_of_a_start_stands_in_the_assemblys_row_until_a_run_begins() {
     let (folder, app) = controller("last-refusal");
-    let id = made_on(&app, json!([1]), &[PINNED])["id"].as_str().unwrap().to_string();
+    made_on(&app, json!([1]), &[PINNED]);
     assembly(&app, "hotel", OTHER, json!({"MODEL_FILE": "a/b.gguf", "DEVICE": "CUDA1"}));
     let row = |app: &App, cell: &str| {
         let rows = crate::topology::server::TopologyServer::of(app).state()["llamaServers"].clone();
@@ -772,7 +785,7 @@ fn the_last_refusal_of_a_start_stands_in_the_assemblys_row_until_a_run_begins() 
     let error = start(OTHER).unwrap_err();
     let first = row(&app, OTHER);
     assert_eq!(first["key"], "onDemandStartHeld");
-    assert_eq!(first["params"], json!({"cell": OTHER, "cards": "GPU 1", "group": id}), "the card and the group");
+    assert_eq!(first["params"], json!({"cell": "b", "cards": "GPU 1", "group": "GPU 1"}), "the card and the group");
     assert_eq!(first["error"], json!(error.message), "the words as the answer said them");
     assert_eq!(first["at"], 1_000, "the controller's moment of the refusal");
     assert_eq!(row(&app, PINNED), Value::Null, "negative: another assembly keeps none");
@@ -803,6 +816,47 @@ fn the_last_refusal_of_a_start_stands_in_the_assemblys_row_until_a_run_begins() 
     assert_eq!(row(&app, OTHER), Value::Null, "a run heard to begin — a start on its way — erases it, whoever started it");
     report(&app, json!([running(OTHER, 41)]), json!([]));
     assert_eq!(row(&app, OTHER), Value::Null);
+}
+
+/// Issue #787: a person knows an assembly by the name of the lists and a group, which has none, by its cards. The codes of the two stand in no refusal of a
+/// start: not in what a page says by its key, and not in the English of the machine's journal. The card a start lands on is one thing, the cards of the
+/// group another.
+#[test]
+fn a_refused_start_names_the_assembly_and_the_group_and_says_no_code() {
+    let (_folder, app) = controller("no-codes");
+    let id = made(&app, json!([0, 1]), &[])["id"].as_str().unwrap().to_string();
+    let refused = |cell: &str, config: Value| {
+        assembly(&app, "hotel", cell, config);
+        let slot = app.admin.read(|doc| doc["topology"]["serverSlots"][cell].clone());
+        let error = desk(&app).lets_start(cell, &slot).unwrap_err();
+        let whole = error.answer().to_string();
+        assert!(!whole.contains(cell) && !whole.contains(&id), "{whole}");
+        said(&error)
+    };
+    desk(&app).switch(&json!({"groupId": id, "on": true})).unwrap();
+    assert_eq!(
+        refused(OTHER, json!({"MODEL_FILE": "a/b.gguf", "DEVICE": "CUDA1", "MODEL_NAME": "sierra-other"})),
+        ("onDemandStartHeld".to_string(), json!({"cell": "sierra-other", "cards": "GPU 1", "group": "GPU 0, 1"}))
+    );
+    assert_eq!(
+        refused("c0a1b2c3e", json!({"RUNNER": "custom", "COMMAND": "serve.sh", "MODEL_NAME": "sierra-own"})),
+        ("onDemandStartUnsaid".to_string(), json!({"cell": "sierra-own", "cards": "GPU 0, 1", "group": "GPU 0, 1"}))
+    );
+    // With no name of its own an assembly is known by its model.
+    assert_eq!(refused("c0a1b2c40", json!({"MODEL_FILE": "a/Night-Q4.gguf", "DEVICE": "CUDA0"})).1["cell"], "Night-Q4");
+    // Its own group refuses it too: off, and then on with no card booked for the pair.
+    let pair = json!({"MODEL_FILE": "a/p.gguf", "DEVICE": "CUDA1,CUDA0", "MODEL_NAME": "sierra-pair"});
+    assembly(&app, "hotel", "c0a1b2c41", pair.clone());
+    desk(&app).add(&json!({"groupId": id, "cellId": "c0a1b2c41"})).unwrap();
+    assert_eq!(
+        refused("c0a1b2c41", pair.clone()),
+        ("onDemandStartUnbooked".to_string(), json!({"cell": "sierra-pair", "cards": "GPU 0, 1"}))
+    );
+    desk(&app).switch(&json!({"groupId": id, "on": false})).unwrap();
+    assert_eq!(
+        refused("c0a1b2c41", pair),
+        ("onDemandStartGroupOff".to_string(), json!({"cell": "sierra-pair", "group": "GPU 0, 1"}))
+    );
 }
 
 #[test]
@@ -873,8 +927,8 @@ fn a_group_kept_before_the_switch_is_switched_by_what_holds_its_cards() {
 fn the_line_of_groups_settled_off_says_what_holds_their_cards() {
     let (on, off) = (vec!["g00000001".to_string()], vec!["g00000002".to_string(), "g00000003".to_string()]);
     let why = vec![
-        "the on-demand group g00000002 cannot take its cards: GPU 1: c0a1b2c3d «sierra-other» — an assembly outside the group holds them; stop it, then try again".to_string(),
-        "the on-demand group g00000003 cannot take its cards: GPU 0: c0a1b2c4e «basalt-other» — an assembly outside the group holds them; stop it, then try again".to_string(),
+        "the on-demand group GPU 1 cannot take its cards: GPU 1: «sierra-other» — an assembly outside the group holds them; stop it, then try again".to_string(),
+        "the on-demand group GPU 0 cannot take its cards: GPU 0: «basalt-other» — an assembly outside the group holds them; stop it, then try again".to_string(),
     ];
     let line = OnDemandGroups::settled_line(&on, &off, &why).unwrap();
     assert_eq!(
@@ -969,13 +1023,11 @@ fn a_machine_s_own_start_after_the_controller_comes_back_is_refused_on_the_cards
     drop(app);
     let app = TestApp::with_clock(&folder.path, &[], HandClock::at(2_000));
     let ops = crate::fleet::cell_ops::CellOps::of(&app);
-    let words = format!(
-        "{OTHER} would start on GPU 1, which the on-demand group {id} holds while it is on: run it on another card, or switch the group off first"
-    );
+    let words = "b would start on GPU 1, which the on-demand group GPU 1 holds while it is on: run it on another card, or switch the group off first";
     assert_eq!(
         ops.start_request("hotel", OTHER),
         json!({"ok": false, "refused": true, "error": words, "key": "onDemandStartHeld",
-            "params": {"cell": OTHER, "cards": "GPU 1", "group": id}}),
+            "params": {"cell": "b", "cards": "GPU 1", "group": "GPU 1"}}),
         "the words for its journal, and what the board says them by"
     );
     let own = ops.start_request("hotel", LLAMA);
@@ -1022,7 +1074,7 @@ fn the_group_says_which_cards_take_each_assembly_and_why_the_others_do_not() {
         before[0],
         json!({"by": "lastRun", "fixed": null, "fixedReason": null, "needMiB": 33_000.0, "takes": [], "refused": [
             {"card": 0, "reason": "small", "totalMiB": 24_576.0}],
-            "words": format!("{big} needs 32.2 GiB of a card as its last run held, and no card of the group takes it: GPU 0 24.0 GiB")}),
+            "words": "big needs 32.2 GiB of a card as its last run held, and no card of the group takes it: GPU 0 24.0 GiB"}),
         "the group's card does not take it: an empty list and the words, not a missing field"
     );
     assert_eq!(
@@ -1034,7 +1086,7 @@ fn the_group_says_which_cards_take_each_assembly_and_why_the_others_do_not() {
         before[2],
         json!({"by": "lastRun", "fixed": null, "fixedReason": null, "needMiB": 28_000.0, "takes": [],
             "refused": [{"card": 0, "reason": "small", "totalMiB": 24_576.0}],
-            "words": format!("{medium} needs 27.3 GiB of a card as its last run held, and no card of the group takes it: GPU 0 24.0 GiB")}),
+            "words": "medium needs 27.3 GiB of a card as its last run held, and no card of the group takes it: GPU 0 24.0 GiB"}),
         "negative: GPU 0 is named with its size"
     );
     assert!(
@@ -1082,9 +1134,7 @@ fn the_answer_to_a_heartbeat_says_which_starts_are_refused_now() {
         let word = |cell: &str| cells.iter().find(|row| row["id"] == cell).map(|row| row["startRefused"].clone());
         (word(OTHER), word(LLAMA), word("c0a1b2c40"))
     };
-    let words = format!(
-        "{OTHER} would start on GPU 1, which the on-demand group {id} holds while it is on: run it on another card, or switch the group off first"
-    );
+    let words = "b would start on GPU 1, which the on-demand group GPU 1 holds while it is on: run it on another card, or switch the group off first";
     assert_eq!(
         answer(),
         (Some(json!(words)), Some(Value::Null), Some(Value::Null)),
@@ -1302,7 +1352,7 @@ fn an_assembly_is_taken_into_a_group_and_the_group_switched_on_by_one_request() 
     let error = take(OTHER, json!(true)).unwrap_err();
     assert_eq!(said(&error).0, "onDemandCardsHeld", "{}", error.message);
     assert!(
-        error.message.contains(&format!("{second} «sierra-two»")) && !error.message.contains(&format!("{OTHER} «")),
+        error.message.contains("GPU 1: «sierra-two» —") && !error.message.contains("sierra-other"),
         "the one that still holds the card, not the one taken in: {}",
         error.message
     );
@@ -1516,7 +1566,7 @@ fn a_running_assembly_from_another_card_joins_only_where_the_group_s_card_takes_
     let error = add(big).unwrap_err();
     assert_eq!(
         (error.status, error.message.clone()),
-        (409, format!("{big} needs 30.3 GiB of a card as its last run held, and no card of the group takes it: GPU 0 24.0 GiB"))
+        (409, "big needs 30.3 GiB of a card as its last run held, and no card of the group takes it: GPU 0 24.0 GiB".to_string())
     );
     assert_eq!(said(&error), ("onDemandJoinCardFit".to_string(), json!({"cell": big, "cards": "GPU 0"})));
     assert!(add(stopped).is_ok(), "negative: a stopped one joins whatever its size, and goes nowhere until a card takes it");
@@ -1621,7 +1671,7 @@ fn a_switch_that_would_stay_refused_stops_nothing_and_a_stop_refused_switches_no
     let error = stop_and_on().unwrap_err();
     assert_eq!(
         (error.status, said(&error)),
-        (409, ("onDemandCardsHeld".to_string(), json!({"group": id, "held": format!("GPU 1: {second} «sierra-two»")}))),
+        (409, ("onDemandCardsHeld".to_string(), json!({"group": "GPU 1", "held": "GPU 1: «sierra-two»"}))),
         "the one that would hold the card still, not the one named: {}",
         error.message
     );
@@ -1690,7 +1740,7 @@ fn after_the_stop_the_group_goes_by_its_scout_s_word_and_by_what_came_onto_the_c
     let id = made(&app, json!([1]), &[PINNED])["id"].as_str().unwrap().to_string();
     let stop_and_on = || desk(&app).switch(&json!({"groupId": id, "on": true, "stopCellId": OTHER}));
     let error = stop_and_on().unwrap_err();
-    let held = format!("the on-demand group {id} cannot take its cards: GPU 1: {second} «sierra-two»");
+    let held = "the on-demand group GPU 1 cannot take its cards: GPU 1: «sierra-two»";
     assert!(
         error.message.starts_with(&format!("{OTHER} stopped on hotel, and the group stays off: {held}")),
         "{}",
@@ -1723,8 +1773,8 @@ fn train_pair_refusal_names_only_the_card_that_cannot_compute_nvfp4() {
     let cell = "c0a1b2c3e";
     assembly(&app, "hotel", cell, json!({"MODEL_FILE":"a/x-NVFP4.gguf","DEVICE":"CUDA1,CUDA0"}));
     let error = desk(&app).create(&json!({"hostId":"hotel","cards":[0,1],"cellIds":[cell]})).unwrap_err();
-    assert_eq!(error.message, format!("{cell} needs a compatible pair: GPU 0 unavailable or incompatible"));
-    assert_eq!(said(&error), ("trainFitPair".to_string(), json!({"cell":cell,"cards":"GPU 0"})));
+    assert_eq!(error.message, "x-NVFP4 needs a compatible pair: GPU 0 unavailable or incompatible");
+    assert_eq!(said(&error), ("trainFitPair".to_string(), json!({"cell": "x-NVFP4", "cards": "GPU 0"})));
 }
 
 #[test]

@@ -118,7 +118,7 @@ impl<'app> LlamaNode<'app> {
         let id = CellId::read(&json!(Coerce::strip(cell))).ok_or_else(|| AppError::new("cell is required"))?;
         let host_id = ServerCells::of(self.app).host_of(&id);
         if host_id.is_empty() {
-            return Err(AppError::with_status(format!("no cell {id}"), 404));
+            return Err(ServerCells::gone(&id));
         }
         let scout = self.scout(&host_id)?;
         let have = self

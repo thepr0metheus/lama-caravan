@@ -190,15 +190,7 @@ impl LaunchScript<'_> {
     /// The argument list for a scout's machine: its paths are its own to fill in.
     #[cfg(test)]
     pub(crate) fn remote_args(&self, config: &BuildFields, over_network: bool, header_path: &str) -> Vec<String> {
-        let paths = ArgPaths {
-            model: CellCommand::MODEL_MARK,
-            mmproj: CellCommand::PROJECTOR_MARK,
-            spec: CellCommand::DRAFT_MARK,
-            local_paths: false,
-            over_network,
-            header_path,
-            port: LlamaArgs::LEASED_PORT,
-        };
+        let paths = ArgPaths { over_network, header_path, ..CellCommand::marks() };
         let headers = AppHeaders::of(self.app);
         let own = self.app.runners.for_config(config).own_switches();
         LlamaArgs::build_with(config, &paths, &headers, &own)

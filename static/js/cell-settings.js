@@ -346,14 +346,16 @@ export class CellSettings {
     this.askDraft(doc);
   }
 
-  /** The form was saved — by this tab's Apply: `sent`, the record of build `id`, is what it has now. What was typed meanwhile waits. */
-  settle(doc = globalThis.document, sent = BuildEdit.readBy(this.form), id = this.key) {
+  /** The form was saved — by this tab's Apply: `sent`, the record of build `id`, is what it has now, and `kept` the same as the controller keeps it (null where
+   *  its answer did not say). What was typed meanwhile waits. */
+  settle(doc = globalThis.document, sent = BuildEdit.readBy(this.form), id = this.key, kept = null) {
     if (!this.holds(this.key) || id !== this.key) return;
     if (this.edit.record) this.told(sent, doc, { own: true });
     else {
       this.change = new BuildEdit(sent, sent);
       this.edit.now = BuildEdit.readBy(this.form);
     }
+    this.edit.kept = kept;
     this.recovery = null;
     if (this.edit.base.values) this.dropDraft();
     this.paint(doc);
@@ -364,7 +366,10 @@ export class CellSettings {
    *  drawn once, the search, the tab, the picker and the caret as they were. `own`: the record is of this tab's Apply. False where nothing differs. */
   told(saved, doc = globalThis.document, { own = false } = {}) {
     const { edit } = this, engine = this.catalogOfAliases()?.engineId(saved.engineId)?.engine;
-    if (!own && !BuildEdit.any(BuildEdit.between(edit.record, saved))) return false;
+    if (!own && !BuildEdit.any(BuildEdit.between(edit.record, saved))) {
+      edit.kept = saved;   // the same settings, by the words the controller has for them now
+      return false;
+    }
     let came = false;
     this.writing = true;
     try {
@@ -491,7 +496,8 @@ export class CellSettings {
     try {
       this.edit.now = BuildEdit.readBy(this.form);
       // Recovery needs its own conditional submit. Never fall back to an ordinary save, even on an older form.
-      ok = this.recovery ? !!(await this.form.saveRecovery(this.recovery)) : !!(await this.form.save({ edit: this.edit }));
+      const changed = (was, is) => SettingsBar.names("buildChangedMeanwhile", new CellSettingsStep(this, this.key).changedBetween(was, is)).text;
+      ok = this.recovery ? !!(await this.form.saveRecovery(this.recovery)) : !!(await this.form.save({ edit: this.edit, changed }));
     } finally {
       this.busy = false;
       this.saving = false;
@@ -854,28 +860,11 @@ export class CellSettings {
   /** The Settings tab of build `key` (cell-settings-step.js). */
   html(key) { return new CellSettingsStep(this, key).html(); }
 
-  /** The names of what is not applied as the operator knows them: the engine ID picked, by its words and number (the engine it brings
-   *  is said by it, not by RUNNER); the build put onto values; a value by its alias's name; a field by its own. */
-  changedNames(key) {
-    const catalog = this.catalogOfAliases();
-    const picked = this.idChanged();
-    const names = picked ? [`${t("bvEngineId")} ${this.edit.now.engineId}`.trim()] : [];
-    if (this.ontoValues()) names.push(t("bvOntoValues"));
-    for (const id of new CellSettingsStep(this, key).inOrder(BuildEdit.changed(this.from, this.edit.now.values))) names.push(catalog?.alias(id)?.name || id);
-    for (const field of this.dirty()) {
-      if (picked && field === "RUNNER") continue;
-      if (!names.includes(field)) names.push(field);
-    }
-    for (const part of this.edit.removedPlaces()) names.push(`${t("pathNodePlace")} · ${part === "projector" ? t("partProjector") : t("partDraft")}`);
-    if (this.edit.mine.cache) names.push(t("cacheModelsTitle"));
-    return names;
-  }
-
   /** The tab's foot of build `key` (settings-bar.js): what is not applied, Discard and Apply — `running`: the build keeps the settings it
    *  started with until it restarts, and the foot says so —; else what was saved here (settings-run.js). A value nobody takes is said here too, and shuts
    *  «Apply»: its row may be scrolled away. It is named, unless it is of the one change the bar has just named. */
   footHtml(key, { running = false, doc = globalThis.document } = {}) {
-    const names = this.holds(key) ? this.changedNames(key) : [], refused = names.length ? this.refused()[0] : null;
+    const names = this.holds(key) ? new CellSettingsStep(this, key).changedNames() : [], refused = names.length ? this.refused()[0] : null;
     const why = refused ? SettingsBar.reason(refused, names.length) : "";
     return SettingsBar.html(key, names, { running, busy: this.busy, saving: this.saving, why }) || SettingsBar.savedHtml(key, SettingsRun.line(key, () => SettingsBar.dismiss(doc, key)));
   }
@@ -1093,7 +1082,7 @@ export class CellSettings {
     doc.addEventListener("input", (e) => this.onInput(e, doc));
     if (!form) return;
     form.on?.("filled", () => this.refill(doc));
-    form.on?.("saved", (sent, id) => this.settle(doc, sent, id));
+    form.on?.("saved", (sent, id, kept) => this.settle(doc, sent, id, kept));
     form.on?.("moved", () => this.paintAll(doc));
     form.on?.("answered", () => this.answered(doc));
     for (const kind of ["input", "change"]) form.element?.()?.addEventListener?.(kind, () => this.sync(doc));

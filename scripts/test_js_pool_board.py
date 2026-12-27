@@ -2849,6 +2849,16 @@ PINS = [
      '[[["/api/entry-move/seen",{}]],[["/api/pools/delete",{"id":"gpt-sol"}],["/api/entry-move/seen",{}]],["Not deleted: gpt-sol: 1 cable leads to it"],true,false,""]',
      "«Оставить всё» ничего не удаляет и только помечает переезд увиденным; пул, который контроллер не удалил (его держат канаты), остаётся, и тост говорит почему; "
      "двойников нет — одна кнопка «Готово»; negative: переезд уже увиден — окна нет"),
+    ("move_window_says_a_refusal_in_the_language_of_the_page",
+     'st.topology.entryMove = { clients: [], sets: [], sees: 5, twins: ["Eco", "Std", "Day"].map((name) => ({ id: name.toLowerCase(), name, where: "sub" })) };',
+     r"""await (async () => { const { ApiRefusal } = await import(pathToFileURL(process.env.JS_ROOT + "/utils.js").href); const [b, log] = board();
+       const refused = { std: { error: "unknown pool: std", key: "poolGone", params: {} }, day: { error: "the pools' file did not read" } };
+       b.call = async (path, o) => { const said = path === "/api/pools/delete" && refused[JSON.parse(o.body).id]; if (said) throw new ApiRefusal({ status: 404, statusText: "" }, said);
+         return { ok: true, topology: { marker: 1 } }; };
+       await b.answerMove(true); return log.notes; })()""",
+     '["Deleted: Eco","Not deleted: Std: This pool is not there any more: it was deleted.; Day: the pools\' file did not read"]',
+     "#787: пул из окна переезда уже удалили в другой вкладке — тост называет этот пул и говорит причину по ключу отказа, на языке страницы, а не английской фразой с "
+     "кодом «unknown pool: std»; первый пул при этом удалён; у отказа без ключа — слова сервера"),
 ]
 
 _fail = []

@@ -88,7 +88,7 @@ impl<'app> DriverWatch<'app> {
     /// more. `standing` is held as long, so a press that comes meanwhile begins no other install, which nobody could tell from this one.
     fn begun(&self, host_id: &str, standing: StandingOffer<'_, '_>) -> Result<BegunInstall, AppError> {
         let lost = match standing.install() {
-            Err(refused) if ScoutCall::unanswered(&refused) => refused,
+            Err(refused) if MachineDriver::is_unconfirmed(&refused) => refused,
             said => return said,
         };
         let clock = &self.app.clock;

@@ -4,21 +4,27 @@
 //! its model, the version a failed load is remembered by, and whether the folder of a version may go. What is read of the next start goes by
 //! the engine ID the build is kept on (`engineId`).
 //!
-//! No scout says which version a process runs from. It is kept here, in the build's slot, at the first report that names a run: a start takes
-//! the version of the engine ID its build is on then. Ugly as it is said: a build moved between its start and that report is taken as started
-//! on the new version. The window is short — a start asked here is read back at once (`CellOps::launch`) — and the machine itself refuses to
-//! delete the folder a running process names.
+//! No scout says which version a process runs from. It is kept here, in the build's slot, at the first report that names a run: a start asked
+//! here says what it was sent on (`accepted`), any other takes the version of the engine ID its build is on then. Ugly as it is said: a build
+//! moved between a start its machine made by itself and that report is taken as started on the new version. The window is short, and the machine
+//! itself refuses to delete the folder a running process names.
 //!
 //! The settings of a build are changed under its run just so, and what the run took is what the settings it began on take (#787): the print of those stands
 //! beside its version. A start asked here says them itself (`accepted`); a run its machine began alone — after a fall, at its boot — is taken by the settings
 //! saved at its first report.
+//!
+//! A settings file says which builds there are and how each starts next. It is of another day, and no load of it starts or stops a process: what
+//! was heard of the runs stays as it is (`stay`, #787).
 
+mod line;
 #[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests;
 
+use self::line::{RunLine, RunPrints};
 use super::*;
 use crate::domain::engine_choices::EnginePins;
+use crate::fleet::start_refusal::StartRefusal;
 use crate::store::base::Document;
 use std::borrow::Cow;
 
@@ -36,22 +42,45 @@ pub(crate) struct RunEngine {
     pub(crate) at: i64,
 }
 
+/// A start asked here and not answered yet: the version it goes on, and the settings it carries.
+pub(crate) struct SentRun {
+    began: Option<RunEngine>,
+    prints: Option<RunPrints>,
+}
+
 impl RunEngine {
     /// The slot's field.
     const FIELD: &'static str = "runsOn";
-    /// The print stays on the controller. The board gets only the comparison, never a launch setting through this field.
+    /// The print of the settings its run began on. It stays on the controller, and so do those inside the record of the run: the board gets only the comparison,
+    /// never a launch setting through these fields.
     const SETTINGS: &'static str = "runSettings";
 
-    const SENT: &'static str = "sentSettings";
+    /// The topology's section of the starts sent from here that no report has named yet, by their cells.
+    pub(crate) const SENT: &'static str = "sentSettings";
     /// The print of what the run weighs by (`RunMeasure::print_now`), of the settings it began on; in the record of a start on its way too. It stands inside the
     /// record of the run: a release put back writes that anew at each run it hears of, and leaves no print of the run before.
     const WEIGHS: &'static str = "weighs";
 
-    /// A controller start knows the build it actually sent. Tie its print to the lease, even if the first report beat the acknowledgement.
-    pub(crate) fn accepted(app: &App, host: &str, cell: &str, read: &Value, port: &Value) {
+    /// What a slot keeps of the runs of its build as they were heard: what the last one began on and by which settings, whether it is a check's with
+    /// other passes (#778), when one stopped last, and why a start was refused last.
+    const HEARD: [&'static str; 5] = [Self::FIELD, Self::SETTINGS, VariantRun::FIELD, AssemblyRuns::FIELD, StartRefusal::FIELD];
+    /// What it keeps of their figures, each with the print of the settings it was measured on.
+    const MEASURED: [&'static str; 2] = [RunMeasure::FIELD, PeakKeep::FIELD];
+
+    /// What a start of build `saved` sent now goes on. Read before the machine answers: its engine ID may name another version by then.
+    pub(crate) fn of_sent(app: &App, saved: &Value) -> SentRun {
+        let now = app.now_whole();
+        let fields = AssemblyFields::read(&app.runners).ok();
+        app.admin.read(|doc| SentRun {
+            prints: fields.map(|fields| RunPrints::of(doc, &fields, saved)),
+            began: Self::of_start(doc, &app.runners, saved, now),
+        })
+    }
+
+    /// A controller start knows the build it actually sent. Tie what it goes on, `sent`, to the lease, even if the first report beat the acknowledgement.
+    pub(crate) fn accepted(app: &App, (host, cell): (&str, &str), sent: SentRun, port: &Value) {
         let Some(port) = port.as_u64().filter(|port| *port > 0) else { return };
-        let Ok(fields) = AssemblyFields::read(&app.runners) else { return };
-        let (print, weighs) = (Self::restart_print(&fields, read), RunMeasure::print_now(&fields, read));
+        let SentRun { prints: Some(prints), began } = sent else { return };
         let host = HostIds::canonical(host);
         app.admin.change(|doc| {
             let heard =
@@ -63,16 +92,21 @@ impl RunEngine {
                 return;
             }
             if here {
-                Coerce::put(slot, Self::SETTINGS, json!(print));
-                if let Some(run) = slot.get_mut(Self::FIELD) {
-                    Coerce::put(run, Self::WEIGHS, json!(weighs));
+                if let Some((began, heard)) = began.zip(Self::kept(slot)) {
+                    Coerce::put(slot, Self::FIELD, Self { at: heard.at, ..began }.json());
                 }
+                // Into the record that was just written: a part of the prints stands there.
+                prints.keep(slot);
                 Self::take_sent(&mut topology, cell);
             } else {
                 // The lease belongs to the start. A late reply cannot put a port or any other field in a build edited since then.
                 let sent = topology.named(Self::SENT);
                 sent.retain(|_, item| item["host"] != host || item["port"] != port);
-                sent.insert(cell.to_owned(), json!({"host": host, "port": port, "print": print, (Self::WEIGHS): weighs}));
+                let began = began.map(|began| began.json());
+                let RunPrints { settings, line, weighs } = prints;
+                let item =
+                    json!({"host": host, "port": port, "print": settings, RunLine::FIELD: line, Self::WEIGHS: weighs, Self::FIELD: began});
+                sent.insert(cell.to_owned(), item);
             }
         });
     }
@@ -93,9 +127,26 @@ impl RunEngine {
         net::Sha256::of(said.to_string().as_bytes())
     }
 
-    pub(crate) fn restart_pending(slot: &Value, fields: &AssemblyFields) -> Option<bool> {
+    /// Whether the run of build `slot` waits for a restart: the settings saved since it began are others, and so is the line they start (#787). None where it is
+    /// not kept what the run began on.
+    pub(crate) fn restart_pending(doc: &Document, fields: &AssemblyFields, slot: &Value) -> Option<bool> {
         let began = slot.get(Self::SETTINGS)?.as_str()?;
-        Some(began != Self::restart_print(fields, slot) || Self::number_of(slot) == Self::GONE)
+        if Self::number_of(slot) == Self::GONE {
+            return Some(true);
+        }
+        let lines = || RunLine::kept(slot).and_then(Value::as_str).zip(RunLine::print(doc, fields, slot));
+        Some(began != Self::restart_print(fields, slot) && lines().is_none_or(|(began, now)| began != now))
+    }
+
+    /// The same of build `cell` as it is saved now, for the answer of that save: what its row on the board says next (#787). None as well where no machine says
+    /// that its process is up.
+    pub(crate) fn pending_of(app: &App, cell: &str) -> Option<bool> {
+        let fields = AssemblyFields::read(&app.runners).ok()?;
+        app.admin.read(|doc| {
+            let mut nodes = Topology::hosts_in(doc)?.values().flat_map(AssemblyRuns::nodes);
+            let up = nodes.any(|(named, node)| named == cell && AssemblyRuns::up(node));
+            Topology::slots_in(doc)?.get(cell).filter(|_| up).and_then(|slot| Self::restart_pending(doc, &fields, slot))
+        })
     }
 
     /// The print of what the last run of build `slot` weighs by: what its measurement and its peak are kept under (#787). A run that does not say it — a release
@@ -168,33 +219,44 @@ impl RunEngine {
             };
             let here = HostIds::canonical(&Coerce::stripped(slot.get("hostId"))) == host;
             let runs = AssemblyRuns::up(node) || AssemblyRuns::failed(node);
-            if !here || !runs || (Self::kept(slot).is_some() && !Self::begins(before.get(&cell).copied(), node)) {
+            if !here || !runs {
+                continue;
+            }
+            if Self::kept(slot).is_some() && !Self::begins(before.get(&cell).copied(), node) {
+                Self::know_line(doc, fields, &cell);
                 continue;
             }
             let began = Self::of_start(doc, runners, slot, now);
+            // A run nobody here sent is taken as begun by what its build says now.
+            let prints = fields.map(|fields| RunPrints::of(doc, fields, slot));
             let mut topology = Topology::of(doc);
             let sent =
                 Self::take_sent(&mut topology, &cell).filter(|sent| sent["host"] == host && sent.get("port") == node.get("port"));
+            // A start sent by a release of before says no version: its run takes the one of its build, as a start made elsewhere does.
+            let began = sent.as_ref().and_then(Self::kept).map(|sent| Self { at: now, ..sent }).or(began);
             if let Some(slot) = topology.find_slot(&cell) {
-                // What its start was sent with; of a start that was not asked here, or of settings nobody can read, what is saved now.
-                let print = |key: &str, now: fn(&AssemblyFields, &Value) -> String| {
-                    let sent = sent.as_ref().and_then(|sent| sent.get(key)).cloned();
-                    sent.or_else(|| fields.map(|fields| json!(now(fields, slot))))
-                };
-                let (settings, weighs) = (print("print", Self::restart_print), print(Self::WEIGHS, RunMeasure::print_now));
-                let run = began.map(|began| {
-                    let mut run = began.json();
-                    if let Some(print) = weighs {
-                        Coerce::put(&mut run, Self::WEIGHS, print);
-                    }
-                    run
-                });
-                for (key, said) in [(Self::SETTINGS, settings), (Self::FIELD, run)] {
-                    match said {
-                        Some(said) => Coerce::put(slot, key, said),
-                        None => drop(Coerce::take(slot, key)),
-                    }
+                match began {
+                    Some(began) => Coerce::put(slot, Self::FIELD, began.json()),
+                    None => drop(Coerce::take(slot, Self::FIELD)),
                 }
+                // Into the record that was just written: a part of the prints stands there.
+                match sent.as_ref().and_then(RunPrints::sent).or(prints) {
+                    Some(prints) => prints.keep(slot),
+                    None => RunPrints::forget(slot),
+                }
+            }
+        }
+    }
+
+    /// The run of build `cell` goes on. A release of before kept no line of it, nor what it weighs by: while its build is as the run began, both are those of
+    /// the build now.
+    fn know_line(doc: &mut Document, fields: Option<&AssemblyFields>, cell: &str) {
+        let slot = Topology::slots_in(doc).and_then(|slots| slots.get(cell));
+        let Some((fields, slot)) = fields.zip(slot.filter(|slot| RunLine::kept(slot).is_none())) else { return };
+        if slot.get(Self::SETTINGS).and_then(Value::as_str) == Some(Self::restart_print(fields, slot).as_str()) {
+            let prints = RunPrints::of(doc, fields, slot);
+            if let Some(slot) = Topology::of(doc).find_slot(cell) {
+                prints.keep(slot);
             }
         }
     }
@@ -215,23 +277,44 @@ impl RunEngine {
         }
     }
 
-    /// The run of build `cell` on machine `host` as `now` last heard it, in the place of what `doc`, saved on another day, says of it: whether it runs, what
-    /// that run began on, whether it is a check's with other passes (#778), and which run of it got ready last (#772). By the words of that day the next
-    /// report would name a new run, begun on whatever engine ID `doc` has the build on. Nothing where `doc` has no such build on that machine.
-    pub(crate) fn stays(doc: &mut Document, now: &Document, host: &str, cell: &str) {
-        let heard = Topology::slots_in(now).and_then(|slots| slots.get(cell));
-        let record = Topology::hosts_in(now).and_then(|hosts| hosts.get(host));
-        let mut topology = Topology::of(doc);
-        let here = |slot: &&mut Value| HostIds::canonical(&Coerce::stripped(slot.get("hostId"))) == host;
-        let Some((slot, heard)) = topology.find_slot(cell).filter(here).zip(heard) else { return };
-        for key in [Self::FIELD, Self::SETTINGS, VariantRun::FIELD, RunMeasure::FIELD] {
-            match heard.get(key) {
-                Some(said) => Coerce::put(slot, key, said.clone()),
-                None => drop(Coerce::take(slot, key)),
+    /// What was heard of the runs of every build stays as `now` has it when `doc`, the document of a settings file, comes in its place (#787). By the words of the
+    /// file's day the page said that a model runs on the settings loaded, /engines named another version under it and a move left it on that, what its process
+    /// holds was kept as the measurement of settings it never ran on, and its group read it on a card it had left.
+    ///
+    /// A build that stands takes the file's measurement with the file's settings: that is what they took. One with a run keeps its own, and so does one of
+    /// `owed`, by its machine and its cell: its restart goes by the run before it (#772).
+    ///
+    /// Of a machine that is not known now the file's word stands: a caravan put up on another computer knows the runs by that alone. So does its word of a
+    /// process whose build is not known now: whether it is the one of the file's day the machine's next report tells (`begins`).
+    pub(crate) fn stay(doc: &mut Document, now: &Document, owed: &BTreeSet<(String, String)>) {
+        let machine = |slot: &Value| HostIds::canonical(&Coerce::stripped(slot.get("hostId")));
+        let brought = Topology::slots_in(doc).into_iter().flatten();
+        let builds: Vec<(String, String)> = brought.map(|(cell, slot)| (machine(slot), cell.clone())).collect();
+        for build in builds {
+            let (host, cell) = &build;
+            let record = Topology::hosts_in(now).and_then(|hosts| hosts.get(host));
+            let node = record.and_then(|record| AssemblyRuns::node(record, cell));
+            let runs = node.is_some_and(|node| AssemblyRuns::up(node) || AssemblyRuns::failed(node));
+            let heard = Topology::slots_in(now).and_then(|slots| slots.get(cell)).filter(|slot| machine(slot) == *host);
+            let mut keys = Self::HEARD.to_vec();
+            if runs || owed.contains(&build) {
+                keys.extend(Self::MEASURED);
+                // The card a group put it on is a group's word: of a build the file has in none there is none.
+                keys.extend((!OnDemandGroups::restart_place(doc, cell).is_null()).then_some(OnDemandGroups::PLACED));
             }
-        }
-        if let Some(brought) = topology.hosts().get_mut(host) {
-            AssemblyRuns::say(brought, cell, record.and_then(|record| AssemblyRuns::node(record, cell)));
+            let mut topology = Topology::of(doc);
+            if let Some((slot, heard)) = topology.find_slot(cell).zip(heard) {
+                for key in keys {
+                    match heard.get(key) {
+                        Some(said) => Coerce::put(slot, key, said.clone()),
+                        None => drop(Coerce::take(slot, key)),
+                    }
+                }
+            }
+            let known = record.is_some() && (heard.is_some() || !runs);
+            if let Some(brought) = topology.hosts().get_mut(host).filter(|_| known) {
+                AssemblyRuns::say(brought, cell, node);
+            }
         }
     }
 

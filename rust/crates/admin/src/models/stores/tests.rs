@@ -600,6 +600,50 @@ fn a_library_says_its_files_and_model_folders_with_their_age_and_what_is_left_ou
     );
 }
 
+/// The links of a library are those of its last look (#787). Before one there are none, and the library is named; a look that listed nothing leaves those of the look
+/// before. They are for whoever asks who needs a file: no page is told of them.
+#[test]
+fn the_links_of_a_library_are_those_of_its_last_look() {
+    let stand = Stand::new("links");
+    let (id, root) = stand.library_saying("nas", "NAS", &json!({"ok": true, "exists": true, "links": [["pine", "birch/maker"]]}));
+    let links = || stand.registry().links().remove(&root);
+    let told =
+        |links: &[(&str, &str)]| Some(links.iter().map(|(at, words)| (at.to_string(), words.to_string())).collect::<Vec<_>>());
+    assert_eq!(links(), told(&[]), "nobody has looked, and nobody waits");
+    stand.registry().look_again();
+    assert_eq!(links(), told(&[("pine", "birch/maker")]));
+    assert!(stand.row(&stand.registry().statuses(false), &id).get("links").is_none(), "no page is told");
+    let says = |id: &str, more: Value| {
+        let mut doc = json!({"ok": true, "exists": true, "marker": {"id": id, "name": "NAS"}});
+        Coerce::extend(&mut doc, &more);
+        stand.says(&root, &doc);
+    };
+    says("lib-other", json!({"links": [["oak", "elm"]]}));
+    stand.registry().look_again();
+    assert_eq!(links(), told(&[("pine", "birch/maker")]), "a look that is fresh is not made again");
+    stand.clock.pass(TTL + 1);
+    stand.registry().look_again();
+    assert_eq!(
+        links(),
+        told(&[("pine", "birch/maker")]),
+        "another library lies there now, and its links are no links of this one"
+    );
+    says(&id, json!({"links": [["ash", "elm"], ["oak", "elm"]]}));
+    stand.clock.pass(TTL + 1);
+    stand.registry().look_again();
+    assert_eq!(links(), told(&[("pine", "birch/maker")]), "one that was not in its place is not waited for");
+    stand.registry().statuses(false);
+    assert_eq!(links(), told(&[("ash", "elm"), ("oak", "elm")]), "until somebody looks at it");
+    says(&id, json!({"links": []}));
+    stand.clock.pass(TTL + 1);
+    stand.registry().look_again();
+    assert_eq!(links(), told(&[]), "a look that lists none is told so");
+    stand.registry().forget(&id);
+    says(&id, json!({"links": [["pine", "birch"]]}));
+    stand.registry().look_again();
+    assert_eq!(links(), told(&[("pine", "birch")]), "a path changed in it, and the next one who deletes looks");
+}
+
 #[test]
 fn a_library_file_says_whether_anybody_has_read_its_header() {
     let stand = Stand::new("unchecked");

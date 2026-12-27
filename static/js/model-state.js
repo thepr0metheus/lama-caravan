@@ -10,6 +10,7 @@
 // a machine nobody could read — then a model that stands is still known to stand.
 import { CheckRun } from "./check-run.js";
 import { t } from "./i18n.js";
+import { SwitchState } from "./launch-switch-state.js";
 import { OnDemand } from "./on-demand.js";
 
 /** One local model: what it does (`look`, a row of ModelMark.WORDS) and what that was decided by. */
@@ -107,9 +108,9 @@ export class ModelState {
     return cell.mark === "failed" && !(until <= group.now) ? "bad" : "again";
   }
 
-  /** Whether its machine starts it again by itself after a fall: it said which start it owes, or has not looked at the fall yet (`justFell`: it looks every 2 s, and
-   *  leaves down only what fell time after time, issue #772) — and may not have said the fall itself, while the row of the assembly still has the process that fell. */
-  get raised() { return this.servers.some(({ crash, justFell, pid }) => crash?.retryTry || justFell || pid); }
+  /** Whether its machine starts it again by itself after a fall (`SwitchState.retryOf`; it leaves down only what fell time after time, issue #772) — and may not
+   *  have said the fall itself, while the row of the assembly still has the process that fell. */
+  get raised() { return this.servers.some((server) => SwitchState.retryOf(server) || server.pid); }
 
   /** The assembly that fell, as its machine reports it; null — none says so. */
   get fallen() { return this.servers.find(({ phase }) => phase === "error") || null; }

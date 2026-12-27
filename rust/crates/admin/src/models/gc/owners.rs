@@ -62,7 +62,7 @@ impl<'found> Owners<'found> {
                 who.push(owner.clone());
             }
         }
-        let mut who = self.with_others(who, &ways);
+        let mut who = self.with_others(who, rel, &ways);
         let sought = Sought::of(rel);
         for (owner, texts) in &self.found.said {
             if !who.contains(owner) && texts.say_its_name(&sought) && self.found.shelf.is_told_by_name(rel) {
@@ -80,7 +80,7 @@ impl<'found> Owners<'found> {
     /// `config.json`, tells no model, though the library may hold one alone.
     pub fn of_folder(&self, rel: &str) -> Vec<String> {
         let shelf = &self.found.shelf;
-        let mut who = self.with_others(Vec::new(), &shelf.ways(rel));
+        let mut who = self.with_others(Vec::new(), rel, &shelf.ways(rel));
         let told = LazyCell::new(|| {
             let names = shelf.names_told_in(rel).into_iter().filter(|name| !WeightEndings::is_kept_aside(name));
             names.map(Sought::of).collect::<Vec<_>>()
@@ -105,12 +105,12 @@ impl<'found> Owners<'found> {
         in_a_field.chain(in_a_text.map(|(owner, _)| owner)).cloned().collect()
     }
 
-    /// `who`, and every other cell that names something at any of `ways`, the paths one file or folder goes by (`Shelf::ways`): a build may read it
+    /// `who`, and every other cell that names something at any of `ways`, the paths the file or folder `rel` goes by (`Shelf::ways`): a build may read it
     /// through a link (#768). In a field: what lies there, or a folder around it, which a cell reads whole —
     /// MiniCPM-o's build picks one file of ten, and its start takes their folder (#762). In a text (`BuildTexts`, #758) as much as in a field. A cell
     /// whose start nobody here reads names the folder of a file its texts say (`OwnStart`, #768), the folder a link they say leads to a file in, and where
     /// its model lies at the library's top, every file there.
-    fn with_others(&self, mut who: Vec<String>, ways: &[String]) -> Vec<String> {
+    fn with_others(&self, mut who: Vec<String>, rel: &str, ways: &[String]) -> Vec<String> {
         let at = |named: &str, rel: &str| StorePath::lies_in(named, rel) || StorePath::lies_in(rel, named);
         let there = |named: &str| ways.iter().any(|rel| at(named, rel));
         for owner in self.found.paths(self.for_good).filter(|(named, _)| there(named)).flat_map(|(_, who)| who) {
@@ -123,7 +123,7 @@ impl<'found> Owners<'found> {
             who.extend(loose);
         }
         let shelf = &self.found.shelf;
-        let gone = || Rc::new(ways.iter().map(|way| BuildTexts::plain(way)).collect());
+        let gone = || Rc::new(shelf.ways_here(rel).iter().map(|way| BuildTexts::plain(way)).collect());
         let rest = self.for_good.then(|| Rest { shelf: Rc::clone(shelf), gone: gone() });
         let sought: Vec<Sought> = ways.iter().map(|way| Sought::of(way).but_for(rest.clone())).collect();
         // Few builds ask for them.
@@ -199,7 +199,7 @@ impl ModelGc<'_> {
             Coerce::put(row, "referencedBy", json!(by));
             Coerce::put(row, "readBy", json!(read_by));
             if Coerce::truthy(row.get("kind")) {
-                let links: Vec<String> = found.shelf.ways(&rel).into_iter().skip(1).collect();
+                let links: Vec<String> = found.shelf.ways_here(&rel).into_iter().skip(1).collect();
                 Coerce::put(row, "linkedFrom", json!(links));
             }
         }
@@ -227,11 +227,8 @@ impl ModelGc<'_> {
 
     /// The libraries' rows with who names each of their models (`Owners::name_libraries`), out of one reading of the saved cells.
     pub fn name_libraries(&self, libraries: &mut [Value]) {
-        let mut shelf = Shelf::of(&self.app.models_dir());
-        for file in libraries.iter().filter_map(|library| library.get("files").and_then(Value::as_array)).flatten() {
-            let rel = Coerce::text(file.get("path"));
-            if Coerce::truthy(file.get("kind")) { shelf.add_folder(&rel) } else { shelf.add(&rel) }
-        }
-        Owners::of(&self.references_over(Rc::new(shelf))).name_libraries(libraries);
+        let rows = libraries.iter().filter_map(|library| library.get("files").and_then(Value::as_array)).flatten();
+        let shelf = Rc::new(self.shelf_of_rows(rows));
+        Owners::of(&self.references_over(shelf)).name_libraries(libraries);
     }
 }

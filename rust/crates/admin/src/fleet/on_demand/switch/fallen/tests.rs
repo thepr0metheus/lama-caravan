@@ -47,14 +47,15 @@ impl Stand {
     }
 }
 
-/// It stays down, and its machine writes the refusal behind the reason, in English and by numbers. The page of the group says what it fell of alone (#772).
+/// It stays down, and its machine writes the refusal behind the reason, in English. The page of the group says what it fell of alone (#772).
 #[test]
 fn one_its_group_keeps_down_is_said_by_what_it_fell_of() {
     let stand = Stand::measured_pair("back-words", 1_000.0);
     stand.next_fell(&[STANDS], 1_000, 40.0);
     let refused = CellOps::of(&stand.app).start_after_fall("hotel", NEXT);
     let down = refused["error"].as_str().unwrap();
-    assert!(down.contains(NEXT) && down.contains(&stand.group()), "the condition: {down}");
+    assert!(down.starts_with("the on-demand group GPU 0 has no place for sierra-b now"), "the condition: {down}");
+    assert!(!down.contains(NEXT) && !down.contains(&stand.group()), "the codes of the caravan stand on no page: {down}");
     let words = format!("{FELL} — not restarting it: {down}");
     let note = json!({"count": 1, "failedInRow": 1, "gaveUp": true, "reason": FELL, "refused": refused});
     stand.next_said(stand.said(&[STANDS], 1_000, 0, 40.0), &words, note);

@@ -977,9 +977,9 @@ PINS += [
         const read={...saved,config:{DEVICE:"CUDA0"}};
         const tab=new CellSettings({aliases:{data:null}}); tab.change=new BuildEdit(saved,read);
         tab.edit.now={...read,config:{DEVICE:"CUDA1"}};
-        const moved=tab.changedNames("c1");
+        const moved=new CellSettingsStep(tab,"c1").changedNames();
         tab.edit.now={...read,config:{...read.config,THREADS:"4"}};
-        return [moved,tab.changedNames("c1")];'''),
+        return [moved,new CellSettingsStep(tab,"c1").changedNames()];'''),
         [["DEVICE","Place · projector","Place · draft"],["THREADS"]], "The bar names the companion placements a save clears, only when it clears them."),
     pin("bar_order", flow('''const d = await Desk.at("c2"), said = []; d.tab_("all"); for (const [id, word] of [["flash-attention", "1"], ["batch", "512"], ["temperature", "0.5"], ["parallel", "3"], ["context", "65536"]]) { id === "flash-attention" ? d.word(id, word) : d.type(id, word); said.push(bar(d).words); } return [said, new CellSettingsStep(d.tab, "c2").inOrder(["a-gone", "batch", "context"])];'''),
         [[f"Not applied: {names}." for names in ("Flash attention", "Flash attention, Batch size", "Temperature, Flash attention, Batch size", "Parallel requests, Temperature, Flash attention and 1 more", "Context window, Parallel requests, Temperature and 2 more")], ["context", "batch", "a-gone"]],

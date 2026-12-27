@@ -152,12 +152,10 @@ impl BuildTexts {
         // From the folder a build goes to work in any word may be a path.
         let texts: Vec<String> = texts.into_iter().filter(|text| goes || may_name(text)).map(Self::plain).collect();
         let is_read = texts.iter().all(|text| text.matches(Self::UP).count() <= Self::STEPS);
-        let Some(unsaid) = is_read.then(|| Unsaid::of(&texts, goes_anywhere)).flatten() else {
+        let read = is_read.then(|| Some((Unsaid::of(&texts, goes_anywhere)?, Self::stepped(&texts, shelf)?))).flatten();
+        let Some((unsaid, said)) = read else {
             return Some(Self { said: String::new(), unsaid: Unsaid::default(), goes, unread: true, formats });
         };
-        let by_links: Vec<String> =
-            shelf.into_iter().flat_map(|shelf| texts.iter().flat_map(|text| Self::stepping_over_links(text, shelf))).collect();
-        let said = texts.into_iter().flat_map(Self::stepping_up).chain(by_links).collect::<Vec<_>>().join("\n");
         (!said.is_empty()).then_some(Self { said, unsaid, goes, unread: false, formats })
     }
 

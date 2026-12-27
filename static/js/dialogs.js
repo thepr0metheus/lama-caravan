@@ -41,16 +41,15 @@ const typedMatches = (value) => _must !== null && String(value).trim() === _must
 // are asked about, and a line beside the box that says why.
 class PromptGate {
   /** opts.needed: why the box may not go back empty, said beside it while it is. opts.check(value): what the caller says of the words before
-   *  the dialog settles — {ok: true} lets them go; {ok: false, words, detail} keeps the dialog open, the words beside the box until they
-   *  change and the detail in their hover (a rename's refusal: the server's own sentence, with the names it gives). opts.checking: what
-   *  stands there while the caller is asked. */
+   *  the dialog settles — {ok: true} lets them go; {ok: false, words} keeps the dialog open, the words beside the box until they change.
+   *  opts.checking: what stands there while the caller is asked. */
   constructor(opts) {
     this.needed = String(opts.needed || "");
     this.check = typeof opts.check === "function" ? opts.check : null;
     this.checking = String(opts.checking || "");
     this.asking = false;
     this.passed = null;
-    this.refused = { value: null, words: "", detail: "" };
+    this.refused = { value: null, words: "" };
   }
 
   /** The gate a prompt's options ask for, or null when they ask for none. */
@@ -68,13 +67,13 @@ class PromptGate {
     return !!this.check && this.passed !== value;
   }
 
-  /** What stands beside the box, its tone and its hover: the check under way, why the box cannot go back empty, the caller's refusal of
-   *  these words with its detail, or nothing. */
+  /** What stands beside the box and its tone: the check under way, why the box cannot go back empty, the caller's refusal of these words, or
+   *  nothing. */
   line(value) {
-    if (this.asking) return { words: this.checking, tone: "checking", detail: "" };
-    if (this.needed && !String(value).trim()) return { words: this.needed, tone: "needed", detail: "" };
-    if (this.refused.value === value && this.refused.words) return { words: this.refused.words, tone: "refused", detail: this.refused.detail };
-    return { words: "", tone: "", detail: "" };
+    if (this.asking) return { words: this.checking, tone: "checking" };
+    if (this.needed && !String(value).trim()) return { words: this.needed, tone: "needed" };
+    if (this.refused.value === value && this.refused.words) return { words: this.refused.words, tone: "refused" };
+    return { words: "", tone: "" };
   }
 }
 
@@ -84,14 +83,14 @@ function syncGate() {
   const why = $("confirmInputWhy");
   const input = $("confirmInput");
   if (!_gate) {
-    if (why) { why.hidden = true; why.textContent = ""; why.title = ""; }
+    if (why) { why.hidden = true; why.textContent = ""; }
     input.readOnly = false;
     return;
   }
   $("confirmDelete").disabled = _gate.holds(input.value);
   input.readOnly = _gate.asking;
   const line = _gate.line(input.value);
-  if (why) { why.textContent = line.words; why.hidden = !line.words; why.dataset.tone = line.tone; why.title = line.detail; }
+  if (why) { why.textContent = line.words; why.hidden = !line.words; why.dataset.tone = line.tone; }
 }
 
 // The caller asked about the box's words: the dialog settles when it lets them go, and stays open with its words when it does not. An answer
@@ -108,7 +107,7 @@ function askGate(value) {
       settleAppConfirm(true);
       return;
     }
-    gate.refused = { value, words: String(said?.words || ""), detail: String(said?.detail || "") };
+    gate.refused = { value, words: String(said?.words || "") };
     syncGate();
   };
   Promise.resolve().then(() => gate.check(value)).then(answered, (error) => answered({ ok: false, words: String(error?.message || error || "") }));

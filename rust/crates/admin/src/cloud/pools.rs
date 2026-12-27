@@ -168,7 +168,9 @@ impl<'app> PoolDesk<'app> {
             let name = stored.map_or_else(|| pool_id.to_string(), |pool| Coerce::text(pool.get("name")));
             return Err(StaleCopy::to_make_again(&format!("rows and settings of the pool {name}")));
         }
-        stored.cloned().ok_or_else(|| AppError::with_status(format!("unknown pool: {pool_id}"), 404))
+        stored.cloned().ok_or_else(|| {
+            AppError::with_status(format!("unknown pool: {pool_id}"), 404).said("poolGone", [] as [(&str, &str); 0])
+        })
     }
 
     /// A row as a refusal names it: its id, and what it is cabled to.

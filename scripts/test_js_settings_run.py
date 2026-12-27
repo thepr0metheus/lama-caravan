@@ -22,6 +22,8 @@ and the board is read as `refreshTopology` reads it: a reading sets out, lands, 
   * settings another hand saved before the form was filled are not what the process runs: brought back to them, the line stays;
   * a save that left the record as it was: nothing waits;
   * what is a setting: a field, a value, the engine ID; not an empty field, not the order, not the role words the controller lays on a record;
+  * what the answer of a save says of a restart is said at once, before the board has read the save (#787): a switch said «off» whose command has no word
+    for it leaves the line of the start as it was. An answer that says nothing of it leaves the page to its own comparison;
   * the last place that saved has the line: the train's save takes it from the settings, and theirs from the train;
   * an assembly the board does not name says nothing and breaks nothing.
 
@@ -91,12 +93,13 @@ class Box {
   reads() { this.land(TOPOLOGY_READINGS.setOut()); return this; }
   fill() { SettingsRun.filled(this.id, this.form()); return this; }
 
-  /** «Apply»: the controller keeps what the form sent, and the page hears its answer. The board's reading of it comes later (`reads`). */
-  apply(values = {}, fields = {}, engineId = this.record.engineId) {
+  /** «Apply»: the controller keeps what the form sent, and the page hears its answer, with what it says of a restart (`pending`). The board's reading of it
+   *  comes later (`reads`). */
+  apply(values = {}, fields = {}, engineId = this.record.engineId, ...pending) {
     const sent = this.form(values, fields, engineId);
     const { ENABLE_MLOCK, ...config } = sent.config;
     this.record = { slotConfig: { ...config, roleWords: { parallel: sent.values.parallel } }, slotValues: sent.values, engineId };
-    this.answer = SettingsRun.saved(this.id, sent);
+    this.answer = SettingsRun.saved(this.id, sent, sent, ...pending);
     return this;
   }
 
@@ -116,6 +119,32 @@ const comparison = new Box({...RUNS,restartPending:false}).fill();
 const sentBeforeSave = TOPOLOGY_READINGS.setOut(), earlier = comparison.row;
 comparison.apply({parallel:"2"});comparison.land(sentBeforeSave,earlier);
 says(comparison,LATER,"a comparison read before the save cannot undo it");
+
+// The answer of a save says whether the process waits for a restart (#787): a switch said «off» that has no word for it leaves the start's line as it was.
+const off = { "flash-attention": false }, tells = (pending) => ({ ...RUNS, restartPending: pending });
+let told = new Box(tells(false)).fill();
+const sentBefore = TOPOLOGY_READINGS.setOut(), asItWas = { ...told.row, restartPending: true };
+told.apply(off, {}, "E1", false);
+says(told, DONE, "the controller says the line of the start is as it was: nothing waits, before the board has read the save");
+assert.equal(told.answer, DONE, "and the hand that saved is told so");
+told.land(sentBefore, asItWas);
+says(told, DONE, "a reading that set out before the answer cannot undo it");
+says(told.reads(), DONE, "the board read the save, and says the same");
+told.apply({ parallel: "2" }, {}, "E1", true);
+says(told, LATER, "the next save changes the line");
+told.apply({ parallel: "1" }, {}, "E1", false);
+says(told, DONE, "and the one after brings it back");
+told = new Box(tells(true)).fill();
+told.apply({}, {}, "E1", true);
+says(told, LATER, "saved as it is over a process that waits already, and nobody here saw what that one runs: it waits still");
+for (const none of [undefined, null]) {
+  told = new Box().fill();
+  told.apply(off, {}, "E1", none);
+  says(told, LATER, `an answer that says nothing of a restart (${none}): the page weighs the settings itself`);
+}
+told = new Box(STANDS).fill();
+told.apply(off, {}, "E1", null);
+says(told, DONE, "an assembly that stands: saved, whatever was changed");
 let box = new Box();
 says(box, "", "nothing was saved here");
 says(box.fill(), "", "the form filled is no save");

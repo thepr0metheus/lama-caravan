@@ -369,7 +369,7 @@ function draw() {
   const unused = counts.unused;
   const unsaid = files.some((f) => f.referenced === null);
   idle.textContent = unused.n ? t("mdlUnusedLine", { n: String(unused.n), size: fmtGb(unused.size) })
-    : (place && !place.builtin) || unsaid ? "" : t("mdlUnusedNone");
+    : (place && !place.builtin) || unsaid || !files.length ? "" : t("mdlUnusedNone");
   idle.classList.toggle("warn", !!unused.n);
   // A button that would pick nothing is not offered.
   $("mdlSelectAll").hidden = !unused.n;
@@ -702,13 +702,13 @@ function paint(el, html) {
 
 // An empty list says why it is empty: a filter or a name that keeps nothing
 // (with the way back), a place that holds nothing, or a disk with nothing on
-// it at all.
+// it at all: no file lies there, of whatever format (#787).
 function emptyList(narrowed, place) {
   if (narrowed) {
     return `<div class="mdl-empty" data-t="models-filter-empty"><span>${escapeHtml(t("mdlFilterEmpty"))}</span>`
       + `<button class="mini-link" type="button" data-show-all data-t="models-filter-clear">${escapeHtml(t("mdlShowAll"))}</button></div>`;
   }
-  return `<p class="muted mdl-empty">${escapeHtml(t(place ? "storeEmpty" : "gcNoUnused"))}</p>`;
+  return `<p class="muted mdl-empty">${escapeHtml(t(place ? "storeEmpty" : "sysFreeEmpty"))}</p>`;
 }
 
 // The open branches the next drawing keeps. Narrowed, every kept branch opens

@@ -248,6 +248,67 @@ fn a_deleted_build_is_on_the_board_only_while_a_heard_machine_runs_it() {
     }
 }
 
+/// The rows the board has of the build: the machine each stands on, and its phase.
+fn rows_of(app: &App) -> Vec<(String, String)> {
+    let said = TopologyServer::of(app).state();
+    let rows = said["llamaServers"].as_array().unwrap().iter().filter(|row| row["cellId"] == ID);
+    rows.map(|row| (row["clientId"].as_str().unwrap().to_string(), row["phase"].as_str().unwrap().to_string())).collect()
+}
+
+/// A deleted build is told by its machine and its number together (#787). What the last report of another machine keeps of the same number, idle or older than
+/// the deletion, took the row of the machine that runs it off the board: nothing on a page said what holds its card.
+#[test]
+fn what_another_machine_says_of_a_deleted_build_does_not_hide_the_one_that_runs_it() {
+    let idle = || Some(json!({"running": false, "phase": "idle"}));
+    let failed = || Some(json!({"running": false, "phase": "error", "lastError": "no memory"}));
+    // How long ago a machine was heard, seconds.
+    let (just_now, long_ago) = (5, 181);
+    // Another deleted build. Each machine names it first, with a start that failed: it has no row, and hides none beside it.
+    let other = "c0d0e0f0a";
+    for (case, box_heard, twin, twin_heard, on_board) in [
+        ("the other one is silent, and named it running", just_now, Some(running()), long_ago, vec!["box"]),
+        ("the other one is silent, and named it idle", just_now, idle(), long_ago, vec!["box"]),
+        ("the other one is heard, and it stands there", just_now, idle(), just_now, vec!["box"]),
+        ("the other one is heard, and it failed there", just_now, failed(), just_now, vec!["box"]),
+        ("the other one names no build at all", just_now, None, just_now, vec!["box"]),
+        ("both run it", just_now, Some(running()), just_now, vec!["attic", "box"]),
+        ("negative: both are silent", long_ago, Some(running()), long_ago, vec![]),
+        ("negative: the one that ran it is silent, and it stands on the other", long_ago, idle(), just_now, vec![]),
+    ] {
+        // The machine that runs it stands first in the document, and last: a report that comes late moves neither.
+        for order in [["attic", "box"], ["box", "attic"]] {
+            let folder = TestFolder::new("deleted-runs-twin");
+            let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
+            board(&app, "http://127.0.0.1:1");
+            app.admin.saving(|doc| {
+                let mut topology = Topology::of(doc);
+                topology.drop_slot(ID);
+                topology.put_slot(other, json!({"id": other, "hostId": "box", "config": {}}));
+                topology.drop_slot(other);
+                topology.hosts().clear();
+                for name in order {
+                    let (heard, node) = if name == "box" { (box_heard, Some(running())) } else { (twin_heard, twin.clone()) };
+                    let mut host = report("http://127.0.0.1:1", ID, json!({}));
+                    match node {
+                        Some(node) => host["llamaNodes"][0].as_object_mut().unwrap().extend(node.as_object().unwrap().clone()),
+                        None => host["llamaNodes"] = json!([]),
+                    }
+                    let fell = json!({"id": other, "running": false, "phase": "error", "lastError": "no memory"});
+                    host["llamaNodes"].as_array_mut().unwrap().insert(0, fell);
+                    host["id"] = json!(name);
+                    host["ip"] = json!("127.0.0.1");
+                    host["lastSeen"] = json!(1_000 - heard);
+                    topology.hosts().insert(name.into(), host);
+                }
+            });
+            let mut rows = rows_of(&app);
+            rows.sort();
+            let expected: Vec<(String, String)> = on_board.iter().map(|name| (name.to_string(), "running".to_string())).collect();
+            assert_eq!(rows, expected, "{case}, in the order {order:?}");
+        }
+    }
+}
+
 /// A machine that does not end it is asked again, but not at each of its reports: once a minute, for as long as it names the build running.
 #[test]
 fn a_machine_that_goes_on_naming_it_is_asked_again_after_a_minute() {

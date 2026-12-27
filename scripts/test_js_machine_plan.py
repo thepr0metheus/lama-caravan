@@ -948,9 +948,9 @@ const keeps = (s) => s.cellId === "c22009";
       if (!kept || kept.question !== target.question || !await kept.verify() || writes.length) throw Error("enabled group: ordinary start");
       guard.current = null;
       guard.previewKey = null;
-      guard.preview(plan, { host }, target.where);
+      guard.preview(plan, { host });
       await guard.request;
-      if (guard.preview(plan, { host }, target.where)) throw Error("an enabled group must not mask Power");
+      if (guard.preview(plan, { host })) throw Error("an enabled group must not mask Power");
     }
     const stale = {
       group: g => g.id = "g2", state: g => g.on = !g.on, cards: g => g.cards = [0], gone: g => g.cells[0].gone = true,
@@ -983,6 +983,16 @@ const keeps = (s) => s.cellId === "c22009";
     if (await ungrouped.verify()) throw Error("joined during confirmation");
     const create = await guard.allow(plan, { makeOn: "box" });
     if (await create.verify()) throw Error("a match appeared, no duplicate");
+    // #787: whose group is off is said as the list says it, the build by its name and the group by its cards, and never by their codes.
+    for (const [cards, named] of [[[1], "GPU 1"], [[0, 1], "GPU 0, 1"]]) {
+      reset(false, cards);
+      Object.assign(answer.groups[0].cells, [{ cellId: "c2", name: "sierra-a" }, { cellId: "c1", name: "sierra-b" }]);
+      guard.previewKey = null;
+      guard.preview(plan, { host });
+      await guard.request;
+      const { words } = guard.preview(plan, { host });
+      if (words !== `sierra-b is in the on-demand group ${named}, which is off: switch the group on, and it puts its assemblies on its cards itself.`) throw Error("codes: " + words);
+    }
   }
   // The panel's buttons.
   const listeners = [];

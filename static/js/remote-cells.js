@@ -587,9 +587,10 @@ export class CellForm {
   }
 
   /** The editor's Apply (the Settings tab's foot). `confirmed`: the question Apply asks was answered by the button that called it, and is not asked
-   *  twice. `edit`: what the person changed of a saved build (build-edit.js); the form is saved whole without one. */
-  save({ confirmed = false, edit = null } = {}) {
-    return submitRemoteLlamaStart({ confirmed, edit });
+   *  twice. `edit`: what the person changed of a saved build (build-edit.js); the form is saved whole without one. `changed`: the words of a save refused, for
+   *  the build is saved otherwise since the form read it, of the record it was and the one it is. */
+  save({ confirmed = false, edit = null, changed = null } = {}) {
+    return submitRemoteLlamaStart({ confirmed, edit, changed });
   }
 
   /** The Apply of a build the controller could not restore (#651 step 5.5): the save the Settings tab holds for it, its condition `{ id, hostId,
@@ -665,7 +666,8 @@ export class CellForm {
     this.listeners[kind]?.push(fn);
   }
 
-  /** "filled" carries nothing; "saved" the record sent and the id of the build it was sent for; "moved" the host the editor came to and the one it left;
+  /** "filled" carries nothing; "saved" the record sent, the id of the build it was sent for and the record as the controller keeps it (null where its answer
+   *  did not say); "moved" the host the editor came to and the one it left;
    *  "answered" nothing: the question of a save is closed. */
   emit(kind, ...args) {
     for (const fn of this.listeners[kind] || []) fn(...args);
@@ -1491,8 +1493,9 @@ export const cellConfigChecked = (...said) => CellConfigCheck.of(...said);
  *  and the form holds it by that id from then on (CellForm.cellId). Neither carries a port: a cell's scout leases one at each
  *  start. The busy signal while the save is on its way is the tab's foot's (its buttons disabled, cell-settings.js `apply`).
  *  `edit`: what the person changed of a saved build (BuildEdit). Its record is read again after their word — between two readings of the board somebody else
- *  may have saved it —, and what is sent is that record with their change over it (#750). With none the form is saved whole. */
-export async function submitRemoteLlamaStart({ confirmed = false, recovery = null, edit = null } = {}) {
+ *  may have saved it —, and what is sent is that record with their change over it (#750). The record their words were typed over goes with it: where another
+ *  one is saved, the controller writes nothing, and `changed` says what differs in the two (#787). With no `edit` the form is saved whole. */
+export async function submitRemoteLlamaStart({ confirmed = false, recovery = null, edit = null, changed = null } = {}) {
   if (CELL_FORM.purging) { toast(t("topologyPurgeCacheBlocksStart")); return false; }
   // What is missing is said before anything is asked: "Apply?" and then
   // "select a model" was two dialogs for nothing (an empty model is what
@@ -1510,8 +1513,8 @@ export async function submitRemoteLlamaStart({ confirmed = false, recovery = nul
 
   let saved = false;
   const { cellId, hostId } = CELL_FORM.held;   // by an answer the form may hold another cell
+  const mine = whole ? null : edit.copy();     // what is typed from here on waits for the next Apply
   try {
-    const mine = whole ? null : edit.copy();   // what is typed from here on waits for the next Apply
     if (mine) {
       await refreshTopology();
       const record = BuildEdit.recorded(boardCell(cellId));
@@ -1530,13 +1533,14 @@ export async function submitRemoteLlamaStart({ confirmed = false, recovery = nul
         ...(engineId ? { engineId } : {}),
         // The values the form holds, as they are (#651 step 5): the controller keeps them and writes none of the fields from them.
         ...(values ? { values } : {}),
+        ...(mine?.kept ? { read: mine.kept } : {}),
       }),
     });
     // A new cell is held by the id the controller gave it: the next Apply saves it again rather than making another.
     if (!CELL_FORM.held.cellId && res?.cellId) CELL_FORM.held.cellId = String(res.cellId);
     // Saved is not applied: a running cell keeps the settings it started with (2026-10-17: a split mode picked on the running 70B, nothing
     // happened). The Settings tab says so for as long as it is so (settings-run.js); the short word is for a save nothing waits for.
-    BuildEdit.saySaved(res, !SettingsRun.saved(cellId, sent, whole ?? mine.reads(sent)));
+    BuildEdit.saySaved(res, !SettingsRun.saved(cellId, sent, whole ?? mine.reads(sent), res?.restartPending));
     // A cell this editor saves is the caravan's: a chip that hides the caravan's cells gives way, or a cell just made from a shelf's "+"
     // would be saved out of sight.
     CARD_FOLD.reveal(CELL_FORM.held.hostId, "caravan");
@@ -1546,10 +1550,13 @@ export async function submitRemoteLlamaStart({ confirmed = false, recovery = nul
     saved = true;
     // What the controller saved is no longer waiting for a recovery: the next filling says what the row says then.
     CELL_FORM.held.startRefusal = null;
-    CELL_FORM.emit("saved", sent, cellId);
+    CELL_FORM.emit("saved", sent, cellId, res?.saved || null);
   } catch (e) {
+    // Another hand saved the assembly, and the form had not read it (#787). It is read now, and what is changed in it is named by the words of this page.
+    const theirs = e?.data?.key === "buildChangedMeanwhile" && mine && changed ? await refreshTopology().then(() => BuildEdit.recorded(boardCell(cellId)), () => null) : null;
+    const differs = theirs && BuildEdit.any(BuildEdit.between(mine.kept, theirs));
     // A refusal that has a key (a build that changed, values that are missing) is said in the reader's language, as every page says one.
-    toast(e?.data?.key ? errorWords(e) : String(e));
+    toast(differs ? changed(mine.kept, theirs) : e?.data?.key ? errorWords(e) : String(e));
   }
   return saved;
 }

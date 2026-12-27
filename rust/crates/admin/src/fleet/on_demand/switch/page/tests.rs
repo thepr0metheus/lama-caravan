@@ -2135,7 +2135,8 @@ impl Page {
         let app = &page.stand.app;
         let fields = crate::domain::assembly::AssemblyFields::read(&app.runners).unwrap();
         let mut resident = app.admin.read(|doc| Topology::slots_in(doc).unwrap()[LONE].clone());
-        let pending = |slot: &Value| crate::fleet::server_cells::RunEngine::restart_pending(slot, &fields);
+        let pending =
+            |slot: &Value| app.admin.read(|doc| crate::fleet::server_cells::RunEngine::restart_pending(doc, &fields, slot));
         assert_eq!(pending(&resident), Some(false), "{case}");
         resident["config"]["MEMORY_CEILING_GB"] = json!("17");
         assert_eq!(pending(&resident), Some(true), "{case}");

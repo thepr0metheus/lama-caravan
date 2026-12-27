@@ -99,21 +99,6 @@ impl Restart {
             .said("engineRestartBusy", [("name", &self.name)])
     }
 
-    /// `why` as the strip and the conversation of the build say it. A refusal of the on-demand groups names the build and the group by their ids, which a person
-    /// reads nowhere else: here it is the name of the build and the cards of the group (#772).
-    pub(super) fn reason(&self, doc: &Document, mut why: AppError) -> Value {
-        for (param, word) in why.said.iter_mut().flat_map(|said| &mut said.params) {
-            if param == "cell" && *word == self.cell {
-                word.clone_from(&self.name);
-            } else if param == "group"
-                && let Some(cards) = OnDemandGroups::shown_as(doc, word)
-            {
-                *word = cards;
-            }
-        }
-        why.answer()
-    }
-
     pub(super) fn committed(&self) -> bool {
         matches!(self.phase, Phase::Stopping | Phase::Starting | Phase::Loading)
     }
@@ -151,7 +136,7 @@ impl Restart {
     }
 
     /// Whether `build`, put back while its machine was silent, runs on as it did, on the version it is put back on: nothing is owed to it then. A run first heard of
-    /// after that is of a start sent before it, for another version, though the report of it is taken for one of this (`RunEngine::follow`).
+    /// after that is of a start sent before it, for another version, though the report of it may be taken for one of this (`RunEngine::follow`).
     pub(super) fn never_left(&self, engine: &str, build: &BuildOn) -> bool {
         let put_back = self.after.filter(|_| self.phase == Phase::Stopping && self.stop_error.is_none());
         let heard = build.ran.as_ref().map(|run| run.at as f64);

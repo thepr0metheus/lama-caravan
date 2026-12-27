@@ -3,6 +3,11 @@
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test stops where it found something wrong")]
 
+#[path = "tests/line/tests.rs"]
+mod line;
+#[path = "tests/loaded/tests.rs"]
+mod loaded;
+
 use super::*;
 use crate::fleet::cell_talk::CellTalk;
 use crate::fleet::reports::FleetReads;
@@ -40,10 +45,20 @@ fn slot(app: &App) -> Value {
     app.admin.change(|doc| Topology::of(doc).slot(CELL))
 }
 
-/// What its last run began on, by its engine and version: the print of its settings beside them (`WEIGHS`) is read by what it is kept for.
+/// Whether the run of the build waits for a restart, by the document `doc`.
+fn waits_in(app: &App, doc: &Document) -> Option<bool> {
+    RunEngine::restart_pending(doc, &AssemblyFields::read(&app.runners).unwrap(), &doc["topology"]["serverSlots"][CELL])
+}
+
+fn waits(app: &App) -> Option<bool> {
+    app.admin.read(|doc| waits_in(app, doc))
+}
+
+/// What its last run began on, by its engine and version: the prints of its settings beside them (`WEIGHS`, `RunLine`) are read by what they are kept for.
 fn began(app: &App) -> Value {
     let mut run = slot(app)["runsOn"].clone();
     assert!(Coerce::take(&mut run, "weighs").is_some_and(|print| print.is_string()), "{run}");
+    assert!(Coerce::take(&mut run, "line").is_some(), "{run}");
     run
 }
 
@@ -130,8 +145,8 @@ fn a_run_keeps_the_engine_id_it_began_on_when_its_build_is_put_on_another() {
     assert_eq!(began(&app), on("E1", OLD, "0.8.0", 1_015), "a start on its way that got its process is one start");
 }
 
-/// A document of another day comes in the place of this one (#772): what was heard of the run goes with its build, while that is on the same machine. What that
-/// document says of the machine's other cells stays.
+/// A document of another day comes in the place of this one (#772, #787): what was heard of the run goes with its build, while that is on the same machine. What
+/// that document says of the machine's cells that are no build of its stays.
 #[test]
 fn a_run_goes_over_into_the_document_of_another_day_as_it_was_heard() {
     const OTHER: &str = "c9a1b2c3d";
@@ -149,23 +164,26 @@ fn a_run_goes_over_into_the_document_of_another_day_as_it_was_heard() {
     put_on(&app, "E1");
     heard(&app, measured(41, 95));
     let now = all();
+    let (nobody, owed) = (BTreeSet::new(), BTreeSet::from([("box".to_string(), CELL.to_string())]));
     let mut brought = day.clone();
-    RunEngine::stays(&mut brought, &now, "box", CELL);
-    let fields = AssemblyFields::read(&app.runners).unwrap();
-    assert_eq!(RunEngine::restart_pending(&brought["topology"]["serverSlots"][CELL], &fields), Some(true));
+    RunEngine::stay(&mut brought, &now, &nobody);
+    assert_eq!(waits_in(&app, &brought), Some(true));
     assert_eq!(run(&brought), (json!("0.8.0"), json!(95), Some(json!(41)), Some(json!(9))));
     assert_eq!(brought["topology"]["serverSlots"][CELL]["engineId"], "E2", "the build itself is the file's");
-    let mut stands = now.clone();
-    RunEngine::stays(&mut stands, &day, "box", CELL);
-    assert_eq!(RunEngine::restart_pending(&stands["topology"]["serverSlots"][CELL], &fields), None);
-    assert_eq!(run(&stands), (Value::Null, Value::Null, None, None), "one that ran on that day and stands now");
+    for (restarts, measured) in [(&nobody, json!(95)), (&owed, Value::Null)] {
+        let mut stands = now.clone();
+        RunEngine::stay(&mut stands, &day, restarts);
+        assert_eq!(waits_in(&app, &stands), None);
+        let why = "one that ran on that day and stands now: it took that with those settings, unless the caravan owes it a start";
+        assert_eq!(run(&stands), (Value::Null, measured, None, None), "{why}, {restarts:?}");
+    }
     let mut elsewhere = day.clone();
     elsewhere["topology"]["serverSlots"][CELL]["hostId"] = json!("far");
     let mut deleted = day.clone();
     deleted["topology"]["serverSlots"].as_object_mut().unwrap().shift_remove(CELL);
     for doc in [elsewhere, deleted] {
         let mut brought = doc.clone();
-        RunEngine::stays(&mut brought, &now, "box", CELL);
+        RunEngine::stay(&mut brought, &now, &owed);
         assert_eq!(brought, doc, "negative: the document has no such build on that machine");
     }
 }
@@ -259,8 +277,7 @@ fn a_run_on_a_row_before_is_not_measured_for_the_row_its_number_went_to() {
     });
     assert_eq!(given, "E1", "the condition of this pin: the number goes to 0.12.0");
     put_on(&app, "E1");
-    let fields = AssemblyFields::read(&app.runners).unwrap();
-    assert_eq!(RunEngine::restart_pending(&slot(&app), &fields), Some(true), "another row got E1");
+    assert_eq!(waits(&app), Some(true), "another row got E1");
     assert_eq!(states(&app), (json!("stale"), json!("stale")), "0.8.0 was measured, not 0.12.0");
     assert_eq!(RunMeasure::proved(&slot(&app)), Some(("sierra", "0.8.0")), "and is what the build is known to start on");
     clock.pass(5);
@@ -360,21 +377,21 @@ fn the_board_compares_the_saved_settings_with_the_start() {
 #[test]
 fn a_save_before_the_first_report_does_not_change_the_settings_launched() {
     let (_folder, app, _clock) = fleet("run-before-report");
-    let fields = AssemblyFields::read(&app.runners).unwrap();
     let launched = slot(&app);
     let running = || Some(json!({"running":true,"phase":"running","pid":81,"port":28908}));
+    let sent = RunEngine::of_sent(&app, &launched);
     put_on(&app, "E2");
     let moved = slot(&app);
-    RunEngine::accepted(&app, "box", CELL, &launched, &json!(28908));
+    RunEngine::accepted(&app, ("box", CELL), sent, &json!(28908));
     assert_eq!(slot(&app), moved, "the late reply left the changed build whole");
     heard(&app, running());
-    assert_eq!(RunEngine::restart_pending(&slot(&app), &fields), Some(true));
+    assert_eq!(waits(&app), Some(true));
     put_on(&app, "E1");
     heard(&app, running());
-    assert_eq!(RunEngine::restart_pending(&slot(&app), &fields), Some(false));
+    assert_eq!(waits(&app), Some(false));
     put_on(&app, "E2");
     heard(&app, up(83));
-    assert_eq!(RunEngine::restart_pending(&slot(&app), &fields), Some(false));
+    assert_eq!(waits(&app), Some(false));
 }
 
 /// Issue #787: the settings of a build were changed while it loaded, and what the run of the settings before took was kept as the measurement of the new
@@ -430,7 +447,7 @@ fn settings_saved_between_a_start_and_the_first_word_of_its_run_are_not_measured
         if late {
             heard(&app, leased(up(41).unwrap()));
         }
-        RunEngine::accepted(&app, "box", CELL, &sent, &json!(28908));
+        RunEngine::accepted(&app, ("box", CELL), RunEngine::of_sent(&app, &sent), &json!(28908));
         heard(&app, leased(measured(41, 1_040).unwrap()));
         assert_eq!(states(&app), (json!("stale"), json!("stale")), "the answer after the report: {late}");
         window(&app, "4096");
@@ -445,7 +462,7 @@ fn a_run_is_not_of_a_start_that_was_sent_to_another_place() {
     for (host, port) in [("box", 28909), ("far", 28908)] {
         let (_folder, app, _clock) = fleet(&format!("run-weighs-elsewhere-{host}"));
         window(&app, "4096");
-        RunEngine::accepted(&app, "box", CELL, &slot(&app), &json!(28908));
+        RunEngine::accepted(&app, ("box", CELL), RunEngine::of_sent(&app, &slot(&app)), &json!(28908));
         app.admin.saving(|doc| Coerce::put(Topology::of(doc).find_slot(CELL).unwrap(), "hostId", json!(host)));
         window(&app, "8192");
         let mut run = measured(41, 1_040).unwrap();
@@ -478,7 +495,7 @@ fn a_run_that_loads_keeps_its_settings_through_a_document_and_a_move() {
     let mut brought = all();
     window(&app, "4096");
     heard(&app, up(41));
-    RunEngine::stays(&mut brought, &all(), "box", CELL);
+    RunEngine::stay(&mut brought, &all(), &BTreeSet::new());
     app.admin.saving(|doc| *doc = brought);
     heard(&app, measured(41, 1_040));
     assert_eq!(states(&app), (json!("stale"), json!("stale")), "the settings of that day are not those it runs on");

@@ -779,6 +779,12 @@ fn start_blocks_unreviewed_adapter_checks_min_scout_and_allows_first_start_witho
     });
     let old_scout = ScoutStart::of(&app).payload(&body).unwrap_err();
     assert!(old_scout.message.contains("2.77.0"), "{}", old_scout.message);
+    let kept_old =
+        ScoutStart::of(&app).check_kept_start("box", &json!({"engineId": num, "config": {"RUNNER": "polystrata"}})).unwrap_err();
+    for said in [old_scout.answer(), kept_old.answer()] {
+        assert_eq!(said["key"], "startScoutOld", "a person reads it in the language of the page (#787): {said}");
+        assert_eq!(said["params"], json!({"host": "Box", "have": "2.76.0", "need": "2.77.0"}));
+    }
 
     // Upgrade scout to 2.77.0 -> payload succeeds with env, healthPath, adapterAssets, and NO blocking RAM reservation!
     app.admin.saving(|doc| {

@@ -67,6 +67,8 @@ pub struct ScoutCall<'app> {
     host_id: String,
     agent_url: String,
     checks: bool,
+    /// The moment of the controller's clock its every answer has to be here by (`ends_by`). `None`: each question waits as long as it says.
+    until: Option<f64>,
 }
 
 impl<'app> ScoutCall<'app> {
@@ -90,7 +92,12 @@ impl<'app> ScoutCall<'app> {
         if agent_url.is_empty() {
             return Err(AppError::new(format!("host {host_id} reported no scout address")));
         }
-        Ok(Self { app, host_id, agent_url, checks })
+        Ok(Self { app, host_id, agent_url, checks, until: None })
+    }
+
+    /// The same scout for whoever waits until `moment` and no longer: each question gets what is left of that time, and a second at least.
+    pub(super) fn ends_by(self, moment: f64) -> Self {
+        Self { until: Some(moment), ..self }
     }
 
     /// The scout's own words from an error's body; else the body; else the status.
@@ -126,6 +133,8 @@ impl<'app> ScoutCall<'app> {
 
     /// The one transport for a known machine, including reads and the identity question.
     fn ask(&self, path: &str, payload: Option<&Value>, timeout: u64) -> (Result<Value, HttpError>, bool) {
+        let left = |until: f64| (until - self.app.clock.monotonic()).min(timeout as f64).max(1.0) as u64;
+        let timeout = self.until.map_or(timeout, left);
         #[cfg(test)]
         {
             crate::tests::DocumentHeld::forbid("ScoutCall::ask");
@@ -168,7 +177,7 @@ impl<'app> ScoutCall<'app> {
     }
 
     /// The machine gave no answer. An identity check timed out or returned no usable id, and no order was sent; or the order itself got none, and may have run
-    /// all the same (`post_or_silent`, `post_keyed`).
+    /// all the same (`post_keyed`).
     pub(super) fn unanswered(error: &AppError) -> bool {
         error.said.as_ref().is_some_and(|said| said.key == Self::SILENT)
     }
@@ -361,11 +370,6 @@ impl<'app> ScoutCall<'app> {
     /// Asks the scout for something; a failure is a refusal a page has words for (`silent_or_refused`).
     pub fn read_or_silent(&self, path: &str, timeout: u64) -> Result<(Value, bool), AppError> {
         self.got(path, timeout, |failure| self.silent_or_refused(&failure))
-    }
-
-    /// Asks the scout to act; a failure is a refusal a page has words for (`silent_or_refused`).
-    pub fn post_or_silent(&self, path: &str, payload: &Value, timeout: u64) -> Result<Value, AppError> {
-        self.sent(path, payload, timeout, |failure| self.silent_or_refused(&failure))
     }
 
     /// The machine it stands on.

@@ -29,6 +29,9 @@ impl<'app> MachineDriver<'app> {
     const PACKAGES_TIMEOUT: u64 = 30;
     /// Each of the short questions: the install, and which machine answers.
     pub(crate) const JOB_TIMEOUT: u64 = 5;
+    /// How long a press may take, in seconds: its look at the machine and the order after it. The proxy before the browser waits a minute for the two together.
+    const PRESS_MOST: f64 = 55.0;
+    const UNCONFIRMED: &'static str = "driverInstallUnconfirmed";
     /// What a scout says of its install beside the lines, which are the answer of `job` alone.
     const JOB_FIELDS: [&'static str; 6] = ["running", "startedAt", "tag", "done", "rc", "error"];
 
@@ -136,9 +139,12 @@ impl<'app> MachineDriver<'app> {
         Ok(job)
     }
 
-    /// `version` of `package` installed as a job of the machine's: what a page offered and a person pressed, or nothing.
-    pub fn update(&self, package: &str, version: &str) -> Result<Value, AppError> {
-        self.offered(package, version)?.install().map(|begun| begun.job)
+    /// `version` of `package` installed as a job of the machine's: what a page offered and a person pressed, or nothing. The page hears of it within
+    /// `PRESS_MOST`, whatever the machine is busy with; the machine goes on without it.
+    pub fn update(self, package: &str, version: &str) -> Result<Value, AppError> {
+        let until = self.app.clock.monotonic() + Self::PRESS_MOST;
+        let pressed = Self { app: self.app, scout: self.scout.ends_by(until) };
+        pressed.offered(package, version)?.install().map(|begun| begun.job)
     }
 
     /// `version` of `package`, which the machine is still offered. It is looked at anew for that, so a version that moved on since the page looked is refused
@@ -204,6 +210,19 @@ impl<'app> MachineDriver<'app> {
         })
     }
 
+    /// The order to install left, and no answer to it came: the scout reads the packages before it says a word. The machine may be installing by now.
+    fn unconfirmed(&self) -> AppError {
+        let name = self.name();
+        let words =
+            format!("{name} has not confirmed the install: its driver may be installing already — look at it again in a minute");
+        AppError::with_status(words, 502).said(Self::UNCONFIRMED, [("host", name)])
+    }
+
+    /// Whether `refusal` is of an order that may have run all the same.
+    pub(super) fn is_unconfirmed(refusal: &AppError) -> bool {
+        refusal.said.as_ref().is_some_and(|said| said.key == Self::UNCONFIRMED)
+    }
+
     fn under_way(&self) -> AppError {
         let name = self.name();
         AppError::with_status(format!("{name} installs a driver already: wait for it to end"), 409)
@@ -226,7 +245,8 @@ impl StandingOffer<'_, '_> {
     pub(super) fn install(&self) -> Result<BegunInstall, AppError> {
         let driver = self.driver;
         let named = json!({"package": self.package});
-        let asked = driver.scout.post_or_silent("/api/host/driver/install", &named, MachineDriver::PACKAGES_TIMEOUT);
+        let most = MachineDriver::PACKAGES_TIMEOUT;
+        let asked = driver.scout.post_or_lost("/api/host/driver/install", &named, most, || driver.unconfirmed());
         driver.app.driver.forget();
         // The scout says 409 for one thing: an install it has begun already, whoever asked for it.
         let job = asked.map_err(|refused| if refused.status == 409 { driver.under_way() } else { refused })?;

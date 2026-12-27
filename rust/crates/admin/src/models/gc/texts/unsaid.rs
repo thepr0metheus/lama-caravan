@@ -29,7 +29,7 @@ impl Unsaid {
     /// The most letters kept of the texts with their steps taken. A path of a build that works in a folder nobody says may read on through every one behind it, so
     /// hundreds of such paths with steps up would fill the memory at every look at the library. No command says so many: its build needs every file, as one
     /// with more steps than are taken does (`BuildTexts::STEPS`).
-    const ROOM: usize = 8 << 20;
+    pub(super) const ROOM: usize = 8 << 20;
     /// The most letters a file's or a folder's name has: Linux takes 255 bytes, macOS as many letters. A text may hold pages of words, and any of them may begin
     /// a path.
     const NAME: usize = 255;
@@ -84,7 +84,7 @@ impl Unsaid {
     }
 
     /// The folders `text` goes to work in, as a shell is told them (#768): `cd $SHELF`, `cd /mnt/models`.
-    fn goes_to(text: &str) -> impl Iterator<Item = &str> {
+    pub(super) fn goes_to(text: &str) -> impl Iterator<Item = &str> {
         let ends = |mark: char| mark.is_whitespace() || ";&|<>".contains(mark);
         text.match_indices(Self::GOES).filter_map(move |(at, goes)| {
             let (before, path) = (text.split_at(at).0, text.split_at(at + goes.len()).1);
@@ -105,6 +105,19 @@ impl Unsaid {
             let folder = path.trim_matches(['"', '\'']).trim_end_matches('/').rsplit('/').next();
             folder.is_some_and(|folder| folder == ".." || folder.contains(Spot::filled))
         })
+    }
+
+    /// Whether `place`, a folder a build goes to work in, may be `folder` of a library (#787): `/mnt/models/oak` and `$SHELF/oak` may be `oak`. Its last folders are
+    /// those of that path, up to one nobody says, or to the first where it is said from a place of its own.
+    pub(super) fn may_be(place: &str, folder: &str) -> bool {
+        let mut said = place.trim_end_matches('/').rsplit('/');
+        for name in folder.rsplit('/') {
+            let there = said.next();
+            if there != Some(name) {
+                return there.is_none_or(|there| there == ".." || there.contains(Spot::filled));
+            }
+        }
+        true
     }
 
     /// Where a path may begin with no folder said before it: at every word that is no flag. A folder of one name, `serve Talk-2B`, is said as any value is, and

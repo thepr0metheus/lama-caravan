@@ -15,7 +15,7 @@
 //! start runs it (`ScoutStart::command_part`), the board says it (`savedCommand`), and the line block shows it.
 
 use crate::app::App;
-use crate::config::args::{ArgPaths, LlamaArgs, LlamaServicePart, ModelHeaders};
+use crate::config::args::{ArgPaths, LlamaServicePart, ModelHeaders};
 use crate::config::builder::{AppHeaders, CellCommand, FoundFiles};
 use crate::config::shown::ShownLine;
 use crate::config::text::ConfigText;
@@ -26,6 +26,7 @@ use crate::domain::aliases::{
 use crate::domain::build_fields::BuildFields;
 use crate::domain::build_fields::Field;
 use crate::domain::engine_ids::EngineIds;
+use crate::domain::runner::Runner;
 use crate::fleet::launch::{LaunchScript, PreviewWords};
 use crate::models::locator::Locations;
 use rules::{AppError, ShellWord};
@@ -119,6 +120,30 @@ impl<'app> BuildLine<'app> {
         Ok(LineAliases::of(records))
     }
 
+    /// What `runner` itself says in the line of build `config` with `values` on engine ID `engine_id`: the words of its service part, the files and the port by
+    /// their marks, and the variables its engine's line sets. Nothing is read off a disk, and the document may be held by whoever asks.
+    pub(crate) fn service_words(
+        runner: &dyn Runner,
+        config: &BuildFields,
+        values: &BuildValues,
+        engine_id: &str,
+        roles: &AliasRoles,
+    ) -> Result<Vec<String>, AppError> {
+        let mut merged = ConfigText::merged(config);
+        roles.lay(&mut merged, values, engine_id);
+        let part = if runner.row().llama_config {
+            LlamaServicePart::new(&merged, &roles.words_of(values, engine_id), &runner.own_switches()).part(&CellCommand::marks())
+        } else {
+            runner.command_service(&merged)?.part()?
+        };
+        let said = match part.own {
+            OwnPlace::Last(_) => Vec::new(),
+            OwnPlace::Said { own, after } => own.into_iter().chain(after).collect(),
+        };
+        let words = part.head.into_iter().chain(part.tail).chain(said).flat_map(|unit| unit.words);
+        Ok(words.chain(LaunchScript::env_words(&runner.start_env(&merged)?)).collect())
+    }
+
     /// The line on this controller's machine of build `config` with `values` on engine ID `engine_id`: its files where this machine finds
     /// them, its local files too. The binary is not in it: the line of a command (`command_line`) names its program in its service part.
     pub fn local(
@@ -158,15 +183,7 @@ impl<'app> BuildLine<'app> {
         over_network: bool,
         header_path: &str,
     ) -> Result<LaunchWords, AppError> {
-        let paths = ArgPaths {
-            model: CellCommand::MODEL_MARK,
-            mmproj: CellCommand::PROJECTOR_MARK,
-            spec: CellCommand::DRAFT_MARK,
-            local_paths: false,
-            over_network,
-            header_path,
-            port: LlamaArgs::LEASED_PORT,
-        };
+        let paths = ArgPaths { over_network, header_path, ..CellCommand::marks() };
         self.words(config, values, engine_id, aliases, &paths)
     }
 

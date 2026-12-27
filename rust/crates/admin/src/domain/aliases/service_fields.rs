@@ -49,6 +49,13 @@ impl ServiceFields {
         Some(Self::kept(line.runner().row(), Vec::new(), own))
     }
 
+    /// Of the fields of the builds on values of engine ID `row`, of `runner`, those a start reads beside the words of its service part
+    /// (`Runner::service_fields`): its files and its cards, what the caravan computes a word by, its own words, and the caravan's.
+    pub(crate) fn beside(row: &EngineIdRow, runner: &dyn Runner) -> Vec<&'static str> {
+        let own = OwnLine::of(row, runner).map_or_else(|| runner.takes_extra_args(), |line| line.takes_own_words());
+        Self::kept(runner.row(), Vec::new(), own.then_some(OwnWords::FIELD))
+    }
+
     fn kept(row: &RunnerRow, service: Vec<&'static str>, own: Option<&'static str>) -> Vec<&'static str> {
         let cards = row.cards_by.and_then(CardsBy::named_in).map(|cards| cards.field());
         let every = row

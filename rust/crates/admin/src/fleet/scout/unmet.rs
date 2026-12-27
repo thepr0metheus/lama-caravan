@@ -1,8 +1,10 @@
-//! An order to a machine that was not done: the words for a page, and whether the machine is silent (#768).
+//! An order to a machine that was not done, or got no answer: the words for a page, and whether the machine is silent (#768).
 
-use super::UnderWay;
+use super::{ScoutCall, UnderWay};
 use plumbing::http_client::HttpError;
 use rules::{AppError, KeptCopies};
+use serde_json::Value;
+use std::io::ErrorKind;
 
 /// What was asked of a machine, and not done.
 #[derive(Debug)]
@@ -34,5 +36,25 @@ impl From<AppError> for Unmet {
     /// A refusal that is no machine's silence: this controller's own, or the machine's answer.
     fn from(refusal: AppError) -> Self {
         Self { refusal, silent: false }
+    }
+}
+
+impl ScoutCall<'_> {
+    /// The connection was never made.
+    const NOT_REACHED: [ErrorKind; 3] = [ErrorKind::ConnectionRefused, ErrorKind::HostUnreachable, ErrorKind::NetworkUnreachable];
+
+    /// Asks the scout to act; a failure is a refusal a page has words for (`silent_or_refused`). An order that left and got no answer may have run all the
+    /// same: `lost` says that. Only a machine that took no connection has not heard it.
+    pub fn post_or_lost(
+        &self,
+        path: &str,
+        payload: &Value,
+        timeout: u64,
+        lost: impl FnOnce() -> AppError,
+    ) -> Result<Value, AppError> {
+        self.sent(path, payload, timeout, |failure| match &failure {
+            HttpError::Io(error) if failure.is_silence() && !Self::NOT_REACHED.contains(&error.kind()) => lost(),
+            _ => self.silent_or_refused(&failure),
+        })
     }
 }

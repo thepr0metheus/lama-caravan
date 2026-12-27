@@ -680,6 +680,66 @@ fn a_model_read_through_a_link_to_one_file_takes_both_folders() {
     }
 }
 
+/// The link may be one of a library elsewhere (#787): what the program finds beside the link's file is the build's, on this disk and in the library.
+#[test]
+fn a_model_read_through_a_link_of_a_library_takes_the_folder_it_leads_to() {
+    let (folder, app) = library("own-line-link-away", LINE);
+    let files = [MODEL, BESIDE[0], ELSEWHERE[2], "hazel/near.gguf"].map(str::to_string);
+    let root = folder.path.join("lib-a");
+    std::fs::create_dir_all(root.join("hazel")).unwrap();
+    std::os::unix::fs::symlink(format!("../{MODEL}"), root.join("hazel/one.gguf")).unwrap();
+    libraries(&app, &folder, &[("lib-a", &files)]);
+    let of_library = || {
+        let mut rows = StoreRegistry::of(&app).library_files(false, true);
+        ModelGc::of(&app).name_libraries(&mut rows);
+        let rows = rows[0]["files"].as_array().unwrap().iter().filter(|row| row["referencedBy"] == json!(["box:c1"]));
+        rows.map(|row| row["path"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    for config in [
+        json!({"RUNNER": "seer", "MODEL_FILE": "hazel/one.gguf"}),
+        json!({"RUNNER": "seer", "EXTRA_ARGS": "-m /mnt/models/hazel/one.gguf -x 1"}),
+    ] {
+        own_build(&app, config.clone());
+        assert_eq!(needed(&app), whole(), "{config}");
+        assert_eq!(of_library(), [MODEL, BESIDE[0], "hazel/near.gguf", "hazel/one.gguf"], "{config}");
+    }
+    // The link lies beside another model of its folder: its file goes with it, and what lies beside that file is nobody's.
+    own_build(&app, json!({"RUNNER": "seer", "MODEL_FILE": "hazel/two.gguf"}));
+    assert_eq!(needed(&app), [MODEL], "a link beside the model");
+    assert_eq!(of_library(), [MODEL, "hazel/near.gguf", "hazel/one.gguf"], "a link beside the model");
+}
+
+/// A move takes a model's neighbour to a library, or the model from beside it (#787). Which place the machine reads the model in nobody here knows: the neighbour is
+/// the build's wherever it lies at its path, and a deletion does not take it for a file nobody needs.
+#[test]
+fn a_neighbour_of_the_model_is_the_build_s_wherever_a_move_left_it() {
+    let (folder, app) = library("own-line-moved", LINE);
+    own_build(&app, json!({"RUNNER": "seer", "MODEL_FILE": MODEL}));
+    let all = whole();
+    let of_library = || -> BTreeMap<String, bool> {
+        let mut rows = StoreRegistry::of(&app).library_files(false, true);
+        ModelGc::of(&app).name_libraries(&mut rows);
+        let rows = rows[0]["files"].as_array().unwrap().iter();
+        rows.map(|row| (row["path"].as_str().unwrap().to_string(), row["referencedBy"] == json!(["box:c1"]))).collect()
+    };
+    let there =
+        |files: &[(&str, bool)]| -> BTreeMap<String, bool> { files.iter().map(|(rel, its)| (rel.to_string(), *its)).collect() };
+    let away = |rel: &str| std::fs::remove_file(app.models_dir().join(rel)).unwrap();
+    away(BESIDE[0]);
+    away(ELSEWHERE[1]);
+    libraries(&app, &folder, &[("lib-a", &[BESIDE[0], ELSEWHERE[1]].map(str::to_string))]);
+    let mut held = vec![(ELSEWHERE[1], false), (BESIDE[0], true)];
+    assert_eq!(of_library(), there(&held), "a file of another folder, and the neighbour");
+    assert_eq!(needed(&app), all.iter().filter(|rel| *rel != BESIDE[0]).cloned().collect::<Vec<_>>());
+    away(MODEL);
+    libraries(&app, &folder, &[("lib-a", &[MODEL.to_string()])]);
+    held.push((MODEL, true));
+    assert_eq!(of_library(), there(&held), "and the model itself");
+    let left: Vec<String> = all.into_iter().filter(|rel| rel != BESIDE[0] && rel != MODEL).collect();
+    assert_eq!(needed(&app), left, "the model is gone from here, and what lay beside it stays the build's");
+    assert_eq!(refused(&app, json!([BESIDE[1]])).map(|said| said.0), Some(409));
+}
+
 /// A link to a file is one word of many: a program is handed it by a path from its own folder, by a pattern, or by its name after a `cd`. A folder of links,
 /// said to its end, is a model of its own, and what lies beside the files of others is not the build's.
 #[test]

@@ -9,8 +9,9 @@ sent, and a reading of the board says what it keeps. Every request is compared w
   * a projector and a draft taken away — here or by somebody else — do not come back into their lists, whatever draws the lists again, and are not weighed;
   * one change, one word of the record: an assembly on values, one on fields, a field of the second half, an erased one, the cache switch, the engine ID,
     another model with what a pick writes; the train's place of the projector stays with the rest;
-  * the record is read again after the person's «OK», and somebody else's words saved a moment before stay in it; read in vain, or the assembly gone,
-    nothing is sent and what was typed waits;
+  * the record is read again after the person's «OK»; read in vain, or the assembly gone, nothing is sent and what was typed waits;
+  * a save names the record the person's words were typed over (#787). Another one is saved by then, the form not having read it: nothing is written, what
+    changed is named as the page names it, the typed words stay, and the second «Apply» writes them over it and leaves the rest of it;
   * the rules of a save (`cellConfigChecked`) look at what is sent, not at the form;
   * somebody else's number comes into the open tab by itself, with no filling of the form; what the person typed stays, and «Now saved» is said under it;
     «Discard» gives the numbers saved now; a model somebody else changed fills the form again, and the person's words are put back;
@@ -32,7 +33,8 @@ from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from test_js_remote_cells import KEPT_FORM, PREAMBLE, STUBS, en  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-WORDS = {key: en(key) for key in ("savedAfterRestart", "cwDirtyRunning", "bvSavedNow", "bvSavedNone", "bvSavedOther", "buildRecoveryChanged", "saved", "cacheModelsTitle", "bvOn", "bvOff")}
+WORDS = {key: en(key) for key in ("savedAfterRestart", "cwDirtyRunning", "bvSavedNow", "bvSavedNone", "bvSavedOther", "buildRecoveryChanged", "buildChangedMeanwhile", "cwDirtyMore", "bvEngineId", "bvOntoValues",
+                                    "pathNodePlace", "partProjector", "partDraft", "saved", "cacheModelsTitle", "bvOn", "bvOff")}
 
 PROBE = PREAMBLE + KEPT_FORM + r"""
 import assert from "node:assert/strict";
@@ -66,10 +68,11 @@ const MODELS = [{ kind: "model", path: "m/a.gguf", sizeGb: 1, suggestedMmproj: "
 const VALUES = { config: { RUNNER: "llama-server", MODEL_FILE: "m/a.gguf", MMPROJ_FILE: "m/p.gguf", OFFLOAD_MMPROJ: "1", DEVICE: "CUDA1,CUDA0", N_GPU_LAYERS: "999", CHAT_TEMPLATE_FILE: null,
   trainLayout: { projector: 0 } }, values: { wave: "8192", experts: "30", slots: "2" }, engineId: "E1", cacheModels: true };
 const FIELDS = { config: { RUNNER: "llama-server", MODEL_FILE: "m/a.gguf", CTX_SIZE: "8192" }, values: null, engineId: "", cacheModels: false };
+const sorted = (one) => (one && typeof one === "object" && !Array.isArray(one) ? Object.fromEntries(Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, word]) => [key, sorted(word)])) : one);
 const but = (record, { config = {}, values = {}, ...rest } = {}) => ({ ...record, config: { ...record.config, ...config }, values: record.values && { ...record.values, ...values }, ...rest });
 
 /** The page of one saved assembly, open on its settings; `hands` does what the person and the others do. Two pages share nothing. */
-const page = (record, hands, { models = MODELS, run = {}, gpus = [] } = {}) => reset() || __kept(record.config, { models, story: async (fake) => {
+const page = (record, hands, { models = MODELS, run = {}, gpus = [], answers = { saved: true } } = {}) => reset() || __kept(record.config, { models, story: async (fake) => {
   const kept = { now: clone(record) };                                     // what the controller keeps
   const row = () => ({ isSlot: true, clientId: "h1", cellId: "c22031", port: null, phase: "running", pid: 41, startedAt: 1000, model: "a", ...run, slotConfig: clone(kept.now.config),
     slotValues: clone(kept.now.values), engineId: kept.now.engineId, cacheModels: kept.now.cacheModels });
@@ -108,19 +111,26 @@ const page = (record, hands, { models = MODELS, run = {}, gpus = [] } = {}) => r
   const order = [];
   globalThis.__stubReturns["dialogs.appConfirm"] = async () => { order.push("asked"); return true; };
   globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { order.push("read"); reads(); };
-  const sent = [];
+  const sent = [], seen = [];                                             // the requests the controller took, and what the page said it had read with each request
   globalThis.__fetchReply[SAVE] = ({ body }) => {
-    const { cellId, ...said } = JSON.parse(body);
-    order.push("sent"); sent.push(said); assert.equal(cellId, "c22031");
-    // The controller keeps the config and the values as they are sent, and an engine ID it is not sent stays.
-    kept.now = { config: said.config, values: said.values ?? kept.now.values, engineId: said.engineId ?? kept.now.engineId, cacheModels: said.cacheModels === true };
-    return { ok: true, cellId };
+    const { cellId, read, ...said } = JSON.parse(body);
+    seen.push(read); assert.equal(cellId, "c22031");
+    // The rule of the controller (server_cells/opened.rs, #787): a record that is not the one the page read is written over by nobody.
+    if (read && JSON.stringify(sorted(read)) !== JSON.stringify(sorted(kept.now))) {
+      order.push("refused");
+      return { __status: 409, error: "changed", key: "buildChangedMeanwhile", params: { fields: "as the controller names it" } };
+    }
+    order.push("sent"); sent.push(said);
+    // The controller keeps the config and the values as they are sent, and an engine ID it is not sent stays. A lock said off is no word of its own.
+    const { ENABLE_MLOCK, ...config } = said.config;
+    kept.now = { config: ENABLE_MLOCK === "0" ? config : said.config, values: said.values ?? kept.now.values, engineId: said.engineId ?? kept.now.engineId, cacheModels: said.cacheModels === true };
+    return { ok: true, cellId, ...(answers.saved && { saved: clone(kept.now) }) };
   };
   const set = (field, word) => { rc.CELL_FORM.set(field, word); tab.sync(doc); };
   const foot = () => slot.innerHTML.replace(/<button.*?<\/button>/g, "").replace(/<[^>]*>/g, "").trim();
   const toast = () => { const el = fake("toast"), said = el.innerHTML || el.textContent; Object.assign(el, { innerHTML: "", textContent: "" }); return said; };
   assert.equal(await tab.open("c22031", doc), true);
-  return hands({ tab, doc, fake, kept, reads, row, sent, order, set, foot, toast, filled, lines, keys, apply: () => tab.apply(doc), html: () => tab.html("c22031"),
+  return hands({ tab, doc, fake, kept, reads, row, sent, seen, order, set, foot, toast, filled, lines, keys, apply: () => tab.apply(doc), html: () => tab.html("c22031"),
     value: (id) => rc.CELL_FORM.valuesNow()?.[id] ?? null, others: (change) => { kept.now = but(kept.now, change); } });
 } });
 /** «Apply» of one change over `record`: the record the controller keeps after it. */
@@ -132,6 +142,9 @@ const applied = (record, change, options) => page(record, async (all) => {
   const { engineId = "", values = null, ...rest } = all.sent[0];
   return { ...rest, engineId, values };
 }, options);
+/** Whether `words` stand in the row of alias `id`. */
+const NOTE = (words) => words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const saysUnder = (html, id, words) => new RegExp(`data-cw-alias="${id}"(?:(?!data-cw-alias=)[\\s\\S])*${NOTE(words)}`).test(html);
 const COVER = { config: { RUNNER: "llama-server", MODEL_FILE: "m/a.gguf" }, values: { wave: "8192" }, engineId: "E1", cacheModels: false };
 const [STRATA, PRISM] = ["strata", "prism"].map((id) => JSON.parse(readFileSync(process.env.JS_ROOT + "/../../contract/controller.json", "utf8")).runners.find((row) => row.id === id));
 
@@ -228,13 +241,73 @@ eq(await applied(VALUES, ({ tab, doc }) => tab.takeId("E2", doc)), { ...VALUES, 
 eq(await applied(VALUES, ({ fake }) => { fake("tr-THREADS").value = "6"; }), but(VALUES, { config: { THREADS: "6" } }), "a field written with no word to the page is read again at «Apply»");
 
 // ── read again after «OK» ──
-eq(await page(VALUES, async ({ tab, doc, others, apply, sent, order, value, foot, fake }) => {
+eq(await page(VALUES, async ({ tab, doc, apply, sent, seen, order, foot }) => {
   tab.setValue("experts", "31", doc);
-  others({ values: { wave: "2048" }, config: { THREADS: "12", trainLayout: { projector: 1 } } });
-  const ok = await apply();
-  return [ok, order, sent, value("wave"), fake("tr-THREADS").value, tab.pending(), foot()];
-}), [true, ["asked", "read", "sent", "read"], [{ ...but(VALUES, { values: { wave: "2048", experts: "31" }, config: { THREADS: "12", trainLayout: { projector: 1 } } }) }], "2048", "12", false, W.savedAfterRestart],
-  "saved by somebody else a moment before: the board is read after «OK», their number and place stay beside the person's, and the tab shows them");
+  return [await apply(), order, sent, seen, tab.pending(), foot()];
+}), [true, ["asked", "read", "sent", "read"], [but(VALUES, { values: { experts: "31" } })], [VALUES], false, W.savedAfterRestart],
+  "«Apply» says, beside what it writes, which record the person's words were typed over");
+// Somebody else saved the assembly, and the form has not read it yet (#787). Nothing is written over a record nobody here has seen.
+const CHANGED = (names) => W.buildChangedMeanwhile.replace("{fields}", names);
+eq(await page(VALUES, async ({ tab, doc, others, apply, sent, seen, order, value, foot, fake, kept, toast, html }) => {
+  tab.setValue("wave", "4096", doc);
+  others({ values: { wave: "2048" } });
+  const theirs = clone(kept.now), first = [await apply(), kept.now, sent.length, toast()];
+  const stands = [value("wave"), saysUnder(html(), "wave", W.bvSavedNow.replace("{v}", "2048")), foot().includes("The wave"), tab.pending(), tab.busy];
+  const second = [await apply(), kept.now, toast(), order];
+  return [first.map((one) => (one === theirs ? "theirs" : one)), theirs, stands, second, seen];
+}), [[false, but(VALUES, { values: { wave: "2048" } }), 0, CHANGED("The wave")], but(VALUES, { values: { wave: "2048" } }), ["4096", true, true, true, false],
+  [true, but(VALUES, { values: { wave: "4096" } }), "", ["asked", "read", "refused", "read", "asked", "read", "sent", "read"]], [VALUES, but(VALUES, { values: { wave: "2048" } })]],
+  "one number changed in two tabs, and this one had not read the other's: the first «Apply» writes nothing, names the number and leaves the typed one in its place; the second writes it over");
+eq(await page(VALUES, async ({ tab, doc, others, apply, sent, value, foot, fake, toast }) => {
+  tab.setValue("experts", "31", doc);
+  others({ values: { wave: "2048" }, config: { THREADS: "12", trainLayout: { projector: 1 } }, cacheModels: false, engineId: "E2" });
+  const first = [await apply(), sent.length, toast(), value("wave"), fake("tr-THREADS").value, value("experts"), rc.CELL_FORM.engineId()];
+  return [first, await apply(), sent, tab.pending(), foot()];
+}), [[false, 0, CHANGED(`${W.bvEngineId} E2, The wave, THREADS ${W.cwDirtyMore.replace("{n}", "2")}`), "2048", "12", "31", "E2"], true,
+  [{ ...but(VALUES, { values: { wave: "2048", experts: "31" }, config: { THREADS: "12", trainLayout: { projector: 1 } } }), engineId: "E2", cacheModels: false }], false, W.savedAfterRestart],
+  "saved by somebody else a moment before: their words are named, the first of them, and come into the form; the second «Apply» leaves every one of them beside the person's");
+for (const [change, names] of [[{ config: { trainLayout: { projector: 1 } } }, `${W.pathNodePlace} · ${W.partProjector}`], [{ config: { trainLayout: { projector: 0, draft: 1 } } }, `${W.pathNodePlace} · ${W.partDraft}`],
+  [{ cacheModels: false }, W.cacheModelsTitle], [{ config: { trainLayout: undefined } }, `${W.pathNodePlace} · ${W.partProjector}`], [{ values: { gone: "1" } }, "gone"]])
+  eq(await page(VALUES, async ({ tab, doc, others, apply, sent, toast }) => {
+    tab.setValue("experts", "31", doc); others(change);
+    return [await apply(), sent.length, toast(), await apply(), sent.length];
+  }), [false, 0, CHANGED(names), true, 1], `what somebody else changed is called as the page calls it: ${names}`);
+eq(await page(FIELDS, async ({ set, others, apply, sent, toast, fake }) => {
+  set("THREADS", "8"); others({ config: { THREADS: "12" } });
+  return [await apply(), sent.length, toast(), fake("tr-THREADS").value, await apply(), sent[0].config.THREADS];
+}), [false, 0, CHANGED("THREADS"), "8", true, "8"], "an assembly on fields: the same");
+eq(await page(FIELDS, async ({ set, kept, apply, sent, toast }) => {
+  set("THREADS", "8"); kept.now = { ...kept.now, values: {}, engineId: "E1" };
+  return [await apply(), sent.length, toast()];
+}), [false, 0, CHANGED(`${W.bvEngineId} E1, ${W.bvOntoValues}`)], "somebody else put it onto values, and no number is said yet: that is what is named");
+eq(await page(VALUES, async ({ tab, doc, kept, apply, sent, toast, value }) => {
+  tab.setValue("wave", "4096", doc);
+  const read = globalThis.__stubReturns["topology-render.refreshTopology"];
+  // The other tab's «Apply» lands between this page's reading and its request.
+  globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { await read(); if (!kept.other) { kept.other = true; kept.now = but(kept.now, { values: { wave: "2048" } }); } };
+  const first = [await apply(), sent.length, toast(), value("wave")];
+  return [first, await apply(), sent[0].values.wave];
+}), [[false, 0, CHANGED("The wave"), "4096"], true, "4096"], "saved by the other tab after this one had read the record anew: the controller refuses, and the page reads and says what changed");
+eq(await page(VALUES, async ({ tab, doc, others, apply, sent, toast, value, order }) => {
+  tab.setValue("wave", "4096", doc);
+  others({ values: { wave: "2048" } });
+  const read = globalThis.__stubReturns["topology-render.refreshTopology"];
+  globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { if (order.includes("refused")) throw new Error("no answer"); order.push("read"); };   // no reading brings their record
+  const first = [await apply(), sent.length, toast(), value("wave"), tab.pending()];
+  globalThis.__stubReturns["topology-render.refreshTopology"] = read;
+  await read();
+  return [first, await apply(), sent[0].values.wave];
+}), [[false, 0, CHANGED("as the controller names it"), "4096", true], true, "4096"], "the page cannot read what changed: it says what the controller named, and what was typed waits");
+for (const said of [true, false]) {
+  eq(await page(but(VALUES, { config: { ENABLE_MLOCK: "0" } }), async ({ tab, doc, apply, sent, seen, kept, toast }) => {
+    globalThis.__stubReturns["topology-render.refreshTopology"] = async () => {};       // no reading lands between the two
+    tab.setValue("wave", "4096", doc); const first = await apply(), after = clone(kept.now);
+    tab.setValue("wave", "5000", doc);
+    return [first, await apply(), sent.map((one) => one.values.wave), JSON.stringify(seen[1]) === JSON.stringify(said ? after : undefined), toast()];
+  }, { answers: { saved: said } }), [true, true, ["4096", "5000"], true, ""], said
+    ? "applied twice in a row, before the board has read the first: the controller said what it kept, which is not word by word what was sent, and it is that record the second goes by"
+    : "an answer that does not say what was kept: the second «Apply» names no record it has not read, and is taken as before");
+}
 eq(await page(VALUES, async ({ tab, doc, apply, sent, value, foot }) => {
   tab.setValue("wave", "4096", doc);
   const read = globalThis.__stubReturns["topology-render.refreshTopology"];
@@ -274,8 +347,6 @@ eq(await page(VALUES, async ({ tab, doc, others, reads, value, fake, foot, fille
     [config.THREADS, config.trainLayout, host, id, values.wave]];
 }), ["2048", "12", "CUDA0", false, false, "", 1, true, ["12", { projector: 0 }, "h1", "E1", "2048"]],
   "saved by another tab: the number, the field and the switch come into the open tab, it has nothing to apply, the form is filled no second time, and the line is asked of the new record");
-const NOTE = (words) => words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const saysUnder = (html, id, words) => new RegExp(`data-cw-alias="${id}"(?:(?!data-cw-alias=)[\\s\\S])*${NOTE(words)}`).test(html);
 eq(await page(VALUES, async ({ tab, doc, others, reads, value, foot, html, apply, sent }) => {
   tab.setValue("wave", "4096", doc); tab.setValue("slots", "3", doc);
   others({ values: { wave: "2048", experts: "24" } });

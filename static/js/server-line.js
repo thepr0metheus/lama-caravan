@@ -14,6 +14,7 @@ import { CellSlots } from "./cell-slots.js";
 import { CellSpeed } from "./cell-speed.js";
 import { modelsByPath } from "./form.js";
 import { t } from "./i18n.js";
+import { SwitchState } from "./launch-switch-state.js";
 import { runnerRegistry, usesLlamaConfig } from "./llama-edit.js";
 import { CellFit, MachineMap } from "./machine-head.js";
 import { CardShare, runnerDeviceCaps, ServedModel } from "./memory.js";
@@ -212,8 +213,8 @@ export class ServerLine {
       crash ? { tone: "bad", title: t("cellCrashedChip", { count: String(crash.count) }),
                 detail: t("cwCrashDetail", { at: String(crash.at || "?"), reason: String(crash.reason || "?") }),
                 hint: CellError.stillDown(crash), raw: CellError.lines(crash.tail) } : null,
-      // Issue #162: what the scout means to do next — which start, and how soon. Said while it is owed; nothing owed is nothing said.
-      retryWait ? { tone: "bad", title: t("cwLogRetry"), detail: t("launchRetryTry", { n: String(retryWait.try) }) } : null,
+      // Issue #162: what the scout means to do next, and which start that is once it said so. Said while it is owed; nothing owed is nothing said.
+      retryWait ? { tone: "bad", title: t("cwLogRetry"), detail: SwitchState.tryWords(retryWait) } : null,
     ].filter(Boolean);
     // A chat cell is asked in text from the Talk tab (cell-chat.js): its runner answers text-chat and its job is a chat. Until
     // 2026-11-08 llama.cpp's own page stood beside it, a link to the port the run leased: a cell listens on its machine's loopback

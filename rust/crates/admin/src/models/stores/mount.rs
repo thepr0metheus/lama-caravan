@@ -92,8 +92,8 @@ pub struct StoreStatus {
 
 impl StoreStatus {
     pub(super) const LOW_SPACE_BYTES: f64 = 50.0 * 1_073_741_824.0;
-    pub(super) const MEASURED: [&'static str; 10] =
-        ["free", "total", "files", "bytes", "folders", "more", "entries", "entriesMore", "dirs", "dirsMore"];
+    pub(super) const MEASURED: [&'static str; 11] =
+        ["free", "total", "files", "bytes", "folders", "more", "entries", "entriesMore", "dirs", "dirsMore", Self::LINKS];
 
     pub(super) fn new(state: &'static str, detail: impl Into<String>, checked_at: i64) -> Self {
         Self { state, detail: detail.into(), checked_at, measured: Map::new() }

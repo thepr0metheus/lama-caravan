@@ -144,6 +144,56 @@ fn a_file_of_another_kind_and_a_wrong_passphrase_are_said_by_a_key() {
     }
 }
 
+/// So do the rest of them (#787): a file of a format of another day, and one a part of which nobody can take. A person cannot mend a part, and hears that
+/// nothing was loaded.
+#[test]
+fn a_file_of_another_format_and_a_damaged_one_are_said_by_a_key() {
+    let (folder, app) = caravan("settings-said-damaged");
+    let desk = SettingsBundle::of(&app);
+    let before = everything(&folder.path);
+    let of = |format: Value| json!({"kind": SettingsBundle::KIND, "format": format, "files": {}});
+    let mut unsaid = of(json!(1));
+    Coerce::take(&mut unsaid, "format");
+    let reads = SettingsBundle::FORMAT;
+    let other = |said: &str, shown: &str| {
+        let words = format!("settings format {said} — this controller reads format {reads}");
+        json!({"error": words, "key": "settingsOtherFormat", "params": {"format": shown, "reads": reads.to_string()}})
+    };
+    let damaged = |words: &str| json!({"error": words, "key": "settingsBrokenFile", "params": {}});
+    let database =
+        |content: String| bundle(json!({"controller-config": launch(), "auth-db": {"kind": "base64", "content": content}}));
+    for (what, file, said) in [
+        ("no file at all", json!("a text"), json!({"error": "not a settings file", "key": "settingsForeignFile", "params": {}})),
+        ("a format to come", of(json!(9)), other("9", "9")),
+        ("a format that is a text", of(json!("1")), other("'1'", "'1'")),
+        ("no format", unsaid, other("None", "—")),
+        ("an empty format", of(Value::Null), other("None", "—")),
+        (
+            "files that are a list",
+            json!({"kind": SettingsBundle::KIND, "format": reads, "files": []}),
+            damaged("settings file has no files section"),
+        ),
+        (
+            "the second of its parts",
+            bundle(json!({"controller-config": launch(), "admin-state": part(json!([]))})),
+            damaged("admin-state in this settings file is not a JSON object"),
+        ),
+        (
+            "accounts that are no code",
+            database("no base64 %".to_string()),
+            damaged("the accounts database in this settings file is not base64"),
+        ),
+        ("accounts that are no database", database(Base64Std::encode(b"no database")), damaged("not a SQLite file")),
+    ] {
+        assert_eq!(desk.apply(&file, "").unwrap_err().answer(), said, "{what}");
+        // A look opens no accounts: whether they read is the load's to find out, before its first write.
+        if !what.starts_with("accounts") {
+            assert_eq!(desk.preview_import(&file).unwrap_err().answer(), said, "{what}: the look says it already");
+        }
+        assert!(everything(&folder.path) == before, "{what}: something was written");
+    }
+}
+
 /// A file made without secrets has a mark in the place of each. The caravan puts back those it holds; the others stay empty, and the answer names them
 /// as the export did.
 #[test]

@@ -205,22 +205,23 @@ PINS = [
                m.RenameWords.of({ ok: false, code: "source-glacier", error: "the store it lies in is glacier" }, vars),
                m.RenameWords.of({ ok: false, code: "no-random", error: "the system gives no random bytes" }, vars),
                m.RenameWords.of({ ok: false }, vars), m.RenameWords.of(null, vars),
-               ...["own-words", "by-link", "whole-folder"].map((code) => m.RenameWords.of({ ok: false, code, error: "x", cells: ["box:c3f9a02b1", "gpu:c0aa11bb2"] }, vars)),
-               m.RenameWords.of({ ok: false, code: "own-words", error: "x", cells: ["box:c3f9a02b1", "gpu:c0aa11bb2"] }, vars, NAME)]; })()""",
+               ...["own-words", "by-link", "whole-folder", "in-use"].map((code) => m.RenameWords.of({ ok: false, code, error: "x", cells: ["box:c3f9a02b1", "gpu:c0aa11bb2"] }, vars)),
+               ...["own-words", "in-use"].map((code) => m.RenameWords.of({ ok: false, code, error: "x", cells: ["box:c3f9a02b1", "gpu:c0aa11bb2"] }, vars, NAME))]; })()""",
      json.dumps([[en("mdlRenameNoOtherModel", model="M"), EN["mdlRenameNoHubCache"], EN["mdlRenameNoSplitPart"], EN["mdlRenameNoOtherStore"],
-                  EN["mdlRenameNoNameTaken"], EN["mdlRenameNoBusy"], EN["mdlRenameNoInUse"], en("mdlRenameNoEnding", ending=".gguf"),
+                  EN["mdlRenameNoNameTaken"], EN["mdlRenameNoBusy"], en("mdlRenameNoInUse", names=""), en("mdlRenameNoEnding", ending=".gguf"),
                   EN["mdlRenameNoBadPath"], EN["mdlRenameNoIntoItself"], EN["mdlRenameNoSame"], EN["mdlRenameNoLink"], EN["mdlRenameNoUnknown"],
                   en("mdlRenameNoSource", place="NAS"), EN["mdlRenameNoTablePath"]],
                  en("mdlRenameNoSourceState", place="NAS", state=EN["storeStateNotMounted"]),
                  en("mdlRenameNoSourceState", place="NAS", state=EN["storeStateUnknown"]),
                  "the system gives no random bytes", "?", "?",
-                 *(en(key, names="box:c3f9a02b1, gpu:c0aa11bb2") for key in ("mdlRenameNoOwnWords", "mdlRenameNoByLink", "mdlRenameNoWholeFolder")),
-                 en("mdlRenameNoOwnWords", names="day (Studio), gpu:c0aa11bb2")], ensure_ascii=False),
+                 *(en(key, names="box:c3f9a02b1, gpu:c0aa11bb2") for key in ("mdlRenameNoOwnWords", "mdlRenameNoByLink", "mdlRenameNoWholeFolder", "mdlRenameNoInUse")),
+                 *(en(key, names="day (Studio), gpu:c0aa11bb2") for key in ("mdlRenameNoOwnWords", "mdlRenameNoInUse"))], ensure_ascii=False),
      "отказ сервера — словами по коду, а не кодом: папка модели, кэш хаба, часть модели, другое место, путь занят, занят переносом или загрузкой (один код busy), "
      "читает сборка, окончание, плохой путь, внутрь себя, уже здесь, ссылка, ничего нет, место не читается, папка таблицы моделей пакета (table-path, #437); "
      "место не годится сейчас — со словом его состояния "
      "(незнакомое состояние — «не отвечает», не «в порядке»); незнакомый код — словами сервера как есть, не выброшен; ни кода, ни слов — «?»; "
-     "путь стоит в тексте сборки (own-words, #758), сборка находит его по ссылке (by-link, #768) или берёт всю его папку (whole-folder, #768) — отказ называет эти сборки"),
+     "путь стоит в тексте сборки (own-words, #758), сборка находит его по ссылке (by-link, #768) или берёт всю его папку (whole-folder, #768), "
+     "работающая сборка его читает (in-use, #787) — отказ называет эти сборки, как их называет список"),
     ("the_question_says_what_was_and_what_follows", '',
      r"""(() => { const copies = { holders: [{ name: "Box", online: true, n: 2 }, { name: "Gpu", online: false, n: 1 }], unsure: [{ name: "Old" }] };
        const folder = m.RenameQuestion.text({ place: "NAS", folder: true, facts: { count: 2, bytes: 7 * GB, named: ["box:c3f9a02b1", "gpu:c0aa11bb2"], read: false }, model: "M", ending: "", copies });
@@ -279,10 +280,10 @@ PINS = [
        return [job, w.seen.checks, s.calls.map((c) => c.body.as)]; })()""",
      json.dumps([{"id": "mv-r2"},
                  [{"ok": False, "words": EN["mdlRenameNoSame"]},
-                  {"ok": False, "words": EN["mdlRenameNoIntoItself"], "detail": "M/a/Q4 cannot go inside itself: M/a/Q4/x"},
-                  {"ok": False, "words": EN["mdlRenameNoNameTaken"], "detail": "M/a/Q8 is taken: M/a/Q8/y.gguf is there"}, {"ok": True}],
+                  {"ok": False, "words": EN["mdlRenameNoIntoItself"]}, {"ok": False, "words": EN["mdlRenameNoNameTaken"]}, {"ok": True}],
                  ["M/a/Q4/x", "M/a/Q8", "M/a/Q5"]], ensure_ascii=False),
-     "отказ остаётся в окне словами: тот же путь — сказано сразу, без запроса; сервер отказал — словами по коду, его собственная фраза — в подсказке строки; "
+     "отказ остаётся в окне словами: тот же путь — сказано сразу, без запроса; сервер отказал — словами по коду, а его собственной английской фразы окно не "
+     "получает (#787: она стояла в подсказке строки и называла сборку «машина:номер»); "
      "следующий путь уходит снова, и принятый закрывает окно"),
     ("a_file_keeps_its_ending_before_any_request", '',
      r"""await (async () => { const w = windowOf(["M/a/Q4/x", "M/a/Q4/x.GGUF", "M/a/Q4/y.gguf"]); const s = sender({ "/api/model-stores/move": { ok: true, job: { id: "mv-r3" } } });

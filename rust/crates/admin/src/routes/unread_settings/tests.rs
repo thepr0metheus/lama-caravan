@@ -184,6 +184,23 @@ fn the_repaired_file_and_a_restart_bring_everything_back() {
     assert_ne!(stand.asked("/api/model-notes", note).0, 409, "and nothing is forbidden any more");
 }
 
+/// A load that brings no file is an answer of 200, as every refusal of a load is, and has the key of its words (#787).
+#[test]
+fn a_load_that_brings_no_file_is_said_by_a_key() {
+    let stand = Stand::new("unread-no-file");
+    let said = json!({"ok": false, "error": "no settings bundle in the request", "key": "settingsNoBundle", "params": {}});
+    for body in [
+        json!({}),
+        json!({"dryRun": true}),
+        json!({"bundle": null}),
+        json!({"bundle": "a text"}),
+        json!({"bundle": [], "dryRun": true}),
+    ] {
+        assert_eq!(stand.asked("/api/settings/import", body.clone()), (200, said.clone()), "{body}");
+    }
+    stand.untouched("after a load of nothing");
+}
+
 #[test]
 fn a_loaded_settings_file_lifts_the_refusals_and_keeps_the_file_that_did_not_read() {
     let stand = Stand::new("unread-loaded");
@@ -389,8 +406,9 @@ fn a_refused_load_says_the_key_of_its_words() {
     let said = json!({"ok": false, "error": "engineMoves.sierra.hidden in this settings file does not read",
                       "key": "settingsMovesUnread", "params": {"place": "engineMoves.sierra.hidden"}});
     assert_eq!((stand.load(&broken, true), stand.load(&broken, false)), (said.clone(), said));
-    let wrong = json!({"ok": false, "error": "admin-state in this settings file is not a JSON object"});
-    assert_eq!(stand.load(&part(json!([])), true), wrong, "negative: one that has no words of the page yet");
+    let wrong = json!({"ok": false, "error": "admin-state in this settings file is not a JSON object", "key": "settingsBrokenFile", "params": {}});
+    assert_eq!(stand.load(&part(json!([])), true), wrong, "a part nobody can take has its words too (#787)");
+    assert_eq!(stand.load(&part(json!({})), true).get("key"), None, "negative: a file that is taken is refused by nobody");
 }
 
 /// "No such build" makes a scout forget the start it keeps. A controller that does not answer leaves it the last word it heard.

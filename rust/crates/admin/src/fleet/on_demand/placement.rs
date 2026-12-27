@@ -104,8 +104,8 @@ impl Fixed {
 pub struct Mover {
     /// Both physical boards required by a single start, in model order.
     pub pair: Option<[u32; 2]>,
-    /// Its cell's id.
-    pub cell: String,
+    /// What a person knows it by (`GroupRules::name`): the refusals say it.
+    name: String,
     /// The one card its settings land on; none where they land on several, on none, or do not say.
     pub set_card: Option<u32>,
     /// The one card its group put it on last (`OnDemandGroups::put_card`).
@@ -167,8 +167,8 @@ impl CardMiss {
 /// kept apart.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CardFit {
-    /// Its cell's id.
-    cell: String,
+    /// What a person knows it by.
+    name: String,
     /// Why it is not moved off the card of its settings; none for one moved by its last run.
     fixed: Option<Fixed>,
     /// The card of its settings, for one not moved.
@@ -215,19 +215,19 @@ impl CardFit {
         if !self.takes.is_empty() {
             return None;
         }
-        let cell = &self.cell;
+        let name = &self.name;
         if self.group.len() == 2 && self.fixed == Some(Fixed::Cards) && !self.misses.is_empty() {
             let names = self.misses.iter().map(|(card, why)| why.words(*card)).collect::<Vec<_>>().join(", ");
-            return Some(format!("{cell} needs a compatible pair: {names} unavailable or incompatible"));
+            return Some(format!("{name} needs a compatible pair: {names} unavailable or incompatible"));
         }
         if let Some(fixed) = &self.fixed {
             let why = fixed.words();
             return Some(match self.set_card {
                 Some(card) => format!(
-                    "{cell} runs on GPU {card} by its settings, which is no card of the group ({}), and is not moved: {why}",
+                    "{name} runs on GPU {card} by its settings, which is no card of the group ({}), and is not moved: {why}",
                     OnDemandGroup::words_of(&self.group)
                 ),
-                None => format!("{cell} is not moved, and its settings name no one card of the group: {why}"),
+                None => format!("{name} is not moved, and its settings name no one card of the group: {why}"),
             });
         }
         let cards: Vec<String> = self.misses.iter().map(|(card, miss)| miss.words(*card)).collect();
@@ -235,7 +235,7 @@ impl CardFit {
         // absent-ok: `need_mib` is none only for one not moved, said above.
         let need = self.need_mib.unwrap_or_default();
         Some(format!(
-            "{cell} needs {:.1} GiB of a card as its last run held, and no card of the group takes it: {}{fp4}",
+            "{name} needs {:.1} GiB of a card as its last run held, and no card of the group takes it: {}{fp4}",
             need / 1024.0,
             cards.join(", ")
         ))
@@ -266,7 +266,7 @@ impl Mover {
     /// group its machine names, of a said size its last run's card memory fits, of the RTX 50 series for NVFP4.
     pub fn fit(&self, rooms: &[CardRoom], group_cards: &[u32]) -> CardFit {
         let mut fit = CardFit {
-            cell: self.cell.clone(),
+            name: self.name.clone(),
             fixed: self.fixed.clone(),
             set_card: self.set_card,
             need_mib: None,
@@ -353,7 +353,8 @@ impl GroupRules<'_, '_> {
             Some(_) if card_mib.is_none() || last_card.is_none() => Some(Fixed::Unsaid),
             Some(_) => None,
         };
-        let model = format!("{} {}", crate::fleet::machine_cells::SlotModel::path(self.app, slot), self.name(cell, slot));
+        let name = self.name(cell, slot);
+        let model = format!("{} {name}", crate::fleet::machine_cells::SlotModel::path(self.app, slot));
         let fp4 = model.to_ascii_uppercase().contains("NVFP4");
         // The model name may require an extra check. It never proves the installed build or the GPU order.
         let pack_supported = (pair.is_some() && crate::fleet::ram_plan::CellRamPlan::basalt_weighs(runner.row())).then(|| {
@@ -362,7 +363,7 @@ impl GroupRules<'_, '_> {
             })
         });
         let put_card = OnDemandGroups::put_card(slot);
-        Mover { pair, cell: cell.to_string(), set_card, put_card, fixed, card_mib, last_card, fp4, pack_supported }
+        Mover { pair, name, set_card, put_card, fixed, card_mib, last_card, fp4, pack_supported }
     }
 }
 
@@ -409,7 +410,7 @@ mod tests {
     fn mover(card_mib: f64, last_card: u32) -> Mover {
         Mover {
             pair: None,
-            cell: "c0a1b2c3d".to_string(),
+            name: "sierra-a".to_string(),
             set_card: Some(1),
             put_card: None,
             fixed: None,
@@ -474,7 +475,7 @@ mod tests {
         assert_eq!(
             mover(31_000.0, 1).choose(&rooms(), &[0], &free(&[0])),
             Choice::Refused(
-                "c0a1b2c3d needs 30.3 GiB of a card as its last run held, and no card of the group takes it: GPU 0 24.0 GiB"
+                "sierra-a needs 30.3 GiB of a card as its last run held, and no card of the group takes it: GPU 0 24.0 GiB"
                     .to_string()
             )
         );
@@ -552,7 +553,7 @@ mod tests {
         assert_eq!(
             fixed.choose(&rooms(), &[0], &free(&[0])),
             Choice::Refused(
-                "c0a1b2c3d runs on GPU 1 by its settings, which is no card of the group (GPU 0), and is not moved: its last run was not measured as it stands"
+                "sierra-a runs on GPU 1 by its settings, which is no card of the group (GPU 0), and is not moved: its last run was not measured as it stands"
                     .to_string()
             )
         );

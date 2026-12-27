@@ -638,7 +638,17 @@ PINS = [
      json.dumps([[f"{EN['gcConfirmCells'].replace('{names}', 'day (Studio) and night (Bay)')} {EN['gcConfirmCellsRunning']}", en("mdlRenameCells", names="night (Bay)"),
                   en("mdlRenameNoOwnWords", names="night (Bay)")], ["box:c1", "gpu:c2"], {"box:c1": "day (Studio)", "gpu:c2": "night (Bay)"}], ensure_ascii=False),
      "те же имена в вопросе до удаления, в вопросе до переименования и в отказе переименовать (issue #772); запрос на удаление шлёт отметки; слова о том, что последовало за переименованием, берут имена из того же ответа"),
-    ("tree_empty", '', 'await (async () => { await boot([]); return [tree().includes("Nothing unused"), F().mdlDelete.disabled, F().mdlPicked.textContent, document.body.dataset.tState]; })()', '[true,true,"","ready"]', "пустой каталог — подсказка, удаление выключено, страница ready"),
+    ("tree_empty", '', 'await (async () => { await boot([]); return [tree().includes(EN.sysFreeEmpty), /GGUF|assembl/i.test(tree()), F().mdlDelete.disabled, F().mdlPicked.textContent, document.body.dataset.tState]; })()', '[true,false,true,"","ready"]',
+     "пустой диск говорит, что моделей на нём нет; negative: ни слова о GGUF и о сборках — до #787 он говорил, что каждый GGUF упомянут в сборке; удаление выключено, страница ready"),
+    ("an_empty_disk_does_not_say_that_all_its_models_are_used",
+     'globalThis.__fetchReply["/api/model-stores/files"] = { ok: true, libraries: [{ id: "lib-a", name: "NAS", state: "ok", more: 0, files: [{ path: "moved/X/Q4/x.gguf", size: 2 ** 30, ageDays: 9 }] }] };',
+     r"""await (async () => { await boot([]); const away = [tree().includes("x.gguf") || tree().includes('data-branch="moved"'), F().mdlUnused.textContent];
+       globalThis.__fetchReply["/api/model-stores/files"] = { ok: true, libraries: [] }; await boot([]); const none = F().mdlUnused.textContent;
+       await boot([{ path: "a/b/c/d.gguf", sizeBytes: 2 ** 30, ageDays: 1, referenced: true, referencedBy: ["x"], readBy: ["x"] }]);
+       return [away, none, F().mdlUnused.textContent]; })()""",
+     json.dumps([[True, ""], "", EN["mdlUnusedNone"]], ensure_ascii=False),
+     "на диске нет ни одной модели: строка над списком молчит, и когда модели держит одна библиотека (#787) — раньше она говорила «Все модели используются» над словами "
+     "«моделей нет»; negative: модель есть и занята — строка говорит это как прежде"),
     ("refresh_not_ok_and_throw", '', 'await (async () => { globalThis.__fetchReply["/api/models/unused"] = { ok: false, error: "no such dir" }; for (const fn of docListeners.DOMContentLoaded) await fn(); await settle(); const a = [tree().includes("no such dir"), document.body.dataset.tState]; globalThis.__fetchReply["/api/models/unused"] = { __status: 500, error: "boom" }; for (const fn of docListeners.DOMContentLoaded) await fn(); await settle(); return [...a, tree().includes("boom"), document.body.dataset.tState]; })()',
      '[true,"error",true,"error"]', "negative: ok:false и исключение — текст в дереве и состояние error (страница честно говорит, что не загрузилась)"),
     ("picked_counter", '', 'await (async () => { await boot(); globalThis.__boxes = [box("a", 2 ** 30, true), box("b", 3 * 2 ** 30, true), box("c", 2 ** 30, false)]; F().mdlTree.listeners.change[0](); return [F().mdlPicked.textContent, F().mdlDelete.disabled]; })()', '["2 · 4.00 GB",false]', "счётчик выбранного: число и объём отмеченных; кнопка удаления включена"),
@@ -894,15 +904,15 @@ PINS = [
        F().mdlTree.listeners.click[0]({ target: { closest: (s) => (s === "[data-show-all]" ? {} : null) } });
        const back = [F().mdlSearch.value, tree().includes(">qwen-q8.gguf</code>"), filterOf("used").includes('aria-pressed="false"')];
        await boot([]); const disk = tree();
-       return [...empty, ...back, disk.includes(EN.gcNoUnused), disk.includes("models-filter-empty")]; })()""",
+       return [...empty, ...back, disk.includes(EN.sysFreeEmpty), disk.includes("models-filter-empty")]; })()""",
      '[true,true,true,false,"",true,true,true,false]',
      "фильтр и имя, под которые ничего не подошло, говорят это и дают дорогу назад: «Показать всё» снимает и фильтр, и имя, место остаётся; "
-     "negative: пустой диск без фильтра — прежнее «ничего не лежит без дела», а не «под фильтр ничего не подошло»"),
+     "negative: пустой диск без фильтра говорит, что моделей на нём нет (#787), а не «под фильтр ничего не подошло»"),
     ("an_empty_place_says_it_holds_nothing",
      'panel(); globalThis.__fetchReply["/api/model-stores/files"] = { ok: true, libraries: [] };',
-     r"""await (async () => { await boot(); place("lib-a"); const h = tree(); return [h.includes(EN.storeEmpty), h.includes(EN.mdlFilterEmpty), h.includes(EN.gcNoUnused), F().mdlUnused.textContent, F().mdlSelectAll.hidden]; })()""",
+     r"""await (async () => { await boot(); place("lib-a"); const h = tree(); return [h.includes(EN.storeEmpty), h.includes(EN.mdlFilterEmpty), h.includes(EN.sysFreeEmpty), F().mdlUnused.textContent, F().mdlSelectAll.hidden]; })()""",
      '[true,false,false,"",true]',
-     "место, в котором ничего нет, говорит «моделей пока нет», а не про фильтр и не про неиспользуемые; строка «не используются» в библиотеке "
+     "место, в котором ничего нет, говорит «моделей пока нет», а не про фильтр и не про этот диск; строка «не используются» в библиотеке "
      "без копий этого диска молчит, и кнопка выбора, которой нечего выбрать, не показана"),
     ("the_unused_line_counts_this_place",
      'panel(); globalThis.__fetchReply["/api/model-stores/files"] = LIBS();',
@@ -1230,7 +1240,7 @@ def main():
     # must give the same values.
     # The words pins compare against, from en.js — never retyped in a pin.
     words = "const EN = " + json.dumps({k: EN[k] for k in ("mdlColLibrary", "mdlColSize", "mdlFilterUnused", "mdlFilterEmpty",
-                                                             "gcNoUnused", "storeEmpty", "mdlIncoming", "gcConfirmCellsRunning")}, ensure_ascii=False) + ";\n"
+                                                             "sysFreeEmpty", "storeEmpty", "mdlIncoming", "gcConfirmCellsRunning")}, ensure_ascii=False) + ";\n"
     probe = (PREAMBLE + words + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
              + emit("{ out, rev }"))

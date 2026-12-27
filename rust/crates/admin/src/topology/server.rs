@@ -219,7 +219,7 @@ impl<'app> TopologyServer<'app> {
         let mut lines = BTreeMap::new();
         for (cell, slot) in slots {
             if running.contains(cell)
-                && let Some(pending) = fields.as_ref().and_then(|fields| RunEngine::restart_pending(slot, fields))
+                && let Some(pending) = fields.as_ref().and_then(|fields| RunEngine::restart_pending(doc, fields, slot))
             {
                 Coerce::put(slot, "restartPending", json!(pending));
             }
@@ -262,9 +262,10 @@ impl<'app> TopologyServer<'app> {
         let mut servers = Vec::new();
         let mut unsaid = Vec::new();
         let mut live_cells: Vec<String> = Vec::new();
-        for client in hosts.values() {
+        for (host, client) in &hosts {
             for node in &Self::nodes_of(client) {
-                if let Some(row) = Self::live_row_of(client, node, &slots).filter(|row| !gone.contains(&row.cell)) {
+                let shown = |row: &LiveRow| !gone.contains(&(host.clone(), row.cell.clone()));
+                if let Some(row) = Self::live_row_of(client, node, &slots).filter(shown) {
                     live_cells.push(row.cell.clone());
                     let (mut said, silent) = self.live_row(&row, &reading);
                     let pending = row.slot.filter(|_| AssemblyRuns::up(node)).and_then(|slot| slot.get("restartPending"));

@@ -124,6 +124,7 @@ impl CellOps<'_> {
                 return Ok(Launch::StillRuns(json!({"ok": false, "error": error, "stop": stopped})));
             }
         }
+        let sent = RunEngine::of_sent(self.app, saved);
         let started = match other {
             Some(other) => start.start_passes(start_body, other)?,
             None => start.start(start_body, placed)?,
@@ -131,7 +132,7 @@ impl CellOps<'_> {
         if Coerce::truthy(started.get("ok")) {
             // A temporary check and the return to its resident both start from the saved build, before group placement.
             if let Some(port) = started.get("port") {
-                RunEngine::accepted(self.app, host_id, id, saved, port);
+                RunEngine::accepted(self.app, (host_id, id), sent, port);
             }
             asked.taken(self.app.now());
             // Its next beat may be a minute away, and the card it goes on looks free until then.

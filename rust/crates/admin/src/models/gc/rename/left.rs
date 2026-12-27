@@ -75,7 +75,7 @@ impl ModelGc<'_> {
     /// knows to lie there or beside it, besides what the walk of the models folder and the rows of the libraries say.
     pub fn left_behind(&self, from: &str, to: &str, files: &[String]) -> Option<LeftBehind> {
         let (_, models_root) = self.launch();
-        let rename = Rename::of(from, to, files, self.shelf());
+        let rename = Rename::of(from, to, files, self.shelf_of_a_rename());
         let mut left: BTreeMap<Left, Vec<String>> = BTreeMap::new();
         // A copy, for the registry of the engines has locks of its own, and none is taken while the document is held.
         let doc = self.app.admin.read(Document::clone);

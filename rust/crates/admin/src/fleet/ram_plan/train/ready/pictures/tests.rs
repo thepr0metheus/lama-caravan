@@ -155,7 +155,8 @@ fn projector_restart(name: &str, extra: Option<(&str, &str)>) {
         RunEngine::follow(doc, &app.runners, Some(&fields), "box", (&Value::Null, &report), 1000);
         slot = Topology::of(doc).find_slot(cell).unwrap().clone();
     });
-    assert_eq!(RunEngine::restart_pending(&slot, &fields), Some(false));
+    let pending = |slot: &Value| app.admin.read(|doc| RunEngine::restart_pending(doc, &fields, slot));
+    assert_eq!(pending(&slot), Some(false));
     let save = |slot: &mut Value, placement: Value| {
         let mut request = slot.clone();
         request["placement"] = placement;
@@ -166,11 +167,11 @@ fn projector_restart(name: &str, extra: Option<(&str, &str)>) {
     };
     save(&mut slot, json!({"kind":"projector","place":"ram"}));
     assert_eq!(Field::OFFLOAD_MMPROJ.in_value(&slot["config"]), Some(&json!("0")));
-    assert_eq!(RunEngine::restart_pending(&slot, &fields), Some(true), "moving off the card");
+    assert_eq!(pending(&slot), Some(true), "moving off the card");
     if let Some((key, _)) = extra {
         assert!(slot["config"].get(key).is_none());
         save(&mut slot, json!({"kind":"projector","place":"card","card":1}));
-        assert_eq!(RunEngine::restart_pending(&slot, &fields), Some(false), "back on the same card without {key}");
+        assert_eq!(pending(&slot), Some(false), "back on the same card without {key}");
     }
 }
 

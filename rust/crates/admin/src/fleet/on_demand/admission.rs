@@ -13,7 +13,7 @@ use crate::domain::build_fields::BuildFields;
 use crate::domain::engine_ids::EngineIds;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::domain::runner::RunCards;
-use crate::fleet::server_cells::{AssemblyRuns, KeptCells};
+use crate::fleet::server_cells::{AssemblyRuns, KeptCells, ServerCells};
 use crate::paths::HostIds;
 use crate::store::base::Document;
 use rules::{AppError, Coerce};
@@ -48,7 +48,7 @@ impl<'doc> Kept<'doc> {
     pub(super) fn candidate(&self, group: &OnDemandGroup, cell: &str) -> Result<&'doc Value, AppError> {
         let slot = match self.standing(group, cell) {
             Ok(here) => here.slot,
-            Err(Gone::Missing) => return Err(AppError::with_status(format!("no assembly {cell} on this controller"), 404)),
+            Err(Gone::Missing) => return Err(ServerCells::gone(cell)),
             Err(Gone::Elsewhere(host)) => {
                 let words = format!("{cell} is an assembly of {host}, the group is on {}", group.host);
                 let params = [("cell", cell.to_string()), ("host", host), ("groupHost", group.host.clone())];
@@ -309,27 +309,26 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
         }
     }
 
-    /// A named pair stays together. Only a single card can be replaced by a temporary pin.
+    /// A named pair stays together. Only a single card can be replaced by a temporary pin. The refusal says the assembly by its name (#787).
     pub(super) fn fits(&self, slot: &Value, group: &OnDemandGroup, cell: &str, machine: &[u32]) -> Result<(), AppError> {
-        let placed = self.placed(slot);
+        let (placed, name) = (self.placed(slot), self.name(cell, slot));
         if let Some(cards) = placed.on(machine).filter(|cards| cards.len() > 1) {
             if !matches!(placed, RunCards::Named(_)) {
-                return Err(AppError::with_status(format!("{cell} must name both cards explicitly"), 409)
-                    .said("trainBoth", [("cell", cell)]));
+                return Err(AppError::with_status(format!("{name} must name both cards explicitly"), 409)
+                    .said("trainBoth", [("cell", name)]));
             }
             if cards.len() != 2 || cards.iter().any(|card| !machine.contains(card)) {
                 let names = OnDemandGroup::words_of(&cards);
-                let words = format!("{cell}: {names} unavailable on {}", group.host);
+                let words = format!("{name}: {names} unavailable on {}", group.host);
                 return Err(AppError::with_status(words, 409)
-                    .said("trainAway", [("cell", cell), ("cards", &names), ("host", &group.host)]));
+                    .said("trainAway", [("cell", &name), ("cards", &names), ("host", &group.host)]));
             }
-            group.fits(cell, &placed, machine)?;
+            group.fits(&name, &placed, machine)?;
             let record =
                 self.kept.section("hosts").and_then(|h| h.get(&group.host)).ok_or_else(|| AppError::new("missing machine"))?;
             let fit = self.mover(cell, slot, machine, &Value::Null).fit(&CardRoom::of_record(record), group.cards());
             if let Some(why) = fit.refusal() {
-                return Err(AppError::with_status(why, 409)
-                    .said("trainFitPair", [("cell", cell.to_string()), ("cards", fit.missed_cards())]));
+                return Err(AppError::with_status(why, 409).said("trainFitPair", [("cell", name), ("cards", fit.missed_cards())]));
             }
             return Ok(());
         }
@@ -341,7 +340,7 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
         if moved {
             return Ok(());
         }
-        group.fits(cell, &placed, machine)
+        group.fits(&name, &placed, machine)
     }
 
     /// Where a start of the assembly of `slot` lands, as its runner reads its settings (`Runner::cards`).

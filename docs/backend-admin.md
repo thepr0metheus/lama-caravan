@@ -120,8 +120,11 @@ is written when it changes, because the controller decides from it before the ma
 A process writes what waits on its way out (`leaving.rs`: a delivery, and a SIGTERM — Docker's stop, the NAS's shutdown);
 a crash loses at most the last `WRITE_EVERY`. A settings export writes the document first, an import replaces the file and
 the document in one turn of the writers (`AdminStore::import`). In that turn the import also looks at the document as it stands, for the work that goes
-on now is no setting: the assemblies that wait for a group (`onDemandJoins`, #763), the restarts of a move and the removal of versions (`engineMoves`, #772)
-stay as they are now, and those of the file's day are left out. No write comes between the look and the end, so no step of that work is forgotten. The
+on now is no setting: the assemblies that wait for a group (`onDemandJoins`, #763), the starts sent that no machine has named yet (`sentSettings`, #787),
+the restarts of a move and the removal of versions (`engineMoves`, #772) stay as they are now, and those of the file's day are left out. No write comes
+between the look and the end, so no step of that work is forgotten. Nor is what was heard of the runs a setting (`RunEngine::stay`, #787): a running assembly
+keeps the engine ID, the version, the settings and the line its process began on, with its measurement and its peak, and the page asks for a restart where the
+file has others; a stopped one keeps the time of its last stop. Of a machine this caravan does not know the file's word stands until that machine reports. The
 machines' figures are in no file: after an import that brings this document a machine's record waits for its next report, and one without it leaves the
 document and the figures as they were. Until 2026-11-14 the whole file, 737 KB, was rewritten every
 5 minutes on the NAS's disks for the figures alone (11 times a minute until 2026-11-03).
@@ -574,6 +577,10 @@ the NAS, since a dead NFS server makes `stat()` wait. A library counts only whil
 `Locations.library_file(path)` answers the same for a path as this host reads it — the size a
 library's last look gave it, all parts of a multi-part GGUF; a path under a library that is not
 usable now is unknown, and nothing may look there.
+
+A look that lists the files of a library tells its links too (`links`, `store_probe/links.rs`, #787): where each stands and its own words, all of them however few
+files were asked for. The target is not touched. A link in a model's folder that leads to another place of that folder is not told: a hub's cache keeps every file
+under one. The clean-up reads them (`## models/gc.rs`).
 Key functions: `Locations.locate`, `Locations.library_entries`, `Locations.library_size`,
 `Locations.library_file`, `current_locations`.
 
@@ -707,7 +714,7 @@ named it in its own words. No path is read out of a text: a file is looked for i
 whatever folder is said before it, because every machine reads the library under a folder of its own and may read its copy
 on its fast disk. Quotes, backslashes, doubled slashes and the number of a part make no difference, nor does a step up (`..`):
 a folder said by one is the folder it leads to (#763). A text of more than 256 steps up is not read, and its cell names every file;
-so does one whose steps behind a folder nobody says come to more than 8 MiB of text (`Unsaid::ROOM`). Where a text leaves the
+so does one whose steps behind a folder nobody says, or over links, come to more than 8 MiB of text (`Unsaid::ROOM`). Where a text leaves the
 place open — a name without a folder, a folder a variable or a pattern stands for — it names every file it may be: a mark
 too many keeps a file, one too few deletes a live one. A folder said by the end of its path after such a place, `../Q4`,
 `$SHELF/maker/Q4` or `${SHELF}Q4`, is every folder of that end (`BuildTexts::hold`, #768). The place alone, `..` or `$SHELF`, says no name and holds nothing: one build
@@ -722,7 +729,9 @@ is a word that means something else, `--name Talk-2B`: it keeps that folder. In 
 and neither holds a folder.
 A step up out of a folder said by its name is no such place: `x/../Q4` is the `Q4` beside `x`. A file said behind one is looked for in any folder all the
 same, for `x` may be a link. Where the walk knows it is one, by its path from the library's root or by one through another link (`Shelf::paths_of_links`), the
-step is taken from the place it leads to as well (`Shelf::above`): a system opens a path so, and a shell's `cd` goes by the words. A model that is
+step is taken from the place it leads to as well (`Shelf::above`): a system opens a path so, and a shell's `cd` goes by the words. The link may be said by an
+end of its path alone (`Shelf::above_by_an_end`, #787): behind a folder nobody says, `$DIR/far/../maker`, or from the one the build goes to work in,
+`cd /mnt/models/oak && serve far/../maker`, where that folder may be the one the link stands in (`Unsaid::may_be`). A model that is
 a folder goes whole, so a build needs it for one file in it, however the folder is said: `../voice/model.safetensors`, `$SHELF/maker/voice/model.safetensors`,
 `maker/voice/model.safetensors` with no folder before it. Of the folders of that end
 it needs those the file may lie in (`Shelf::may_have`): where the walk knows what a folder holds, the file is there or it is not; what a library elsewhere
@@ -739,7 +748,12 @@ A library may hold links, and a build may name its model through one. Each file 
 #768): its own, those through the links that lead to it or to a folder around it, and the links that lead to something in it. The links are found by
 one walk of the models folder, by their own words: their targets are not touched, for a disk that does not answer would hold up the page. A link may say the
 path of another machine, `/mnt/models/M/x.gguf`, where this controller has the library under a folder of its own: it leads to the longest end of that path
-that lies here (`Shelf::know_by_ends`). The links of a library on another disk are not known: its rows say none.
+that lies here (`Shelf::know_by_ends`).
+The links of a library elsewhere are told by the last look at it (`StoreRegistry::links`, #787); until then a model of this disk or of another library that a build
+read through one was offered as nobody's. They stay known while the library does not answer (`StoreStatus::keeping_links`): a machine may read it all the while. A
+deletion looks again first at each library whose look is out of date (`StoreRegistry::look_again`), but for one that did not answer the last time. One path may be
+a link in one library and a folder in another, or a link in both: a build that says it needs what each leads to. A link of a library is not of this disk: it goes
+with no file here, and `linkedFrom` does not say it (`Shelf::ways_here`).
 A build whose settings the controller could not take waits on the board (`KeptCells`), and its slot says no word of its files. They are read in the
 request its machine keeps (`KeptCells::as_saved`, #768): its fields, its model, its values and its engine ID. A rename writes into no such request,
 and is refused with the build's name (`left_behind`).
@@ -813,8 +827,8 @@ assembly is lost while its file is still there. A machine that is off the board 
 assembly goes. A link goes as a link: the file it comes to is another path, which nobody was asked about.
 
 The answer: `{ok, deleted, freedGb, kept, cells, stopped, strata}`. `ok` is true only when everything went. `kept` says each path that stayed and why
-(`{path, error, key, params}`; `gcKeptRunning`, `gcKeptNamed`, `gcKeptLast`, `diskNeededByConfig` for the controller's own launch config, or the disk's own words
-without a key), `error` says the first of them in one line,
+(`{path, error, key, params}`; `gcKeptRunning`, `gcKeptSilent` where a machine gave no answer, by its name on the board (#787), `gcKeptNamed`, `gcKeptLast`,
+`diskNeededByConfig` for the controller's own launch config, or the disk's own words without a key), `error` says the first of them in one line,
 `cells` the assemblies that went, `stopped` those that ran, were stopped and stay, `strata` the work copies of Strata on the machines.
 Until #762 the answer of a stop was not read, so a file went from under a server that still ran; and the first refusal ended the request with no
 word of the files that were gone already.
@@ -827,7 +841,7 @@ names it: `left`, the paths in the folder of the files that are still there (#77
 Owns: —.
 Key functions: `ModelGc::list_unused`, `ModelGc::delete`, `ModelGc::references`, `ModelGc::own_starts`, `ModelGc::losing`, `ModelGc::name_copies`, `holders`, `holders_in`,
 `running_owners`, `rename_references`, `left_behind`, `Shelf::ways`, `Shelf::torn`, `Shelf::is_told_by_name`, `Shelf::names_told_in`, `Shelf::may_have`,
-`Shelf::is_a_file`, `Shelf::forget`.
+`Shelf::is_a_file`, `Shelf::forget`, `Shelf::above`, `Shelf::above_by_an_end`, `Shelf::ways_here`, `StoreRegistry::links`, `StoreRegistry::look_again`.
 
 ## `models/moves/`
 
@@ -1075,10 +1089,16 @@ The scout reads the facts (`GET /api/host/driver`) and runs the install; the con
   machine without cards (`cards: null`). `listed` is the list for the page, from the records: nobody is asked.
   A look takes at most 42 seconds of requests, or 52 seconds if both job replies need identity checks.
   Both totals are below the proxy's 60-second limit.
+- A press is that look and the order to install, and the page hears of it within the same minute (#787). All its questions end by
+  one moment, 55 seconds after the press (`ScoutCall::ends_by`): each gets what is left of that time, and a second at least. The
+  scout reads the packages before it answers, and the machine installs without the page. So an order that left and got no answer in that
+  time is no failure: the page hears `driverInstallUnconfirmed`, that the driver may be installing by now, and looks again. A machine
+  that took no connection has not heard the order and is said to be silent (`ScoutCall::post_or_lost`). The watcher has no page
+  that waits, and its questions keep their own limits.
 - `ScoutCall` checks the machine for the driver as for any order (#771). A fresh state must also name the requested
   `host.id`. A job read needs an identity question if the answer lacks a matching `X-Caravan-Host`.
   Each such question has five seconds. Before an install the controller asks only a scout that did not report
-  `checksHostId`. That question keeps the usual ten seconds.
+  `checksHostId`. That question keeps the usual ten seconds, or what is left of the press.
 - `DriverOffers`: at most two rows, a newer version of the installed series (`same`) and the newest of a later series
   (`new`), with the same kind of kernel module (`-open` or not). The series is the first number of the version, not
   of the package's name: once a series ends, Ubuntu's package of it installs the next one under the old name. An epoch of
@@ -1232,7 +1252,7 @@ which is all the page needs to offer the verify for a repo with no GGUF file —
 checkpoint or a folder of a package's table, each with its path, its weight and who loses it, told with the files' copies out of
 one reading of the saved cells (#772): the row of such a model on the page only downloaded it, said nothing of the folder on the disk and had no bin.
 They come of the walk a deletion takes its folders from (`ModelTables::dirs`), so a folder behind a link and one inside another model's folder are not
-among them: a deletion refuses both. `linkedFrom` says which paths of the library lead to a folder, or into it, by a link (`Shelf::ways`): it is the copy
+among them: a deletion refuses both. `linkedFrom` says which paths of the library lead to a folder, or into it, by a link (`Shelf::ways_here`): it is the copy
 of another model as well, and the page draws no bin for it.
 The name of the repository says the folder, so one with a step in it (`..`) is refused (#772).
 
@@ -3720,7 +3740,13 @@ Explicit start, stop or autostart changes cancel queued and pending attempts. An
 makes a slot again where the controller lacks one (`KeptCells`), so a deletion takes the request away
 first (`forget`). A request is kept by the cell's id since 2026-11-07 (scout 2.46.0), and there is no port move or swap
 to follow any more. A scout out of reach keeps its request, and the answer says so (`autostart: {ok, error?}`). `server_cell_save_config` saves without starting (and refreshes the request the scout keeps
-for an autostart cell); a cell whose runner serves a page of its own (`PageSpec`, PersonaPlex's `PAGE_URL`) has the
+for an autostart cell). A save that says what it was typed over (`read`) is held to what is kept (`OpenedBuild::hold`,
+`fleet/server_cells/opened.rs`, #787). Where the assembly was saved otherwise since, the save is refused with 409 `buildChangedMeanwhile` and the
+names of what is changed, in the lock the write would be in. That is told before anything else that is wrong with the save: another hand's change may be the very
+reason why it is wrong now. What is compared is what the board's row says of the assembly, so its marks and its last
+runs are no settings; a number is compared by its worth, for a page writes 24.0 as 24. A save that says what is kept already takes nothing from anybody
+and goes through: that is the second press after an answer was lost. A save without `read`, an agent's or an older page's, is not compared.
+A cell whose runner serves a page of its own (`PageSpec`, PersonaPlex's `PAGE_URL`) has the
 page's address checked for its form first — https, a name, a port and a path or none — and is refused whole otherwise
 (1.3.613): the form hears why, and a start never reads the address. An address whose name is the one the save came by — the
 board's own (`PageSpec::checked_beside_board`, the save's `Host`) — is refused too: while the cell ran, the board's requests by
@@ -3729,6 +3755,8 @@ the set's id and name), kept beside the cell's config and stamped with the momen
 save that names none keeps the mark already there (issue #205, `fleet/set_provenance.rs`). `server_cell_action` forwards start/restart (from the saved slot config;
 command cells must have a COMMAND, llama cells a model), stop, and enable/disable (the scout's
 autostart) to the scout; the controller's own host id is refused — it runs no cells since step 6.8.
+Whatever is asked of an assembly nobody keeps any more — it was deleted in another tab — is 404 with the key `cellGone` (`ServerCells::gone`, #787): the page
+says it in words, and `error` keeps the id for a script.
 `script_preview` shows a script a command names, from this machine's home.
 Owns: —.
 Key functions: `client_server_slot_add`, `client_server_slot_delete`, `server_cell_save_config`,
@@ -3748,7 +3776,8 @@ before the deletion does no harm: the machine answers that nothing runs. What is
 the slot: neither its group nor its check knows of that run any more, and it is stopped here as any other.
 The board has a row of a deleted cell only while a machine that is heard (`HostRecord::liveness`) names it with a run (`without_a_row`): what holds a card
 is shown until it is stopped. The last report of a silent machine is older than the deletion, and a heard machine may go on naming a start that failed:
-nothing on a page could take such a row away.
+nothing on a page could take such a row away. Each machine is asked for itself: two may name one cell, by a report of before the deletion or after a
+restore of one of them, and what one says takes no row of the other's run away (#787).
 The library goes by the same: the file of its model waits for the stop on a machine that is heard, and is free on a silent one (`is_past`, asked by
 `models/gc/reported.rs`). A machine switched off for good would hold that file for ever, for no page has the cell to stop.
 Owns: when each machine was asked, in memory.
@@ -3774,6 +3803,8 @@ assembly, never a list. Before it the refusal of an on-demand group's start rule
 had no reason to show. `OnDemandGroups::lets_start` keeps it — every start the controller asks passes there: the board's,
 an agent's, the group's own; a new refusal replaces it; a run heard to begin erases it (`AssemblyRuns::follow`); the slot deleted takes
 it along. Switching the group off does not erase it: the record says what was refused and when, the page reads the group beside it.
+The refusal calls an assembly by the name its group's list shows (`GroupRules::name`) and a group by its cards, as the pages do (#787):
+the ids of both stand nowhere in the words or in `params`. A refusal kept by a release before keeps its ids until the next start.
 The board's server rows say it as `startRefusal`, null for none.
 Owns: the `startRefusal` key of a cell's slot and of the board's server rows.
 Key functions: `StartRefusal::keep`, `StartRefusal::erase`, `StartRefusal::kept`.

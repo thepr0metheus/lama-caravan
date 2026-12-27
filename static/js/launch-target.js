@@ -123,7 +123,7 @@ export class LaunchTarget {
     if (!this.sameRecord(match, fresh)) return null;
     // Reuse the record, not its old placement. The proposal is the assembly we just matched.
     if (plan.forecast || plan.train) build = made;
-    const target = { reuse: sameId, matchKey: match.matchKey, host: launch.host, where: fresh.planWhere?.(fresh.fit(fresh.launch)), build, cacheModels: kept.cacheModels, setProvenance, room: fresh.node,
+    const target = { reuse: sameId, matchKey: match.matchKey, host: launch.host, build, cacheModels: kept.cacheModels, setProvenance, room: fresh.node,
                      question: build.asked(plan.launchFields ?? plan.fields, fresh.sameQuestion(fresh.launch, sameId)) };
     target.anew = () => this.anew(target, match, plan);
     target.changed = () => this.notify(t("buildRecoveryChanged"));
@@ -217,7 +217,7 @@ export class LaunchGroup {
     Object.assign(this, { demand, match, confirm, redraw });
   }
 
-  status({ host, reuse, where }) {
+  status({ host, reuse }) {
     if (!reuse) return null;
     const unknown = { words: t("onDemandListSwitchUnknown"), label: t("unknown") };
     const rows = this.demand.read()?.answer?.groups;
@@ -230,13 +230,12 @@ export class LaunchGroup {
     if (owners.length !== 1 || group.member(reuse).gone) return unknown;
     const key = group.launchKey;
     if (group.on) return { key, off: false };
-    const why = t("onDemandStartGroupOff", { cell: reuse, group: group.id });
-    return { key, id: group.id, off: true, words: [group.cardWords || where, why].filter(Boolean).join(" · "),
+    // A person knows the build by its name in the list and the group by its cards: neither code stands on the page (#787).
+    return { key, id: group.id, off: true, words: t("onDemandStartGroupOff", { cell: group.name(reuse), group: group.cardWords }),
              label: t("pathEnableGroup"), refusal: this.demand.switchRefusal(group.id) };
   }
 
-  preview(plan, launch, where) {
-    this.where = where;
+  preview(plan, launch) {
     // The reason is kept in words, so the page's language is a part of the question: a reason said in the last one is asked for anew.
     const key = JSON.stringify([lang, plan.key(), launch]);
     if (this.previewKey !== key) {
@@ -252,7 +251,7 @@ export class LaunchGroup {
       });
     }
     if (!this.current) return { words: this.reason, label: t("unknown"), retry: true };
-    const status = this.status({ host: launch.host, reuse: this.current.sameId, where });
+    const status = this.status({ host: launch.host, reuse: this.current.sameId });
     return status?.off === false ? null : status;
   }
 
@@ -260,7 +259,7 @@ export class LaunchGroup {
     if (!plan?.on || plan.busy || !this.current || this.asking) return;
     this.asking = true;
     try {
-      const target = { host: this.current.launch.host, reuse: this.current.sameId, matchKey: this.current.matchKey, where: this.where };
+      const target = { host: this.current.launch.host, reuse: this.current.sameId, matchKey: this.current.matchKey };
       if (this.status(target)?.id === id) await this.allow(plan, target);
     } finally {
       this.asking = false;

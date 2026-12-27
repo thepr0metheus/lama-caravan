@@ -1,6 +1,7 @@
 //! The files selected for a deletion, the assemblies to stop and the subset whose outputs leave their pools.
 
 use super::*;
+use crate::models::stores::StoreRegistry;
 
 impl ModelGc<'_> {
     /// Only a saved assembly that goes with these files can leave a pool. A stop alone keeps its output.
@@ -20,6 +21,8 @@ impl<'gc> Deletion<'gc> {
         let models_dir = gc.app.models_dir();
         let root = std::fs::canonicalize(&models_dir).unwrap_or(models_dir);
         let picks = Picked::all(gc.app, &root, said)?;
+        // A build may read a file of this disk through a link of a library, and a look alone tells the links (#787).
+        StoreRegistry::of(gc.app).look_again();
         let shelf = Rc::new(gc.shelf());
         let deletion = Self {
             gc,

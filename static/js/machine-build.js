@@ -797,7 +797,7 @@ export class MachineBuild {
     const { waiting, uncertainty } = PathPhase.forecast(planned && this.train && this.plan);
     const placed = planned && !this.starting();
     const trust = placed ? this.trust.wanted() : null;
-    const group = placed && !waiting && !trust ? this.launchGroup?.preview(this.plan, this.launch(), where) : null;
+    const group = placed && !waiting && !trust ? this.launchGroup?.preview(this.plan, this.launch()) : null;
     return { trust, group, absent: this.everPicked ? null : this.absent, model: !!this.drawn.line, whole: this.whole(), picked: this.standing(), fixed: this.assembly.fixed,
              planned, uncertainty, canStart: !!canStart && !waiting, admin: !!this.panel.deps.admin?.(),
              busy: this.starting(), where: String(where || ""), estimate: String(estimate || "") };

@@ -87,8 +87,8 @@ const groupsOf = (shown, now = NOW) => reading(shown, now).forHost("hotel");
 // all, as on a controller of before #346.
 const nodeWith = (refusals = {}) => ({ ...NODE, servers: NODE.servers.map((one) => (one.cellId in refusals ? { ...one, startRefusal: refusals[one.cellId] } : one)) });
 // What the controller keeps (rust/crates/admin/src/fleet/start_refusal.rs): the refusal's own answer, `{error, key, params}`, and `at`.
-const HELD = { error: "c1 would start on GPU 1", key: "onDemandStartHeld", params: { cell: "c1", cards: "GPU 1", group: "g1a2b3c4d" }, at: 900 };
-const GROUP_OFF = { error: "c2 is in the group, which is off", key: "onDemandStartGroupOff", params: { cell: "c2", group: "g1a2b3c4d" }, at: 900 };
+const HELD = { error: "Flash-Basalt would start on GPU 1", key: "onDemandStartHeld", params: { cell: "Flash-Basalt", cards: "GPU 1", group: "GPU 1" }, at: 900 };
+const GROUP_OFF = { error: "Mini-Q4 is in the group, which is off", key: "onDemandStartGroupOff", params: { cell: "Mini-Q4", group: "GPU 1" }, at: 900 };
 
 // A press happens on what the code drew: the pin finds the button in the markup the screen wrote and fires on it. A target made up by
 // the pin answers whatever selector the code asks for, and a button whose press the handler cannot find passes (the live board found
@@ -134,8 +134,8 @@ const recorded = (key) => frozen.find((row) => row.key === key).said.json;
 """
 
 #: What the page says of the refusals the pins keep (HELD, GROUP_OFF above), and of a switched-off group nobody was refused by.
-HELD_WORDS = "c1 would start on GPU 1, which the on-demand group g1a2b3c4d holds while it is on: run it on another card, or switch the group off first."
-GROUP_OFF_WORDS = "c2 is in the on-demand group g1a2b3c4d, which is off: switch the group on, and it puts its assemblies on its cards itself."
+HELD_WORDS = "Flash-Basalt would start on GPU 1, which the on-demand group GPU 1 holds while it is on: run it on another card, or switch the group off first."
+GROUP_OFF_WORDS = "Mini-Q4 is in the on-demand group GPU 1, which is off: switch the group on, and it puts its assemblies on its cards itself."
 OFF_WORDS = "The on-demand group is off. Switch it on, and the caravan puts the model on its card itself when somebody writes to it."
 SILENT_WORDS = "The machine does not answer: no model on it changes now."
 NOTHING = {"seen": "", "why": None, "presses": [], "on": None}
@@ -519,7 +519,7 @@ PINS = [
           nullField: R(null), absent: R(undefined), emptyRecord: R({}), keyOfNoWords: R({ key: "onDemandNope", at: 1 }), blank: R({ error: "  ", at: 1 }),
           asString: R("refused"), asNumber: R(7), asList: R([HELD]), otherCell: R(HELD, "c2"), unknownCell: R(HELD, "c9"), noId: R(HELD, ""),
           noNode: OnDemandRefusal.read(null, "c1"), noServers: OnDemandRefusal.read({ id: "hotel" }, "c1") }; })()''',
-     '''{"keyed": {"words": "c1 would start on GPU 1, which the on-demand group g1a2b3c4d holds while it is on: run it on another card, or switch the group off first.", "key": "onDemandStartHeld"},
+     '''{"keyed": {"words": "Flash-Basalt would start on GPU 1, which the on-demand group GPU 1 holds while it is on: run it on another card, or switch the group off first.", "key": "onDemandStartHeld"},
         "plainKey": {"words": "no room on the card", "key": ""}, "plain": {"words": "no room", "key": ""},
         "nullField": null, "absent": null, "emptyRecord": null, "keyOfNoWords": null, "blank": null,
         "asString": null, "asNumber": null, "asList": null, "otherCell": null, "unknownCell": null, "noId": null, "noNode": null, "noServers": null}''',

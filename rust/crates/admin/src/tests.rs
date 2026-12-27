@@ -95,6 +95,7 @@ thread_local! {
     static RIGHTS_HELD: Cell<bool> = const { Cell::new(false) };
     static BEFORE_A_CHANGE: Cell<Option<Box<dyn FnMut() -> bool>>> = const { Cell::new(None) };
     static ASKED: Cell<Option<Vec<(String, u64)>>> = const { Cell::new(None) };
+    static LAST_MOMENT: Cell<Option<Arc<HandClock>>> = const { Cell::new(None) };
 }
 
 /// The document guard itself carries the count, including through publication and unwinding.
@@ -206,8 +207,21 @@ impl Asked {
         (out, ASKED.take().unwrap())
     }
 
+    /// As `during`, and every answer comes at the very end of the time its question waits: `clock` goes on by it.
+    pub fn at_the_last_moment<T>(clock: &Arc<HandClock>, work: impl FnOnce() -> T) -> (T, Vec<(String, u64)>) {
+        LAST_MOMENT.set(Some(Arc::clone(clock)));
+        let out = Self::during(work);
+        LAST_MOMENT.set(None);
+        out
+    }
+
     /// This thread asks a scout for `path`, and waits `seconds` for it.
     pub fn note(path: &str, seconds: u64) {
+        let clock = LAST_MOMENT.take();
+        if let Some(clock) = &clock {
+            clock.pass(seconds);
+        }
+        LAST_MOMENT.set(clock);
         ASKED.set(ASKED.take().map(|mut asked| {
             asked.push((path.to_string(), seconds));
             asked

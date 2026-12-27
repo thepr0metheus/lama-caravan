@@ -486,8 +486,8 @@ reading that Apply asks for, before the save and after it. Nothing else of the p
 of the new record comes, the wagons stand as they were. One case ends otherwise: the controller refuses the plan of the record somebody else has
 saved. The panel then holds the refusal and no field, so the keyboard goes to the panel itself (`RackPosition.restore`), and a field drawn later does
 not take the caret back. After a switch, Apply checks the original assembly against the new board. A refusal names it and keeps its change until it is
-opened again. A save that reaches the controller between that reading and the write is not seen: the controller
-compares no records.
+opened again. A save that reaches the controller between that reading and the write is met there: the controller writes nothing over a record that is not
+the one the change was made over (409 `buildChangedMeanwhile`, #787), the train reads the board, and the change is laid over that record.
 `TrainCommit` (train-commit.js, #704) owns the right side of the panel. The side is empty until a person changes something.
 A change brings Discard and Apply, and Apply stays disabled with its reason beside it until the controller has weighed the change.
 A press begun on an available plan goes through only if its revision and build stay the same. A press begun while a new plan is
@@ -1670,7 +1670,8 @@ links back as links and deletes the folder only once all of it is proven. The co
 of the picked items are folders, since one row can be thousands of files on the wire.
 Data: `/api/model-stores/moves`, polled every 1.2 s while something moves; starting:
 `/api/model-stores/move`; stopping: `/api/model-stores/moves/cancel`. Starting and stopping ask
-first, and Stop says so when the move carries more than its own file. The job runs on the server
+first, and Stop says so when the move carries more than its own file. A move that is not begun because a running assembly reads the file (`in-use`) is said in
+the page's words too, with those assemblies as the list names them (`RenameWords.ofMove`, #787). The job runs on the server
 (`rust/crates/admin/src/models/moves/runner.rs`), so its progress survives a reload and shows in a second tab.
 
 - Owns: the last answer (`null` until the first one), each open job's speed, the hidden notes, and
@@ -1715,7 +1716,8 @@ says a board is watched, and while one is the tick pulls every scout every five 
 — measured on the live board, 673 KB of body and 55 KB on the wire for a dialog three lines tall
 (issue #240). The box holds the path with its last name
 chosen; the window's button sends the rename (`POST /api/model-stores/move` with `as`), so a refusal
-stays in the window — in words by its code (`RenameWords`), the server's sentence in the line's hover.
+stays in the window — in words by its code (`RenameWords`), with the assemblies it is refused for as the list names them. The server's own English sentence
+stands there for a code the page has no words for, and nowhere else: until #787 the line's hover held it too, and it called an assembly «machine:cell».
 A file that would lose its ending is refused before any request, by the rule the server refuses it by
 (`other-ending`). Afterwards a row says the rename (`RenameJobs`): on its way, with Stop; renamed, on
 the new path — a button that shows what followed, machine by machine (`followed`: the assemblies that
@@ -3595,8 +3597,15 @@ once: what somebody else saved since then was put back.
    the role `draft-device`, and goes from both.
 
 `submitRemoteLlamaStart` reads the board once more after the person's «OK» and builds the request of that reading. No reading, no save: the page says the
-error. An assembly gone from the board meanwhile is not saved. Between this reading and the save a fraction of a second stays open. A new assembly and
-one that waits for a choice (`buildAdoptRefused`) have no record to compare with (`recorded` answers null) and are saved whole, as before.
+error. An assembly gone from the board meanwhile is not saved. A new assembly and one that waits for a choice (`buildAdoptRefused`) have no record to
+compare with (`recorded` answers null) and are saved whole, as before.
+
+Two tabs may hold one assembly, and the save of the second must not wipe the first's (issue #787). `kept` is the record the words were typed over, as the
+controller said it last: a reading of the board, or `saved` in the answer to this tab's own save. It goes with the save as `read`. Where the controller keeps
+another one by then, it writes nothing (409 `buildChangedMeanwhile`). The page reads the board, keeps every word typed and says that the assembly was changed in another
+tab, with the names of what is changed as the table has them (`CellSettingsStep.changedBetween`). The words then stand over the record of now, so the second
+«Apply» writes them over it. A change the open form had heard of in time (`tell`, below) stops no save. A save of the train says `read` too
+(`TrainChange`), and lays its change over the record of now by itself.
 
 Every reading of the board that landed is compared with `record` (`CellSettings.followBoard`, `told`). What somebody else changed comes into the open form
 (`tell`), what the person typed stays. The other hand may be another browser, or the train, the plan's start and the model list of this very page.
@@ -3672,9 +3681,20 @@ the readings (`TOPOLOGY_READINGS`, state.js) and is not believed, so the line do
 of them may have the keyboard. Where the block is written over itself, the new words are laid over the old ones and the buttons stay the same (in-place.js).
 
 The board's `restartPending` compares the saved build with the launch (#772). The controller keeps the same settings fingerprint as a
-measurement, including the engine ID. It takes the build sent at a successful start, or the build at the first report of a run begun elsewhere.
-A change before that report cannot be distinguished for a start the controller did not ask for. A process already running before this comparison
-was kept may have no fingerprint. With no comparison the page uses its own observations. A reading asked before a save cannot overrule it.
+measurement, including the engine ID, and in the record of the run one of the line those settings start (`runsOn.line`, #787). It takes the build sent at a
+successful start, or the build at the first report of a run begun elsewhere.
+
+A restart is asked for where both fingerprints are others. A field may change and leave the line as it was: a switch said «off» whose command has no word
+for off, the metrics said as the start says them by itself, a field of before a build's move onto its values. The process already runs that line, so the page
+asks for nothing. A build that starts from its fields goes by its settings alone, and so does one whose line nobody can say: an engine ID that is gone, a value
+its engine refuses. An alias or an engine ID changed under a run is no save of its build and asks for nothing either.
+
+The answer of a save (`save-config`) carries the same word, so the line under the form and the board never say two things. Without it, on a machine that
+does not say that the process is up, the page compares the two records by itself.
+
+A change before the first report cannot be distinguished for a start the controller did not ask for. A process already running before this comparison
+was kept may have no fingerprint. With no comparison the page uses its own observations. A reading asked before a save cannot overrule it. A settings file
+changes the saved build and never the launch it is compared with (#787): after a load the page asks for a restart where the two differ.
 
 Pinned in `scripts/test_js_settings_run.py` (which settings are the same, and the readings), `scripts/test_js_cell_settings.py` and `scripts/test_js_launch_settings_step.py` (the bar of either kind),
 `scripts/test_js_remote_cells.py` (`settings_*`: the whole way with the real form and save), and in a real Chrome, by hand,
@@ -4413,7 +4433,9 @@ reader, one reading for both cards.
   on its way, and the cell's window logs it. The ⚠ carries the number while the attempt is being made. What the
   scout owes it stops saying when the run's port is seen listening, so a cell that has served for a day is not "on
   its second attempt". How soon the start is stays with the scout: `due` is its clock, and a countdown read from a
-  report goes stale between two of them. Where the controller refused that start, the note says why (`crash.refused`, `{error, key, params}`, issue #755):
+  report goes stale between two of them. The watchdog looks every 2 s: till then the scout says only that the process fell (`justFell`), and the same
+  words stand without a number (#787). `SwitchState.retryOf` reads both, for the board, the machine's page and Routing.
+  Where the controller refused that start, the note says why (`crash.refused`, `{error, key, params}`, issue #755):
   the chip's hover, the line of the fall in the window's log and the state in «Build details» add it to the reason of the fall, in the reader's language
   (`errorWords`). A model of an on-demand group whose card is another's by then does not come back by itself (`onDemandStartAfterFall`), and nothing says «restarting…».
 

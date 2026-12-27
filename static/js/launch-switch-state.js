@@ -101,16 +101,24 @@ export class SwitchState {
    *  its own, the scout gave up on it, or the operator stopped it. The scout knows this and the board cannot (issue #162): between a death
    *  and the restart it scheduled the cell is simply `error`, and a page that reads only that offers «Запустить сервер» over a start
    *  already on its way, and leaves the operator no Stop to take the attempts away. How soon the start is stays with the scout: a countdown
-   *  read from a report goes stale between two of them, and the phase says whether the start has begun. */
+   *  read from a report goes stale between two of them, and the phase says whether the start has begun.
+   *
+   *  The watchdog looks every 2 s, and till then the scout says of a fall only that it was (`justFell`, #787): the start is owed all the same, and
+   *  `try` is null, for its number is not said yet. One place for the board, the machine's page and Routing (model-state.js). */
   static retryOf(server) {
     const start = Number(server?.crash?.retryTry) || 0;
-    return start > 0 ? { try: start } : null;
+    if (start > 0) return { try: start };
+    return server?.justFell ? { try: null } : null;
   }
 
-  /** The line of a cell the watchdog is between a death and its restart: "restarting… · attempt 2". */
-  static retryWords(retry) {
-    return [t("launchPowerRetry"), retry?.try ? t("launchRetryTry", { n: String(retry.try) }) : ""].filter(Boolean).join(" · ");
-  }
+  /** Which start that is, "try 2"; "" while the scout has not said it. */
+  static tryWords(retry) { return retry?.try ? t("launchRetryTry", { n: String(retry.try) }) : ""; }
+
+  /** `words` of that start with its number after them, where it is said: "restarting… · try 2". */
+  static withTry(words, retry) { return [words, SwitchState.tryWords(retry)].filter(Boolean).join(" · "); }
+
+  /** The line of a cell the watchdog is between a death and its restart. */
+  static retryWords(retry) { return SwitchState.withTry(t("launchPowerRetry"), retry); }
 
   /** The line of a start on its way: "starting…", with how far it has read its model and the time left while its scout measures them
    *  (`load`: {pct, left}, machine-build.js reads them from ModelLoad), and nothing of them while nobody does — never a "0 %". */
@@ -181,8 +189,7 @@ export class SwitchState {
     if (starting || busy || CellMemory.onItsWay(phase)) {
       // The attempt the watchdog brought is a start like any other — its look and its figures are the start's — and the number of it rides
       // the hover, where there is room for it beside the load's figures (issue #162).
-      const attempt = Number(retry?.try) > 0 ? t("launchRetryTry", { n: String(retry.try) }) : "";
-      return new SwitchState("power", "starting", { ...stopIt, retry, words: SwitchState.startingWords(load), note: attempt });
+      return new SwitchState("power", "starting", { ...stopIt, retry, words: SwitchState.startingWords(load), note: SwitchState.tryWords(retry) });
     }
     // A cell the watchdog has scheduled and not started yet: an error to everything else, and a start on its way to this module. Stop is
     // the press that is true here — it is the one that takes the attempts away (issue #162, the owner: «остановить повторные попытки тем

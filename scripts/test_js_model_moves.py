@@ -367,6 +367,18 @@ PINS = [
        await button.listeners.click[0](); await settle(); return [globalThis.__fields.toast.textContent, calls().length, globalThis.__changes, button.disabled]; })()""",
      '["the library has no room",1,0,false]',
      'negative: сервер отказал — причина тостом, дерево не трогаем, кнопка снова доступна'),
+    ("a_move_refused_for_a_running_assembly_names_it", '',
+     r"""await (async () => { const said = []; const answer = (over) => ({ ok: false, code: "in-use", error: "a running cell reads it: box:c3f9a02b1, gpu:c0aa11bb2", cells: ["box:c3f9a02b1", "gpu:c0aa11bb2"], ...over });
+       const list = { assemblies: { "box:c0aa11bb2": "night (Studio)", "gpu:c0aa11bb2": "day (Lab)" } };
+       for (const [opts, over] of [[{ list: () => list }, {}], [{ list: () => ({ assemblies: { ...list.assemblies, "box:c3f9a02b1": "noon (Studio)" } }) }, {}], [{ list: () => null }, {}], [{}, {}],
+         [{ list: () => list }, { code: "busy", error: "a move is on its way", key: "mdlRenameNoBusy" }], [{ list: () => list }, { code: "no-random", error: "", cells: undefined }]]) {
+         const { button } = await mount([], { picked: () => [{ path: "a.gguf", size: GB }], ...opts }); globalThis.__fetchReply["/api/model-stores/move"] = answer(over);
+         await button.listeners.click[0](); await settle(); said.push(globalThis.__fields.toast.textContent); }
+       return said; })()""",
+     json.dumps([*(EN["moveNoInUse"].replace("{names}", names) for names in ("box:c3f9a02b1, day (Lab)", "noon (Studio), day (Lab)", "box:c3f9a02b1, gpu:c0aa11bb2", "box:c3f9a02b1, gpu:c0aa11bb2")),
+                 EN["mdlRenameNoBusy"], "failed"], ensure_ascii=False),
+     '#787: файл читает работающая сборка — страница говорит это своими словами и называет сборки, как их называет её список; сборки, которой список ещё не знает, и '
+     'списка, который не пришёл, нет — стоит отметка сервера, а не пусто; отказ с ключом сказан по ключу, отказ без слов — не пустой тост'),
     ("two_libraries_the_select_decides", '',
      r"""await (async () => { const stores = () => [...LIBS(), { id: "lib-c", role: "library", state: "ok", name: "Spare" }]; const picked = () => [{ path: "a.gguf", size: GB }];
        const a = await mount([], { picked, stores }); a.select.value = "lib-c"; globalThis.__fetchReply["/api/model-stores/move"] = { ok: true, job: { id: "mv-2" } };

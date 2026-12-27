@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 mod claim;
 mod copies;
 mod headers;
+mod links;
 mod trace;
 use std::time::Duration;
 pub use trace::FileTrace;
@@ -201,6 +202,8 @@ struct Tally {
     size: i64,
     ggufs: Vec<(String, i64, i64)>,
     arts: Vec<FoundFolder>,
+    /// Where each link stands, and its own words (`one_link`).
+    links: Vec<(String, String)>,
 }
 
 impl Tally {
@@ -304,6 +307,8 @@ impl StoreProbeChild {
             json!(tally.arts.iter().take(cap).map(|art| json!([art.rel, art.kind, art.size, art.mtime])).collect::<Vec<_>>()),
         );
         out.insert("dirsMore".to_string(), json!(tally.arts.len().saturating_sub(cap)));
+        tally.links.sort();
+        out.insert("links".to_string(), json!(tally.links));
         out
     }
 
@@ -316,19 +321,19 @@ impl StoreProbeChild {
     /// nothing inside is named on its own. `told`: the formats and the table folders the parent said.
     fn walk(folder: &Path, rel: &str, told: (&WeightFormats, &TableFolders), tally: &mut Tally) {
         let (formats, tables) = told;
-        let (mut folders, mut plain) = (Vec::new(), Vec::new());
+        let (mut folders, mut plain, mut links) = (Vec::new(), Vec::new(), Vec::new());
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             if ModelArtifacts::hidden(&name) {
                 continue;
             }
+            let is_a_link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
+            links.extend(is_a_link.then(|| name.clone()));
             // A link to a folder is a folder, whatever its name, and the walk does not go through it: it would weigh another folder's files twice.
-            if entry.path().is_dir() {
-                if !entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
-                    folders.push(name);
-                }
-            } else {
+            if !entry.path().is_dir() {
                 plain.push(name);
+            } else if !is_a_link {
+                folders.push(name);
             }
         }
         let inside = |tally: &Tally| {
@@ -345,13 +350,18 @@ impl StoreProbeChild {
                 art = Some(tally.arts.len() - 1);
             }
         }
+        links.iter().for_each(|name| Self::one_link(folder, rel, name, art, tally));
         for name in plain {
             Self::one_file(folder, rel, &name, art, formats, tally);
         }
         for name in folders {
-            let inner = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
-            Self::walk(&folder.join(&name), &inner, told, tally);
+            Self::walk(&folder.join(&name), &Self::path(rel, &name), told, tally);
         }
+    }
+
+    /// The path of `name` in the folder `rel` of the store.
+    fn path(rel: &str, name: &str) -> String {
+        if rel.is_empty() { name.to_string() } else { format!("{rel}/{name}") }
     }
 
     /// One file of the walk: `art`, the model folder it lies in, if any; `formats`, the formats of one weight file it is listed by.
@@ -377,7 +387,7 @@ impl StoreProbeChild {
         let key = if rel.is_empty() { name } else { rel.split('/').next().unwrap_or(rel) };
         tally.count(key, size);
         if weight {
-            tally.ggufs.push((if rel.is_empty() { name.to_string() } else { format!("{rel}/{name}") }, size, meta.mtime()));
+            tally.ggufs.push((Self::path(rel, name), size, meta.mtime()));
         }
     }
 }
@@ -626,6 +636,33 @@ mod tests {
             json!("real.bin".len()),
             "the link's own size, as the walk has always read it: a look at the target could wait on a dead share"
         );
+    }
+
+    /// Whoever asks who needs a file has to know every link that leads to it (#787): each is told where it stands and by its own words, one that leads nowhere too.
+    /// One in a model's folder that leads to another place of that folder is the folder's own. None is told from a folder no walk goes into.
+    #[test]
+    fn a_look_tells_every_link_of_a_library_by_its_own_words() {
+        let root = TestFolder::new("probe-links");
+        with_model_folders(&root.path);
+        let cache = "whisper/models--Systran--faster-whisper-large-v3";
+        let look = || answer("probe", &root.path, json!({"list": true, "limit": 1, "files_limit": 1}))["links"].clone();
+        assert_eq!(look(), json!([]), "a cache keeps its files under links, and none of them leads out of it");
+        let mut links = [
+            ("Qwen/unsloth/Q4/one.gguf", "q.gguf"),
+            ("Qwen/unsloth/Q5", "Q4"),
+            ("all", "."),
+            ("dead.gguf", "nothing/here.gguf"),
+            ("out", "/mnt/models/Qwen"),
+            (&format!("{cache}/snapshots/abc/out.json"), "../../../../Small/s.gguf"),
+            (&format!("{cache}/snapshots/abc/up"), "../../.."),
+            ("sd/ckpt/other", "../../Small"),
+        ];
+        links.sort_unstable();
+        for (at, words) in links.into_iter().chain([(".hidden/gone", "../Small"), ("sd/ckpt/own", "model.safetensors")]) {
+            std::os::unix::fs::symlink(words, root.path.join(at)).unwrap();
+        }
+        assert_eq!(look(), json!(links), "all of them, however few files are asked for");
+        assert!(answer("probe", &root.path, json!({})).get("links").is_none(), "negative: with no request to list");
     }
 
     #[test]

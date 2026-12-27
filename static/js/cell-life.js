@@ -83,9 +83,9 @@ export class CellLife {
       const { friendly: said, hidden } = CellError.classify(err.detail, err.tail, srv.slotConfig);
       // Issue #162: a cell the watchdog brings back shows this ⚠ for every attempt — alone it read as the same failure once, so the line
       // carries which attempt this is. The scout says it; a page counting deaths of its own would disagree.
-      const owed = SwitchState.retryOf(srv);
+      const owed = SwitchState.tryWords(SwitchState.retryOf(srv));
       const tip = `${t("cellPrevAttempt")} ${said}\n\n${hidden ? "" : err.tail || err.detail || ""}`.trim();
-      return `<span class="msl-prev-err" title="${escapeHtml(tip)}">${CaravanIcon.html("warn")}${owed ? ` ${escapeHtml(t("launchRetryTry", { n: String(owed.try) }))}` : ""}</span>`;
+      return `<span class="msl-prev-err" title="${escapeHtml(tip)}">${CaravanIcon.html("warn")}${owed ? ` ${escapeHtml(owed)}` : ""}</span>`;
     };
     // The bar of a cell on its way: at the share of its load while its scout measures one, looping while it does not.
     const _loadBar = (srv) => {

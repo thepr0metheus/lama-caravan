@@ -9,7 +9,6 @@
 
 use super::OnDemandGroups;
 use super::admission::{GroupRules, Kept};
-use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::engine_moves::EngineMoves;
 use crate::fleet::server_cells::{AssemblyRuns, ServerCells};
 use crate::paths::HostIds;
@@ -23,11 +22,6 @@ impl OnDemandGroups<'_> {
     /// Group membership and cards when the move was saved.
     pub(crate) fn restart_place(doc: &Document, cell: &str) -> Value {
         Kept::of(doc).group_of(cell).map_or(Value::Null, |g| json!({"id":g.id,"cards":g.cards(),"on":g.on}))
-    }
-
-    /// What a person knows the group `id` by: it has no name, so its cards. None of a group that is gone or does not read.
-    pub(crate) fn shown_as(doc: &Document, id: &str) -> Option<String> {
-        Kept::of(doc).group(id).ok().map(|group| OnDemandGroup::words_of(group.cards()))
     }
 
     /// Take the assembly's turn first. Keep membership only for this check or the write it protects, never across the scout call.

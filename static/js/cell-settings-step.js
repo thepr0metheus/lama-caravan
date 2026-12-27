@@ -1,5 +1,6 @@
 import { CellLines } from "./cell-lines.js";
 import { CellSettings } from "./cell-settings.js";
+import { BuildEdit } from "./build-edit.js";
 import { ModelAdvicePlaces } from "./build-values.js";
 import { t } from "./i18n.js";
 import { SavedNow } from "./saved-now.js";
@@ -8,6 +9,7 @@ import { SETTINGS_FIT } from "./settings-fit.js";
 import { SettingsHead } from "./settings-head.js";
 import { SettingsMain } from "./settings-main.js";
 import { SettingsTable } from "./settings-table.js";
+import { TrainPlaces } from "./train-places.js";
 import { Icon } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
 
@@ -50,6 +52,36 @@ export class CellSettingsStep {
   inOrder(ids) {
     const rows = this.rows.filter((row) => ids.includes(row.id));
     return rows.length ? [...new Set([...this.main.inOrder(rows).map((row) => row.id), ...ids])] : ids;
+  }
+
+  /** The names of what differs in the build as the operator knows them: the engine ID picked (`id`, null for none), by its words and number (the engine it
+   *  brings is said by it, not by RUNNER); the build put onto values; a value by its alias's name; a field by its own; the card of a part; the cache switch. */
+  named({ id = null, onto = false, values = [], fields = [], places = [], cache = false }) {
+    const catalog = this.tab.catalogOfAliases();
+    const names = id === null ? [] : [`${t("bvEngineId")} ${id}`.trim()];
+    if (onto) names.push(t("bvOntoValues"));
+    for (const one of this.inOrder(values)) names.push(catalog?.alias(one)?.name || one);
+    for (const field of fields) {
+      if (id !== null && field === "RUNNER") continue;
+      if (!names.includes(field)) names.push(field);
+    }
+    for (const part of places) names.push(`${t("pathNodePlace")} · ${part === "projector" ? t("partProjector") : t("partDraft")}`);
+    if (cache) names.push(t("cacheModelsTitle"));
+    return names;
+  }
+
+  /** What is not applied. */
+  changedNames() {
+    const { tab } = this, { mine, now } = tab.edit;
+    return this.named({ id: tab.idChanged() ? now.engineId : null, onto: tab.ontoValues(), values: BuildEdit.changed(tab.from, now.values), fields: tab.dirty(),
+      places: tab.edit.removedPlaces(), cache: mine.cache });
+  }
+
+  /** What somebody else changed in the build the form holds: `was`, the record its words were typed over, and `is`, the one saved now (issue #787). */
+  changedBetween(was, is) {
+    const { fields, values, basis, id, cache } = BuildEdit.between(was, is), layout = ({ config }) => config[TrainPlaces.KEY];
+    return this.named({ id: id ? is.engineId : null, onto: basis && is.values !== null, values, fields: fields.filter((field) => field !== TrainPlaces.KEY),
+      places: BuildEdit.changed(layout(was), layout(is)), cache });
   }
 
   /** The attributes the tab hears the controls of the table by, and the tests find them by. */

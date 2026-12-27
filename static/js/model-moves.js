@@ -22,7 +22,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // polls and redraws for it.
 import { appConfirm } from "./dialogs.js";
 import { t } from "./i18n.js";
-import { RenameJobs } from "./model-rename.js";
+import { RenameJobs, RenameWords } from "./model-rename.js";
 import { Pace } from "./pace.js";
 import { api, escapeHtml, fmtGb, toast } from "./utils.js";
 // A library takes files only in these states; the server refuses the rest too.
@@ -499,7 +499,7 @@ export class MoveTracker {
     if (this.button) this.button.disabled = true;
     try {
       const res = await api("/api/model-stores/move", { method: "POST", body: { files: files.map((f) => f.path), to: target.id, from } });
-      if (res && res.ok === false) throw new Error(res.error || "failed");
+      if (res && res.ok === false) throw new Error(RenameWords.ofMove(res, this.renames.name));
       await this.refresh();
       this.onChange();
     } catch (err) {

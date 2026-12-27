@@ -91,11 +91,11 @@ export class BuildAliasValues {
   // Only the scalar belongs to the input. Keep the physical placement for the next controller check.
   static word(value) { return AliasRoles.placed(value) ? AliasRoles.valueWord(value) ?? "" : String(value ?? ""); }
 
-  /** A placed alias is a record. Scalar form fields still compare by the words their controls show. */
+  /** Two records — placed aliases, the places the train chose for a model's parts (train-places.js) — are one where every word in them is; scalars, by the words their controls show. */
   static same(a, b) {
-    if (!AliasRoles.placed(a) && !AliasRoles.placed(b)) return String(a ?? "") === String(b ?? "");
-    return !!AliasRoles.placed(a) && !!AliasRoles.placed(b) && Object.keys(a).length === Object.keys(b).length
-      && Object.keys(a).every((key) => Object.hasOwn(b, key) && a[key] === b[key]);
+    const isRecord = (one) => one !== null && typeof one === "object", exact = (one, other) => (isRecord(one) || isRecord(other) ? BuildAliasValues.same(one, other) : one === other);
+    if (!isRecord(a) && !isRecord(b)) return String(a ?? "") === String(b ?? "");
+    return isRecord(a) && isRecord(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((key) => Object.hasOwn(b, key) && exact(a[key], b[key]));
   }
 
   static edit(previous, word) { return AliasRoles.placed(previous) ? { ...previous, value: word } : word; }

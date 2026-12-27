@@ -77,7 +77,7 @@ impl ScoutStart<'_> {
     }
 
     /// The machine of `body` as the board calls it, for a refusal's words.
-    fn machine_of(&self, body: &Value) -> String {
+    pub(super) fn machine_of(&self, body: &Value) -> String {
         self.app.admin.read(|doc| HostRecord::shown_name(doc, &Coerce::text(body.get("hostId"))))
     }
 
@@ -92,14 +92,11 @@ impl ScoutStart<'_> {
         if folder.is_some() || !runner.reads_home() {
             return Ok(folder);
         }
-        let engine = runner.row().id;
-        Err(AppError::with_status(
-            format!(
-                "the start line of {engine} runs from the folder of its version ({{home}}): none is installed whole on {} — install one on /engines",
-                machine()
-            ),
-            409,
-        ))
+        let (engine, machine) = (runner.row().id, machine());
+        let words = format!(
+            "the start line of {engine} runs from the folder of its version ({{home}}): none is installed whole on {machine} — install one on /engines"
+        );
+        Err(AppError::with_status(words, 409).said("engineStartNoHome", [("engine", engine.to_string()), ("machine", machine)]))
     }
 }
 
@@ -129,6 +126,11 @@ mod tests {
         for word in ["sample", "{home}", "box", "/engines"] {
             assert!(refused.message.contains(word), "{word}: {}", refused.message);
         }
+        let said = refused.answer();
+        assert_eq!(
+            (&said["key"], &said["params"]),
+            (&json!("engineStartNoHome"), &json!({"engine": "sample", "machine": "box"}))
+        );
         let folder = Some("/home/u/engines/sample/v1".to_string());
         assert_eq!(
             ScoutStart::home_of_line(registry.get("sample"), folder.clone(), machine).unwrap(),

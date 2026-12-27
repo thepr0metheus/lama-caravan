@@ -88,25 +88,19 @@ fn a_missing_file_before_stop_keeps_the_old_process_and_opens_its_output() {
     assert!(!yard.moves().held(NIGHT));
 }
 
-/// The groups refuse a start by the ids of the build and of the group. A person knows the one by its name and the other by its cards (#772).
+/// A group's refusal of a start names the build and the group itself (`GroupRules::lets_start`, #787): the strip says it as it came.
 #[test]
-fn a_refusal_of_a_group_names_the_build_and_the_cards_of_the_group() {
-    for (name, cell, group, said) in [("known", NIGHT, "g1", ["Night shift", "GPU 1, 2"]), ("unknown", DAY, "g9", [DAY, "g9"])] {
-        let yard = Yard::running(&format!("refused-by-group-{name}"));
-        yard.app.admin.saving(|doc| {
-            Topology::of(doc).named(OnDemandGroups::SECTION).insert("g1".into(),
-                json!({"id":"g1","hostId":"box","cellIds":[DAWN],"cards":[1, 2],"sliceMinutes":1,"waitSeconds":0,"createdAt":1,"on":true}));
-        });
-        yard.phase("draining");
-        let mut machine = Machine::new();
-        let params = [("cell", cell), ("cards", "GPU 1"), ("group", group)];
-        machine.prepare_error = Some(AppError::with_status("it would start on GPU 1", 409).said("onDemandStartHeld", params));
-        yard.stopping(&machine);
-        assert_eq!(yard.job().phase.word(), "stayed");
-        let why = json!({"error": "it would start on GPU 1", "key": "onDemandStartHeld",
-            "params": {"cell": said[0], "cards": "GPU 1", "group": said[1]}});
-        assert_eq!(yard.told()["restarts"][0]["why"], why, "{name}: what names neither stays as it was said");
-    }
+fn a_refusal_of_a_start_is_told_as_it_was_said() {
+    let yard = Yard::running("refused-by-group");
+    yard.phase("draining");
+    let mut machine = Machine::new();
+    let params = [("cell", "Night shift"), ("cards", "GPU 1"), ("group", "GPU 1, 2")];
+    machine.prepare_error = Some(AppError::with_status("it would start on GPU 1", 409).said("onDemandStartHeld", params));
+    yard.stopping(&machine);
+    assert_eq!(yard.job().phase.word(), "stayed");
+    let why = json!({"error": "it would start on GPU 1", "key": "onDemandStartHeld",
+        "params": {"cell": "Night shift", "cards": "GPU 1", "group": "GPU 1, 2"}});
+    assert_eq!(yard.told()["restarts"][0]["why"], why);
 }
 
 #[test]

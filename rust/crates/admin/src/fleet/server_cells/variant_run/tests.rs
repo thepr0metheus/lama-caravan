@@ -570,8 +570,8 @@ fn a_run_of_a_check_goes_over_into_the_document_of_another_day() {
         VariantRun::kept(&doc["topology"]["serverSlots"][CELL]).and_then(|run| run.run.count())
     };
     let (mut brought, mut back) = (day.clone(), now.clone());
-    RunEngine::stays(&mut brought, &now, "box", CELL);
-    RunEngine::stays(&mut back, &day, "box", CELL);
+    RunEngine::stay(&mut brought, &now, &BTreeSet::new());
+    RunEngine::stay(&mut back, &day, &BTreeSet::new());
     assert_eq!((passes(&brought), passes(&back)), (Some(3), None));
 }
 
@@ -663,7 +663,9 @@ fn a_start_with_a_check_s_passes_changes_nothing_of_the_build() {
     assert_eq!(told.lock().unwrap().on_disk, [true], "a controller stopped as it asks leaves its word");
     assert_eq!(says(&app), (Some(3), true));
     let fields = AssemblyFields::read(&app.runners).unwrap();
-    assert_eq!(RunEngine::restart_pending(&slot(&app), &fields), Some(false), "the check kept the saved settings");
+    let of_check = slot(&app);
+    let waits = app.admin.read(|doc| RunEngine::restart_pending(doc, &fields, &of_check));
+    assert_eq!(waits, Some(false), "the check kept the saved settings");
     assert_eq!(kept(&app), before, "nothing of the build is written");
     let act = |action: &str| CellOps::of(&app).act(&json!({"cellId": CELL, "action": action}), true).unwrap();
     assert_eq!(act("restart")["ok"], true);

@@ -11,7 +11,7 @@ import { TrainPlaces } from "./train-places.js";
 // record. It reads the fields it has, by its own words where the record says nothing, and it does not know the rest. Sent whole, it put back what
 // somebody else had saved meanwhile and wiped what it did not know. So three things are kept: the record the form stands on, what the form
 // read of it, and what stands in the form now. The person's change is the difference of the last two; a save is the record saved now with that
-// change over it.
+// change over it. The record the words were typed over goes with the save (issue #787): where another one is kept by then, the controller writes nothing.
 export class BuildEdit {
   /** The controller kept the change. The machine may still have its previous autostart request (#772). */
   static saySaved(answer, announce = false) {
@@ -74,7 +74,8 @@ export class BuildEdit {
   /** `record`: what the form stands on; null where there is none to compare with — an assembly not made yet, one that waits for a choice — and the form is
    *  saved whole. `read`: what the form reads of it. */
   constructor(record = null, read = BuildEdit.NOTHING) {
-    Object.assign(this, { record, base: read, now: read });
+    // `kept`: that record as the controller said it last. What this form sent is not: the controller may drop a word of it. Null while it is not known.
+    Object.assign(this, { record, kept: record, base: read, now: read });
     // The parts somebody else saved while the person had their own word in them.
     this.both = new Set();
   }
@@ -96,7 +97,7 @@ export class BuildEdit {
   get pending() { return BuildEdit.any(this.mine); }
 
   /** The same change for a save on its way: what is typed or read after it is not in it. */
-  copy() { return Object.assign(new BuildEdit(this.record, this.base), { now: this.now }); }
+  copy() { return Object.assign(new BuildEdit(this.record, this.base), { now: this.now, kept: this.kept }); }
 
   /** The fields the person's words go into over `saved`: those they changed, and with another model picked, what goes with a model — a word of it may be
    *  the one it was, while somebody else's is of the model they picked. */
@@ -136,6 +137,7 @@ export class BuildEdit {
     }
     const left = mine.fields.filter((field) => !BuildAliasValues.same(BuildEdit.word(saved.config[field]), read.config[field]));
     this.record = saved;
+    this.kept = own ? null : saved;
     this.base = { ...base, config: BuildEdit.laid(read.config, left, base.config), engineId: mine.id ? base.engineId : read.engineId };
     this.now = read;
   }

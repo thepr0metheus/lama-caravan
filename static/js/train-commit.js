@@ -129,7 +129,7 @@ export class TrainCommit {
       BuildEdit.saySaved(result);
       // The person may look at another assembly by now. The save is remembered all the same.
       pending.abort();
-      run.save("train");
+      run.save("train", result?.restartPending);
       run.note("train", TrainView.launch(draft));
       if (stamp !== editor.serial) return;
       this.settle(draft);
@@ -138,9 +138,14 @@ export class TrainCommit {
       editor.draw();
       // A board that cannot be read refuses nothing: its next reading brings the record.
       await Promise.resolve(editor.saved()).catch(() => {});
-    } catch (error) {
-      if (stamp === editor.serial) { editor.failure = error; editor.own = false; }
-      else change.refused(error);
+    } catch (failure) {
+      const late = (failure?.data || failure)?.key === "buildChangedMeanwhile", error = late ? t("rackChanged") : failure;
+      if (stamp === editor.serial) {
+        editor.failure = error;
+        editor.own = false;
+        // Another hand's save came after `fresh` had read the board (#787): their record is read, and the change is laid over it (`again`).
+        if (late) await Promise.resolve(editor.saved()).catch(() => {});
+      } else change.refused(error);
     }
     if (stamp !== editor.serial) return;
     editor.saving = false;

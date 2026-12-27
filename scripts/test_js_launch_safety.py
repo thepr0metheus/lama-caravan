@@ -117,9 +117,17 @@ const cell = (over) => face(SwitchState.powerOfCell({ admin: true, stop, launch,
     ['starting…', 'starting…\nStop server\ntry\u00a02'],
     'the attempt the watchdog brought is drawn as a start, with its number where the hover has room for it');
   assert.deepEqual([cell({ phase: 'running', retry: owed }).state, cell({ phase: 'stopped', retry: owed }).state, cell({ phase: 'error' }).state,
-                    SwitchState.retryOf({ crash: { count: 2, gaveUp: true } }), SwitchState.retryOf({ crash: { retryTry: 0 } }), SwitchState.retryOf({})],
-                   ['running', 'ready', 'failed', null, null, null],
+                    SwitchState.retryOf({ crash: { count: 2, gaveUp: true } }), SwitchState.retryOf({ crash: { retryTry: 0 } }), SwitchState.retryOf({}), SwitchState.retryOf(null)],
+                   ['running', 'ready', 'failed', null, null, null, null],
                    'negative: the number changes nothing else, and a cell the scout left alone or stopped owes no start');
+  // Issue #787: the watchdog looks every 2 s, and names the number only then. One that fell a moment ago (`justFell`) is owed a start all the same.
+  const fell = [{ justFell: true }, { justFell: true, crash: { count: 1, at: 'T1' } }, { justFell: true, crash: { count: 1, retryTry: 2 } }].map((row) => SwitchState.retryOf(row));
+  assert.deepEqual(fell, [{ try: null }, { try: null }, { try: 2 }], 'no number is made up: the note of the fall before names none, and the one the scout says is taken');
+  assert.deepEqual(cell({ phase: 'error', retry: fell[0] }),
+    { kind: 'power', state: 'retry', label: 'Power', on: false, live: true, lamp: 'moving',
+      words: 'restarting…', why: 'restarting…\nStop server', attrs: stop });
+  assert.deepEqual([cell({ phase: 'loading', retry: fell[0] }).why, SwitchState.retryWords(fell[0]), SwitchState.retryWords(null)],
+    ['starting…\nStop server', 'restarting…', 'restarting…'], 'and no line names a number nobody said');
   const runningNoStop = cell({ phase: 'running', stop: '' });
   assert.deepEqual([runningNoStop.live, runningNoStop.on, runningNoStop.lamp], [false, true, 'on'], 'a running cell the board gives no Stop: on, and nothing to press');
   // No flip back: a stop asked holds "stopping…" while the topology still says the cell runs.

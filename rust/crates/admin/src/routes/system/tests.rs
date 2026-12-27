@@ -45,7 +45,7 @@ struct Says {
     hostname: String,
     /// The machine that answers at this address by now, where it is another one.
     taken_by: Option<&'static str>,
-    /// Whether a job reply names the machine that checked the request.
+    /// Whether its scout checks whom a request is for, and names the machine in a job reply.
     checked: bool,
     cards: Value,
     boot: Value,
@@ -65,6 +65,8 @@ struct Says {
     begins_after: Option<usize>,
     /// Those questions wait for the test (`Scout::hold`).
     held_unheard: bool,
+    /// The answer to a request for an install waits for the test (`Scout::hold`): the install itself begins after it.
+    held_install: bool,
     installs: Vec<String>,
     /// How many times its packages were read.
     looks: usize,
@@ -113,6 +115,7 @@ impl Says {
             unheard: None,
             begins_after: None,
             held_unheard: false,
+            held_install: false,
             installs: Vec::new(),
             looks: 0,
             held_from: 1,
@@ -240,7 +243,9 @@ impl Scout {
             let (id, name) = said.taken_by.map_or_else(|| (id.clone(), name), |other| (other.to_lowercase(), other));
             json!({"id": id, "name": name, "hostname": said.hostname})
         };
-        let stand_in = StandIn::serving_at_once(move |request| match request.split_whitespace().nth(1).unwrap_or_default() {
+        let path =
+            |request: &str| request.split_whitespace().nth(1).unwrap_or_default().trim_end_matches("?addressed").to_string();
+        let stand_in = StandIn::serving_at_once(move |request| match path(request).as_str() {
             "/api/state" => {
                 let said = mine.lock().unwrap();
                 let body = json!({"controllerUrl": "http://controller", "host": host(&said), "scoutVersion": said.scout, "gpus": said.cards, "driver": said.boot});
@@ -276,6 +281,10 @@ impl Scout {
             "/api/host/driver/install" => {
                 let asked: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
                 let package = asked["package"].as_str().unwrap().to_string();
+                let waits = mine.lock().unwrap().held_install;
+                if waits {
+                    drop(held.lock().unwrap());
+                }
                 let mut said = mine.lock().unwrap();
                 if said.job["running"] == true {
                     return json("409 Conflict", &json!({"error": "a driver install is already running"}));
@@ -309,7 +318,7 @@ impl Scout {
 
     /// How many times it was asked to install, whatever came of it.
     fn requests(&self) -> usize {
-        self.stand_in.targets().iter().filter(|path| *path == "/api/host/driver/install").count()
+        self.stand_in.targets().iter().filter(|path| path.trim_end_matches("?addressed") == "/api/host/driver/install").count()
     }
 
     /// How many times its packages were read.
@@ -359,7 +368,7 @@ impl DriverStand {
     /// The report of machine `name`, whose scout answers at `address`.
     fn heard(&self, name: &str, address: &str, says: &Says) {
         let report = json!({"host": {"id": name.to_lowercase(), "name": name, "hostname": says.hostname}, "agentUrl": address, "scoutVersion": says.scout, "gpus": says.cards,
-            "driver": says.boot});
+            "driver": says.boot, "checksHostId": says.checked});
         FleetReads::of(&self.app).record(&report, false).unwrap();
     }
 
@@ -572,6 +581,56 @@ fn a_look_ends_before_a_proxy_gives_it_up() {
         assert_eq!(paths.iter().filter(|path| **path == "/api/pairing").count(), if checked { 0 } else { 2 });
         let most: u64 = asked.iter().map(|(_, seconds)| seconds).sum();
         assert!(most < 60, "{most} s for {asked:?}");
+    }
+}
+
+/// A press is a look at the machine and the order after it, and the proxy waits for the two together a minute. Where every answer of the look comes at the last
+/// moment the order leaves all the same, with the time that is left for it. A scout of before is asked who it is before that order too.
+#[test]
+fn a_press_ends_before_a_proxy_gives_it_up() {
+    for checked in [true, false] {
+        let stand = DriverStand::new("driver-press-minute");
+        let alpha = Scout::at(&stand, "Alpha", Says { checked, ..Says::whole() });
+        let press = || stand.update("alpha", "nvidia-driver-700-open", "700.20.02-0ubuntu1");
+        let ((status, said), asked) = Asked::at_the_last_moment(&stand.clock, press);
+        assert_eq!((status, &said["running"], alpha.requests()), (200, &json!(true), 1), "{said}");
+        assert_eq!(asked.len(), if checked { 5 } else { 8 }, "each question is here with its limit: {asked:?}");
+        let most: u64 = asked.iter().map(|(_, seconds)| seconds).sum();
+        assert!(most < 60, "{most} s for {asked:?}");
+        let quick = Scout::at(&stand, "Quick", Says { checked, ..Says::whole() });
+        let (_, asked) = Asked::during(|| stand.update("quick", "nvidia-driver-700-open", "700.20.02-0ubuntu1"));
+        let (path, seconds) = asked.last().unwrap();
+        assert!(
+            path.starts_with("/api/host/driver/install") && *seconds == 30,
+            "negative: a look that was quick takes nothing from the order: {asked:?}"
+        );
+        assert_eq!(quick.requests(), 1);
+    }
+}
+
+/// The order left, and in the time there was for it no answer came: its scout reads the packages before it says a word, or the answer was lost. The driver may
+/// be installing by then, so the page hears that and no «does not answer»; and the look after it finds the install.
+#[test]
+fn a_press_whose_order_got_no_answer_says_the_driver_may_be_installing() {
+    let package = "nvidia-driver-700-open";
+    let lost = Says { unheard: Some((0, package)), ..Says::whole() };
+    let late = Says { held_install: true, ..Says::whole() };
+    for (name, says) in [("lost", lost), ("late", late)] {
+        let stand = DriverStand::new(&format!("driver-unconfirmed-{name}"));
+        let alpha = Scout::at(&stand, "Alpha", says);
+        let held = alpha.hold.lock().unwrap();
+        // The packages are read without the test's word here: the order alone is what waits.
+        alpha.say(|says| says.held_from = usize::MAX);
+        let ((status, said), _) =
+            Asked::at_the_last_moment(&stand.clock, || stand.update("alpha", package, "700.20.02-0ubuntu1"));
+        let expected = (502, &json!("driverInstallUnconfirmed"), &json!({"host": "Alpha"}));
+        assert_eq!((status, &said["key"], &said["params"]), expected, "{name}: {said}");
+        drop(held);
+        alpha.wait_until("the machine began what it was asked for", |scout| {
+            let (_, look) = stand.get(&format!("{DRIVER}?hostId=alpha&force=1"));
+            look["job"]["running"] == true && scout.installs() == [package]
+        });
+        assert_eq!(alpha.requests(), 1, "{name}: negative: it is not asked for once more");
     }
 }
 

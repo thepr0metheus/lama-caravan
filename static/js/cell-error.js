@@ -137,11 +137,11 @@ export class CellError {
   }
 
   /** Every word the pages say of a failure of the cell `s`, as one key: what it died of and the last lines of that run, how many times it fell and when, why its machine
-   *  does not start it again, why its last start made no process and which start it owes, what the attempt before died of, a broken cell's own words. A page drawn once draws the cell anew when the key moves
+   *  does not start it again, why its last start made no process, whether it owes a start and which, what the attempt before died of, a broken cell's own words. A page drawn once draws the cell anew when the key moves
    *  (topology-render.js `topologyStructureParts`, issue #764), so a figure that moves with every reading of a machine has no place in it. */
-  static fingerprint({ lastError, crash, status, slotConfig }) {
+  static fingerprint({ lastError, crash, justFell, status, slotConfig }) {
     const { count, at, reason, tail, refused, startFailed, retryTry } = crash || {};
-    return JSON.stringify([lastError || "", count, at, reason, tail, refused, startFailed, retryTry, status?.lastError, status?.error, CellError.templateOf(slotConfig)]);
+    return JSON.stringify([lastError || "", count, at, reason, tail, refused, startFailed, retryTry, !!justFell, status?.lastError, status?.error, CellError.templateOf(slotConfig)]);
   }
 
   constructor(card) {

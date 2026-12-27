@@ -167,7 +167,7 @@ export class OnDemandView {
     this.rowing = true;
     try {
       const cards = OnDemandStart.cardNames(this.node(), group.cards);
-      const words = t(OnDemandRefusal.GROUP_OFF, { cell: cellId, group: groupId });
+      const words = t(OnDemandRefusal.GROUP_OFF, { cell: group.name(cellId), group: group.cardWords });
       if (!await this.ask(`${cards} · ${words}`, { danger: false, confirmLabel: t("pathEnableGroup") })) return;
       if (await this.refresh() && this.listGroup(groupId)?.launchKey === key) {
         await this.switchGroup(groupId, "switch", "", true);

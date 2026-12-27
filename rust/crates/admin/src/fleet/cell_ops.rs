@@ -4,7 +4,7 @@ use super::engine_cells::EngineCellFit;
 use super::on_demand::OnDemandGroups;
 use super::ram_plan::peak::PeakWarning;
 use super::scout::ScoutCall;
-use super::server_cells::{BuildSave, RecordModel, ServerCells, VariantRun};
+use super::server_cells::{BuildSave, OpenedBuild, RecordModel, RunEngine, ServerCells, VariantRun};
 use super::set_provenance::SetProvenance;
 use super::start::ScoutStart;
 use crate::app::App;
@@ -49,7 +49,7 @@ impl<'app> CellAutostart<'app> {
             let slot = OnDemandGroups::of(self.app).placed_slot(id, &slot);
             let host_id = Coerce::stripped(slot.get("hostId"));
             if host_id.is_empty() {
-                return Err(AppError::with_status(format!("no cell {id}"), 404));
+                return Err(ServerCells::gone(id));
             }
             let body = if enabled {
                 CellOps::of(self.app).scout_start_body(&host_id, id, &slot, false)?
@@ -96,7 +96,7 @@ impl<'app> CellOps<'app> {
     /// Cell `id`, its machine and its slot.
     fn slot_by_id(&self, id: String) -> Result<(String, String, Value), AppError> {
         let slot = self.app.admin.change(|doc| Topology::of(doc).find_slot(&id).cloned());
-        let slot = slot.ok_or_else(|| AppError::with_status(format!("no cell {id}"), 404))?;
+        let slot = slot.ok_or_else(|| ServerCells::gone(&id))?;
         let host_id = Coerce::stripped(slot.get("hostId"));
         if host_id.is_empty() {
             return Err(AppError::with_status(format!("cell {id} has no machine"), 500));
@@ -165,8 +165,13 @@ impl<'app> CellOps<'app> {
     /// (`PageSpec::checked_beside_board`).
     pub fn save_config(&self, body: &Value, board: &str) -> Result<Value, AppError> {
         let target = self.save_target(body)?;
-        let moved = super::ram_plan::train::Train::for_save(self.app, body, &target.host_id)?;
-        self.save_to(moved.as_ref().unwrap_or(body), board, &target)
+        let saved = super::ram_plan::train::Train::for_save(self.app, body, &target.host_id)
+            .and_then(|moved| self.save_to(moved.as_ref().unwrap_or(body), board, &target));
+        // A refusal has written nothing. Where another hand saved the build since the page read it, that is told before what else is wrong with the save (#787).
+        saved.map_err(|refused| {
+            let held = |doc: &_| OpenedBuild::hold(doc, &self.app.runners, &target.id, None, OpenedBuild::read(body));
+            self.app.admin.read(held).err().unwrap_or(refused)
+        })
     }
 
     /// The cell a save of `body` is of: a kept cell by the `cellId` it names, read as the request finds it (`slot_by_id`, 404 for one
@@ -215,29 +220,28 @@ impl<'app> CellOps<'app> {
             ));
         }
         let cfg = config.to_value();
+        let marks = self.save_marks(body);
         // A save by the cell's id is of a build kept already: one deleted since it was read is not made again (the review's I1 on 03f2ef762).
         let save = BuildSave {
             config: Some(&cfg),
             model: RecordModel::OfSettings,
             kept: named,
             recovery: target.recovery,
+            read: OpenedBuild::read(body),
+            marks: Some(&marks),
             ..BuildSave::asked(body)
         };
-        cells.save_build(&host_id, &id, &save)?;
-        let mut marks = Map::new();
-        marks.insert("cacheModels".to_string(), json!(Coerce::truthy(body.get("cacheModels"))));
-        // The last set this launch was taken from (issue #205): metadata of the cell's record beside its config, never a field
-        // of it — the command, the ENV and the assembly rule read the config, and the mark is none of their business. A save
-        // that names no set keeps the mark already there: the owner's word is to remember the last set launched from, and only
-        // a launch from another set overwrites it (SetProvenance).
-        if let Some(mark) = SetProvenance::asked(body, self.app.now_whole()) {
-            marks.insert("setProvenance".to_string(), mark);
-        }
-        let slot = cells.marked(&id, &marks)?;
+        let slot = cells.save_build(&host_id, &id, &save)?;
         let autostart = CellAutostart::of(self.app).kept(&host_id, &id).then(|| {
             self.scout_start_body(&host_id, &id, &slot, true).and_then(|body| ScoutStart::of(self.app).autostart(&body, true))
         });
-        let mut doc = json!({"ok": true, "hostId": host_id, "cellId": id, "state": StatusDesk::of(self.app).state()});
+        // The page says at once whether its process waits for a restart: until the board reads the save back it could only guess. And it goes on from the
+        // build as it is saved now, not as it sent it: its next save is typed over this one (`read`).
+        let pending = RunEngine::pending_of(self.app, &id);
+        let saved = self.app.admin.read(|doc| OpenedBuild::of(doc, &self.app.runners, &slot).json());
+        let state = StatusDesk::of(self.app).state();
+        let mut doc =
+            json!({"ok": true, "hostId": host_id, "cellId": id, "restartPending": pending, "saved": saved, "state": state});
         match autostart {
             Some(Ok(said)) => {
                 let mut shown = json!({"ok": Coerce::truthy(said.get("ok"))});
@@ -250,6 +254,20 @@ impl<'app> CellOps<'app> {
             None => {}
         }
         Ok(doc)
+    }
+
+    /// What the save of `body` marks on the record beside the settings (`BuildSave::marks`): whether its machine keeps its models, and the set it was taken from.
+    fn save_marks(&self, body: &Value) -> Map<String, Value> {
+        let mut marks = Map::new();
+        marks.insert("cacheModels".to_string(), json!(Coerce::truthy(body.get("cacheModels"))));
+        // The last set this launch was taken from (issue #205): metadata of the cell's record beside its config, never a field
+        // of it — the command, the ENV and the assembly rule read the config, and the mark is none of their business. A save
+        // that names no set keeps the mark already there: the owner's word is to remember the last set launched from, and only
+        // a launch from another set overwrites it (SetProvenance).
+        if let Some(mark) = SetProvenance::asked(body, self.app.now_whole()) {
+            marks.insert("setProvenance".to_string(), mark);
+        }
+        marks
     }
 
     /// What the board's buttons ask: start, stop, restart, enable, disable — of the cell `cellId` names.
@@ -422,6 +440,47 @@ mod tests {
             404,
             "negative: no saving into a cell that is not kept"
         );
+    }
+
+    /// A page may still show a build that another tab deleted (#787): every door that takes its id says that it is gone, by one key and so in the language of
+    /// the reader, and makes nothing of it again.
+    #[test]
+    fn every_door_of_a_deleted_build_says_that_it_is_gone() {
+        let folder = TestFolder::new("cell-gone");
+        let app = TestApp::over(&folder.path, &[]);
+        app.admin.saving(|doc| crate::tests::OwnerAliases::put(doc, &app.runners));
+        PinsHeld::on(&app, "box");
+        let ops = CellOps::of(&app);
+        let made = |file: &str| {
+            let body = json!({"hostId": "box", "values": {}, "config": {"MODEL_FILE": file}});
+            ops.save_config(&body, "").unwrap()["cellId"].as_str().unwrap().to_string()
+        };
+        let (stays, id) = (made("a/other.gguf"), made("a/b.gguf"));
+        let act = |action: &str| ops.action(&json!({"cellId": id, "action": action}));
+        let save = |id: &str| ops.save_config(&json!({"cellId": id, "values": {}, "config": {"MODEL_FILE": "a/b.gguf"}}), "");
+        let cells = ServerCells::of(&app);
+        assert!(save(&id).is_ok(), "the condition: it is there");
+        assert_eq!(ops.slot_delete(&json!({"cellId": id})).unwrap()["removed"], true, "the condition: the other tab deletes it");
+        let before = app.admin.read(|doc| doc["topology"].clone());
+        for (door, answer) in [
+            ("stop", act("stop")),
+            ("start", act("start")),
+            ("restart", act("restart")),
+            ("enable", act("enable")),
+            ("disable", act("disable")),
+            ("delete", ops.slot_delete(&json!({"cellId": id}))),
+            ("save", save(&id)),
+            ("note", cells.set_note(&id, Some(&json!("mine")))),
+            ("peak", cells.forget_peak(&id)),
+            ("log", crate::fleet::llama_node::LlamaNode::of(&app).cell_log(&id, "", "")),
+        ] {
+            let refused = answer.expect_err(door);
+            assert_eq!(refused.status, 404, "{door}: {refused:?}");
+            let said = json!({"error": format!("no cell {id}"), "key": "cellGone", "params": {}});
+            assert_eq!(refused.answer(), said, "{door}: who asks the API reads which one");
+        }
+        assert_eq!(app.admin.read(|doc| doc["topology"].clone()), before, "nothing is made of it");
+        assert!(save(&stays).is_ok(), "negative: the one beside it is there");
     }
 
     #[test]

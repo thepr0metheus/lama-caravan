@@ -62,7 +62,7 @@ export class SavedRun {
     }
   }
 
-  /** Only the controller knows what ran before a reload. A save without its comparison waits for a newer board. */
+  /** Only the controller knows what ran before a reload, and which settings leave the line of a start as it was (#787): its word, where it says one. */
   compare(pending) {
     this.pending = typeof pending === "boolean" ? pending : null;
     if (this.pending && !this.place) this.place = "settings";
@@ -76,14 +76,15 @@ export class SavedRun {
     this.said.set(place, { runs, saved: launch });
   }
 
-  /** The controller took «Apply» of `place`. The line is said there from now on, and nowhere else. */
-  save(place) {
+  /** The controller took «Apply» of `place`. The line is said there from now on, and nowhere else. `pending`: what its answer says of a restart. An answer
+   *  without that word waits for a newer board, and the page goes by its own comparison till then. */
+  save(place, pending = null) {
     if (this.starting && (!this.here || !this.process)) this.begin({ pid: null });
     if (!this.here) this.begin(null);
     const dismiss = this.place !== place && this.dismiss;
     this.place = place;
     this.savedAt = TOPOLOGY_READINGS.asked;
-    this.pending = null;
+    this.compare(pending);
     if (dismiss) {
       this.dismiss = null;
       dismiss();

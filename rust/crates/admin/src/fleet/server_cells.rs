@@ -34,6 +34,9 @@ pub use runs::AssemblyRuns;
 mod run_engine;
 pub(crate) use run_engine::RunEngine;
 
+mod opened;
+pub(crate) use opened::OpenedBuild;
+
 mod variant_run;
 pub(crate) use variant_run::VariantRun;
 
@@ -73,6 +76,11 @@ impl<'app> ServerCells<'app> {
     /// `None` for a report that names neither.
     pub fn node_cell(node: &Value) -> Option<String> {
         node.get("id").and_then(CellId::read).or_else(|| node.get("port").and_then(CellId::read))
+    }
+
+    /// The refusal of a request for a build this controller keeps no more: a page showed it still, and it was deleted from another one (#787).
+    pub(crate) fn gone(id: &str) -> AppError {
+        AppError::with_status(format!("no cell {id}"), 404).said("cellGone", [] as [(&str, &str); 0])
     }
 
     /// The id a cell in a request names: `cellId`; a request that names none names no cell, and the caller refuses it.
@@ -152,7 +160,11 @@ impl<'app> ServerCells<'app> {
         let edit = save.config.filter(|_| save.kept && save.started.is_none());
         let _membership = edit.map(|_| self.app.on_demand.membership());
         self.app.admin.saving(|doc| {
-            let slot = self.saved_slot(doc, host_id, id, save, held)?;
+            let mut slot = self.saved_slot(doc, host_id, id, save, held)?;
+            if let Some(marks) = save.marks {
+                Self::lay_marks(&mut slot, marks);
+            }
+            OpenedBuild::hold(doc, &self.app.runners, id, Some(&slot), save.read)?;
             if edit.is_some()
                 && let Some(fields) = BuildFields::of_object(slot.get("config"))
             {
@@ -246,7 +258,7 @@ impl<'app> ServerCells<'app> {
             true
         });
         if !done {
-            return Err(AppError::with_status(format!("no cell {id}"), 404));
+            return Err(Self::gone(id));
         }
         Ok(json!({"cellId": id, "note": note}))
     }

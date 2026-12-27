@@ -4,7 +4,7 @@
 use super::{AliasRecord, PlacedValue};
 use rules::AppError;
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One alias's value in a build.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +32,15 @@ impl BuildValue {
             Value::Object(_) => PlacedValue::read(raw).map(Self::Placed).map(Some),
             Value::Array(_) => Err(AppError::new("an alias value is a word, a number, true or false")),
         }
+    }
+
+    /// Whether it writes a word by `command`: not where its alias has none, nor where the command says nothing of this value, as a switch with no word for
+    /// «выкл».
+    fn writes(&self, command: Option<&super::AliasCommand>) -> bool {
+        command.is_some_and(|command| match self {
+            Self::Placed(_) => true,
+            Self::Word(_) | Self::Switch(_) => command.render_words(&self.json()).map_or(true, |words| !words.is_empty()),
+        })
     }
 
     /// The value as it is stored and as a command renders it (`AliasCommand::render_words`).
@@ -230,6 +239,12 @@ impl BuildValues {
         super::Aliases::check_value_flag_conflicts(&active, engine_id, &valued)
     }
 
+    /// The aliases whose values write a word in the lines of engine ID `engine_id`.
+    pub(crate) fn written(&self, aliases: &[AliasRecord], engine_id: &str) -> BTreeSet<&str> {
+        let command = |id: &str| aliases.iter().find(|alias| alias.id == id).and_then(|alias| alias.commands.get(engine_id));
+        self.by_alias.iter().filter(|(id, value)| value.writes(command(id))).map(|(id, _)| id.as_str()).collect()
+    }
+
     /// The values of a build of engine ID `from` that engine ID `to` takes, and the ones that turn there (`ValueTurn`, #760). A value that writes nothing
     /// on either is no setting of the build's line, and goes along unsaid. None stands for an engine ID whose line writes no value at all.
     pub(crate) fn taken_from(&self, aliases: &[AliasRecord], from: Option<&str>, to: Option<&str>) -> (Self, Vec<TurnedValue>) {
@@ -237,14 +252,7 @@ impl BuildValues {
         for (id, value) in &self.by_alias {
             let alias = aliases.iter().find(|alias| alias.id == *id);
             let command = |engine_id: Option<&str>| alias.and_then(|alias| alias.commands.get(engine_id?));
-            let writes = |engine_id: Option<&str>| {
-                command(engine_id).is_some_and(|command| match value {
-                    BuildValue::Placed(_) => true,
-                    BuildValue::Word(_) | BuildValue::Switch(_) => {
-                        command.render_words(&value.json()).map_or(true, |words| !words.is_empty())
-                    }
-                })
-            };
+            let writes = |engine_id: Option<&str>| value.writes(command(engine_id));
             let taken_there = to.is_none_or(|to| Self::check_one(id, value, aliases, to).is_ok());
             let turn = match (taken_there, command(to)) {
                 (false, Some(_)) => Some(ValueTurn::NotTaken),

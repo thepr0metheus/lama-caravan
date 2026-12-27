@@ -33,10 +33,11 @@ export class SettingsRun {
     if (server) SettingsRun.of(server).same(SettingsRun.recorded(server), SettingsRun.ofForm(server.slotConfig, form));
   }
 
-  /** The controller took `record` as the settings of assembly `key`, and the form reads it as `form`. The answer is the line to say of it (`line`). */
-  static saved(key, record, form = record) {
+  /** The controller took `record` as the settings of assembly `key`, and the form reads it as `form`; `pending` is what its answer says of a restart
+   *  (SavedRun.save). The answer is the line to say of it (`line`). */
+  static saved(key, record, form = record, pending = null) {
     const server = boardCell(key);
-    if (server) SettingsRun.of(server).save(SettingsRun.words(record), SettingsRun.ofForm(record.config, form));
+    if (server) SettingsRun.of(server).save(SettingsRun.words(record), SettingsRun.ofForm(record.config, form), pending);
     return SettingsRun.line(key);
   }
 
@@ -90,10 +91,10 @@ export class SettingsRun {
     this.note(words);
   }
 
-  save(words, read) {
+  save(words, read, pending) {
     this.same(words, read);
     this.sent = { words, asked: TOPOLOGY_READINGS.asked };
-    this.run.save(SettingsRun.PLACE);
+    this.run.save(SettingsRun.PLACE, pending);
     this.note(words);
   }
 

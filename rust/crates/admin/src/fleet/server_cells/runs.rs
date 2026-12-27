@@ -35,7 +35,8 @@ enum Run {
 pub struct AssemblyRuns;
 
 impl AssemblyRuns {
-    const FIELD: &'static str = "runs";
+    /// The slot's field.
+    pub(super) const FIELD: &'static str = "runs";
     /// What a scout says of a cell whose process ended by a fall.
     const CRASHED: &'static str = "crashed";
     /// The phases of a start on its way: a cell in one of them has a run as surely as a running one (the scout's cells/view.rs).

@@ -1,6 +1,6 @@
 //! A cell's command and the files it reads, as this controller finds them that reads the disk.
 
-use super::args::ModelHeaders;
+use super::args::{ArgPaths, LlamaArgs, ModelHeaders};
 use super::extra::ExtraFlags;
 use super::fields::ConfigFields;
 use super::shell::TokenDiff;
@@ -120,6 +120,17 @@ impl<'app> CellCommand<'app> {
     /// The commands of `app`.
     pub fn of(app: &'app App) -> Self {
         Self { app }
+    }
+
+    /// The paths of a line for a scout's machine: the marks it fills, its port among them.
+    pub fn marks() -> ArgPaths<'static> {
+        ArgPaths {
+            model: Self::MODEL_MARK,
+            mmproj: Self::PROJECTOR_MARK,
+            spec: Self::DRAFT_MARK,
+            port: LlamaArgs::LEASED_PORT,
+            ..ArgPaths::default()
+        }
     }
 
     /// The folder a config keeps its models in.

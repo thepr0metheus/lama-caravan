@@ -3,6 +3,7 @@
 use super::*;
 use crate::fleet::engine_moves::EngineMoves;
 use crate::fleet::on_demand::OnDemandGroups;
+use crate::fleet::server_cells::RunEngine;
 use crate::proxies::routing_retired::RoutingRetired;
 use crate::store::auth::AuthStore;
 use net::Base64Std;
@@ -49,8 +50,8 @@ impl Credentials {
         let raw = content
             .as_str()
             .and_then(Base64Std::decode)
-            .ok_or_else(|| AppError::new("the accounts database in this settings file is not base64"))?;
-        AuthStore::of_database(raw)
+            .ok_or_else(|| SettingsBundle::broken("the accounts database in this settings file is not base64"))?;
+        AuthStore::of_database(raw).map_err(|refused| SettingsBundle::broken(refused.message))
     }
 
     /// Put in the place of those of `app`; the names of those written.
@@ -89,14 +90,18 @@ impl<'app> SettingsBundle<'app> {
             {
                 Coerce::put(&mut incoming, "monitor", kept.clone());
             }
-            // An assembly waits for its machine's answer now: a file brings no wait of its own day, and takes none of today's (issue #763).
+            // What waits for its machine's answer waits now, an assembly on its way into a group (issue #763) and a start sent (#787): a file brings no wait
+            // of its own day, and takes none of today's.
             if let Some(topology) = incoming.get_mut("topology").and_then(Value::as_object_mut) {
-                topology.shift_remove(OnDemandGroups::JOINS);
-                let waits = current.get("topology").and_then(|topology| topology.get(OnDemandGroups::JOINS));
-                topology.extend(waits.map(|waits| (OnDemandGroups::JOINS.to_string(), waits.clone())));
+                for section in [OnDemandGroups::JOINS, RunEngine::SENT] {
+                    topology.shift_remove(section);
+                    let waits = current.get("topology").and_then(|topology| topology.get(section));
+                    topology.extend(waits.map(|waits| (section.to_string(), waits.clone())));
+                }
             }
             if let (Some(brought), Some(now)) = (incoming.as_object_mut(), current.as_object()) {
                 EngineMoves::work_stays(brought, now);
+                RunEngine::stay(brought, now, &EngineMoves::restarts_of(now));
             }
         }
         if name == Self::PROXIES {
@@ -116,21 +121,33 @@ impl<'app> SettingsBundle<'app> {
         (incoming, emptied)
     }
 
+    /// The refusal of a settings file one part of which nobody can take. `words` name the part for who asks the API; a person hears that the file is damaged
+    /// and that nothing was loaded (#787).
+    fn broken(words: impl Into<String>) -> AppError {
+        AppError::new(words).said("settingsBrokenFile", [] as [(&str, &str); 0])
+    }
+
     /// The sections of a settings file, each of them something its file can take: the look and the load ask it before anything else.
     fn validate<'bundle>(&self, bundle: &'bundle Value) -> Result<&'bundle Map<String, Value>, AppError> {
+        let foreign = |words: &str| Err(AppError::new(words).said("settingsForeignFile", [] as [(&str, &str); 0]));
         if !bundle.is_object() {
-            return Err(AppError::new("not a settings file"));
+            return foreign("not a settings file");
         }
         if Coerce::text(bundle.get("kind")) != Self::KIND {
-            return Err(AppError::new("this file is not a Lama Caravan settings export")
-                .said("settingsForeignFile", [] as [(&str, &str); 0]));
+            return foreign("this file is not a Lama Caravan settings export");
         }
         if bundle.get("format").and_then(Value::as_i64) != Some(Self::FORMAT) {
-            let said = rules::PyRepr::of_value(bundle.get("format").unwrap_or(&Value::Null));
-            return Err(AppError::new(format!("settings format {said} — this controller reads format {}", Self::FORMAT)));
+            let format = bundle.get("format").filter(|said| !said.is_null());
+            let said = rules::PyRepr::of_value(format.unwrap_or(&Value::Null));
+            let words = format!("settings format {said} — this controller reads format {}", Self::FORMAT);
+            // A person reads a dash for a format the file does not say: «None» is a word of the program.
+            let shown = if format.is_some() { said } else { "—".to_string() };
+            return Err(
+                AppError::new(words).said("settingsOtherFormat", [("format", shown), ("reads", Self::FORMAT.to_string())])
+            );
         }
         let files =
-            bundle.get("files").and_then(Value::as_object).ok_or_else(|| AppError::new("settings file has no files section"))?;
+            bundle.get("files").and_then(Value::as_object).ok_or_else(|| Self::broken("settings file has no files section"))?;
         for file in self.files() {
             let Some(content) = Self::entry_of(files, file.name).and_then(|entry| entry.get("content")) else {
                 continue;
@@ -138,7 +155,7 @@ impl<'app> SettingsBundle<'app> {
             let (fits, what) =
                 if file.name == Self::CONFIG { (content.is_string(), "a text") } else { (content.is_object(), "a JSON object") };
             if !fits {
-                return Err(AppError::new(format!("{} in this settings file is not {what}", file.name)));
+                return Err(Self::broken(format!("{} in this settings file is not {what}", file.name)));
             }
             if file.name == Self::ADMIN {
                 content.as_object().map_or(Ok(()), EngineMoves::reads)?;

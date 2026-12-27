@@ -1601,7 +1601,7 @@ fn a_group_switched_off_stops_no_assembly_of_no_group() {
     }
     assert_eq!(stand.hands.done(), Vec::<String>::new(), "negative: not stopped, its answers done or not");
     let refused = stand.switch(true).unwrap_err();
-    assert!(refused.message.contains(&format!("GPU 0: {LONE} «sierra-c»")), "it holds the cards: {}", refused.message);
+    assert!(refused.message.contains("GPU 0: «sierra-c»"), "it holds the cards: {}", refused.message);
 }
 
 /// Issue #375: each assembly of the group says where a request that came now would take it, whether one waits or not, by the pass's own
@@ -1914,10 +1914,7 @@ fn an_assembly_no_card_of_its_group_takes_is_refused_in_words() {
     let rules::OnDemandState::Failed(words) = stand.mark(cards::BIG) else { panic!("refused") };
     assert_eq!(
         words,
-        format!(
-            "{} needs 30.3 GiB of a card as its last run held, and no card of the group takes it: GPU 0 24.0 GiB",
-            cards::BIG
-        )
+        "sierra-big needs 30.3 GiB of a card as its last run held, and no card of the group takes it: GPU 0 24.0 GiB"
     );
 }
 
@@ -1929,10 +1926,8 @@ fn an_assembly_no_card_takes_says_why_before_any_request_waits() {
     let stand = cards::stand("why-idle");
     let id = cards::group(&stand, 0, &[cards::BIG]);
     stand.proxy(&[]);
-    let words = format!(
-        "{} needs 30.3 GiB of a card as its last run held, and no card of the group takes it: GPU 0 24.0 GiB",
-        cards::BIG
-    );
+    let words =
+        "sierra-big needs 30.3 GiB of a card as its last run held, and no card of the group takes it: GPU 0 24.0 GiB".to_string();
     let before = cards::said(&stand, &id, cards::BIG);
     assert_eq!(
         (before["queue"]["waiting"].clone(), before["waits"].clone(), before["mark"].clone(), before["card"].clone()),
@@ -2116,7 +2111,7 @@ fn an_assembly_taken_in_with_the_group_switched_on_keeps_the_card_and_one_taken_
 fn train_queue(name: &str) -> Stand {
     let stand = cards::stand(name);
     for (id, device) in [(ON, "CUDA1,CUDA0"), (NEXT, "CUDA0,CUDA1")] {
-        let config = json!({"MODEL_FILE":format!("p/{id}.gguf"),"DEVICE":device,"MODEL_NAME":id});
+        let config = json!({"MODEL_FILE":format!("p/{id}.gguf"),"DEVICE":device,"MODEL_NAME":format!("pair-{id}")});
         ServerCells::of(&stand.app).fixture_slot("hotel", id, Some(&config), None, None).unwrap();
     }
     let desk = OnDemandGroups::of(&stand.app);
@@ -2218,7 +2213,7 @@ fn train_place_failure_releases_both_and_start_does_not_rewrite_settings() {
     let refused = groups.lets_start(ON, &slot()).unwrap_err().answer();
     assert_eq!(
         (&refused["key"], &refused["params"]),
-        (&json!("onDemandStartUnbooked"), &json!({"cell": ON, "cards": "GPU 0, 1"}))
+        (&json!("onDemandStartUnbooked"), &json!({"cell": format!("pair-{ON}"), "cards": "GPU 0, 1"}))
     );
     stand.pass(45);
     cards::report(&stand, &[], 10.);
@@ -2358,7 +2353,7 @@ fn train_review_watchdog_cannot_bypass_report_expiry_during_pair_retry() {
     let refused = groups.lets_start(ON, &slot).unwrap_err().answer();
     assert_eq!(
         (&refused["key"], &refused["params"]),
-        (&json!("onDemandStartUnreported"), &json!({"cell": ON, "cards": "GPU 0, 1"}))
+        (&json!("onDemandStartUnreported"), &json!({"cell": format!("pair-{ON}"), "cards": "GPU 0, 1"}))
     );
     cards::report(&stand, &[], 10.);
     groups.lets_start(ON, &slot).unwrap();
@@ -2377,7 +2372,7 @@ fn train_repeat_pair_rechecks_new_occupants_before_the_next_tick() {
         let refused = groups.lets_start(ON, &slot).unwrap_err().answer();
         assert_eq!(
             (&refused["key"], &refused["params"]),
-            (&json!("onDemandStartPair"), &json!({"cell": ON, "cards": "GPU 0, 1"})),
+            (&json!("onDemandStartPair"), &json!({"cell": format!("pair-{ON}"), "cards": "GPU 0, 1"})),
             "{other}"
         );
         cards::report(&stand, &[ON], 10.);

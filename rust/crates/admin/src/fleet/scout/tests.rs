@@ -54,6 +54,11 @@ impl Stand {
         assert_eq!(why.answer()["params"], json!({"host":"Studio","other":"Lab"}));
     }
 
+    /// `ScoutCall::post_or_lost` as the other ways of asking are called.
+    fn post_or_lost(call: &ScoutCall<'_>, path: &str, payload: &Value, timeout: u64) -> Result<Value, AppError> {
+        call.post_or_lost(path, payload, timeout, || AppError::new("the order was lost"))
+    }
+
     fn every_request_names_its_host(&self) {
         for request in self.scout.asked() {
             assert!(request.lines().any(|line| line == "X-Caravan-Host: Box%20%D0%AF%202%25"), "{request}");
@@ -91,13 +96,30 @@ fn no_id_is_no_permission_to_send_an_order() {
     assert_eq!(stand.scout.targets(), ["/api/pairing"]);
 }
 
+/// An order that left and got no answer may have run. One the machine never heard did not run: nobody listens at its address, or nobody said whose address it is.
+#[test]
+fn an_order_is_lost_only_when_it_left() {
+    let stand = Stand::new("lost-order", true, json!({}), "200 OK", json!({}));
+    let (mute, closed) = (StandIn::serving_at_once(|_| Vec::new()), crate::fleet::refused::Refused::new());
+    let order = |address: &str, checks: bool| {
+        let record = json!({"agentUrl": address, "checksHostId": checks});
+        let call = ScoutCall::at(&stand.app, ID.into(), &record).unwrap();
+        Stand::post_or_lost(&call, "/order", &json!({}), 2).unwrap_err()
+    };
+    assert_eq!(order(mute.address(), true).message, "the order was lost");
+    assert_eq!(order(&format!("http://{}", closed.address()), true).answer()["key"], "engineMachineSilent");
+    assert_eq!(order(mute.address(), false).answer()["key"], "engineMachineSilent");
+    assert_eq!(mute.targets(), ["/order?addressed", "/api/pairing"], "the last one was asked who it is, and no more");
+}
+
 #[test]
 fn every_way_of_asking_hears_the_other_machine_by_its_board_name_without_a_probe() {
     let stand = Stand::new("other-here", true, json!({}), "421 Misdirected Request", json!({"scoutHostId":"other"}));
     let call = stand.call();
-    for post in [ScoutCall::post, ScoutCall::post_keyed, ScoutCall::post_as_said, ScoutCall::post_or_silent] {
+    for post in [ScoutCall::post, ScoutCall::post_keyed, ScoutCall::post_as_said] {
         Stand::other(post(&call, "/order", &json!({}), 30).unwrap_err());
     }
+    Stand::other(Stand::post_or_lost(&call, "/order", &json!({}), 30).unwrap_err());
     Stand::other(call.read_or_silent("/read", 2).unwrap_err());
     Stand::other(call.read_if_known("/read", 2).unwrap_err());
     assert_eq!(call.read("/read", 2)["key"], "driverOtherMachine");
@@ -121,9 +143,11 @@ fn a_scout_of_before_at_a_new_ones_address_cannot_understand_the_order() {
 fn a_scout_older_than_its_last_report_is_said_with_the_cause_and_the_step() {
     let stand = Stand::new("rolled-back", true, json!({"hostId":ID}), "404 Not Found", json!({"error":"not found"}));
     let call = stand.call();
-    let ways = [ScoutCall::post, ScoutCall::post_or_silent, ScoutCall::post_as_said, ScoutCall::post_keyed];
-    for (post, status) in ways.into_iter().zip([502, 502, 404, 404]) {
-        let why = post(&call, "/order", &json!({}), 30).unwrap_err();
+    let ways =
+        [ScoutCall::post, ScoutCall::post_as_said, ScoutCall::post_keyed].map(|post| post(&call, "/order", &json!({}), 30));
+    let lost = Stand::post_or_lost(&call, "/order", &json!({}), 30);
+    for (answer, status) in ways.into_iter().chain([lost]).zip([502, 404, 404, 502]) {
+        let why = answer.unwrap_err();
         assert_eq!((why.status, &why.answer()["key"]), (status, &json!("scoutRolledBack")), "{}", why.message);
         assert_eq!(why.answer()["params"], json!({"host":"Studio"}));
         assert!(why.message.contains("older than its last report") && why.message.contains("next report"), "{}", why.message);

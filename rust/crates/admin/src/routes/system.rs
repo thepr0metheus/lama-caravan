@@ -274,19 +274,17 @@ impl SystemRoutes {
 
     /// A refusal here is an answer of 200, as the panel reads it, with the key of its words where it has one (#772).
     fn settings_import(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        let Some(bundle) = body.get("bundle").filter(|bundle| bundle.is_object()) else {
-            h.ok(&json!({"ok": false, "error": "no settings bundle in the request"}));
-            return Ok(());
-        };
         let desk = SettingsBundle::of(app);
+        let unsent = || AppError::new("no settings bundle in the request").said("settingsNoBundle", [] as [(&str, &str); 0]);
+        let sent = body.get("bundle").filter(|bundle| bundle.is_object()).ok_or_else(unsent);
         let done = if Coerce::truthy(body.get("dryRun")) {
-            desk.preview_import(bundle).map(|preview| {
+            sent.and_then(|bundle| desk.preview_import(bundle)).map(|preview| {
                 let mut out = json!({"ok": true, "dryRun": true});
                 Coerce::extend(&mut out, &preview);
                 out
             })
         } else {
-            desk.apply(bundle, &Coerce::text(body.get("passphrase"))).map(Asked::ok_with)
+            sent.and_then(|bundle| desk.apply(bundle, &Coerce::text(body.get("passphrase")))).map(Asked::ok_with)
         };
         match done {
             Ok(answer) => h.ok(&answer),

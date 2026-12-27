@@ -65,9 +65,18 @@ impl CardHolder {
         }
     }
 
-    /// Several, in words, one after another.
+    /// Several, in words, one after another: for the journal.
     pub fn all_words(holders: &[Self]) -> String {
         holders.iter().map(Self::words).collect::<Vec<_>>().join("; ")
+    }
+
+    /// The same for a person, who knows an assembly by its name alone (#787): `GPU 1: «sierra-basalt»`.
+    fn named(holders: &[Self]) -> String {
+        let named = |holder: &Self| match &holder.cards {
+            Some(cards) => format!("{}: «{}»", OnDemandGroup::words_of(cards), holder.name),
+            None => format!("«{}»", holder.name),
+        };
+        holders.iter().map(named).collect::<Vec<_>>().join("; ")
     }
 }
 
@@ -192,12 +201,11 @@ impl GroupRules<'_, '_> {
         if holders.is_empty() {
             return Ok(());
         }
-        let held = CardHolder::all_words(&holders);
+        let (known, held) = (OnDemandGroup::words_of(group.cards()), CardHolder::named(&holders));
         let words = format!(
-            "the on-demand group {} cannot take its cards: {held} — an assembly outside the group holds them; stop it, then try again",
-            group.id
+            "the on-demand group {known} cannot take its cards: {held} — an assembly outside the group holds them; stop it, then try again"
         );
-        Err(AppError::with_status(words, 409).said("onDemandCardsHeld", [("group", group.id.clone()), ("held", held)]))
+        Err(AppError::with_status(words, 409).said("onDemandCardsHeld", [("group", known), ("held", held)]))
     }
 
     /// The groups of machine `host` switched on, in the order they were made: each holds its cards for its own assemblies (#317, #333), and
@@ -216,8 +224,9 @@ impl GroupRules<'_, '_> {
         let swap = self.app.on_demand.swap_of(&group.id);
         let machine = self.kept.machine(&group.host)?;
         let refused = |words: &str, key: &'static str| {
-            let params = [("cell", cell.to_string()), ("cards", OnDemandGroup::words_of(group.cards()))];
-            Err(AppError::with_status(format!("{cell} {words}"), 409).said(key, params))
+            let name = self.name(cell, slot);
+            let words = format!("{name} {words}");
+            Err(AppError::with_status(words, 409).said(key, [("cell", name), ("cards", OnDemandGroup::words_of(group.cards()))]))
         };
         let Some(boards) = self.placed(slot).on(&machine) else {
             return refused("has no card of its group yet", "onDemandStartUnbooked");
@@ -260,19 +269,19 @@ impl GroupRules<'_, '_> {
 
     /// Whether the assembly `cell` of `slot` may start now (issue #333): not while it is an assembly of a group switched off — that group
     /// gives its assemblies the cards itself once it is on —, nor where a group switched on holds a card its start lands on (`holding`),
-    /// nor where its settings do not say its card on a machine of such a group. The refusal in words otherwise.
+    /// nor where its settings do not say its card on a machine of such a group. The refusal in words otherwise. A person reads it: the
+    /// assembly is said by its name and a group, which has none, by its cards; their codes stand on no page (#787).
     pub(super) fn lets_start(&self, cell: &str, slot: &Value) -> Result<(), AppError> {
         let host = HostIds::canonical(&Coerce::stripped(slot.get("hostId")));
         let mine = |group: &OnDemandGroup| group.cells.iter().any(|other| other == cell);
         // A card is one group's at most, and an assembly of a group lands on its group's cards alone (`cards_free`, `fits`): the start
         // of an assembly of a group switched off meets no card of another group, and is refused for its own group first.
         if let Some(own) = self.of_machine(&host).into_iter().find(|group| mine(group) && !group.on) {
+            let (name, known) = (self.name(cell, slot), OnDemandGroup::words_of(own.cards()));
             let words = format!(
-                "{cell} is in the on-demand group {}, which is off: switch the group on, and it puts its assemblies on its cards itself",
-                own.id
+                "{name} is in the on-demand group {known}, which is off: switch the group on, and it puts its assemblies on its cards itself"
             );
-            return Err(AppError::with_status(words, 409)
-                .said("onDemandStartGroupOff", [("cell", cell.to_string()), ("group", own.id.clone())]));
+            return Err(AppError::with_status(words, 409).said("onDemandStartGroupOff", [("cell", name), ("group", known)]));
         }
         if let Some(group) = self.holding(&host).into_iter().find(|g| mine(g) && g.cards().len() == 2) {
             self.check_booking(&group, cell, slot)?;
@@ -280,25 +289,26 @@ impl GroupRules<'_, '_> {
         for group in self.holding(&host).iter().filter(|group| !mine(group)) {
             // absent-ok: a machine that reported no card has no group either: a group is made of its machine's cards.
             let machine = self.kept.machine(&host).unwrap_or_default();
-            let holds = OnDemandGroup::words_of(group.cards());
-            let params = |cards: String| [("cell", cell.to_string()), ("cards", cards), ("group", group.id.clone())];
+            let (name, holds) = (self.name(cell, slot), OnDemandGroup::words_of(group.cards()));
+            let refused = |words: String, key: &'static str, cards: String| {
+                Err(AppError::with_status(words, 409)
+                    .said(key, [("cell", name.clone()), ("cards", cards), ("group", holds.clone())]))
+            };
             match self.placed(slot).on(&machine) {
                 None => {
                     let words = format!(
-                        "which card {cell} starts on its settings do not say, and the on-demand group {} holds {holds} of {host} while it is on: pin it to a card outside the group, or switch the group off first",
-                        group.id
+                        "which card {name} starts on its settings do not say, and an on-demand group holds {holds} of {host} while it is on: pin it to a card outside the group, or switch the group off first"
                     );
-                    return Err(AppError::with_status(words, 409).said("onDemandStartUnsaid", params(holds)));
+                    return refused(words, "onDemandStartUnsaid", holds.clone());
                 }
                 Some(lands) => {
                     let shared: Vec<u32> = lands.into_iter().filter(|card| group.cards().contains(card)).collect();
                     if !shared.is_empty() {
                         let cards = OnDemandGroup::words_of(&shared);
                         let words = format!(
-                            "{cell} would start on {cards}, which the on-demand group {} holds while it is on: run it on another card, or switch the group off first",
-                            group.id
+                            "{name} would start on {cards}, which the on-demand group {holds} holds while it is on: run it on another card, or switch the group off first"
                         );
-                        return Err(AppError::with_status(words, 409).said("onDemandStartHeld", params(cards)));
+                        return refused(words, "onDemandStartHeld", cards);
                     }
                 }
             }

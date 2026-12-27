@@ -78,7 +78,7 @@ impl Assembly {
 impl<'runners> AssemblyFields<'runners> {
     const TABLE: &'static str = include_str!("../../../../../contract/assembly.json");
     /// What a build's value is said under among its settings, before its alias ID (`with_values`).
-    const VALUE_MARK: char = '@';
+    pub(crate) const VALUE_MARK: char = '@';
     const OUTSIDE: [&'static str; 4] = ["engine", "name", "companions", "place"];
 
     /// The groups, read from the table, and the engines that say which model field each launches by. A table that does not read is the
@@ -128,6 +128,11 @@ impl<'runners> AssemblyFields<'runners> {
 
     fn broken(why: &str) -> AppError {
         AppError::with_status(format!("contract/assembly.json: {why}"), 500)
+    }
+
+    /// The engines whose fields these are.
+    pub(crate) fn runners(&self) -> &'runners RunnerRegistry {
+        self.runners
     }
 
     /// A value as the assembly says it: text with its spaces trimmed, a decimal number as its value, a JSON true or false as 1 or 0,

@@ -187,7 +187,7 @@ impl ServerCells<'_> {
             true
         });
         if !done {
-            return Err(AppError::with_status(format!("no cell {id}"), 404));
+            return Err(Self::gone(id));
         }
         Ok(json!({"cellId": id}))
     }

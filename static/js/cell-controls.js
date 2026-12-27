@@ -2,6 +2,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { CellLife } from "./cell-life.js";
 import { PageCell } from "./cell-page.js";
 import { t } from "./i18n.js";
+import { SwitchState } from "./launch-switch-state.js";
 import { LibraryLack } from "./library-lack.js";
 import { MachineModels } from "./machine-models.js";
 import { ModelCode } from "./model-code.js";
@@ -93,7 +94,7 @@ export class CellControls {
       : startable && lack ? LibraryLack.words(lack)
         : startable && code?.refused ? code.refusal(askedName)
           : startable && lineWhy ? lineWhy
-          : retryWait && isError ? t("nodeStartRetryWait", { n: String(retryWait.try) })
+          : retryWait && isError ? SwitchState.withTry(t("nodeStartRetryWait"), retryWait)
           : isReserved ? t("nodeConfigureFirst") : t("nodeNotStopped");
     const playBtn = `<button class="node-action-btn ${canPlay ? "ok" : "muted"}" type="button"
       ${canPlay ? `data-t="cell-start" data-t-id="${escapeHtml(cellId)}" ${launchAttrs}` : "disabled"}
@@ -104,7 +105,7 @@ export class CellControls {
     // What a stop needs to know, once — for the same reason as launchAttrs: the
     // card's ⏹ and the line's switch are the same stop.
     const stopAttrs = `data-node-cell-stop="${escapeHtml(cellHostId)}" data-cell-id="${escapeHtml(cellId)}"${nameAttr}`;
-    const stopTitle = canStop ? (retryWait && !running ? t("nodeStopRetryTitle", { n: String(retryWait.try) }) : t("nodeStopServer"))
+    const stopTitle = canStop ? (retryWait && !running ? SwitchState.withTry(t("nodeStopRetryTitle"), retryWait) : t("nodeStopServer"))
       : t("nodeNotRunning");
     const stopBtn = isCtlStopping
       ? `<button class="node-action-btn muted" type="button" disabled title="${escapeHtml(t("nodeStoppingTitle"))}"><span class="topology-spinner stopping-spinner" aria-hidden="true"></span><span class="nab-lbl">${escapeHtml(t("stop"))}</span></button>`

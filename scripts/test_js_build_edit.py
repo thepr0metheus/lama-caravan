@@ -267,6 +267,24 @@ eq(layout({ values: { wave: "9216" } }, RECORD, THEIRS)[0], { projector: 1, draf
   eq(layout({ config: { DEVICE: "CUDA7" } }, RECORD, card), [{}, undefined], "negative: another card than theirs moves the model, and the places go");
 }
 
+{
+  // #787: a record holds a list of places and cards. Two of them are one by their words, not by what a list is called in a string.
+  const places = (trainLayout) => BuildEdit.between(RECORD, but(RECORD, { config: { trainLayout } })).fields;
+  eq([places({ projector: 1, draft: 0 }), places({ projector: 0 }), places({}), places(undefined), places({ projector: 0, draft: 0 }), places({ draft: 0, projector: 0 })],
+    [["trainLayout"], ["trainLayout"], ["trainLayout"], ["trainLayout"], [], []], "another card of one part, a part gone, no places: another record; the same places in another order: the same");
+  const cards = (list) => but(RECORD, { config: { trainLayout: { cards: list, mode: "peer" } } });
+  eq([[0, 1], [1, 0], [1], undefined].map((list) => BuildEdit.any(BuildEdit.between(cards([1, 0]), cards(list)))), [true, false, true, true], "the cards of a model are a list, and their order says which one is the main");
+}
+{
+  // #787: the record the words were typed over, as the controller said it, goes with a save. What this form sent is no word of the controller.
+  const theirs = but(RECORD, { values: { wave: "8192" } }), edit = type(opened(), { values: { experts: "31" } });
+  eq([edit.kept, edit.copy().kept, new BuildEdit().kept], [RECORD, RECORD, null], "the record the form was opened on; an assembly not made yet has none");
+  edit.stand(theirs, type(opened(theirs), { values: { experts: "31" } }).now);
+  eq([edit.kept, edit.mine.values], [theirs, ["experts"]], "somebody else's save read into the form: the words stand on that record now");
+  const sent = edit.over(); edit.stand(sent, reads(sent), { own: true });
+  eq([edit.kept, edit.pending], [null, false], "saved here: until the controller says what it kept, no record is named");
+}
+
 const out = { claims: pass.length };
 ''' + emit("out")
 
