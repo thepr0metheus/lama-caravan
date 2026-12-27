@@ -516,7 +516,9 @@ A number brought back to what the process runs waits for nothing, and there is n
 The page never restarts the model. Discard returns what was saved last.
 Another hand can save the assembly while a change is not applied: an agent, another tab, the settings under the train. The change stays
 (`TrainCommit.again`, #750). The page asks for the plan of what is saved now, lays over it the wagons moved and the numbers typed here, and has them
-weighed anew. The note at the left says that the plan changed, and Apply writes those changes alone. A wagon dropped before its answer is replayed on the new plan. An unfinished hover goes
+weighed anew. The first record read after a save of the train is that save's own only where it is the one its answer names (`saved`, #793): another hand may
+have saved right after it, and what was typed meanwhile is then laid over their record. A record read before the answer waits for it.
+The note at the left says that the plan changed, and Apply writes those changes alone. A wagon dropped before its answer is replayed on the new plan. An unfinished hover goes
 back to its lane. The number a person is typing keeps its field, its caret and its figures, unless the plan of their record is refused or has no such
 part. The change waits (`MachineTrain.mine`) until it is laid over their record: one more record may come first, or the plan may be refused once, and
 «Try again» lays the change again.
@@ -3720,7 +3722,9 @@ of them may have the keyboard. Where the block is written over itself, the new w
 
 The board's `restartPending` compares the saved build with the launch (#772). The controller keeps the same settings fingerprint as a
 measurement, including the engine ID, and in the record of the run one of the line those settings start (`runsOn.line`, #787). It takes the build sent at a
-successful start, or the build at the first report of a run begun elsewhere.
+successful start. A machine that starts an assembly by itself asks the controller first, and that run goes by the build of the answer. Where nobody answered, its
+watchdog starts the fallen process as it ran: the fingerprints of the run before stay, and the page asks for a restart where other settings are saved (#793). Any
+other run begun elsewhere takes the build at its first report.
 
 A restart is asked for where both fingerprints are others. A field may change and leave the line as it was: a switch said «off» whose command has no word
 for off, the metrics said as the start says them by itself, a field of before a build's move onto its values. The process already runs that line, so the page
@@ -3730,9 +3734,10 @@ its engine refuses. An alias or an engine ID changed under a run is no save of i
 The answer of a save (`save-config`) carries the same word, so the line under the form and the board never say two things. Without it, on a machine that
 does not say that the process is up, the page compares the two records by itself.
 
-A change before the first report cannot be distinguished for a start the controller did not ask for. A process already running before this comparison
-was kept may have no fingerprint. With no comparison the page uses its own observations. A reading asked before a save cannot overrule it. A settings file
-changes the saved build and never the launch it is compared with (#787): after a load the page asks for a restart where the two differ.
+A change before the first report cannot be distinguished for a start at the machine's boot that no answer reached: the machine goes by the request it kept. A
+process already running before this comparison was kept may have no fingerprint. With no comparison the page uses its own observations. A reading asked before a
+save cannot overrule it. A settings file changes the saved build and never the launch it is compared with (#787): after a load the page asks for a restart where
+the two differ.
 
 Pinned in `scripts/test_js_settings_run.py` (which settings are the same, and the readings), `scripts/test_js_cell_settings.py` and `scripts/test_js_launch_settings_step.py` (the bar of either kind),
 `scripts/test_js_remote_cells.py` (`settings_*`: the whole way with the real form and save), and in a real Chrome, by hand,

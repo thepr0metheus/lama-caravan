@@ -132,12 +132,21 @@ class AdapterCases:
         assert status["isError"] is False and "call operation_status" in status["content"][0]["text"]
         assert TOKEN not in json.dumps([refused, status]), "the token is in no answer"
         handed = {"operation": {"id": "op1", "kind": "start", "state": "handed"}, "ready": False}
-        for state in ("starting", "failed"):
-            assembly = {"state": state, "error": "engine ID E7: waiting for its health address to answer" if state == "starting"
-                        else "engine ID E7 did not answer at its health address in 45 min"}
-            first = mcp.Answers.of({**handed, "assembly": assembly}, False)["content"][0]["text"]
-            assert assembly["error"] in first, first
+        for state, error in (("starting", "engine ID E7: waiting for its health address to answer"),
+                             ("starting", "engine ID E7 fell: out of memory; its machine starts it again by itself"),
+                             ("failed", "engine ID E7 did not answer at its health address in 45 min"),
+                             ("stopped", "engine ID E7 does not run: a person or its on-demand group stopped it after this start")):
+            first = mcp.Answers.of({**handed, "assembly": {"state": state, "error": error}}, False)["content"][0]["text"]
+            assert error in first, first
             assert ("call operation_status" in first) == (state == "starting"), first
+            # Nothing brings a stopped assembly up by itself: an agent that waits for it waits for ever (#793).
+            assert ("Do not wait for it" in first) == (state == "stopped"), first
+        for assembly in ({"state": "stopped", "error": None}, {"state": "stopped"}):
+            first = mcp.Answers.of({**handed, "assembly": assembly}, False)["content"][0]["text"]
+            assert first.startswith("Assembly stopped: it does not run any more. Do not wait for it"), first
+        for assembly in ({"state": "awaitingReport", "error": None}, {"state": "unknown"}, {}, None):
+            first = mcp.Answers.of({**handed, "assembly": assembly}, False)["content"][0]["text"]
+            assert first.startswith("Started, not ready yet: call operation_status"), f"negative: nothing heard is no stop: {first}"
         try:
             tools.call({"name": "assembly_start", "arguments": {"command": "rm -rf /"}})
             raise AssertionError("negative: a field the tool does not declare")

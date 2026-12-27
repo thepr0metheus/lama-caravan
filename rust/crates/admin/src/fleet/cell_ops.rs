@@ -417,7 +417,16 @@ mod tests {
             .unwrap();
         let id = made["cellId"].as_str().unwrap().to_string();
         assert!(CellId::is_name(&id), "a save with no cell makes one, and the answer names it: {made}");
+        // What the machine was told is kept until it names the run (#793).
+        let told = |id: &str| app.admin.read(|doc| doc["topology"].get(RunEngine::SENT)?.get(id).cloned());
+        assert_eq!(told("c5"), None, "nothing was told of no cell");
         let first = ops.start_request("box", &id);
+        let before = told(&id).unwrap();
+        assert_eq!(
+            (&before["host"], &before["port"], before["print"].is_string()),
+            (&json!("box"), &Value::Null, true),
+            "{before}"
+        );
         assert_eq!(first["ok"], true);
         assert_eq!(first["request"]["cellId"], json!(id));
         assert_eq!(first["request"].get("port"), None, "negative: a request holds no port — the scout leases one");
@@ -432,7 +441,9 @@ mod tests {
         );
         ops.save_config(&json!({"cellId": id, "values": {"parallel": "7"}, "config": {"MODEL_FILE": "a/b.gguf", "PARALLEL": "7"}, "cacheModels": true}), "")
             .unwrap();
+        assert_eq!(told(&id).unwrap(), before, "a save is not told by itself");
         assert_eq!(ops.start_request("box", &id)["request"]["config"]["PARALLEL"], "7", "what was saved a moment ago");
+        assert_ne!(told(&id).unwrap()["print"], before["print"]);
         assert_eq!(ops.start_request("box", "c6")["request"], Value::Null, "another id is another cell");
         assert_eq!(ops.start_request("other", &id)["request"], Value::Null, "and another machine");
         assert_eq!(
@@ -565,6 +576,8 @@ mod tests {
         let words = said["error"].as_str().unwrap_or_default().to_string();
         assert!(words.contains("runs only from a version of its package") && words.contains("Box"), "{words}");
         assert_eq!(last_word(), Some(json!(words)), "the machine keeps the same words as the controller's last word");
+        let told = || app.admin.read(|doc| doc["topology"].get(RunEngine::SENT).cloned());
+        assert_eq!(told(), None, "a start refused goes by nothing (#793)");
         let pin = app.runners.plan("llama-server").unwrap().version().to_string();
         let home = format!("/home/u/engines/llama-server/{pin}");
         machine(json!([{"engine": "llama-server", "version": pin, "state": "installed", "path": home}]));

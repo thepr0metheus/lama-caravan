@@ -4,6 +4,7 @@ import { OwnLine } from "./own-line.js";
 import { RackFace } from "./rack-face.js";
 import { MachineDrawer } from "./machine-drawer.js";
 import { AliasRoles } from "./alias-roles.js";
+import { BuildEdit } from "./build-edit.js";
 import { TrainCarry } from "./part-places.js";
 import { RackGauge, RackPosition } from "./rack-gauge.js";
 import { DraftTrain, PlacePreview } from "./place-preview.js";
@@ -44,7 +45,8 @@ export class MachineTrain {
     this.changed = false;
     this.current = this.draft = this.hover = null;
     this.laneId = this.failure = "";
-    // `asked`: a finished gesture whose plan is not taken yet. `own`: the board has not read my save back yet.
+    // `asked`: a finished gesture whose plan is not taken yet. `own`: the board has not read my save back yet. True while its answer is on its way, then the
+    // `record` that the answer says the controller keeps.
     this.pending = this.dropped = this.saving = this.asked = this.own = false;
     this.checkAfter = null;
     this.inputs = {};
@@ -180,13 +182,16 @@ export class MachineTrain {
     const report = (key || target) && JSON.stringify([inspection?.holds, server?.pid, server?.pids, server?.gpuMem, node.online, node.enginePackages, node.cpu?.ram?.totalGb, node.cpu?.ram?.usedGb, node.cpu?.ram?.availableGb,
       (node.gpus || []).map((gpu) => [gpu.index, gpu.uuid, gpu.available, gpu.name, gpu.computeCapability, gpu.memoryFreeMiB, gpu.memoryUsedMiB, gpu.memoryTotalMiB])]);
     this.place.mount(target, node?.id, report);
+    const after = this.own && key && key !== this.key && this.address?.hostId === node.id && this.address.cellId === (local ? undefined : inspection.id);
+    // A record read before the answer of my save is mine or another hand's. The answer says which, and the board is read again after it (#793).
+    const waits = after && !local && this.own === true;
     // What I saved or applied stands on the screen already. Only its basis is new, and it is weighed behind it.
-    const own = this.own && key && key !== this.key && this.address?.hostId === node.id && this.address.cellId === (local ? undefined : inspection.id);
+    const own = after && !waits && (!!local || this.left(server));
     if (own) {
       Object.assign(this, { key, local, own: false, report: null });
       this.initial = local ? this.request(this.current, local.stops) : this.question(server);
     }
-    if (key === this.key && this.local?.lock === local?.lock) {
+    if ((key === this.key || waits) && this.local?.lock === local?.lock) {
       // A start begins with no new plan: what it runs is the plan of what is saved, known already.
       if (this.current) this.keep(this.current);
       this.draw();
@@ -214,6 +219,12 @@ export class MachineTrain {
     const resume = mine || run.unwritten;
     run.unwritten = null;
     return resume ? new TrainCommit(this).again(resume) : this.preview();
+  }
+
+  /** Whether my last save left what the board says of the assembly. A controller that does not say what it keeps is taken at its word, as before. */
+  left(server) {
+    const { record } = this.own;
+    return !record || !BuildEdit.any(BuildEdit.between(record, BuildEdit.recorded(server) || BuildEdit.NOTHING));
   }
 
   /** What the board's record says is saved, as the controller is asked about it. */

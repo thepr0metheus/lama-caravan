@@ -823,8 +823,10 @@ for(const state of ["starting","running","leaving"]){
       run.asked.push(body);
       run.waiting.push(refusal=>{
         if(refusal) return no(typeof refusal==="object"?refusal:{error:refusal});
-        if(save) run.record={slotConfig:body.config,slotValues:body.values,engineId:body.engineId};
-        ok(save?{ok:true}:plan(body));
+        if(!save) return ok(plan(body));
+        const {config,values,engineId,cacheModels}=run.keeps?.(body)??body;
+        run.record={slotConfig:config,slotValues:values,engineId};
+        ok({ok:true,...(run.unsaid?{}:{saved:{config,values:values??null,engineId,cacheModels:cacheModels===true}})});
       });
     })});
     page.doc=root;
@@ -1534,6 +1536,65 @@ for(const state of ["starting","running","leaving"]){
         await theirs(run,{keep:"7"});await run.answer();await run.answer();
         shows("their record is here",[RESTART],READY);
         assert.deepEqual(lies(run),{keep:"7",wave:ram("31")});
+      }
+      for(const [pid,when] of [[273,"with the answer"],[274,"before the answer"],[275,"after a board that was not read"]]){
+        // #793: they save right after this save, and the next number is typed here meanwhile. The first record read then is theirs: the number is laid over it, and
+        // the next «Apply» does not put their word back.
+        const run=await saved({pid});
+        await run.answer();
+        press(1);await tick();await run.answer();
+        const asked=run.asked.length;
+        await run.press("save");
+        run.type("33");
+        // What this save left, with their word over it.
+        const over=()=>{Object.assign(run.server,run.record||{slotValues:{wave:ram("31")}});run.record=null;return theirs(run,{keep:"7"});};
+        if(when==="before the answer"){await over();shows("their record waits for the answer",[say("trainSaving"),RESTART],[["Discard",false],["Apply",false]]);assert.equal(run.train.inputs.wave,"33");}
+        run.board=()=>{run.board=null;return when==="after a board that was not read"?Promise.reject(new Error("no board")):over();};
+        await run.answer();
+        if(when==="after a board that was not read") await over();
+        while(run.waiting.length) await run.answer();
+        assert.equal(number(),"33",when);
+        await run.enter();
+        while(run.waiting.length) await run.answer();
+        shows(when,[RESTART],READY);
+        assert.deepEqual(lies(run),{keep:"7",wave:ram("33")},when);
+        await run.press("save");
+        assert.deepEqual(saves(run,asked).slice(1).map(body=>[body.values,body.read.values]),[[{keep:"7",wave:ram("33")},{keep:"7",wave:ram("31")}]],when);
+        await run.answer();
+        while(run.waiting.length) await run.answer();
+        shows("saved",[LATER]);
+      }
+      for(const [pid,how] of [[276,"as it was sent"],[277,"with a word dropped"],[278,"by a controller that does not say what it keeps"]]){
+        // The record of this very save is no change of anybody: the wagons stay as they are, and a number typed meanwhile is laid over it, with no word of a change.
+        const run=await saved({pid,slotConfig:{source:"synthetic",odd:"1"}});
+        if(how==="with a word dropped") run.keeps=body=>{const {odd,...config}=body.config;return {...body,config};};
+        run.unsaid=how==="by a controller that does not say what it keeps";
+        await run.answer();
+        press(1);await tick();await run.answer();
+        await run.press("save");
+        run.type("33");
+        run.board=()=>{run.board=null;return run.poll();};
+        await run.answer();
+        assert.equal(run.train.mine,null,how+": nobody else saved");
+        while(run.waiting.length) await run.answer();
+        assert.equal(number(),"33",how);
+        await run.enter();
+        while(run.waiting.length) await run.answer();
+        shows(how,[RESTART],READY);
+        assert.doesNotMatch(column().note,new RegExp(say("rackChanged").slice(0,12)),how);
+        assert.equal(run.train.initial.config.odd,how==="with a word dropped"?undefined:"1");
+      }
+      {
+        // Nothing is typed meanwhile, and their record keeps no values: it is shown as it is, and there is nothing to apply.
+        const run=await saved({pid:279});
+        await run.answer();
+        press(1);await tick();await run.answer();
+        await run.press("save");
+        run.board=()=>{run.board=null;run.record={slotConfig:run.server.slotConfig,slotValues:{wave:"12"},engineId:run.server.engineId};return run.poll();};
+        await run.answer();
+        while(run.waiting.length) await run.answer();
+        assert.equal(number(),"12");
+        shows("their record",[LATER]);
       }
       {
         // A text field has the keyboard, and the page waits with its drawing until it leaves (topology-render.js). The record does not wait with it: what the board

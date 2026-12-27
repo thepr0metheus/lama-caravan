@@ -7,6 +7,8 @@
 mod line;
 #[path = "tests/loaded/tests.rs"]
 mod loaded;
+#[path = "tests/raised/tests.rs"]
+mod raised;
 
 use super::*;
 use crate::fleet::cell_talk::CellTalk;

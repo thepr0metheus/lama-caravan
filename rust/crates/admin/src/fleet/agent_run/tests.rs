@@ -1152,3 +1152,145 @@ fn a_lost_answer_of_a_run_that_still_loads_is_not_ready() {
     stand.report(&[json!({"id": cell, "running": true, "phase": "running"})]);
     assert_eq!(stand.operation(&token, &op).1["ready"], true, "a new report supersedes the recovered state");
 }
+
+impl Stand {
+    /// An agent's start that the machine took: its token, its operation's ID and its cell.
+    fn taken(&self) -> (String, String, String) {
+        let (_, token) = self.agent(start_grants());
+        let (draft, revision) = self.draft(&token, json!(["GPU-a"]));
+        let (_, started) = self.post(&token, "/api/agent/cells/start", start(&draft, revision, "k"));
+        let said = |key: &str| started["operation"][key].as_str().unwrap().to_string();
+        (token, said("id"), said("cellId"))
+    }
+
+    /// The assembly of operation `op`, read `after` seconds with a new report of these nodes.
+    fn heard(&self, token: &str, op: &str, after: u64, nodes: &[Value]) -> Value {
+        self.clock.pass(after);
+        self.report(nodes);
+        let (status, answer) = self.operation(token, op);
+        assert_eq!((status, answer["operation"]["state"].clone()), (200, json!("handed")), "{answer}");
+        assert_eq!(answer["ready"], json!(answer["assembly"]["state"] == "ready"), "{answer}");
+        answer["assembly"].clone()
+    }
+}
+
+/// #793: a person or a group stopped an assembly that an agent started. The answer says so in words, and it says nothing of the kind by a report that may
+/// have set out before the start.
+#[test]
+fn an_agent_is_told_that_its_assembly_was_stopped_after_its_start() {
+    let stand = Stand::new("agent-run-stopped");
+    let (token, op, cell) = stand.taken();
+    let other = json!({"id": "c0000000a", "running": true, "phase": "running"});
+    let mine = |phase: &str| json!({"id": cell, "running": phase == "running", "phase": phase});
+
+    let early = stand.heard(&token, &op, 5, std::slice::from_ref(&other));
+    assert_eq!(
+        (early["state"].clone(), early["source"].clone()),
+        (json!("starting"), json!("scout")),
+        "a report gathered before the start: {early}"
+    );
+    let stands = json!({"id": cell, "running": false, "phase": null, "lastError": null});
+    for nodes in [vec![other.clone(), stands], vec![other.clone()], vec![]] {
+        let stopped = stand.heard(&token, &op, 11, &nodes);
+        assert_eq!((stopped["state"].clone(), stopped["source"].clone()), (json!("stopped"), json!("report")), "{stopped}");
+        let words = stopped["error"].as_str().unwrap();
+        assert!(
+            words.starts_with("engine ID ") && words.contains(" does not run: a person or its on-demand group stopped it"),
+            "{words}"
+        );
+    }
+    // Started again by a person: the same operation says what the assembly does now.
+    let again = stand.heard(&token, &op, 11, &[other.clone(), mine("resolving")]);
+    assert_eq!((again["state"].clone(), again["error"].clone()), (json!("starting"), Value::Null), "{again}");
+    assert_eq!(stand.heard(&token, &op, 11, &[other, mine("running")])["state"], "ready");
+
+    stand.clock.pass(3_600);
+    let (_, silent) = stand.operation(&token, &op);
+    assert_eq!(
+        (silent["assembly"]["state"].clone(), silent["assembly"]["error"].clone()),
+        (json!("unknown"), Value::Null),
+        "negative: a machine nobody hears says no stop: {silent}"
+    );
+}
+
+/// #793: the machine starts a fallen assembly again 10 s later. An agent hears that it is on its way and why it fell, and «failed» once its machine leaves it.
+#[test]
+fn an_agent_waits_for_the_start_a_machine_owes_a_fallen_assembly() {
+    let stand = Stand::new("agent-run-fell");
+    let (token, op, cell) = stand.taken();
+    let other = json!({"id": "c0000000a", "running": true, "phase": "running"});
+    let fell = |note: Value| {
+        let mut node = json!({"id": cell, "running": false, "phase": "error", "lastError": "out of memory"});
+        node.as_object_mut().unwrap().extend(note.as_object().unwrap().clone());
+        [other.clone(), node]
+    };
+    // The watchdog has not looked yet, then it says which start it owes. A machine may say no reason of a fall.
+    let owes = json!({"crashed": true, "crash": {"count": 1, "failedInRow": 1, "retryTry": 2}});
+    let unsaid = json!({"crashed": true, "lastError": null});
+    for (note, fell_of) in [(json!({"crashed": true}), "fell: out of memory"), (owes, "fell: out of memory"), (unsaid, "fell")] {
+        let owed = stand.heard(&token, &op, 2, &fell(note));
+        assert_eq!((owed["state"].clone(), owed["phase"].clone()), (json!("starting"), json!("error")), "{owed}");
+        let words = owed["error"].as_str().unwrap();
+        assert!(
+            words.starts_with("engine ID ") && words.ends_with(&format!(" {fell_of}; its machine starts it again by itself")),
+            "{words}"
+        );
+    }
+    let up = json!({"id": cell, "running": true, "phase": "running", "crash": {"count": 1, "failedInRow": 1}});
+    assert_eq!(stand.heard(&token, &op, 12, &[other.clone(), up])["state"], "ready", "its second start took");
+    let left = json!({"crashed": true, "crash": {"count": 3, "failedInRow": 3, "gaveUp": true}});
+    let down = stand.heard(&token, &op, 12, &fell(left));
+    assert_eq!(
+        (down["state"].clone(), down["error"].clone()),
+        (json!("failed"), json!("out of memory")),
+        "its machine leaves it down: {down}"
+    );
+    let refused = stand.heard(&token, &op, 12, &fell(json!({})));
+    assert_eq!(refused["state"], "failed", "negative: a start that came to no process is owed nothing: {refused}");
+}
+
+/// #793: the answer to a start was lost, and the model fell before the machine was asked what it does. The start was taken: its machine brings it up again,
+/// and the agent hears so before the machine's next report too.
+#[test]
+fn a_lost_start_that_fell_and_is_owed_another_was_handed() {
+    let fell = |ruled: Value| {
+        let mut note = json!({"count": 1, "reason": "out of memory", "tail": "the end of the log"});
+        note.as_object_mut().unwrap().extend(ruled.as_object().unwrap().clone());
+        note
+    };
+    for (note, state, doing, words) in [
+        (fell(json!({"retryTry": 2})), "handed", "starting", "out of memory; its machine starts it again by itself"),
+        (fell(json!({"gaveUp": true})), "failed", "failed", "out of memory"),
+    ] {
+        let stand = Stand::new("agent-run-lost-fell");
+        let (_, token) = stand.agent(start_grants());
+        let (draft, revision) = stand.draft(&token, json!(["GPU-a"]));
+        {
+            let mut book = stand.scout.book();
+            book.start = "lost";
+            book.state = false;
+        }
+        let (_, lost) = stand.post(&token, "/api/agent/cells/start", start(&draft, revision, "k"));
+        assert_eq!(lost["operation"]["state"], "reconciling", "{lost}");
+        {
+            let mut book = stand.scout.book();
+            book.state = true;
+            for node in &mut book.nodes {
+                node["phase"] = json!("error");
+                node["lastError"] = json!("out of memory");
+                node["crash"] = note.clone();
+            }
+        }
+        let (_, read) = stand.operation(&token, lost["operation"]["id"].as_str().unwrap());
+        assert_eq!(read["operation"]["state"], state, "{read}");
+        let live = &read["assembly"];
+        assert_eq!(
+            (live["state"].clone(), live["source"].clone()),
+            (json!(doing), json!("scout")),
+            "before its machine's next report: {read}"
+        );
+        assert!(live["error"].as_str().unwrap().ends_with(words), "{live}");
+        assert!(!read.to_string().contains("the end of the log"), "the log of the fall is no agent's to read here: {read}");
+        assert_eq!(stand.scout.book().starts, 1, "asked, and never started twice");
+    }
+}

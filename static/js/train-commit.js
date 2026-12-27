@@ -132,6 +132,8 @@ export class TrainCommit {
       run.save("train", result?.restartPending);
       run.note("train", TrainView.launch(draft));
       if (stamp !== editor.serial) return;
+      // Another hand may have saved right after this save: the first record read now is mine only if it is the one the controller kept of it (#793).
+      editor.own = { record: result?.saved || null };
       this.settle(draft);
       // Until the board reads the save back, a plan asked anew is of what was saved.
       editor.initial = editor.request(draft);

@@ -169,7 +169,7 @@ class Refusals:
 
 
 class Progress:
-    """The next step after an operation's answer: an operation under way is read again, a handed start until ready or failed."""
+    """The next step after an operation's answer: an operation under way is read again, a handed start until ready, failed or stopped."""
 
     UNDER_WAY = {"accepted", "handing", "reconciling"}
 
@@ -178,6 +178,10 @@ class Progress:
         "checking": "Checking the copy against the hub's sha256: call model_files until its copy is present.",
         "unverified": "No check can prove this copy (see each file's copy.reason): tell the operator before you use it.",
     }
+
+    #: Nothing brings a stopped assembly up by itself, and an agent that waits for it waits for ever (#793).
+    STOPPED = ("Do not wait for it: it does not get ready by itself. An on-demand group starts it when a request for its model comes. Otherwise start it again, "
+               "with a new key, only if your task still needs it, and tell the operator.")
 
     @classmethod
     def say(cls, answer):
@@ -192,8 +196,10 @@ class Progress:
             assembly = answer.get("assembly") or {}
             if assembly.get("state") == "failed":
                 return f"Assembly failed: {assembly.get('error') or 'no reason given'}."
+            if assembly.get("state") == "stopped":
+                return f"Assembly stopped: {assembly.get('error') or 'it does not run any more'}. {cls.STOPPED}"
             wait = assembly.get("error") or "Started, not ready yet"
-            return f"{wait}: call operation_status with id {op.get('id')} until ready is true or the assembly fails."
+            return f"{wait}: call operation_status with id {op.get('id')} until ready is true, or the assembly fails or is stopped."
         if op.get("state") in {"failed", "refused"}:
             reason = op.get("reason") or {}
             return f"Operation {op.get('id')} {op.get('state')}: {reason.get('message', reason.get('code', ''))}."
@@ -208,7 +214,7 @@ class Unknowns:
     NEXT = {
         "engine_help_unread": ("the scout found this engine on the machine but could not read its help; the plan's command comes from the "
                                "parameter dictionary, not from the help, and nobody has checked that this build takes its flags or answers "
-                               "at all. You may start it: call operation_status until ready or failed. A failed operation gives the "
+                               "at all. You may start it: call operation_status until ready, failed or stopped. A failed operation gives the "
                                "engine's own words. A flag of yours for this engine stays unverified until the scout reads its help."),
     }
     OTHER = "a code this adapter does not know: read the API document's AgentPlanUnknown."

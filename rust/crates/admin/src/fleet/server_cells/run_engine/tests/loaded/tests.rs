@@ -164,17 +164,18 @@ fn the_reason_a_start_was_refused_is_of_now() {
     assert_eq!(said(&app), Some(json!("no room now")));
 }
 
-/// A group reads its running assembly where it put it, not where it stood on the day of the file. One the file has in no group stands where its settings say.
+/// A group reads its running assembly where it put it, not where it stood on the day of the file. One the file has in no group stands where its settings say, and one whose group
+/// had other cards on that day where the file says: its next start goes on a card of that group.
 #[test]
 fn a_running_assembly_stays_on_the_card_its_group_put_it_on() {
-    let group = |cells: Value| {
-        json!({"g1": {"id": "g1", "hostId": "box", "sliceMinutes": 1, "waitSeconds": 10, "createdAt": 100, "cards": [0, 1],
+    let group = |cells: Value, cards: Value| {
+        json!({"g1": {"id": "g1", "hostId": "box", "sliceMinutes": 1, "waitSeconds": 10, "createdAt": 100, "cards": cards,
                       "cellIds": cells, "on": true}})
     };
-    let puts = |app: &App, cells: Value, card: Value| {
+    let puts = |app: &App, cells: Value, cards: Value, card: Value| {
         app.admin.saving(|doc| {
             let mut topology = Topology::of(doc);
-            topology.raw().insert(OnDemandGroups::SECTION.to_string(), group(cells));
+            topology.raw().insert(OnDemandGroups::SECTION.to_string(), group(cells, cards));
             let slot = topology.find_slot(CELL).unwrap();
             if card.is_null() {
                 drop(Coerce::take(slot, OnDemandGroups::PLACED))
@@ -183,16 +184,33 @@ fn a_running_assembly_stays_on_the_card_its_group_put_it_on() {
             }
         });
     };
+    let (ours, none, both) = (json!([CELL]), json!([]), json!([0, 1]));
     for (why, then, now, node, left) in [
-        ("it runs on another card since", (json!([CELL]), json!(0)), (json!([CELL]), json!(1)), up(41), json!(1)),
-        ("it runs by its settings, in no group", (json!([CELL]), json!(0)), (json!([]), json!(null)), up(41), json!(null)),
-        ("the file has it in no group", (json!([]), json!(null)), (json!([CELL]), json!(1)), up(41), json!(null)),
-        ("negative: it stands", (json!([CELL]), json!(0)), (json!([CELL]), json!(1)), None, json!(0)),
+        ("it runs on another card since", (&ours, &both, json!(0)), (&ours, &both, json!(1)), up(41), json!(1)),
+        ("it runs by its settings, in no group", (&ours, &both, json!(0)), (&none, &both, json!(null)), up(41), json!(null)),
+        ("the file has it in no group", (&none, &both, json!(null)), (&ours, &both, json!(1)), up(41), json!(null)),
+        ("negative: it stands", (&ours, &both, json!(0)), (&ours, &both, json!(1)), None, json!(0)),
+        (
+            "its group of the file has another card",
+            (&ours, &json!([0]), json!(0)),
+            (&ours, &json!([1]), json!(1)),
+            up(41),
+            json!(0),
+        ),
+        ("that group put it nowhere yet", (&ours, &json!([0]), json!(null)), (&ours, &json!([1]), json!(1)), up(41), json!(null)),
+        ("it runs on a pair", (&ours, &both, json!(0)), (&ours, &both, json!([0, 1])), up(41), json!([0, 1])),
+        (
+            "one card of its pair is not of that group",
+            (&ours, &json!([0]), json!(0)),
+            (&ours, &both, json!([0, 1])),
+            up(41),
+            json!(0),
+        ),
     ] {
         let (_folder, app, _clock, _) = of_another_day("loaded-card", None);
-        puts(&app, then.0, then.1);
+        puts(&app, then.0.clone(), then.1.clone(), then.2);
         let file = SettingsBundle::of(&app).export(false).unwrap();
-        puts(&app, now.0, now.1);
+        puts(&app, now.0.clone(), now.1.clone(), now.2);
         heard(&app, node);
         load(&app, &file);
         assert_eq!(slot(&app).get(OnDemandGroups::PLACED).cloned().unwrap_or(Value::Null), left, "{why}");

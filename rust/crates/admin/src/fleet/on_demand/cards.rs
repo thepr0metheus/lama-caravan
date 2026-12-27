@@ -24,6 +24,18 @@ impl OnDemandGroups<'_> {
         Kept::of(doc).group_of(cell).map_or(Value::Null, |g| json!({"id":g.id,"cards":g.cards(),"on":g.on}))
     }
 
+    /// Whether assembly `cell` may stand where `slot` says a group put it (`PLACED`), by its group in `doc`: that group holds the card, or both of a pair.
+    /// One never put stands where its settings say.
+    pub(crate) fn may_stand(doc: &Document, cell: &str, slot: &Value) -> bool {
+        let Some(group) = Kept::of(doc).group_of(cell) else { return false };
+        let holds = |card: &Value| card.as_u64().is_some_and(|card| group.cards().iter().any(|held| u64::from(*held) == card));
+        match slot.get(Self::PLACED) {
+            None => true,
+            Some(Value::Array(pair)) => pair.iter().all(holds),
+            Some(card) => holds(card),
+        }
+    }
+
     /// Take the assembly's turn first. Keep membership only for this check or the write it protects, never across the scout call.
     pub(super) fn accept_restarts<'c>(
         &self,

@@ -6,7 +6,7 @@ use super::super::machine_models::MachineModels;
 use super::super::on_demand::OnDemandSwitch;
 use super::super::reports::FleetReads;
 use super::super::scout::ScoutCall;
-use super::super::server_cells::RunEngine;
+use super::super::server_cells::{AssemblyRuns, RunEngine};
 use super::{AgentRun, Hand, Said, Topology};
 use crate::domain::agent_assembly::{AgentDrafts, AgentOperations, LiveAssembly, OperationState};
 use crate::domain::engine_ids::EngineIds;
@@ -16,6 +16,9 @@ use serde_json::{Value, json};
 impl AgentRun<'_> {
     /// How long the scout's state is waited for while an answer is reconciled.
     const STATE_SECONDS: u64 = 5;
+    /// A report that names no run of a start may have set out before the machine took it: a machine gathers one for seconds, and its way here takes more. One
+    /// that comes so long after the machine's answer to the start is of after it (#793).
+    const REPORT_ON_ITS_WAY: i64 = 15;
     /// The board's action of each kind of operation.
     const BOARD: [(&'static str, &'static str); 3] = [("start", "start"), ("stop", "stop"), ("restart", "restart")];
 
@@ -103,8 +106,8 @@ impl AgentRun<'_> {
     }
 
     /// What came of an operation whose answer was lost, by the scout's own state of the cell: a start that runs or is on its way was
-    /// handed, one with no run did not happen; a stop with no run left was handed. A scout that still does not answer leaves it
-    /// reconciling, and the next read asks again: one start, never a second one to find out.
+    /// handed, and so was one that fell and that the scout starts again; one with no run did not happen; a stop with no run left was handed. A scout that
+    /// still does not answer leaves it reconciling, and the next read asks again: one start, never a second one to find out.
     fn reconcile(&self, op: Value) -> Value {
         let host = Self::text(&op, "hostId");
         let cell = Self::text(&op, "cellId");
@@ -115,7 +118,13 @@ impl AgentRun<'_> {
         };
         let node = LiveAssembly::node(Some(&nodes), &cell);
         let up = LiveAssembly::up(node);
-        let seen = MachineModels::with_loading(LiveAssembly::of(node), node.and_then(|row| row.get(MachineModels::LOADING)));
+        let owed = node.is_some_and(AssemblyRuns::owed);
+        let mut seen = MachineModels::with_loading(LiveAssembly::of(node), node.and_then(|row| row.get(MachineModels::LOADING)));
+        if owed {
+            // By this word `live` reads later that the machine starts it again. The whole note `crash` stays out: it holds the end of the log, and an
+            // agent reads `scout`.
+            Coerce::put(&mut seen, AssemblyRuns::CRASHED, json!(true));
+        }
         let fields = match (Self::text(&op, "kind").as_str(), up) {
             ("stop", true) => {
                 let reason =
@@ -123,8 +132,10 @@ impl AgentRun<'_> {
                 json!({"state": OperationState::RECONCILING, "reason": reason})
             }
             ("stop", false) => json!({"state": OperationState::HANDED, "reason": null, "scout": seen}),
-            (_, true) => json!({"state": OperationState::HANDED, "reason": null, "scout": seen}),
-            (_, false) => {
+            (_, runs) if runs || owed => {
+                json!({"state": OperationState::HANDED, "reason": null, "scout": seen})
+            }
+            _ => {
                 let words = seen.get("error").and_then(Value::as_str).unwrap_or("the scout's state has no run of the cell"); // absent-ok: no error is the plain absence of a run
                 json!({"state": OperationState::FAILED, "reason": {"code": "not_started", "message": words}, "scout": seen})
             }
@@ -145,14 +156,40 @@ impl AgentRun<'_> {
         (200, json!({"ok": true, "operation": shown, "assembly": live, "ready": ready}))
     }
 
-    /// A health timeout belongs to this observation. The scout took the operation and a later report can still say ready.
-    fn health_wait(&self, cell: &str, since: Option<i64>, live: &mut Value) {
+    /// What the words of an answer call assembly `cell`: its engine ID.
+    fn called(&self, cell: &str) -> String {
         let engine = self.app.admin.read(|doc| {
             let saved = Topology::slots_in(doc)?.get(cell)?;
             let slot = RunEngine::slot_of_run(doc, &self.app.runners, saved);
             EngineIds::kept_number(&slot).as_str().map(|id| format!("engine ID {id}"))
         });
-        let engine = engine.unwrap_or_else(|| format!("cell {cell}")); // absent-ok: a removed cell no longer names an engine ID
+        engine.unwrap_or_else(|| format!("cell {cell}")) // absent-ok: a removed cell no longer names an engine ID
+    }
+
+    /// Why an assembly whose start was handed is not ready: it waits for its health address; it fell, and its machine starts it again; it runs no more, and
+    /// nobody starts it (#793). A failure has the machine's own words.
+    fn explain(&self, cell: &str, since: Option<i64>, live: &mut Value) {
+        let said = |key: &str| Coerce::text(live.get(key));
+        match (said("state").as_str(), said("phase").as_str()) {
+            ("starting", "running") => self.health_wait(cell, since, live),
+            ("starting", "error") => {
+                // absent-ok: a machine that says no reason of a fall.
+                let why = Some(said("error")).filter(|why| !why.is_empty()).map_or_else(String::new, |why| format!(": {why}"));
+                let words = format!("{} fell{why}; its machine starts it again by itself", self.called(cell));
+                Coerce::put(live, "error", json!(words));
+            }
+            ("stopped", _) if said("error").is_empty() => {
+                let words =
+                    "does not run: a person or its on-demand group stopped it after this start, or its process ended by itself";
+                Coerce::put(live, "error", json!(format!("{} {words}", self.called(cell))));
+            }
+            _ => {}
+        }
+    }
+
+    /// A health timeout belongs to this observation. The scout took the operation and a later report can still say ready.
+    fn health_wait(&self, cell: &str, since: Option<i64>, live: &mut Value) {
+        let engine = self.called(cell);
         let limit = OnDemandSwitch::START_LIMIT;
         let late = since.is_some_and(|at| self.app.now() - at as f64 > limit);
         let words = if late {
@@ -165,7 +202,8 @@ impl AgentRun<'_> {
     }
 
     /// What the assembly is doing: by the machine's last report once it came after the operation was handed, else by what the scout
-    /// said when it took it. `unknown` for a machine whose report is not fresh, `awaitingReport` before any word of the run at all.
+    /// said when it took it. `unknown` for a machine whose report is not fresh, `awaitingReport` before any word of the run at all. A report that names no run of
+    /// a start is of after it once it could not have set out before (`REPORT_ON_ITS_WAY`).
     fn live(&self, op: &Value, started: bool) -> Value {
         let Some(cell) = op.get("cellId").and_then(Value::as_str) else {
             return json!({"state": "none", "source": null});
@@ -177,8 +215,15 @@ impl AgentRun<'_> {
         };
         let reported = record.get("lastSeen").and_then(Value::as_i64);
         let handed = op.get("handedAt").and_then(Value::as_i64);
+        let node = LiveAssembly::node(record.get("llamaNodes"), cell);
+        let heard = LiveAssembly::of(node);
+        // The operation is written when the machine answers, and never after that.
+        let answered = op.get("updatedAt").and_then(Value::as_i64).max(handed);
+        let unheard = started
+            && heard.get("state").and_then(Value::as_str) == Some("stopped")
+            && reported.zip(answered).is_some_and(|(reported, answered)| reported - answered <= Self::REPORT_ON_ITS_WAY);
         let (mut live, since) = match (handed, reported) {
-            (Some(handed), Some(reported)) if reported <= handed => {
+            (Some(handed), Some(reported)) if reported <= handed || unheard => {
                 let live = match op.get("scout").filter(|scout| scout.get("phase").is_some()) {
                     Some(scout) => Self::sourced(LiveAssembly::of(Some(scout)), "scout"),
                     None => json!({"state": "awaitingReport", "phase": null, "error": null, "source": null}),
@@ -186,17 +231,13 @@ impl AgentRun<'_> {
                 (live, Some(handed))
             }
             _ => {
-                let node = LiveAssembly::node(record.get("llamaNodes"), cell);
                 // Copying can take the entire wait, and a later restart is a new process on the same operation.
                 let began = node.and_then(|node| node.get("startedAt")).and_then(Value::as_i64);
-                (Self::sourced(LiveAssembly::of(node), "report"), handed.max(began))
+                (Self::sourced(heard, "report"), handed.max(began))
             }
         };
-        if started
-            && live.get("phase").and_then(Value::as_str) == Some("running")
-            && live.get("state").and_then(Value::as_str) == Some("starting")
-        {
-            self.health_wait(cell, since, &mut live);
+        if started {
+            self.explain(cell, since, &mut live);
         }
         Coerce::put(&mut live, "reportedAt", json!(reported));
         live

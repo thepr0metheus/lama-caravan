@@ -2,6 +2,7 @@
 //! state. The scout can report a running process while its server still loads. Keep its phase and report the wait separately.
 
 use crate::fleet::machine_models::MachineModels;
+use crate::fleet::server_cells::AssemblyRuns;
 use rules::Coerce;
 use serde_json::{Value, json};
 
@@ -29,7 +30,8 @@ impl LiveAssembly {
     }
 
     /// `{state, phase, error}`: `ready` for a running phase without a load in progress, `starting` on the way, `failed` on error, `running`
-    /// for a process up whose scout says no phase, whose health nobody reported; `stopped` for no node, or a node that runs nothing.
+    /// for a process up whose scout says no phase, whose health nobody reported; `stopped` for no node, or a node that runs nothing. One that fell and that
+    /// its machine starts again by itself (`AssemblyRuns::owed`) is `starting`: the machine says when it leaves it down (#793).
     pub fn of(node: Option<&Value>) -> Value {
         let Some(node) = node else {
             return json!({"state": "stopped", "phase": null, "error": null});
@@ -40,6 +42,7 @@ impl LiveAssembly {
         let state = match phase {
             "running" if node.get(MachineModels::LOADING) == Some(&Value::Bool(true)) => "starting",
             "running" => "ready",
+            "error" if AssemblyRuns::owed(node) => "starting",
             "error" => "failed",
             said if Self::ON_THE_WAY.contains(&said) => "starting",
             _ if Coerce::truthy(node.get("running")) => "running",
@@ -63,6 +66,19 @@ mod tests {
         assert_eq!(state(json!({"phase": "running", "running": true, "loading": false})), "ready");
         assert_eq!(state(json!({"phase": "loading", "running": true})), "starting", "negative: up is not ready");
         assert_eq!(state(json!({"phase": "error", "lastError": "out of memory"})), "failed");
+        for (note, word) in [
+            (json!({"crash": {"count": 1, "retryTry": 2}}), "starting"),
+            (json!({"crashed": true}), "starting"),
+            (json!({"crashed": true, "crash": {"count": 3, "gaveUp": true}}), "failed"),
+        ] {
+            let mut node = json!({"phase": "error", "lastError": "out of memory"});
+            node.as_object_mut().unwrap().extend(note.as_object().unwrap().clone());
+            assert_eq!(
+                state(node.clone()),
+                word,
+                "its machine starts one that fell again, until it leaves it down (#793): {node}"
+            );
+        }
         assert_eq!(state(json!({"running": true})), "running", "negative: a process whose health nobody said is not ready");
         assert_eq!(LiveAssembly::of(None)["state"], "stopped");
         assert!(LiveAssembly::up(Some(&json!({"phase": "resolving"}))));

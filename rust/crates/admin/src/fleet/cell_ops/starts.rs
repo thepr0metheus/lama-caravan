@@ -198,11 +198,15 @@ impl CellOps<'_> {
         }
         // Whatever its last run was, the one the machine makes now goes by the saved line (#778).
         VariantRun::over(self.app, id);
+        let told = RunEngine::of_sent(self.app, &slot);
         // A watchdog's start and a boot's go on the card the group put the assembly on, as the switch's own (issue #317).
         let slot = OnDemandGroups::of(self.app).placed_slot(id, &slot);
         let made = self.start_body(host_id, id, &slot);
         match made.and_then(|body| ScoutStart::of(self.app).payload(&body).map_err(NoStart::Unmade)) {
-            Ok(request) => json!({"ok": true, "request": request}),
+            Ok(request) => {
+                RunEngine::told(self.app, (&host, id), told);
+                json!({"ok": true, "request": request})
+            }
             Err(NoStart::Refused(error)) => Self::refused(&error),
             Err(NoStart::Unmade(error)) => json!({"ok": false, "error": error.message}),
         }

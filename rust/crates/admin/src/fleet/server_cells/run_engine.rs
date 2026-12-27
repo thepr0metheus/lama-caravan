@@ -10,8 +10,9 @@
 //! itself refuses to delete the folder a running process names.
 //!
 //! The settings of a build are changed under its run just so, and what the run took is what the settings it began on take (#787): the print of those stands
-//! beside its version. A start asked here says them itself (`accepted`); a run its machine began alone — after a fall, at its boot — is taken by the settings
-//! saved at its first report.
+//! beside its version. A start asked here says them itself (`accepted`). A machine that starts a build by itself asks here first what to start it by, and the
+//! answer says them (`told`). Where nobody answered, its watchdog starts the fallen process as it ran, and what is kept of the run before goes on (#793). Any
+//! other run its machine began alone — at its boot, by the request it kept — is taken by the settings saved at its first report.
 //!
 //! A settings file says which builds there are and how each starts next. It is of another day, and no load of it starts or stops a process: what
 //! was heard of the runs stays as it is (`stay`, #787).
@@ -48,6 +49,18 @@ pub(crate) struct SentRun {
     prints: Option<RunPrints>,
 }
 
+impl SentRun {
+    /// What is kept of the start (`RunEngine::SENT`) until a report of machine `host` names its run. `port`: the one leased to it, null where its machine has not
+    /// said it. None where nobody can say the settings.
+    fn waits(self, host: &str, port: Option<u64>) -> Option<Value> {
+        let RunPrints { settings, line, weighs } = self.prints?;
+        let began = self.began.map(|began| began.json());
+        Some(
+            json!({"host": host, "port": port, "print": settings, RunLine::FIELD: line, RunEngine::WEIGHS: weighs, RunEngine::FIELD: began}),
+        )
+    }
+}
+
 impl RunEngine {
     /// The slot's field.
     const FIELD: &'static str = "runsOn";
@@ -80,7 +93,6 @@ impl RunEngine {
     /// A controller start knows the build it actually sent. Tie what it goes on, `sent`, to the lease, even if the first report beat the acknowledgement.
     pub(crate) fn accepted(app: &App, (host, cell): (&str, &str), sent: SentRun, port: &Value) {
         let Some(port) = port.as_u64().filter(|port| *port > 0) else { return };
-        let SentRun { prints: Some(prints), began } = sent else { return };
         let host = HostIds::canonical(host);
         app.admin.change(|doc| {
             let heard =
@@ -92,23 +104,27 @@ impl RunEngine {
                 return;
             }
             if here {
+                let SentRun { prints: Some(prints), began } = sent else { return };
                 if let Some((began, heard)) = began.zip(Self::kept(slot)) {
                     Coerce::put(slot, Self::FIELD, Self { at: heard.at, ..began }.json());
                 }
                 // Into the record that was just written: a part of the prints stands there.
                 prints.keep(slot);
                 Self::take_sent(&mut topology, cell);
-            } else {
+            } else if let Some(item) = sent.waits(&host, Some(port)) {
                 // The lease belongs to the start. A late reply cannot put a port or any other field in a build edited since then.
                 let sent = topology.named(Self::SENT);
                 sent.retain(|_, item| item["host"] != host || item["port"] != port);
-                let began = began.map(|began| began.json());
-                let RunPrints { settings, line, weighs } = prints;
-                let item =
-                    json!({"host": host, "port": port, "print": settings, RunLine::FIELD: line, Self::WEIGHS: weighs, Self::FIELD: began});
                 sent.insert(cell.to_owned(), item);
             }
         });
+    }
+
+    /// Machine `host` asked what to start build `cell` by, after a fall or at its boot, and was given the settings saved then, `told`: the run it names next goes
+    /// by them (#793). Which port it leases for it only that report says.
+    pub(crate) fn told(app: &App, (host, cell): (&str, &str), told: SentRun) {
+        let Some(item) = told.waits(&HostIds::canonical(host), None) else { return };
+        app.admin.change(|doc| Topology::of(doc).named(Self::SENT).insert(cell.to_owned(), item));
     }
 
     fn take_sent(topology: &mut Topology<'_>, cell: &str) -> Option<Value> {
@@ -230,8 +246,12 @@ impl RunEngine {
             // A run nobody here sent is taken as begun by what its build says now.
             let prints = fields.map(|fields| RunPrints::of(doc, fields, slot));
             let mut topology = Topology::of(doc);
-            let sent =
-                Self::take_sent(&mut topology, &cell).filter(|sent| sent["host"] == host && sent.get("port") == node.get("port"));
+            let sent = Self::take_sent(&mut topology, &cell)
+                .filter(|sent| sent["host"] == host && (sent["port"].is_null() || sent.get("port") == node.get("port")));
+            if sent.is_none() && AssemblyRuns::raised(node) && Self::goes_on(topology.find_slot(&cell), now) {
+                Self::know_line(doc, fields, &cell);
+                continue;
+            }
             // A start sent by a release of before says no version: its run takes the one of its build, as a start made elsewhere does.
             let began = sent.as_ref().and_then(Self::kept).map(|sent| Self { at: now, ..sent }).or(began);
             if let Some(slot) = topology.find_slot(&cell) {
@@ -246,6 +266,16 @@ impl RunEngine {
                 }
             }
         }
+    }
+
+    /// Its machine started the process of build `slot` again as it ran, for nobody told it other settings: what that run began on goes on, heard anew at `now`.
+    /// False where nothing is kept of it.
+    fn goes_on(slot: Option<&mut Value>, now: i64) -> bool {
+        let Some(slot) = slot.filter(|slot| Self::kept(slot).is_some()) else { return false };
+        if let Some(run) = slot.get_mut(Self::FIELD) {
+            Coerce::put(run, "at", json!(now));
+        }
+        true
     }
 
     /// The run of build `cell` goes on. A release of before kept no line of it, nor what it weighs by: while its build is as the run began, both are those of
@@ -270,7 +300,7 @@ impl RunEngine {
         let pid = |node: &Value| node.get("pid").and_then(Value::as_i64);
         match (AssemblyRuns::failed(before), AssemblyRuns::failed(node)) {
             (true, false) => true,
-            (true, true) => AssemblyRuns::newly_failed(Some(before), node),
+            (true, true) => AssemblyRuns::newly_failed(Some(before), node) && !AssemblyRuns::same_fall(before, node),
             // The run that was up is the one that fell.
             (false, true) => false,
             (false, false) => matches!((pid(before), pid(node)), (Some(was), Some(is)) if was != is),
@@ -299,8 +329,10 @@ impl RunEngine {
             let mut keys = Self::HEARD.to_vec();
             if runs || owed.contains(&build) {
                 keys.extend(Self::MEASURED);
-                // The card a group put it on is a group's word: of a build the file has in none there is none.
-                keys.extend((!OnDemandGroups::restart_place(doc, cell).is_null()).then_some(OnDemandGroups::PLACED));
+                // The card a group put it on is a group's word. Where the group of the file has not that card, or the build is in none there, the file's word
+                // stands: its next start goes by it, and would go on a card that another holds.
+                let stands = heard.is_some_and(|slot| OnDemandGroups::may_stand(doc, cell, slot));
+                keys.extend(stands.then_some(OnDemandGroups::PLACED));
             }
             let mut topology = Topology::of(doc);
             if let Some((slot, heard)) = topology.find_slot(cell).zip(heard) {

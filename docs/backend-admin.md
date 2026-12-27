@@ -3365,6 +3365,9 @@ leaves for it, the machine may; the answer keeps that card for it until a report
 machine says so beside the reason of the fall (`crash.refused`), and owes no try more: a request brings the assembly in its turn. A boot asks without `fell`
 and is not refused by this rule, for the last report is of before the machine went down. The scout allows 5 s to connect and, after a fall,
 45 s for the controller to answer. At boot the answer still has 5 s (#772).
+The answer is kept until a report names the run it was given for (`RunEngine::told`, beside the starts sent from here, `sentSettings`; #793). A watchdog that got
+no answer starts the process as it ran: that run is taken by the settings and the version of the run before, not by what is saved now. The scout's count of falls
+tells it from a run of a boot (`AssemblyRuns::raised`). Of a run its machine began at its boot with no answer nobody says the settings: it is taken by the saved ones.
 
 **What the list says** (`waits.rs`, `place.rs`, `marks.rs`). `GET /api/on-demand/groups` answers `place` for each assembly whose card is
 occupied: which card, who `leaves` it and the first moment each may, `at` — the moment of the last of them —, and `why` nobody does. It is the

@@ -38,7 +38,7 @@ impl AssemblyRuns {
     /// The slot's field.
     pub(super) const FIELD: &'static str = "runs";
     /// What a scout says of a cell whose process ended by a fall.
-    const CRASHED: &'static str = "crashed";
+    pub const CRASHED: &'static str = "crashed";
     /// The phases of a start on its way: a cell in one of them has a run as surely as a running one (the scout's cells/view.rs).
     const STARTING: [&'static str; 3] = ["resolving", "downloading", "loading"];
 
@@ -115,6 +115,23 @@ impl AssemblyRuns {
         let said = |key: &str| node.get("crash").and_then(|crash| crash.get(key)).and_then(Value::as_i64);
         // absent-ok: a node of no crash fell at no start.
         said("failedInRow").or_else(|| said("retryTry").map(|start| start - 1)).unwrap_or(0)
+    }
+
+    /// How many times this node fell since anybody asked its machine for a start: as its scout counts them (`crash.count`), and the fall it is yet to look at.
+    fn fallen(node: &Value) -> i64 {
+        // absent-ok: a node of no crash fell at no start.
+        let counted = node.get("crash").and_then(|crash| crash.get("count")).and_then(Value::as_i64).unwrap_or(0);
+        counted + i64::from(Self::just_fell(node))
+    }
+
+    /// Whether the machine of this node made its last run by itself after a fall. Of a run that fell the last fall is its own (#793).
+    pub fn raised(node: &Value) -> bool {
+        Self::fallen(node) > i64::from(Self::failed(node))
+    }
+
+    /// Whether `node` names the very fall `before` named, with what its watchdog makes of it (#793).
+    pub fn same_fall(before: &Value, node: &Value) -> bool {
+        Self::just_fell(before) && Self::fallen(before) == Self::fallen(node)
     }
 
     /// A report's `node` with the word that its process ended by a fall, where its scout says so in `raw`: no word at all of any other, as before there

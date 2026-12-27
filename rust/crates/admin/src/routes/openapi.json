@@ -24134,7 +24134,7 @@
             "description": "Why it failed, was refused, or is still reconciling: `answer_lost`, `scout_unanswered`, `still_running`, `not_started`, `scout_refused`, `short_of_memory`, `start_refused`, `assembly_kept`, `assembly_refused`, `insufficient_scope`, `revision_changed`, `token_not_current`, `access_unavailable`."
           },
           "scout": {
-            "description": "What the scout said of the run when it took it, or its state when reconciled, including loading while its health check is pending."
+            "description": "What the scout said of the run when it took it, or its state when reconciled, including `loading` while its health check is pending and `crashed` while the scout owes another start to a run that fell."
           },
           "handedAt": {
             "type": "integer"
@@ -24204,11 +24204,11 @@
                 ]
               }
             },
-            "description": "What the assembly is doing: by the machine's report once one came after the hand-over, else by the scout's word when it took it. A running process with loading is still starting. The error names the engine ID while it waits for the health check. The assembly fails after 45 minutes from handedAt or the reported start of its process, whichever is later. A successful check can still make it ready. A stale report gives `unknown`."
+            "description": "What the assembly is doing: by the machine's report once one came after the hand-over, else by the scout's word when it took it. A running process with loading is still starting. The error names the engine ID while it waits for the health check. An assembly that fell and that its machine starts again by itself is still starting: the error says why it fell, and it is failed once its machine leaves it down. One that a person or its on-demand group stopped after the start is `stopped`: it does not get ready by itself. A report that came within 15 seconds of the start may have set out before it, so it is not taken for a stop. The assembly fails after 45 minutes from handedAt or the reported start of its process, whichever is later. A successful check can still make it ready. A stale report gives `unknown`."
           },
           "ready": {
             "type": "boolean",
-            "description": "True for a handed start or restart in the running phase without a pending load. Stop polling on a failed assembly or operation."
+            "description": "True for a handed start or restart in the running phase without a pending load. Stop polling on a failed operation and on a failed or stopped assembly."
           }
         },
         "required": [
