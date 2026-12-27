@@ -236,7 +236,7 @@ out.carry = { tag: carry.tag, says: carry.says(NODE), targets: carry.targets(NOD
                 unsaid: html.includes(en.partNowUnsaid), advice: count(/data-t="machine-build-place-part-advice"/g), star: html.includes("⟦recommend⟧"),
                 why: html.includes(en.partWhyRamShort), press: [...html.matchAll(/data-part-lay="c3f1a2b4" data-part-kind="(\w+)" data-part-place="(\w+)"/g)].map((m) => [m[1], m[2]]),
                 together: html.includes(en.partMovesWithAssemblyShort), heads: [en.partsHeadMemory, en.partsHeadAdvice].every((w) => html.includes(`>${w}<`)),
-                rest: html.includes(en.partRest), total: html.includes("32.9 GiB in all") };
+                rest: html.includes(en.partRest), total: html.includes("32.9\u00a0GiB in all") };
   const moved = CellStage.placePartsHtml(view({ partMove: carry.planned("shelf:cache") }));
   out.placeMoved = { struck: /<s>RAM<\/s>/.test(moved), goes: moved.includes(`→ ${en.partToDisk}`), planned: (moved.match(/is-planned/g) || []).length };
   const asking = CellStage.placePartsHtml(view({ partRows: PP.PartRows.of(files(CONFIG), null), partPlan: { state: "asking" } }));
@@ -395,7 +395,7 @@ def main():
     tb = got["table"]
     check(tb["now"] == {"place": "RAM", "by": "by rule · LAZY_MODE=off"} and tb["nowEmpty"] == {"place": "RAM", "by": "by rule · LAZY_MODE is empty"},
           f"в памяти: место, «по правилу» и поле, которое правило прочло, со значением из конфига; пустое поле сказано пустым; получено {tb['now']}, {tb['nowEmpty']}")
-    check(tb["advice"] == {"place": "Cache, from the disk", "why": "RAM is short", "title": "the machine's memory is 4.00 GiB short of what the assembly needs", "press": "disk"},
+    check(tb["advice"] == {"place": "Cache, from the disk", "why": "RAM is short", "title": "the machine's memory is 4.00\u00a0GiB short of what the assembly needs", "press": "disk"},
           f"совет: ★ полка, где лежит файл, «с диска», причина «ОЗУ мало», нехватка в подсказке, кнопка кладёт на диск; получено {tb['advice']}")
     check(tb["experts"] is None and tb["expertsNow"] is None and tb["movable"] == [True, False] and tb["expertsStill"] == "no field moves it apart from the assembly",
           "negative: эксперты — контроллер не сказал ни места, ни совета: null, без ручки, причина — нет поля")
@@ -405,7 +405,7 @@ def main():
     check(pj["rows"] == [["file", "MODEL_FILE:1", "", 22033000000, "shelves", "cache"], ["file", "MODEL_FILE:2", "", 12369000000, "shelves", "cache"],
                          ["part", "mmproj", "mmproj-F16.gguf", 900000000, "library"]],
           f"проектор — строка своего файла в библиотеке, файлы модели — как были, строки «слои и прочее» нет; получено {pj['rows']}")
-    check(pj["words"] == "projector" and pj["whole"] is True and pj["tag"] == "projector · 0.84 GiB",
+    check(pj["words"] == "projector" and pj["whole"] is True and pj["tag"] == "projector · 0.84\u00a0GiB",
           f"строка названа словом страницы «проектор» (partProjector), как строка файла до #517, — не сырым kind; часть — целый файл; получено "
           f"{pj['words']!r}, whole={pj['whole']}, {pj['tag']!r}")
     check(pj["movable"] is True and pj["now"] == {"place": "RAM", "by": "by rule · OFFLOAD_MMPROJ is empty"}
@@ -425,12 +425,12 @@ def main():
 
     print("часть в руке:")
     c = got["carry"]
-    check(c["lanes"] == ["2", "5", "ram", "shelf:cache", "shelf:work"] and c["tag"] == "table of n-grams · 10.7 GiB",
+    check(c["lanes"] == ["2", "5", "ram", "shelf:cache", "shelf:work"] and c["tag"] == "table of n-grams · 10.7\u00a0GiB",
           "полосы — карты по индексу, ОЗУ и две полки; метка у указателя — часть и её размер")
     check(c["says"] == {"2": {"tone": "no", "words": "RAM or disk only", "title": "llama.cpp keeps the table of n-grams off the cards", "star": False},
                         "5": {"tone": "no", "words": "RAM or disk only", "title": "llama.cpp keeps the table of n-grams off the cards", "star": False},
                         "ram": {"tone": "here", "words": "here now", "title": "this part lies in the machine's memory already", "star": False},
-                        "shelf:cache": {"tone": "ok", "words": "from the disk · RAM −10.7 GiB", "title": "", "star": True},
+                        "shelf:cache": {"tone": "ok", "words": "from the disk · RAM −10.7\u00a0GiB", "title": "", "star": True},
                         "shelf:work": {"tone": "no", "words": "the file is on the shelf «Cache»", "title": "the file is on the shelf «Cache»", "star": False}},
           f"каждая полоса говорит до броска: карта — «только ОЗУ или диск» словами страницы по ключу контроллера, ОЗУ — «сейчас здесь», "
           f"полка файла — «с диска · ОЗУ −10.7 ГБ» и ★ совета, другая полка — «файл на полке „Кэш“»; получено {c['says']}")
@@ -438,15 +438,15 @@ def main():
           "загорается только полка, где лежит файл; negative: ОЗУ, где часть лежит сейчас, не цель")
     check(c["lay"] == {"how": "", "fields": {"LAZY_MODE": "on"}} and c["layRefused"] is None,
           "бросок пишет поля контроллера (LAZY_MODE=on); negative: на карту — плана нет")
-    check(c["planned"] == {"kind": "ple", "target": "shelf:cache", "where": "Cache", "to": "from the disk", "goes": "from the disk · RAM −10.7 GiB",
-                           "words": "table of n-grams from the disk · RAM −10.7 GiB"}
+    check(c["planned"] == {"kind": "ple", "target": "shelf:cache", "where": "Cache", "to": "from the disk", "goes": "from the disk · RAM −10.7\u00a0GiB",
+                           "words": "table of n-grams from the disk · RAM −10.7\u00a0GiB"}
           and c["plannedDisk"]["where"] == "Cache",
           f"план говорит, куда и что: «→ Кэш таблица n-грамм с диска · ОЗУ −10.7 ГБ»; совет «на диск» — та же полка; получено {c['planned']}")
 
     print("перетаскивание (MachineDrag):")
     d = got["drag"]
     check(d["taken"]["busy"] and d["taken"]["dragging"] and d["taken"]["targets"] == c["targets"]
-          and d["taken"]["says"] == ["2", "5", "ram", "shelf:cache", "shelf:work"] and d["taken"]["tag"] == "table of n-grams · 10.7 GiB" and not d["taken"]["on"],
+          and d["taken"]["says"] == ["2", "5", "ram", "shelf:cache", "shelf:work"] and d["taken"]["tag"] == "table of n-grams · 10.7\u00a0GiB" and not d["taken"]["on"],
           f"часть взята за ручку строки: перетаскивание началось, каждая полоса говорит своё с первой секунды, плана ещё нет; получено {d['taken']}")
     check(not d["overCard"]["on"] and d["overCard"]["drop"] == "2" and d["overCard"]["dropOk"] is False,
           "над картой: плана нет, кольцо «нельзя»")
@@ -472,7 +472,7 @@ def main():
 
     print("полосы стойки:")
     check(got["lanes"] == [["GPU 2", "no", "", ["no", "RAM or disk only", False]], ["GPU 5", "no", "", ["no", "RAM or disk only", False]],
-                           ["RAM", "no", "", ["here", "here now", False]], ["Cache", "ok", "ok", ["ok", "from the disk · RAM −10.7 GiB", True]],
+                           ["RAM", "no", "", ["here", "here now", False]], ["Cache", "ok", "ok", ["ok", "from the disk · RAM −10.7\u00a0GiB", True]],
                            ["SSD cache", "no", "", ["no", "the file is on the shelf «Cache»", False]]],
           f"каждая полоса и обе полки говорят слово, загораются или отступают; кольцо — на полке под указателем; ★ — на полке совета; получено {got['lanes']}")
     check(got["lanesHtml"] == {"says": 5, "head": True, "star": 1},

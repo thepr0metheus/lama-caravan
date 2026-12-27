@@ -150,9 +150,9 @@ PINS = [
         return { q8: [q8.id, q8.twin, q8.label], q4, note: h.match(/for the selected [^<]*/)?.[0] ?? null,
           groups: V.HfRepoView.shape(f).groups.map((g) => [g.bits, g.rows.map((r) => r.files.map((x) => x.name))]) }; })()""",
      json.dumps({"q8": ["Q8_0", None, "Select for download: Q8_0"],
-                 "q4": [{"id": "gem-31B-Q4_K_M.gguf", "cls": "hfp-q is-picked", "quant": "Q4_K_M", "twin": "31B", "file": "gem-31B-Q4_K_M.gguf", "size": "5.0 GB",
+                 "q4": [{"id": "gem-31B-Q4_K_M.gguf", "cls": "hfp-q is-picked", "quant": "Q4_K_M", "twin": "31B", "file": "gem-31B-Q4_K_M.gguf", "size": "5.0\u00a0GB",
                          "paths": '["gem-31B-Q4_K_M.gguf"]', "parts": False, "box": [True, False], "says": None, "bin": False, "label": "Select for download: Q4_K_M · 31B"},
-                        {"id": "gem-26B-A4B-Q4_K_M.gguf", "cls": "hfp-q is-local", "quant": "Q4_K_M", "twin": "26B-A4B", "file": "gem-26B-A4B-Q4_K_M.gguf", "size": "4.0 GB",
+                        {"id": "gem-26B-A4B-Q4_K_M.gguf", "cls": "hfp-q is-local", "quant": "Q4_K_M", "twin": "26B-A4B", "file": "gem-26B-A4B-Q4_K_M.gguf", "size": "4.0\u00a0GB",
                          "paths": "[]", "parts": False, "box": [False, True], "says": "matches", "bin": True, "label": "Select for download: Q4_K_M · 26B-A4B"}],
                  "note": None, "groups": [[8, [["gem-31B-Q8_0.gguf"]]], [4, [["gem-31B-Q4_K_M.gguf"], ["gem-26B-A4B-Q4_K_M.gguf"]]]]}, ensure_ascii=False),
      "две модели одного кванта (26B и 31B, обе Q4_K_M) — две строки: у каждой своё имя, свой размер, своя галочка и то, чем она отличается («31B», «26B-A4B»); "
@@ -177,9 +177,9 @@ PINS = [
         return { one: cell(at({ [part(1)]: 50 * GB })), all: cell(at({ [part(1)]: 50 * GB, [part(2)]: 50 * GB, [part(3)]: 30 * GB })).map(([cls, , words]) => [cls, words]),
           differs: cell(at({ [part(1)]: 50 * GB, [part(2)]: 7 * GB })).map(([cls, , words]) => [cls, words]),
           library: cell(at({}, { [part(1)]: [{ store: A, size: 50 * GB, mtime: NEW }], [part(3)]: [{ store: A, size: 30 * GB, mtime: NEW }] })) }; })()""",
-     json.dumps({"one": [["hfp-fresh is-differs", ["1 of 3 parts", "ours: 50.0 GB · 2026-09-07", "on HF: 130.0 GB · 2026-07-27"], "1 of 3 parts"]],
+     json.dumps({"one": [["hfp-fresh is-differs", ["1 of 3 parts", "ours: 50.0\u00a0GB · 2026-09-07", "on HF: 130.0\u00a0GB · 2026-07-27"], "1 of 3 parts"]],
                  "all": [["hfp-fresh is-same", "⟦installed⟧ matches"]], "differs": [["hfp-fresh is-differs", "⟦newer⟧ other build"]],
-                 "library": [["hfp-fresh hfp-in-lib is-differs", ["In a library: lama-caravan-models", "2 of 3 parts", "ours: 80.0 GB · 2026-09-07", "on HF: 130.0 GB · 2026-07-27"], "⟦library⟧ 2 of 3 parts"]]}),
+                 "library": [["hfp-fresh hfp-in-lib is-differs", ["In a library: lama-caravan-models", "2 of 3 parts", "ours: 80.0\u00a0GB · 2026-09-07", "on HF: 130.0\u00a0GB · 2026-07-27"], "⟦library⟧ 2 of 3 parts"]]}),
      "из трёх частей файла на диске одна — «1 из 3 частей», не «совпадает», в подсказке наши и общие размеры; все три — «совпадает»; есть часть другой сборки — «другая сборка»; "
      "две части в библиотеке — так же, «2 из 3 частей»"),
 
@@ -368,7 +368,7 @@ PINS = [
                 q8.startsWith('<tr class="hfp-q is-local"'), q8.includes('⟦installed⟧ matches</span> <span class="hfp-fresh hfp-in-lib is-differs" data-t="hf-file-in-library"'), q8.includes('>⟦library⟧ ⟦newer⟧</span>'),
                 mtp.startsWith('<tr class="hfp-q is-library"'), mtp.includes(">⟦library⟧ ⟦unknown⟧ can't compare</span>") || mtp.includes(">⟦library⟧ ⟦unknown⟧ can&#39;t compare</span>"), (title(mtp) || "").split("\n")[0],
                 q4.includes("hf-file-in-library"), q4.startsWith('<tr class="hfp-q" '), (title(rowOf(h, "BF16")) || "").split("\n")[0]]; })()""",
-     '[true,true,"In a library: lama-caravan-models\\nMatches what is on HF\\nours: 10.0 GB · 2026-07-27\\non HF: 10.0 GB · 2026-07-27",false,true,true,true,true,true,"In a library: lama-caravan-models, second-shelf",false,true,"In a library: lama-caravan-models, second-shelf"]',
+     '[true,true,"In a library: lama-caravan-models\\nMatches what is on HF\\nours: 10.0\u00a0GB · 2026-07-27\\non HF: 10.0\u00a0GB · 2026-07-27",false,true,true,true,true,true,"In a library: lama-caravan-models, second-shelf",false,true,"In a library: lama-caravan-models, second-shelf"]',
      "копии в библиотеках на строках: только в библиотеке — сиреневая строка и «📚 ✓ совпадает» с названием библиотеки и сверкой в подсказке, без 🗑; здесь и в библиотеке — метка диска и короткая «📚 ⇪», если сборка другая; спутник в двух библиотеках — обе названы, сверяется первая копия; квант, чьи части в разных библиотеках, называет обе; нигде нет — метки нет"),
 
     ("have_it_by_standing", "",
@@ -449,7 +449,7 @@ PINS = [
     ("checkpoint_and_no_gguf", "",
      r"""(() => { const st = { format: "BF16", totalSize: 62578656585, files: [{ name: "model-00001.safetensors", path: "model-00001.safetensors", size: 1 }] };
         const withSt = view.html(repo({ files: [], st }), state()); const empty = view.html(repo({ files: [] }), state());
-        return [withSt.includes('data-t="hf-checkpoint-download"'), withSt.includes("safetensors · 1 files"), withSt.includes("58.3 GB"), withSt.includes("No GGUF files found"),
+        return [withSt.includes('data-t="hf-checkpoint-download"'), withSt.includes("safetensors · files: 1"), withSt.includes("58.3\u00a0GB"), withSt.includes("No GGUF files found"),
                 empty.includes("No GGUF files found"), empty.includes("hf-checkpoint")]; })()""",
      '[true,true,true,false,true,false]',
      "safetensors — одна строка с форматом, числом файлов, размером и кнопкой; при нём «GGUF нет» не пишется; нет ничего — «GGUF-файлов не найдено»"),
@@ -484,12 +484,12 @@ PINS = [
                 s.includes('<p class="hfp-note">Not one whole NLLB checkpoint: missing tokenizer_config.json</p>'), s.includes('data-act="checkpoint"'),
                 s.includes("No GGUF files found"), b.includes('data-t="hf-checkpoint"'), b.includes("No GGUF files found")]; })()""",
      json.dumps([
-         [["Qwen4-35B-A3B-Strata/strata-engine/compact", ["compact · 7 files", "22.9 GB", "⟦download⟧ Download"],
+         [["Qwen4-35B-A3B-Strata/strata-engine/compact", ["compact · files: 7", "22.9\u00a0GB", "⟦download⟧ Download"],
            ["table", "Qwen4-35B-A3B-Strata/strata-engine/compact"]],
-          ["Qwen4-35B-A3B-Strata/strata-engine/balanced", ["balanced · 7 files", "30.2 GB", "⟦download⟧ Download"],
+          ["Qwen4-35B-A3B-Strata/strata-engine/balanced", ["balanced · files: 7", "30.2\u00a0GB", "⟦download⟧ Download"],
            ["table", "Qwen4-35B-A3B-Strata/strata-engine/balanced"]]],
          False, False, 0,
-         [["faster-whisper-large-v3-turbo/mobiuslabsgmbh/default", ["CTranslate2", "CTranslate2 · 4 files", "1.5 GB", "⟦download⟧ Download"],
+         [["faster-whisper-large-v3-turbo/mobiuslabsgmbh/default", ["CTranslate2", "CTranslate2 · files: 4", "1.5\u00a0GB", "⟦download⟧ Download"],
            ["table", "faster-whisper-large-v3-turbo/mobiuslabsgmbh/default"]]], 1,
          True, False, False, False, True,
      ], ensure_ascii=False),
@@ -530,13 +530,13 @@ PINS = [
           linked: body(disk(there("compact", { linkedFrom: ["other/acme/x"] })), [broken("compact")]), before: body({ localNames: [], localFiles: {} }, [broken("compact")]),
           going: body(disk(there("compact")), [broken("compact")], { deleting: new Set([at("compact")]) }), landing: body(disk(there("compact")), [broken("compact")], { landing: (path) => path === at("compact") }),
           whole: body(disk(there("compact")), [whole("compact")]), unread: unread(disk(there("compact"), there("balanced"))), unreadAway: unread(disk()) }; })()""",
-     json.dumps({"broken": [WHY_FILES, "On disk: tiny-build/acme/compact", "3.0 GB", "[bin tiny-build/acme/compact]"],
-                 "second": ["compact · 1 files", "1 MB", "⟦download⟧ Download", WHY_FILES, "On disk: tiny-build/acme/balanced", "3.0 GB", "[bin tiny-build/acme/balanced]"],
+     json.dumps({"broken": [WHY_FILES, "On disk: tiny-build/acme/compact", "3.0\u00a0GB", "[bin tiny-build/acme/compact]"],
+                 "second": ["compact · files: 1", "1\u00a0MB", "⟦download⟧ Download", WHY_FILES, "On disk: tiny-build/acme/balanced", "3.0\u00a0GB", "[bin tiny-build/acme/balanced]"],
                  "away": [WHY_FILES], "linked": [WHY_FILES], "before": [WHY_FILES],
-                 "going": [WHY_FILES, "On disk: tiny-build/acme/compact", "3.0 GB", "[bin tiny-build/acme/compact off]"],
-                 "landing": [WHY_FILES, "On disk: tiny-build/acme/compact", "3.0 GB", "[bin tiny-build/acme/compact waits]"],
-                 "whole": ["compact · 1 files", "1 MB", "[bin tiny-build/acme/compact]", "⟦download⟧ Download"],
-                 "unread": ["HTTP Error 503", "On disk: tiny-build/acme/compact", "3.0 GB", "[bin tiny-build/acme/compact]", "On disk: tiny-build/acme/balanced", "3.0 GB", "[bin tiny-build/acme/balanced]"],
+                 "going": [WHY_FILES, "On disk: tiny-build/acme/compact", "3.0\u00a0GB", "[bin tiny-build/acme/compact off]"],
+                 "landing": [WHY_FILES, "On disk: tiny-build/acme/compact", "3.0\u00a0GB", "[bin tiny-build/acme/compact waits]"],
+                 "whole": ["compact · files: 1", "1\u00a0MB", "[bin tiny-build/acme/compact]", "⟦download⟧ Download"],
+                 "unread": ["HTTP Error 503", "On disk: tiny-build/acme/compact", "3.0\u00a0GB", "[bin tiny-build/acme/compact]", "On disk: tiny-build/acme/balanced", "3.0\u00a0GB", "[bin tiny-build/acme/balanced]"],
                  "unreadAway": ["HTTP Error 503"]}, ensure_ascii=False),
      "Б18 (#787): папка модели лежит на диске, а строки, которая её качает, нет — у папки своя строка с путём, размером и корзиной. Репозиторий не цел по правилу таблицы — под словами отказа; цел один ряд из двух — "
      "у второй папки; список файлов не прочитан вовсе — под ошибкой, у каждой папки. Negative: папки на диске нет, в неё ведёт ссылка другой модели или контроллер папок не назвал — строки нет; строка, которая качает папку, "
@@ -571,15 +571,15 @@ PINS = [
                 show(copy({ same: 8, unreadable: 2 })), show(copy({ same: 9, differs: 1 })), show(copy({ same: 3, pending: 7 })), show(copy({ files: 0 })), show(null),
                 show(copy({ same: 9, "size-only": 1, missing: 0 }, {})), show(copy({ same: 9, missing: 1 })), show(copy({ same: 9, "wrong-size": 1 }))]; })()""",
      json.dumps([
-         ["BF16", "same", ["10 of 10 files verified by hash"]],
-         ["BF16", "unknown", ["9 of 10 files verified by hash", "1 by size only — HF gives no hash"]],
-         ["BF16", "size", ["7 of 10 files verified by hash", "1 of the wrong size", "2 missing"]],
-         ["BF16", "unknown", ["8 of 10 files verified by hash", "2 unreadable"]],
-         ["BF16", "size", ["9 of 10 files verified by hash", "1 differ from HF"]],
+         ["BF16", "same", ["files verified by hash: 10 of 10"]],
+         ["BF16", "unknown", ["files verified by hash: 9 of 10", "1 by size only — HF gives no hash"]],
+         ["BF16", "size", ["files verified by hash: 7 of 10", "1 of the wrong size", "2 missing"]],
+         ["BF16", "unknown", ["files verified by hash: 8 of 10", "2 unreadable"]],
+         ["BF16", "size", ["files verified by hash: 9 of 10", "differ from HF: 1"]],
          None, None, None,
-         ["BF16", "unknown", ["9 of 10 files verified by hash", "1 by size only — HF gives no hash"]],
-         ["BF16", "size", ["9 of 10 files verified by hash", "1 missing"]],
-         ["BF16", "size", ["9 of 10 files verified by hash", "1 of the wrong size"]],
+         ["BF16", "unknown", ["files verified by hash: 9 of 10", "1 by size only — HF gives no hash"]],
+         ["BF16", "size", ["files verified by hash: 9 of 10", "1 missing"]],
+         ["BF16", "size", ["files verified by hash: 9 of 10", "1 of the wrong size"]],
      ], ensure_ascii=False),
      "итог по копии чекпойнта: всё сошлось по хешу — ✓; не то, что у HF (другие байты, размер, нет файла) — ⇪ и счёт каждого; сверка только по размеру или нечитаемое — «?», а не ✓ (размер совпал — это не совпадение); копия ещё читается, ничего не запланировано или нет ответа — ничего не говорим"),
 
@@ -599,7 +599,7 @@ PINS = [
      json.dumps([
          ['<p class="hfp-note" data-t="hf-checkpoint-verified" data-t-id="Cosmos-Reason2-2B/nvidia/BF16" '
           'title="Cosmos-Reason2-2B/nvidia/BF16\n1 by size only — HF gives no hash: model.safetensors">'
-          '<span class="hfp-fresh is-unknown is-verified">⟦unknown⟧</span> BF16 · 9 of 10 files verified by hash · 1 by size only — HF gives no hash</p>'],
+          '<span class="hfp-fresh is-unknown is-verified">⟦unknown⟧</span> BF16 · files verified by hash: 9 of 10 · 1 by size only — HF gives no hash</p>'],
          1, True, 2, 8, True, 2, [], [], False, True, True,
      ], ensure_ascii=False),
      "строка после проверки: одна на копию, не строка на файл — метка, название папки, счёты через «·»; имена файлов в подсказке (до восьми и «…»), а не на странице; копия, которая ещё читается, строки не даёт; без проверки строки нет, а сама строка чекпойнта и её кнопка остаются"),
@@ -610,7 +610,7 @@ PINS = [
         const f = repo({ tree, other }); const closed = view.html(f, state()); const open = view.html(f, state({ treeOpen: true, otherOpen: true }));
         return [closed.includes('data-t="hf-tree-toggle" aria-expanded="false"'), closed.includes("hf-tree-repo"), closed.includes("README.md"),
                 open.includes('data-act="open-repo" data-repo="y/s1"'), open.includes("Other quants of google/gemma-4-12B-it · 1"), open.includes("⟦downloads⟧ 1.6M · ⟦like-count⟧ 566"),
-                open.includes("README.md"), closed.includes("Other files <span class=\"hfp-muted\">· 2 · 1 MB")]; })()""",
+                open.includes("README.md"), closed.includes("Other files <span class=\"hfp-muted\">· 2 · 1\u00a0MB")]; })()""",
      '[true,false,false,true,true,true,true,true]',
      "дерево модели и прочие файлы — свёрнутые карточки; раскрытые показывают версии, кванты базы (клик открывает репозиторий) и файлы; в заголовке — счёт и размер"),
 
@@ -621,13 +621,13 @@ PINS = [
         const h = view.html(f, state({ picks: ["engram/Qwen4-35B-A3B-engram-BF16.gguf_file"] }));
         const row = (path) => rowAt(h, `data-t="hf-other-weight" data-t-id="${path}"`);
         const bf = row("engram/Qwen4-35B-A3B-engram-BF16.gguf_file"), im = row("imatrix_unsloth.gguf_file");
-        return [h.includes('<div class="hfp-sect" data-t="hf-other-weights"><span>Weights the caravan does not read</span><em>· 2 · 38.5 GB</em></div>'),
+        return [h.includes('<div class="hfp-sect" data-t="hf-other-weights"><span>Weights the caravan does not read</span><em>· 2 · 38.5\u00a0GB</em></div>'),
                 bf.startsWith('<tr class="hfp-q is-picked"'), bf.includes('data-act="pick" data-paths="[&quot;engram/Qwen4-35B-A3B-engram-BF16.gguf_file&quot;]"'),
-                bf.includes(" checked"), bf.includes('title="engram/Qwen4-35B-A3B-engram-BF16.gguf_file">Qwen4-35B-A3B-engram-BF16.gguf_file</td>'), bf.includes(">38.1 GB<"),
-                im.startsWith('<tr class="hfp-q"'), im.includes(" checked"), im.includes(">371 MB<"), h.indexOf(im) < h.indexOf(bf),
+                bf.includes(" checked"), bf.includes('title="engram/Qwen4-35B-A3B-engram-BF16.gguf_file">Qwen4-35B-A3B-engram-BF16.gguf_file</td>'), bf.includes(">38.1\u00a0GB<"),
+                im.startsWith('<tr class="hfp-q"'), im.includes(" checked"), im.includes(">371\u00a0MB<"), h.indexOf(im) < h.indexOf(bf),
                 h.includes("Downloaded as they are into gemma-4-12B-it-GGUF/bartowski/default/."),
                 (bf + im).includes("hfp-fresh"), (bf + im).includes('data-act="delete"'),
-                h.indexOf('data-t="hf-other-weights"') < h.indexOf('data-t="hf-other-toggle"'), h.includes('Other files <span class="hfp-muted">· 1 · 1 MB'),
+                h.indexOf('data-t="hf-other-weights"') < h.indexOf('data-t="hf-other-toggle"'), h.includes('Other files <span class="hfp-muted">· 1 · 1\u00a0MB'),
                 view.html(repo({ id: "a/b" }), state()).includes("hf-other-weights")]; })()""",
      '[true,true,true,true,true,true,true,false,true,true,true,false,false,true,true,false]',
      "issue #483: веса другого формата (здесь .gguf_file из живого репозитория) — открытый раздел, не свёрнутая серая карточка: у каждого галочка, "

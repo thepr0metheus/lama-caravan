@@ -58,13 +58,6 @@
   margin-top: 10px;
 }
 
-.history-event-list {
-  display: grid;
-  gap: 6px;
-  padding-right: 4px;
-  padding-bottom: 8px;
-}
-
 .history-loading {
   padding: 24px;
   text-align: center;

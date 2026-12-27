@@ -183,7 +183,7 @@ PINS = [
 
     ("the_two_card_machine_as_parts_where_they_stand", "",
      r"""new HardwareFacts(answer()).nodes.map((node) => [short(node.id), node.role, node.title])""",
-     '[["cpu","cpu","AMD Ryzen 7 9700X"],["ram","ram","Memory · 64 GB"],["pci:01:00.0","card","RTX 3090"],["pci:02:00.0","side","Samsung SSD 980 500GB"],'
+     '[["cpu","cpu","AMD Ryzen 7 9700X"],["ram","ram","Memory · 64\u00a0GB"],["pci:01:00.0","card","RTX 3090"],["pci:02:00.0","side","Samsung SSD 980 500GB"],'
      '["pci:03:00.0","card","RTX 5090"],["pci:04:00.0","switch","AMD 600 Series Chipset"],["pci:07:00.0","switch","AMD 600 Series Chipset"],'
      '["pci:09:00.0","behind","Samsung SSD 980 500GB"],["pci:0a:00.0","net","MEDIATEK Wi-Fi card"],["pci:0c:00.0","net","Intel I226-V"],'
      '["pci:0d:00.0","net","Realtek Network card"],["pci:13:00.0","side","USB · ASMedia"],["disk:sda","sata","Samsung SSD 870 EVO 1TB"],'
@@ -195,40 +195,40 @@ PINS = [
      '[["cpu~ram","memory · channels: 2",76.8,false],["cpu~pci:01:00.0","PCIe 4.0 ×8",15.752,false],["cpu~pci:02:00.0","PCIe 3.0 ×4",3.94,false],'
      '["cpu~pci:03:00.0","PCIe 5.0 ×8",31.504,false],["cpu~pci:04:00.0","PCIe 4.0 ×4",7.876,true],["pci:04:00.0~pci:07:00.0","PCIe 4.0 ×4",7.876,true],'
      '["pci:07:00.0~pci:09:00.0","PCIe 3.0 ×4",3.94,false],["pci:07:00.0~pci:0a:00.0","PCIe 3.0 ×1",0.985,false],["pci:07:00.0~pci:0c:00.0","PCIe 2.0 ×1",0.5,false],'
-     '["pci:07:00.0~pci:0d:00.0","PCIe 3.0 ×1",0.985,false],["cpu~pci:13:00.0","PCIe 4.0 ×4",7.876,false],["pci:04:00.0~disk:sda","SATA 6 Gbit/s",0.6,false],'
-     '["pci:04:00.0~disk:sdb","SATA 3 Gbit/s",0.3,false],["pci:04:00.0~disk:sdc","SATA 3 Gbit/s",0.3,false],["pci:01:00.0~pci:03:00.0","no P2P: through RAM",null,false]]',
+     '["pci:07:00.0~pci:0d:00.0","PCIe 3.0 ×1",0.985,false],["cpu~pci:13:00.0","PCIe 4.0 ×4",7.876,false],["pci:04:00.0~disk:sda","SATA 6\u00a0Gbit/s",0.6,false],'
+     '["pci:04:00.0~disk:sdb","SATA 3\u00a0Gbit/s",0.3,false],["pci:04:00.0~disk:sdc","SATA 3\u00a0Gbit/s",0.3,false],["pci:01:00.0~pci:03:00.0","no P2P: through RAM",null,false]]',
      "каждая связь — словами и скоростью: карта на договорённом поколении и нынешней ширине, канал чипсета общий (shared), SATA по скорости линии, P2P у GeForce нет"),
 
     ("a_card_link_says_what_it_takes_what_its_slot_gives_and_that_it_sleeps", "",
      r"""new HardwareFacts(answer()).edges.find((edge) => edge.id === "cpu~pci:0000:01:00.0").rows""",
-     '[["The device takes","PCIe 4.0 ×16 · 31.5 GB/s"],["The slot gives","PCIe 5.0 ×8 · 31.5 GB/s"],["Works at","PCIe 4.0 ×8 · 15.8 GB/s"],'
-     '["Now","PCIe 1.0 ×8 · 2 GB/s — asleep while idle"]]',
+     '[["The device takes","PCIe 4.0 ×16 · 31.5\u00a0GB/s"],["The slot gives","PCIe 5.0 ×8 · 31.5\u00a0GB/s"],["Works at","PCIe 4.0 ×8 · 15.8\u00a0GB/s"],'
+     '["Now","PCIe 1.0 ×8 · 2\u00a0GB/s — asleep while idle"]]',
      "3090: карта умеет 4.0 ×16, слот даёт 5.0 ×8, договорились 4.0 ×8 — 15,8; сейчас 1.0 — сон без нагрузки, а не поломка"),
 
     ("paths_go_as_fast_as_their_narrowest_hop", "",
      r"""new HardwarePaths(new HardwareFacts(answer())).list().map((path) => [short(path.key), r(path.gbs), path.narrowest, path.effect])""",
-     '[["load:array:md127",6.2,0,"a model of 20 GB ≈ 3 s"],["load:disk:sda",0.56,0,"a model of 20 GB ≈ 36 s"],'
+     '[["load:array:md127",6.2,0,"a model of 20\u00a0GB ≈ 3\u00a0s"],["load:disk:sda",0.56,0,"a model of 20\u00a0GB ≈ 36\u00a0s"],'
      '["load:disk:sdc",null,-1,"a speed on the way is missing — write the disk\'s rated speed in its panel"],'
      '["layers:pci:03:00.0",31.504,1,"for every token the card reads them from here"],["layers:pci:01:00.0",15.752,1,"for every token the card reads them from here"],'
      '["pair:pci:01:00.0~pci:03:00.0",15.752,0,"no direct way: every byte goes through RAM"],["cores",76.8,-1,"how much the cores themselves read, a measurement will tell"],'
-     '["net:pci:0c:00.0",0.118,0,"a model of 20 GB ≈ 2 min 50 s"]]',
+     '["net:pci:0c:00.0",0.118,0,"a model of 20\u00a0GB ≈ 2\u00a0min 50\u00a0s"]]',
      "RAID 0 — два диска по 3,1 рядом: 6,2, узко диск; 870 EVO — 0,56; WD без паспорта — «не знаю», а не догадка; Toshiba не смонтирован — пути нет; слои в RAM упираются в шину карты; 3090↔5090 через RAM — в 3090; сеть 1 Гбит/с"),
 
     ("the_advice_is_the_machine_s_own_figures", "",
      r"""new HardwareAdvice(new HardwareFacts(answer())).list().map((each) => [short(each.id), short(each.edge), each.title, each.text])""",
-     '[["memory","cpu~ram","Memory at 4800 instead of 6000 MT/s","The modules are sold at 6000 MT/s and run at 4800: the profile (EXPO or XMP) is off in the BIOS. With it, 76.8 → 96 GB/s (+25 %). Layers and experts kept in RAM get faster."],'
-     '["net:pci:0c:00.0","pci:07:00.0~pci:0c:00.0","eno1: link 1000 of 2500 Mbit/s","The card takes 2500 Mbit/s and its link came up at 1000: the cable or the switch\'s port."],'
-     '["lanes:pci:01:00.0","cpu~pci:01:00.0","RTX 3090 on ×8 of ×16","Its slot gives ×8: 15.8 GB/s. On all its lanes the card would take 31.5 GB/s."],'
-     '["lanes:pci:03:00.0","cpu~pci:03:00.0","RTX 5090 on ×8 of ×16","Its slot gives ×8: 31.5 GB/s. On all its lanes the card would take 63 GB/s."],'
-     '["shared:pci:09:00.0","cpu~pci:04:00.0","Samsung SSD 980 500GB stands behind the chipset","It shares the 7.9 GB/s link to the processor with everything behind the chipset."]]',
-     "память на 4800 из 6000 (+25 %), сеть 1 из 2,5 Гбит/с, обе карты на ×8 из ×16, диск массива за чипсетом делит канал 7,9 ГБ/с до процессора"),
+     '[["memory","cpu~ram","Memory at 4800 instead of 6000\u00a0MT/s","The modules are sold at 6000\u00a0MT/s and run at 4800: the profile (EXPO or XMP) is off in the BIOS. With it, 76.8 → 96\u00a0GB/s (+25\u00a0%). Layers and experts kept in RAM get faster."],'
+     '["net:pci:0c:00.0","pci:07:00.0~pci:0c:00.0","eno1: link 1000 of 2500\u00a0Mbit/s","The card takes 2500\u00a0Mbit/s and its link came up at 1000: the cable or the switch\'s port."],'
+     '["lanes:pci:01:00.0","cpu~pci:01:00.0","RTX 3090 on ×8 of ×16","Its slot gives ×8: 15.8\u00a0GB/s. On all its lanes the card would take 31.5\u00a0GB/s."],'
+     '["lanes:pci:03:00.0","cpu~pci:03:00.0","RTX 5090 on ×8 of ×16","Its slot gives ×8: 31.5\u00a0GB/s. On all its lanes the card would take 63\u00a0GB/s."],'
+     '["shared:pci:09:00.0","cpu~pci:04:00.0","Samsung SSD 980 500GB stands behind the chipset","It shares the 7.9\u00a0GB/s link to the processor with everything behind the chipset."]]',
+     "память на 4800 из 6000 (+25\u00a0%), сеть 1 из 2,5 Гбит/с, обе карты на ×8 из ×16, диск массива за чипсетом делит канал 7,9 ГБ/с до процессора"),
 
     ("an_admins_note_wins_over_the_reference", "",
      r"""(() => { const facts = new HardwareFacts(answer({ "disk:WDC WD5000BPVT-75HXZT3": { readGBs: 0.1 }, "memory:KF560C36-32": { ratedMts: 5600 } }));
         const paths = new HardwarePaths(facts).list();
         return [r(paths.find((path) => path.key === "load:disk:sdc").gbs), facts.memory.rated, facts.memory.ratedSource,
                 new HardwareAdvice(facts).memory().title, facts.node("disk:sdc").facts[0]]; })()""",
-     '[0.1,5600,"hand","Memory at 4800 instead of 5600 MT/s",{"words":"Sold to read 0.1 GB/s · write ? GB/s","source":"hand"}]',
+     '[0.1,5600,"hand","Memory at 4800 instead of 5600\u00a0MT/s",{"words":"Sold to read 0.1\u00a0GB/s · write ?\u00a0GB/s","source":"hand"}]',
      "вписанный паспорт диска даёт пути скорость, вписанная скорость модулей берёт верх над номером модели — и значок говорит «вписано»"),
 
     ("a_scout_that_does_not_tell_is_said_and_a_machine_that_tells_nothing_is_not_known", "",
@@ -255,7 +255,7 @@ PINS = [
      r"""(() => { const facts = new HardwareFacts(answer()); const advice = new HardwareAdvice(facts).list();
         const html = new HardwareBoard(facts, { chosen: "ram", flagged: new Map(advice.map((each) => [each.edge, each.title])) }).html();
         const count = (text) => html.split(text).length - 1;
-        return [count('data-t="hardware-node"'), count('data-t="hardware-link"'), count("hw-flag"), count("hw-chosen"), html.includes(">76.8 GB/s<"), html.includes("hw-p2p")]; })()""",
+        return [count('data-t="hardware-node"'), count('data-t="hardware-link"'), count("hw-flag"), count("hw-chosen"), html.includes(">76.8\u00a0GB/s<"), html.includes("hw-p2p")]; })()""",
      '[16,15,5,1,true,true]',
      "SVG: 16 частей, 15 подписей связей (у массива — пунктир без подписи), пять оранжевых флажков совета, выбранная память и P2P пунктиром"),
     ("the_marks_are_explained_the_board_fits_and_a_chosen_flag_stays_orange", "",
@@ -312,24 +312,24 @@ PINS = [
      r"""await (async () => { const { page, root } = pageOf(); page.take(answer()); page.paint();
         await I18N.setLang("ru");
         page.paint();
-        const frameOnly = [root.innerHTML.includes("прочитано"), root.innerHTML.includes("own memory 936 GB/s")];
+        const frameOnly = [root.innerHTML.includes("прочитано"), root.innerHTML.includes("own memory 936\u00a0GB/s")];
         page.relabel();
-        const relabelled = [root.innerHTML.includes("своя память 936 ГБ/с"), root.innerHTML.includes("Слот на плате") || root.innerHTML.includes("Устройство умеет"),
-                            root.innerHTML.includes("own memory 936 GB/s")];
+        const relabelled = [root.innerHTML.includes("своя память 936\u00a0ГБ/с"), root.innerHTML.includes("Слот на плате") || root.innerHTML.includes("Устройство умеет"),
+                            root.innerHTML.includes("own memory 936\u00a0GB/s")];
         await I18N.setLang("en");
         return [frameOnly, relabelled]; })()""",
      '[[true,true],[true,true,false]]',
      "язык, выбранный после ответа скаута, перекладывает и плату: слова частей и связей собираются при чтении ответа — их собирают заново; negative: одна перерисовка оставляет плату на прежнем языке (это и было видно на живой странице)"),
     ("a_mac_is_one_chip_with_its_parts_around_it", "",
      r"""HardwareChipFacts.of(mac()).nodes.map((node) => [node.id, node.role, node.title])""",
-     '[["cpu","cpu","Apple M1"],["ram","ram","Unified memory · 16 GB"],["pci:wlan","net","Wi-Fi card"],["pci:pcie-xhci","top","USB controller"],'
+     '[["cpu","cpu","Apple M1"],["ram","ram","Unified memory · 16\u00a0GB"],["pci:wlan","net","Wi-Fi card"],["pci:pcie-xhci","top","USB controller"],'
      '["pci:lan-1gb","net","Broadcom 57762-A0"],["disk:disk0","side","APPLE SSD AP0256Q"],["ports:thunderbolt","top","Thunderbolt × 2"]]',
      "Mac — одна микросхема: память и SSD по бокам, порты и USB сверху, сеть снизу; negative: Bluetooth (сетевой класс, но без интерфейса) не второй Wi-Fi, мосты микросхемы — не части"),
 
     ("a_mac_s_links_with_their_words_speeds_and_sources", "",
      r"""HardwareChipFacts.of(mac()).edges.map((edge) => [edge.id, edge.words, r(edge.gbs), edge.source])""",
      '[["cpu~ram","unified memory",68.25,"table"],["cpu~pci:wlan","PCIe 2.0 ×1",0.5,"seen"],["cpu~pci:pcie-xhci","PCIe 2.0 ×1",0.5,"seen"],'
-     '["cpu~pci:lan-1gb","PCIe 1.0 ×1",0.25,"seen"],["cpu~disk:disk0","Apple Fabric",null,"unknown"],["cpu~ports:thunderbolt","40 Gbit/s",5,"seen"]]',
+     '["cpu~pci:lan-1gb","PCIe 1.0 ×1",0.25,"seen"],["cpu~disk:disk0","Apple Fabric",null,"unknown"],["cpu~ports:thunderbolt","40\u00a0Gbit/s",5,"seen"]]',
      "общая память — 68,25 ГБ/с по справочнику (цифра Apple для M1), линии PCIe ×1 с машины, SSD внутри микросхемы — «не знаю», Thunderbolt 40 Гбит/с — 5 ГБ/с"),
 
     ("a_mac_s_chip_and_memory_say_what_the_mac_told", "",
@@ -338,21 +338,21 @@ PINS = [
                 facts.edges.find((edge) => edge.id === "cpu~ram").rows]; })()""",
      '[[["Processor","4 + 4 cores"],["Graphics","8 cores"],["Neural engine",""]],'
      '[["Processor: 4 performance and 4 efficiency cores","seen"],["Graphics on the chip: 8 cores","seen"],["Mac mini (Macmini9,1), firmware 20457.41.3","seen"]],'
-     '[["Type: LPDDR4, Hynix","seen"],["By default macOS lets the graphics take up to ≈10.7 GB of it","table"]],'
-     '[["Works at","68.3 GB/s, Apple\'s figure for the Apple M1"],["Who reads it","the processor, the graphics and the neural engine, with no PCIe between them"]]]',
+     '[["Type: LPDDR4, Hynix","seen"],["By default macOS lets the graphics take up to ≈10.7\u00a0GB of it","table"]],'
+     '[["Works at","68.3\u00a0GB/s, Apple\'s figure for the Apple M1"],["Who reads it","the processor, the graphics and the neural engine, with no PCIe between them"]]]',
      "микросхема: 4+4 ядра и 8 графических — с машины; нейроядра без числа — машина его не говорит; графике по умолчанию — 2/3 из 16 ГБ, ≈10,7 (справочник)"),
 
     ("a_mac_s_paths_from_the_one_memory", "",
      r"""new HardwarePaths(HardwareChipFacts.of(mac())).list().map((path) => [path.key, r(path.gbs), path.narrowest, path.effect])""",
      '[["load:disk:disk0",null,-1,"a speed on the way is missing — write the disk\'s rated speed in its panel"],'
-     '["chip",68.25,-1,"a model of 10 GB: at most ≈6.8 tokens/s (the memory\'s speed ÷ the model)"],'
-     '["net:pci:lan-1gb",0.118,0,"a model of 10 GB ≈ 85 s"],["port:ports:thunderbolt",5,0,"nothing is connected to it"]]',
+     '["chip",68.25,-1,"a model of 10\u00a0GB: at most ≈6.8\u00a0tokens/s (the memory\'s speed ÷ the model)"],'
+     '["net:pci:lan-1gb",0.118,0,"a model of 10\u00a0GB ≈ 85\u00a0s"],["port:ports:thunderbolt",5,0,"nothing is connected to it"]]',
      "пути Mac на модели, что влезает в долю графики (10 ГБ): графика читает её из общей памяти — не больше ≈6,8 токенов/с; SSD без паспорта — «не знаю»; сеть 1 Гбит/с; на Thunderbolt пусто"),
 
     ("a_mac_s_advice_the_unseen_ssd_and_the_shared_memory", "",
      r"""new HardwareAdvice(HardwareChipFacts.of(mac())).list().map((each) => [each.id, each.edge, each.title, each.text])""",
      '[["unseen:disk:disk0","cpu~disk:disk0","The speed of APPLE SSD AP0256Q is not seen","Its controller is inside the chip and shows no line. Write the reading speed its maker gives in its panel, and the paths take it."],'
-     '["unified","cpu~ram","One memory for everything","16 GB are shared by the processor, the graphics, the neural engine and macOS itself. By default the graphics take up to ≈10.7 GB: a bigger model does not fit."]]',
+     '["unified","cpu~ram","One memory for everything","16\u00a0GB are shared by the processor, the graphics, the neural engine and macOS itself. By default the graphics take up to ≈10.7\u00a0GB: a bigger model does not fit."]]',
      "советы Mac: скорость SSD внутри микросхемы не видна — вписать паспорт; память одна на всех — графике ≈10,7 из 16 ГБ, модель больше не влезет"),
 
     ("a_mac_s_board_puts_the_chip_in_the_middle_and_nothing_overlaps", "",
@@ -362,7 +362,7 @@ PINS = [
         const at = (id) => board.places.get(id); const chip = at("cpu");
         return [boxes.every(([, place]) => !!place), overlap, at("ports:thunderbolt").y + 64 < chip.y, at("pci:pcie-xhci").y + 64 < chip.y,
                 facts.ofRole("net").every((node) => at(node.id).y > chip.y + chip.h), at("ram").x < chip.x, at("disk:disk0").x > chip.x + chip.w, chip.h,
-                html.split('class="hw-block"').length - 1, html.includes(">68.3 GB/s<")]; })()""",
+                html.split('class="hw-block"').length - 1, html.includes(">68.3\u00a0GB/s<")]; })()""",
      '[true,[],true,true,true,true,true,176,3,true]',
      "доска Mac: микросхема в середине выше обычного, внутри три блока; порты и USB над ней, сеть под ней, память слева, SSD справа, ни одна часть не наезжает на другую"),
 
@@ -379,19 +379,19 @@ PINS = [
      r"""(() => { const facts = new HardwareFacts(measured());
         return [facts.nodes.filter((node) => node.measured).map((node) => [short(node.id), node.sub, node.facts[0]]),
                 facts.edges.find((edge) => edge.id === "cpu~ram").rows.at(-1), facts.node("pci:0000:0d:00.0").measured ?? null]; })()""",
-     '[[["pci:0c:00.0","measured 0.11 · link 1000 of 2500 Mbit/s",{"words":"Measured 11/15, 10:00 AM: 0.11 GB/s from the controller","source":"measured"}],'
-     '["disk:sda","measured 0.52 · 1.0 TB · /, /boot/efi",{"words":"Measured 11/15, 10:00 AM: reads 0.52 GB/s","source":"measured"}],'
-     '["array:md127","measured 5.4 · 1.0 TB · /mnt/nvme",{"words":"Measured 11/15, 10:00 AM: reads 5.4 GB/s","source":"measured"}]],'
-     '["Measured","58.3 GB/s · 11/15, 10:00 AM"],null]',
+     '[[["pci:0c:00.0","measured 0.11 · link 1000 of 2500\u00a0Mbit/s",{"words":"Measured 11/15, 10:00 AM: 0.11\u00a0GB/s from the controller","source":"measured"}],'
+     '["disk:sda","measured 0.52 · 1.0\u00a0TB · /, /boot/efi",{"words":"Measured 11/15, 10:00 AM: reads 0.52\u00a0GB/s","source":"measured"}],'
+     '["array:md127","measured 5.4 · 1.0\u00a0TB · /mnt/nvme",{"words":"Measured 11/15, 10:00 AM: reads 5.4\u00a0GB/s","source":"measured"}]],'
+     '["Measured","58.3\u00a0GB/s · 11/15, 10:00 AM"],null]',
      "замер стоит на своей части с датой: массив и SATA читают замеренное, сеть eno1 — что притянула, связь с памятью — копирование ядрами; negative: карта без замера (enp13s0) замера не получает"),
 
     ("the_paths_go_at_what_was_measured", "",
      r"""new HardwarePaths(new HardwareFacts(measured())).list().filter((path) => ["load:array:md127", "load:disk:sda", "cores", "net:pci:0000:0c:00.0"].includes(path.key))
         .map((path) => [short(path.key), path.hops.map((hop) => [hop.gbs, hop.source]), path.effect])""",
-     '[["load:array:md127",[[5.4,"measured"],[58.3,"measured"],[31.504,"seen"]],"a model of 20 GB ≈ 4 s"],'
-     '["load:disk:sda",[[0.52,"measured"],[58.3,"measured"],[31.504,"seen"]],"a model of 20 GB ≈ 38 s"],'
+     '[["load:array:md127",[[5.4,"measured"],[58.3,"measured"],[31.504,"seen"]],"a model of 20\u00a0GB ≈ 4\u00a0s"],'
+     '["load:disk:sda",[[0.52,"measured"],[58.3,"measured"],[31.504,"seen"]],"a model of 20\u00a0GB ≈ 38\u00a0s"],'
      '["cores",[[58.3,"measured"]],"what the cores read and write, as the machine measured it"],'
-     '["net:pci:0c:00.0",[[0.112,"measured"],[58.3,"measured"]],"a model of 20 GB ≈ 2 min 59 s"]]',
+     '["net:pci:0c:00.0",[[0.112,"measured"],[58.3,"measured"]],"a model of 20\u00a0GB ≈ 2\u00a0min 59\u00a0s"]]',
      "пути идут по замеру: RAID 0 — 5,4 вместо паспорта 6,2, 870 EVO — 0,52 вместо 0,56, память — 58,3 вместо 76,8, сеть — 0,112 вместо расчёта по связи; путь ядер говорит, что это замер"),
 
     ("the_page_measures_and_follows_the_steps_to_their_end", "",
@@ -405,10 +405,10 @@ PINS = [
         await page.measure();
         const html = root.innerHTML; const count = (text) => html.split(text).length - 1;
         return [button, asked, page.run.state, count('data-t="hardware-measure-step"'), count('hardware-measure-step" data-t-state="done"'), count('hardware-measure-step" data-t-state="skipped"'),
-                html.includes("Reading a model file of 20 GB on RAID 0 · md127 (/mnt/nvme), 5 s") && html.includes("the controller did not send: 404"),
+                html.includes("Reading a model file of 20\u00a0GB on RAID 0 · md127 (/mnt/nvme), 5\u00a0s") && html.includes("the controller did not send: 404"),
                 page.facts.node("array:md127").sub, html.includes("Measure again"), html.includes('class="hw-measured"')]; })()""",
      '[true,[["/api/fleet/hardware/measure","POST",{"hostId":"sierra"}],["/api/fleet/hardware/measure?hostId=sierra","GET",null],'
-     '["/api/fleet/hardware/measure?hostId=sierra","GET",null]],"done",3,2,1,true,"measured 5.4 · 1.0 TB · /mnt/nvme",true,true]',
+     '["/api/fleet/hardware/measure?hostId=sierra","GET",null]],"done",3,2,1,true,"measured 5.4 · 1.0\u00a0TB · /mnt/nvme",true,true]',
      "кнопка шлёт замер, страница следит за шагами до конца (два взгляда), рисует шаги словами — пропущенный с причиной скаута — и встаёт с новыми цифрами: массив «замер 5,4», связь с памятью несёт замер на подписи"),
 
     ("a_refusal_is_said_and_a_measurement_already_running_is_followed", "",
@@ -433,7 +433,7 @@ PINS = [
         const facts = HardwareChipFacts.of(kept); const paths = new HardwarePaths(facts).list(); const chip = paths.find((path) => path.key === "chip");
         return [new HardwareAdvice(facts).list().map((each) => each.id), paths.find((path) => path.key === "load:disk:disk0").gbs, facts.node("disk:disk0").sub,
                 [chip.gbs, chip.hops[0].source], paths.find((path) => path.key === "load:disk:disk0").hops[1].source]; })()""",
-     '[["unified"],2.6,"measured 2.6 · 251 GB · /System/Volumes/Data, /",[68.25,"table"],"measured"]',
+     '[["unified"],2.6,"measured 2.6 · 251\u00a0GB · /System/Volumes/Data, /",[68.25,"table"],"measured"]',
      "SSD внутри микросхемы после замера больше не «не виден»: подсказка уходит, путь модели с него идёт по замеру 2,6 ГБ/с; negative: графика читает общую память не скоростью копирования ядрами процессора — её путь остаётся на цифре Apple, 68,25"),
     ("a_card_s_measurement_stands_on_its_link_and_the_paths_through_it_go_at_it", "",
      r"""(() => { const facts = new HardwareFacts(withCard()); const link = facts.edges.find((edge) => edge.id === "cpu~pci:0000:01:00.0");
@@ -441,8 +441,8 @@ PINS = [
         const html = new HardwareBoard(facts).html();
         return [facts.node("pci:0000:01:00.0").facts[0], link.rows.at(-1), html.includes(">measured 13.4<"), facts.node("pci:0000:03:00.0").measured ?? null,
                 hop("layers:pci:01:00.0").hops.map((each) => [each.gbs, each.source]), hop("pair:pci:01:00.0~pci:03:00.0").hops.map((each) => [each.name, each.gbs, each.source])]; })()""",
-     '[{"words":"Measured 11/15, 10:00 AM: memory → card 13.4 GB/s, card → memory 13.2 GB/s","source":"measured"},'
-     '["Measured","memory → card 13.4 GB/s, back 13.2 GB/s · 11/15, 10:00 AM"],true,null,'
+     '[{"words":"Measured 11/15, 10:00 AM: memory → card 13.4\u00a0GB/s, card → memory 13.2\u00a0GB/s","source":"measured"},'
+     '["Measured","memory → card 13.4\u00a0GB/s, back 13.2\u00a0GB/s · 11/15, 10:00 AM"],true,null,'
      '[[58.3,"measured"],[13.354,"measured"]],[["RTX 3090",13.354,"measured"],["processor and RAM",58.3,"measured"],["RTX 5090",31.504,"seen"]]]',
      "замер карты стоит на её связи (третья строка подписи, строка в панели) и в её фактах — обе стороны; слои в RAM для 3090 и путь 3090 ↔ 5090 идут по замеру 13,4 вместо расчёта 15,8; negative: незамеренная 5090 остаётся на расчёте"),
 
@@ -454,8 +454,8 @@ PINS = [
           : { ok: true, measure: { ok: true, state: "done", steps }, kept: { "card:0000:01:00.0": CARD } });
         await page.measure();
         const html = root.innerHTML;
-        return [html.includes("RTX 3090 ↔ memory, 2 s") && html.includes("→ 13.4 GB/s to the card, 13.2 back"),
-                html.includes("RTX 5090 ↔ memory, 2 s") && html.includes("a program computes on it (basalt): measured once it is free"),
+        return [html.includes("RTX 3090 ↔ memory, 2\u00a0s") && html.includes("→ 13.4\u00a0GB/s to the card, 13.2 back"),
+                html.includes("RTX 5090 ↔ memory, 2\u00a0s") && html.includes("a program computes on it (basalt): measured once it is free"),
                 page.facts.node("pci:0000:01:00.0").measured.gbs]; })()""",
      '[true,true,13.354]',
      "шаг карты назван именем с платы и показывает обе стороны; карта, на которой считает программа, — пропущена со словами скаута; после замера 3090 несёт его"),
@@ -480,7 +480,7 @@ PINS = [
           return route && [route.hops.map((hop) => [hop.name, r(hop.gbs)]), r(route.gbs), route.narrowest, route.effect, route.edges.size]; };
         return [brief("disk:sda", "pci:0000:01:00.0"), brief("array:md127", "pci:0000:03:00.0"), brief("pci:0000:01:00.0", "pci:0000:03:00.0"),
                 brief("cpu", "ram"), R.between("pci:0000:04:00.0", "ram"), R.between("disk:sda", "disk:sda")]; })()""",
-     '[[[["Samsung SSD 870 EVO 1TB",0.56],["Samsung SSD 870 EVO 1TB · SATA 6 Gbit/s",0.6],["AMD 600 Series Chipset · PCIe 4.0 ×4",7.876],["RAM",76.8],["RTX 3090 · PCIe 4.0 ×8",15.752]],0.56,0,"a model of 20 GB ≈ 36 s",4],[[["RAID 0 · md127",6.2],["RAM",76.8],["RTX 5090 · PCIe 5.0 ×8",31.504]],6.2,0,"a model of 20 GB ≈ 3 s",8],[[["RTX 3090 · PCIe 4.0 ×8",15.752],["RAM",76.8],["RTX 5090 · PCIe 5.0 ×8",31.504]],15.752,0,"no direct way: every byte goes through RAM",3],[[["RAM",76.8]],76.8,-1,"how much the cores themselves read, a measurement will tell",1],null,null]',
+     '[[[["Samsung SSD 870 EVO 1TB",0.56],["Samsung SSD 870 EVO 1TB · SATA 6\u00a0Gbit/s",0.6],["AMD 600 Series Chipset · PCIe 4.0 ×4",7.876],["RAM",76.8],["RTX 3090 · PCIe 4.0 ×8",15.752]],0.56,0,"a model of 20\u00a0GB ≈ 36\u00a0s",4],[[["RAID 0 · md127",6.2],["RAM",76.8],["RTX 5090 · PCIe 5.0 ×8",31.504]],6.2,0,"a model of 20\u00a0GB ≈ 3\u00a0s",8],[[["RTX 3090 · PCIe 4.0 ×8",15.752],["RAM",76.8],["RTX 5090 · PCIe 5.0 ×8",31.504]],15.752,0,"no direct way: every byte goes through RAM",3],[[["RAM",76.8]],76.8,-1,"how much the cores themselves read, a measurement will tell",1],null,null]',
      "путь между любыми двумя частями — вверх по связям к процессору, через память и вниз: 870 EVO → RTX 3090 идёт со скоростью самого диска 0,56 (SATA 0,6, канал чипсета 7,9, память 76,8, ×8 карты 15,75); RAID 0 → RTX 5090 — по чтению массива 6,2: его диски делят работу, их связи не звенья подряд; карта ↔ карта — через память, узкое место ×8 у 3090; ядра ↔ память — одно звено; negative: чипсет — не конец пути, путь из части в неё же — не путь"),
     ("a_hop_not_known_makes_the_route_not_known_and_a_measured_part_goes_at_its_measurement", "",
      r"""(() => { const R = new HardwareRoute(HardwareChipFacts.of(answer())); const M = new HardwareRoute(HardwareChipFacts.of(measured()));

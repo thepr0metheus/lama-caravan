@@ -101,7 +101,7 @@ export class NodeGpu {
       <div class="node-gpu-head">
         <strong>GPU ${escapeHtml(String(g.index ?? "?"))}</strong>
         <span class="node-gpu-name">${NodeGpu.gpuNameHtml(g.name)}</span>
-        <span class="node-gpu-util" data-live-gpuutil>${escapeHtml(String(util))}% · ${escapeHtml(String(temp))}°C · ${escapeHtml(String(power))}W</span>
+        <span class="node-gpu-util" data-live-gpuutil>${escapeHtml(t("nodeGpuNow", { util, temp, watts: power }))}</span>
       </div>
       <div class="node-vram-bar" data-live-gpuvrambar data-vram-total="${escapeHtml(String(total))}"
            title="${usedGb} / ${totalGb} ${MachineSize.pageUnit}"><span style="width:${pct}%"></span><b class="node-vram-outsides" data-live-gpuoutside data-key="${escapeHtml(outsideKey)}">${outsideBar}</b><i class="node-vram-slice" hidden></i></div>

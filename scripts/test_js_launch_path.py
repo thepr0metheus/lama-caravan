@@ -261,22 +261,22 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
 {
   const gb = (v) => Number(v).toFixed(1);
   const words = (place, over = {}) => new PlaceEstimate(place, { gb, ...over }).words();
-  assert.equal(words({ verdict: "spill", cards: [{ index: "1", gb: 31 }], ramGb: 41, needGb: 72 }), "≈31.0 GiB on GPU 1 + ≈41.0 GiB in RAM", "the card and the RAM (issue #100)");
-  assert.equal(words({ verdict: "cards", cards: [{ index: "0", gb: 10 }, { index: "1", gb: 12.5 }], ramGb: 0, needGb: 22.5 }), "≈22.5 GiB on the cards");
-  assert.equal(words({ verdict: "card", cards: [{ index: "1", gb: 31 }], ramGb: 0, needGb: 31 }, { unweighed: true }), "≈31.0 GiB on GPU 1 · Process RAM usage is measured after launch",
+  assert.equal(words({ verdict: "spill", cards: [{ index: "1", gb: 31 }], ramGb: 41, needGb: 72 }), "≈31.0\u00a0GiB on GPU 1 + ≈41.0\u00a0GiB in RAM", "the card and the RAM (issue #100)");
+  assert.equal(words({ verdict: "cards", cards: [{ index: "0", gb: 10 }, { index: "1", gb: 12.5 }], ramGb: 0, needGb: 22.5 }), "≈22.5\u00a0GiB on the cards");
+  assert.equal(words({ verdict: "card", cards: [{ index: "1", gb: 31 }], ramGb: 0, needGb: 31 }, { unweighed: true }), "≈31.0\u00a0GiB on GPU 1 · Process RAM usage is measured after launch",
     "a share of RAM nobody weighs is said, never left out");
-  assert.equal(words({ verdict: "card", cards: [{ index: "1", gb: 31 }], ramGb: 0, needGb: 31 }), "≈31.0 GiB on GPU 1", "negative: a weighed one says no such note");
+  assert.equal(words({ verdict: "card", cards: [{ index: "1", gb: 31 }], ramGb: 0, needGb: 31 }), "≈31.0\u00a0GiB on GPU 1", "negative: a weighed one says no such note");
   assert.equal(words({ verdict: "unknown", cards: [], ramGb: 0, needGb: null }), "size not known");
   assert.equal(words({ verdict: "unsized", cards: [{ index: "0", gb: 0 }], ramGb: 0, needGb: null }), "goes to GPU 0");
-  assert.equal(words({ verdict: "none", cards: [], ramGb: 0, needGb: 227.5 }), "needs ≈227.5 GiB");
+  assert.equal(words({ verdict: "none", cards: [], ramGb: 0, needGb: 227.5 }), "needs ≈227.5\u00a0GiB");
   // Issue #147: a figure that is the engine's share of its cards says so — a 1.1 GB model read «needs ≈21.6 GB», vLLM's 90% of a 24 GB card.
   const share = (short, weightsGb = 1.1) => ({ pct: 90, weightsGb, short, field: "GPU_MEMORY_UTILIZATION" });
   for (const [short, fact, action] of [["room", "no card has that free", "lower"], ["over", "the model with its cache does not fit that share", "raise"]]) {
     const estimate = field => words({ verdict: "none", needGb: 21.6, share: { ...share(short), field } });
     assert.ok(estimate("FRACTION").includes("(FRACTION)") && estimate("FRACTION").includes(`${action} FRACTION in Settings`));
-    assert.equal(estimate(""), `the engine reserves ≈21.6 GiB, 90% of each card it takes, whatever the model weighs; the model itself ≈1.1 GiB · ${fact}`);
+    assert.equal(estimate(""), `the engine reserves ≈21.6\u00a0GiB, 90% of each card it takes, whatever the model weighs; the model itself ≈1.1\u00a0GiB · ${fact}`);
   }
-  const reserves = "the engine reserves ≈21.6 GiB, 90% of each card it takes (GPU_MEMORY_UTILIZATION), whatever the model weighs; the model itself ≈1.1 GiB";
+  const reserves = "the engine reserves ≈21.6\u00a0GiB, 90% of each card it takes (GPU_MEMORY_UTILIZATION), whatever the model weighs; the model itself ≈1.1\u00a0GiB";
   assert.equal(words({ verdict: "none", cards: [], ramGb: 0, needGb: 21.6, share: share("room") }),
     `${reserves} · no card has that free: lower GPU_MEMORY_UTILIZATION in Settings, or pick an engine that takes only what the model needs`,
     "the share, the model's own weight and the way out; negative: not «needs ≈21.6 GiB», as if the model needed it");
@@ -286,10 +286,10 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
   assert.equal(words({ verdict: "none", cards: [], ramGb: 0, needGb: 21.6, share: share("ram") }), `${reserves} · won't fit now`,
     "a share short of RAM for the weights it leaves there claims no card short of room");
   assert.equal(words({ verdict: "card", cards: [{ index: "1", gb: 21.6 }], ramGb: 0, needGb: 21.6, share: share("") }),
-    "≈21.6 GiB on GPU 1 · the engine's share: 90% of each card it takes (GPU_MEMORY_UTILIZATION), whatever the model weighs; the model itself ≈1.1 GiB",
+    "≈21.6\u00a0GiB on GPU 1 · the engine's share: 90% of each card it takes (GPU_MEMORY_UTILIZATION), whatever the model weighs; the model itself ≈1.1\u00a0GiB",
     "a share that fits says what the figure is, too");
   assert.equal(words({ verdict: "card", cards: [{ index: "1", gb: 21.6 }], ramGb: 0, needGb: 21.6, share: share("", null) }),
-    "≈21.6 GiB on GPU 1 · the engine's share: 90% of each card it takes (GPU_MEMORY_UTILIZATION), whatever the model weighs; what the model weighs is not known",
+    "≈21.6\u00a0GiB on GPU 1 · the engine's share: 90% of each card it takes (GPU_MEMORY_UTILIZATION), whatever the model weighs; what the model weighs is not known",
     "a model nobody weighed is said so, never a zero");
   assert.equal(words({ verdict: "none", cards: [], ramGb: 0, needGb: null }), "won't fit now", "a refusal nobody sized says it does not fit, not a zero");
   assert.equal(words({ verdict: "ram", cards: [], ramGb: 0, needGb: 0 }), "size not known", "negative: figures of nothing are no figure");

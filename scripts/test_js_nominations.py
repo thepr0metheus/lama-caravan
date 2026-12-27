@@ -129,8 +129,8 @@ const {t} = await import("./static/js/i18n.js");
   // What the bar says in each state of a check: test_js_nomination_check.py.
   const data = {participants:{p:{id:"p"}},nominations:{},check:{state:"failed",done:9,total:11,skipped:2,offers:{p:{missed:{model:2}}}}};
   const check = new NominationCheck({data,page:{admin:false},words:{person:()=>"Elm"}});
-  assert.equal(check.minutes(190*60),"3 h 10 min");
-  assert.equal(check.minutes(180.0000001),"3 min","a tail of the sum is not a minute");
+  assert.equal(check.minutes(190*60),"3\u00a0h 10\u00a0min");
+  assert.equal(check.minutes(180.0000001),"3\u00a0min","a tail of the sum is not a minute");
   assert.match(t("nomEstimate",{n:1,k:1,time:"3 min"}),/^1 participant × 1 task,/);
   assert.match(check.reasonsFor("p").join(" "), /2 tasks/);
   const told = new Set(["hand","changed","over","book","worker"].map(error => {

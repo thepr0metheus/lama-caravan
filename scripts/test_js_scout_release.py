@@ -141,7 +141,7 @@ PINS = [
      f"await (async () => {{ const {{ setLang }} = await import(pathToFileURL(process.env.JS_ROOT + '/i18n.js').href); const said = [];"
      f" for (const lang of ['ru', 'en']) {{ await setLang(lang); const seen = await pressed({{ answers: [{json.dumps(OLD)}], update: {json.dumps(SILENT)} }});"
      " said.push([seen.outcome, seen.said, seen.pauses]); } return said; })()",
-     json.dumps([["waiting", ["Скаут на box 1 не ответил и new1 пока не взял. Контроллер спрашивает снова каждые 2 мин в течение 30 мин, пока от машины приходят отчёты."], 0],
+     json.dumps([["waiting", ["Скаут на box 1 не ответил и new1 пока не взял. Контроллер спрашивает снова каждые 2\u00a0мин в течение 30\u00a0мин, пока от машины приходят отчёты."], 0],
                  ["waiting", [en("scoutUpdateWaitingSilent", host="box 1", commit="new1", minutes=2, total=30)], 0]], ensure_ascii=False),
      "скаут промолчал на вопрос, кто он (#771): сказано молчание, на языке читателя и без английской причины; negative: «занят» не сказано"),
     ("a_waiting_answer_without_figures_says_dashes",

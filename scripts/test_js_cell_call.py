@@ -132,8 +132,8 @@ PINS = [
      '[CellCall.of({ requestsProcessing: 1, promptTps: 8.4, slotConfig: { PARALLEL: "4", BATCH_SIZE: "2048", UBATCH_SIZE: "512" } }).words(), '
      'CellCall.of({ requestsProcessing: 2, genTps: 41.6 }, 3).words(), CellCall.of({ requestsProcessing: 2, genTps: 59.4 }).words(), '
      'CellCall.of({ requestsProcessing: 1, noMetrics: true }).words(), CellCall.of({ requestsProcessing: 1 }).words(), CellCall.NONE.words()]',
-     '["1 request · reading the prompt 8 t/s · ×4 2048/512","2 requests · 3 waiting · generating 42 t/s",'
-     '"2 requests · generating 59 t/s","1 request · not measured: the assembly\'s server keeps no metrics",'
+     '["1 request · reading the prompt 8\u00a0t/s · ×4 2048/512","2 requests · 3 waiting · generating 42\u00a0t/s",'
+     '"2 requests · generating 59\u00a0t/s","1 request · not measured: the assembly\'s server keeps no metrics",'
      '"1 request · no request measured yet",""]',
      "строка подписывает стадию и её скорость: чтение — своей, генерация — своей, пока модель отвечает она не молчит; числа целые, как их "
      "говорит колонка списка; negative: нет цифры — названа её причина (сервер не отдаёт метрик, либо ни один запрос ещё не измерен), "

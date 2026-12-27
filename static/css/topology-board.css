@@ -987,6 +987,9 @@ details.topology-server-stats-card > .topology-processes-details {
 .machine-glance .node-head { padding: 8px 12px; }
 .machine-glance .node-subtitle { display: none; }
 .machine-glance .node-gpu-row { padding: 6px 12px; }
+/* «GPU 0» and the figures keep their line at any width: where the three have no room, the card's name ends with an ellipsis. All three gave way at once, and
+   «431.50 Вт», a sign longer than «431.50W», broke both in two at 1196 px (#794). */
+.machine-glance .node-gpu-head > strong, .machine-glance .node-gpu-util { flex: none; white-space: nowrap; }
 .machine-glance .node-gpu-row .node-vram-bar { height: 4px; margin: 4px 0; }
 .machine-glance .node-gpu-row .node-ram-bar { height: 4px; }
 .machine-glance .node-cpu-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; }

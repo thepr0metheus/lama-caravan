@@ -80,7 +80,7 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
    consumer: 403. `GET /v1/models` and `GET /v1/models/<id>` are answered here, from what the settings
    say. A POST that is not inference, and `OPTIONS`: 404 `Invalid URL`. Any other method: 501. Every refusal
    has a `blocked` event under the client's name once it is known, with the status the client got: the
-   history's Requests tab shows a refusal by it.
+   request history shows a refusal by it.
 
 3. **The body and the model.** The body is read whole — by its length or its chunks
    (`rust/crates/wire/src/body.rs`), and an `Expect: 100-continue` is answered first. `Front::with_body` reads

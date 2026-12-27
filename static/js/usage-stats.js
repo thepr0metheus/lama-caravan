@@ -6,6 +6,7 @@ import { CreditWindow, LimitWindow } from "./limit-window.js";
 import { Money } from "./money.js";
 import { topology, ui } from "./state.js";
 import { renderTopology } from "./topology-render.js";
+import { Units } from "./units.js";
 import { $, api, escapeHtml, toast } from "./utils.js";
 // (proxy squares + proxy detail popover removed — the proxy now lives on the client
 // route row and is managed via the Proxy Ports registry modal.)
@@ -337,13 +338,13 @@ export function usageStatsModelTable(rows, kind) {
     const detail = open ? `<div class="us-row-detail">
         <span><b>${usTok(m.promptTokens)}</b> ${t("usageStatsIn")}</span>
         <span><b>${usTok(m.completionTokens)}</b> ${t("usageStatsOut")}</span>
-        <span><b>${usTok(m.requests)}</b> req</span>
-        <span><b>${usTok(perReq)}</b> tok/req</span>
+        <span><b>${usTok(m.requests)}</b> ${Units.word("req")}</span>
+        <span><b>${usTok(perReq)}</b> ${Units.word("tok")}/${Units.word("req")}</span>
       </div>${priceEditor}` : "";
     return `<div class="us-row${open ? " open" : ""}" data-usage-stats-model="${escapeHtml(key)}" role="button" tabindex="0">
         <span class="us-row-caret">${open ? CaravanIcon.html("down") : CaravanIcon.html("right")}</span>
         <span class="us-row-name" title="${escapeHtml(m.model)}">${escapeHtml(m.model)}</span>
-        <span class="us-row-tok muted">${usTok(tok)} tok</span>
+        <span class="us-row-tok muted">${Units.say(usTok(tok), "tok")}</span>
         <span class="us-row-val">${right}</span>
       </div>${detail}`;
   }).join("") + `</div>`;
@@ -365,19 +366,19 @@ export function usageStatsOverview(s) {
     `<div class="us-mini-row"><span>${escapeHtml(m.model)}</span><span>$${usMoney(m.cost)}</span></div>`).join("")
     || `<div class="us-mini-row muted"><span>${t("usageStatsNoData")}</span></div>`;
   const localMini = (l.byModel || []).slice(0, 3).map((m) =>
-    `<div class="us-mini-row"><span>${escapeHtml(m.model)}</span><span>${usTok((m.promptTokens || 0) + (m.completionTokens || 0))} tok</span></div>`).join("")
+    `<div class="us-mini-row"><span>${escapeHtml(m.model)}</span><span>${Units.say(usTok((m.promptTokens || 0) + (m.completionTokens || 0)), "tok")}</span></div>`).join("")
     || `<div class="us-mini-row muted"><span>${t("usageStatsNoData")}</span></div>`;
   return `<div class="us-overview">
     <div class="us-card us-card-cloud">
       <div class="us-card-label">${t("usageStatsCloudHead")}</div>
       <div class="us-bignum">$${usMoney(c.total)}</div>
-      <div class="us-card-sub muted">${usTok(c.requests)} req · ${usTok(cloudTok)} tok</div>
+      <div class="us-card-sub muted">${Units.say(usTok(c.requests), "req")} · ${Units.say(usTok(cloudTok), "tok")}</div>
       <div class="us-mini">${cloudMini}</div>
     </div>
     <div class="us-card us-card-local">
       <div class="us-card-label">${t("usageStatsLocalHead")}</div>
-      <div class="us-bignum">${usTok(localTok)} <span class="us-bignum-unit">tok</span></div>
-      <div class="us-card-sub muted">≈ $${usMoney(l.wouldCost)} ${t("usageStatsInCloud")} · ${usTok(l.requests)} req</div>
+      <div class="us-bignum">${usTok(localTok)} <span class="us-bignum-unit">${Units.word("tok")}</span></div>
+      <div class="us-card-sub muted">≈ $${usMoney(l.wouldCost)} ${t("usageStatsInCloud")} · ${Units.say(usTok(l.requests), "req")}</div>
       <div class="us-mini">${localMini}</div>
     </div>
   </div>`;
@@ -386,8 +387,7 @@ export function usageStatsAccountDetail(s, acctId) {
   const a = ((s.cloud && s.cloud.byAccount) || {})[acctId];
   if (!a) return usageStatsOverview(s);
   const tok = (a.promptTokens || 0) + (a.completionTokens || 0);
-  // Subscriptions (ChatGPT Plus) are flat-rate — the $ figure is a hypothetical
-  // "what it would cost at API prices", not actual billing. Label it as such.
+  // Subscriptions (ChatGPT Plus) are flat-rate: the $ figure is a hypothetical "what it would cost at API prices", not actual billing. Label it as such.
   const bignum = a.subscription ? `≈ $${usMoney(a.total)}` : `$${usMoney(a.total)}`;
   const tag = a.subscription
     ? `<div class="us-detail-tag">${t("usageStatsSubscriptionNote")}</div>` : "";
@@ -397,7 +397,7 @@ export function usageStatsAccountDetail(s, acctId) {
       <div class="us-bignum">${bignum}</div>
     </div>
     ${tag}
-    <div class="us-detail-sub muted">${usTok(a.requests)} req · ${usTok(tok)} tok (${usTok(a.promptTokens)} ${t("usageStatsIn")} / ${usTok(a.completionTokens)} ${t("usageStatsOut")})</div>
+    <div class="us-detail-sub muted">${Units.say(usTok(a.requests), "req")} · ${Units.say(usTok(tok), "tok")} (${usTok(a.promptTokens)} ${t("usageStatsIn")} / ${usTok(a.completionTokens)} ${t("usageStatsOut")})</div>
     ${usageStatsModelTable(a.byModel, "cloud")}
   </div>`;
 }
@@ -408,9 +408,9 @@ export function usageStatsLocalDetail(s) {
   return `<div class="us-detail">
     <div class="us-detail-head">
       <div class="us-detail-title">${CaravanIcon.html("local")} ${t("usageStatsLocalHead")}</div>
-      <div class="us-bignum">${usTok(tok)} <span class="us-bignum-unit">tok</span></div>
+      <div class="us-bignum">${usTok(tok)} <span class="us-bignum-unit">${Units.word("tok")}</span></div>
     </div>
-    <div class="us-detail-sub muted">${usTok(l.requests)} req · ${t("usageStatsWouldCost")}: <b>$${usMoney(l.wouldCost)}</b></div>
+    <div class="us-detail-sub muted">${Units.say(usTok(l.requests), "req")} · ${t("usageStatsWouldCost")}: <b>$${usMoney(l.wouldCost)}</b></div>
     <div class="usage-stats-rate">
       <span class="muted">${t("usageStatsRateLabel")}</span>
       <label>$<input type="number" min="0" step="0.01" value="${Number(rate.inputPer1M) || 0}" data-usage-stats-rate="inputPer1M"> /1M in</label>

@@ -38,7 +38,7 @@ class DiskHealthTest:
                   return visible.length===1 && visible[0].matches(l.dataset.tId==='cache'?'.rack-health':
                     ['.rack-now','.rack-left','.is-load,.rack-missing','.is-memory,.rack-missing','.is-power,.rack-missing'][g.index])})"""), c.eval(
                     "[...document.querySelectorAll('.ui-lane')].map(l=>[l.dataset.tId,l.innerText])")
-                assert c.eval("document.querySelector('.rack-disk-key b').innerText.includes('183,0 ГиБ')")
+                assert c.eval("document.querySelector('.rack-disk-key b').innerText.includes('183,0\u00a0ГиБ')")
                 # Temporarily include the label in hit testing. A bar above it hides the text even with a nonzero width.
                 assert c.eval("""(()=>{const key=document.querySelector('.rack-disk-key b'), r=key.getBoundingClientRect();
                   key.style.pointerEvents='auto';
@@ -57,7 +57,7 @@ class DiskHealthTest:
             c.eval("document.querySelector('[data-t-id=cache] .ui-lane-head').focus()")
             c.key("Enter", 13)
             assert c.eval("document.querySelector('.rack-detail .rack-smart').innerText") == words
-            assert c.eval("document.querySelector('.rack-detail').innerText.includes('183,0 ГиБ')")
+            assert c.eval("document.querySelector('.rack-detail').innerText.includes('183,0\u00a0ГиБ')")
             self.shot(f"{width}-{theme}-details")
             c.key("Escape", 27)
             assert c.eval("document.activeElement.matches('.ui-lane-head')")

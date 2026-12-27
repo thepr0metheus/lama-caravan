@@ -199,7 +199,7 @@ PINS = [
         return {log,emoji,querySelectorAll:sel=>sel===".build-emoji[data-fit]"&&"fit" in emoji.dataset?[emoji]:[],querySelector:sel=>sel===".build-when time"?time:sel===".build-pick"?pick:null}};
       const el=drawn(now), fits=()=>"fit" in el.emoji.dataset; now.live.write(el); const none=[...el.log,fits()]; later.live.write(el);""",
      r"""[now.html===later.html,RackLegend.sumOf(now)===RackLegend.sumOf(later),RackLegend.sumOf(now)===RackLegend.sumOf(another),none,el.log.map(w=>w.split("=")[0]),el.log[0],fits(),stands.live===undefined]""",
-     '[false,true,false,[true],["textContent","aria-label","title"],"textContent=since 10:03 PM · 11 min",false,true]',
+     '[false,true,false,[true],["textContent","aria-label","title"],"textContent=since 10:03 PM · 11\u00a0min",false,true]',
      "#737: the time that grows makes no other row of it: it is written into the row that stands, and only when a minute passed; and the emoji beside it are measured again then (#792); negative: what else the row says still draws it anew; one that stands has nothing to write"),
     ("winners", r"""const {BUILD_EMOJI}=await import("../static/js/build-emoji.js"), {setLang}=await import("../static/js/i18n.js"), was=WHEN.lang; await setLang("en");
       const g=group("one",["a"]), rows=()=>builds(page([cell("a","stopped",{facts}),cell("b","running",{facts})],read([g]))), plain=rows().map(said), before=rows().map(r=>r.html.includes("build-emoji"));

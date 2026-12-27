@@ -13,13 +13,16 @@ DroppedLetters (the same file) is the rule that tells a word written WITHOUT its
 and the findings it must give. The strings of six commits stood plain in seven tables for two months
 (2026-08-15 to 10-13) while the key was there and the text was no copy of the English.
 
+LooseUnits (the same file, issue #787) finds a number and its unit parted by a plain space, where a narrow place breaks the line.
+LoneForm (the same) finds a word that stands beside a bare number in the one form it has for several: «1 cores», «1 file(s)».
+
 Run: python3 scripts/test_i18n_untranslated.py
 """
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_messages_i18n import DroppedLetters, untranslated  # noqa: E402
+from check_messages_i18n import DroppedLetters, LoneForm, LooseUnits, untranslated  # noqa: E402
 
 CASES = [
     # (lang, key, value, en value, verdict, what it shows)
@@ -96,6 +99,43 @@ DROPPED = [
      "negative: «cuanto» is listed in PLAIN_WORDS_ALLOWED (the conjunction has no accent)"),
 ]
 
+#: (lang, value, its English string, the pairs a line may part, what it shows).
+LOOSE = [
+    ("ru", "{n} мин", "{n} min", ["{n} мин"], "a placeholder and its unit with a plain space between them"),
+    ("ru", "{n}\u00a0мин", "{n}\u00a0min", [], "negative: a no-break space holds them together"),
+    ("en", "{n, plural, one {# min} other {# min}}", "{n, plural, one {# min} other {# min}}", ["# min", "# min"], "the figure of a count, in every branch"),
+    ("de", "nach 1,5 GB frei, 4–6 t/s", "after 1.5 GB free, 4–6 t/s", ["1,5 GB", "6 t/s"], "figures, a fraction and a range, wherever they stand in the string"),
+    ("en", "RTX 5090 with 32 GB", "RTX 5090 with 32 GB", ["32 GB"], "negative: a number with a word after it is no pair"),
+    ("en", "{name} stops, {n} minutes, {n} steps", "", [], "negative: a unit written out, and a word that begins as a sign does"),
+    ("ru", "ответ через {seconds} с, 0,1 с", "an answer after {seconds} s, 0.1 s", ["{seconds} с", "0,1 с"],
+     "the Russian «с» is the second where English has the sign after the same number, a comma for a point"),
+    ("ru", "файл на {size} с {part}, {seconds}\u00a0с", "a file of {size} on {part}, {seconds}\u00a0s", [], "negative: the other «с» is the preposition"),
+    ("zh", "{n} 秒后开始，{m} 分", "began after {n}\u00a0s, {m}\u00a0min", ["{n} 秒", "{m} 分"], "a language without the sign: its word, with the next word right after it"),
+    ("zh", "{n} 分组，{n} 秒", "{n} groups, {n} seconds", [], "negative: another word that begins alike, and a unit English writes out"),
+    ("ar", "{gb} غ.ب من {total} غيغابايت", "{gb} GB of {total} GB", ["{gb} غ.ب", "{total} غيغابايت"], "Arabic: its own sign, and a word where English has the sign"),
+    ("ru", "осталось {left} из {total}с, ошибки (24ч)", "{left} left of {total}s, errors (24h)", ["{total}с", "24ч"], "no space at all: Russian writes its units apart"),
+    ("ru", "Qwen4-35B занял 50% карты", "Qwen4-35B took 50% of the card", [], "negative: a sign every language writes alike stands in names as well"),
+    ("zh", "还剩~{n}秒", "~{n}\u00a0s left", [], "negative: Chinese writes a unit close to its number"),
+    ("es", "", "{n} min", [], "an empty string has nothing to part"),
+]
+
+#: LoneForm of a table that counts {n} and {count}: an English string without its blocks, the plurals that stand after a bare number, what the case shows.
+LONE = [
+    ("{n} cores", ["{n} cores"], "a plural right after its number"),
+    ("in all {n}\u00a0cores, {count} different addresses call", ["{n}\u00a0cores", "{count} different addresses"], "a no-break space parts nothing, and a word may stand between"),
+    ("Files: {n}", [], "negative: a word before its number needs no form"),
+    ("{n} is free, {n} has room, draft v{n} awaits review", [], "negative: a verb is no plural, and v{n} is a name"),
+    ("{n} tokens/s", [], "negative: a rate counts nothing"),
+    ("{name} stops, {days} days", [], "negative: a name; and what no string counts is not known to be a number"),
+    ("", [], "an empty string"),
+]
+#: The same, of a word in two forms at once, in any language.
+TWICE = [
+    ("{n} file(s)", ["file(s)"], "English"),
+    ("SSD: {n} copy(ies), 3 раз(а), {n} ملف(ات)", ["copy(ies)", "раз(а)", "ملف(ات)"], "every alphabet, every place of the string"),
+    ("read (once) by f(n + 1), {n} (all)", [], "negative: a bracket after a space, and a formula"),
+]
+
 _fail = []
 
 
@@ -116,12 +156,25 @@ def main():
         got = DroppedLetters(lang, strings).findings()
         check(got == want, msg if got == want else f"{msg}\n        ожидалось {want!r}, получено {got!r}")
     print()
+    print("LooseUnits: число и единица, которые может разорвать перенос:")
+    for lang, value, english, want, msg in LOOSE:
+        got = LooseUnits(lang).findings(value, english)
+        check(got == want, msg if got == want else f"{msg}\n        ожидалось {want!r}, получено {got!r}")
+    print()
+    print("LoneForm: слово рядом с голым числом, одно на все числа:")
+    for value, want, msg in LONE:
+        got = LoneForm({"n", "count"}).plurals(value)
+        check(got == want, msg if got == want else f"{msg}\n        ожидалось {want!r}, получено {got!r}")
+    for value, want, msg in TWICE:
+        got = LoneForm.twice(value)
+        check(got == want, msg if got == want else f"{msg}\n        ожидалось {want!r}, получено {got!r}")
+    print()
     if _fail:
         print(f"FAILED ({len(_fail)}):")
         for m in _fail:
             print("  - " + m.splitlines()[0])
         return 1
-    print(f"i18n untranslated snapshot holds: {len(CASES)} values, {len(DROPPED)} tables of strings")
+    print(f"i18n untranslated snapshot holds: {len(CASES)} values, {len(DROPPED)} tables of strings, {len(LOOSE) + len(LONE) + len(TWICE)} strings with numbers")
     return 0
 
 

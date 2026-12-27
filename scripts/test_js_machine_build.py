@@ -2402,7 +2402,7 @@ def section_picking(got):
           "(список отпустил модель) и с другой моделью отдают; negative: отдавая, сборщик всегда называет свой ключ — чужого выбора не трогает")
     check(w["step"] == "place" and w["stage"] == "place" and w["fixedClass"] and w["state"],
           "после фиксации сцена на месте: оттуда сборку несут на дорожку")
-    check([s[0] for s in w["steps"]] == ["model", "engine", "quant", "params", "place"] and [s[4] for s in w["steps"]][1:4] == ["E1 · llama.cpp v1.1.1", "Q4_K_M · 17.6 GiB", "No set"]
+    check([s[0] for s in w["steps"]] == ["model", "engine", "quant", "params", "place"] and [s[4] for s in w["steps"]][1:4] == ["E1 · llama.cpp v1.1.1", "Q4_K_M · 17.6\u00a0GiB", "No set"]
           and w["next"] == ["place"],
           f"шаги остаются на пути во всех состояниях, со значениями; в рамке — место, пока план её не положит (получено {w['steps']}, {w['next']})")
     check(w["launch"] == {"host": "box", "runner": "llama-server", "engineId": "E1", "file": Q4, "name": "Zeta-GGUF · Q4_K_M", "sizeGb": 17.6, "fields": {}, "exact": False,
@@ -2514,11 +2514,11 @@ def section_laid(got):
     lk, rd, sm, rl = got["laid"]["locked"], got["laid"]["ready"], got["laid"]["small"], got["laid"]["released"]
     check(lk["place"][3] == "next" and lk["place"][4] == "drag onto a lane" and lk["next"] == ["place"] and lk["phase"] == "locked" and lk["power"] == "place" and lk["hint"] is None,
           f"зафиксирована, плана нет: место — следующий шаг, «перетащите на дорожку»; питание просит дорожку; подсказки плана нет (получено {lk})")
-    check(lk["estimate"] == ["known", "≈31.0 GiB on GPU 1 + ≈41.0 GiB in RAM"], f"оценка — карта и RAM, не одна карта (issue #100) (получено {lk['estimate']})")
+    check(lk["estimate"] == ["known", "≈31.0\u00a0GiB on GPU 1 + ≈41.0\u00a0GiB in RAM"], f"оценка — карта и RAM, не одна карта (issue #100) (получено {lk['estimate']})")
     check(rd["place"][3] == "done" and rd["place"][4] == "GPU 1 · RAM" and rd["place"][1] == "⟦done⟧" and rd["phase"] == "ready" and rd["power"] == "ready" and rd["hint"] == "pathPlaceReadyHint",
           f"план кладёт, место держит: шаг места сделан и называет дорожки, строка — «готово», питание готово, подсказка — включить «Питание» (получено {rd})")
     check(sm["place"][3] == "bad" and sm["place"][1] == "⟦error⟧" and sm["place"][4] == "GPU 0 · too small" and sm["phase"] == "nofit" and sm["power"] == "room"
-          and sm["hint"] == "pathPlaceNoFitHint" and sm["estimate"] == ["known", "needs ≈72.0 GiB"],
+          and sm["hint"] == "pathPlaceNoFitHint" and sm["estimate"] == ["known", "needs ≈72.0\u00a0GiB"],
           f"план кладёт, место не держит: шаг места красный с ✕, строка — «не помещается», питание — «туда не влезет», оценка — сколько нужно (получено {sm})")
     check(rl["place"][4] == "after the lock" and rl["estimate"] == ["none", "known once it is locked"] and rl["phase"] in ("building", "assembled"),
           f"negative: снята фиксация — места нет, оценка ждёт фиксации, а не рисует нули (получено {rl})")
@@ -2925,7 +2925,7 @@ def section_cells(got):
     check(pl["service"] == [True, True, True, True, True],
           "служебная строка: запуск и остановка — в шапке машины, свой id, род модели и размер файла как у соседних шагов, ⋯ карточки; "
           "negative: род или размер, которых библиотека не назвала, не выдуманы (получено {})".format(pl["service"]))
-    check(pl["stoppedEstimate"] == ["known", "≈30.2 GiB on GPU 0"], "у остановленной — оценка, куда ляжет и сколько займёт")
+    check(pl["stoppedEstimate"] == ["known", "≈30.2\u00a0GiB on GPU 0"], "у остановленной — оценка, куда ляжет и сколько займёт")
     pc = c["planned"]
     check(pc[0] == ["place", "⟦next⟧", True, "next", "→ RAM"] and pc[1] and pc[2] == ["place", "⟦error⟧", True, "bad", "GPU 1 · too small"],
           f"план перестановки: узел «Место» — следующий шаг «→ RAM» с оценкой; мало места — красный ✕ (получено {pc})")

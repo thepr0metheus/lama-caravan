@@ -123,10 +123,8 @@ const out = {};
 PINS = [
     # ── formats ──
     ("format_rate", '', '[m.formatRate(0), m.formatRate(999), m.formatRate(1536), m.formatRate(3 * 1024 ** 2), m.formatRate(2 * 1024 ** 3), m.formatRate(NaN), m.formatRate("x")]',
-     '["0 B/s","999 B/s","1.5 KB/s","3.00 MB/s","2.00 GB/s","0 B/s","0 B/s"]', "байты в секунду с порогами; мусор — 0 B/s"),
+     '["0\u00a0B/s","999\u00a0B/s","1.5\u00a0KB/s","3.00\u00a0MB/s","2.00\u00a0GB/s","0\u00a0B/s","0\u00a0B/s"]', "байты в секунду с порогами; мусор — 0\u00a0B/s"),
     ("fmt_ms", '', '[m._fmtMs(0), m._fmtMs(999), m._fmtMs(1000), m._fmtMs(1550), m._fmtMs(undefined)]', '["0ms","999ms","1.0s","1.6s","0ms"]', "миллисекунды до секунды, потом секунды с десятой"),
-    ("format_event_time", '', '[m.formatEventTime(""), m.formatEventTime(0), m.formatEventTime("2026-09-05T10:00"), typeof m.formatEventTime(1700000000)]', '["","","2026-09-05T10:00","string"]',
-     "пусто — пусто; строка — как есть; число — локальное время (строка, локаль не пинится)"),
     ("system_samples_and_latest", '', '[m.systemSamples({ samples: [1, 2] }), m.systemSamples({ samples: "no" }), m.systemSamples(null), m.latestSample([{ a: 1 }, { a: 2 }]), m.latestSample([])]',
      '[[1,2],[],[],{"a":2},{}]', "сэмплы только массивом; последний — последний; пусто — {}"),
     ("tps_from_tokens_only", '',
@@ -213,14 +211,14 @@ PINS = [
      ' const n = m.drawClientActivity({ querySelectorAll: () => [zed, her] }); const lit = m.topologyRouteActivityColor("Zed", "cloud_active");'
      ' return [n, zed.texts, her.texts, zed.fills.filter((f) => f === lit).length, her.fills.filter((f) => f === lit).length,'
      ' zed.title === her.title && zed.title.length > 0]; })()',
-     '[2,[],["no requests in 1 min"],1,0,true]',
+     '[2,[],["no requests in 1\u00a0min"],1,0,true]',
      "запрос клиента входа к пулу (облако) виден на строке его карточки палочкой — машины его не показывали: их график "
      "только о своих ячейках; имени на строке нет — оно в шапке карточки, а подсказка говорит, что откроет щелчок; "
      "negative: у тихого клиента заливки нет, и строка говорит словами, что запросов не было и за какое окно"),
     ("client_activity_idle_names_its_window",
      'st.ui.latestSystemMonitor = { samples: [S(1000, {}), S(1300, {}), S(1600, {})] };',
      '(() => { const c = CV(); c.dataset = { consumerActivity: "Zed" }; m.drawClientActivity({ querySelectorAll: () => [c] }); return c.texts; })()',
-     '["no requests in 10 min"]',
+     '["no requests in 10\u00a0min"]',
      "тихий клиент: строка говорит, за какое окно запросов не было — длина окна из отсчётов монитора (600 с — 10 мин)"),
     ("quiet_strip_without_idle_words_says_nothing_more",
      '',
@@ -359,7 +357,7 @@ PINS = [
      ' st.setTopology({ nodes: [{ id: "box-z", servers: [{ cellId: "c1", port: null, phase: "stopped", promptTps: 30, genTps: 70, tpsHistory: [[1, 30, 70], [2, 30, 70]] }] }] });'
      ' document.querySelector = (s) => (s.includes("data-node-metric-val") ? label : s.includes("data-node-canvas") ? canvas : null);'
      ' try { m.drawNodeTelemetry(); return [label.textContent, (canvas._tokenSamples || []).map((s) => s.tokens.predictedTokensPerSecond)]; } finally { document.querySelector = old; } })()',
-     '["prompt — / gen — t/s",[70,70]]',
+     '["prompt — / gen —\u00a0t/s",[70,70]]',
      "рисунок говорит то же, что строка: у машины, чьи ячейки все стоят, график скорости рисуется — из истории стоящей ячейки; negative: её "
      "последняя скорость не выдаётся за нынешнюю — подпись в прочерках (стоящая ячейка ничего не делает сейчас)"),
     ("node_telemetry_routes_only", '', '(h => [(h.match(/class="gpu-metric"/g) || []).length, h.includes("data-open-route-activity")])(m.nodeTelemetryRowsHtml({ id: "box-a" }))', '[0,true]', "узел без GPU, но с маршрутами через граф — только блок маршрутов"),
@@ -375,7 +373,7 @@ PINS = [
      '{"promptTps":40,"genTps":60}', "известные скорости работающих ячеек суммируются; остановленные и стартующие не прибавляют старую скорость"),
     ("node_tokens_missing_is_unknown", '',
      '[new m.NodeTokenTelemetry({servers:[{phase:"running",promptTps:null,genTps:NaN},{phase:"stopped",genTps:99}]}).current(),new m.NodeTokenTelemetry({}).current(),new m.NodeTokenTelemetry({servers:[{phase:"running",promptTps:0,genTps:0}]}).current(),m.NodeTokenTelemetry.label(null,null)]',
-     '[{"promptTps":null,"genTps":null},{"promptTps":null,"genTps":null},{"promptTps":0,"genTps":0},"prompt — / gen — t/s"]',
+     '[{"promptTps":null,"genTps":null},{"promptTps":null,"genTps":null},{"promptTps":0,"genTps":0},"prompt — / gen —\u00a0t/s"]',
      "нет замеров — прочерки; измеренный ноль остаётся нулём"),
     ("node_token_histories_align_by_time", '',
      'm._nodeTokenSamples({servers:[{phase:"stopped",tpsHistory:[[2,20,2],[1,10,1],[3,null,null]]},{tpsHistory:[[2,30,3],[4,40,4],[4,50,5],[3,null,null]]}]})',
@@ -383,7 +381,7 @@ PINS = [
      "истории объединены по времени: старые ответы остановленных сохраняются, дубль одной ячейки заменяет себя, пропуск не заполняется чужой старой скоростью"),
     ("node_token_panel_renders_bonsai", '',
      '(() => { const old=document.querySelector; const label=el(); const canvas=tokenCanvas(); globalThis.__stubReturns["polling.formatTps"]=(v)=>String(v); st.setTopology({nodes:[{id:"sierra-pc",servers:[{cellId:"c22001",port:22001,phase:"running",promptTps:0,genTps:0,tpsHistory:[[1,0,0],[2,0,0]]},{cellId:"c22013",port:22013,phase:"running",promptTps:467.95,genTps:137.75,requestsProcessing:1,tpsHistory:[[1,467.95,137.75],[2,467.95,137.75]]}]}]}); document.querySelector=(s)=>s.includes("data-node-metric-val")?label:s.includes("data-node-canvas")?canvas:null; try {m.drawNodeTelemetry();return [label.textContent,canvas._tokenSamples.map((s)=>s.tokens.predictedTokensPerSecond),canvas.moves.some(([color,x,y])=>color==="rgba(105, 208, 144, 0.95)"&&y<80)];}finally{document.querySelector=old;} })()',
-     '["prompt 467.95 / gen 137.75 t/s",[137.75,137.75],true]',
+     '["prompt 467.95 / gen 137.75\u00a0t/s",[137.75,137.75],true]',
      "настоящий рендер панели: CPU первым, Bonsai позже — подпись ненулевая, график получает Bonsai, зелёная линия выше нуля"),
     ("token_chart_preserves_gap", '',
      '(() => {const canvas=tokenCanvas();m.drawTopologyTokenSpeedHistory([0,null,10].map((v,i)=>({time:i,tokens:{promptTokensPerSecond:v,predictedTokensPerSecond:v}})),canvas);return canvas.moves.filter(([color])=>color==="rgba(105, 208, 144, 0.95)").length;})()',
@@ -432,15 +430,15 @@ PINS = [
      '(() => { const two = new m.NodeGpuTelemetry({ gpus: [{ index: 0, memoryTotalMiB: 24576, memoryUsedMiB: 0, utilizationGpuPct: 0, powerDrawW: 18.04 }, { index: 1, memoryTotalMiB: 32607, memoryUsedMiB: 4907, powerDrawW: 24.3 }] });'
      ' return [two.breakdown("gpu"), two.breakdown("vram"), two.breakdown("power"), two.breakdown("tokens"), new m.NodeGpuTelemetry({ gpus: [{ index: 0 }] }).breakdown("vram"),'
      ' new m.NodeGpuTelemetry({ gpus: [{ index: 1, memoryTotalMiB: 1000, memoryUsedMiB: 500 }, { index: 0, memoryTotalMiB: 2000, memoryUsedMiB: 100 }] }).breakdown("vram")]; })()',
-     '["GPU0 0% · GPU1 —","GPU0 0.0 / 24.0 GB · GPU1 4.8 / 31.8 GB","GPU0 18.0 W · GPU1 24.3 W","","","GPU1 0.5 / 1.0 GB · GPU0 0.1 / 2.0 GB"]',
+     '["GPU0 0% · GPU1 —","GPU0 0.0 / 24.0 GB · GPU1 4.8 / 31.8 GB","GPU0 18.0\u00a0W · GPU1 24.3\u00a0W","","","GPU1 0.5 / 1.0 GB · GPU0 0.1 / 2.0 GB"]',
      "подсказка к цифре: свои цифры каждой карты (нет замера — «—»); negative: у машины с одной картой подсказки нет — различать нечего; неизвестная метрика — пусто; карта названа своим номером, а не местом в списке (карты 1 и 0 — «GPU1 … · GPU0 …»)"),
     ("node_gpu_panel_renders_both_cards", '',
      '(() => { const old = document.querySelector; const labels = {}; document.querySelector = (q) => { const k = (q.match(/data-node-metric-val="([^"]*)"/) || [])[1]; return k ? (labels[k] ||= { textContent: "", title: "" }) : null; };'
      ' try { st.setTopology({ nodes: [{ id: "a", gpus: [{ index: 0, memoryTotalMiB: 24576, memoryUsedMiB: 0, utilizationGpuPct: 0, powerDrawW: 18 }, { index: 1, memoryTotalMiB: 32607, memoryUsedMiB: 4907, utilizationGpuPct: 7, powerDrawW: 24 }] },'
      ' { id: "b", gpus: [{ index: 0, memoryTotalMiB: 32607, memoryUsedMiB: 4907, utilizationGpuPct: 7, powerDrawW: 24 }] }, { id: "c", gpus: [{ index: 0, memoryTotalMiB: 8192 }] }] });'
      ' m.drawNodeTelemetry(); const read = (id) => ["gpu", "vram", "power"].map((k) => [labels[id + ":" + k].textContent, labels[id + ":" + k].title]); return { a: read("a"), b: read("b"), c: read("c") }; } finally { document.querySelector = old; } })()',
-     '{"a":[["7%","GPU0 0% · GPU1 7%"],["4.8 / 55.8 GB","GPU0 0.0 / 24.0 GB · GPU1 4.8 / 31.8 GB"],["42.0 W","GPU0 18.0 W · GPU1 24.0 W"]],'
-     '"b":[["7%",""],["4.8 / 31.8 GB",""],["24.0 W",""]],"c":[["—",""],["— / 8.0 GB",""],["—",""]]}',
+     '{"a":[["7%","GPU0 0% · GPU1 7%"],["4.8 / 55.8 GB","GPU0 0.0 / 24.0 GB · GPU1 4.8 / 31.8 GB"],["42.0\u00a0W","GPU0 18.0\u00a0W · GPU1 24.0\u00a0W"]],'
+     '"b":[["7%",""],["4.8 / 31.8 GB",""],["24.0\u00a0W",""]],"c":[["—",""],["— / 8.0 GB",""],["—",""]]}',
      "настоящий рендер панели: у машины с двумя картами 4.8 / 55.8 GB, 42 Вт и 7% (карты по отдельности — в подсказке); negative: у машины с одной картой цифры её и без подсказки; "
      "у карты без замеров — «—», а не «0%», «0.0 / 8.0 GB» и «0.0 W»"),
     # 2026-11-02, the owner's choice Ш1: a machine's page says each card's figures on its row, and the column keeps only the machine's.
@@ -453,7 +451,7 @@ PINS = [
      ' try { st.ui.latestSystemMonitor = { hosts: { a: [{ t: 1, cpuPct: 10, ram: { usedGb: 8 }, gpus: [{ index: 0, utilPct: 5, memUsedMiB: 100, memTotalMiB: 24576, powerW: 30 }] }, { t: 2, cpuPct: 20, ram: { usedGb: 9 }, gpus: [{ index: 0, utilPct: 7, memUsedMiB: 200, memTotalMiB: 24576, powerW: 31 }] }] } };'
      ' st.setTopology({ nodes: [{ id: "a", cpu: { loadPct: 12.6, ram: { usedGb: 9, totalGb: 60.5 } }, gpus: [{ index: 0, memoryTotalMiB: 24576, memoryUsedMiB: 6349, utilizationGpuPct: 33.6, powerDrawW: 117.72 }] }, { id: "b", gpus: [{ index: 0, memoryTotalMiB: 8192 }] }] });'
      ' m.drawNodeTelemetry(); const read = (k) => labels[k].textContent; return { one: ["a:gpu:0", "a:mem:0", "a:power:0", "a:cpu", "a:ram"].map(read), blind: ["b:gpu:0", "b:mem:0", "b:power:0", "b:cpu", "b:ram"].map(read), sparks: ["a:gpu:0", "a:mem:0", "a:power:0", "a:cpu", "a:ram"].map((k) => sparks[k].innerHTML.includes("<polyline")), noSpark: sparks["b:cpu"].innerHTML }; } finally { document.querySelector = old; st.ui.latestSystemMonitor = null; } })()',
-     '{"one":["34%","26%","117.7 W","20.0%","15%"],"blind":["—","—","—","—","—"],"sparks":[true,true,true,true,true],"noSpark":""}',
+     '{"one":["34%","26%","117.7\u00a0W","20.0%","15%"],"blind":["—","—","—","—","—"],"sparks":[true,true,true,true,true],"noSpark":""}',
      "строка карты на стойке: тик монитора пишет её загрузку, память и мощность и у машины с одной картой; строка RAM: процессор — последний отсчёт графика (20), а не среднее за минуту из отчёта (12,6) (#653), — и занятая память; "
      "negative: чего не сказали, то прочерк, график не рисуется"),
     # 2026-10-17, the owner: "the combined chart (like you did now) and a chart for each of the cards".
@@ -490,8 +488,8 @@ PINS = [
      ' { id: "b", gpus: [{ index: 0, memoryTotalMiB: 32607, memoryUsedMiB: 4907, utilizationGpuPct: 7, powerDrawW: 24 }] }] });'
      ' m.drawNodeTelemetry(); const read = (id, key) => [(seen["v:" + id + ":" + key] || {}).textContent ?? null, (((seen["s:" + id + ":" + key] || {}).innerHTML || "").match(/points="([^"]*)"/) || [null, null])[1]];'
      ' return { a0: [read("a", "gpu:0"), read("a", "vram:0"), read("a", "power:0")], a1: [read("a", "gpu:1"), read("a", "vram:1"), read("a", "power:1")], b: [read("b", "gpu:0"), read("b", "vram:0")] }; } finally { document.querySelector = old; } })()',
-     '{"a0":[["0%","0.0,14.0 72.0,13.9"],["0.0 / 24.0 GB","0.0,14.0 72.0,14.0"],["18.0 W","0.0,9.0 72.0,8.7"]],'
-     '"a1":[["7%","0.0,13.3 72.0,12.7"],["4.8 / 31.8 GB","0.0,11.9 72.0,11.9"],["24.0 W","0.0,7.6 72.0,7.3"]],"b":[["7%",null],["4.8 / 31.8 GB",null]]}',
+     '{"a0":[["0%","0.0,14.0 72.0,13.9"],["0.0 / 24.0 GB","0.0,14.0 72.0,14.0"],["18.0\u00a0W","0.0,9.0 72.0,8.7"]],'
+     '"a1":[["7%","0.0,13.3 72.0,12.7"],["4.8 / 31.8 GB","0.0,11.9 72.0,11.9"],["24.0\u00a0W","0.0,7.6 72.0,7.3"]],"b":[["7%",null],["4.8 / 31.8 GB",null]]}',
      "настоящий рендер: каждая из двух карт получает своё значение и свой график (загрузка, память, мощность), а не общие цифры машины; "
      "у машины с одной картой её цифры тоже пишутся: на странице машины это строка стойки, на главной доске таких мест нет, и писать некуда; negative: без истории график не рисуется"),
     ("controller_widget_gone", '', '["controllerTokenGenSamples", "drawGpuMetricSparklines", "renderLlamaClientsInnerHtml"].filter((k) => k in m)', '[]',
@@ -533,7 +531,7 @@ PINS += [
     ("node_tokens_label_says_last_when_held",
      'globalThis.__stubReturns["polling.formatTps"] = (v) => String(v);',
      '[m.NodeTokenTelemetry.label(1,2), m.NodeTokenTelemetry.label(1,2,false), m.NodeTokenTelemetry.label(1,2,true), m.NodeTokenTelemetry.label(null,null,true)]',
-     json.dumps(["prompt 1 / gen 2 t/s", "prompt 1 / gen 2 t/s", f"{LAST} prompt 1 / gen 2 t/s", f"{LAST} prompt — / gen — t/s"]),
+     json.dumps(["prompt 1 / gen 2\u00a0t/s", "prompt 1 / gen 2\u00a0t/s", f"{LAST} prompt 1 / gen 2\u00a0t/s", f"{LAST} prompt — / gen —\u00a0t/s"]),
      "`last` stands before the figures only when they are held; the word is the cells' (tpsLastLabel); as-is: handed no figures and told they are held, the label says so"),
     ("node_token_panel_says_last_and_its_hint",
      'const old = document.querySelector; const label = { textContent: "", title: "" }; const canvas = tokenCanvas(); globalThis.__stubReturns["polling.formatTps"] = (v) => String(v);'
@@ -542,7 +540,7 @@ PINS += [
      '[draw([{cellId:"c22001",port:22001,phase:"running",promptTps:467.95,genTps:137.75,requestsProcessing:0,tpsHistory:[[1,467.95,137.75]]}]),'
      ' draw([{cellId:"c22001",port:22001,phase:"running",promptTps:467.95,genTps:137.75,requestsProcessing:1,tpsHistory:[[1,467.95,137.75]]}]),'
      ' draw([{cellId:"c22001",port:22001,phase:"running",promptTps:467.95,genTps:137.75,requestsProcessing:0,tpsHistory:[[1,467.95,137.75]]}])]',
-     json.dumps([[f"{LAST} prompt 467.95 / gen 137.75 t/s", HELP], ["prompt 467.95 / gen 137.75 t/s", ""], [f"{LAST} prompt 467.95 / gen 137.75 t/s", HELP]]),
+     json.dumps([[f"{LAST} prompt 467.95 / gen 137.75\u00a0t/s", HELP], ["prompt 467.95 / gen 137.75\u00a0t/s", ""], [f"{LAST} prompt 467.95 / gen 137.75\u00a0t/s", HELP]]),
      "the real panel draw, one label over three ticks: idle holds (`last`, with the hint on hover), a request runs (plain, the hint gone), idle again — "
      "a hint left behind would explain live figures as held ones"),
 ]
@@ -562,7 +560,7 @@ PINS += [
     ("node_tokens_a_request_without_a_figure_hides_the_held_ones",
      'globalThis.__stubReturns["polling.formatTps"] = (v) => String(v);',
      '(t => [t.current(), t.held(), m.NodeTokenTelemetry.label(t.current().promptTps, t.current().genTps, t.held())])(new m.NodeTokenTelemetry({servers:[{%s,promptTps:2671.4,genTps:211.3,requestsProcessing:0},{%s,promptTps:null,genTps:null,requestsProcessing:2}]}))' % (_RUN, _RUN),
-     json.dumps([{"promptTps": None, "genTps": None}, False, "prompt — / gen — t/s"]),
+     json.dumps([{"promptTps": None, "genTps": None}, False, "prompt — / gen —\u00a0t/s"]),
      "a request that has no speed yet is the machine's work: dashes (not measured yet), not a held figure of another cell drawn as if it were live"),
     ("node_tokens_a_cell_that_says_no_count_is_not_live_beside_a_working_one", '',
      'new m.NodeTokenTelemetry({servers:[{%s,promptTps:50,genTps:211.3},{%s,promptTps:300,genTps:40,requestsProcessing:1}]}).current()' % (_RUN, _RUN),
@@ -603,7 +601,7 @@ PINS += [
     ("server_card_memory_not_read_breaks_the_line", '',
      'SERVER([ROW(1, 40, 50, 2048), ROW(2, null, "refused", null), ROW(3, 0, 0, 0), ROW(4, 12.5, 30, 1536),'
      ' { time: 5, memory: { ok: true, usedPct: null, availableMiB: 8192 } }, ROW(6, 12.5, 30, 1536)]).ram',
-     '["30% · 8.00 GB free",[["M",58],["M",102],["L",76],["M",76]]]',
+     '["30% · 8.00\u00a0GB free",[["M",58],["M",102],["L",76],["M",76]]]',
      "RAM: точка, где контроллер не прочёл память (memory.ok false) или не назвал её долю (итог не известен, usedPct null), рвёт "
      "линию (новый moveTo), а не роняет её в 0 % — в пустую машину; negative: замеренный 0 % — точка на дне (y 102), замеренные 50 "
      "и 30 нарисованы, линия от 0 к 30 сплошная"),
@@ -612,17 +610,17 @@ PINS += [
      "CPU: доля, которую два отсчёта не дали (total null: первый отсчёт после старта, Мак без /proc/stat), — без столбика; negative: "
      "замеренный 0 % — столбик нулевой высоты (ноль замерен), замеренные 40 и 12.5 — свои"),
     ("server_card_rates_not_measured_are_no_bars", '', f'(r => [r.net, r.disk])({_CARD})',
-     '[["↓ 1.5 KB/s / ↑ 1.5 KB/s",[88,0,66],[88,0,66]],["R 1.5 KB/s / W 1.5 KB/s",[88,0,66],[88,0,66]]]',
+     '[["↓ 1.5\u00a0KB/s / ↑ 1.5\u00a0KB/s",[88,0,66],[88,0,66]],["R 1.5\u00a0KB/s / W 1.5\u00a0KB/s",[88,0,66],[88,0,66]]]',
      "сеть и диски: скорость, которую два отсчёта не дали (первый отсчёт, Мак без /proc), — без столбика; negative: замеренные 0 B/s — "
      "столбик нулевой высоты, шкала — по замеренным (2048 — вся высота)"),
     ("server_card_values_say_what_was_not_measured", '',
      '[SERVER([ROW(1, 40, 50, 2048), ROW(2, null, "refused", null)]), SERVER([ROW(1, 0, 0, 0)]),'
      ' SERVER([{ time: 1, memory: { ok: true, usedPct: null, availableMiB: 8192 } }])].map((r) => [r.cpu[0], r.ram[0], r.net[0], r.disk[0]])',
-     '[["—","—","↓ — / ↑ —","R — / W —"],["0%","0% · 8.00 GB free","↓ 0 B/s / ↑ 0 B/s","R 0 B/s / W 0 B/s"],["—","—","↓ — / ↑ —","R — / W —"]]',
+     '[["—","—","↓ — / ↑ —","R — / W —"],["0%","0% · 8.00\u00a0GB free","↓ 0\u00a0B/s / ↑ 0\u00a0B/s","R 0\u00a0B/s / W 0\u00a0B/s"],["—","—","↓ — / ↑ —","R — / W —"]]',
      "значение над графиком говорит то, что график: незамеренное — «—» (сеть и диски говорили «0 B/s»), и память, чью долю сервер не "
      "назвал (итог не известен), — тоже «—», не «0%»; negative: замеренный ноль — «0%» и «0 B/s»"),
     ("server_card_a_mac_controller", '', 'SERVER([ROW(1, null, 62.5, null), ROW(2, null, 62.5, null)])',
-     '{"cpu":["—",[]],"ram":["62.5% · 8.00 GB free",[["M",47],["L",47]]],"net":["↓ — / ↑ —",[],[]],"disk":["R — / W —",[],[]]}',
+     '{"cpu":["—",[]],"ram":["62.5% · 8.00\u00a0GB free",[["M",47],["L",47]]],"net":["↓ — / ↑ —",[],[]],"disk":["R — / W —",[],[]]}',
      "контроллер на Маке (нет /proc): процессор, сеть и диски — «—» и ни одного столбика, а не вечные «0%» и «0 B/s» "
      "(docs/operations.md); negative: память, замеренная через vm_stat, нарисована и названа"),
     ("server_figures_measured_or_null", '',
@@ -630,7 +628,7 @@ PINS += [
      ' m.ServerFigures.memory({ memory: { ok: true, usedPct: 0 } }), m.ServerFigures.memory({ memory: { ok: false, usedPct: 5 } }),'
      ' m.ServerFigures.memory({ memory: { ok: true, usedPct: null } }), m.ServerFigures.received({ net: { rxBytesPerSec: 0 } }),'
      ' m.ServerFigures.written({ disk: {} }), m.ServerFigures.rateWords(null), m.ServerFigures.rateWords(0)]',
-     '[0,null,null,0,null,null,0,null,"—","0 B/s"]',
+     '[0,null,null,0,null,null,0,null,"—","0\u00a0B/s"]',
      "одно правило фигур карточки (ServerFigures): замеренный 0 — 0; null, нет поля, отказ памяти (ok false, что бы ни лежало рядом) — "
      "null; скорость без замера — «—», замеренная — её слова"),
     ("metric_chart_gaps_in_bars", '',
@@ -652,17 +650,17 @@ PINS += [
      "VRAM: точка, где долю памяти не замерили (memoryPct null), рвёт линию (новый moveTo), а не роняет её в 0 % — в простаивающую "
      "карту; negative: замеренный 0 % — точка на дне (y 102), замеренные 50 и 30 нарисованы, линия от 0 к 30 сплошная"),
     ("gpu_power_not_measured_breaks_the_line", '', f'{_GPU}.power',
-     '["60.0 W",[["M",14],["M",102],["L",58]]]',
+     '["60.0\u00a0W",[["M",14],["M",102],["L",58]]]',
      "Power: точка, где карту не прочли (powerW null), рвёт линию, а не роняет её в 0 Вт; negative: замеренный 0 Вт — точка на дне "
      "(y 102), шкала по замеренным 120 Вт (вершина линии y 14), замеренные 60 Вт нарисованы"),
     ("gpu_values_say_what_was_not_measured", '',
      '[GPU_CARD([GPU_ROW(1, 50, 120), GPU_ROW(2, null, null)]), GPU_CARD([GPU_ROW(1, 0, 0)])].map((r) => [r.vram[0], r.power[0]])',
-     '[["—","—"],["0%","0.0 W"]]',
-     "значение над графиком говорит то, что график: незамеренное — «—», а не «0%» и «0.0 W»; negative: замеренный ноль — «0%» и «0.0 W»"),
+     '[["—","—"],["0%","0.0\u00a0W"]]',
+     "значение над графиком говорит то, что график: незамеренное — «—», а не «0%» и «0.0\u00a0W»; negative: замеренный ноль — «0%» и «0.0\u00a0W»"),
     ("gpu_power_scale_stands_on_measured_watts", '',
      '(r => [r.scale, r.power[1]])(GPU_CARD([GPU_ROW(1, 50, 18), GPU_ROW(2, null, null),'
      ' { time: 3, gpu: { memoryPct: 25, powerW: "[N/A]" } }, GPU_ROW(4, 0, 0)]))',
-     '[["50W","42W","33W","25W","17W","8W","0W"],[["M",70],["M",102]]]',
+     '[["50\u00a0W","42\u00a0W","33\u00a0W","25\u00a0W","17\u00a0W","8\u00a0W","0\u00a0W"],[["M",70],["M",102]]]',
      "шкала Power стоит только на замеренных ваттах и держит свой пол (50 Вт): пропуск (null) и мусор, который карта не назвала "
      "числом (\"[N/A]\"), в шкалу не идут и линию не рисуют; negative: с `|| 0` мусор входил в шкалу числом (NaN), и ось молча "
      "перестраивалась без пола — по 18 Вт вместо 50, а пропуск считался нулём"),
@@ -673,14 +671,14 @@ PINS += [
      ' { t: 3, gpus: [{ index: 0, memUsedMiB: 0, memTotalMiB: 1000, utilPct: 0, powerW: 0 }] },'
      ' { t: 4, gpus: [{ index: 0, memUsedMiB: 300, memTotalMiB: 1000, utilPct: 5, powerW: 60 }] }] } };',
      'GPU_CARD(m._nodeGpuSamples({ id: "box-a", gpus: [{ index: 0, memoryTotalMiB: 1000 }] }))',
-     '{"vram":["300 MiB / 1000 MiB",[["M",58],["M",102],["L",76]]],"power":["60.0 W",[["M",14],["M",102],["L",58]]],'
-     '"scale":["120W","100W","80W","60W","40W","20W","0W"]}',
+     '{"vram":["300\u00a0MiB / 1000\u00a0MiB",[["M",58],["M",102],["L",76]]],"power":["60.0\u00a0W",[["M",14],["M",102],["L",58]]],'
+     '"scale":["120\u00a0W","100\u00a0W","80\u00a0W","60\u00a0W","40\u00a0W","20\u00a0W","0\u00a0W"]}',
      "строки самого скаута: карта не ответила (null в строке) — пропуск в обоих графиках, доля VRAM не выдумана нулём; карта ответила "
      "0 MiB и 0 Вт — замеренный ноль на дне; negative: замеренные 50 % и 120 Вт нарисованы, шкала по 120 Вт"),
     ("gpu_no_card_is_a_gap",
      'st.ui.latestSystemMonitor = { hosts: { "box-a": [{ t: 1, gpus: [] }, { t: 2, gpus: [] }] } };',
      'GPU_CARD(m._nodeGpuSamples({ id: "box-a", gpus: [] }))',
-     '{"vram":["—",[]],"power":["—",[]],"scale":["50W","42W","33W","25W","17W","8W","0W"]}',
+     '{"vram":["—",[]],"power":["—",[]],"scale":["50\u00a0W","42\u00a0W","33\u00a0W","25\u00a0W","17\u00a0W","8\u00a0W","0\u00a0W"]}',
      "машина без карт: ни одной точки на обоих графиках и «—» над ними, а не вечные 0 % и 0 Вт; negative: шкала Power стоит на своём "
      "полу (50 Вт), а не на выдуманных нулях"),
     ("server_figures_gpu_measured_or_null", '',

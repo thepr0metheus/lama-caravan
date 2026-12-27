@@ -13,6 +13,12 @@ export class EngineWords {
     return EngineWords.of(row?.words?.name, language) || legacy || (row?.labelKey ? say(row.labelKey) : "") || row?.id || "";
   }
 
+  /** What engine `row` is called: the name its owner gave it, else its package's, else the dictionary's; "" where nobody named it — its row holds a note or an
+   *  icon alone (#787) — and where there is no row. */
+  static called(row, language, say) {
+    return row?.name || EngineWords.label(row && { ...row, id: "" }, language, say);
+  }
+
   /** The words `said` ({language: text}) in `language`, else in English; null when the package said none. */
   static of(said, language = "en") {
     if (!said || typeof said !== "object" || Array.isArray(said)) return null;

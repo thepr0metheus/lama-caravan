@@ -45,8 +45,8 @@ GONE = "agent-proxies.json is not in its place. What was in it is not known, and
 GONE_HELD = "cloud-providers.json is not in its place. What the caravan read last is in force: requests go by it, and changes are refused. " + BACK
 GONE_REFUSAL = "The settings file agent-proxies.json is not in its place. Nothing was changed. " + BACK
 # What the words of a broken file advise, by the language: «repair the file and restart the caravan».
-RESTART = {"en": "and restart the caravan", "ru": "и перезапустите Караван", "de": "und starten Sie Caravan neu", "es": "y reinicie la caravana",
-           "zh": "并重启商队", "ar": "وأعد تشغيل القافلة"}
+RESTART = {"en": "and restart the caravan", "ru": "и перезапустите Караван", "de": "und starten Sie die Karawane neu", "es": "y reinicie la caravana",
+           "zh": "并重启 Caravan", "ar": "وأعد تشغيل القافلة"}
 
 PINS = [
     ("a_file_that_is_gone_has_words_of_its_own", 'const u = lists({ clients: gone("agent-proxies.json", false), pools: gone("cloud-providers.json", true) });',

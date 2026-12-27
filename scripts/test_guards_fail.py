@@ -834,6 +834,14 @@ BREAKAGES = {
          "            (self.cell.facts().ram_mib, self.cell.facts().ram_sizing.need)"),
         ([], "rust/crates/proxy/src/queue.rs", "    fn lock(&self) -> MutexGuard<'_, QueueState> {",
          "    fn twice(&self) -> usize {\n        (self.lock().queue.len() + self.lock().waiting.len())\n    }\n\n    fn lock(&self) -> MutexGuard<'_, QueueState> {"),
+        # A function its test alone calls (#787), and a name of the list that has a caller or is gone.
+        ([], "rust/crates/admin/src/common/daytime.rs", "    /// The same of a text.\n",
+         "    /// As minutes since midnight.\n    pub fn minutes_of_day(value: &str) -> usize {\n        value.len()\n    }\n\n    /// The same of a text.\n"),
+        ([], "scripts/check_rust_contract.py", '"net/src/stream.rs": "shut_down",', '"net/src/stream.rs": "shut_down hhmm",'),
+        # A block the tests add to an object, `#[cfg(test)] impl …`, is theirs to its closing brace, and what stands after it is the program's.
+        ([], AllowedEdits([("rust/crates/admin/src/nominations/answers/file.rs", "    pub(crate) fn plant(&self,", "    pub(crate) fn plant_nobody(&self) {}\n\n    pub(crate) fn plant(&self,")])),
+        ([], "rust/crates/admin/src/nominations/answers/file.rs", "pub(super) struct Counting<'file>(&'file AtomicBool);\n",
+         "pub(super) struct Counting<'file>(&'file AtomicBool);\n\nimpl Counting<'_> {\n    fn plant_nobody(&self) {}\n}\n"),
         # A comment pointing at the tree that left: a reader takes it for a place to look.
         ([], "rust/crates/rules/src/request_kind.rs", "/// One answer for the fleet", "// See `caravan/common/request_kind.py`.\n/// One answer for the fleet"),
         ([], "rust/crates/rules/src/request_kind.rs", "/// One answer for the fleet", "// The twin of `RequestKind`.\n/// One answer for the fleet"),
@@ -1542,14 +1550,47 @@ BREAKAGES = {
         # does not count, so no other rule of the count sees it.
         ([], "static/js/i18n/zh.js",
          '  machineBuildEmptyIt: "\u53d6\u6d88\u9009\u62e9",', '  machineBuildEmptyIt: "\u53d6\u6d88\u9009\u62e9 {n, plural, other {# \u4e2a{unit}}}",'),
+        # A number and its unit a line may part (issue #787): English itself, the word of a language that has no sign, the Russian «с», a field's help.
+        ([], "static/js/i18n/en.js", 'nomMinutes: "{n}\\u00a0min"', 'nomMinutes: "{n} min"'),
+        ([], "static/js/i18n/zh.js", 'cwChatSeconds: "{s}\\u00a0秒"', 'cwChatSeconds: "{s} 秒"'),
+        ([], "static/js/i18n/ru.js", 'hardwareSeconds: "{n}\\u00a0с"', 'hardwareSeconds: "{n} с"'),
+        ([], "static/js/i18n/en.js", "only for a tensor over 4\\u00a0GiB", "only for a tensor over 4 GiB"),
+        # An Arabic unit that stands alone: only a letter with a vowel mark over it goes on as a word.
+        ([], "static/js/i18n/ar.js", 'hardwareSeconds: "{n}\\u00a0ث"', 'hardwareSeconds: "{n} ث"'),
+        # A word beside a bare number in the one form it has for several (issue #787), in English, whose counts every language follows; a word in two forms at
+        # once, in a language alone; and an exception whose string no longer needs it.
+        ([], "static/js/i18n/en.js", 'hardwareChipCores: "{n, plural, one {# core} other {# cores}}"', 'hardwareChipCores: "{n} cores"'),
+        ([], "static/js/i18n/de.js", 'nomMore: "und {n} weitere"', 'nomMore: "und {n} weitere(r)"'),
+        ([], "static/js/i18n/en.js", 'placeFits: "Fits the cards: all {total} layers on them."', 'placeFits: "Fits the cards: every layer on them, {total} in all."'),
         # \u2026and a block that asks \u00abone or several\u00bb (\u00ab=1\u00bb, issue #760) with one of the two answers: of two versions the page would show the block as written.
         ([], "static/js/i18n/ru.js",
          "{v, plural, =1 {\u0443\u0434\u0430\u043b\u0435\u043d\u0430} other {\u0443\u0434\u0430\u043b\u0435\u043d\u044b}}", "{v, plural, =1 {\u0443\u0434\u0430\u043b\u0435\u043d\u0430}}"),
     ],
     "check_i18n_calls": [
+        # A number and its unit a line may part, in the /hf page's own table (issue #787).
+        ([], "static/js/hf-text.js", 'moveEtaMinutes: "~{n}\\u00a0min left"', 'moveEtaMinutes: "~{n} min left"'),
+        # A word of the /hf page beside a bare number, in one form for them all: this table counts nothing (issue #787). In English, and in two forms at once.
+        ([], "static/js/hf-text.js", 'stTitle: "{format} · files: {n}"', 'stTitle: "{format} · {n} files"'),
+        ([], "static/js/hf-text.js", 'overwriteSome: "überschreibt Dateien auf der Festplatte: {n}', 'overwriteSome: "überschreibt {n} Datei(en) auf der Festplatte'),
         ([], "static/js/system-page.js",
          '  admin() { return this.role === "admin"; }',
          '  admin() { t("keyThatWasNeverDefined"); return this.role === "admin"; }'),
+        # A unit the code writes by itself, in English for every language (issue #794): after a space, right beside its figure, and as a value of its own.
+        ([], "static/js/cell-speed.js", 'const speed = Units.say(format(this.speed), "t/s");', "const speed = `${format(this.speed)} t/s`;"),
+        ([], "static/js/charts.js", 'Units.age(Math.round(ms), "millisecond")', "`${Math.round(ms)}ms`"),
+        ([], "static/js/pace.js", 'unit = Units.word("GB")', 'unit = "GB"'),
+        # The words a page holds until the dictionary comes (issue #787): a note of the board that tells of what was before…
+        ([], "static/index.html", "Linux x86_64 with systemd, and a Mac with Apple Silicon (macOS), where the scout only reports the machine: on any other system",
+         "Linux x86_64 with systemd only: on macOS or ARM"),
+        # …the dictionary's sentence said anew, the page's left as it was…
+        ([], "static/js/i18n/en.js", "cmdPortNote: \"$PORT is exported to", "cmdPortNote: \"$PORT is set to"),
+        # …a hint inside an empty field, which is an attribute and no text…
+        ([], "static/index.html", "e.g. 10.0.30.0/24; empty: this controller's own\">", "e.g. 10.0.30.0/24\">"),
+        # …a hover, and the name the same button has for a reader…
+        ([], "static/index.html", 'title="Open incidents"', 'title="Incidents"'),
+        ([], "static/index.html", 'aria-label="Statistics"', 'aria-label="Usage &amp; spend statistics"'),
+        # …and the pages naming their words another way: the rule looks at nothing, and must say so.
+        ([], "scripts/check_i18n_calls.py", "ELEMENT = re.compile(r'<[a-z]", "ELEMENT = re.compile(r'<~[a-z]"),
         # A hover of several keys (issue #76): the second key undefined. Read as one word, such a value matched nothing and went unchecked.
         ([], "static/index.html",
          'data-title-i18n="topologyModelsLabel modelsPageSub"',
@@ -1589,8 +1630,8 @@ BREAKAGES = {
         # A phrase of the one rule of "time left" worded otherwise on /hf than on the board: the same wait reads two ways on two
         # screens. The key is there, in every language, with its placeholders: only the mirror rule sees it.
         ([], "static/js/hf-text.js",
-         '    moveEtaMinutes: "~{n} min left",',
-         '    moveEtaMinutes: "≈{n} min left",'),
+         '    moveEtaMinutes: "~{n}\\u00a0min left",',
+         '    moveEtaMinutes: "≈{n}\\u00a0min left",'),
         # The rule learns a phrase no table has: the label would show the key itself, and neither t("…") nor hfT("…") names it.
         ([], "static/js/pace-rule.js",
          'if (minutes < 60) return say("moveEtaMinutes", { n: String(minutes) });',
@@ -1702,8 +1743,26 @@ BREAKAGES = {
          '    modelsPageSub: "Everything the controller can serve — sizes, which cells use what,'),
         # The /hf tour, in a module of its own since #720 (hf-tour.js): the old word in its first step.
         ([], "static/js/hf-tour.js", "models directory — every assembly whose engine reads GGUF", "models directory — every cell whose engine reads GGUF"),
+        # A word one language says no more (issue #787): the German of a button that brings back, which said it shows.
+        ([], "static/js/i18n/de.js", 'nomShow: "Wiederherstellen"', 'nomShow: "Einblenden"'),
+        # The caravan under one of its two other German names, and under one in a string whose key stands in quotes: 564 such strings went unread.
+        ([], "static/js/i18n/de.js", 'caravanSilent: "Die Karawane hat nicht geantwortet"', 'caravanSilent: "Caravan hat nicht geantwortet"'),
+        ([], "static/js/i18n/de.js", '"engineIdsEmpty": "Es gibt noch keine Engine-IDs."', '"engineIdsEmpty": "Der Karavan hat noch keine Engine-IDs."'),
+        # The second Arabic word of an assembly and of a machine (#787): in a dictionary, and in a tour.
+        ([], "static/js/i18n/ar.js", 'rackOpen: "افتح التجميع"', 'rackOpen: "افتح التجميعة"'),
+        ([], "static/js/onboarding-strings.js", "محركات الجهاز موجودة الآن", "محركات الآلة موجودة الآن"),
+        # The caravan by its Latin name in a language that has a word for it (issue #794): the other rows of the table go by the same reading.
+        ([], "static/js/i18n/es.js", 'caravanSilent: "La caravana no respondió"', 'caravanSilent: "Caravan no respondió"'),
+        # An engine's build called by the assembly's word in Russian (issue #787), and a new string of the English that names such a build.
+        ([], "static/js/i18n/ru.js", 'trainBuild: "Версия движка неизвестна."', 'trainBuild: "Версия сборки неизвестна."'),
+        ([], [("static/js/i18n/en.js", '  a11yCell: "Assembly",', '  a11yCell: "Assembly",\n  newBuild: "A newer build is out.",'),
+              ("static/js/i18n/ru.js", '  a11yCell: "Сборка",', '  a11yCell: "Сборка",\n  newBuild: "Вышла новая сборка.",')]),
     ],
     "check_tour_i18n": [
+        # A number and its unit a line may part (issue #787): in a tour of the board, where only the English string tells the Russian «с» from the preposition,
+        # and in the /hf page's own.
+        ([], "static/js/onboarding-strings.js", "примерно за 2\\u00a0с", "примерно за 2 с"),
+        ([], "static/js/hf-tour.js", '       "What is selected, where it lands', '       "In 5 min: what is selected, where it lands'),
         ([], "static/js/onboarding-strings.js",
          '  tourCfgBuildB:', '  tourCfgBuildBRENAMED:'),
         # A step of the /hf tour still in English in another language.
@@ -1800,6 +1859,13 @@ BREAKAGES = {
     # machine's window without its link (the defect that started this), a second bar, a stylesheet that takes the link away
     # elsewhere, the rule keyed on a word Routing shares with the board, a page with no row, and the views' words changed.
     "check_header": [
+        # The document's table of pages against the pages there are (#787): a page with no row, a page started by another script, a path the
+        # controller does not serve, a page that is gone, and a count of files, out of date with the next merge.
+        ([], "docs/frontend.md", "| `static/tokens.html` | `/tokens` |", "| `/tokens` |"),
+        ([], "docs/frontend.md", "`/js/token-counters-page.js` | what", "`/js/tokens-page.js` | what"),
+        ([], "docs/frontend.md", "| `/tokens` | `/js/token", "| `/token` | `/js/token"),
+        ([], "docs/frontend.md", "| `static/tokens.html` |", "| `static/tokens.html` | `/tokens` | `/js/token-counters-page.js` | |\n| `static/token.html` |"),
+        ([], "docs/frontend.md", "The UI is native ES modules", "The UI is 477 native ES modules"),
         ([], "static/routing.html", 'data-t="header-back" href="/board"', 'data-t="header-back" href="/boards"'),
         ([], "static/quants.html", 'data-t="header-back" href="/board"', 'data-t="header-back" href="/boards"'),
         ([], "static/index.html",
@@ -1814,6 +1880,10 @@ BREAKAGES = {
         ([], "scripts/gen_header.py",
          '        "system": Page(file="system.html", title="System &amp; settings", title_key="systemSubtitleBrand",\n                       tour=False),\n', ''),
         ([], "static/js/board-view.js", 'return this.isMachine ? "machine" : "main";', 'return this.isMachine ? "machine" : "home";'),
+        # The browser's tab (issue #787): a page called otherwise in the tab than in its bar, the dash of six pages of before, and no tab at all.
+        ([], "static/models.html", "<title>Models on disk — Lama Caravan</title>", "<title>Models — Lama Caravan</title>"),
+        ([], "static/engines.html", "<title>Engines — Lama Caravan</title>", "<title>Engines - Lama Caravan</title>"),
+        ([], "static/hf.html", "<title>Hugging Face — Lama Caravan</title>", ""),
         # The bar's stylesheets unlinked: the header draws unstyled (issue #58, #70). Each page must link cards.css and form.css.
         ([], "static/quants.html", '<link rel="stylesheet" href="/css/form.css">\n', ''),
         ([], "static/params.html", '<link rel="stylesheet" href="/css/cards.css">\n', ''),
@@ -2073,7 +2143,7 @@ BREAKAGES = {
     # The /quants page is a snapshot of values, not a check, and it is named here for one pin: the size
     # order of the legend (issue #312, the owner, on the live page: «S, M, L, XL, XXL, затем XS и XXS»).
     # The page prints a group in the order of the TOKENS table, so the row out of place is made in the
-    # table — the one place the order lives now, GRADES being read from it.
+    # table — the one place the order lives: the legend prints it as it stands.
     "test_js_quants_page": [
         ([], "static/js/quant-name.js",
          '  { text: "XXS", word: "quantsWordXXS", help: "quantsTokXXS", group: "grade" },\n'
@@ -2427,6 +2497,22 @@ BREAKAGES = {
     ],
     "check_undefined_names": (
         [], "engines/moonshine/moonshine_server.py", "import wave\n", ""),
+    "check_js_names": [
+        # An import forgotten (#787): the module parses, the page opens, and a machine's page throws at every drawing.
+        ([], "static/js/topology-render.js", 'import { TitleWords } from "./title-words.js";\n', ""),
+        # One name of a long list forgotten.
+        ([], "static/js/topology-render.js", "  startRemoteStartWatch,\n", ""),
+        # The import stands and the module gives no such name any more: the page dies while it loads.
+        ([], "static/js/title-words.js", "export class TitleWords {", "class TitleWords {"),
+        # Kept for a test alone (#787): an export, and a static member of a name other classes have too.
+        ([], "static/js/history.js", "export function historyVia(row) {", "export async function loadHistoryEvents() {}\n\nexport function historyVia(row) {"),
+        ([], "static/js/output-cells.js", "export class OutputCells {\n", 'export class OutputCells {\n  static WORDS = { stopped: "stopped" };\n'),
+        # One of the list is gone: the list lies.
+        ([], "static/js/board-engines.js", "static isPrism(", "static prism("),
+        # The guard looks at nothing, and must say so: no modules where it looks, no parser in this node.
+        ([], "scripts/check_js_names.py", 'DIRS = ("static/js", "static/js/i18n")', 'DIRS = ("static/nowhere",)'),
+        ([], "scripts/_js_names.mjs", "internal/deps/acorn/acorn/dist/acorn", "internal/deps/acorn/gone"),
+    ],
     "check_ci_coverage": [
         # A script exists on disk but the gate never calls it — green on the
         # author's machine, run nowhere else.
@@ -2476,9 +2562,18 @@ BREAKAGES = {
         (MR_RELEASE_ARGS, "scripts/check_mr_report.py", "return bool(Changelog.releases(head) - Changelog.releases(base))", "return False"),
         (MR_RELEASE_ARGS, "scripts/fixtures/mr-report-changelog-head.md", "## 2.2.0 — 2026-12-17\n\n- New entry.\n\n", ""),
     ],
-    "check_why_refs": (
-        [], "docs/why.md",
-        "`rust/crates/admin/src/fleet/cell_ops/deletion.rs` (`CellOps::delete_answered`)", "`rust/crates/admin/src/fleet/gone.rs` (`CellOps::delete_answered`)"),
+    "check_why_refs": [
+        ([], "docs/why.md",
+         "`rust/crates/admin/src/fleet/cell_ops/deletion.rs` (`CellOps::delete_answered`)", "`rust/crates/admin/src/fleet/gone.rs` (`CellOps::delete_answered`)"),
+        # The file is there and the name in the brackets is not (#787): the Python's name of the Rust method, as six rules had it.
+        ([], "docs/why.md", "(`HostPower::look`)", "(`power_schedule_tick`)"),
+        # A word only a comment of the file says is no name of its code.
+        ([], "docs/why.md", "(`HostPower::look`)", "(`HostPower::nobody`)"),
+        # The method renamed in the code: the rule that names it is stranded.
+        ([], "rust/crates/admin/src/topology/server/slot_facts.rs", "fn saved_command(", "fn kept_command("),
+        # The guard reads no name any more: it looks at nothing, and must say so.
+        ([], "scripts/check_why_refs.py", 'NAME = re.compile(r"`(', 'NAME = re.compile(r"~('),
+    ],
     "check_oop_contract": [
         # A cell forgets a member the base declares abstract: it starts fine and
         # dies on the first request. The guard must name the member.

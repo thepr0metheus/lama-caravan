@@ -9,6 +9,11 @@ copies drift: this is what stops it. Fails when
   * a page does not hold exactly one `<header class="topbar">`, or its bar is not between the two marker
     comments, or what stands between them is not what the template renders — the message names the first
     line that differs, so "someone edited one page" reads as that and not as "CI is red";
+  * a page's tab (`<title>`) does not say the page's name in the bar and then the program's (issue #787): six pages had «-» there and
+    five «—», and two were called «Models» and «System» in the tab alone;
+  * docs/frontend.md tells of other pages than there are: its table named six of the eleven, and its first lines said «409 native ES
+    modules» where 477 stood (issue #787). Each page has its row, with a path the controller serves it at and the script it starts by, and
+    no count of files stands before the first heading: it is out of date with the next merge, and nobody reads it for the number;
   * a page does not link the bar's stylesheets (cards.css, form.css): the header draws unstyled without them
     (issue #58 on /benchmarks, issue #70 on /quants);
   * the way back is hidden anywhere but on the main board: the one rule that hides `.topbar-back` is
@@ -78,6 +83,44 @@ def page_problems():
     return bad
 
 
+def tab_problems():
+    """The words of the browser's tab until a language comes: static/js/title-words.js then writes them from the same two names."""
+    bad = []
+    for name, row in AppHeader.PAGES.items():
+        held = re.findall(r"<title>.*?</title>", AppHeader.path(name).read_text(encoding="utf-8")) if AppHeader.path(name).is_file() else []
+        if held != [AppHeader.tab(name)]:
+            bad.append(f"static/{row.file}: its tab is {' and '.join(held) or 'not named'}, the template has {AppHeader.tab(name)}; "
+                       f"run python3 scripts/gen_header.py")
+    return bad
+
+
+FRONT_DOC = "docs/frontend.md"
+#: A row of its table of pages: the page, the path it is served at, the script it starts by.
+DOC_ROW = re.compile(r"^\| `static/([a-z]+\.html)` \| `(/[a-z]+)[^|]*\| `(/js/[a-z-]+\.js)` \|", re.M)
+DOC_COUNT = re.compile(r"\b(?:\d[\d,]*|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:[\w-]+\s+){0,3}(?:modules|pages|files)\b", re.I)
+#: The brook behind some pages (static/js/river.js) is a script of its own and starts none of them.
+BROOK = "/js/river.js"
+
+
+def doc_problems():
+    """The table of pages in docs/frontend.md against the pages there are."""
+    doc = (ROOT / FRONT_DOC).read_text(encoding="utf-8")
+    served = set(re.findall(r'\("(/[a-z]+)", Self::', (ROOT / "rust/crates/admin/src/routes/pages.rs").read_text(encoding="utf-8")))
+    rows = DOC_ROW.findall(doc)
+    pages = {path.name: set(re.findall(r'type="module"[^>]*src="([^"]+)"', path.read_text(encoding="utf-8"))) - {BROOK}
+             for path in sorted((ROOT / "static").glob("*.html"))}
+    bad = [f"{FRONT_DOC}: the table of pages has no row for static/{page}" for page in pages if page not in {row[0] for row in rows}]
+    for page, path, script in rows:
+        if page not in pages:
+            bad.append(f"{FRONT_DOC}: the table of pages names static/{page}, and there is no such page")
+        elif pages[page] != {script}:
+            bad.append(f"{FRONT_DOC}: static/{page} starts by {script} in the table and by {' and '.join(sorted(pages[page])) or 'nothing'} in the page")
+        if path not in served:
+            bad.append(f"{FRONT_DOC}: static/{page} is at {path} in the table, and the controller serves no such path (routes/pages.rs)")
+    return bad + [f"{FRONT_DOC}: {' '.join(said.split())!r} before the first heading: a count of files is out of date with the next merge"
+                  for said in DOC_COUNT.findall(doc.split("\n## ", 1)[0])]
+
+
 def code_of(css):
     """The stylesheet without its comments: a comment that names the link is not a rule that hides it."""
     return re.sub(r"/\*.*?\*/", "", css, flags=re.S)
@@ -132,13 +175,13 @@ def header_css_problems():
 
 
 def main():
-    problems = page_problems() + way_back_problems() + header_css_problems()
+    problems = page_problems() + tab_problems() + doc_problems() + way_back_problems() + header_css_problems()
     if problems:
         print("header: FAILED")
         for line in problems:
             print(f"  - {line}")
         return 1
-    print(f"header OK: {len(AppHeader.PAGES)} pages, one template, the way back on each "
+    print(f"header OK: {len(AppHeader.PAGES)} pages, one template, a tab named as the page, the way back on each "
           f"(hidden on the main board alone)")
     return 0
 

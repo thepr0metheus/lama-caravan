@@ -87,7 +87,7 @@ PINS = [
     # ── А2 ──
     ("chosen", '''const say = (chosen) => { const d = drawer([cell("c1", "stopped", { peak: peak(41141, 31762) })], { chosen });
         return [figure(d.row("c1")), d.map.lanes()[1].blocks.filter((b) => b.ghostOf).map((b) => b.figure)]; };''',
-     '[say(""), say("c1")]', '[["≈71.2 GiB", []], ["≈71.2 GiB", ["≈6.5 GiB"]]]',
+     '[say(""), say("c1")]', '[["≈71.2 GiB", []], ["≈71.2 GiB", ["≈6.5\u00a0GiB"]]]',
      "A2: the figure is the same whether the row is chosen or not; the dashes on the lane keep the forecast of a start this minute"),
     # ── А3 ──
     ("never_ran", '''const d = drawer([cell("c0"), cell("c1", "stopped", { peak: PeakMark.forgotten(peak(41141, 31762)) }), cell("c2", "stopped", { peak: { state: "unmeasured", checked: true, ram: null, cards: null, warn: false } })]);
@@ -121,14 +121,14 @@ PINS = [
      '[say(""), say("c1")]', '[["≈1.0 GiB", false], ["≈1.0 GiB", false]]', "A6: a build of any other engine keeps the figure it had, whatever its runs held"),
     # ── А7 ──
     ("hover_ru", 'const d = await inRu(() => drawer([cell("c1", "stopped", { peak: peak(41141, 31762), slotConfig: { MEMORY_CEILING_GB: "44" } })]));', 'seen(d.row("c1")).hover',
-     '["Остановлена", "Lab/c1 · ≈71,2 ГиБ", "GPU 1 — 31,0 ГиБ, ОЗУ — 40,2 ГиБ", "Замер от 17.12.2026 14:05", "влезет на GPU 1", "Предел ОЗУ — 44 ГиБ: дальше модель замедлится"]',
+     '["Остановлена", "Lab/c1 · ≈71,2 ГиБ", "GPU 1 — 31,0\u00a0ГиБ, ОЗУ — 40,2\u00a0ГиБ", "Замер от 17.12.2026 14:05", "влезет на GPU 1", "Предел ОЗУ — 44\u00a0ГиБ: дальше модель замедлится"]',
      "A7: the hover of the picture: the parts, the moment of the measurement, the RAM limit"),
     ("hover_no_date", 'const d = drawer([cell("c1", "stopped", { peak: { ...peak(1024, 1024), ram: { mib: 1024, at: null }, cards: [{ card: 1, mib: 1024, at: null }] } })]);',
      'seen(d.row("c1")).hover.filter((line) => /Measured|1970/.test(line))', '[]', "A7: a measurement with no moment says none"),
     # ── А8 ──
     ("limit_own", '''const own = (value, extra = {}) => { const d = drawer([cell("c1", "stopped", { fit: FILES, slotConfig: { MEMORY_CEILING_GB: value }, ...extra })]); return seen(d.row("c1")).hover.filter((line) => /limit/i.test(line)); };''',
      '[own("44"), own(46.5), own("44", { slotValues: { a1: "x" }, engineId: "e1a" }), own(""), own("0"), own("wide"), own("-5"), __fetchCalls.length]',
-     '[["RAM limit: 44 GiB, past it the model slows down"], ["RAM limit: 46.5 GiB, past it the model slows down"], ["RAM limit: 44 GiB, past it the model slows down"], [], [], [], [], 0]',
+     '[["RAM limit: 44\u00a0GiB, past it the model slows down"], ["RAM limit: 46.5\u00a0GiB, past it the model slows down"], ["RAM limit: 44\u00a0GiB, past it the model slows down"], [], [], [], [], 0]',
      "A8: every build that stands says its own limit out of its settings, whatever its engine and whether it stands on fields or on values; what is no number names no limit, and a drawing asks nothing"),
     ("limit_failed", 'const d = drawer([cell("c1", "error", { fit: FILES, slotConfig: { MEMORY_CEILING_GB: "44" } })]);', 'seen(d.row("c1")).hover.some((line) => /RAM limit: 44/.test(line))', 'true',
      "A8: a build whose start failed stands too"),
@@ -152,7 +152,7 @@ PINS = [
         d = mk(); await rig.on("focusin", d, "c2"); await rig.answer(); d = mk();
         await rig.on("mouseover", d, "c1"); await rig.on("focusin", d, "c2");''',
      '[drawn, asked, after, say(d, "c2"), say(d, "c3"), rig.calls.map((b) => [b.hostId, b.cellId, b.values ?? null, b.engineId ?? null]), rig.patched.length]',
-     '''[0, [1, []], [1, ["RAM limit: 8.3 GiB, past it the model slows down"]], ["RAM limit: 46 GiB, past it the model slows down"], [],
+     '''[0, [1, []], [1, ["RAM limit: 8.3\u00a0GiB, past it the model slows down"]], ["RAM limit: 46\u00a0GiB, past it the model slows down"], [],
          [["box", "c1", null, null], ["box", "c2", {"a1": "44"}, "e1a"]], 2]''',
      "A8: with no limit of its own the row asks when the pointer or the focus comes to it, once for a build and its settings — a build on values with its values; the answer redraws the row, and a row nobody came to is not asked"),
     ("limit_passed_over_again", '''const rig = asking({ c1: CEILING(8530), c2: CEILING(8530), c3: CEILING(8530) }), d = drawer([cell("c1"), cell("c2"), cell("c3")], { rig }); rig.bind(d);
@@ -187,12 +187,12 @@ PINS = [
         const mk = (run) => drawer([cell("c1", "stopped", { peak: peak(41141, 31762), ...own }), cell("c2", "stopped", own), cell("c3", "stopped", { fit: FILES, ...own })], { ids: ["c1", "c2", "c3"], run });
         const d = mk({ c1: { state: "stopped" }, c2: { state: "failed", error: "no room" }, c3: { state: "stopped" } }), u = mk({ c1: { state: "unknown" }, c2: { state: "starting" } });''',
      '[["c1", "c2", "c3"].map((id) => seen(d.row(id)).hover), figure(d.row("c1")), seen(u.row("c1")).hover, figure(u.row("c1")), seen(u.row("c2")).hover]',
-     '''[[["Stopped", "GPU 1 — 31.0 GiB, RAM — 40.2 GiB", "Measured on 17.12.2026 14:05", "RAM limit: 44 GiB, past it the model slows down"],
-          ["Failed", "no room", "What it takes will be known after its first run.", "RAM limit: 44 GiB, past it the model slows down"],
-          ["Stopped", "RAM limit: 44 GiB, past it the model slows down"]], "≈71.2 GiB", ["Unknown"], "", ["Starting", "What it takes will be known after its first run."]]''',
+     '''[[["Stopped", "GPU 1 — 31.0\u00a0GiB, RAM — 40.2\u00a0GiB", "Measured on 17.12.2026 14:05", "RAM limit: 44\u00a0GiB, past it the model slows down"],
+          ["Failed", "no room", "What it takes will be known after its first run.", "RAM limit: 44\u00a0GiB, past it the model slows down"],
+          ["Stopped", "RAM limit: 44\u00a0GiB, past it the model slows down"]], "≈71.2 GiB", ["Unknown"], "", ["Starting", "What it takes will be known after its first run."]]''',
      "A9: in a group the hover is written by the group's own report of the process: the parts, the moment and the limit reach it too; a process nobody can name keeps neither a figure nor its words, and one that starts says no limit of a build that stands"),
     ("in_group_no_report", 'const d = drawer([cell("c1", "stopped", { peak: peak(41141, 31762), slotConfig: { MEMORY_CEILING_GB: "44" } })], { ids: ["c1"] });',
-     'seen(d.row("c1")).hover.slice(2)', '["GPU 1 — 31.0 GiB, RAM — 40.2 GiB", "Measured on 17.12.2026 14:05", "fits on GPU 1", "RAM limit: 44 GiB, past it the model slows down"]',
+     'seen(d.row("c1")).hover.slice(2)', '["GPU 1 — 31.0\u00a0GiB, RAM — 40.2\u00a0GiB", "Measured on 17.12.2026 14:05", "fits on GPU 1", "RAM limit: 44\u00a0GiB, past it the model slows down"]',
      "A9: a row of a group with no report of its process says the same"),
     # ── А10 (the press «Forget peak» itself is in test_js_main.py) ──
     ("measured_again", '''const at = (said) => { const d = drawer([cell("c1", "stopped", said ? { peak: said } : {})]);

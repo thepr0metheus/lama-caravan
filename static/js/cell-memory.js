@@ -19,6 +19,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // 2.4, and only a tab opened later said so (2026-11-07).
 import { t } from "./i18n.js";
 import { StageParts } from "./stage-parts.js";
+import { Units } from "./units.js";
 import { escapeHtml } from "./utils.js";
 
 const GIB = 2 ** 30;
@@ -96,7 +97,7 @@ export class CellMemory {
       scope: server?.memory || null,
       limitWhy: CellMemory.limitWhy(node),
       vramBytes: cards.reduce((sum, c) => sum + c.mib, 0) * 2 ** 20,
-      split: cards.filter((c) => c.mib).map((c) => `GPU${c.i}: ${(c.mib / 1024).toFixed(1)} GiB`).join(" · "),
+      split: cards.filter((c) => c.mib).map((c) => `GPU${c.i}: ${Units.say((c.mib / 1024).toFixed(1), "GiB")}`).join(" · "),
       cards,
     };
   }

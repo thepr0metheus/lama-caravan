@@ -248,6 +248,63 @@ mod cases {
         assert!(llama.get("note").is_none());
     }
 
+    /// Issue #787: the pages call an engine nobody named by its package's or the dictionary's word in their own language. A note written on
+    /// such an engine brought that word as its name, and every page in every language said it from then on.
+    #[test]
+    fn a_name_nobody_typed_is_not_written() {
+        let registry = registry();
+        let mut doc = Document::new();
+        let put = |doc: &mut Document, body: Value| EngineCatalog::put(doc, &registry, &body, IconGiven::Kept);
+        let row = |doc: &Document, id: &str| {
+            EngineCatalog::rows(doc, &registry).unwrap().into_iter().find(|row| row["id"] == id).unwrap()
+        };
+        let said = row(&doc, "whisper");
+        // An engine with a name of the owner's stands first, and the one written after it takes nothing of it.
+        put(&mut doc, json!({"id": "llama-server", "name": "My llama", "note": "First"})).unwrap();
+        put(&mut doc, json!({"id": "whisper", "note": "Hears well"})).unwrap();
+        assert_eq!(doc["engineCatalog"]["groups"]["whisper"], json!({"id": "whisper", "note": "Hears well"}));
+        assert_eq!(
+            doc["engineCatalog"]["groups"]["llama-server"],
+            json!({"id": "llama-server", "name": "My llama", "note": "First"})
+        );
+        let noted = row(&doc, "whisper");
+        assert_eq!((&noted["name"], &noted["labelKey"], &noted["words"]), (&Value::Null, &said["labelKey"], &said["words"]));
+        assert_eq!(noted["note"], "Hears well");
+        // The name the owner gave is kept by a write that states none, and null states none.
+        put(&mut doc, json!({"id": "llama-server", "note": "Second"})).unwrap();
+        put(&mut doc, json!({"id": "llama-server", "name": null})).unwrap();
+        assert_eq!(
+            doc["engineCatalog"]["groups"]["llama-server"],
+            json!({"id": "llama-server", "name": "My llama", "note": "Second"})
+        );
+        // Nothing of the owner's is left on it: no entry either.
+        put(&mut doc, json!({"id": "whisper", "note": ""})).unwrap();
+        assert!(doc["engineCatalog"]["groups"].get("whisper").is_none());
+        assert_eq!(row(&doc, "whisper"), said);
+        // An engine only an engine ID knows has a row by its entry alone: its note stands there with no name, and its icon with neither.
+        let own_line = json!({"id": "vortex", "name": null, "icon": "", "registered": false, "arguments": false, "note": "Mine"});
+        put(&mut doc, json!({"id": "vortex", "note": "Mine"})).unwrap();
+        assert_eq!(row(&doc, "vortex"), own_line);
+        let icon = || IconGiven::Chosen(EngineIcon::emoji("🌀").unwrap());
+        EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "note": ""}), icon()).unwrap();
+        assert_eq!((&row(&doc, "vortex")["icon"], row(&doc, "vortex").get("note")), (&json!("🌀"), None));
+        EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex"}), IconGiven::Cleared).unwrap();
+        assert_eq!(doc["engineCatalog"]["groups"].as_object().unwrap().keys().collect::<Vec<_>>(), ["llama-server"]);
+        // Two engines nobody named do not hold one name; the owner's name is still one engine's.
+        put(&mut doc, json!({"id": "vortex", "note": "Mine"})).unwrap();
+        put(&mut doc, json!({"id": "whisper", "note": "Hears well"})).unwrap();
+        assert_eq!(
+            put(&mut doc, json!({"id": "whisper", "name": "MY LLAMA"})).unwrap_err().message,
+            "engine name is already in the catalog"
+        );
+        // A name that does not read is refused as before, in a write and in the file.
+        assert!(put(&mut doc, json!({"id": "whisper", "name": "", "note": "Hears well"})).is_err());
+        for name in [json!(1), json!(""), Value::Null] {
+            doc.insert("engineCatalog".into(), json!({"groups": {"whisper": {"id": "whisper", "name": name}}, "order": []}));
+            assert!(EngineCatalog::list(&doc, &registry).is_err());
+        }
+    }
+
     /// Issue #143: InferSSD's card said «no description has been added» where an operator needs to know what it takes. Its own
     /// description rides, by its word, on both rows a page reads an engine's note from, beside the owner's note when he writes one.
     #[test]

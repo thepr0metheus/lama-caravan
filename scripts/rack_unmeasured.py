@@ -86,12 +86,12 @@ class RackUnmeasured:
     def late(self):
         """The disk is measured by a later report, then found full, then not measured again: each report is read by a page that stays as it is."""
         shelves = lambda: [[lane["bar"], lane["free"], bool(lane["warning"]), lane["whole"]] for lane in self.c.eval("said()") if lane["id"] in ("cache", "work")]
-        known, unsaid = [True, "Свободно · 183,0 ГиБ", False, True], [False, None, True, True]
+        known, unsaid = [True, "Свободно · 183,0\u00a0ГиБ", False, True], [False, None, True, True]
         self.c.eval("window.disk=node.modelCache.disk;window.other={...disk,device:'sda'};node.modelCache.work.disk=other;draw()")
         assert shelves() == [known, known], shelves()
         for step, first, second, expected in (
                 ("the first shelf's disk is lost", "null", "other", [unsaid, known]),
                 ("the second's too", "null", "null", [unsaid, unsaid]),
-                ("a full disk is measured, not unknown", "disk", "{...other,freeBytes:0}", [known, [True, "Свободно · 0,0 ГиБ", False, True]])):
+                ("a full disk is measured, not unknown", "disk", "{...other,freeBytes:0}", [known, [True, "Свободно · 0,0\u00a0ГиБ", False, True]])):
             self.c.eval(f"node.modelCache.disk={first};node.modelCache.work.disk={second};patch();settled()")
             assert shelves() == expected, (step, shelves())

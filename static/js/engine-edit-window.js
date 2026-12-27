@@ -1,5 +1,5 @@
 // The window «Engine Strata» on /engines (issue #760): the engine's name, its icon and the owner's note on it, which every page shows under the mouse. One entry of
-// the catalogue is written for all the engine's versions (engine-entry.js); an engine the catalogue has no entry of gets one. The fields stay the very elements a
+// the catalogue is written for all the engine's versions; an engine the catalogue has no entry of gets one. The fields stay the very elements a
 // person types in: while the write is on its way they are shut, and a refusal is said over them.
 import { AliasWindow } from "./alias-window.js";
 import { EngineGroups } from "./engine-groups.js";

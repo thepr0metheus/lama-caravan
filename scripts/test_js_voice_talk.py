@@ -530,7 +530,7 @@ def main():
     check(q["state"] == ["c3f9a02b1", "ready"] and q["one"] == ["spoken-chat", en["talkModeSpokenChat"]] and q["modes"] == [],
           f"one mode: named, not a row of buttons: {q['state']} {q['one']}")
     check(q["voices"] == ["ethan*", "chelsie", "aiden"], f"the runner's speakers, the first picked: {q['voices']}")
-    check(q["memory"] == en["talkMemory"].replace("{n}", "8"), f"what it remembers: {q['memory']}")
+    check(q["memory"] == "The model sees the last 8 messages of the talk.", f"what it remembers: {q['memory']}")
     check(q["system"] == qsys.replace("'", "&#39;").replace('"', "&quot;") or q["system"] == qsys,
           "the runner's system prompt filled in")
     check(q["record"] == ["false", "⟦record⟧ " + en["talkRecord"]] and q["empty"] == en["talkHintVoice"] and q["clearOff"] is True,

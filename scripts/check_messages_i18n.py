@@ -11,6 +11,9 @@ so the guard now also flags untranslated content:
     (3+ words) — short labels and shared terms pass;
   - locales with diacritics: words written plain ("modele", "uebersetzt")
     that the same file writes right elsewhere (DroppedLetters).
+English is held to two more rules with the rest: a number and its unit stand
+together (LooseUnits, issue #787), and a word beside a number has the form that
+number asks for, not one for all of them (LoneForm, issue #787).
 Deliberate exceptions live in TRANSLATION_ALLOWLIST. And no language file may
 write a key twice: the later line silently wins (duplicate_keys).
 
@@ -81,8 +84,9 @@ _ENG_PHRASE = re.compile(r"\b[A-Za-z]{3,}(\s+[A-Za-z']{2,}){2,}\b")   # 3+ latin
 #
 # The counts of a string are read by the page's own rule (Counting.BLOCK and
 # BRANCH), not by a second copy of it here: which var each block counts and
-# which plural forms it names, and whether a ", plural," is left that the rule
-# does not read as a block. `forms` is what the language has, by Intl.
+# which plural forms it names, and `bare`, the string with its blocks taken out:
+# a ", plural," left there is one the rule does not read as a block. `forms` is
+# what the language has, by Intl.
 NODE_SNIPPET = r"""
 import(process.argv[1]).then(async ({ LANGS, allMessages, Counting }) => {
   const messages = await allMessages();
@@ -99,7 +103,7 @@ import(process.argv[1]).then(async ({ LANGS, allMessages, Counting }) => {
       if (names.length) slots[k] = names;
       if (!v.includes(", plural,")) continue;
       const blocks = [...v.matchAll(Counting.BLOCK)].map(([, name, branches]) => ({ name, forms: [...branches.matchAll(Counting.BRANCH)].map((b) => b[1]) }));
-      counts[k] = { blocks, unread: v.replace(Counting.BLOCK, "").includes(", plural,") };
+      counts[k] = { blocks, bare: v.replace(Counting.BLOCK, "") };
     }
     out[code] = { strings, fieldHelp: m.fieldHelp || {}, counts, slots, forms: new Intl.PluralRules(code).resolvedOptions().pluralCategories };
   }
@@ -120,7 +124,7 @@ def count_problems(entry, en_counts):
     forms = set(entry["forms"])
     problems = []
     for key, counted in sorted(entry["counts"].items()):
-        if counted["unread"]:
+        if ", plural," in counted["bare"]:
             problems.append((key, "plural-unread: блок не читается правилом Counting и встанет на страницу как написан"))
         for block in counted["blocks"]:
             named = set(block["forms"])
@@ -285,6 +289,123 @@ class DroppedLetters:
         return found
 
 
+class LooseUnits:
+    """A number and its unit parted by a plain space (issue #787): in a narrow place «5» ends one line and «мин» begins the next.
+    A no-break space keeps them together, written `\\u00a0` in the file, where a reader of the code sees it.
+
+    A number is a placeholder, the `#` of a count or figures. A unit is known by its SIGN, a symbol or an abbreviation. Written
+    out («5 minutes») it is a word of the sentence, and a line may break before it. Two kinds of word count as a unit only
+    where the English string has a sign after the same number (WORDS):
+
+    * the word of a language that has no sign for the unit: «5 分钟», «5 دقيقة»;
+    * a sign that is a common word as well: the Russian «с» is the second and the preposition «with».
+    """
+
+    #: The signs every language of the pages writes alike, and the ones a language writes its own way. «req» and «tok» count requests and tokens.
+    SIGNS = "B KB MB GB TB KiB MiB GiB MB/s GB/s MT/s Mbit/s Gbit/s t/s tok/s tokens/s ms s min h W °C %"
+    OWN = {
+        "en": "d req tok",
+        "de": "Sek Min Std T Anfr Tok Tok/s Token/s Tokens/s",
+        "es": "d sol tok",
+        "ru": "Б КБ МБ ГБ ТБ КиБ МиБ ГиБ МБ/с ГБ/с МТ/с Мбит/с Гбит/с ток/с токена/с токенов/с мс мин ч дн Вт запр ток",
+        "zh": "token/秒",
+        "ar": "ب ك.ب م.ب غ.ب ت.ب م.ب/ث غ.ب/ث ميغابت/ث غيغابت/ث رمز/ث ث د س ي واط",
+    }
+    WORDS = {
+        "ru": "с",
+        "zh": "秒 分 分钟 小时 天 请求 Token",
+        "ar": "كيبيبايت ميبيبايت ميغابايت غيغابايت جيجابايت مللي ث ثانية ثوانٍ دقيقة دقائق ساعة ساعات يوم أيام طلبات رموز",
+    }
+    #: The languages whose own sign never stands close to its number: «{total}с» is as wrong as «{total} с». English writes «45s», Chinese «5秒».
+    APART = ("ru", "ar")
+    _NUMBER = r"(\{\w+\}|#|(?<![A-Za-z0-9_.,])\d[\d.,]*)"
+
+    def __init__(self, lang):
+        self.signs = self._after_number(" ", f"{self.SIGNS} {self.OWN.get(lang, '')}")
+        self.words = self._after_number(" ", self.WORDS[lang]) if lang in self.WORDS else None
+        self.glued = self._after_number("", f"{self.OWN[lang]} {self.WORDS[lang]}") if lang in self.APART else None
+        self.english = self._after_number("[ \u00a0]?", f"{self.SIGNS} {self.OWN['en']}")
+
+    def _after_number(self, gap, units):
+        """A number, `gap` and one of `units`, whole: «t/s» is not «t», and «分» begins other words than «分钟». An ideograph that follows
+        a unit begins the next word all the same («5 秒后»), so only a letter that is none ends the match. An Arabic vowel mark is a letter's,
+        though `\\w` leaves it out: «{name} يُنهي» begins no day."""
+        either = "|".join(re.escape(unit) for unit in sorted(units.split(), key=len, reverse=True))
+        return re.compile(f"{self._NUMBER}{gap}({either})(?:(?<=[秒钟时天求])|(?![\\w/\u064b-\u0652]))")
+
+    def findings(self, value, english):
+        """The pairs of `value` with no no-break space between, as they stand in it: «5 мин», «5мин». `english` is the English string of the same key."""
+        loose = [hit[0] for hit in self.signs.finditer(value)]
+        if self.words:
+            signed = {self._figure(hit[1]) for hit in self.english.finditer(english)}
+            loose += [hit[0] for hit in self.words.finditer(value) if self._figure(hit[1]) in signed]
+        if self.glued:
+            loose += [hit[0] for hit in self.glued.finditer(value)]
+        return loose
+
+    @staticmethod
+    def _figure(number):
+        """A number as the languages share it: Russian writes 0,1 where English has 0.1."""
+        return number.replace(",", ".").rstrip(".")
+
+
+class LoneForm:
+    """A word beside a bare number, in the one form it has for several: «{n} cores» says «1 cores» (issue #787). The number and its word are one block,
+    `{n, plural, one {# core} other {# cores}}`.
+
+    Two marks are looked for:
+
+    * in English, a word on «s» after a number, two others between them at most. Which placeholders hold a number the table says itself: the names
+      some string of it counts. What the English string counts, every language counts (count_problems);
+    * in a language that has more forms than one, a word written in two at once: «file(s)», «раз(а)».
+
+    Not seen: a number under a name no string counts, and a plural that ends otherwise. A word before its number («Files: {n}») needs no form.
+    """
+
+    #: The number is never one here. An entry the string does not need is a lie, and fails.
+    NEVER_ONE = {
+        "hardwareArrayBehindChipsets": "one chipset has a string of its own, hardwareArrayBehindChipset",
+        "machineCallMany": "one request has a string of its own, machineCallOne",
+        "sysAgentsAllGroups": "said where there are several groups; the only one is named",
+        "hardwareChipCoresSplit": "the word counts the sum: a chip of two kinds of cores has two at least",
+        "machineNoteExpertsOnDisk": "the engine samples experts by the hundred",
+        "offloadSplitValue": "the layers of a whole model",
+        "placeFits": "the layers of a whole model",
+        "placeSpillLayers": "the layers of a whole model",
+        "placeSpillExperts": "the layers of a whole model",
+        "placeSpillDense": "the layers of a whole model",
+        "placeKvInRam": "the layers of a whole model",
+    }
+    #: Two forms at once that count nothing.
+    TWO_FORMS = {"nomChanged": "«изменил(а) {who}»: the page does not know whether a man or a woman did"}
+    _TWICE = re.compile(r"[^\W\d_]+\([^\W\d_]{1,4}\)")
+
+    def __init__(self, names):
+        """`names`: the placeholders that hold a number."""
+        self._bare = re.compile(rf"(?<!\w)\{{(?:{'|'.join(sorted(names))})\}}[ \u00a0](?:[a-z-]+ ){{0,2}}?(?!(?:is|was|has|does|its|this|as|less|plus|ms)\b)[a-z-]+s(?![\w/'’-])")
+
+    def plurals(self, english):
+        """The numbers of an English string, its blocks taken out, that a plural stands after."""
+        return [hit[0] for hit in self._bare.finditer(english)]
+
+    @classmethod
+    def twice(cls, value):
+        """The words of a string written in two forms at once."""
+        return [hit[0] for hit in cls._TWICE.finditer(value)]
+
+    @classmethod
+    def of(cls, entry, english):
+        """[(key, words)] of one language as the node snippet reads it; `english` is the English entry, whose counts say which names hold numbers."""
+        bare = {key: entry["counts"].get(key, {}).get("bare", value) for key, value in entry["strings"].items()}
+        found = [(key, words) for key, value in bare.items() if len(entry["forms"]) > 1 and key not in cls.TWO_FORMS for words in cls.twice(value)]
+        if entry is english:
+            rule = cls({block["name"] for counted in english["counts"].values() for block in counted["blocks"]})
+            plural = {key: words for key, value in bare.items() if (words := rule.plurals(value))}
+            found += [(key, words) for key, each in plural.items() if key not in cls.NEVER_ONE for words in each]
+            found += [(key, "NEVER_ONE names it, and no plural stands there") for key in cls.NEVER_ONE if key not in plural]
+        return found
+
+
 _KEY_LINE = re.compile(r'^( {2}| {4})(?:"([A-Za-z0-9_.-]+)"|([A-Za-z0-9_]+)):')
 
 
@@ -375,9 +496,23 @@ def main() -> int:
             print(f"{lang}: {len(counting)} counts read wrong", file=sys.stderr)
             for k, verdict in counting[:10]:
                 print(f"  - {verdict}: {k}", file=sys.stderr)
+        strings, fh = entry["strings"], entry["fieldHelp"]
+        units = LooseUnits(lang)
+        loose = [(key, pair) for key, value in {**strings, **{"fieldHelp." + k: v for k, v in fh.items()}}.items()
+                 for pair in units.findings(value, en_strings.get(key) or en_help.get(key.removeprefix("fieldHelp."), ""))]
+        if loose:
+            failed = True
+            print(f"{lang}: {len(loose)} numbers with no no-break space before their units — write \\u00a0 between them (#787)", file=sys.stderr)
+            for key, pair in loose[:10]:
+                print(f"  - «{pair}»: {key}", file=sys.stderr)
+        lone = LoneForm.of(entry, data["en"])
+        if lone:
+            failed = True
+            print(f"{lang}: {len(lone)} words in one form for every number — write {{n, plural, …}} (#787)", file=sys.stderr)
+            for key, words in lone[:10]:
+                print(f"  - «{words}»: {key}", file=sys.stderr)
         if lang == "en":
             continue
-        strings, fh = entry["strings"], entry["fieldHelp"]
         missing = sorted(en_keys - set(strings))
         missing_help = sorted(set(en_help) - set(fh))
         problems = []

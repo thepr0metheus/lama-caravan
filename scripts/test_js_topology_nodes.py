@@ -1258,12 +1258,12 @@ PINS = [
     ('crash_chip_says_how_many',
      'const h = norm(m.nodeServerCardHtml(node, mk({ model: "", crash: { count: 3, at: "2026-09-06T21:52:16+0400", kind: "gpu-hang", reason: "CUDA error: the launch timed out" }, slotConfig: { CELL_KIND: "command", COMMAND: "python srv.py" } })));',
      '[(h.match(/<span class="mbadge mbadge-crashed"[^>]*data-t="cell-crashed">([^<]*)<\\/span>/) || [])[1] ?? null, (h.match(/<span class="mbadge mbadge-crashed" title="([^"]*)"/) || [])[1] ?? null]',
-     '["⟦crash⟧ 3×","This assembly crashed 3 time(s) since it was last started by hand. Last one at 2026-09-06T21:52:16+0400: CUDA error: the launch timed out"]',
+     '["⟦crash⟧ 3×","This assembly crashed 3 times since it was last started by hand. Last one at 2026-09-06T21:52:16+0400: CUDA error: the launch timed out"]',
      'positive: ячейка падала — на карточке чип ⟦crash⟧ 3× с data-t=cell-crashed, а в подсказке время и слова самой смерти: systemd поднимает её обратно, и без этого чипа вечер с тремя падениями выглядит ровной работой'),
     ('crash_chip_carries_the_log_tail',
      'const h = m.nodeServerCardHtml(node, mk({ model: "", crash: { count: 1, at: "2026-09-24T21:00:00+0400", kind: "gpu-oom", reason: "CUDA error: out of memory", tail: "I load_model: loading\\nE ggml_cuda: CUDA error: out of memory" }, slotConfig: { CELL_KIND: "command", COMMAND: "python srv.py" } }));',
      '(h.match(/<span class="mbadge mbadge-crashed" title="([^"]*)"/) || [])[1] ?? null',
-     '"This assembly crashed 1 time(s) since it was last started by hand. Last one at 2026-09-24T21:00:00+0400: CUDA error: out of memory\\n\\nI load_model: loading\\nE ggml_cuda: CUDA error: out of memory"',
+     '"This assembly crashed 1 time since it was last started by hand. Last one at 2026-09-24T21:00:00+0400: CUDA error: out of memory\\n\\nI load_model: loading\\nE ggml_cuda: CUDA error: out of memory"',
      'positive: скаут (2.6+) прислал последние строки лога упавшего запуска — они в подсказке 💥 после причины, через пустую строку, как у ячейки контроллера её журнал'),
     ('crash_note_says_why_it_does_not_come_back',
      'const crash = { count: 1, at: "12:00", kind: "gpu-oom", reason: "CUDA error: out of memory", tail: "L1" };'
@@ -2064,7 +2064,7 @@ PINS = [
      '[words(block(fell)), title(fell)?.split("\\n\\n"), (raised.match(/<span class="msl-prev-err" title="([^"]*)"/) || [])[1] ?? null, words(raised)[1],'
      ' (broken.match(/data-t="cell-broken-error"[^>]*>([^<]*)</) || [])[1] ?? null, words(broken)[1],'
      ' CW(drawDetails(node, mk({ model: "", phase: "error", lastError: H, crash }))).log.details]',
-     json.dumps([[2, False], ["This assembly crashed 2 time(s) since it was last started by hand. Last one at 12:00: hidden\u2063", "Only an administrator sees this"],
+     json.dumps([[2, False], ["This assembly crashed 2 times since it was last started by hand. Last one at 12:00: hidden\u2063", "Only an administrator sees this"],
                  "Previous attempt failed: Only an administrator sees this", False, "failed: Only an administrator sees this", False,
                  ["Only an administrator sees this", "last at 12:00: hidden\u2063"]], ensure_ascii=False),
      '#772: упавшая, поднимаемая и сломанная сборка у зрителя — в блоке ошибки, в его подсказке, у чипа падений, у прежней попытки и в журнале шага — говорят, кто видит слова сбоя. '
@@ -3751,8 +3751,8 @@ PINS = [
      ' return ["1","2","0"].map(target => { plan.set(id, mp.CellMove.of(cells.get(id).fit).to(target), { target });'
      ' const map = new mh.MachineMap(machine, { cells, plan }); const place = map.fit(server);'
      ' const words = new lps.PlaceEstimate(place).words(); const gb = plan.asks[0].mib / 1024;'
-     ' return [gb, place.needGb, place.verdict, words.includes("≈" + gb.toFixed(1) + " GiB"),'
-     ' map.sizeWords(server).includes("≈" + gb.toFixed(1) + " GiB"), words.includes("(" + field + ")"),'
+     ' return [gb, place.needGb, place.verdict, words.includes("≈" + gb.toFixed(1) + "\u00a0GiB"),'
+     ' map.sizeWords(server).includes("≈" + gb.toFixed(1) + "\u00a0GiB"), words.includes("(" + field + ")"),'
      ' words.includes("raise " + field + " in Settings")]; }); };'
      ' return [move(stopped), move({ cellId: launch.key })]; };',
      '[...read(' + _SHARER_ROW + ', "MEM_FRACTION"), ...read(' + _VLLM_ROW + ', "GPU_MEMORY_UTILIZATION")]',
@@ -5695,7 +5695,7 @@ PINS += [
      " const sp = h.match(/<span class=\"fr-tps( held)?\" data-live-rowtps(?: title=\"([^\"]*)\")?>([^<]*)<\\/span>/) || [];"
      " return { busy: row.split(\" \").includes(\"busy\"), held: !!sp[1], text: sp[3] ?? null, title: sp[2] || \"\" }; })"
      f"(norm(m.nodeServerCardHtml(node, mk({{ phase: {json.dumps('running' if running else 'stopped')}, ...{json.dumps(server)} }}), {{ fold: true }})))",
-     json.dumps({**want, "title": _esc(want["title"])}),
+     json.dumps({**want, "text": want["text"].replace("\u00a0", " "), "title": _esc(want["title"])}),
      f"the line from the builder — {name}: {why}")
     for name, server, running, want, why in CASES
 ]
@@ -5811,7 +5811,7 @@ PINS += [
      _RAN_SETUP + r' __ran(__row("c1", 47.2, __peak([[1, 31949]])), __row("c2", 5, __peak([[0, 20480], [1, 10240]])), __row("c3", 20, __peak([[1, 33000]])));',
      r'(() => { const box = st.topology.nodes[0], badge = (at) => (norm(drawPair(box, box.servers[at], { fold: true })).match(/data-t="cell-gpu" data-t-state="(\w+)" title="([^"]*)">([^<]*)</) || []).slice(1);'
      r' const away = mp.CellMove.of(mh.MACHINE_PICK.cells.get("c1").fit).to("0"); return [__laid("c1"), badge(0), __laid("c2"), __laid("c3").slice(0, 2), away.how, __laid("c1", away).slice(0, 2), mh.MACHINE_PICK.cells.get("c1").modelWord]; })()',
-     json.dumps([["card", [["1", "31.2"]], _RAN_SIZE], ["expected", _esc(_RAN_SIZE), "GPU ≈31.2G"], ["cards", [["0", "20.0"], ["1", "10.0"]], _en("machineSizeRan").replace("{gb}", "30.0")],
+     json.dumps([["card", [["1", "31.2"]], _RAN_SIZE], ["expected", _esc(_RAN_SIZE).replace("\u00a0", " "), "GPU ≈31.2G"], ["cards", [["0", "20.0"], ["1", "10.0"]], _en("machineSizeRan").replace("{gb}", "30.0")],
                  ["none", []], "card", ["none", []], "c1.gguf"], ensure_ascii=False),
      "defect-history (#772): сборка со своей строкой запуска, файл 47,2 ГиБ, прошлые запуски держали на карте 1 31,2 ГиБ, свободно 31,3: лежит на карте 1 своим замером, и размер, и значок говорят о замере, а не о файле; "
      "держала две карты — лежит на обеих; файл 20 ГиБ, а держала 32,2 — «сейчас не влезет»; перенос на карту 0 несёт тот же замер, и 24 ГиБ его не вмещают"),
@@ -5919,7 +5919,7 @@ PINS += [
      r' return [html.match(/data-t="cell-ram" data-t-state="(\w+)" title="([^"]*)">([^<]*)</).slice(1), CW(html).facts]; };'
      r' const before = badge(); await __wait(); return [before, badge(), __asked()]; })()',
      json.dumps([[["idle", _esc(_en("cellMemIdleTitle")), "RAM —"], {}],
-                 [["expected", _esc(_RESERVE_WORDS), "RAM ≈11.7G"], {}], ["c22001"]], ensure_ascii=False),
+                 [["expected", _esc(_RESERVE_WORDS).replace("\u00a0", " "), "RAM ≈11.7G"], {}], ["c22001"]], ensure_ascii=False),
      "#662: a stopped build shows the RAM reserved at start as soon as the plan arrives"),
     ("qwen4_ram_is_not_a_card_size",
      _QWEN4_SETUP + r' globalThis.__fetchReply["/api/cell-ram-plan"] = { ok: true, vram: null, ram: { reserveMiB: 12011 } };',

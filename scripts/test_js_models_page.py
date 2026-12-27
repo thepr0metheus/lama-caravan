@@ -5,7 +5,7 @@ The module is the page's entry point: no exports, everything lives inside
 the DOMContentLoaded handler. The snapshot intercepts that handler at import
 time and fires it itself, then pins by value: the summary tiles (GGUF count,
 total size with GB-format thresholds, unused ones — warn/good, disk — warn
-below 50 GB), the model → author → quant → files tree with size and
+below 50\u00a0GB), the model → author → quant → files tree with size and
 freshness rollups, "largest first" sorting at every level, a file's row (in
 use — a ✓ with cell names; not — a checkbox with its path and size), an
 empty tree, failures (ok:false and an exception both → text and the page's
@@ -42,6 +42,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _counted_words import CountedWords  # noqa: E402
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 
@@ -61,19 +62,9 @@ def _english():
 EN = _english()
 
 
-PLURAL = re.compile(r"\{(\w+), plural,((?:\s*(?:zero|one|two|few|many|other)\s*\{[^{}]*\})+)\s*\}")
-
-
 def en(key, **kw):
     """The English words of `key`; a count written as the page's one rule writes it in English (one, other)."""
-    def count(found):
-        n = int(kw[found.group(1)])
-        forms = dict(re.findall(r"(zero|one|two|few|many|other)\s*\{([^{}]*)\}", found.group(2)))
-        return (forms["one"] if n == 1 else forms["other"]).replace("#", f"{n:,}")
-    text = PLURAL.sub(count, EN[key])
-    for k, v in kw.items():
-        text = text.replace("{" + k + "}", str(v))
-    return text
+    return CountedWords.written(EN[key], **kw)
 
 
 def rename_btn(path, store, scope="file"):
@@ -87,7 +78,7 @@ def rename_btn(path, store, scope="file"):
 ROW_Q5_LIB = ('<div class="mdl-file mdl-file-lib mdl-row" data-t="models-library-file" data-t-id="qwen/Qwen/Q5/qwen-q5.gguf" style="--lvl:3">'
               '<span class="mdl-c-name"><span class="tw"></span><span class="mdl-nobox"></span><code title="qwen/Qwen/Q5/qwen-q5.gguf">qwen-q5.gguf</code>'
               + rename_btn("qwen/Qwen/Q5/qwen-q5.gguf", "lib-a") + '</span><span class="mdl-c-status"><span class="mdl-lib" title="In the library NAS, not on this disk">'
-              '⟦library⟧ NAS</span></span><span class="mdl-c-size here"><span class="mdl-dim">—</span></span><span class="mdl-c-size lib">5.00 GB</span>'
+              '⟦library⟧ NAS</span></span><span class="mdl-c-size here"><span class="mdl-dim">—</span></span><span class="mdl-c-size lib">5.00\u00a0GB</span>'
               '<span class="mdl-c-age">20d</span><span class="mdl-c-go"></span></div>')
 
 STUBS = ("dialogs,dialog-llamas,polling,topology-dnd,topology-render,charts,cables,cloud,history,favorites,"
@@ -303,7 +294,7 @@ PINS = [
      '#278: сборка, которая называет и читает файл (q4 в фикстуре — referenced и readBy), не прячет его обновление: разошедшийся файл держит '
      'и чип «✓ cell:22001», и кнопку «fetch new» рядом; negative: совпавший файл чип держит, а кнопки нет — обновлять нечего, и сборка тому не причина'),
     ("prev_kept_offers_revert_with_its_size", '',
-     'await (async () => { await boot(FILES(), { ok: true, freeGb: 120 }, { ok: true, checkedAt: 1786000000, repos: { r: { files: { "qwen/Qwen/Q4/qwen-q4.gguf": { state: "same" } } } }, prev: { "qwen/Qwen/Q4/qwen-q4.gguf": { prev: "/m/qwen-q4.gguf.prev", prevSize: 2 ** 33 } }, watch: {} }); const h = tree(); return [h.includes("data-staged-prev"), h.includes("8.00 GB"), h.includes("data-staged-get")]; })()',
+     'await (async () => { await boot(FILES(), { ok: true, freeGb: 120 }, { ok: true, checkedAt: 1786000000, repos: { r: { files: { "qwen/Qwen/Q4/qwen-q4.gguf": { state: "same" } } } }, prev: { "qwen/Qwen/Q4/qwen-q4.gguf": { prev: "/m/qwen-q4.gguf.prev", prevSize: 2 ** 33 } }, watch: {} }); const h = tree(); return [h.includes("data-staged-prev"), h.includes("8.00\u00a0GB"), h.includes("data-staged-get")]; })()',
      '[true,true,false]',
      'обновили и всё сходится — откат остаётся, пока лежит прежняя сборка, и рядом её размер: на HF её больше нет, удалять или нет решает оператор'),
     ("no_prev_no_revert", '',
@@ -324,10 +315,10 @@ PINS = [
        globalThis.__answer = true; await press(); const yes = calls().map((c) => c.path)[0];
        await boot(FILES(), { ok: true, freeGb: 120 }, report(true)); globalThis.__answer = false; await press();
        return [globalThis.__asked[0][0], globalThis.__asked[0][1], declined, yes, globalThis.__asked[2][0], globalThis.__asked[2][1].danger]; })()""",
-     json.dumps([en("mdlStagedGetConfirm", name="qwen-q4.gguf", size="8.00 GB") + "\n\n" + EN["mdlStagedGetLost"],
+     json.dumps([en("mdlStagedGetConfirm", name="qwen-q4.gguf", size="8.00\u00a0GB") + "\n\n" + EN["mdlStagedGetLost"],
                  {"title": EN["mdlStagedGetTitle"], "confirmLabel": EN["mdlStagedGet"], "danger": True, "scene": "change"},
                  [0, False, "fetch new"], "/api/models/staged/download",
-                 en("mdlStagedGetConfirm", name="qwen-q4.gguf", size="8.00 GB") + "\n\n" + EN["mdlStagedGetKept"], False], ensure_ascii=False),
+                 en("mdlStagedGetConfirm", name="qwen-q4.gguf", size="8.00\u00a0GB") + "\n\n" + EN["mdlStagedGetKept"], False], ensure_ascii=False),
      "«fetch new» пишет поверх файла, с которого работает ячейка, — поэтому сначала вопрос: какой файл, сколько весит новая сборка и что "
      "станет с текущей (не сохраняется — вернуть нельзя, красным; сохраняется как прежняя — можно вернуть); после «да» — запрос; "
      "negative: «нет» — ни запроса, кнопка на месте со своим словом"),
@@ -357,9 +348,9 @@ PINS = [
        try { const before = buttons(), get = await walk("stagedGet", Q4), revert = await walk("stagedPrev", Q4);
          return { before, get, revert, asked: globalThis.__asked, posts: calls().filter((c) => c.path.includes("/staged/")).map((c) => c.path.split("/").pop()) }; }
        finally { globalThis.fetch = real; } })()""",
-     json.dumps({"before": ["q4 get: fetch new", "q4 prev: revert · 8.00 GB", "q8 get: fetch new"],
-                 "get": [["q4 get: starting… (off)", "q4 prev: revert · 8.00 GB", "q8 get: fetch new"], ["q4 get: fetch new", "q4 prev: revert · 8.00 GB", "q8 get: fetch new"]],
-                 "revert": [["q4 get: fetch new", "q4 prev: … (off)", "q8 get: fetch new"], ["q4 get: fetch new", "q4 prev: revert · 8.00 GB", "q8 get: fetch new"]],
+     json.dumps({"before": ["q4 get: fetch new", "q4 prev: revert · 8.00\u00a0GB", "q8 get: fetch new"],
+                 "get": [["q4 get: starting… (off)", "q4 prev: revert · 8.00\u00a0GB", "q8 get: fetch new"], ["q4 get: fetch new", "q4 prev: revert · 8.00\u00a0GB", "q8 get: fetch new"]],
+                 "revert": [["q4 get: fetch new", "q4 prev: … (off)", "q8 get: fetch new"], ["q4 get: fetch new", "q4 prev: revert · 8.00\u00a0GB", "q8 get: fetch new"]],
                  "asked": 2, "posts": ["download", "revert"]}, ensure_ascii=False),
      "Б17 (#787), та же причина на /models: пока Караван отвечает на «fetch new» или «revert», набрали имя в поле — список перерисован, а нажатая кнопка так и стоит закрытой со своим словом; "
      "соседние свободны; второе нажатие ничего не спрашивает и не шлёт; ответ пришёл — кнопка снова своя"),
@@ -382,8 +373,8 @@ PINS = [
      '"qwen/Qwen/Q4/qwen-q4.gguf": { state: "size", localSize: 2 ** 34, remoteSize: 2 ** 33, localDate: "2026-08-15", remoteDate: "2026-08-19" }, '
      '"qwen/Qwen/Q8/qwen-q8.gguf": { state: "date", localSize: 2 ** 34, remoteSize: 2 ** 34, localDate: "2026-10-17", remoteDate: "2026-10-19" } } } }, '
      'watch: { check: true } }); return [...tree().matchAll(/class="mdl-fresh newer" title="([^"]*)">⟦newer⟧</g)].map((m) => m[1]).sort(); })()',
-     json.dumps(sorted([en("mdlFreshNewer", ours="16.0 GB · 2026-08-15", theirs="8.00 GB · 2026-08-19"),
-                        en("mdlFreshReuploaded", ours="16.0 GB · 2026-10-17", theirs="16.0 GB · 2026-10-19")]), ensure_ascii=False),
+     json.dumps(sorted([en("mdlFreshNewer", ours="16.0\u00a0GB · 2026-08-15", theirs="8.00\u00a0GB · 2026-08-19"),
+                        en("mdlFreshReuploaded", ours="16.0\u00a0GB · 2026-10-17", theirs="16.0\u00a0GB · 2026-10-19")]), ensure_ascii=False),
      "1.3.679 (2026-10-27: ⇪ на части IQ1_M, совпавшей с HF до байта, говорил «на HF другой файл»): разный размер — другая сборка, так и "
      "сказано; тот же размер и коммит на HF новее — «возможно, перезалит», как на /hf, и что байты сравнит «Verify» на /hf; "
      "negative: про файл с тем же размером не сказано «другой файл»"),
@@ -399,7 +390,7 @@ PINS = [
      "репозитория, и это читалось как «сборка мешает»; negative: unknown без отказа — те же слова про HF; ни там ни там кнопки нет, "
      "расхождение неизвестно"),
     ("freshness_marks_only_what_differs", '',
-     'await (async () => { await boot(FILES(), { ok: true, freeGb: 120 }, { ok: true, checkedAt: 1786000000, repos: { "Qwen/qwen": { files: { "qwen/Qwen/Q4/qwen-q4.gguf": { state: "size", localSize: 2 ** 34, remoteSize: 2 ** 33, localDate: "2026-08-15", remoteDate: "2026-08-19" }, "qwen/Qwen/Q8/qwen-q8.gguf": { state: "same" }, "llama/Meta/Q4/l-q4.gguf": { state: "unknown" } } } }, watch: { check: false } }); const h = tree(); return [(h.match(/mdl-fresh newer/g) || []).length, (h.match(/mdl-fresh unknown/g) || []).length, h.includes("16.0 GB · 2026-08-15"), h.includes("8.00 GB · 2026-08-19"), (h.match(/⟦newer⟧ 1</g) || []).length, h.includes(\'data-differs="1"\')]; })()',
+     'await (async () => { await boot(FILES(), { ok: true, freeGb: 120 }, { ok: true, checkedAt: 1786000000, repos: { "Qwen/qwen": { files: { "qwen/Qwen/Q4/qwen-q4.gguf": { state: "size", localSize: 2 ** 34, remoteSize: 2 ** 33, localDate: "2026-08-15", remoteDate: "2026-08-19" }, "qwen/Qwen/Q8/qwen-q8.gguf": { state: "same" }, "llama/Meta/Q4/l-q4.gguf": { state: "unknown" } } } }, watch: { check: false } }); const h = tree(); return [(h.match(/mdl-fresh newer/g) || []).length, (h.match(/mdl-fresh unknown/g) || []).length, h.includes("16.0\u00a0GB · 2026-08-15"), h.includes("8.00\u00a0GB · 2026-08-19"), (h.match(/⟦newer⟧ 1</g) || []).length, h.includes(\'data-differs="1"\')]; })()',
      '[4,1,true,true,3,true]',
      'positive: разошедшийся файл получает ⇪, несравнимый — «?», СОВПАВШИЙ не помечается ничем, в подсказке обе пары — и счётчик «⇪ 1» поднимается на ВСЕ ТРИ свёрнутых уровня, иначе значок на файле не виден, пока ветку не раскрыли'),
     # ── Download streams: every file has its own bar, and it comes from the server.
@@ -408,14 +399,14 @@ PINS = [
      'const jobs = { ok: true, jobs: [ { done: false, status: "running", filePaths: ["qwen/Qwen/Q4/qwen-q4.gguf"], current_path: "qwen/Qwen/Q4/qwen-q4.gguf", current_idx: 0, file_bytes_done: 2 ** 30, file_bytes_total: 4 * 2 ** 30 }, '
      '{ done: false, status: "running", filePaths: ["qwen/Qwen/Q8/qwen-q8.gguf"], current_path: "qwen/Qwen/Q8/qwen-q8.gguf", current_idx: 0, file_bytes_done: 6 * 2 ** 30, file_bytes_total: 8 * 2 ** 30 } ] }; '
      'await boot(FILES(), { ok: true, freeGb: 120 }, fresh, jobs); const h = tree(); '
-     'return [(h.match(/data-dl-path=/g) || []).length, h.includes(\'data-dl-path="qwen/Qwen/Q4/qwen-q4.gguf"\'), h.includes("1.00 GB / 4.00 GB · 25%"), h.includes("6.00 GB / 8.00 GB · 75%"), (h.match(/data-staged-get=/g) || []).length, h.includes(\'data-staged-get="llama/Meta/Q4/l-q4.gguf"\')]; })()',
+     'return [(h.match(/data-dl-path=/g) || []).length, h.includes(\'data-dl-path="qwen/Qwen/Q4/qwen-q4.gguf"\'), h.includes("1.00\u00a0GB / 4.00\u00a0GB · 25%"), h.includes("6.00\u00a0GB / 8.00\u00a0GB · 75%"), (h.match(/data-staged-get=/g) || []).length, h.includes(\'data-staged-get="llama/Meta/Q4/l-q4.gguf"\')]; })()',
      '[2,true,true,true,1,true]',
      'positive: две загрузки — две полосы, каждая со СВОИМИ байтами на своей строке; у качающихся файлов кнопки «обновить» больше нет, у третьего разошедшегося она на месте (раньше показатель был один на страницу и вторая кнопка стирала первую)'),
     ("downloads_come_from_the_server_so_a_reload_shows_them", '',
      'await (async () => { const jobs = { ok: true, jobs: [{ done: false, status: "running", filePaths: ["qwen/Qwen/Q4/qwen-q4.gguf"], current_path: "qwen/Qwen/Q4/qwen-q4.gguf", current_idx: 0, file_bytes_done: 2 ** 30, file_bytes_total: 4 * 2 ** 30 }] }; '
-     'await boot(FILES(), { ok: true, freeGb: 120 }, { ok: true, checkedAt: 1786000000, repos: {}, prev: {}, watch: {} }, jobs); const first = tree().includes("1.00 GB / 4.00 GB"); '
+     'await boot(FILES(), { ok: true, freeGb: 120 }, { ok: true, checkedAt: 1786000000, repos: {}, prev: {}, watch: {} }, jobs); const first = tree().includes("1.00\u00a0GB / 4.00\u00a0GB"); '
      'await boot(FILES(), { ok: true, freeGb: 120 }, { ok: true, checkedAt: 1786000000, repos: {}, prev: {}, watch: {} }, jobs); '
-     'return [first, tree().includes("1.00 GB / 4.00 GB"), F().mdlFreshStamp.textContent]; })()',
+     'return [first, tree().includes("1.00\u00a0GB / 4.00\u00a0GB"), F().mdlFreshStamp.textContent]; })()',
      '[true,true,"downloading… 25%"]',
      'страница не помнит загрузки, а СПРАШИВАЕТ их: после перезагрузки те же полосы, и общий итог в строке отметки вместо времени сверки'),
     ("a_download_is_asked_about_by_one_timer_until_it_is_over", '',
@@ -423,7 +414,7 @@ PINS = [
        const jobs = (gb, done) => ({ ok: true, jobs: [{ done, status: done ? "done" : "running", filePaths: [path], current_path: path, current_idx: 0, file_bytes_done: gb * 2 ** 30, file_bytes_total: 4 * 2 ** 30 }] });
        await boot(FILES(), { ok: true, freeGb: 120 }, FRESH, jobs(1, false)); await boot(FILES(), { ok: true, freeGb: 120 }, FRESH, jobs(1, false)); const armed = timers.delays();
        globalThis.__fetchReply["/api/hf/download/jobs"] = jobs(3, false); await timers.ring();
-       const goes = [calls().map((c) => c.path), timers.delays(), F().mdlFreshStamp.textContent]; typeName("qwen"); goes.push(tree().includes("3.00 GB / 4.00 GB · 75%"), F().mdlFreshStamp.textContent); typeName("");
+       const goes = [calls().map((c) => c.path), timers.delays(), F().mdlFreshStamp.textContent]; typeName("qwen"); goes.push(tree().includes("3.00\u00a0GB / 4.00\u00a0GB · 75%"), F().mdlFreshStamp.textContent); typeName("");
        globalThis.__fetchReply["/api/hf/download/jobs"] = jobs(4, true); globalThis.__fetchCalls.length = 0; await timers.ring();
        return { armed, goes, over: [calls().map((c) => c.path), timers.delays(), tree().includes("data-dl-path")] }; })()""",
      json.dumps({"armed": [1200], "goes": [["/api/hf/download/jobs"], [1200], "downloading… 75%", True, "downloading… 75%"], "over": [["/api/hf/download/jobs"] + PAGE_READS, [], False]}),
@@ -449,7 +440,7 @@ PINS = [
      r"""await (async () => { const jobs = { ok: true, jobs: [{ done: false, status: "running", repo: "Gemma/gemma", filePaths: ["gemma/Gemma/Q4/gemma-q4.gguf"], current_path: "gemma/Gemma/Q4/gemma-q4.gguf", current_idx: 0, file_bytes_done: 2 ** 30, file_bytes_total: 4 * 2 ** 30 }] };
        await boot(FILES(), { ok: true, freeGb: 120 }, { ok: true, checkedAt: 0, repos: {}, watch: {} }, jobs); const h = tree(); const row = rowOf(h, "gemma-q4.gguf");
        return [row.startsWith('<div class="mdl-file mdl-file-incoming mdl-row" data-t="models-incoming-row" data-t-id="gemma/Gemma/Q4/gemma-q4.gguf" style="--lvl:3"'),
-         row.includes("1.00 GB / 4.00 GB · 25%"), row.includes(EN.mdlIncoming),
+         row.includes("1.00\u00a0GB / 4.00\u00a0GB · 25%"), row.includes(EN.mdlIncoming),
          [row.includes("data-del-path"), row.includes("data-staged-get"), row.includes("data-staged-prev"), row.includes("data-open")],
          h.includes('data-branch="gemma" open>'), h.includes('data-branch="gemma/Gemma" open>'), h.includes('data-branch="gemma/Gemma/Q4" open>'),
          row.includes('<span class="mdl-c-age"></span>'), branchOf(h, "gemma").includes("⟦download⟧ 1")]; })()""",
@@ -460,7 +451,7 @@ PINS = [
     ("a_model_already_here_gets_no_incoming_row", '',
      r"""await (async () => { const jobs = { ok: true, jobs: [{ done: false, status: "running", filePaths: ["qwen/Qwen/Q8/qwen-q8.gguf"], current_path: "qwen/Qwen/Q8/qwen-q8.gguf", current_idx: 0, file_bytes_done: 6 * 2 ** 30, file_bytes_total: 8 * 2 ** 30 }] };
        await boot(FILES(), { ok: true, freeGb: 120 }, { ok: true, checkedAt: 0, repos: {}, watch: {} }, jobs); const h = tree(); const row = rowOf(h, "qwen-q8.gguf");
-       return [h.includes("models-incoming-row"), row.includes("6.00 GB / 8.00 GB · 75%"), row.includes("data-del-path")]; })()""",
+       return [h.includes("models-incoming-row"), row.includes("6.00\u00a0GB / 8.00\u00a0GB · 75%"), row.includes("data-del-path")]; })()""",
      '[false,true,true]',
      "negative: файл уже на диске — отдельной «входящей» строки нет, он остаётся обычной строкой со своей полосой и чекбоксом (прежнее поведение не меняется)"),
     ("no_live_download_no_incoming_row", '',
@@ -496,14 +487,14 @@ PINS = [
        await boot(FILES(), { ok: true, freeGb: 120 }, { ok: true, checkedAt: 0, repos: {}, watch: {} }, jobs); const all = tree();
        const unused = filterOf("unused"); pressFilter("unused"); const filtered = tree().includes("models-incoming-row"); pressFilter("unused");
        place("lib-a"); const lib = tree().includes("models-incoming-row"); place("local"); const local = tree().includes("models-incoming-row"); place("all");
-       return [all.includes("models-incoming-row"), unused.includes('<span class="c warn">3 · 10.5 GB</span>'), filtered, lib, local]; })()""",
+       return [all.includes("models-incoming-row"), unused.includes('<span class="c warn">3 · 10.5\u00a0GB</span>'), filtered, lib, local]; })()""",
      '[true,true,false,false,true]',
      "входящая строка не считается «неиспользуемой» (счётчик диска прежний) и фильтр её не оставляет; она принадлежит этому диску, поэтому в библиотеке её нет, "
      "а на своём диске и в «всех моделях» есть"),
     ("an_incoming_file_waiting_its_turn_says_queued", '',
      r"""await (async () => { const jobs = { ok: true, jobs: [{ done: false, status: "running", filePaths: ["gemma/Gemma/Q4/gemma-q4.gguf", "gemma/Gemma/Q8/gemma-q8.gguf"], current_path: "gemma/Gemma/Q4/gemma-q4.gguf", current_idx: 0, file_bytes_done: 2 ** 30, file_bytes_total: 4 * 2 ** 30 }] };
        await boot(FILES(), { ok: true, freeGb: 120 }, { ok: true, checkedAt: 0, repos: {}, watch: {} }, jobs); const h = tree();
-       return [(h.match(/models-incoming-row/g) || []).length, rowOf(h, "gemma-q4.gguf").includes("1.00 GB / 4.00 GB · 25%"), rowOf(h, "gemma-q8.gguf").includes("queued"), branchOf(h, "gemma").includes("⟦download⟧ 2")]; })()""",
+       return [(h.match(/models-incoming-row/g) || []).length, rowOf(h, "gemma-q4.gguf").includes("1.00\u00a0GB / 4.00\u00a0GB · 25%"), rowOf(h, "gemma-q8.gguf").includes("queued"), branchOf(h, "gemma").includes("⟦download⟧ 2")]; })()""",
      '[2,true,true,true]',
      "задание из двух файлов: текущий показывает свои байты, ждущий очереди назван очередью, а не нулевым прогрессом; обе входящие строки на месте, ветка считает их (⬇ 2)"),
     ("an_interrupted_partial_is_not_an_incoming_row", '',
@@ -564,7 +555,7 @@ PINS = [
      r"""await (async () => { await boot(); const idle = [F().mdlUnused.textContent, F().mdlUnused.classList.has("warn")];
        await boot([{ path: "a/b/c/d.gguf", sizeBytes: 2 ** 30, ageDays: 1, referenced: true, referencedBy: ["x"], readBy: ["x"] }]);
        return [idle, F().mdlUnused.textContent, F().mdlUnused.classList.has("warn")]; })()""",
-     json.dumps([[en("mdlUnusedLine", n=3, size="10.5 GB"), True], EN["mdlUnusedNone"], False], ensure_ascii=False),
+     json.dumps([[en("mdlUnusedLine", n=3, size="10.5\u00a0GB"), True], EN["mdlUnusedNone"], False], ensure_ascii=False),
      "над деревом — одна строка про то, ради чего страница: сколько лежит без дела, предупреждающим тоном; "
      "ничего лишнего нет — обычным. Плиток с цифрами больше нет: свободное место и счёт каждого хранилища "
      "стоят на его собственной строке, а раньше тот же диск отвечал дважды разными словами"),
@@ -596,13 +587,13 @@ PINS = [
      "заодно — сколько семейств у каждого места (семейство — верхняя папка дерева; копия файла считается в обоих местах)"),
     ("tree_grouping_and_rollups", '',
      r"""await (async () => { await boot(); const h = tree(); return [h.includes('data-t="models-tree-group" data-t-id="qwen"'),
-       branchOf(h, "qwen").includes('<span class="mdl-name">qwen</span><a class="mdl-tree-hf" href="/hf?q=qwen" data-t="models-hf-open" data-t-id="qwen" title="Find this model on Hugging Face" aria-label="Find this model on Hugging Face">⟦hf⟧</a></span><span class="mdl-c-status"></span><span class="mdl-c-size here">12.0 GB</span><span class="mdl-c-size lib"><span class="mdl-dim">—</span></span><span class="mdl-c-age">3d</span>'),
-       branchOf(h, "qwen/Qwen/Q8").includes('<span class="mdl-c-size here">8.00 GB</span>'), branchOf(h, "qwen/Qwen/Q8").includes('<span class="mdl-c-age">3d</span>'),
+       branchOf(h, "qwen").includes('<span class="mdl-name">qwen</span><a class="mdl-tree-hf" href="/hf?q=qwen" data-t="models-hf-open" data-t-id="qwen" title="Find this model on Hugging Face" aria-label="Find this model on Hugging Face">⟦hf⟧</a></span><span class="mdl-c-status"></span><span class="mdl-c-size here">12.0\u00a0GB</span><span class="mdl-c-size lib"><span class="mdl-dim">—</span></span><span class="mdl-c-age">3d</span>'),
+       branchOf(h, "qwen/Qwen/Q8").includes('<span class="mdl-c-size here">8.00\u00a0GB</span>'), branchOf(h, "qwen/Qwen/Q8").includes('<span class="mdl-c-age">3d</span>'),
        h.includes('data-t-id="(root)"'), h.includes('mdl-name">·</span>'), (h.match(/<details/g) || []).length,
        h.startsWith('<div class="mdl-row mdl-head" data-t="models-tree-head">'), branchOf(h, "qwen/Qwen").includes('style="--lvl:1"'), rowOf(h, "qwen-q8.gguf").includes('style="--lvl:3"')]; })()""",
      '[true,true,true,true,true,true,10,true,true,true]',
      "дерево — колонками под заголовком: у модели объём здесь, прочерк в библиотеке и свежесть (самый свежий файл внутри); квант с двумя "
-     "десятичными до 10 GB; файл в корне — (root) с «·» уровнями; 3 модели × 3 уровня + 1; вложенность — отступ в колонке имени, а не сдвиг строки"),
+     "десятичными до 10\u00a0GB; файл в корне — (root) с «·» уровнями; 3 модели × 3 уровня + 1; вложенность — отступ в колонке имени, а не сдвиг строки"),
     ("branches_lead_to_hugging_face", '',
      r"""await (async () => { const files = [...FILES(), { path: "models--facebook--nllb/snap/x.gguf", sizeBytes: 5, ageDays: 1, referenced: false },
          { path: "gemma/default/Q4/g.gguf", sizeBytes: 5, ageDays: 1, referenced: false }]; await boot(files); const h = tree();
@@ -628,8 +619,8 @@ PINS = [
        used.includes('<span class="mdl-used" title="cell:22001">⟦used⟧ cell:22001</span>'),
        free.includes('aria-label="qwen/Qwen/Q8/qwen-q8.gguf" data-t="models-model-select" data-t-id="qwen/Qwen/Q8/qwen-q8.gguf" data-del-path="qwen/Qwen/Q8/qwen-q8.gguf" data-size="8589934592"'),
        (h.match(/data-del-path=/g) || []).length,
-       free.includes('<span class="mdl-c-size here">8.00 GB</span><span class="mdl-c-size lib"><span class="mdl-dim">—</span></span><span class="mdl-c-age">3d</span>'),
-       rowOf(h, "root.gguf").includes('<span class="mdl-c-size here">0.50 GB</span>')]; })()""",
+       free.includes('<span class="mdl-c-size here">8.00\u00a0GB</span><span class="mdl-c-size lib"><span class="mdl-dim">—</span></span><span class="mdl-c-age">3d</span>'),
+       rowOf(h, "root.gguf").includes('<span class="mdl-c-size here">0.50\u00a0GB</span>')]; })()""",
      '[true,true,true,4,true,true]',
      "строка файла: используемый — чекбокс с путём и ✓ с ячейками в колонке состояния (удаляется вместе со сборками, issue #271); неиспользуемый — чекбокс с путём (не именем) "
      "и размером; размер и возраст — в своих колонках"),
@@ -671,20 +662,20 @@ PINS = [
      "«моделей нет»; negative: модель есть и занята — строка говорит это как прежде"),
     ("refresh_not_ok_and_throw", '', 'await (async () => { globalThis.__fetchReply["/api/models/unused"] = { ok: false, error: "no such dir" }; for (const fn of docListeners.DOMContentLoaded) await fn(); await settle(); const a = [tree().includes("no such dir"), document.body.dataset.tState]; globalThis.__fetchReply["/api/models/unused"] = { __status: 500, error: "boom" }; for (const fn of docListeners.DOMContentLoaded) await fn(); await settle(); return [...a, tree().includes("boom"), document.body.dataset.tState]; })()',
      '[true,"error",true,"error"]', "negative: ok:false и исключение — текст в дереве и состояние error (страница честно говорит, что не загрузилась)"),
-    ("picked_counter", '', 'await (async () => { await boot(); globalThis.__boxes = [box("a", 2 ** 30, true), box("b", 3 * 2 ** 30, true), box("c", 2 ** 30, false)]; F().mdlTree.listeners.change[0](); return [F().mdlPicked.textContent, F().mdlDelete.disabled]; })()', '["2 · 4.00 GB",false]', "счётчик выбранного: число и объём отмеченных; кнопка удаления включена"),
-    ("select_all", '', 'await (async () => { await boot(); globalThis.__boxes = [box("a", 2 ** 30, false), box("b", 2 ** 30, false)]; F().mdlSelectAll.listeners.click[0](); return [globalThis.__boxes.every((b) => b.checked), F().mdlPicked.textContent]; })()', '[true,"2 · 2.00 GB"]', "«выбрать всё» отмечает все чекбоксы и пересчитывает"),
+    ("picked_counter", '', 'await (async () => { await boot(); globalThis.__boxes = [box("a", 2 ** 30, true), box("b", 3 * 2 ** 30, true), box("c", 2 ** 30, false)]; F().mdlTree.listeners.change[0](); return [F().mdlPicked.textContent, F().mdlDelete.disabled]; })()', '["2 · 4.00\u00a0GB",false]', "счётчик выбранного: число и объём отмеченных; кнопка удаления включена"),
+    ("select_all", '', 'await (async () => { await boot(); globalThis.__boxes = [box("a", 2 ** 30, false), box("b", 2 ** 30, false)]; F().mdlSelectAll.listeners.click[0](); return [globalThis.__boxes.every((b) => b.checked), F().mdlPicked.textContent]; })()', '[true,"2 · 2.00\u00a0GB"]', "«выбрать всё» отмечает все чекбоксы и пересчитывает"),
     ("delete_nothing_selected", '', 'await (async () => { await boot(); await F().mdlDelete.listeners.click[0](); return calls().length; })()', '0', "negative: ничего не выбрано — ни запроса"),
     ("delete_refused_by_confirm", '', 'await (async () => { await boot(); globalThis.__boxes = [box("a/b", 2 ** 30, true)]; globalThis.__stubReturns["dialogs.appConfirm"] = async () => false; await F().mdlDelete.listeners.click[0](); return calls().length; })()', '0', "negative: отказ подтверждения — ни запроса"),
     # The question, the request and what is said of it are model-deletion.js's (test_js_model_deletion.py): here is what the page gives it.
     ("delete_selected_posts_and_refreshes", 'globalThis.__fetchReply["/api/models/gc"] = GONE;', 'await (async () => { await boot(); globalThis.__boxes = [box("qwen/Qwen/Q8/qwen-q8.gguf", 8 * 2 ** 30, true), box("root.gguf", 1, false)]; await F().mdlDelete.listeners.click[0](); await settle(); const c = calls(); return [c[0].path, c[0].body, F().toast.textContent, c.slice(1).map((x) => x.path), F().mdlDelete.disabled]; })()',
-     json.dumps(["/api/models/gc", {"files": ["qwen/Qwen/Q8/qwen-q8.gguf"], "withCells": []}, "9 GB freed", PAGE_READS, False]), "удаление: POST только отмеченных путей (сборок, которые их указывают, нет — список пуст), тост, перечитывание, кнопка снова включена"),
+     json.dumps(["/api/models/gc", {"files": ["qwen/Qwen/Q8/qwen-q8.gguf"], "withCells": []}, "9\u00a0GB freed", PAGE_READS, False]), "удаление: POST только отмеченных путей (сборок, которые их указывают, нет — список пуст), тост, перечитывание, кнопка снова включена"),
     ("delete_referenced_takes_its_assemblies", 'globalThis.__fetchReply["/api/pools/replacements"] = {models:[]}; globalThis.__fetchReply["/api/models/gc"] = { ...GONE, cells: [{ cellId: "c1", hostId: "box" }] };',
      r"""await (async () => { const files = [...FILES(), { path: "parked/P/Q4/p.gguf", sizeBytes: 2 ** 30, ageDays: 5, referenced: true, referencedBy: ["cell:22002"], readBy: [] }];
        await boot(files, undefined, undefined, undefined, {assemblies: {"cell:22001":"Rose","cell:22002":"Lily"}}); const asked = []; globalThis.__stubReturns["dialogs.appConfirm"] = async (words) => { asked.push(words.split("\n")); return true; };
        globalThis.__boxes = [box("qwen/Qwen/Q4/qwen-q4.gguf", 4 * 2 ** 30, true), box("parked/P/Q4/p.gguf", 2 ** 30, true), box("gone/from/the/list.gguf", 2 ** 30, true)]; await F().mdlDelete.listeners.click[0](); await settle();
        return [calls()[0].body, calls()[1].body, asked, F().toast.textContent]; })()""",
      json.dumps([{"cellIds": ["22001", "22002"], "files": SELECTED_FILES}, {"files": SELECTED_FILES, "withCells": ["cell:22001", "cell:22002"]},
-                 [["Delete 3 model files from the disk? This cannot be undone. (6.00 GB)", f"{EN['gcConfirmCells'].replace('{names}', 'Rose and Lily')} {EN['gcConfirmCellsRunning']}"]],
+                 [["Delete 3 model files from the disk? This cannot be undone. (6.00\u00a0GB)", f"{EN['gcConfirmCells'].replace('{names}', 'Rose and Lily')} {EN['gcConfirmCellsRunning']}"]],
                  f"{EN['gcFreed'].replace('{gb}', '9')} · {EN['gcCellsDeleted'].replace('{count}', '1')}"], ensure_ascii=False),
      "удаление используемых файлов (issue #271): вопрос и запрос называют сборки, которые указывает список страницы; строка, которой в списке уже нет, идёт путём и размером отметки; "
      "один тост и про место, и про сборки"),
@@ -701,9 +692,9 @@ PINS = [
        await boot([...FILES(), folder]); const tick = (path) => ({ checked: true, dataset: { delPath: path, size: String(5 * 2 ** 30), kind: "safetensors" } }), file = box("qwen/Qwen/Q8/qwen-q8.gguf", 8 * 2 ** 30, true);
        for (const boxes of [[tick(folder.path)], [file, tick(folder.path)], [tick("gone/from/list")]]) { globalThis.__boxes = boxes; await F().mdlDelete.listeners.click[0](); await settle(); }
        return [asked, calls().filter((c) => c.path === "/api/models/gc").length]; })()""",
-     json.dumps([[["Delete the folder “birch/acme/BF16” from the disk? It holds 14 files. This cannot be undone. (5.00 GB)"],
-                  ["Delete 1 model file and 1 folder from the disk? This cannot be undone. (13.0 GB)", "The folder holds 14 files."],
-                  ["Delete the folder “gone/from/list” from the disk? This cannot be undone. (5.00 GB)"]], 0], ensure_ascii=False),
+     json.dumps([[["Delete the folder “birch/acme/BF16” from the disk? It holds 14 files. This cannot be undone. (5.00\u00a0GB)"],
+                  ["Delete 1 model file and 1 folder from the disk? This cannot be undone. (13.0\u00a0GB)", "The folder holds 14 files."],
+                  ["Delete the folder “gone/from/list” from the disk? This cannot be undone. (5.00\u00a0GB)"]], 0], ensure_ascii=False),
      "папку вопрос называет папкой, с числом её файлов из списка страницы (#787), и рядом с файлом тоже; строки отмеченной папки в списке уже нет — она всё равно папка, а числа никто не говорит"),
     ("confirm_wiring", '', 'await (async () => { await boot(); let settled = []; globalThis.__stubReturns["dialogs.settleAppConfirm"] = (ok) => settled.push(ok); F().confirmCancel.listeners.click[0](); F().confirmOverlay.listeners.click[0]({ target: { id: "confirmOverlay" } }); F().confirmOverlay.listeners.click[0]({ target: { id: "inner" } }); let ran = 0; st.ui.pendingConfirm = () => ran++; F().confirmDelete.listeners.click[0](); return [settled, ran]; })()', '[[false,false],1]', "проводка общего confirm: отмена и клик по подложке оседают false, клик внутри — нет; кнопка подтверждения зовёт pendingConfirm"),
     ("stores_panel_gets_its_place", 'globalThis.__stubReturns["model-stores.mountStores"] = (root) => { globalThis.__mountedInto = root; return { render() {}, refresh() {}, holds() {}, stores: [] }; };',
@@ -777,7 +768,7 @@ PINS = [
      "строка библиотеки тоже переносится: её ⇢ несёт хранилище как «откуда» — обратно на этот диск или в другую библиотеку; пока файл едет, на строке та же полоса, и ⇢ нет; папка-модель в библиотеке — такая же строка с 📁, и её ⇢ несёт вид: она вернётся целиком"),
     ("a_note_from_a_finished_move_sits_on_the_row",
      'globalThis.__stubReturns["model-moves.mountMoves"] = () => tracker({ stayedHtml: (p) => (p === "llama/Meta/Q4/l-q4.gguf" ? "<i data-note></i>" : "") });',
-     r"""await (async () => { await boot(); const h = tree(); return [rowOf(h, "l-q4.gguf").includes('<i data-note></i></span><span class="mdl-c-size here">2.00 GB</span>'), h.includes('data-del-path="llama/Meta/Q4/l-q4.gguf"'), (h.match(/data-note/g) || []).length]; })()""",
+     r"""await (async () => { await boot(); const h = tree(); return [rowOf(h, "l-q4.gguf").includes('<i data-note></i></span><span class="mdl-c-size here">2.00\u00a0GB</span>'), h.includes('data-del-path="llama/Meta/Q4/l-q4.gguf"'), (h.match(/data-note/g) || []).length]; })()""",
      '[true,true,1]',
      "пометка законченного переноса стоит в колонке состояния строки своего файла, перед размерами; чекбокс остаётся — файл здесь, с ним можно работать"),
     ("a_folded_branch_carries_its_progress",
@@ -838,16 +829,16 @@ PINS = [
        rowOf(h, "qwen-q5.gguf"),
        h.includes('data-t="models-library-file" data-t-id="moved/X/Q4/x.gguf"'), h.includes('data-del-path="qwen/Qwen/Q5/qwen-q5.gguf"'),
        rowOf(h, "qwen-q8.gguf").includes('<span class="mdl-c-status"><span class="mdl-lib" title="Also in the library NAS">⟦library⟧</span>'),
-       rowOf(h, "qwen-q8.gguf").includes('<span class="mdl-c-size here">8.00 GB</span><span class="mdl-c-size lib">8.00 GB</span>'),
-       branchOf(h, "qwen").includes('<span class="mdl-c-size here">12.0 GB</span><span class="mdl-c-size lib">13.0 GB</span>'),
-       branchOf(h, "moved").includes('<span class="mdl-c-size here"><span class="mdl-dim">—</span></span><span class="mdl-c-size lib">2.00 GB</span>'),
+       rowOf(h, "qwen-q8.gguf").includes('<span class="mdl-c-size here">8.00\u00a0GB</span><span class="mdl-c-size lib">8.00\u00a0GB</span>'),
+       branchOf(h, "qwen").includes('<span class="mdl-c-size here">12.0\u00a0GB</span><span class="mdl-c-size lib">13.0\u00a0GB</span>'),
+       branchOf(h, "moved").includes('<span class="mdl-c-size here"><span class="mdl-dim">—</span></span><span class="mdl-c-size lib">2.00\u00a0GB</span>'),
        h.includes('data-t="models-library-file" data-t-id="qwen/Qwen/Q8/qwen-q8.gguf"'), (h.match(/data-del-path=/g) || []).length,
        F().mdlUnused.textContent, h.includes("…and")]; })()""",
-     json.dumps([ROW_Q5_LIB, True, False, True, True, True, True, False, 4, en("mdlUnusedLine", n=3, size="10.5 GB"), False],
+     json.dumps([ROW_Q5_LIB, True, False, True, True, True, True, False, 4, en("mdlUnusedLine", n=3, size="10.5\u00a0GB"), False],
                 ensure_ascii=False),
      "файлы библиотеки — в дереве на своих местах: 📚 с именем библиотеки в колонке состояния и пустое место вместо чекбокса (на этом диске их нет ни для удаления, ни для переноса); "
      "файл, который есть и здесь, и в библиотеке, остаётся строкой диска с 📚, и его байты стоят в ОБЕИХ колонках — они и там, и там; "
-     "у ветки то же: здесь — что держит этот диск, в библиотеке — что держит библиотека; прочерк вместо «0.00 GB»; строка «не используются» считает только этот диск"),
+     "у ветки то же: здесь — что держит этот диск, в библиотеке — что держит библиотека; прочерк вместо «0.00\u00a0GB»; строка «не используются» считает только этот диск"),
     ("a_library_file_names_why_its_tensors_were_not_checked",
      'globalThis.__fetchReply["/api/model-stores/files"] = { ok: true, libraries: [{ id: "lib-a", name: "NAS", state: "ok", more: 0, files: ['
      '{ path: "qwen/Qwen/Q5/qwen-q5.gguf", size: 5 * 2 ** 30, ageDays: 20, unchecked: "unread" }, '
@@ -880,11 +871,11 @@ PINS = [
        place("lib-a"); const lib = tree(); const libOne = F().mdlTree.classList.has("one");
        place("all"); const back = [tree() === all, F().mdlTree.classList.has("one")];
        const order = [all.indexOf('data-branch="qwen"') < all.indexOf('data-branch="moved"'), lib.indexOf('data-branch="moved"') < lib.indexOf('data-branch="qwen"'),
-                      rowOf(all, "qwen-q5.gguf").includes('<span class="mdl-c-size lib">11.0 GB</span>'), rowOf(lib, "qwen-q5.gguf").includes('<span class="mdl-c-size lib">5.00 GB</span>')];
+                      rowOf(all, "qwen-q5.gguf").includes('<span class="mdl-c-size lib">11.0\u00a0GB</span>'), rowOf(lib, "qwen-q5.gguf").includes('<span class="mdl-c-size lib">5.00\u00a0GB</span>')];
        return [...order, all.includes(`⟦library⟧ ${EN.mdlColLibrary}`), all.includes("⟦library⟧ Archive: …and 2 more"),
                local.includes("models-library-file"), (local.match(/data-del-path=/g) || []).length, localOne, local.includes(`⟦home⟧ ${EN.mdlColSize}</span>`),
                lib.includes('data-t-id="qwen/Qwen/Q5/qwen-q5.gguf"'), lib.includes(">l-q4.gguf</code>"), lib.includes(">old.gguf</code>"),
-               rowOf(lib, "qwen-q8.gguf").includes('<span class="mdl-c-size lib">8.00 GB</span><span class="mdl-c-age">'), libOne, lib.includes(`⟦library⟧ ${EN.mdlColSize}</span>`),
+               rowOf(lib, "qwen-q8.gguf").includes('<span class="mdl-c-size lib">8.00\u00a0GB</span><span class="mdl-c-age">'), libOne, lib.includes(`⟦library⟧ ${EN.mdlColSize}</span>`),
                lib.includes("Archive: …and"), ...back, calls().length - reads]; })()""",
      '[true,true,true,true,true,true,false,4,true,true,true,false,false,true,true,true,false,true,false,0]',
      "выбранное место — это список его файлов: свой диск — только файлы этого диска (без строк библиотеки) с одной колонкой «🏠 Размер»; "
@@ -897,9 +888,9 @@ PINS = [
      r"""await (async () => { await boot(FILES(), { ok: true, freeGb: 120 }, { ok: true, checkedAt: 1786000000, repos: { r: { files: { "qwen/Qwen/Q8/qwen-q8.gguf": { state: "size" } } } }, prev: {}, watch: {} });
        const all = ["moving", "unused", "used", "newer"].map(filterOf);
        place("lib-a"); const lib = ["moving", "unused", "used", "newer"].map(filterOf);
-       return [all[0].includes('<span class="c mv">1</span>'), all[1].includes('<span class="c warn">3 · 10.5 GB</span>'), all[2].includes('<span class="c">1</span>'), all[3].includes('<span class="c">1</span>'),
+       return [all[0].includes('<span class="c mv">1</span>'), all[1].includes('<span class="c warn">3 · 10.5\u00a0GB</span>'), all[2].includes('<span class="c">1</span>'), all[3].includes('<span class="c">1</span>'),
                all.map((b) => b.includes("disabled")), all[1].includes(`<span>${EN.mdlFilterUnused}</span>`),
-               lib[0].includes("disabled"), lib[1].includes('<span class="c warn">1 · 8.00 GB</span>'), lib[2].includes("disabled"), lib[3].includes('<span class="c">1</span>')]; })()""",
+               lib[0].includes("disabled"), lib[1].includes('<span class="c warn">1 · 8.00\u00a0GB</span>'), lib[2].includes("disabled"), lib[3].includes('<span class="c">1</span>')]; })()""",
      '[true,true,true,true,[false,false,false,false],true,true,true,true,true]',
      "число у фильтра — длина списка, который он даст, в ЭТОМ месте: в пути, не используются (с объёмом), используются ячейками, новее на HF; "
      "negative: в библиотеке «не используются» — это только копии файлов этого диска, а фильтр без единого файла выключен"),
@@ -949,9 +940,9 @@ PINS = [
      r"""await (async () => { await boot(); const all = [F().mdlUnused.textContent, F().mdlSelectAll.hidden];
        place("lib-a"); const lib = [F().mdlUnused.textContent, F().mdlUnused.classList.has("warn"), F().mdlSelectAll.hidden];
        return [...all, ...lib]; })()""",
-     json.dumps([en("mdlUnusedLine", n=3, size="10.5 GB"), False, en("mdlUnusedLine", n=1, size="8.00 GB"), True, False], ensure_ascii=False),
-     "строка «не используются» — это счёт фильтра «Не используются» в том же месте и теми же словами (раньше рядом стояли «159.9 GB» сервера "
-     "и «160 GB» фильтра): в библиотеке это копии этого диска, которые никто не использует"),
+     json.dumps([en("mdlUnusedLine", n=3, size="10.5\u00a0GB"), False, en("mdlUnusedLine", n=1, size="8.00\u00a0GB"), True, False], ensure_ascii=False),
+     "строка «не используются» — это счёт фильтра «Не используются» в том же месте и теми же словами (раньше рядом стояли «159.9\u00a0GB» сервера "
+     "и «160\u00a0GB» фильтра): в библиотеке это копии этого диска, которые никто не использует"),
     ("the_moves_line_shows_what_is_on_its_way",
      'panel("lib-a"); globalThis.__fetchReply["/api/model-stores/files"] = LIBS(); '
      'globalThis.__stubReturns["model-moves.mountMoves"] = (opts) => { globalThis.__movesOpts = opts; return tracker({ onWay: (p) => (p === "llama/Meta/Q4/l-q4.gguf" ? { job: {}, row: {} } : null) }); };',
@@ -1221,7 +1212,7 @@ PINS = [
                calls().slice(2).map((c) => c.path), text[0], text[3], globalThis.__prompt.value, globalThis.__prompt.select]; })()""",
      json.dumps([1, [["/api/model-stores/copies?path=llama%2FMeta%2FQ4", None], ["/api/model-stores/move", {"files": ["llama/Meta/Q4"], "from": "local", "to": "local", "as": "llama/Meta/Q4_K_M"}]],
                  {"ok": True}, 1, [p if p != "/api/model-stores/files" else "/api/model-stores/files?force=1" for p in PAGE_READS],
-                 en("mdlRenameFolder", place="local", n=1, size="2.00 GB"), en("mdlRenameCells", names="box:c22002"), "llama/Meta/Q4", [11, 13]],
+                 en("mdlRenameFolder", place="local", n=1, size="2.00\u00a0GB"), en("mdlRenameCells", names="box:c22002"), "llama/Meta/Q4", [11, 13]],
                 ensure_ascii=False),
      "✎ на ветке: клик спрашивает, а не сворачивает её; окно знает, что там лежит (по ответам страницы: файл, его вес) и какие сборки последуют "
      "(referencedBy строк), спрашивает копии машин узким чтением `/api/model-stores/copies` (не картинкой доски — issue #240); кнопка окна шлёт переименование этого места в это же место с новым путём; "
@@ -1245,7 +1236,7 @@ PINS = [
         const tip = (path) => { const m = new RegExp(`data-t="models-shelf-copy" data-t-id="${path}" title="([^"]*)"`).exec(h); return m ? m[1] : ""; };
         return [row("qwen/Qwen/Q8/qwen-q8.gguf").includes("mdl-shelf"), row("qwen/Qwen/Q8/qwen-q8.gguf").includes("Sirius"),
                 row("llama/Meta/Q4/l-q4.gguf").includes("mdl-shelf"), row("root.gguf").includes("mdl-shelf--doubt"),
-                tip("qwen/Qwen/Q8/qwen-q8.gguf").includes("/mnt/nvme/qwen/Qwen/Q8"), tip("qwen/Qwen/Q8/qwen-q8.gguf").includes("500 GB")]; })()""",
+                tip("qwen/Qwen/Q8/qwen-q8.gguf").includes("/mnt/nvme/qwen/Qwen/Q8"), tip("qwen/Qwen/Q8/qwen-q8.gguf").includes("500\u00a0GB")]; })()""",
      "[true,true,false,true,true,true]",
      "строка дерева носит слово машин, что держат его копию: имя машины, её папка и вес в подсказке; файла, о котором "
      "сказали «больше, чем назвала», — серый знак сомнения; файлу, про который машины промолчали, — никакого знака"),

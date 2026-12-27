@@ -81,7 +81,7 @@ const FILE = "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf (1/2)";
   const MIB = 2 ** 20;
   const fast = ModelCopy.said(9 * GB, 78 * GB, 112 * MIB);
   const words = ModelCopy.line(fast, "x.gguf");
-  pin(words === "x.gguf · 9.0/78.0 GB · 12% · 112 MB/s · ~11 min left",
+  pin(words === "x.gguf · 9.0/78.0 GB · 12% · 112\u00a0MB/s · ~11\u00a0min left",
     "the copy's line says how fast the scout copies and how long the rest of the WHOLE model takes at that pace: 69 GB at 112 MB/s, ~11 min");
   pin(StartStrip.words(fast, FILE, NAME).endsWith(words.slice("x.gguf".length)), "the strip says the same pace, word for word");
   const none = [ModelCopy.said(9 * GB, 78 * GB), ModelCopy.said(9 * GB, 78 * GB, null), ModelCopy.said(9 * GB, 78 * GB, 0),
@@ -91,9 +91,9 @@ const FILE = "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf (1/2)";
   pin([null, undefined, 0, -5, NaN, Infinity, "fast"].every((v) => ModelCopy.said(1, 2, v).rate === null) && ModelCopy.said(1, 2, 7).rate === 7,
     "a pace not measured is null on the copy, not a number: none, 0, negative, NaN, infinity, a word; a measured one is kept");
   const noTotal = ModelCopy.line(ModelCopy.said(1.5 * GB, 0, 50 * MIB), "x.gguf");
-  pin(noTotal === "x.gguf · 1.5 GB · 50 MB/s", "a copy that does not know its total says what it has, its speed and no time left");
+  pin(noTotal === "x.gguf · 1.5 GB · 50\u00a0MB/s", "a copy that does not know its total says what it has, its speed and no time left");
   const of = ModelCopy.of({ downloadedBytes: 2 * GB, totalBytes: 8 * GB, downloadingFile: "m.gguf", downloadBytesPerSec: 2 * GB });
-  pin(of.rate === 2 * GB && ModelCopy.line(of, "m.gguf").includes(" · 2.0 GB/s · "),
+  pin(of.rate === 2 * GB && ModelCopy.line(of, "m.gguf").includes(" · 2.0\u00a0GB/s · "),
     "the scout's downloadBytesPerSec reaches the copy (ModelCopy.of), and a fast copy is said in GB/s");
 }
 
@@ -103,13 +103,13 @@ const FILE = "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf (1/2)";
   const MIB = 2 ** 20;
   const cell = (extra) => ({ slotConfig: {}, ...extra });
   const loading = cell({ readBytes: 12 * GB, modelBytes: 42 * GB, readBytesPerSec: 480 * MIB });
-  pin(ModelLoad.words(loading, "warming") === "loading model into VRAM… · 12.0/42.0 GB · 29% · 480 MB/s · ~2 min left",
+  pin(ModelLoad.words(loading, "warming") === "loading model into VRAM… · 12.0/42.0 GB · 29% · 480\u00a0MB/s · ~2\u00a0min left",
     "a cell loading its weights says how far (12 of 42 GB, the share), how fast, and how long the rest takes — the copy's own words");
   pin(ModelLoad.words(cell({ readBytes: 50e6, modelBytes: 42 * GB }), "warming") === "loading model into VRAM…",
     "negative: a few megabytes that do not move (a mapped model already in memory, its libraries read) say no figures — not a load stuck at 0 %");
   pin(ModelLoad.words(cell({ readBytes: 41 * GB, modelBytes: 42 * GB }), "warming") === "loading model into VRAM… · 41.0/42.0 GB · 98%",
     "a reading that stopped near the whole (the context is made after the weights) keeps its figures, without a speed");
-  pin(ModelLoad.words(cell({ readBytes: 3 * GB, readBytesPerSec: GB }), "starting") === "starting · 3.0 GB · 1.0 GB/s",
+  pin(ModelLoad.words(cell({ readBytes: 3 * GB, readBytesPerSec: GB }), "starting") === "starting · 3.0 GB · 1.0\u00a0GB/s",
     "a weight not measured (a cell adopted after a restart): what it read and how fast, no share and no time left");
   pin(ModelLoad.now(cell({ readBytes: 45 * GB, modelBytes: 42 * GB, readBytesPerSec: MIB })).done === 42 * GB
       && ModelLoad.now(cell({ readBytes: 45 * GB, modelBytes: 42 * GB, readBytesPerSec: MIB })).pct === 100,

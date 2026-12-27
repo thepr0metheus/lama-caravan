@@ -258,11 +258,11 @@ calm = true;
 out.calm = [press(1), key("ArrowRight")[2]];
 """ + emit("out")
 
-SAID = {"mixed": [("UD IQ1_S 8,3", "UD-IQ1_S · 8,3 ГиБ · 0,5 бит · не первый выбор · нет на машине · Zeta-UD-IQ1_S.gguf"),
-                  ("Q4_K_M 17,3", "Q4_K_M · 17,3 ГиБ · 4,5 бит · обычный баланс · на машине · Zeta-Q4_K_M.gguf"),
-                  ("Q5_K_M 20,3", "Q5_K_M · 20,3 ГиБ · 5,3 бит · хороший · на машине · Zeta-Q5_K_M.gguf"),
-                  ("Q8_0 30,3", "Q8_0 · 30,3 ГиБ · 8 бит · почти без потерь · нет на машине · Zeta-Q8_0.gguf"),
-                  ("BF16 56,9", "BF16 · 56,9 ГиБ · 16 бит · эталон · нет на машине · Zeta-BF16.gguf")]}
+SAID = {"mixed": [("UD IQ1_S 8,3", "UD-IQ1_S · 8,3\u00a0ГиБ · 0,5 бита · не первый выбор · нет на машине · Zeta-UD-IQ1_S.gguf"),
+                  ("Q4_K_M 17,3", "Q4_K_M · 17,3\u00a0ГиБ · 4,5 бита · обычный баланс · на машине · Zeta-Q4_K_M.gguf"),
+                  ("Q5_K_M 20,3", "Q5_K_M · 20,3\u00a0ГиБ · 5,3 бита · хороший · на машине · Zeta-Q5_K_M.gguf"),
+                  ("Q8_0 30,3", "Q8_0 · 30,3\u00a0ГиБ · 8 бит · почти без потерь · нет на машине · Zeta-Q8_0.gguf"),
+                  ("BF16 56,9", "BF16 · 56,9\u00a0ГиБ · 16 бит · эталон · нет на машине · Zeta-BF16.gguf")]}
 
 
 class Bars:
@@ -374,7 +374,7 @@ class Bars:
         heights = [line["style"] for line in self.rows["mixed"].all("launch-quant-line")]
         assert heights == ["bottom:65.5%", "bottom:86.8%"], heights
         assert [line.says for line in self.rows["mixed"].all("launch-quant-line")] == ["RTX 3090 · 24,0 ГиБ", "RTX 5090 · 31,8 ГиБ"], self.rows["mixed"].all("launch-quant-line")
-        assert [line["title"] for line in self.rows["mixed"].all("launch-quant-line")] == ["RTX 3090 · 24,0 ГиБ", "RTX 5090 · 31,8 ГиБ"], "words with no room are in the hover"
+        assert [line["title"] for line in self.rows["mixed"].all("launch-quant-line")] == ["RTX 3090 · 24,0\u00a0ГиБ", "RTX 5090 · 31,8\u00a0ГиБ"], "words with no room are in the hover"
 
     def markup(self):
         """A file's name and a card's are words, never markup."""

@@ -107,6 +107,8 @@ PINS = [
     ("reveal_absent_field_is_false", '', '(() => { const ok = m.revealField("", "CTX_SIZE"); return [ok, activeTab() === tabOf("CTX_SIZE")]; })()', '[false,true]',
      "negative: поля нет в редакторе — false, но вкладка всё же переключена (as-is)"),
     ("search_ranks_name_prefix_first", '', '(() => search("thr").hits)()', '["THREADS"]', "поиск по началу имени"),
+    ("search_finds_a_unit_after_a_typed_space", 'globalThis.__fields.LAZY_MODE = mkEl("select"); st.state.fields = [...FIELDS, "LAZY_MODE"];', '(() => [search("4 GiB").hits, search("5 GiB").hits])()',
+     '[["LAZY_MODE"],[]]', "#787: между числом и единицей в справке неразрывный пробел, человек набирает обычный; negative: другого числа в справке нет"),
     ("search_exact_flag_beats_partial", '', '(() => [search("-ngl").hits, search("gpu").hits, search("--threads").hits])()', '[["N_GPU_LAYERS"],["N_GPU_LAYERS"],["THREADS"]]', "поиск по флагу: точный и частичный; имя содержит"),
     ("search_exact_flag_first_partial_second", '', '(() => [search("-n").hits, (h => [h[0], h.length >= 2])(search("t").hits)])()', '[["N_PREDICT","N_GPU_LAYERS"],["THREADS",true]]', "точный флаг (-n у N_PREDICT) выше частичного (-ngl содержит -n); однобуквенный -t — THREADS первым"),
     ("search_ignores_server_only_fields", '', '(() => search("ctx").hits)()', '[]', "поле есть у сервера, но инпута в редакторе нет — не ищется"),

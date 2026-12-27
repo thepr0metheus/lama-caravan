@@ -243,7 +243,7 @@ PINS = [
         return { load, runs, turns, box: s.box(), state: s.state(), clear: s.words("cell-chat-clear"), refreshed: s.refreshed > asked, order: s.order() }; })''',
      json.dumps({"ru": {"load": ["Модель встаёт на карту · сообщение ждёт 25 с Отменить Загрузка на GPU 1 · 0:12 из ≈25 с загрузка ≈25 с", "Модель встаёт на карту", True],
                         "runs": [None, "2+2?", "2+2? Модель отвечает…", "busy"],
-                        "turns": ["2+2?", "Hello! I am Qwen3.8. ждало очереди 38 с · токенов: 31 · генерация 96.4 t/s · чтение 300.0 t/s · 0.6 с"],
+                        "turns": ["2+2?", "Hello! I am Qwen3.8. ждало очереди 38 с · токенов: 31 · генерация 96.4 ток/с · чтение 300.0 ток/с · 0.6 с"],
                         "box": {"value": "", "shut": False}, "state": "idle", "clear": "Очистить разговор", "refreshed": True,
                         "order": ["cw-lead", "cw-chat-turns", "cell-chat-draft", "cw-chat-foot"]},
                  "en": {"load": ["The model is coming onto the card · the message has waited 25 s Cancel Loading on GPU 1 · 0:12 of ≈25 s loading ≈25 s", "The model is coming onto the card", True],

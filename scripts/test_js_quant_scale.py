@@ -29,21 +29,21 @@ QUIET, C = {"name": "RTX 4090", "gib": None}, {"name": "RTX 6000", "gib": 48}
 #: the card named above the chart, the sizes of the files that are cut.
 CASES = {
     # The mock-up's fillings.
-    "two lines": ([10, 20, 33.5, [57, True]], [A, B], ["RTX 3090 · 24,0 ГиБ", "RTX 5090 · 31,8 ГиБ"], "", [57]),
-    "the sum too": ([14.6, 30, 46, 84.8], [A, B], ["RTX 3090 · 24,0 ГиБ", "RTX 5090 · 31,8 ГиБ", "обе карты · 55,8 ГиБ"], "", []),
-    "all above the sum": ([140.1, 268.2, 304], [A, B], ["обе карты · 55,8 ГиБ"], "", []),
-    "none fits": ([3.2, 4.7, 8], [A, B], [], "RTX 3090 · 24,0 ГиБ, выше графика", []),
+    "two lines": ([10, 20, 33.5, [57, True]], [A, B], ["RTX 3090 · 24,0\u00a0ГиБ", "RTX 5090 · 31,8\u00a0ГиБ"], "", [57]),
+    "the sum too": ([14.6, 30, 46, 84.8], [A, B], ["RTX 3090 · 24,0\u00a0ГиБ", "RTX 5090 · 31,8\u00a0ГиБ", "обе карты · 55,8\u00a0ГиБ"], "", []),
+    "all above the sum": ([140.1, 268.2, 304], [A, B], ["обе карты · 55,8\u00a0ГиБ"], "", []),
+    "none fits": ([3.2, 4.7, 8], [A, B], [], "RTX 3090 · 24,0\u00a0ГиБ, выше графика", []),
     # One of the cards is low enough, the other is not.
-    "one line": ([10, 16], [A, B], ["RTX 3090 · 24,0 ГиБ"], "", []),
+    "one line": ([10, 16], [A, B], ["RTX 3090 · 24,0\u00a0ГиБ"], "", []),
     # The edges of the two rules: 24 / 1.7 = 14.118, 55.8 / 1.25 = 44.64.
-    "just reaches": ([14.12], [A, B], ["RTX 3090 · 24,0 ГиБ"], "", []),
-    "just short": ([14.11], [A, B], [], "RTX 3090 · 24,0 ГиБ, выше графика", []),
-    "the sum just reaches": ([20, 44.64], [A, B], ["RTX 3090 · 24,0 ГиБ", "RTX 5090 · 31,8 ГиБ", "обе карты · 55,8 ГиБ"], "", []),
-    "the sum just short": ([20, 44.63], [A, B], ["RTX 3090 · 24,0 ГиБ", "RTX 5090 · 31,8 ГиБ"], "", []),
+    "just reaches": ([14.12], [A, B], ["RTX 3090 · 24,0\u00a0ГиБ"], "", []),
+    "just short": ([14.11], [A, B], [], "RTX 3090 · 24,0\u00a0ГиБ, выше графика", []),
+    "the sum just reaches": ([20, 44.64], [A, B], ["RTX 3090 · 24,0\u00a0ГиБ", "RTX 5090 · 31,8\u00a0ГиБ", "обе карты · 55,8\u00a0ГиБ"], "", []),
+    "the sum just short": ([20, 44.63], [A, B], ["RTX 3090 · 24,0\u00a0ГиБ", "RTX 5090 · 31,8\u00a0ГиБ"], "", []),
     # Lines under the smallest file: the highest of them alone.
-    "two under": ([33, 40], [A, B], ["RTX 5090 · 31,8 ГиБ"], "", []),
-    "one under": ([25, 40], [A, B], ["RTX 3090 · 24,0 ГиБ", "RTX 5090 · 31,8 ГиБ"], "", []),
-    "a line at the smallest": ([24, 40], [A, B], ["RTX 3090 · 24,0 ГиБ", "RTX 5090 · 31,8 ГиБ"], "", []),
+    "two under": ([33, 40], [A, B], ["RTX 5090 · 31,8\u00a0ГиБ"], "", []),
+    "one under": ([25, 40], [A, B], ["RTX 3090 · 24,0\u00a0ГиБ", "RTX 5090 · 31,8\u00a0ГиБ"], "", []),
+    "a line at the smallest": ([24, 40], [A, B], ["RTX 3090 · 24,0\u00a0ГиБ", "RTX 5090 · 31,8\u00a0ГиБ"], "", []),
     # What is cut: the largest alone, of full precision alone, more than 1.4 times the next.
     "a cut reference": ([8, 10, [30, True]], [], [], "", [30]),
     "not cut at 1.4": ([10, [14, True]], [], [], "", []),
@@ -51,17 +51,17 @@ CASES = {
     "a file alone": ([[60, True]], [], [], "", []),
     "two references": ([10, [20, True], [40, True]], [], [], "", [40]),
     # A line lifts the chart: the reference goes under its top and is drawn as it is.
-    "a line above it": ([10, [15, True]], [{"name": "RTX 2080", "gib": 18}], ["RTX 2080 · 18,0 ГиБ"], "", []),
+    "a line above it": ([10, [15, True]], [{"name": "RTX 2080", "gib": 18}], ["RTX 2080 · 18,0\u00a0ГиБ"], "", []),
     # The machine's cards.
     "no cards": ([10, 20], [], [], "", []),
-    "one card": ([20, 40], [A], ["RTX 3090 · 24,0 ГиБ"], "", []),
-    "one card says nothing": ([20, 60], [A, QUIET], ["RTX 3090 · 24,0 ГиБ"], "", []),
+    "one card": ([20, 40], [A], ["RTX 3090 · 24,0\u00a0ГиБ"], "", []),
+    "one card says nothing": ([20, 60], [A, QUIET], ["RTX 3090 · 24,0\u00a0ГиБ"], "", []),
     "no card says anything": ([20, 60], [QUIET], [], "", []),
-    "two equal": ([20, 60], [A, A], ["2 × RTX 3090 · 24,0 ГиБ", "обе карты · 48,0 ГиБ"], "", []),
-    "two equal, small files": ([3, 5], [A, A], [], "2 × RTX 3090 · 24,0 ГиБ, выше графика", []),
-    "three": ([20, 90], [A, B, C], ["RTX 3090 · 24,0 ГиБ", "RTX 5090 · 31,8 ГиБ", "RTX 6000 · 48,0 ГиБ", "все карты · 103,8 ГиБ"], "", []),
-    "three, two equal": ([20, 90], [A, B, A], ["2 × RTX 3090 · 24,0 ГиБ", "RTX 5090 · 31,8 ГиБ", "все карты · 79,8 ГиБ"], "", []),
-    "a card with no name": ([20], [{"name": "", "gib": 24}], ["24,0 ГиБ"], "", []),
+    "two equal": ([20, 60], [A, A], ["2 × RTX 3090 · 24,0\u00a0ГиБ", "обе карты · 48,0\u00a0ГиБ"], "", []),
+    "two equal, small files": ([3, 5], [A, A], [], "2 × RTX 3090 · 24,0\u00a0ГиБ, выше графика", []),
+    "three": ([20, 90], [A, B, C], ["RTX 3090 · 24,0\u00a0ГиБ", "RTX 5090 · 31,8\u00a0ГиБ", "RTX 6000 · 48,0\u00a0ГиБ", "все карты · 103,8\u00a0ГиБ"], "", []),
+    "three, two equal": ([20, 90], [A, B, A], ["2 × RTX 3090 · 24,0\u00a0ГиБ", "RTX 5090 · 31,8\u00a0ГиБ", "все карты · 79,8\u00a0ГиБ"], "", []),
+    "a card with no name": ([20], [{"name": "", "gib": 24}], ["24,0\u00a0ГиБ"], "", []),
     # No file says its size: there is nothing to compare a line with.
     "no sizes": ([None, None], [A, B], [], "", []),
     "nothing": ([], [A, B], [], "", []),

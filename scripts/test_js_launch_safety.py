@@ -264,7 +264,7 @@ inspection.server.phase='starting';cellFacts.stop='';html=safetyOf(b,{inspection
 assert.ok(sw(html,'power').startsWith(' is-power is-on is-moving"'),'starting: on, on its way; negative: not good yet, not live without a Stop');
 assert.ok(html.includes('aria-busy="true"'));
 inspection.server.phase='loading';inspection.server.readBytes=2*2**30;inspection.server.modelBytes=4*2**30;inspection.server.readBytesPerSec=2**30;
-assert.equal(b.switches({inspection}).power.words,'starting… 50% · ~5 s left','the load the scout measures, in the card\'s own words (ModelLoad, ModelCopy.left)');
+assert.equal(b.switches({inspection}).power.words,'starting… 50% · ~5\u00a0s left','the load the scout measures, in the card\'s own words (ModelLoad, ModelCopy.left)');
 // Issue #49: a STOPPED ready configuration's lock is releasable — releasing puts the saved assembly into the builder as a draft to
 // edit; a RUNNING cell keeps its lock. The cell itself is never touched, and re-inspecting its row returns to the locked view.
 {

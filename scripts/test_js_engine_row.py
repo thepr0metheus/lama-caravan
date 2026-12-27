@@ -28,8 +28,8 @@ OPENED_RU = ["Айдишники движков", ["note", "versions"], "Пар�
 UNANSWERED = "Ответа нет. Проверьте таблицу: изменение могло сохраниться."
 UNREAD = "Ответа нет. Проверьте связь и повторите."
 BETA_SAYS_NOTHING = "beta-pc: скаут не сообщает о своих пакетах"
-FREE = "Добавить Own command в караван? Программа не называет лицензии этого движка: соглашаться не с чем."
-LICENSED = "Добавить Strata в караван? Версия v0.2.28 выходит под лицензией MIT. Нажмите «Согласен», если согласны с ней: караван запишет, кто согласился, когда, с какой лицензией и версией."
+FREE = "Добавить Own command в Караван? Программа не называет лицензии этого движка: соглашаться не с чем."
+LICENSED = "Добавить Strata в Караван? Версия v0.2.28 выходит под лицензией MIT. Нажмите «Согласен», если согласны с ней: Караван запишет, кто согласился, когда, с какой лицензией и версией."
 
 
 
@@ -68,7 +68,7 @@ PINS = [
      "Раскрытая строка: заметка, сервер, свой запуск, версии. Части, которой нечего сказать, нет"),
 
     ("row_foot", "", visit("""for (const number of ["E21", "E12", "E28", "E25"]) await v.unfold(number); return [v.foot("E21"), v.foot("E12"), v.foot("E28"), v.foot("E25"), v.link("E21", "engine-row-commands"), v.link("E25", "engine-row-commands")]; """),
-     said(["Лицензия Apache-2.0 Параметры запуска: 6 команд", "Задача: речь → текст Занимает 84 МиБ Параметры запуска: 0 команд", "Параметры запуска: 3 команды", "В каталоге, не добавлен в караван Добавить в караван…",
+     said(["Лицензия Apache-2.0 Параметры запуска: 6 команд", "Задача: речь → текст Занимает 84 МиБ Параметры запуска: 0 команд", "Параметры запуска: 3 команды", "В каталоге, не добавлен в Караван Добавить в Караван…",
            ["Параметры запуска: 6 команд", "/params?engine=basalt"], None]), "Последняя строчка: что делает движок, лицензия, сколько занимает, переход к командам на «Параметрах»"),
 
     ("row_source", "", visit("""const from = async (source, other = null) => { const { strata, "strata-ds": ds } = v.caravan.engines; strata.versions[0].source = source; ds.versions[0].source = other; await v.page.reread(); return v.link("E7", "engine-row-source"); };
@@ -105,7 +105,8 @@ PINS = [
            "Заметка о движке Изменить… New words. السطر الثاني", "🪨 Basalt two", "engine-ids-edit:E21"]), "«Изменить…»: название и заметка записаны, таблица и строка сразу говорят новое, клавиатура осталась на кнопке"),
 
     ("edit_of_an_engine_without_an_entry", "", visit("""await v.unfold("E28"); await v.act("edit", "E28"); v.win.hit('[name="note"]').value = "Made by hand."; await v.pressed("[data-engine-edit-save]"); return [v.calls, v.part("E28", "note")]; """),
-     said([[["engine-catalog/put", {"id": "poly", "name": "poly", "note": "Made by hand."}]], "Заметка о движке Изменить… Made by hand."]), "Движок без записи в каталоге: первая заметка заводит её"),
+     said([[["engine-catalog/put", {"id": "poly", "note": "Made by hand."}]], "Заметка о движке Изменить… Made by hand."]),
+     "Движок без записи в каталоге: первая заметка заводит её. Имя, которым его зовёт страница, никто не вводил, и оно не уходит (#787)"),
 
     ("edit_shows_own_words", "", visit("""await v.unfold("E12"); await v.act("edit", "E12"); const note = v.win.hit('[name="note"]'); return [note.value, note.getAttribute("placeholder")]; """), said(["", "не на связи"]),
      "Своей заметки нет: поле пустое, слова движка о себе — подсказкой в нём"),
@@ -116,7 +117,7 @@ PINS = [
      said([True, False, "name already exists", "Strata", True, False, True, None, "name already exists"]), "Без названия не записать. Отказ говорит окно, набранное остаётся. Окно закрыли раньше ответа — отказ всё равно виден"),
 
     ("edit_waits_for_its_answer", "", visit("""await v.unfold("E21"); await v.act("edit", "E21"); const { call } = v.caravan, shut = () => ["[data-engine-edit-fields]", "[data-engine-edit-save]"].map((one) => v.win.hit(one).disabled), out = [shut()]; v.page.get = async (path, o) => { out.push(shut()); return call(path, o); };
-        await v.pressed("[data-engine-edit-save]"); return out; """), said([[False, False], [True, True], [True, True]]), "Пока запись в пути, поля и кнопка выключены: и пока имя читается заново, и пока запись идёт"),
+        await v.pressed("[data-engine-edit-save]"); return out; """), said([[False, False], [True, True]]), "Пока запись в пути, поля и кнопка выключены"),
 
     ("edit_sends_only_what_was_changed", "", visit("""await v.unfold("E21"); const { basalt } = v.caravan.engines, field = (name) => v.win.hit(`[name="${name}"]`), out = [];
         // Another window writes the engine while this one stands open: first its name, then its note.
@@ -124,22 +125,20 @@ PINS = [
         await v.act("edit", "E21"); basalt.facts.note = "A note of another window."; field("name").value = "Basalt of this window"; await v.pressed("[data-engine-edit-save]"); out.push(v.calls.at(-1)[1], v.table[0][1], v.part("E21", "note"));
         // Nothing was changed here, and both were changed there.
         await v.act("edit", "E21"); basalt.name = "Basalt"; basalt.facts.note = "Fast."; await v.pressed("[data-engine-edit-save]"); return [...out, v.calls.at(-1)[1], v.table[0][1], v.part("E21", "note"), v.win]; """),
-     said([{"id": "basalt", "name": "Basalt of another window", "note": "A note of this window."}, "🪨 Basalt of another window", "Заметка о движке Изменить… A note of this window.",
+     said([{"id": "basalt", "note": "A note of this window."}, "🪨 Basalt of another window", "Заметка о движке Изменить… A note of this window.",
            {"id": "basalt", "name": "Basalt of this window"}, "🪨 Basalt of this window", "Заметка о движке Изменить… A note of another window.",
-           {"id": "basalt", "name": "Basalt"}, "🪨 Basalt", "Заметка о движке Изменить… Fast.", None]),
+           {"id": "basalt"}, "🪨 Basalt", "Заметка о движке Изменить… Fast.", None]),
      "Окно открыто, а движок изменили в другом окне: записано только то, что человек изменил здесь. Чужое имя и чужая заметка целы"),
 
     ("edit_of_an_engine_named_meanwhile", "", visit("""await v.unfold("E28"); await v.act("edit", "E28"); v.caravan.describe({ id: "poly", name: "Poly of another window", note: "Written there." }); v.win.hit('[name="note"]').value = "Made by hand.";
         await v.pressed("[data-engine-edit-save]"); return [v.calls, v.part("E28", "note")]; """),
-     said([[["engine-catalog/put", {"id": "poly", "name": "Poly of another window", "note": "Made by hand."}]], "Заметка о движке Изменить… Made by hand."]),
+     said([[["engine-catalog/put", {"id": "poly", "note": "Made by hand."}]], "Заметка о движке Изменить… Made by hand."]),
      "Движку без записи в каталоге имя дали в другом окне, пока это стояло открытым: заметка его не меняет"),
 
-    ("edit_name_not_read", "", visit("""await v.unfold("E21"); await v.act("edit", "E21"); const refused = () => seen(v.win.hit('[data-t="engine-edit-refusal"]')), note = v.win.hit('[name="note"]'), out = []; note.value = "New words.";
-        v.caravan.refuse["/api/engine-catalog"] = { error: "the state is locked", status: 503 }; await v.pressed("[data-engine-edit-save]"); out.push(refused(), v.calls, note.value); v.caravan.refuse = {};
-        const { call } = v.caravan; v.page.get = async (path, o) => (path === "/api/engine-catalog" ? { ok: true } : call(path, o)); await v.pressed("[data-engine-edit-save]"); out.push(refused(), v.calls);
-        v.page.get = call; await v.pressed("[data-engine-edit-save]"); return [...out, v.calls, v.win]; """),
-     said(["the state is locked", [], "New words.", "Каталог движков не прочитан.", [], [["engine-catalog/put", {"id": "basalt", "name": "Basalt", "note": "New words."}]], None]),
-     "Имя перед записью не прочиталось: ничего не записано, окно говорит почему, слова остались. Следующее нажатие записывает"),
+    ("edit_asks_for_no_name", "", visit("""await v.unfold("E21"); await v.act("edit", "E21"); v.win.hit('[name="note"]').value = "New words."; v.caravan.refuse["/api/engine-catalog"] = { error: "the state is locked", status: 503 };
+        await v.pressed("[data-engine-edit-save]"); return [v.calls, v.win === null, v.table[0][1]]; """),
+     said([[["engine-catalog/put", {"id": "basalt", "note": "New words."}]], True, "🪨 Basalt"]),
+     "Имя перед записью заметки не спрашивают: его держит караван. Каталог в этот миг не читается, а заметка записана"),
 
     ("edit_icon_by_address", "", visit("""await v.unfold("E21"); await v.act("edit", "E21"); const box = (name) => v.win.hit(`[data-engine-icon="${name}"]`), type = (name, value) => { const at = box(name); at.value = value; v.doc.fire("input", { target: at }); }, save = async () => { await v.pressed("[data-engine-edit-save]"); await settle(); };
         const out = [box("mode").querySelectorAll("option").map((one) => one.getAttribute("value"))]; type("mode", "address"); type("address", "ftp://files.example/logo.png"); await save(); out.push(seen(v.win.hit('[data-t="engine-edit-refusal"]')), v.calls.length, box("address").value);
@@ -240,11 +239,15 @@ PINS = [
             [f"Команды в {n} уйдут вместе с ним." for n in RU_IN], ["Айдишник берёт 1 сборка:", "Айдишник берут 3 сборки:", "Айдишник берёт 21 сборка:"], [f"Команды в {n} уйдут вместе с айдишником." for n in RU_IN]],
            [[f"Like E8 (Basalt 0.8.0): commands in {n}" for n in EN], [f"The commands of E8 go to {n} of the new ID" for n in EN], [f"the commands in {n} stay with E8; the new engine gets them" for n in EN], [f"Its commands in {n} go with it." for n in EN],
             ["1 assembly takes this ID:", "2 assemblies take this ID:"], [f"The commands in {n} go with the ID." for n in EN]],
-           [[f"Wie E8 (Basalt 0.8.0): Befehle in {n}" for n in DE_IN], [f"Die Befehle von E8 gehen in {n} der neuen ID" for n in ("1 Alias", "2 Aliasse")], [f"die Befehle in {n} bleiben bei E8; die neue Engine erhält sie" for n in DE_IN], [f"Seine Befehle in {n} werden mitgelöscht." for n in DE_IN],
+           [[f"Wie E8 (Basalt 0.8.0): Befehle in {n}" for n in DE_IN], [f"Die Befehle von E8 gehen in {n} der neuen ID" for n in ("1 Alias", "2 Aliasse")], [f"die Befehle in {n} bleiben bei E8; die neue Engine erhält sie" for n in DE_IN], [f"Die Befehle dieser ID in {n} werden mitgelöscht." for n in DE_IN],
             ["Diese ID nutzt 1 Zusammenstellung:", "Diese ID nutzen 2 Zusammenstellungen:"], [f"Die Befehle in {n} werden mit der ID gelöscht." for n in DE_IN]],
            [[f"Como E8 (Basalt 0.8.0): comandos en {n} alias" for n in (1, 2)], [f"Los comandos de E8 pasan a {n} alias del nuevo ID" for n in (1, 2)], [f"los comandos de {n} alias siguen en E8; el nuevo motor los recibe" for n in (1, 2)], [f"Sus comandos en {n} alias se van con él." for n in (1, 2)],
             ["Este ID lo toma 1 ensamblaje:", "Este ID lo toman 2 ensamblajes:"], [f"Los comandos en {n} alias se van con el ID." for n in (1, 2)]]]),
      "Слова окон айдишника стоят при числе в своей форме: «в 1 алиас», «в 3 алиаса», «в 21 алиас», «1 assembly takes»"),
+
+    ("an_id_is_feminine_in_german", "", """await (async () => { await I.setLang("de"); const out = [I.t("engineIdsFromHint", { n: 1, id: "E8" }), I.t("engineIdsDeleteCommands", { n: 1 })]; await I.setLang("ru"); return out; })()""",
+     said(["Die Befehle von E8 gehen in 1 Alias der neuen ID. Sie lassen sich später einzeln ändern: E8 behält ihre.", "Die Befehle dieser ID in 1 Alias werden mitgelöscht."]),
+     "#787: по-немецки айдишник — «die ID», слово женского рода; две подсказки говорили о нём «seine»"),
 
     ("words_beside_no_number", "", """["aliasRolesUnheld", "bvTrialLost", "bvTrialRefused", "bvApplyRefused"].map((key) => [1, 3, 21].map((n) => I.t(key, { n, id: "E8", aliases: "a", roles: "r" })))""",
      said([["Роль без алиаса посчитана как пустое поле: r.", *["Роли без алиаса посчитаны как пустое поле: r."] * 2],
@@ -345,7 +348,7 @@ PINS = [
     ("whose_button", "", visit("""v.caravan.engines.poly.versions[0].ids[0].launch.adapter.ready = false; await v.again(); for (const number of ["E7", "E21", "E28", "E25"]) await v.unfold(number);
         const of = (number) => v.row(number).hit('[data-t="engine-ids-detail"]').querySelectorAll("button").map((b) => [b.getAttribute("aria-label"), b.getAttribute("dir")]); return ["E7", "E21", "E28", "E25"].map(of); """),
      said([[[words, "auto"] for words in row] for row in (
-         ["Изменить… Strata", "Удалить версию… Strata v0.2.28"], ["Изменить… Basalt"], ["Написать… poly", "Изменить запуск… E28", "Открыть файлы и проверку… E28", "Вернуть v2 E28", "Удалить версию… poly v0.2.20"], ["Написать… Own command", "Добавить в караван… Own command"])]),
+         ["Изменить… Strata", "Удалить версию… Strata v0.2.28"], ["Изменить… Basalt"], ["Написать… poly", "Изменить запуск… E28", "Открыть файлы и проверку… E28", "Вернуть v2 E28", "Удалить версию… poly v0.2.20"], ["Написать… Own command", "Добавить в Караван… Own command"])]),
      "В раскрытой строке то же: заметку и версию называет движок, свой запуск — номер айдишника"),
 
     # ── an engine added to the caravan
@@ -363,14 +366,14 @@ PINS = [
         const pick = async (value) => { const field = v.win.hit('[data-t="engine-id-engine"]'); field.value = value; v.doc.fire("change", { target: field }); await settle(); };
         await pick("strata"); out.push(seen(v.win.hit('[data-t="engine-id-adding"]')), seen(v.win.hit('[data-t="engine-id-write"]'))); await v.pressed('[data-t="engine-id-write"]');
         return [...out, v.calls.filter(([path]) => !path.endsWith("preview")), v.win, v.numbers.length - seen_before, v.table.find(([id]) => id === "E61").slice(0, 2), v.page.engine("strata").added]; """, UNADDED),
-     said([["Basalt", "Strata · DS", "whisper.cpp", "Ollama", "poly", "Strata — не добавлен в караван", "Own command — не добавлен в караван", "Новый движок (свой запуск)…"], None, LICENSED, "Согласен",
+     said([["Basalt", "Strata · DS", "whisper.cpp", "Ollama", "poly", "Strata — не добавлен в Караван", "Own command — не добавлен в Караван", "Новый движок (свой запуск)…"], None, LICENSED, "Согласен",
            [["engine-ids/put", {"engine": "strata", "version": {"kind": "package"}, "name": None, "rowId": "r-new"}], ["engines/add", {"engine": "strata", "license": {"spdx": "MIT", "version": "v0.2.28"}}]], None, 1, ["E61", "◌ Strata"], {"from": "catalog"}]),
      "Движок без айдишника: окно «＋ Айдишник» предлагает и его, спрашивает о лицензии, заводит айдишник и добавляет движок"),
 
     ("add_refused_after_the_id", "", visit("""const before = v.numbers.length; await v.pressed('[data-t="engine-ids-new"]'); const field = v.win.hit('[data-t="engine-id-engine"]'); field.value = "strata"; v.doc.fire("change", { target: field }); await settle();
         v.caravan.refuse["/api/engines/add"] = { error: "the store is locked", status: 500 }; const write = () => v.pressed('[data-t="engine-id-write"]'); await write(); const out = [seen(v.win.hit("[data-win-body]")), v.numbers.length - before]; await v.unfold("E61"); out.push(v.foot("E61"));
         await write(); out.push(v.numbers.length - before); delete v.caravan.refuse["/api/engines/add"]; await write(); return [...out, v.win, v.numbers.length - before, v.calls.map(([path]) => path).filter((path) => !path.endsWith("preview")), v.foot("E61")]; """, UNADDED),
-     said([f"E61 заведён, но Strata не добавлен в караван: the store is locked {LICENSED}", 1, "В каталоге, не добавлен в караван Лицензия MIT Параметры запуска: 0 команд Добавить в караван…", 1, None, 1, ["engine-ids/put", "engines/add", "engines/add", "engines/add"],
+     said([f"E61 заведён, но Strata не добавлен в Караван: the store is locked {LICENSED}", 1, "В каталоге, не добавлен в Караван Лицензия MIT Параметры запуска: 0 команд Добавить в Караван…", 1, None, 1, ["engine-ids/put", "engines/add", "engines/add", "engines/add"],
            "Лицензия MIT Параметры запуска: 0 команд"]), "Айдишник заведён, а движок не добавился: окно говорит это, строка предлагает добавить. Повтор только добавляет, второй строки нет"),
 
     ("add_waits_for_its_answer", "", visit("""await v.pressed('[data-t="engine-ids-new"]'); await v.pick("engine-id-engine", "strata"); const { get } = v.page, write = () => v.win?.querySelector('[data-t="engine-id-write"]').disabled; let go;
@@ -381,13 +384,13 @@ PINS = [
     ("add_refused_behind_a_shut_window", "", visit("""await v.pressed('[data-t="engine-ids-new"]'); const field = v.win.hit('[data-t="engine-id-engine"]'); field.value = "strata"; v.doc.fire("change", { target: field }); await settle();
         v.caravan.refuse["/api/engines/add"] = { error: "the store is locked", status: 500 }; const { call } = v.caravan, { ids } = v.page; ids.call = async (path, o) => { ids.call = call; await v.shut(); await v.pressed('[data-t="engine-ids-new"]'); return call(path, o); };
         await v.pressed('[data-t="engine-id-write"]'); await settle(); return [v.title, v.win.querySelectorAll('[data-t="engine-id-unadded"], [data-t="engine-id-adding"]').length, TOAST.toast.textContent]; """, UNADDED),
-     said(["Новый айдишник", 0, "E61 заведён, но Strata не добавлен в караван: the store is locked"]), "Окно закрыли раньше ответа и открыли другое: отказ виден, другое окно стоит как стояло"),
+     said(["Новый айдишник", 0, "E61 заведён, но Strata не добавлен в Караван: the store is locked"]), "Окно закрыли раньше ответа и открыли другое: отказ виден, другое окно стоит как стояло"),
 
     ("new_on_an_engine_only_the_table_names", "", visit("""const hook = (name) => v.win.querySelector(`[data-t="engine-id-${name}"]`), engines = () => hook("engine").querySelectorAll("option").map((one) => (one.hasAttribute("selected") ? "> " : "") + seen(one)), form = () => ["custom-engine", "custom-exact", "custom-command", "custom-health"].map((name) => hook(name)?.value ?? null);
         await v.act("reassign", "E7"); const out = [engines().includes("poly")]; await v.shut(); await v.pressed('[data-t="engine-ids-new"]'); await v.pick("engine-id-engine", "poly"); out.push(engines(), form());
         await v.write("engine-id-custom-exact", "v0.3.0"); await v.write("engine-id-custom-command", "{home}/run {commands}"); await v.pick("engine-id-engine", "__custom__"); out.push(engines().at(-1), form()); await v.pick("engine-id-engine", "poly"); await v.write("engine-id-custom-exact", "v0.3.0");
         v.caravan.put = () => ({ ...v.caravan.ids(), engineId: { number: "E61" } }); await v.pressed('[data-t="engine-id-write"]'); return [...out, v.calls.at(-1), v.title]; """),
-     said([False, ["Basalt", "Strata", "Strata · DS", "whisper.cpp", "Ollama", "> poly", "Own command — не добавлен в караван", "Новый движок (свой запуск)…"], ["poly", "", "", "/health"],
+     said([False, ["Basalt", "Strata", "Strata · DS", "whisper.cpp", "Ollama", "> poly", "Own command — не добавлен в Караван", "Новый движок (свой запуск)…"], ["poly", "", "", "/health"],
            "> Новый движок (свой запуск)…", ["", "", "{home}/run {commands}", "/health"],
            ["engine-ids/put", {"engine": "poly", "version": {"kind": "exact", "value": "v0.3.0"}, "launch": {"command": "{home}/run {commands}", "health": "/health"}, "name": None, "rowId": "r-new"}], None]),
      "Движок назван только айдишником, в каталоге его нет: окно «+ Айдишник» предлагает и его. У него свой запуск, и папка движка уже названа. Переназначить на него чужой айдишник нельзя"),
@@ -469,7 +472,7 @@ PINS = [
 
     ("add_the_first_of_all", "", visit("""await v.pressed('[data-t="engine-ids-new"]'); return [v.win.hit('[data-t="engine-id-engine"]').querySelectorAll("option").map((one) => seen(one)), seen(v.win.hit('[data-t="engine-id-adding"]')), v.win.hit('[data-t="engine-id-write"]').disabled]; """,
                                        'engines: { strata: ROWS().strata }, before: (c) => { c.engines.strata.facts.added = false; for (const each of c.engines.strata.versions) each.ids = []; }'),
-     said([["Strata — не добавлен в караван", "Новый движок (свой запуск)…"], LICENSED, False]), "В новом Караване не добавлен ни один движок: окно начинает с того, который можно добавить"),
+     said([["Strata — не добавлен в Караван", "Новый движок (свой запуск)…"], LICENSED, False]), "В новом Караване не добавлен ни один движок: окно начинает с того, который можно добавить"),
 
     ("reassign_offers_only_the_added", "", visit("""await v.act("reassign", "E21"); return v.win.hit('[data-t="engine-id-engine"]').querySelectorAll("option").map((one) => seen(one)); """, UNADDED), said(["Basalt", "Strata · DS", "whisper.cpp", "Ollama"]),
      "«Переназначить…» предлагает только добавленные движки: добавляют движок с новым айдишником"),
@@ -580,7 +583,7 @@ PINS = [
     # ── the servers of Ollama and LM Studio
     ("server_of_a_machine", "", visit("""await v.machines(); await v.unfold("E26"); await v.unfold("E7"); const part = v.row("E26").hit('[data-t-id="server:alpha"]'), at = (hook) => part.querySelectorAll(`[data-t="${hook}"]`).length;
         return [v.parts("E26"), seen(part.hit("h3")), seen(part.hit(".es-name")), seen(part.hit("[data-live-engine-ram]")), part.querySelectorAll('[data-t="engine-model"]').map((one) => one.dataset.tId), at("node-engine-stop"), at("node-engine-unload"), at("node-engine-delete"), at("engine-model-reserve"), v.parts("E7")]; """),
-     said([["note", "server:alpha"], "Сервер на alpha-pc", "Ollama", "RAM 2.0 GB", ["alpha:ollama:north:8b", "alpha:ollama:ember:4b"], 1, 1, 1, 2, ["note", "versions"]]),
+     said([["note", "server:alpha"], "Сервер на alpha-pc", "Ollama", "RAM 2.0 ГБ", ["alpha:ollama:north:8b", "alpha:ollama:ember:4b"], 1, 1, 1, 2, ["note", "versions"]]),
      "Ollama в своей строке: выключатель, память, модели с кнопками — прежним рисунком. У движка, который запускает Караван, такой части нет"),
 
     ("servers_of_two_engines", "", visit("""await v.machines(); await v.unfold("E26"); await v.unfold("E27"); const names = (number) => v.row(number).querySelectorAll(".es-name").map(seen); return [names("E26"), names("E27"), v.row("E27").querySelectorAll('[data-t="engine-model"]').map((one) => one.dataset.tId)]; """,
@@ -593,7 +596,7 @@ PINS = [
 
     ("server_beat", "", visit("""await v.unfold("E26"); await v.machines(); const lever = () => v.doc.hit(".fr-switch"), first = lever(), out = []; first.focus(); v.caravan.engines.ollama.server.ramBytes = 3 * 1024 ** 3; const asked = v.caravan.calls.length; await v.beat(); out.push(v.caravan.calls.slice(asked).map(([, path]) => path), lever() === first, v.doc.activeElement === first, seen(v.doc.hit("[data-live-engine-ram]")));
         v.caravan.serve({ kind: "ollama" }, "stopped"); await v.beat(); out.push(lever().getAttribute("aria-checked"), v.doc.activeElement.dataset.enginesFocus); await v.unfold("E26"); let drawn = 0; const { html } = v.page.idsView; v.page.idsView.html = () => { drawn++; return html.call(v.page.idsView); }; await v.beat(); drawn = 0; await v.beat(); return [...out, drawn]; """),
-     said([["/api/topology"], True, True, "RAM 3.0 GB", "false", "engine-ids-toggle:E26", 0]), "Опрос читает одну картину машин и обновляет раскрытую полку на месте: выключатель под мышью тот же, клавиатура на нём. Сервер остановился сам — выключатель другой, клавиатура на стрелке строки. Полки не видно — опрос ничего не рисует"),
+     said([["/api/topology"], True, True, "RAM 3.0 ГБ", "false", "engine-ids-toggle:E26", 0]), "Опрос читает одну картину машин и обновляет раскрытую полку на месте: выключатель под мышью тот же, клавиатура на нём. Сервер остановился сам — выключатель другой, клавиатура на стрелке строки. Полки не видно — опрос ничего не рисует"),
 
     ("server_acts", "", visit("""await v.machines(); await v.unfold("E26"); const press = async (hook) => { ASKED.length = 0; await v.pressed(`[data-t="${hook}"]`); return [v.calls.at(-1), ASKED[0]?.[1] ?? null]; }, out = [await press("node-engine-unload"), await press("node-engine-delete"), await press("engine-model-reserve"), await press("node-engine-stop")];
         out.push(seen(v.doc.hit(".node-engine-state")), await press("node-engine-start"), v.doc.querySelectorAll('[data-t="node-engine-stop"]').length); return out; """),
@@ -665,7 +668,7 @@ PINS = [
     # ── who sees what
     ("row_for_a_viewer", "", visit("""for (const number of ["E7", "E21", "E8", "E28", "E25"]) await v.unfold(number); const details = v.doc.querySelectorAll('[data-t="engine-ids-detail"]');
         return [details.length, details.map((one) => one.querySelectorAll("button").length), v.versions("E8")[0], v.part("E21", "note"), v.foot("E25"), v.row("E28").querySelectorAll("pre").length]; """, 'engines: ROWS(), role: "viewer"'),
-     said([5, [0] * 5, ["> v0.2.13.1", "E8", "без сборок", "917 МиБ", None], "Заметка о движке Main engine of the day. Takes the whole card.", "В каталоге, не добавлен в караван", 1]), "Не администратор видит заметку, версии и строку запуска, и ни одной кнопки записи"),
+     said([5, [0] * 5, ["> v0.2.13.1", "E8", "без сборок", "917 МиБ", None], "Заметка о движке Main engine of the day. Takes the whole card.", "В каталоге, не добавлен в Караван", 1]), "Не администратор видит заметку, версии и строку запуска, и ни одной кнопки записи"),
 ]
 
 

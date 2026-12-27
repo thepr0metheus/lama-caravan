@@ -120,34 +120,29 @@ const E34 = { number: "E34", runnerId: "lineengine", runner: "", ownLine: { refu
 // An engine the registry lacks has its note with its entry of the engines' catalog alone (engine_catalog.rs): an entry is there once somebody wrote one.
 const LISTED = [...ENGINES, { id: "lineengine", name: "LineEngine", icon: "", registered: false, arguments: false, note: "Ставил сам.", comments: 0 }];
 /** The note of `runner` written on the step of a new build that runs on ID `pick`: what is sent, what the box is answered, and the block after it. The
- *  controller keeps an entry's name and its note as they were sent, the note trimmed, and answers with the whole catalog; the registry's rows are
+ *  controller keeps what was sent of an entry, the note trimmed, and the name that was not; it answers with the whole catalog. The registry's rows are
  *  read again after a save, with the notes of the engines it has. `now`: the catalog as another window has left it since this page read `catalog`. */
 const written = async (runner, pick, catalog, { rows = ENGINES, now = catalog } = {}) => {
   const { b, drawn } = opened({ pick, catalog, rows }), sent = [];
   const answer = await b.writeEngineNote(runner, " Ставил сам. ", async (path, { method = "GET", body: entry } = {}) => {
-    if (`${method} ${path}` === "GET /api/engine-catalog") return { ok: true, engines: now };
     if (`${method} ${path}` !== "POST /api/engine-catalog/put") throw new Error(`${method} ${path}`);
     sent.push(entry);
-    const was = now.find((row) => row.id === entry.id) || { id: entry.id, icon: "", registered: false };
-    return { ok: true, engines: [...now.filter((row) => row.id !== entry.id), { ...was, name: entry.name, note: entry.note.trim() }] };
+    const was = now.find((row) => row.id === entry.id) || { id: entry.id, name: null, icon: "", registered: false };
+    return { ok: true, engines: [...now.filter((row) => row.id !== entry.id), { ...was, ...entry, note: entry.note.trim() }] };
   });
   return { sent, answer, html: drawn(rows.map((row) => (row.id === runner ? { ...row, note: answer.note } : row))) };
 };
 
-/** The same while the page has not read the engines' catalog: what it asks the controller for first answers with `catalog`, or does not answer (null). */
-const writtenUnread = async (runner, pick, catalog) => {
-  const asked = [], sent = [], { b } = opened({ pick, catalog: null, read: "failed" });
-  const call = async (path, { method = "GET", body: entry } = {}) => {
-    if (`${method} ${path}` === "POST /api/engine-catalog/put") {
-      sent.push(entry);
-      return { ok: true, engines: [{ id: entry.id, name: entry.name, note: entry.note }] };
-    }
-    asked.push(`${method} ${path}`);
-    if (!catalog) throw new Error("offline");
-    return { ok: true, engines: catalog };
+/** The same while the page has not read the engines' catalog: what it asks the controller, and what the box is answered. `refusal`: the controller's, "" for none. */
+const writtenUnread = async (runner, pick, refusal = "") => {
+  const asked = [], { b } = opened({ pick, catalog: null, read: "failed" });
+  const call = async (path, { method = "GET", body = null } = {}) => {
+    asked.push([`${method} ${path}`, body]);
+    if (refusal) throw new Error(refusal);
+    return { ok: true, engines: [{ id: runner, name: null, note: body.note }] };
   };
   const answer = await b.writeEngineNote(runner, "Ставил сам.", call).catch((why) => ({ refused: why.message }));
-  return { asked, sent, answer };
+  return { asked, answer };
 };
 
 const SCENES = {
@@ -273,8 +268,7 @@ const marksCome = async (get) => {
 const MARKS = { read: await marksCome(async () => ({ ok: true, fits: {} })), refused: await marksCome(async () => { throw new Error("offline"); }) };
 const RENAMED = ENGINES.map((row) => (row.id === "basalt" ? { ...row, name: "Мой Basalt" } : row));
 const WRITTEN = { unknown: await written("lineengine", "E34", ENGINES), renamed: await written("basalt", "E33", RENAMED), renamedSince: await written("basalt", "E33", ENGINES, { now: RENAMED }) };
-const UNREAD = { listed: await writtenUnread("lineengine", "E34", LISTED.map((row) => (row.id === "lineengine" ? { ...row, name: "Мой движок" } : row))), renamed: await writtenUnread("basalt", "E33", RENAMED),
-                 offline: await writtenUnread("lineengine", "E34", null) };
+const UNREAD = { linked: await writtenUnread("lineengine", "E34"), registered: await writtenUnread("basalt", "E33"), offline: await writtenUnread("lineengine", "E34", "offline") };
 """ + emit("({ ...Object.fromEntries(Object.entries({ saved: SCENES, draft: DRAFTS }).map(([kind, scenes]) => [kind, Object.fromEntries(Object.entries(scenes).map(([name, draw]) => [name, draw()]))])), written: WRITTEN, unread: UNREAD, marks: MARKS })")
 
 
@@ -592,24 +586,23 @@ class Draft:
         assert self.line("pickedLineNoted").says == "⟦note⟧ Заметка о движке Ставил сам. Показать всё ⟦edit⟧", self.line("pickedLineNoted").says
 
     def written(self):
-        """A note written is seen at once, and changes no engine's name: an entry of the catalog states its name with its note, and the name is the one it has now,
-        not the one this page read before another window changed it (issue #772)."""
+        """A note written is seen at once, and changes no engine's name: the one another window gave it since this page read the catalog stays (issue #772), and one
+        nobody gave is not sent (#787) — the page's own word for the engine, in the page's language, was kept as its name for everybody."""
         said = {name: (one["sent"], one["answer"], Step(one["html"])) for name, one in self.wrote.items()}
         assert {name: (sent, answer) for name, (sent, answer, _) in said.items()} == {
-            "unknown": ([{"id": "lineengine", "name": "LineEngine", "note": " Ставил сам. "}], {"ok": True, "note": "Ставил сам."}),
-            **{name: ([{"id": "basalt", "name": "Мой Basalt", "note": " Ставил сам. "}], {"ok": True, "note": "Ставил сам."}) for name in ("renamed", "renamedSince")}}, said
+            "unknown": ([{"id": "lineengine", "note": " Ставил сам. "}], {"ok": True, "note": "Ставил сам."}),
+            **{name: ([{"id": "basalt", "note": " Ставил сам. "}], {"ok": True, "note": "Ставил сам."}) for name in ("renamed", "renamedSince")}}, said
         for name, engine, versions in (("unknown", "LineEngine", ["E34 v0.2.20-poly.15"]), *((name, "Мой Basalt", ["E21 0.10.0", "E33 0.8.0 ⟦done⟧ 21.12", "E22 0.6.0"]) for name in ("renamed", "renamedSince"))):
             step = said[name][2]
             tile = next(tile for tile in map(Tile, step.stage.all("engine-tile")) if tile.name == engine)
             assert (tile.versions, step.parts[0].says) == (versions, "⟦note⟧ Заметка о движке Ставил сам. Показать всё ⟦edit⟧"), (name, tile.versions, step.parts[0].says)
 
     def unread(self):
-        """A note is written with the engine's name, and a name nobody read would be written over (issue #772): the page asks for the catalog first, and sends nothing where it does not come."""
-        note, asked = "Ставил сам.", ["GET /api/engine-catalog"]
+        """A page that has not read the catalog writes a note all the same: it sends no name (#787), so there is none to ask for first, and none to be written over."""
+        note, put = "Ставил сам.", "POST /api/engine-catalog/put"
         assert self.blind == {
-            "listed": {"asked": asked, "sent": [{"id": "lineengine", "name": "Мой движок", "note": note}], "answer": {"ok": True, "note": note}},
-            "renamed": {"asked": asked, "sent": [{"id": "basalt", "name": "Мой Basalt", "note": note}], "answer": {"ok": True, "note": note}},
-            "offline": {"asked": asked, "sent": [], "answer": {"refused": "Заметка не сохранена: не удалось прочитать список движков. Попробуйте ещё раз."}}}, self.blind
+            **{name: {"asked": [[put, {"id": engine, "note": note}]], "answer": {"ok": True, "note": note}} for name, engine in (("linked", "lineengine"), ("registered", "basalt"))},
+            "offline": {"asked": [[put, {"id": "lineengine", "note": note}]], "answer": {"refused": "offline"}}}, self.blind
 
     def grid(self):
         """A tile an engine, a button an ID."""

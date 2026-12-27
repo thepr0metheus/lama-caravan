@@ -26,6 +26,7 @@ import { SplitMode } from "./split-mode.js";
 import { StartStrip } from "./start-strip.js";
 import { state, topology, ui } from "./state.js";
 import { topologyRuntimePanelHtml, topologyServerGroup } from "./topology-activity.js";
+import { Units } from "./units.js";
 import { escapeHtml } from "./utils.js";
 
 /** The cell as the machine's page and the board's lane see it folded: how settled it is, its start words, the entry it leaves on the machine's
@@ -193,7 +194,7 @@ export class ServerLine {
     // speed did come. "No request measured yet" under them would be said for ever (an embedding cell on the live board, 2026-10-25).
     // Each class that says a figure writes it again on the board's tick (topology-render.js), from the same `facts`.
     const speaks = (_isTokenCell && !_isSpeechCell && !jobIds.includes("embed")) || speed.speed > 0;
-    const heard = _audioMs > 0 && { id: "window", word: t("cwTileAudio"), text: `${Math.round(_audioMs / 1000)} s`, said: t("cwAudioSub"), state: "known" };
+    const heard = _audioMs > 0 && { id: "window", word: t("cwTileAudio"), text: Units.say(Math.round(_audioMs / 1000), "s"), said: t("cwAudioSub"), state: "known" };
     const facts = !running && !isBroken ? [] : [
       ...(running && speaks ? speed.facts(formatTps) : []),
       _isSpeechCell ? heard : ctxFacts && (ctxSet || ctxTrained) && new CellContext(ctxFacts).fact(),

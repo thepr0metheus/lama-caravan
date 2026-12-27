@@ -13,7 +13,8 @@ So the bar is written HERE, once. This script puts it into each page between two
 from page to page is the table PAGES, and nothing else: its title, whether it has a tour to start,
 whether its script wires the account menu's «Security» entry, and whether it carries the product's
 long name. Everything the bar must have everywhere — above all the way back to the main board, and the
-caravan's two model pages — is in the template and so cannot be left off one page.
+caravan's two model pages — is in the template and so cannot be left off one page. The page's tab
+(`<title>`) is made from the same row, its name and then the program's (issue #787).
 
 A page adds nothing of its own to the bar. /hf did: its disk chip stood beside the account, and in a
 1440-px window it pushed the bar past the right edge in five of the six languages, by 35 px in English
@@ -83,7 +84,7 @@ class HeaderIcon:
 
 
 class AppHeader:
-    """The bar at the top of every page. `render(name)` is the whole of it."""
+    """The bar at the top of every page, `render(name)` is the whole of it, and the browser's tab, `tab(name)`: both name the page by one row."""
 
     BEGIN = ("<!-- header:begin — made by scripts/gen_header.py from its template; "
              "change the template, never one page -->")
@@ -107,6 +108,10 @@ class AppHeader:
         "benchmarks": Page(file="benchmarks.html", title="Benchmarks", title_key="benchmarksPageTitle", tour=False),
         "hardware": Page(file="hardware.html", title="Hardware map", title_key="hardwarePageTitle", tour=False),
     }
+
+    #: The program's name in a tab, from the script that writes the tab when a language comes.
+    PROGRAM = re.search(r'static PROGRAM = "([^"]+)";', (ROOT / "static" / "js" / "title-words.js").read_text(encoding="utf-8")).group(1)
+    _TAB = re.compile(r"<title>.*?</title>")
 
     #: <header class="topbar" …> … </header>, as a page has it before and after the markers go in
     _BAR = re.compile(r'(?:[ \t]*<!-- header:begin[^>]*-->\n)?[ \t]*<header class="topbar[^"]*"[^>]*>.*?</header>\n'
@@ -313,11 +318,16 @@ class AppHeader:
             f'  {cls.END}\n')
 
     @classmethod
+    def tab(cls, name):
+        """The page's <title>: the name its bar has, then the program's."""
+        return f"<title>{cls.PAGES[name].title} — {cls.PROGRAM}</title>"
+
+    @classmethod
     def put_into(cls, html, name):
-        """`html` with the page's bar replaced by the template's, or None when the page has no bar to replace."""
-        if len(cls._BAR.findall(html)) != 1:
+        """`html` with the page's bar and its tab replaced by the template's, or None when the page has no one bar, or no one tab, to replace."""
+        if len(cls._BAR.findall(html)) != 1 or len(cls._TAB.findall(html)) != 1:
             return None
-        return cls._BAR.sub(lambda _: cls.render(name), html, count=1)
+        return cls._TAB.sub(lambda _: cls.tab(name), cls._BAR.sub(lambda _: cls.render(name), html, count=1), count=1)
 
     @classmethod
     def path(cls, name):
@@ -331,7 +341,7 @@ class AppHeader:
             html = path.read_text(encoding="utf-8")
             made = cls.put_into(html, name)
             if made is None:
-                out.write(f"{path.relative_to(ROOT)}: not exactly one <header class=\"topbar\"> — left alone\n")
+                out.write(f"{path.relative_to(ROOT)}: not exactly one <header class=\"topbar\">, or one <title> — left alone\n")
                 status = 1
             elif made == html:
                 out.write(f"{path.relative_to(ROOT)}: bar already the template's\n")

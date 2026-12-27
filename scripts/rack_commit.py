@@ -833,15 +833,15 @@ class RackCommit:
         self.start(True)
         self.c.eval("""b.aliasesRead=()=>({data:{aliases:[{id:'wave0',name:'Experts',template:{type:'number',integer:true,min:29,max:31},
           commands:{E1:{places:{ram:['--experts-gib','{v}']}}}}]}});box.pick('c1')""")
-        for selector, other, end, step, why in ((self.more, self.less, "31", "Увеличить", "Больше 31 ГиБ нельзя: граница алиаса"),
-                                                (self.less, self.more, "29", "Уменьшить", "Меньше 29 ГиБ нельзя: граница алиаса")):
+        for selector, other, end, step, why in ((self.more, self.less, "31", "Увеличить", "Больше 31\u00a0ГиБ нельзя: граница алиаса"),
+                                                (self.less, self.more, "29", "Уменьшить", "Меньше 29\u00a0ГиБ нельзя: граница алиаса")):
             assert [step, True] in self.voice()["buttons"], (end, self.voice()["buttons"])
             self.c.eval(f"document.querySelector('{selector}').focus();void 0")
             for number in ("31", "31") if end == "31" else ("30", "29", "29"):
                 self.hold("Enter", selector, "0")
                 assert self.look()["number"] == number, (end, number, self.look())
             self.sees(f"at {end}", [RESTART], READY, number=end)
-            assert [f"{step} · {why}", False] in self.voice()["buttons"], (end, self.voice()["buttons"])
+            assert [f"{step} · {why}".replace("\u00a0", " "), False] in self.voice()["buttons"], (end, self.voice()["buttons"])
             seen = self.c.eval(f"(el=>[el.title,document.activeElement===el,getComputedStyle(el).opacity])(document.querySelector('{selector}'))")
             assert seen == [why, True, "0.55"], (end, seen)
             asked = self.c.eval("box.asked.length")

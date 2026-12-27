@@ -299,7 +299,7 @@ eq(CellMemory.cards({ gpuIndexes: [0, 1], gpuMem: { "0": 2434 } }), [{ i: 0, mib
 eq([CellMemory.cards({ gpuMem: { "0": 2434 } }), CellMemory.cards({ gpuIndexes: "0", gpuMem: { "0": 2434 } }), CellMemory.cards(null)], [[], [], []],
    "negative: a figure for a card the cell is not listed on is not its; a list that is no list, or no report, gives no cards — and does not throw on the card");
 eq(CellMemory.measured({ gpuIndexes: [0, 1], gpuMem: { "0": 2434, "1": 1024 }, ramBytes: 5860118528 }, { gpus: [{ index: 0 }, { index: 1 }] }),
-   { gpuKnown: true, ramBytes: 5860118528, scope: null, limitWhy: "cellMemLimitUnknown", vramBytes: 3458 * 2 ** 20, split: "GPU0: 2.4 GiB · GPU1: 1.0 GiB", cards: [{ i: 0, mib: 2434 }, { i: 1, mib: 1024 }] },
+   { gpuKnown: true, ramBytes: 5860118528, scope: null, limitWhy: "cellMemLimitUnknown", vramBytes: 3458 * 2 ** 20, split: "GPU0: 2.4\u00a0GiB · GPU1: 1.0\u00a0GiB", cards: [{ i: 0, mib: 2434 }, { i: 1, mib: 1024 }] },
    "what a cell's processes hold, read off its report as the badges take it: the RSS, the video memory summed over its cards, the split for the tip, "
    + "the cards, and the scope's figures as the scout said them (#183) — none where the report says no scope");
 eq(CellMemory.measured({ memory: { chargeBytes: 46 * 2 ** 30, highBytes: null } }, { gpus: [] }).scope, { chargeBytes: 46 * 2 ** 30, highBytes: null },
@@ -349,7 +349,7 @@ const under = (charge, high, more = {}) => ({ scope: { chargeBytes: charge * GB,
   const ROOT = (els) => ({ querySelector: (sel) => els[sel] || null, querySelectorAll: (sel) => els[`all ${sel}`] || [] });
   const page = () => {
     const ram = EL({ class: "mbadge mbadge-ram", "data-t": "cell-ram", "data-t-state": "held", title: en.cellRamTitle }, "RAM 3.7G");
-    const gpu = EL({ class: "mbadge mbadge-vram", "data-t": "cell-gpu", "data-t-state": "held", title: `${en.vramChipTitle} — GPU0: 0.3 GiB` }, "GPU 0.3G");
+    const gpu = EL({ class: "mbadge mbadge-vram", "data-t": "cell-gpu", "data-t-state": "held", title: `${en.vramChipTitle} — GPU0: 0.3\u00a0GiB` }, "GPU 0.3G");
     const sc = EL({ class: "mbadge mbadge-mem-limit", "data-t": "cell-mem-limit", "data-t-state": "room", title: "old tip" }, "3.7G/46.0G");
     const card0 = EL({ "data-live-cwcard": "0" }, "0.3 GB"), card1 = EL({ "data-live-cwcard": "1" }, "1.0 GB");
     sc.lastElementChild = sc;
@@ -363,7 +363,7 @@ const under = (charge, high, more = {}) => ({ scope: { chargeBytes: charge * GB,
   const later = { live: true, ...CellMemory.measured({ gpuIndexes: [0], gpuMem: { "0": 2434 } }, { gpus: [{ index: 0 }] }) };
   const p = page();
   CellMemory.of(later).patch(p.root);
-  eq(said(p), ["mbadge mbadge-mem-unknown", "unknown", "RAM —", "mbadge mbadge-vram", "GPU 2.4G", `${en.vramChipTitle} — GPU0: 2.4 GiB`,
+  eq(said(p), ["mbadge mbadge-mem-unknown", "unknown", "RAM —", "mbadge mbadge-vram", "GPU 2.4G", `${en.vramChipTitle} — GPU0: 2.4\u00a0GiB`,
                "2.4 GB", "—",
                "mbadge mbadge-mem-limit", "unknown", "—/—"],
      "the patch writes a drawing again from the next report: the GPU badge's figure and tip, the RAM badge turned into the dash (no longer told) with "
@@ -392,7 +392,7 @@ const under = (charge, high, more = {}) => ({ scope: { chargeBytes: charge * GB,
   // its config, stay — this reading has no config to make them from.
   const loading = page();
   CellMemory.of({ ...later, live: false, phase: "loading" }).patch(loading.root);
-  eq(said(loading), ["mbadge mbadge-ram", "held", "RAM 3.7G", "mbadge mbadge-vram-est", "GPU 2.4G", `${en.cellMemLoadingTitle} — GPU0: 2.4 GiB`,
+  eq(said(loading), ["mbadge mbadge-ram", "held", "RAM 3.7G", "mbadge mbadge-vram-est", "GPU 2.4G", `${en.cellMemLoadingTitle} — GPU0: 2.4\u00a0GiB`,
                      "2.4 GB", "—",
                      "mbadge mbadge-mem-limit", "unknown", "—/—"],
      "issue #99: a cell loading its model — the patch writes the GPU figure its process holds so far (dashed: not yet what it will hold); the RAM it "

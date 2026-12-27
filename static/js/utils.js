@@ -7,6 +7,7 @@ export function $(id) {
 }
 
 import { HtmlText } from "./escape-html.js";
+import { Units } from "./units.js";
 export const escapeHtml = HtmlText.escape;
 
 /** Fill the header's version chip from /health.
@@ -223,9 +224,9 @@ export function toast(message, icon = "", ms = 3200) {
 // decimal from 10, two below. One copy for the models page and its stores
 // panel — two copies of a format drift apart, and then one number reads
 // differently in two places on the same screen.
-export function fmtGb(bytes, unit = "GB") {
+export function fmtGb(bytes, unit = Units.word("GB")) {
   const gb = bytes / 2 ** 30;
-  return gb >= 100 ? `${Math.round(gb)} ${unit}` : `${gb.toFixed(gb >= 10 ? 1 : 2)} ${unit}`;
+  return gb >= 100 ? `${Math.round(gb)}\u00a0${unit}` : `${gb.toFixed(gb >= 10 ? 1 : 2)}\u00a0${unit}`;
 }
 
 // A whole store's capacity, where models are measured in gigabytes but the
@@ -234,7 +235,7 @@ export function fmtGb(bytes, unit = "GB") {
 // fmtGb — a model IS a gigabytes-sized thing.
 export function fmtSpace(bytes) {
   const tb = bytes / 2 ** 40;
-  return tb >= 1 ? `${tb.toFixed(tb >= 10 ? 0 : 1)} TB` : fmtGb(bytes);
+  return tb >= 1 ? Units.say(tb.toFixed(tb >= 10 ? 0 : 1), "TB") : fmtGb(bytes);
 }
 
 export function pill(text, kind) {
@@ -266,17 +267,17 @@ export function formatBool(value) {
 }
 
 /** A size in GB as the cell form says it: one decimal from 10 GB, two under; "n/a" for none. */
-export function formatSizeGb(value, unit = "GB") {
+export function formatSizeGb(value, unit = Units.word("GB")) {
   const n = Number(value || 0);
   if (!Number.isFinite(n) || n <= 0) return "n/a";
-  return `${n.toFixed(n >= 10 ? 1 : 2)} ${unit}`;
+  return `${n.toFixed(n >= 10 ? 1 : 2)}\u00a0${unit}`;
 }
 
-export function formatMemoryMiB(value, unit = "GB") {
+export function formatMemoryMiB(value, unit = Units.word("GB")) {
   const n = Number(value);
   if (!Number.isFinite(n)) return value || "";
-  if (n >= 1024) return `${(n / 1024).toFixed(n >= 10240 ? 1 : 2)} ${unit}`;
-  return `${Math.round(n)} MiB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(n >= 10240 ? 1 : 2)}\u00a0${unit}`;
+  return Units.say(Math.round(n), "MiB");
 }
 
 export function positionTooltip(trigger) {

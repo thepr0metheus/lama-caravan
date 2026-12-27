@@ -381,6 +381,9 @@ main.hfp {
   .hfp-files col.c-quant { width: 88px; }
   .hfp-files col.c-size { width: 68px; }
   .hfp-files col.c-disk { width: calc(40cqw - 104px); }
+  /* The Arabic sign of a gigabyte is the widest of the six: «123.7 غ.ب» takes six pixels more, and the words of the disk are shorter there. */
+  .hfp-files:lang(ar) col.c-size { width: 74px; }
+  .hfp-files:lang(ar) col.c-disk { width: calc(40cqw - 110px); }
   .hfp-files col.c-del { width: 28px; }
   .hfp-files td.fn { padding-inline-end: 2px; }
   .hfp-files td:last-child { padding-inline: 2px; }
@@ -395,6 +398,7 @@ main.hfp {
   .has-disk, .has-disk thead, .has-disk tbody { display: block; }
   .has-disk colgroup, .has-disk tr > :nth-child(6) { display: none; }
   .has-disk tr { display: grid; grid-template-columns: 28px minmax(0, 1fr) 64px minmax(0, 1.1fr) 28px; }
+  .has-disk:lang(ar) tr { grid-template-columns: 28px minmax(0, 1fr) 70px minmax(0, 1.1fr) 28px; }
   .has-disk tr > * { grid-row: 1 / span 2; }
   .has-disk tr > :nth-child(2), .has-disk tr > :nth-child(4), .has-disk tr > :nth-child(5) { grid-row: 1; padding-inline: 4px; padding-bottom: 0; border-bottom: 0; }
   .has-disk tr > :nth-child(3) { grid-area: 2 / 2 / auto / -2; padding: 0 4px 4px; }

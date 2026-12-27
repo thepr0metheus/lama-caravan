@@ -175,10 +175,10 @@ export class MadeUpCaravan {
   }
 
   // ── the writes of the table and of an opened row
-  /** Name, note and icon of an engine; one the catalogue has no entry of gets it. The answer is the whole catalogue. */
+  /** What is said of engine `id` — a name, a note, an icon — written, and what is not said kept (engine_catalog.rs). The answer is the whole catalogue. */
   describe({ id, name, ...said }) {
     const one = this.engines[id];
-    Object.assign(one, { name, facts: { ...(one.facts || { registered: false, package: null }), ...said } });
+    Object.assign(one, { name: name ?? one.name, facts: { ...(one.facts || { registered: false, package: null }), ...said } });
     return this.catalog();
   }
   add({ engine }) { const one = this.engines[engine]; one.facts = { ...one.facts, added: { from: "catalog" } }; return { ok: true, engine, added: one.facts.added }; }

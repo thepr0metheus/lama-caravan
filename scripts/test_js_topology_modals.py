@@ -66,8 +66,6 @@ PINS = [
     # ── logs ──
     ("log_summary", '', 'm.topologyLogSummary({ timeIso: "10:00", event: "proxy", item: { route: "hotel", port: 23001, status: 502, error: "upstream down" } })', '"10:00 · proxy · hotel · status 502 · upstream down"', "сводка строки лога — поля через «·», пустые пропущены; negative: номер клиента из старой строки не показан"),
     ("log_summary_empty", '', 'm.topologyLogSummary({})', '""', "negative: пустая строка лога — пусто"),
-    ("log_detail_sections", '', '(h => [h.includes("Upstream error body"), h.includes("&quot;code&quot;: 400"), h.includes("model: gpt-5.6"), h.includes("<td>1234 ms</td>"), h.includes("waited: 800 m"), h.includes("Raw JSON"), h.includes("log-detail-value")])(m.renderTopologyLogDetail({ upstreamErrorBody: "{\\"code\\":400}", cloudMeta: { model: "gpt-5.6", toolCount: 2 }, item: { status: 400, error: "bad", durationMs: 1234, queue: { queuedMs: 800 } } }))',
-     '[true,true,true,true,true,true,false]', "детали: тело ошибки красиво, пилюли облака, таблица полей, очередь, raw; отдельная строка ошибки не дублируется при теле"),
     ("controller_modals_gone", '', '["renderTopologyGpuModal", "renderTopologyLlamaDetail"].filter((k) => k in m)', '[]',
      "negative: модалов «GPU — логи и сырой API» и «детали модели» одиночного сервера контроллера больше нет (шаг 6.9)"),
 ]
@@ -83,7 +81,7 @@ def check(cond, msg):
 
 
 def main():
-    if len(PINS) < 9:
+    if len(PINS) < 8:
         print(f"js topology-modals FAILED: всего {len(PINS)} пинов — снимок урезан")
         return 1
     node = find_node()

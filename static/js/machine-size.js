@@ -2,13 +2,14 @@
 import { BOARD_VIEW } from "./board-view.js";
 import { Counting } from "./i18n-data.js";
 import { lang, t } from "./i18n.js";
+import { Units } from "./units.js";
 import { fmtGb, fmtSpace, formatMemoryMiB, formatSizeGb } from "./utils.js";
 
 export class MachineSize {
   static get unit() { return t("trainGib", { n: "" }).trim(); }
-  static get pageUnit() { return BOARD_VIEW.isMachine ? MachineSize.unit : "GB"; }
+  static get pageUnit() { return BOARD_VIEW.isMachine ? MachineSize.unit : Units.word("GB"); }
   static bytes(bytes) { return fmtGb(bytes, MachineSize.unit); }
-  static get smallUnit() { return BOARD_VIEW.isMachine ? t("ramSizeMiB", { value: "" }).trim() : "MB"; }
+  static get smallUnit() { return BOARD_VIEW.isMachine ? t("ramSizeMiB", { value: "" }).trim() : Units.word("MB"); }
   static get suffix() { return BOARD_VIEW.isMachine ? ` ${MachineSize.unit}` : "G"; }
   static pageSpace(bytes) { return BOARD_VIEW.isMachine ? MachineSize.bytes(bytes) : fmtSpace(bytes); }
   static pageBytes(bytes) { return fmtGb(bytes, MachineSize.pageUnit); }

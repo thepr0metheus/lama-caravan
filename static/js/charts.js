@@ -14,14 +14,15 @@ import { sortedLaneCards, topologyIncidentCause, topologyIncidentForItem, topolo
 import { ConsumerCards } from "./consumers.js";
 import { OutputCells } from "./output-cells.js";
 import { agentIsIdle, agentChartClients, feedsRouters, isEntryClient } from "./topology-proxies.js";
+import { Units } from "./units.js";
 import { $, escapeHtml } from "./utils.js";
 export function formatRate(bytesPerSecond) {
   const n = Number(bytesPerSecond || 0);
-  if (!Number.isFinite(n)) return "0 B/s";
-  if (n >= 1024 ** 3) return `${(n / (1024 ** 3)).toFixed(2)} ${MachineSize.pageUnit}/s`;
-  if (n >= 1024 ** 2) return `${(n / (1024 ** 2)).toFixed(2)} ${MachineSize.smallUnit}/s`;
-  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB/s`;
-  return `${Math.round(n)} B/s`;
+  if (!Number.isFinite(n)) return Units.rate(0, Units.word("B"));
+  if (n >= 1024 ** 3) return Units.rate((n / (1024 ** 3)).toFixed(2), MachineSize.pageUnit);
+  if (n >= 1024 ** 2) return Units.rate((n / (1024 ** 2)).toFixed(2), MachineSize.smallUnit);
+  if (n >= 1024) return Units.rate((n / 1024).toFixed(1), Units.word("KB"));
+  return Units.rate(Math.round(n), Units.word("B"));
 }
 
 export function systemSamples(data) {
@@ -596,7 +597,7 @@ export class NodeGpuTelemetry {
     const part = {
       gpu: (c) => (NodeGpuTelemetry.number(c.utilizationGpuPct) == null ? "—" : `${Math.round(Number(c.utilizationGpuPct))}%`),
       vram: (c) => `${NodeGpuTelemetry.number(c.memoryUsedMiB) == null ? "—" : gb(c.memoryUsedMiB)} / ${gb(c.memoryTotalMiB)} ${MachineSize.pageUnit}`,
-      power: (c) => (NodeGpuTelemetry.number(c.powerDrawW) == null ? "—" : `${Number(c.powerDrawW).toFixed(1)} W`),
+      power: (c) => (NodeGpuTelemetry.number(c.powerDrawW) == null ? "—" : Units.say(Number(c.powerDrawW).toFixed(1), "W")),
     }[key];
     return part ? this.cards.map((c, i) => `GPU${NodeGpuTelemetry.index(c, i)} ${part(c)}`).join(" · ") : "";
   }
@@ -669,7 +670,7 @@ export class NodeTokenTelemetry {
 
   // `held`: the figures are the last ones, kept while no request runs (see held()) — `last` stands before them.
   static label(prompt, gen, held = false) {
-    const words = `prompt ${NodeTokenTelemetry.format(prompt)} / gen ${NodeTokenTelemetry.format(gen)} t/s`;
+    const words = `prompt ${NodeTokenTelemetry.format(prompt)} / gen ${Units.say(NodeTokenTelemetry.format(gen), "t/s")}`;
     return held ? `${t("tpsLastLabel")} ${words}` : words;
   }
 
@@ -756,7 +757,7 @@ export function drawNodeTelemetry() {
       setVal("vram", `${now.usedMiB == null ? "—" : gb(now.usedMiB)} / ${gb(now.totalMiB)} ${MachineSize.pageUnit}`, gpuT.breakdown("vram"));
       setSpark("vram", gpuS.map((s) => s.gpu.memoryUsedMiB), "rgba(125, 211, 252, 0.9)", now.totalMiB || 1);
       const pw = gpuS.map((s) => s.gpu.powerW);
-      setVal("power", now.powerW == null ? "—" : `${now.powerW.toFixed(1)} W`, gpuT.breakdown("power"));
+      setVal("power", now.powerW == null ? "—" : Units.say(now.powerW.toFixed(1), "W"), gpuT.breakdown("power"));
       setSpark("power", pw, "rgba(45, 212, 191, 0.9)", Math.max(50, ...pw));
       // The cards one by one: under the combined lines on the board's card (nodeTelemetryRowsHtml draws their rows for two cards or
       // more), on each card's own row on the machine's page (`mem`: the share of the card's memory that is used, CardFigures.memory). Whichever is drawn takes its keys.
@@ -835,7 +836,7 @@ export function ensureChartHoverTip() {
 
 export function _fmtMs(ms) {
   ms = Number(ms || 0);
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
+  return ms >= 1000 ? Units.age((ms / 1000).toFixed(1), "second") : Units.age(Math.round(ms), "millisecond");
 }
 
 // Default accessor for a token chart's {time, tokens:{...}} samples.
@@ -868,9 +869,9 @@ export function attachTokenChartHover(canvas, samples, getInfo) {
           : `<span style="opacity:0.6">finish: ${escapeHtml(String(info.finish))}</span>`)
       : "";
     tip.innerHTML = [
-      `<b style="color:rgba(105,208,144,0.95)">gen</b> ${NodeTokenTelemetry.format(info.genTps)} t/s · ${info.genTokens || 0} tok · ${_fmtMs(info.genMs)}`,
-      `<b style="color:rgba(96,165,250,0.95)">prompt</b> ${NodeTokenTelemetry.format(info.promptTps)} t/s · ${info.promptTokens || 0} tok · ${_fmtMs(info.promptMs)}`,
-      info.cacheTokens ? `<span style="opacity:0.6">cache ${info.cacheTokens} tok reused</span>` : "",
+      `<b style="color:rgba(105,208,144,0.95)">gen</b> ${Units.say(NodeTokenTelemetry.format(info.genTps), "t/s")} · ${Units.say(info.genTokens || 0, "tok")} · ${_fmtMs(info.genMs)}`,
+      `<b style="color:rgba(96,165,250,0.95)">prompt</b> ${Units.say(NodeTokenTelemetry.format(info.promptTps), "t/s")} · ${Units.say(info.promptTokens || 0, "tok")} · ${_fmtMs(info.promptMs)}`,
+      info.cacheTokens ? `<span style="opacity:0.6">cache ${Units.say(info.cacheTokens, "tok")} reused</span>` : "",
       finishLine,
       info.time ? `<span style="opacity:0.6">${Dating.of(lang).clock(info.time)}</span>` : "",
     ].filter(Boolean).join("<br>");
@@ -950,10 +951,10 @@ export function drawTopologyPowerHistory(samples, overrideCanvas) {
   const maxPower = Math.max(50, ...samples.map(ServerFigures.power).filter((v) => v != null));
   drawMetricChart(canvas, samples, [
     { value: ServerFigures.power, color: "rgba(45, 212, 191, 0.85)", mode: "line" },
-  ], { max: maxPower, gridLabels: true, gridLabelSuffix: "W", gridDivisions: 6, gaps: true });
+  ], { max: maxPower, gridLabels: true, gridLabelSuffix: "\u00a0" + Units.word("W"), gridDivisions: 6, gaps: true });
   const latest = samples[samples.length - 1] || {};
   const power = ServerFigures.power(latest);
-  if (meta) meta.textContent = power == null ? "—" : `${power.toFixed(1)} W`;
+  if (meta) meta.textContent = power == null ? "—" : Units.say(power.toFixed(1), "W");
 }
 
 /**
@@ -1296,8 +1297,8 @@ export function drawChartModal() {
     else if (key === "tokens") {
       const tmax = drawTopologyTokenSpeedHistory(_nodeTokenSamples(node), canvas) || {};
       if (legendEl) legendEl.innerHTML = [
-        `<span class="ral-item"><i style="background:rgba(96,165,250,0.95)"></i>prompt ≤${tmax.promptMax ?? "—"} t/s</span>`,
-        `<span class="ral-item"><i style="background:rgba(105,208,144,0.95)"></i>gen ≤${tmax.genMax ?? "—"} t/s</span>`,
+        `<span class="ral-item"><i style="background:rgba(96,165,250,0.95)"></i>prompt ≤${Units.say(tmax.promptMax ?? "—", "t/s")}</span>`,
+        `<span class="ral-item"><i style="background:rgba(105,208,144,0.95)"></i>gen ≤${Units.say(tmax.genMax ?? "—", "t/s")}</span>`,
       ].join("");
       return;
     }
@@ -1560,12 +1561,4 @@ export function topologyRouteActivityColor(_route, state) {
 
 export function latestSample(samples) {
   return samples.length ? samples[samples.length - 1] : {};
-}
-
-export function formatEventTime(value) {
-  if (!value) return "";
-  if (typeof value === "number") {
-    return Dating.of(lang).dateTime(value);
-  }
-  return String(value);
 }

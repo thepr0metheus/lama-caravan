@@ -83,7 +83,7 @@ PINS = [
      "вендорный префикс UD- (Unsloth Dynamic) — отдельный токен перед базовой схемой; регистр не важен (issue #72)"),
 
     ("name_base_strips_vendor", "",
-     r"""[Q.QuantName.base("UD-IQ4_XS"), Q.QuantName.base("UD-Q4_K_XL"), Q.QuantName.base("Q4_K_S"), Q.QuantName.base("F16"), Q.QuantName.base("XX-Q4_K_S")]""",
+     r"""[H.HfQuant.base("UD-IQ4_XS"), H.HfQuant.base("UD-Q4_K_XL"), H.HfQuant.base("Q4_K_S"), H.HfQuant.base("F16"), H.HfQuant.base("XX-Q4_K_S")]""",
      '["IQ4_XS","Q4_K_XL","Q4_K_S","F16","XX-Q4_K_S"]',
      "base снимает известный вендорный префикс (UD-) до базовой схемы; неизвестный префикс и имя без префикса — как есть (issue #73)"),
 
@@ -231,32 +231,6 @@ PINS = [
      'true',
      "форматы: GGUF, mmproj, MTP, F16, BF16, F32 — каждый своим хуком"),
 
-    # What a cell's window says of its quant (issue #73, the owner's choice «чип + карточка»): the one reading, the one table.
-    ("better_next_steps", "",
-     r"""[Q.QuantName.better("IQ3_XXS"), Q.QuantName.better("UD-IQ4_XS").map((s) => s.quant), Q.QuantName.better("Q4_K_M", 2).map((s) => s.quant), Q.QuantName.better("Q3_K_L").map((s) => s.quant)]""",
-     '[[{"quant":"IQ3_XS","avg":2.6},{"quant":"IQ3_S","avg":2.8},{"quant":"IQ3_M","avg":3}],["Q3_K_XXL","IQ4_NL","Q4_1"],["Q4_K_L","Q4_K_XL"],["Q3_K_XL","Q3_K_XXL","IQ4_NL"]]',
-     "лучше — следующие ступени вверх по одной таблице: ближняя первой (по среднему, не по месту в таблице: IQ4_XS 3.8 стоит после Q3_K_XXL 3.9), одна на среднее, UD взвешен как основа"),
-
-    ("better_negative", "",
-     r"""[Q.QuantName.better("Q8_K_XL"), Q.QuantName.better("F16"), Q.QuantName.better("BF16"), Q.QuantName.better("NOT_A_QUANT"), Q.QuantName.better(""), Q.QuantName.better("Q4"), Q.QuantName.better("Q8_0").map((s) => s.quant)]""",
-     '[[],[],[],[],[],[],["Q8_K_XL"]]',
-     "negative: полная точность «лучше» не названа (у Q8_K_XL ступеней нет); F16 и BF16 — эталон; невзвешенный Q4 и нечитаемое имя — без ступеней"),
-
-    ("reading_values", "",
-     r"""(() => { const r = Q.QuantName.reading("IQ3_XXS"); return [r.name, r.parts.map((p) => p.text), r.avg, r.pct, r.band, r.graded, r.better.length]; })()""",
-     '["IQ3_XXS",["IQ","3","XXS"],2.5,16,"quantsQualityLow",true,3]',
-     "чтение кванта для окна: части имени, среднее, доля от F16, полоса качества, есть ли ступень, ступени вверх"),
-
-    ("reading_ud_and_float", "",
-     r"""(() => { const u = Q.QuantName.reading("UD-Q4_K_XL"), f = Q.QuantName.reading("F16"); return [u.parts.map((p) => p.text), u.avg, u.band, u.graded, f.parts.map((p) => p.text), f.avg, f.band, f.graded, f.better]; })()""",
-     '[["UD","Q","4","K","XL"],4.9,"quantsQualityMid",true,["F16"],16,"quantsQualityRef",false,[]]',
-     "UD-Q4_K_XL: префикс — своя часть, биты и полоса основы (4.9 — тот же баланс, что у Q4_K_M); F16: целое имя, эталон, без ступени и без «лучше»"),
-
-    ("reading_absence", "",
-     r"""(() => { const b = Q.QuantName.reading("Q4"); return [Q.QuantName.reading("NOT_A_QUANT"), Q.QuantName.reading(""), Q.QuantName.reading("MXFP4"), Q.QuantName.reading(null), b.parts.map((p) => p.text), b.avg, b.pct, b.band, b.graded, b.better]; })()""",
-     '[null,null,null,null,["Q","4"],null,null,"",false,[]]',
-     "negative: сказать нечего — null (отсутствие, не догадка); Q4 читается, но таблица его не взвешивает — части есть, среднего, полосы и ступеней нет"),
-
     # Группы пояснений (issue #210, the owner: «тут бы хотел группы для пояснений видеть»): те же строки легенды,
     # каждый токен ровно в одной группе.
     ("legend_groups_each_token_once", "",
@@ -267,14 +241,14 @@ PINS = [
 
     # The size group of the legend walks its sizes (issue #312, the owner, on the live page: «S, M, L, XL,
     # XXL, затем XS и XXS … глаз ищет, где начало ряда»). The page prints a group's rows in the table's
-    # order, so this order is a fact about the page, not about the dictionary: pinned in the group, in the
-    # markup the reader sees, and in GRADES — the card's own list of the same sizes.
+    # order, so this order is a fact about the page, not about the dictionary: pinned in the group and in the
+    # markup the reader sees.
     ("legend_grade_group_grows", "",
       r"""(() => { const grown = ["XXS", "XS", "S", "M", "L", "XL", "XXL"]; const grade = Q.QuantName.legendGroups().find((g) => g.key === "grade");
         const h = new Q.QuantsPage(document).nameHtml(); const at = (id) => h.indexOf('data-t="quants-legend-row" data-t-id="' + id + '"');
-        const pos = grown.map(at); return [grade.tokens.map((tok) => tok.text), Q.QuantName.GRADES, pos.every((p, i) => p >= 0 && (!i || pos[i - 1] < p))]; })()""",
-      '[["XXS","XS","S","M","L","XL","XXL"],["XXS","XS","S","M","L","XL","XXL"],true]',
-      "ступени размера идут по размеру, малой первой: и в группе легенды, и в разметке страницы, и в списке ступеней карточки (issue #312)"),
+        const pos = grown.map(at); return [grade.tokens.map((tok) => tok.text), pos.every((p, i) => p >= 0 && (!i || pos[i - 1] < p))]; })()""",
+      '[["XXS","XS","S","M","L","XL","XXL"],true]',
+      "ступени размера идут по размеру, малой первой: и в группе легенды, и в разметке страницы (issue #312)"),
 
     ("legend_groups_markup", "",
      r"""(() => { const h = new Q.QuantsPage(document).nameHtml(); return [["family", "block", "grade", "bits", "extra"].every((key) => h.includes('data-t="quants-legend-group" data-t-id="' + key + '"')), ["How the values themselves are chosen", "How big a file of that family is"].every((words) => h.includes(words)), h.includes('data-t="quants-legend-row" data-t-id="IQ"')]; })()""",
@@ -286,15 +260,10 @@ PINS = [
      '[5,15]',
      "negative: группы ничего не проглотили — пять голов и те же пятнадцать строк, что были и до групп"),
 
-    ("reading_tone_and_step", "",
-     r"""["IQ3_XXS", "Q4_K_M", "Q5_K_M", "Q8_0", "F16", "Q4"].map((q) => { const r = Q.QuantName.reading(q); return [r.band, r.tone, r.at]; })""",
-     '[["quantsQualityLow","low",0],["quantsQualityMid","mid",1],["quantsQualityHigh","high",2],["quantsQualityTop","top",3],["quantsQualityRef","ref",4],["","",null]]',
-     "чтение кванта несёт ещё цвет полосы и её место на шкале: чип, колонка страницы и полоса сборки называют одно и то же (issues #210, #274)"),
-
-    ("tone_and_step_negative", "",
-     r"""[Q.QuantName.tone(""), Q.QuantName.tone("quantsQualityNope"), Q.QuantName.tone(null), Q.QuantName.step("quantsQualityNope"), Q.QuantName.step(""), Q.QuantName.bandWord(""), Q.QuantName.bandWord("quantsQualityMid"), Q.QuantName.bandWord("nope"), Q.QuantName.band("NOPE"), Q.QuantName.family("NOT_A_QUANT"), Q.QuantName.variant("NOT_A_QUANT")]""",
-     '["","","",null,null,"","quantCardBandMid","","",null,""]',
-     "negative: неизвестной полосе — ни цвета, ни слова, и места на шкале нет (null, а не первый шаг или ноль); нечитаемому имени — ни семейства, ни слова в колонке"),
+    ("tone_negative", "",
+     r"""[Q.QuantName.tone(""), Q.QuantName.tone("quantsQualityNope"), Q.QuantName.tone(null), Q.QuantName.bandWord(""), Q.QuantName.bandWord("quantsQualityMid"), Q.QuantName.bandWord("nope"), Q.QuantName.band("NOPE"), Q.QuantName.family("NOT_A_QUANT"), Q.QuantName.variant("NOT_A_QUANT")]""",
+     '["","","","","quantCardBandMid","","",null,""]',
+     "negative: неизвестной полосе — ни цвета, ни слова; нечитаемому имени — ни семейства, ни слова в колонке"),
 ]
 
 

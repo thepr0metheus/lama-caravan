@@ -220,7 +220,7 @@ b.admin=b.panel.deps.admin=()=>true; assert.ok(b.panel.html().includes('data-lau
   b.caravan=()=>null;
   assert.ok(b.pick('params','defaults'));
   assert.deepEqual({launch:JSON.stringify(b.launch()),values:JSON.stringify(b.application().values)},picked,
-    '#651 step 5.4d: the set «Caravan defaults» picked gives the same launch whether or not the start computation is read: what it shows is never its own values');
+    '#651 step 5.4d: the set «Defaults of the caravan» picked gives the same launch whether or not the start computation is read: what it shows is never its own values');
   b.picked.params=was.picked; b.held.params=was.held; b.edits=was.edits;
   b.caravan=(launch)=>{asked.push(launch);return said;};
   // The window of the model is llama.cpp's own word of 0: an engine of another config has none, and where the start sets nothing its set is empty.
@@ -229,7 +229,7 @@ b.admin=b.panel.deps.admin=()=>true; assert.ok(b.panel.html().includes('data-lau
   const vllm=quiet(new MachineBuild());Object.assign(vllm,{read:'read',warnings:{},sets:[],caravan:()=>said});
   vllm.html(line,'box',{runners:{rows,gate:()=>({ok:true})}});vllm.pick('engine','E2');vllm.pick('quant',line.files[0]);
   const says=(one=vllm)=>{const card=one.cards('params').find(({key})=>key==='defaults'),tile=new SetTile(card,one);return [LaunchCards.rows(card,one),card.detail,tile.words,tile.tip];};
-  const nothing=(words)=>[[],words,words,`Caravan defaults: ${words}`];
+  const nothing=(words)=>[[],words,words,`Defaults of the caravan: ${words}`];
   said={state:'values',id:'E2',values:{}};
   assert.deepEqual(says(),nothing('The caravan sets nothing for this engine'),'a launch the caravan sets no alias value for says so, on its tile and in the tip');
   said={state:'fields',id:'E9',values:{}};
@@ -391,7 +391,7 @@ assert.equal(LaunchSetNames.of({source:'owner',values:{}},onEngine('nothing',{id
 assert.equal(LaunchSetNames.of({source:'owner',values:{}},onEngine('inferssd',{id:'inferssd',roleFields:{context:['CTX_SIZE']},launcherArgs:['--context','32768']})),'window 32k');
 // Issue #752: the caravan's own set and a build's are called by what they are, on every engine alike: their values name nobody.
 for(const [runner,row] of [['nothing',{id:'nothing'}],['inferssd',{id:'inferssd',launcherArgs:['--context','32768']}]])
-  assert.equal(LaunchSetNames.of({source:'caravan',values:{}},onEngine(runner,row)),'Caravan defaults');
+  assert.equal(LaunchSetNames.of({source:'caravan',values:{}},onEngine(runner,row)),'Defaults of the caravan');
 // Issue #363 named a set by its package's legacy settings in the order written; the page reads no carriers of a registry row now (#651 step
 // 5.4c, 5.5 takes them off): the values after the window name a set in the cards' one order (DefaultCard.order) — the slots and the KV cache
 // by their roles, then the order of /params —, less what the caravan sets under the set anyway, two at most.

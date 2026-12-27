@@ -15,7 +15,6 @@ import { AliasCatalog } from "./alias-catalog.js";
 import { BuildEdit } from "./build-edit.js";
 import { AliasCatalogReader, BuildAliasValues } from "./build-values.js";
 import {
-  badge,
   FormSpeculation,
   hoistExtraArgs,
   maybeAutofillModelHelpersPfx,
@@ -54,6 +53,7 @@ import {
   engineSizeText, hostAgeText, hostPowerTextKey, isControllerMachine, machineAt, openNodeServerDetail,
 } from "./topology-nodes.js";
 import { markTopologyRenderPending, refreshTopology, renderTopology, topologyInteractionActive } from "./topology-render.js";
+import { Units } from "./units.js";
 import { $, api, escapeHtml, toast } from "./utils.js";
 import { TalkCell, TalkWindow } from "./voice-talk.js";
 import { cellRunnerId } from "./model-jobs.js";
@@ -1584,7 +1584,7 @@ async function listRemoteCache(hostId) {
       const name = (m.path || "").split("/").pop();
       return `<div class="tr-cache-item" title="${escapeHtml(m.path || "")}">
                 <span class="tr-cache-name">${escapeHtml(name)}</span>
-                <span class="tr-cache-size">${cacheGb(m.sizeBytes)} GB</span>
+                <span class="tr-cache-size">${Units.say(cacheGb(m.sizeBytes), "GB")}</span>
               </div>`;
     }).join("")
   }<div class="tr-cache-total">${escapeHtml(t("cacheTotal", { n: models.length, gb: total }))}</div></div>`);
@@ -1608,7 +1608,7 @@ export async function purgeRemoteModelCache() {
     const res = await api("/api/topology/client-llama/purge-cache", { method: "POST", body: JSON.stringify({ hostId }) });
     const result = res?.result || {};
     const words = `${t("topologyPurgeCacheDone")}: ${t("topologyPurgeCacheResult", { n: result.removed || 0, gb: cacheGb(result.freedBytes) })}`;
-    const size = (bytes) => `${cacheGb(bytes)} GB`;
+    const size = (bytes) => Units.say(cacheGb(bytes), "GB");
     if (info && isHere()) CaravanIcon.paint(info, "done", LastCopy.after(words, result, size));
     LastCopy.say(words, result, size, "done");
     // What the library lacks stays, and so does what a running cell reads: the list is the scout's word, not an empty one.

@@ -6,21 +6,27 @@ this document's "Routing" all mean that page. Only what a person reads was renam
 `<title>`, the `<h1>`, the prose docs); a rename of the identifiers would break the testability contract
 (docs/testability.md) for nothing a person sees.
 
-The UI is 409 native ES modules under `static/js/`; nine of them (`hf-*.js`) are the `/hf` page.
+The UI is native ES modules under `static/js/`; those named `hf-*.js` are the `/hf` page's.
 There is no bundler, no framework, no npm and no build step: the browser loads `/js/main.js` as a
 `type="module"` script and follows real `import` statements from there. The core was split out
 of a single 26,720-line `static/app.js`.
 
-Six pages share the code:
+The pages, which share the code (`scripts/check_header.py` holds this table to the pages there are):
 
 | page | route(s) | entry | notes |
 |---|---|---|---|
 | `static/index.html` | `/board` (`/` and `/index.html` redirect) | `/js/main.js` | the topology board (main app) |
 | `static/index.html` | `/machine?host=<id>` | `/js/main.js` | one machine's window: the same page, which shows that machine's whole card alone (board-view.js) |
 | `static/routing.html` | `/routing` (`/router` redirects) | `/js/main.js` | standalone router workspace; an inline classic script sets `window.ROUTER_STANDALONE = true` — it runs immediately, before the (deferred) module executes, so `main.js` sees the flag. Deep-link a router with `?id=<routerId>` (default `router:default`) |
-| `static/hf.html` | `/hf` | `/js/hf-page.js` | HuggingFace model browser: search and filters over the list on the left, the repository on the right, the selection and downloads in a dock along the bottom; it says its words from a table of its own (`hf-text.js`) and shares the rest of its code with the other pages: some 340 modules, the shared dictionary among them |
+| `static/hf.html` | `/hf` | `/js/hf-page.js` | HuggingFace model browser: search and filters over the list on the left, the repository on the right, the selection and downloads in a dock along the bottom; it says its words from a table of its own (`hf-text.js`) and shares the rest of its code, the shared dictionary included, with the other pages |
 | `static/models.html` | `/models` | `/js/models-page.js` | places (this disk, libraries), filters and the model tree in columns: what a model is for and its trained context, sizes here and in the library, cells, downloads, moves, cleanup |
 | `static/system.html` | `/system` | `/js/system-page.js` | seven rows: Caravan, Scouts, Models' disk, Card driver, People and sign-ins, Agents, Settings file; each with a dot, a state and what opens under it (#768) |
+| `static/engines.html` | `/engines` | `/js/engines-page.js` | the caravan's incidents, the table of the engine IDs with what each opens, and the endings of one weight file (#760) |
+| `static/params.html` | `/params` | `/js/params-page.js` | the aliases of the engines' launch parameters: the list on the left, the editor of the one chosen on the right (#649). An old `?tab=engines` link goes on to `/engines` |
+| `static/quants.html` | `/quants` | `/js/quants-page.js` | what a quant's name says: an example of a choice, one list of the quants the caravan knows, the formats beside a model (#274) |
+| `static/tokens.html` | `/tokens` | `/js/token-counters-page.js` | what the caravan generated in a period, by client and by model, in one table (#273) |
+| `static/benchmarks.html` | `/benchmarks` | `/js/nominations-page.js` | the nominations: models checked by tasks of the operator's, their answers and the judges' marks (#777) |
+| `static/hardware.html` | `/hardware?host=<id>` | `/js/hardware-page.js` | what a machine is made of, how fast its parts are linked and the paths a model takes through them (#109) |
 
 Serving: the controller (`rust/crates/admin/src/routes/pages.rs`) serves every static file through
 `Exchange::send_file`, which sets an mtime+size `ETag` and `Cache-Control: no-cache` — the browser
@@ -28,10 +34,11 @@ revalidates every load and gets a 304 when unchanged, so a new release is picked
 **no cache-busting `?v=` params are needed** (the favicon's `?v=2` is the one deliberate holdout).
 `/js/<name>` and `/css/<name>` are prefix routes; adding a module is just adding a file.
 
-CSS is 10 cascade-ordered files under `static/css/`, linked in this exact order on every page:
+CSS is cascade-ordered files under `static/css/`. The board's page, Routing, `/hf` and `/models` link the slices in this exact order:
 `base`, `topology-board`, `board-details`, `modals`, `cards`, `form`, `monitor`, `nodes`, `hf`,
-`onboarding` (models/system skip `hf`, the only page-specific slice) — plus `hf-page.css`,
-linked last and only on `/hf`: the page's own layout, written for it rather than sliced. They are
+`onboarding` (`/models` skips `hf`) — plus `hf-page.css`,
+linked last and only on `/hf`: the page's own layout, written for it rather than sliced. A page written later links the few
+slices it needs and a file of its own after them. The slices are
 **contiguous slices** of the old `styles.css` — class families interleave heavily, so regrouping
 rules across files would reorder equal-specificity rules and change the cascade. Add new rules to
 the file whose range they belong to; never move existing rules between files (some slices even
@@ -44,7 +51,7 @@ names them, and a screen moved onto the parts keeps its own layout in its own fi
 
 ## State model
 
-`static/js/state.js` (66 lines) carries the two central objects:
+`static/js/state.js` carries the two central objects:
 
 - `state` — the `/api/state` payload (controller service, runtime, CPU/GPU, config).
 - `topology` — the `/api/topology` payload (clients, nodes, servers, proxies, routers, cloud).
@@ -226,6 +233,14 @@ fall back to English via `t()`.
   `check_messages_i18n.py` holds every block to the forms of its language or to these two).
   A number a person reads in a sentence goes in such a block, never through `toLocaleString()` before the
   string sees it: that gives the browser's figures, and the word stays in one form.
+  Bare figures in a string are a number too, `"160"`: so a refusal of the controller brings one. `"?"` is a count the page does not know, and the word beside it
+  is the one of `other` (#787).
+  A word that stands by a number and has no block says «1 cores» one day. `LoneForm` of `check_messages_i18n.py` fails on it in English, and in the other languages
+  on a word in two forms at once, «file(s)», «раз(а)» (#787); a string whose number is never 1 is listed there with the reason. The table of /hf (hf-text.js) has no
+  blocks, its `t` fills placeholders alone: there the word stands before the number, «files: 4», and `check_i18n_calls.py` holds it to that.
+  A number and the sign of its unit are written with a no-break space between them, `"{n}\u00a0min"` (#787): with a plain one a narrow place puts «5» at the end
+  of a line and «min» at the start of the next. `LooseUnits` of `check_messages_i18n.py` knows the signs of each language and holds the six dictionaries, the
+  table of /hf and the tours to it; a unit written out («5 minutes») is a word like any other.
   The context row's hover (`cellRowCtxSet`/`cellRowCtxServed`, card-rows.js) counts this way since 2026-11-25
   (issue #267): before, it passed a figure made before the string saw it, and the noun stood in one form — «1 токенов».
 
@@ -322,7 +337,7 @@ language loads.
 
 ## state.js
 
-See "State model" above. 66 lines; read them.
+See "State model" above. It is short; read it whole.
 
 - Owns: `state`, `topology`, `ui`, and which reading of the topology the page holds (`TopologyReadings`, 1.3.691: a reading numbered as it sets out and older than what the page holds is dropped; `setTopology`, the answer to a write, outdates those on their way).
 - Key exports: `state`, `topology`, `setState`, `setTopology`, `TOPOLOGY_READINGS`, `ui`.
@@ -1092,8 +1107,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   A saved assembly's card (`EngineStage.savedHtml`) has up to three parts: the versions of its engine on its machine, its own said so — only where
   there are two or more, and seen, not picked —; the note on the engine (`LaunchWorkspace.enginePart`: the owner's, or the engine's own description
   under its own name, or that none was added), written in the box the model's texts use, by an administrator — it is kept with the engine's entry of the
-  catalog, which an engine the registry lacks is read from (`EngineNote.rows`), and a save keeps the name the entry has by then
-  (`EngineStep.writeNote`, `EngineEntry`): the catalog is asked for before every save, and one that does not come sends nothing. A catalog not read is
+  catalog, which an engine the registry lacks is read from (`EngineNote.rows`), and a save sends the note alone (`EngineStep.writeNote`): the
+  caravan keeps the name the entry has by then, and the word the page calls an engine nobody named by is never sent as one (#787). A catalog not read is
   no «not added» (`EngineNote.unread`, issue #772): the note of such an engine then says that it is being read or could not be, and offers nothing to
   write, for a box opened empty was saved over the owner's note. A page come back into view asks again for what it could not read —; and how the engine
   is changed
@@ -2785,9 +2800,9 @@ shows; a filter that shows nothing says so and how to get back (`emptyHtml`: `no
 An engine is one tile with all its IDs in it (`tiles`, issue #748; a card an ID until then). They are put together by the engine's id, never by its
 name. A tile's place is its first ID's in the whole list, so no filter and no word of the search moves one; in it the newest version stands first
 (version-order.js `VersionOrder`: the numbers of the version, one after another, a commit's hash not one of them; equal ones, or none — the ID made
-later first). A name the page takes from the registry, else from the engines' catalog; an engine that neither knows is called as its ID's own name
-calls it, without the version at its end (`EngineIdLabel.engineOf`), and its ID by the number alone — as is any ID whose own name says no more than its
-engine and its version.
+later first). A name the page takes from the registry, else from the engines' catalog (`EngineWords.called`); an engine that neither names — a note on
+it is a row of the catalog, and no name (#787) — is called as its ID's own name calls it, without the version at its end (`EngineIdLabel.engineOf`), and
+its ID by the number alone — as is any ID whose own name says no more than its engine and its version.
 
 `EngineTile` (engine-tile.js) draws a tile: the mark and the name, at the right what the engine does, or why its IDs cannot be taken, and a button an
 ID — the number, the version, «✓» and the day of one that started with the model, a dashed frame where the machine lacks the version — with its star
@@ -2844,9 +2859,8 @@ engine is in the row of its engine ID, opened.
   piece of the note it was found by: every word of the search is marked, and where they stand in several lines of the note, each of those lines (#772). While a search picks
   the rows none can be dragged. The page keeps the room of its scrollbar (`scrollbar-gutter`): a search that makes it short moves nothing under the hand.
 - `EngineEditWindow` — the engine's name, its icon (`EngineIconField`) and the owner's note, one entry of the catalogue for all its versions. A save sends
-  what the person changed and nothing else: the rest may have been changed in another window while this one stood open (#772).
-- `EngineEntry` (engine-entry.js) — the entry written (`POST /api/engine-catalog/put`), for this window and for the machine page's Engine ID step. The caravan wants
-  a name in every entry: one the person did not change is read anew right before the write. Where it does not read, nothing is written, and the page says so (#772).
+  what the person changed and nothing else (`POST /api/engine-catalog/put`): the rest may have been changed in another window while this one stood open (#772), and
+  the name an engine nobody named stands under is this page's word in this page's language, which the caravan is not told (#787).
 - `EngineAdding` — the consent to a licence (`POST /api/engines/add`), asked in the same words by the opened row of an engine that is not added
   and by the window «＋ Engine ID», which offers such engines last.
 - `EngineInstalled` — what every machine says it has installed from the engines' packages (`GET /api/engines/installed`): `machines`, and
@@ -4027,7 +4041,8 @@ for `html:not([data-board-view="machine"])`. A narrow window is the other except
 it kept 1148 px at any window of a desk, and from 721 to 1195 px its page scrolled sideways, the machines past the edge): its three
 columns share what the window has. From 1195 px down the gaps between them close to 40 px and what has no room on its line stands
 under it — a long name of a machine or an account, a card's figures, a speed with its little chart, the entry's buttons — so every
-name is read whole at 901 px, where a column is 257 px wide. At 900 px and down (a phone's since 2026-11-07, 720 px until #787) the
+name is read whole at 901 px, where a column is 257 px wide. Wider than 1195 px a graphics card stands on one line, and only its name
+gives way there: «GPU 0» and the figures are never broken in two (#794). At 900 px and down (a phone's since 2026-11-07, 720 px until #787) the
 columns stand one under another — the clients, Routing's card, the machines with the providers — and the page scrolls as one, no
 column by itself; the monitor's drawer goes there. The bar folds by its own widths. Pinned by `test_columns_scroll_css.py` (the rules
 and the markup), `test_pages_fit_phone_css.py` (the fold), `test_js_main.py` (the listener) and, for what fits, by
@@ -4521,6 +4536,20 @@ worded by the rule of `pace-rule.js`, through the shared dictionary.
 
 - Owns: nothing mutable.
 - Key exports: `Pace.speed`, `Pace.eta`.
+
+## units.js
+
+`Units` — a measured figure with its unit in the language of the page (issue #794). The code of the pages used to write «4.2 GB», «8 t/s» and «3h 5m» in every
+language, while the dictionaries said «ГБ» beside it. The words of the units are rows of the dictionaries (`unitGB`, `unitTokensPerSec`…), one for a unit, and a
+no-break space stands before each. A length of time that stood right beside its figure is worded by Intl in its shortest form (`Units.age`): «45s», «45 с».
+The figure stays as the caller wrote it: rounding is the caller's. `/hf` loads no shared dictionary, so it hands its own table over
+(`Units.speak(hfText.lang, hfT)`): `unitMB`, `unitGB` and `unitTB` stand in `hf-text.js` too, and `check_i18n_calls.py` keeps the two copies equal.
+
+The module takes the language from `i18n.js`, which says it at each change (`Units.speak`), and imports only `i18n-data.js`: `utils.js` reads it, and `i18n.js` stands
+on `utils.js`. `scripts/check_i18n_calls.py` (`BareUnits`) finds a unit that a module writes by itself. `scripts/test_js_units.py` asks the same facts in six languages.
+
+- Owns: the language of the page, for this module alone.
+- Key exports: `Units.say`, `Units.word`, `Units.rate`, `Units.age`, `Units.speak`.
 
 ## start-strip.js
 
@@ -5024,14 +5053,14 @@ in remote-cells.js handles the model switch shared by the board and the Engines 
 
 ## topology-modals.js
 
-A row of the request log in words (`topologyLogSummary` in one line, `renderTopologyLogDetail` opened — history.js draws both), the thresholds of the
+A row of the request log in one line (`topologyLogSummary`, the head of the window that history.js opens over it), the thresholds of the
 queue as `POST /api/queue-thresholds/recalc` last answered (topology-activity.js draws them over a waiting request) and a client's own name
 (`editTopologyClientAlias`). The windows that gave the file its name are gone: the controller's own server's detail and GPU logs with its cells in
 step 6.9; the queue and priority window, the priority window, the proxy logs and the raw `agent-proxies.json` with #787 — the last button that opened
 them had left the board long before. `check_page_leftovers.py` holds the pages to it: a window has a way in, a hand has its button, a word is said.
 
 - Owns: `queueThresholds`.
-- Key exports: `topologyLogSummary`, `renderTopologyLogDetail`, `recalcQueueThresholds`, `editTopologyClientAlias`.
+- Key exports: `topologyLogSummary`, `recalcQueueThresholds`, `editTopologyClientAlias`.
 
 ## llama-edit.js
 
@@ -6198,11 +6227,11 @@ proxy's rule. OpenAI's own limit banner comes first.
 
 ## history.js
 
-The request-history modal over `/api/agent-proxy-logs`: a Requests tab (finished and refused
-requests, `event=finished,blocked`) and an Events tab (raw), date selection, client/via/status
+The request-history modal over `/api/agent-proxy-logs`: a table of the finished and refused
+requests (`event=finished,blocked`), date selection, client/via/status
 filters, and a per-row detail popup. A request the caravan turned away before any model answered
 (no key, a wrong one, a paused or unrouted route, a full queue) ends as `blocked`, and until
-2026-10-11 it left no row in the Requests tab. Its row says "refused" with the reason
+2026-10-11 it left no row. Its row says "refused" with the reason
 (`historyVia(row)` — one reading for the tag and the via filter, which offers it), its status as an
 error, and "—" for a duration it never had, not "0ms".
 
@@ -6213,7 +6242,7 @@ error, and "—" for a duration it never had, not "0ms".
   has no events, so the section used to vanish together with the one number that says it was read in
   pieces; now the number is shown, and the row is drawn only when there is something to name —
   a stream read whole says nothing about the cap.
-- Owns: `historyRows`, `historyEventRows`, `historyTab`, `historyCurrentDate`, the filter values.
+- Owns: `historyRows`, `historyCurrentDate`, the filter values.
 - Key exports: `openRequestHistory`, `closeRequestHistory`, `loadRequestHistory`, `renderHistoryTable`, `openHistoryDetailPopup`.
 
 ## sign-out.js
@@ -6629,7 +6658,7 @@ the window adds up `startSeconds` and `seconds` of the offers it has chosen.
 | State | The bar |
 |---|---|
 | `scheduled` | «Check scheduled for 02:00: 2 participants, about 50 min» and «Stop». Nobody is asked yet, so there is no task and no strip |
-| `running` | The model, the category, «task 3 of 11», «14 of 60 in all», «about 35 min left», the strip and «Stop». The last seconds are «less than a minute». While the check waits for the card no time is said. After an update of the caravan the bar says «Caravan was updated. The check will go on in a moment.» until the machines report (`resuming`, #790) |
+| `running` | The model, the category, «task 3 of 11», «14 of 60 in all», «about 35 min left», the strip and «Stop». The last seconds are «less than a minute». While the check waits for the card no time is said. After an update of the caravan the bar says «The caravan was updated. The check will go on in a moment.» until the machines report (`resuming`, #790) |
 | `stopping` | «Stopping…» and the strip |
 | `done`, `stopped` | None. Where a task was passed over, a text was not kept or an error is told, the bar stays until the next check and names the reasons |
 | `restarted`, `failed` | It stays until the next check and says what happened |
@@ -6907,9 +6936,8 @@ Snapshots: `scripts/test_js_hf_{catalog,repo_view,bench,downloads,comments,paint
 The pages that read a quant's name aloud. **quant-name.js** is the reading and nothing else: `parts` breaks a
 name into its tokens (an unreadable name is `null`, not a guess), `note` and `chipsHtml`'s chips, the legend and
 its groups (`legend`, `legendGroups` — each token answers exactly one of the groups' questions), the size as a
-share of an F16 file (`sizePct`), the steps up the table (`better`), and one `reading()` that carries all of it
-(the card of a cell's window drew it, issue #73; no page asks since that card went, #772). It also holds the WORDS a band wears — its short word (`BANDS`, `bandWord`),
-its colour's name (`tone`) and the order of the scale (`STEPS`, `step`) — and the FAMILIES the names fall into
+share of an F16 file (`sizePct`). It also holds the WORDS a band wears — its short word (`BANDS`, `bandWord`),
+its colour's name (`tone`) and the order of the scale (`STEPS`) — and the FAMILIES the names fall into
 (`family`, `sharedTokens`, `variant`: what a row says that its family's header does not). The VERDICT is not
 here: `band()` asks `HfQuant.band()`, which decides by the AVERAGE bits the one rank table holds (issue #274;
 `scripts/check_quant_band.py` keeps both apart, and a page naming a band key is red).

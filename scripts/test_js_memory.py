@@ -5,7 +5,7 @@ The memory estimator draws the OK / Near limit / Over VRAM pill on a cell's
 card. A bug here is that exact class of defect, "absence drawn as normal": a
 card already occupied by another model must not look free. VALUES are
 pinned: comparison against FREE memory, not total; the margin boundaries at
-exactly ±1 GB; summing two cards; "n/a" instead of zero; bytes per cache
+exactly ±1\u00a0GB; summing two cards; "n/a" instead of zero; bytes per cache
 element by quant type; the "CPU/GPU/auto" table per runner.
 
 The module is loaded into node FOR REAL (scripts/_js_harness.mjs); i18n is real too.
@@ -760,7 +760,7 @@ out.prismPlacement = ["0", "10"].map((layers) => {
 
   form();
   out.runtimeGb = runtime();
-  const fit = (s) => { cellIs(s); form(); const f = m.vramFitForPfx(m.estimateRuntimeMemoryGb("tr-").runtimeSize, "tr-"); return [f.kind, (f.html.match(/\/ ([0-9.]+ GB) free/) || [])[1]]; };
+  const fit = (s) => { cellIs(s); form(); const f = m.vramFitForPfx(m.estimateRuntimeMemoryGb("tr-").runtimeSize, "tr-"); return [f.kind, (f.html.match(/\/ ([0-9.]+\sGB) free/) || [])[1]]; };
   out.ownFit = { running: fit(running), stopped: fit(slot("stopped", {})), noCell: fit(null),
                  plainStillTwoArgs: m._vramFitFrom(cards(), 43.45).kind };
   const split = (s, extra = {}) => { cellIs(s); form(extra); const o = m.offloadSplit("tr-"); return { auto: o.autoLayers, onGpu: o.layersGpu, partial: o.partial,
@@ -1189,8 +1189,8 @@ if proc.returncode != 0:
 got = json.loads(proc.stdout.strip().splitlines()[-1])
 
 print("formatSizeGb:")
-check(got["size"] == {"0": "n/a", "-1": "n/a", "NaN": "n/a", "abc": "n/a", "1.5": "1.50 GB",
-                      "12.34": "12.3 GB", "9.999": "10.00 GB", "10": "10.0 GB"},
+check(got["size"] == {"0": "n/a", "-1": "n/a", "NaN": "n/a", "abc": "n/a", "1.5": "1.50\u00a0GB",
+                      "12.34": "12.3\u00a0GB", "9.999": "10.00\u00a0GB", "10": "10.0\u00a0GB"},
       f"n/a для нуля/мусора, два знака до 10 ГБ и один после (получено {got['size']})")
 print("cacheBytesPerElement:")
 check(got["cache"] == {"q8_0": 1.0625, "Q8_0": 1.0625, "q6_k": 0.8125, "q5_1": 0.7, "q4_0": 0.5625,
@@ -1204,14 +1204,14 @@ print("_vramFitFrom:")
 fit = got["fit"]
 check(fit["noGpu"] == {"kind": "", "html": "<b>n/a</b>"}, "без карт — n/a, не «OK»")
 check(fit["zeroRuntime"] == {"kind": "", "html": "<b>n/a</b>"}, "без размера — n/a, не «OK»")
-check(fit["good"]["kind"] == "good" and "<b>10.0 GB</b> / 24.0 GB free" in fit["good"]["html"], "10 из 24 свободных — OK")
+check(fit["good"]["kind"] == "good" and "<b>10.0\u00a0GB</b> / 24.0\u00a0GB free" in fit["good"]["html"], "10 из 24 свободных — OK")
 check(fit["warn"]["kind"] == "warn", "запас меньше 1 ГБ — Near limit")
 check(fit["bad"]["kind"] == "bad" and "Over VRAM" in fit["bad"]["html"], "не влезает — Over VRAM")
 check(fit["edgeMinus1"]["kind"] == "warn", "ровно −1 ГБ запаса — ещё Near limit, не Over")
 check(fit["edgePlus1"]["kind"] == "good", "ровно +1 ГБ запаса — уже OK")
-check(fit["freeNotTotal"]["kind"] == "bad" and "/ 4.00 GB free" in fit["freeNotTotal"]["html"],
+check(fit["freeNotTotal"]["kind"] == "bad" and "/ 4.00\u00a0GB free" in fit["freeNotTotal"]["html"],
       "карта с 24 ГБ, из которых свободно 4, — Over VRAM: сравнение со СВОБОДНОЙ, не с общей")
-check(fit["twoCards"]["kind"] == "good" and "/ 24.0 GB free" in fit["twoCards"]["html"], "две карты по 12 суммируются в 24")
+check(fit["twoCards"]["kind"] == "good" and "/ 24.0\u00a0GB free" in fit["twoCards"]["html"], "две карты по 12 суммируются в 24")
 
 check(got["prismPlacement"] == ["cpu", "gpu"], "Prism читает размещение из N_GPU_LAYERS, а не ENV команды")
 print("runnerDeviceCaps:")
@@ -1254,7 +1254,7 @@ check(got["mode"] == {"vllm": "gpu", "whisper": "gpu", "moonshine": "cpu", "stra
 of = got["vllmOffload"]
 check(of["none"] == {"onCard": 40, "rides": 0, "need": of["none"]["need"], "over": True, "note": of["none"]["note"]} and of["none"]["need"] > 0 and "do not fit" in of["none"]["note"],
       f"поля нет: веса на карте целиком, не влезает — сколько нужно оставить в RAM (получено {of['none']})")
-check(of["enough"]["onCard"] == 20 and of["enough"]["rides"] == 20 and of["enough"]["over"] is False and "20.0 GB of the weights stay in RAM" in of["enough"]["note"],
+check(of["enough"]["onCard"] == 20 and of["enough"]["rides"] == 20 and of["enough"]["over"] is False and "20.0\u00a0GB of the weights stay in RAM" in of["enough"]["note"],
       f"CPU_OFFLOAD_GB=20: на карте остальное, влезает, строка говорит о цене (получено {of['enough']})")
 check(of["short"]["onCard"] == 35 and of["short"]["over"] is True and "do not fit" in of["short"]["note"], "мало оставили: по-прежнему не влезает, и строка о весах на карте")
 check(of["overdone"]["onCard"] == 0 and of["overdone"]["rides"] == 40, "negative: больше, чем весов: на карте ноль, в RAM только то, что есть")
@@ -1263,7 +1263,7 @@ check(of["zero"]["rides"] == 0 and of["words"]["rides"] == 0 and of["negative"][
 check(of["parallel"]["rides"] == 10 and of["parallel"]["onCard"] == 25, "tensor-parallel: на каждую карту: 2 × 5 ГБ в RAM, на карте по 30 − 5")
 check(of["form"] == 7.5, "форма читает своё поле тем же правилом")
 vs = got["vllmSpeed"]
-check(vs["cosmos"][0] == [4.8, 192, 40] and "≈ 4.8 tokens/s, 40× slower than with all of them on the card (≈ 192)" in vs["cosmos"][1]
+check(vs["cosmos"][0] == [4.8, 192, 40] and "≈ 4.8\u00a0tokens/s, 40× slower than with all of them on the card (≈ 192)" in vs["cosmos"][1]
       and "not a measurement" in vs["cosmos"][1],
       f"Cosmos на 3090 PCIe 4.0 x8, 3 ГиБ в RAM: строка говорит ≈ 4,8 т/с и «в 40 раз», замер владельца 5,2–5,3 и 182–184 (получено {vs['cosmos']})")
 check(vs["allOnCard"][0] == [192, 192, 1] and vs["allOnCard"][1] == "", "все веса на карте: оценка без перевозки, строки о цене нет")
@@ -1323,12 +1323,12 @@ check(aside["moonshine"] == [["tr-", None, True]],
 check(aside["llamaFigure"] == [["tr-", 37.2, False, {}]],
       f"llama с моделью — цифра, которую передал renderModelInsight, и пустые опции полосы: плана ещё нет, и его не выдумывают "
       f"(получено {aside['llamaFigure']})")
-note6 = english("vramTakesFree", gb="6.00 GB")
+note6 = english("vramTakesFree", gb="6.00\u00a0GB")
 check(aside["strata"] == [["tr-", 8, True, {"hard": True, "cards": [0], "vramNote": note6}]],
       "defect-history: Strata — по своему плану, а не по сумме llama, которую ей передали: свободное на её карте "
-      "(8 ГБ), точное сравнение, одна карта, строка «как она берёт память»; было «37.2 GB, won't fit» "
+      "(8 ГБ), точное сравнение, одна карта, строка «как она берёт память»; было «37.2\u00a0GB, won't fit» "
       f"(живая проверка 2026-10-13) (получено {aside['strata']})")
-note8 = english("vramTakesFree", gb="8.00 GB")
+note8 = english("vramTakesFree", gb="8.00\u00a0GB")
 check(aside["reserveField"] == [["tr-", 6, True, {"hard": True, "cards": [0], "vramNote": note8}]]
       and aside["reserveValue"] == aside["reserveField"]
       and aside["reserveLeft"] == [["tr-", 8, True, {"hard": True, "cards": [0], "vramNote": note6}]],
@@ -1367,7 +1367,7 @@ check(reserve["running"] == [[13234 / 1024, True, {"hard": True, "cards": [1], "
       f"не стоят (получено {reserve['running']})")
 others = reserve["others"]
 check(all(one["without"] == one["with"] and one["with"] for one in others.values())
-      and others["flashNext"]["with"][-1][2]["vramNote"] == english("vramTakesFree", gb="6.00 GB")
+      and others["flashNext"]["with"][-1][2]["vramNote"] == english("vramTakesFree", gb="6.00\u00a0GB")
       and others["llama"]["with"][-1][0] == 37.2,
       f"#565, negative: llama.cpp, vLLM, пакет Flash-Next и голосовой сервер рисуются как прежде, что бы ответ ни говорил о карте (получено {others})")
 
@@ -1504,7 +1504,7 @@ check(picked == choice["kept"] and picked["value"] == "CUDA1" and picked["lit"] 
 check(choice["stale"]["value"] == "CUDA1,CUDA7" and not choice["stale"]["lit"]
       and choice["stale"]["unavailable"] and choice["stale"]["estimate"][0] == 0,
       f"форма сообщает об отсутствующей карте и не рисует оценку по другим картам: {choice['stale']}")
-check(got["freeStartBar"] == {"hard": True, "cards": [1], "vramNote": english("vramTakesFree", gb="10.0 GB")},
+check(got["freeStartBar"] == {"hard": True, "cards": [1], "vramNote": english("vramTakesFree", gb="10.0\u00a0GB")},
       f"полоса — на её карте (1), без запаса в 1 ГБ, с нужным: 6 ГБ + резерв 4 (получено {got['freeStartBar']})")
 
 print("две карты, одна модель — кэш KV (70B на 3090 + 5090, 2026-10-17):")
@@ -1536,9 +1536,9 @@ check(L["layout"] == {"full": {"k": FULL_K, "v": FULL_K}, "swa": {"k": SWA_K, "v
 check(three_slots == 180480 and swa_three == 4608, "the cells of the owner's cell: 3 x 60160 for the whole context, 3 x 1536 for the windows")
 swa_owner = 3 * pad(min(pad(-(-180000 // 3)), 1024 + 2048))   # the owner's physical batch is 2048: 3 windows of 3072
 check(abs(L["owner"] - f16(three_slots, swa_owner)) < 1e-9 and 5.5 < L["owner"] < 5.6,
-      f"cell :22007 as the owner has it (180000 tokens, 3 slots, batch 2048, f16): {f16(three_slots, swa_owner):.3f} GB, not the 264 GB the form said (got {L['owner']})")
+      f"cell :22007 as the owner has it (180000 tokens, 3 slots, batch 2048, f16): {f16(three_slots, swa_owner):.3f}\u00a0GB, not the 264\u00a0GB the form said (got {L['owner']})")
 check(abs(L["threeSlots"] - f16(three_slots, swa_three)) < 1e-9 and 4.1 < L["threeSlots"] < 4.2 and L["threeSlots"] < L["owner"],
-      f"the same with the engine's own physical batch (512, the field left empty): {f16(three_slots, swa_three):.3f} GB (got {L['threeSlots']})")
+      f"the same with the engine's own physical batch (512, the field left empty): {f16(three_slots, swa_three):.3f}\u00a0GB (got {L['threeSlots']})")
 check(abs(L["auto"] - f16(pad(180000), pad(min(pad(180000), 1024 * 4 + 512)))) < 1e-9,
       "PARALLEL empty: llama-server takes 4 slots with ONE cache for them (server.cpp), so a window for each slot and the batch once")
 check(abs(L["unified"] - f16(pad(180000), pad(1024 * 3 + 512))) < 1e-9,
@@ -1604,7 +1604,7 @@ check(all(v["form"] == v["config"] and v["form"][0] > 0 and v["form"][1] > 0 for
       "одно правило (cell-plan.js): та же ячейка из формы и из сохранённого конфига — тот же кэш и те же буферы, у Gemma со слотами и "
       "окном, с общим кэшем и у гибрида; negative: общий кэш и полное окно меняют цифру — правило их правда читает")
 check(abs(L["nextKv"] - 3.19) < 0.01,
-      f"its 262144 tokens of q8_0 cache: 3.19 GB as llama.cpp keeps it, not the 12.75 of all 48 layers (got {L['nextKv']:.2f})")
+      f"its 262144 tokens of q8_0 cache: 3.19\u00a0GB as llama.cpp keeps it, not the 12.75 of all 48 layers (got {L['nextKv']:.2f})")
 mf = got["moeFacts"]
 check(mf["experts"] == 512 and mf["measuredBytes"] == 5008 and mf["layers"] == 48 and mf["kvGb"] == 3.19,
       f"the map is told the experts, what they weigh (5008 bytes, as GB) and the cache of 12 layers (got {mf})")
@@ -1650,10 +1650,10 @@ check(got["room"]["running"] == [24558, 32607] and got["room"]["stopped"] == [62
 
 print("две карты, одна модель — «влезает ли» у работающей ячейки:")
 check(got["runtimeGb"] == 43.45, f"оценка рантайма 70B: 39.6 + KV 0.66 + буферы 3.19 = 43.45 ГБ (получено {got['runtimeGb']})")
-check(got["ownFit"]["running"] == ["good", "55.8 GB"],
+check(got["ownFit"]["running"] == ["good", "55.8\u00a0GB"],
       "форма работающей ячейки: 43.45 ГБ влезает в 55.8 ГБ — свои 41.7 ГБ возвращаются при перезапуске; было «Over VRAM 42.9 GB / 13.3 GB free» "
       f"у ячейки, которая с этим самым объёмом работает (получено {got['ownFit']['running']})")
-check(got["ownFit"]["stopped"] == ["bad", "14.1 GB"] and got["ownFit"]["noCell"] == ["bad", "14.1 GB"] and got["ownFit"]["plainStillTwoArgs"] == "bad",
+check(got["ownFit"]["stopped"] == ["bad", "14.1\u00a0GB"] and got["ownFit"]["noCell"] == ["bad", "14.1\u00a0GB"] and got["ownFit"]["plainStillTwoArgs"] == "bad",
       "negative: остановленной и новой ячейке (и вызову с двумя аргументами) свободные 14.1 ГБ прибавлять нечем — Over VRAM остаётся")
 
 print("две карты, одна модель — где ляжет «auto» и как карты делят веса:")
@@ -1750,7 +1750,7 @@ check(not vl["fitsByTheMargin"]["over"] and vl["overByTheMargin"]["over"],
       "boundary: 1 ГБ из 21.6 ГБ остаётся на активации и графы — 20.5 ГБ весов помещаются, 20.7 нет")
 check(not vl["noModel"]["over"] and not vl["unknownModel"]["over"] and not vl["pinnedMissing"]["over"] and not vl["noCards"]["over"],
       "negative: модель не выбрана, или выбрана вписанная руками (размера нет), или карт нет — «не помещаются» не говорится: размера нет — нет и утверждения")
-check(got["vllmNote"] == english("shareWeightsOver", weights="25.7 GB", budget="21.6 GB", engine="vLLM", field="TENSOR_PARALLEL"),
+check(got["vllmNote"] == english("shareWeightsOver", weights="25.7\u00a0GB", budget="21.6\u00a0GB", engine="vLLM", field="TENSOR_PARALLEL"),
       f"строка под полосой — слова из ключа shareWeightsOver с числами, именем движка и его полем карт (получено {got['vllmNote']})")
 print("vLLM — что он весит: то, что в его поле, а не то, что в MODEL_FILE:")
 vw = got["vllmWeighs"]
@@ -1780,7 +1780,7 @@ vt = got["vllmTile"]
 check(vt["default"] == {"main": "1/2 · 24.0 GB", "sub": "GPU0", "chips": 0} and vt["two"] == {"main": "2/2 · 55.8 GB", "sub": "All", "chips": 0}
       and vt["pinned"] == {"main": "1/2 · 31.8 GB", "sub": "GPU1", "chips": 0},
       f"плитка GPU у vLLM называет карты, которые он берёт: «1/2 · 24.0 GB — GPU0» при одной, «2/2 · 55.8 GB — All» при двух; раньше всегда «RTX 3090» (получено {vt})")
-check(vt["missing"] == {"main": "RTX 3090", "sub": "24.0 GB VRAM", "chips": 0} and vt["oneCardMachine"]["main"] == "RTX 5090",
+check(vt["missing"] == {"main": "RTX 3090", "sub": "24.0\u00a0GB VRAM", "chips": 0} and vt["oneCardMachine"]["main"] == "RTX 5090",
       "negative: карт, которые он берёт, нет, и машина с одной картой — плитка как была, имя карты и её объём; чипов у vLLM нет — число карт задаёт TENSOR_PARALLEL")
 
 print("Доля карты по правилу строки, а не по id движка (#417):")
@@ -1793,28 +1793,28 @@ check(sr["otherNames"] == 12.0,
 check(sr["bar"] == [[24.0, True, {"hard": True, "cards": [0, 1], "note": ""}]],
       f"полоса формы: его доля точно на тех картах, что он берёт, как у vLLM (получено {sr['bar']})")
 check(sr["over"] == [[12.0, True, {"hard": True, "cards": [0],
-                                   "note": english("shareWeightsOver", weights="30.0 GB", budget="12.0 GB", engine="Sharer", field="TP_SIZE")}]],
+                                   "note": english("shareWeightsOver", weights="30.0\u00a0GB", budget="12.0\u00a0GB", engine="Sharer", field="TP_SIZE")}]],
       f"веса не помещаются в долю: слова называют движок и его поле карт, а не vLLM и TENSOR_PARALLEL (получено {sr['over']})")
 check(sr["kv"] == [[12.0, True, {"hard": True, "cards": [0],
-                                 "note": english("shareKvOver", kv="28.0 GB", left="9.00 GB", engine="Sharer", context="CTX_LEN",
+                                 "note": english("shareKvOver", kv="28.0\u00a0GB", left="9.00\u00a0GB", engine="Sharer", context="CTX_LEN",
                                                  share="MEM_FRACTION", cache="CACHE_KIND", value="fp8_e5m2")}]]
       and "or set CACHE_KIND to fp8_e5m2." in sr["kv"][0][2]["note"],
       "кэш одного запроса наибольшей длины не помещается: слова называют его поля окна, доли и кэша и 8-битное значение из выбора его "
       f"строки — fp8_e5m2, а не fp8 vLLM (получено {sr['kv']})")
 check(sr["kvFp8"] == [[12.0, True, {"hard": True, "cards": [0], "note": ""}]],
       f"negative: окно 8192 и 8-битный кэш fp8_e5m2 из его полей — помещается, замечания нет (получено {sr['kvFp8']})")
-check(sr["quantKv"] == [[12.0, True, {"hard": True, "cards": [0], "note": english("shareKvOverBare", kv="28.0 GB", left="9.00 GB", engine="Quant")}]]
-      and sr["freeKv"] == [[12.0, True, {"hard": True, "cards": [0], "note": english("shareKvOverBare", kv="28.0 GB", left="9.00 GB", engine="Free")}]],
+check(sr["quantKv"] == [[12.0, True, {"hard": True, "cards": [0], "note": english("shareKvOverBare", kv="28.0\u00a0GB", left="9.00\u00a0GB", engine="Quant")}]]
+      and sr["freeKv"] == [[12.0, True, {"hard": True, "cards": [0], "note": english("shareKvOverBare", kv="28.0\u00a0GB", left="9.00\u00a0GB", engine="Free")}]],
       "negative: выбор поля кэша без 8-битного значения (f16, q8_0) или поле свободного текста — факт без совета: страница не советует "
       f"значение, которое движок может не принять (получено {sr['quantKv']}, {sr['freeKv']})")
-bare_sharer = [[12.0, True, {"hard": True, "cards": [0], "note": english("shareKvOverBare", kv="28.0 GB", left="9.00 GB", engine="Sharer")}]]
+bare_sharer = [[12.0, True, {"hard": True, "cards": [0], "note": english("shareKvOverBare", kv="28.0\u00a0GB", left="9.00\u00a0GB", engine="Sharer")}]]
 check(sr.get("otherIdKv") == bare_sharer and sr.get("unreadKv") == bare_sharer,
       "#651, 5.4c: 8-битное значение — слово команды держателя роли kv-cache на ID сборки, а не смысл словаря в строке реестра. "
       "negative: сборка на втором ID движка, где у держателя нет команды, и алиасы не прочитаны — факт без совета "
       f"(получено {sr.get('otherIdKv')}, {sr.get('unreadKv')})")
 check(sr["bareOver"] == [[12.0, True, {"hard": True, "cards": [0],
-                                       "note": english("shareWeightsOverCard", weights="30.0 GB", budget="12.0 GB", engine="Bare")}]]
-      and sr["bareKv"] == [[12.0, True, {"hard": True, "cards": [0], "note": english("shareKvOverBare", kv="28.0 GB", left="9.00 GB", engine="Bare")}]],
+                                       "note": english("shareWeightsOverCard", weights="30.0\u00a0GB", budget="12.0\u00a0GB", engine="Bare")}]]
+      and sr["bareKv"] == [[12.0, True, {"hard": True, "cards": [0], "note": english("shareKvOverBare", kv="28.0\u00a0GB", left="9.00\u00a0GB", engine="Bare")}]],
       "строка, что не несёт поля карт, окна, доли и кэша: факт без совета — нет поля, которое совет назвал бы "
       f"(получено {sr['bareOver']}, {sr['bareKv']})")
 check(sr["bareFit"] == 12.0, f"negative: без своего поля карт — одна карта, поле TP_SIZE другого движка ничего не значит (получено {sr['bareFit']})")

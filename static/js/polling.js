@@ -1,7 +1,6 @@
 // State loading and polling loops: loadState, monitors, live refresh.
 import { BOARD_VIEW } from "./board-view.js";
 import { CELL_CHAT } from "./cell-chat.js";
-import { formatEventTime } from "./charts.js";
 import { dirtyOptionalToggles } from "./constants.js";
 import { appPrompt } from "./dialogs.js";
 import { lang, t } from "./i18n.js";

@@ -168,11 +168,6 @@ PINS = [
      json.dumps([row["group"] for row in Contract.table("controller")["routeGroups"]]),
      "имя очереди выхода на доске — то же, что прокси ставит на запрос (route_group_key): движок и выход иного вида — "
      "«адрес:порт», модель машины — «адрес:порт/модель»; одна таблица для обоих двойников"),
-    ("every_state_word_is_a_string",
-     '',
-     'Object.values(OutputCells.WORDS).map((k) => typeof en[k] === "string" && en[k].length > 0)',
-     '[true,true,true,true,true]',
-     "у каждого слова состояния есть строка интерфейса — иначе строка показала бы ключ"),
 ]
 
 _fail = []

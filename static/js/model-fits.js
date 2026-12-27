@@ -97,7 +97,7 @@ export class ModelFits {
   static named(row, runners, words, language) {
     const runner = EngineNote.rowOf(runners, row.engine);
     const mark = EngineMark.from(runner);
-    return { mark: mark.known ? mark.html() : "", engine: runner?.name || EngineWords.label(runner, language, words) || String(row.engine),
+    return { mark: mark.known ? mark.html() : "", engine: EngineWords.called(runner, language, words) || String(row.engine),
              label: new EngineIdLabel(row).text, note: EngineNote.of(runner, words, language) };
   }
 

@@ -60,6 +60,19 @@ def ru(key, **kw):
     return _said(_table("ru"), key, kw)
 
 
+def sign_in_pages():
+    """/login and /setup as the controller gives them: the one shell, and what routes/auth.rs changes in it for the first run. A change whose words the shell does
+    not hold would be no change, and the first run would call itself a sign-in: it is named here."""
+    import re
+    admin = ROOT / "rust/crates/admin/src"
+    shell, auth = (admin / "web/page_shell.html").read_text(encoding="utf-8"), (admin / "routes/auth.rs").read_text(encoding="utf-8")
+    body = auth[auth.index("fn setup_page()"):auth.index("fn login(")]
+    setup = shell
+    for old, new in re.findall(r'\.replace\(\s*("(?:[^"\\]|\\.)*"),\s*("(?:[^"\\]|\\.)*"),?\s*\)', body):
+        setup = setup.replace(json.loads(old), json.loads(new)) if json.loads(old) in setup else f"not in the shell: {old}"
+    return {"login": shell, "setup": setup}
+
+
 STUBS = "form"
 
 PREAMBLE = r"""
@@ -81,7 +94,7 @@ const out = {};
 """
 
 PINS = [
-    ("t_lookup_fallback_and_key", '', '[m.t("saved"), m.t("noSuchKey"), m.t("gcFreed", { gb: "1.2" })]', '["Saved.","noSuchKey","1.2 GB freed"]', "перевод: английский по умолчанию; неизвестный ключ — сам ключ; подстановка"),
+    ("t_lookup_fallback_and_key", '', '[m.t("saved"), m.t("noSuchKey"), m.t("gcFreed", { gb: "1.2" })]', '["Saved.","noSuchKey","1.2\u00a0GB freed"]', "перевод: английский по умолчанию; неизвестный ключ — сам ключ; подстановка"),
     ("t_replaces_repeated_placeholder", '', '(s => [(s.match(/ZZQ/g) || []).length, s.includes("{port}")])(m.t("scoutFindNone", { networks: "x", port: "ZZQ" }))', '[2,false]', "плейсхолдер, встречающийся дважды, подставляется оба раза"),
     ("t_uses_current_language_with_english_fallback", '', 'await (async () => { await m.setLang("ru"); D.messages.en.__probeKey = "probe-en"; const a = [m.lang, m.t("saved") !== "Saved.", m.t("noSuchKey"), m.t("__probeKey")]; delete D.messages.en.__probeKey; await m.setLang("en"); return [...a, m.t("saved")]; })()', '["ru",true,"noSuchKey","probe-en","Saved."]',
      "на русском — русская строка; ключ, которого нет ни в одной таблице, — сам ключ; ключ только в английской таблице — английский текст (в настоящих таблицах такого нет: гвард полного покрытия, поэтому проба); обратно на английский"),
@@ -180,9 +193,20 @@ PINS = [
     ("the_limit_in_a_refusal_is_a_count", '',
      'm.errorWords({ data: { key: "bvTextLength", params: { n: "160" } } })',
      '"Text of 1 to 160 characters, no control characters."', "the wire sends a string, the sentence takes a number"),
+    ("a_count_written_in_figures_is_a_count", '',
+     '[m.t("launchTrained", { n: "1" }), m.t("launchTrained", { n: "131072" }), m.errorWords({ data: { key: "answersShort", params: { n: "8" } } }), m.errorWords({ data: { key: "trainKv", params: { arch: "qwen4", version: "0.6", kv: "fp8", slots: "1" } } })]',
+     '["Trained window: 1 token","Trained window: 131,072 tokens","The password is shorter than 8 characters.","qwen4 on 0.6 does not support --kv fp8 with 1 slot."]',
+     "issue #787: число, записанное одними цифрами, — число: так его присылает контроллер в отказе и так его передают страницы; negative: отказ «пароль короче» выходил с заготовкой "
+     "«{n, plural, one …}» вместо слов — число из ответа переводили в число для одного отказа из двух"),
+    ("a_count_nobody_knows", '',
+     'await (async () => { const r = [m.t("launchTrained", { n: "?" }), m.t("pbQueueChipTitle", { busy: "0", slots: "?", n: "0" }), m.t("pbQueueChipTitle", { busy: "1", slots: "1", n: "0" })]; await m.setLang("ru"); r.push(m.t("pbQueueChipTitle", { busy: "0", slots: "?", n: "0" }), m.t("hardwareMeasureMemory", { threads: "?", seconds: "?" })); await m.setLang("en"); return r; })()',
+     '["Trained window: ? tokens","The model\'s queue: 0 of ? slots busy, 0 waiting","The model\'s queue: 1 of 1 slot busy, 0 waiting",'
+     '"Очередь модели: занято 0 из ? слотов, ждут 0","Память, копирование ? ядрами, ?\\u00a0с"]',
+     "issue #787: число, которого страница не знает, она пишет знаком «?» — слово рядом стоит как при многих, заготовка строки на страницу не выходит; "
+     "по-русски это слово — форма `other` обеих строк, где неизвестно целое число: «из ? слотов», а не «из ? слота»"),
     ("count_needs_a_number", '',
      '[m.t("launchTrained", { n: "131,072" }), m.t("launchTrained"), m.t("launchTrained", { n: NaN }), m.t("gcFreed", { gb: 1234.5 })]',
-     '["Trained window: {n, plural, one {# token} other {# tokens}}","Trained window: {n, plural, one {# token} other {# tokens}}","Trained window: {n, plural, one {# token} other {# tokens}}","1234.5 GB freed"]',
+     '["Trained window: {n, plural, one {# token} other {# tokens}}","Trained window: {n, plural, one {# token} other {# tokens}}","Trained window: {n, plural, one {# token} other {# tokens}}","1234.5\u00a0GB freed"]',
      "negative: счёт пишется только из числа — уже отформатированная строка (то, что давал toLocaleString), отсутствующее и NaN оставляют блок как написан, "
      "ничего не угадано; простая подстановка {gb} числа не форматирует — порты и прочие числа строк не тронуты"),
     ("count_in_the_strings_own_language", '',
@@ -293,6 +317,30 @@ PINS = [
      '(() => { const two = mkEl({ dataset: { titleI18n: "topologyModelsLabel modelsPageSub" } }); const same = mkEl({ dataset: { titleI18n: "saved saved" } }); globalThis.__q = { "[data-title-i18n]": [two, same] }; m.applyLanguage(); return [two.title, two.attrs["aria-label"], same.title]; })()',
      '["Models — Everything the controller can serve — sizes, which assemblies use what, and cleanup of the rest.","Models — Everything the controller can serve — sizes, which assemblies use what, and cleanup of the rest.","Saved."]',
      "issue #76: подсказка из нескольких ключей (через пробел) — подпись страницы, потом зачем она; одно и то же — один раз; имя для чтеца — то же"),
+    ("the_tab_says_the_head_of_the_page_in_its_language", '',
+     'await (async () => { const head = mkEl({ dataset: { i18n: "engineCatalogTitle" } }); globalThis.__q = { "[data-i18n]": [head] };'
+     ' document.querySelector = (sel) => (sel === ".page-title" ? head : null); document.title = "Engines — Lama Caravan"; const said = [];'
+     ' for (const code of ["en", "ru", "de", "zh", "es", "ar"]) { await m.setLang(code); m.applyLanguage(); said.push(document.title); }'
+     ' await m.setLang("en"); document.querySelector = () => null; return said; })()',
+     json.dumps([f"{_table(code)['engineCatalogTitle']} — Lama Caravan" for code in ("en", "ru", "de", "zh", "es", "ar")], ensure_ascii=False),
+     "#787: вкладка браузера говорит то же, что заголовок страницы, на её языке, и меняется вместе с ним; прежде стояло английское из HTML на всех языках"),
+    ("the_tab_keeps_a_name_and_a_page_with_no_head", '',
+     'await (async () => { const head = mkEl({ textContent: "  alpha-pc ", dataset: {} }); document.querySelector = (sel) => (sel === ".page-title" ? head : null); const said = [];'
+     ' await m.setLang("ru"); m.applyLanguage(); said.push(document.title); head.textContent = " "; m.applyLanguage(); said.push(document.title);'
+     ' document.querySelector = () => null; document.title = "Sign in"; m.applyLanguage(); said.push(document.title); await m.setLang("en"); return said; })()',
+     '["alpha-pc — Lama Caravan","alpha-pc — Lama Caravan","Sign in"]',
+     "#787: имя машины в заголовке её страницы ключа не имеет — смена языка его не трогает; negative: пустой заголовок и страница без него оставляют вкладке, что было"),
+    ("the_sign_in_page_says_its_tab_in_the_language", '',
+     '(() => { const said = {}; for (const [name, html] of Object.entries(' + json.dumps(sign_in_pages(), ensure_ascii=False).replace("</", "<\\/") + ')) {'
+     ' const worded = [...html.matchAll(/<(\\w+)[^>]*\\sdata-i18n="(\\w+)"/g)].map(([, tag, key]) => ({ tag, dataset: { i18n: key }, textContent: "" }));'
+     ' const tab = worded.find(({ tag }) => tag === "title") ?? { textContent: html.match(/<title>([^<]*)/)?.[1] };'
+     ' const start = new Function("document", "localStorage", html.match(/<script>([\\s\\S]*)<\\/script>/)?.[1] ?? "");'
+     ' said[name] = ["en", "ru", "de", "zh", "es", "ar"].map((code) => { const list = { appendChild() {}, addEventListener() {} };'
+     ' start({ documentElement: {}, createElement: () => ({}), getElementById: (id) => (id === "lang" ? list : null), querySelectorAll: (sel) => (sel === "[data-i18n]" ? worded : []) },'
+     ' { getItem: () => code, setItem() {} }); return tab.textContent; }); } return said; })()',
+     json.dumps({"login": [f"LAMA CARAVAN — {word}" for word in ("sign in", "вход", "Anmeldung", "登录", "inicio de sesión", "تسجيل الدخول")],
+                 "setup": [f"LAMA CARAVAN — {word}" for word in ("first run", "первый запуск", "erster Start", "首次运行", "primer arranque", "التشغيل الأول")]}, ensure_ascii=False),
+     "#794: вкладка страницы входа и первого запуска говорит на языке страницы; прежде стояла по-английски на всех шести"),
     ("render_lang_select", '', '(() => { globalThis.__fields = { langTriggerEmoji: mkEl(), langTriggerCode: mkEl(), langMenu: mkEl() }; m.renderLangSelect(); const h = F().langMenu.innerHTML; const heard = (row) => row.replace(/<span[^>]*aria-hidden="true"[^>]*>([^<]*)<\\/span>/g, "[$1] ").replace(/<[^>]*>/g, ""); return [F().langTriggerCode.textContent, F().langTriggerEmoji.textContent, h.includes("<svg"), h.split("</li>").slice(0, -1).map(heard), h.includes(\'lang-option selected" role="option" data-lang="en" aria-selected="true"\'), (h.match(/aria-selected="true"/g) || []).length]; })()',
      '["EN","",false,["[☕] English","[🐼] 中文","[🥘] Español","[🥨] Deutsch","[🪆] Русский","[🕌] العربية"],true,1]',
      "выпадашка (#700): у каждого языка своя картинка, скрытая от программы чтения, и название, которое она скажет один раз; одинакового значка в строках нет; "

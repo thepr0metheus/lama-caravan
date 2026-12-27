@@ -110,6 +110,7 @@ import {
   AGENT_IDLE_HOURS,
   clientIsLive,
 } from "./topology-proxies.js";
+import { TitleWords } from "./title-words.js";
 import { UnreadLists } from "./unread-lists.js";
 import { renderUsageStatsModal } from "./usage-stats.js";
 import { $, api, escapeHtml, markPageState, toast } from "./utils.js";
@@ -255,12 +256,7 @@ export function renderTopology() {
     // would say the wrong page.
     // A window for a machine the board does not have keeps the name its address asked for.
     const shown = (topology.nodes || []).find((n) => String(n.id) === BOARD_VIEW.machine);
-    const name = String(shown ? (shown.name || shown.id) : BOARD_VIEW.machine);
-    const title = document.querySelector(".page-title");
-    if (name) {
-      document.title = `${name} — Lama Caravan`;
-      if (title) { title.removeAttribute("data-i18n"); title.textContent = name; }
-    }
+    TitleWords.machine(document, String(shown ? (shown.name || shown.id) : BOARD_VIEW.machine));
   }
   mountNodeTelemetry();  // relocate live controller charts into the controller node
   // The limit and the switch on the route's context line, edited in place.
@@ -905,7 +901,7 @@ export function syncTopologyLive() {
       const pct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
       const usedGb = (used / 1024).toFixed(1), totalGb = (total / 1024).toFixed(1);
       const util = g.utilizationGpuPct ?? "?", temp = g.temperatureC ?? "?", power = g.powerDrawW ?? "?";
-      _liveSet(row, "[data-live-gpuutil]", `${util}% · ${temp}°C · ${power}W`);
+      _liveSet(row, "[data-live-gpuutil]", t("nodeGpuNow", { util, temp, watts: power }));
       _liveSet(row, "[data-live-gpuvram]", `VRAM ${usedGb} / ${totalGb} ${MachineSize.pageUnit}`);
       const barWrap = row.querySelector("[data-live-gpuvrambar]");
       if (barWrap) {

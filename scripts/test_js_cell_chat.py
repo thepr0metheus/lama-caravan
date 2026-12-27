@@ -347,7 +347,7 @@ def main():
           {"role": "assistant", "text": "4", "ms": {"first": 900, "total": 1200}, "tokens": {"read": 20, "written": 1}, "speed": {"read": 33.3, "written": 9.1}}],
           "ответ держится с его числами; поле очищено")
     check(got["sentPaint"] == ["What is 2+2? 4 " + " · ".join([en["cwChatTokens"].replace("{n}", "1"), en["cwChatWriting"].replace("{tps}", "9.1"),
-                               en["cwChatReading"].replace("{tps}", "33.3"), en["cwChatSeconds"].replace("{s}", "1.2")]), False, 640, True, ""],
+                               en["cwChatReading"].replace("{tps}", "33.3"), en["cwChatSeconds"].replace("{s}", "1.2")]).replace("\u00a0", " "), False, 640, True, ""],
           "вопрос и ответ видны на месте, лента у новейшего, курсор снова в пустом поле; negative: ссылка на свою страницу, если была в старой "
           "разметке, не переносится — страницы у ячейки на петле нет")
     check(got["secondBody"][0][1]["history"] == [{"role": "user", "text": "What is 2+2?"}, {"role": "assistant", "text": "4"}],
@@ -393,7 +393,7 @@ def main():
           "Ctrl+V с файлами в поле — preventDefault и файлы прикреплены к набранному")
     check(got["pasteText"] == [None, 1] and got["pasteElse"] is None,
           "negative: вставка одного текста не перехватывается (поле вставляет само); вставка мимо поля — ничего")
-    check(got["tooBig"] == [0, {"key": "cwChatAttachTooBig", "name": "big.png", "limit": "8.0 MB"}],
+    check(got["tooBig"] == [0, {"key": "cwChatAttachTooBig", "name": "big.png", "limit": "8.0\u00a0MB"}],
           "negative: файл больше предела не читается в память — сказано, какой и чем больше")
     check(got["readFail"] == [0, {"key": "cwChatAttachReadFail", "name": "bad.bin"}],
           "negative: нечитаемый файл назван, а не нарисован прикреплённым")
@@ -411,7 +411,7 @@ def main():
           and "cell-chat-attach-remove" not in got["attTurnHtml"] and ">look" in got["attTurnHtml"],
           "вопрос в ленте показывает прикреплённое; negative: у отправленного нет кнопки «убрать»")
     check(got["busyAttach"] == 0, "negative: пока ждут ответ, ничего не прикрепляется")
-    check(got["fileSize"] == ["4 B", "5 KB", "8.0 MB"], "размер файла — как его пишет чип")
+    check(got["fileSize"] == ["4\u00a0B", "5\u00a0KB", "8.0\u00a0MB"], "размер файла — как его пишет чип")
     rust_attach = (ROOT / "rust" / "crates" / "admin" / "src" / "fleet" / "cell_talk" / "attach.rs").read_text(encoding="utf-8")
     m = re.search(r"MAX_EACH: usize = ([\d_]+)", rust_attach)
     rust_max = int(m.group(1).replace("_", "")) if m else None

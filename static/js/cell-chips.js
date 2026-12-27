@@ -10,6 +10,7 @@ import { runnerJobs, runnerRegistry } from "./llama-edit.js";
 import { cellJobs, JOB_LABELS, JOB_MARKS, jobsFromKinds } from "./model-jobs.js";
 import { _modelBenchKey, fetchServerBenchIfNeeded, serverBenchCache } from "./model-meta.js";
 import { formatCtxTokens } from "./polling.js";
+import { Units } from "./units.js";
 import { escapeHtml } from "./utils.js";
 
 /** The chips of a cell's model block: window, trained length, bench, language, crash, stale and disk marks, the library. */
@@ -87,7 +88,7 @@ export class CellChips {
     // named, a switched-off one ("none") included, and for a model whose name says -mtp that runs no head (2026-11-07).
     const hasMtp = CellMake.drafts(s);
     const ctxChip = _isSpeechCell
-      ? (_audioMs > 0 ? mbadge("ctx", `${CaravanIcon.html("context-window")} ${Math.round(_audioMs / 1000)} s`, t("audioWindowChipTitle")) : "")
+      ? (_audioMs > 0 ? mbadge("ctx", `${CaravanIcon.html("context-window")} ${Units.say(Math.round(_audioMs / 1000), "s")}`, t("audioWindowChipTitle")) : "")
       : (s.ctxMax
           ? mbadge("ctx", `${CaravanIcon.html("context-window")} ${escapeHtml(formatCtxTokens(s.ctxMax || 0))}`, t("topologyCtxUsageTip") || "Context window")
           : "");

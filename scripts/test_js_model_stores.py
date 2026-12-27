@@ -151,7 +151,7 @@ PINS = [
 
     ("why_line_only_where_something_is_wrong", '',
      r"""await (async () => { const s = STORES();
-       s[1] = { ...s[1], state: "unknown", detail: "no answer in 8 s", mount: { inFstab: true, source: "nas.lan:/v/lib", type: "nfs4", host: "nas.lan", answers: false } };
+       s[1] = { ...s[1], state: "unknown", detail: "no answer in 8\u00a0s", mount: { inFstab: true, source: "nas.lan:/v/lib", type: "nfs4", host: "nas.lan", answers: false } };
        const { p, sum } = await mount(s); p.choose("lib-a"); const bad = sum();
        p.choose("local"); const good = sum();
        return [bad.includes('data-t="models-store-why" data-t-id="lib-a"'), bad.includes("nas.lan"),
@@ -186,10 +186,10 @@ PINS = [
      r"""await (async () => { const { p, html } = await mount(); p.holds(HELD()); const h = html();
        const loc = entryOf(h, "local"), lib = entryOf(h, "lib-a");
        return [(h.match(/data-t="models-store"/g) || []).length, loc.includes("This controller&#39;s disk"),
-               loc.includes("data-store-remove"), loc.includes("data-dir-edit"), loc.includes('data-t="models-store-meta">481 GB<'),
-               loc.includes('<i style="width:93%">'), loc.includes(">67.0 GB free of 915 GB<"),
+               loc.includes("data-store-remove"), loc.includes("data-dir-edit"), loc.includes('data-t="models-store-meta">481\u00a0GB<'),
+               loc.includes('<i style="width:93%">'), loc.includes(">67.0\u00a0GB free of 915\u00a0GB<"),
                loc.includes('mdl-store-state good" data-t="models-store-state">available<'),
-               lib.includes('data-t="models-store-meta">60.0 GB<'), lib.includes(">5.3 TB free of 6.8 TB<"), h.includes("490 GB")]; })()""",
+               lib.includes('data-t="models-store-meta">60.0\u00a0GB<'), lib.includes(">5.3\u00a0TB free of 6.8\u00a0TB<"), h.includes("490\u00a0GB")]; })()""",
      '[2,true,false,false,true,true,true,true,true,true,false]',
      'место в списке: имя и состояние, что держит, полоса занятости и свободное место; счёт своего диска — со страницы '
      '(481, а не 490 из ответа сервера: второй замер завёл бы второе число); ни ✎, ни «убрать» в списке нет — они в сводке места'),
@@ -199,7 +199,7 @@ PINS = [
        const all = entryOf(html(), "all"); p.choose("lib-a"); const own = sum();
        return [row.includes('mdl-store-state bad" data-t="models-store-state" title="the folder carries no library mark">not mounted<'),
                row.includes("free of"), row.includes('data-t="models-store-meta"></span>'), row.includes("mdl-store-bar"),
-               card.includes(">not mounted<"), card.includes("mdl-free"), all.includes(">481 GB<"),
+               card.includes(">not mounted<"), card.includes("mdl-free"), all.includes(">481\u00a0GB<"),
                own.includes("models-summary-facts"), own.includes("models-store-files"), own.includes("mdl-sum-space"), own.includes('data-store-remove="lib-a"')]; })()""",
      '[true,false,true,false,true,false,true,false,false,false,true]',
      'negative: не смонтировано — красное слово и причина в подсказке, и НИ ОДНОЙ цифры ни в списке, ни на карточке, ни в сводке, даже если '
@@ -215,7 +215,7 @@ PINS = [
        const before = [entryOf(html(), "local").includes('data-t="models-store-meta"></span>'), (p.choose("local"), sum().includes("models-summary-facts"))];
        p.choose("lib-a"); const lib = sum();
        return [...before, lib.includes(`data-t="models-summary-facts">${EMPTY}<`),
-               lib.includes(">5.3 TB<"), lib.includes("models-store-files"), entryOf(html(), "lib-a").includes('data-t="models-store-meta"></span>')]; })()""",
+               lib.includes(">5.3\u00a0TB<"), lib.includes("models-store-files"), entryOf(html(), "lib-a").includes('data-t="models-store-meta"></span>')]; })()""",
      '[true,false,true,true,false,true]',
      'пустая библиотека — «моделей пока нет» словами, место при этом показано, пустого списка папок нет; negative: свой диск молчит, '
      'пока страница не сказала, сколько у неё файлов — «0 моделей» и «ещё не считали» разные вещи'),
@@ -326,7 +326,7 @@ PINS = [
        const empty = STORES(); empty[1] = { ...empty[1], files: 0, size: 0, folders: [] }; const e = await mount(empty); e.p.holds(HELD()); const eh = e.sum();
        const none = await mount(empty); none.p.holds({ files: 0, size: 0 });
        return [h.includes('<i class="here" style="width:88.91%"></i><i class="lib0" style="width:11.09%"></i>'),
-               h.includes(`⟦home⟧ This controller&#39;s disk <b>481 GB</b> · ${FILES58}`), h.includes(`⟦library⟧ lama-caravan-models <b>60.0 GB</b> · ${FILES3}`),
+               h.includes(`⟦home⟧ This controller&#39;s disk <b>481\u00a0GB</b> · ${FILES58}`), h.includes(`⟦library⟧ lama-caravan-models <b>60.0\u00a0GB</b> · ${FILES3}`),
                h.includes(`data-t="models-summary-facts">${FACTS}<`),
                eh.includes('<i class="here" style="width:100.00%"></i></div>'), eh.includes('class="lib0"'), eh.includes('data-t="models-place-card" data-t-id="lib-a"'),
                none.sum().includes("models-summary-bar")]; })()""",
@@ -334,11 +334,11 @@ PINS = [
      '«Все модели»: одна полоса, у каждого места отрезок длиной в то, что оно держит, под ней — байты и файлы каждого места, в заголовке — '
      'семейства, файлы и объём разом; negative: пустое место отрезка не получает (карточка остаётся), а когда нигде ничего нет — полосы нет вовсе'),
     ("a_card_says_its_room_and_opens_its_place", '',
-     r"""await (async () => { const s = STORES(); s[1] = { ...s[1], state: "low-space", detail: "12.0 GB free" }; const { p, sum } = await mount(s); p.holds(HELD());
+     r"""await (async () => { const s = STORES(); s[1] = { ...s[1], state: "low-space", detail: "12.0\u00a0GB free" }; const { p, sum } = await mount(s); p.holds(HELD());
        const loc = cardOf(sum(), "local"), lib = cardOf(sum(), "lib-a");
-       return [loc.includes("<b>67.0 GB</b><span>free of 915 GB</span>"), loc.includes('<div class="mdl-full">93% full</div>'),
+       return [loc.includes("<b>67.0\u00a0GB</b><span>free of 915\u00a0GB</span>"), loc.includes('<div class="mdl-full">93% full</div>'),
                loc.includes('data-scope="local" data-t="models-place-open" data-t-id="local">Open ⟦forward⟧</button>'), loc.includes("mdl-store-state"), loc.includes("files:"),
-               lib.includes('<span class="mdl-store-state warn" title="12.0 GB free">low on space</span>'), lib.includes('mdl-store-bar low')]; })()""",
+               lib.includes('<span class="mdl-store-state warn" title="12.0\u00a0GB free">low on space</span>'), lib.includes('mdl-store-bar low')]; })()""",
      '[true,true,true,false,false,true,true]',
      'карточка места в сводке «Все модели» — его запас: свободно крупно, «из» сколько, полоса и «занято N%», и путь внутрь; что место держит, '
      'сказано в легенде полосы рядом, и карточка этого не повторяет; negative: здоровому месту слово состояния не нужно, а места мало — сказано словом, полоса жёлтая'),
@@ -348,14 +348,14 @@ PINS = [
                loc.includes('data-t="models-path-edit">⟦edit⟧</button>'), loc.includes(`data-t="models-summary-facts">${LOCAL_FACTS}<`), loc.includes("93% full"),
                loc.includes("data-store-remove"), loc.includes("models-store-files"),
                lib.includes('data-store-remove="lib-a" data-t="models-store-remove">remove</button>'), lib.includes(`data-t="models-summary-facts">${LIB_FACTS}<`),
-               lib.includes('<code title="Qwen3.8-27B-GGUF">Qwen3.8-27B-GGUF</code><span class="meta">40.0 GB · 2</span>'), lib.includes("data-dir-edit")]; })()""",
+               lib.includes('<code title="Qwen3.8-27B-GGUF">Qwen3.8-27B-GGUF</code><span class="meta">40.0\u00a0GB · 2</span>'), lib.includes("data-dir-edit")]; })()""",
      '[true,true,true,true,true,false,false,true,true,true,false]',
      'сводка одного места: имя и состояние, путь и что с ним можно (у своего диска ✎, у библиотеки «убрать»), файлы · объём · семейства, '
      'запас; у библиотеки ещё «Что внутри»; negative: у своего диска нет «убрать» и списка папок, у библиотеки нет ✎'),
     ("the_total_waits_for_this_disk", '',
      r"""await (async () => { const { p, html, sum } = await mount(); const before = [entryOf(html(), "all").includes('<span class="c"></span>'), sum().includes("models-summary-facts")];
        p.holds({ files: 58, size: 481 * GB }); const bare = sum().includes("families:");
-       p.holds(HELD()); return [...before, bare, entryOf(html(), "all").includes('<span class="c">541 GB</span>'), sum().includes("families: 24")]; })()""",
+       p.holds(HELD()); return [...before, bare, entryOf(html(), "all").includes('<span class="c">541\u00a0GB</span>'), sum().includes("families: 24")]; })()""",
      '[true,false,false,true,true]',
      'итог «Все модели» ждёт счёта своего диска: сумма без самой большой части читалась бы как целое; семейства — только те, что посчитала '
      'страница; negative: до счёта ни итога, ни фактов в сводке'),
@@ -426,9 +426,9 @@ def main():
     words = (f"const EMPTY = {json.dumps(EN['storeEmpty'])};\n"
              f"const FILES58 = {json.dumps(en('mdlFiles', n=58))};\n"
              f"const FILES3 = {json.dumps(en('mdlFiles', n=3))};\n"
-             f"const FACTS = {json.dumps(' · '.join([en('mdlFamilies', n=24), en('mdlFiles', n=61), '541 GB']))};\n"
-             f"const LOCAL_FACTS = {json.dumps(' · '.join([en('mdlFiles', n=58), '481 GB', en('mdlFamilies', n=20)]))};\n"
-             f"const LIB_FACTS = {json.dumps(' · '.join([en('mdlFiles', n=3), '60.0 GB', en('mdlFamilies', n=2)]))};\n")
+             f"const FACTS = {json.dumps(' · '.join([en('mdlFamilies', n=24), en('mdlFiles', n=61), '541\u00a0GB']))};\n"
+             f"const LOCAL_FACTS = {json.dumps(' · '.join([en('mdlFiles', n=58), '481\u00a0GB', en('mdlFamilies', n=20)]))};\n"
+             f"const LIB_FACTS = {json.dumps(' · '.join([en('mdlFiles', n=3), '60.0\u00a0GB', en('mdlFamilies', n=2)]))};\n")
 
     def blocks(pins, sink):
         return [f"try {{ reset(); {setup}\n  {sink}[{json.dumps(pid)}] = {expr}; }} "

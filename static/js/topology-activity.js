@@ -15,6 +15,7 @@ import { topologyProxyOwner } from "./topology-proxies.js";
 import { _lastRuntimePanelHtml, renderTopology } from "./topology-render.js";
 import { RackFlow } from "./rack-flow.js";
 import { MachineSize } from "./machine-size.js";
+import { Units } from "./units.js";
 import { $, api, copyText, escapeHtml, pill, toast } from "./utils.js";
 export let stickySlotAnims = {};             // group -> absolute-time anchor for that server's sticky-slot bar { port, startMs, durationMs }
 export function topologyStatusPill(value) {
@@ -202,7 +203,7 @@ export function ensureStickyBarTicker() {
       fill.style.clipPath = "inset(0 " + (100 - pct).toFixed(3) + "% 0 0)";
       const secsEl = bar.parentElement?.querySelector("[data-sticky-secs]");
       if (secsEl) {
-        const txt = Math.ceil(remMs / 1000) + "s";
+        const txt = Units.age(Math.ceil(remMs / 1000), "second");
         if (secsEl.textContent !== txt) secsEl.textContent = txt;
       }
     });
@@ -421,10 +422,8 @@ export function topologyIsRunningItem(item) {
 
 export function topologyFormatDuration(ms) {
   const seconds = Math.round(Number(ms || 0) / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds % 60;
-  return `${minutes}m ${rest}s`;
+  if (seconds < 60) return Units.age(seconds, "second");
+  return `${Units.age(Math.floor(seconds / 60), "minute")} ${Units.age(seconds % 60, "second")}`;
 }
 
 export function topologyQueueRuntime(item) {
@@ -465,7 +464,7 @@ export function topologyRuntimeLabel(item, compact = false) {
     const elapsed = topologyFormatDuration(queue.queuedMs);
     return compact
       ? `queued${pos} · ${left} left`
-      : `queued${pos} · ${elapsed}/${queue.timeoutSec}s · ${left} left`;
+      : `queued${pos} · ${elapsed}/${Units.age(queue.timeoutSec, "second")} · ${left} left`;
   }
   const elapsed = topologyFormatDuration(item.elapsedMs || topologyDurationMs(item.startedAt));
   const phase = String(item.phase || "running");
@@ -657,7 +656,7 @@ export function topologyRuntimePanelHtml(group = "") {
         // same absolute anchor every frame. So the per-second panel rebuild recreating this
         // node never matters: the next frame re-applies the correct width — smooth, no jumps.
         const stickyBar = `<span class="topology-sticky-bar" data-sticky-group="${escapeHtml(group)}" aria-hidden="true"><i style="clip-path:inset(0 ${(100 - startPct).toFixed(3)}% 0 0)"></i></span>`;
-        return `<span class="slot-chip sticky-reserved" title="${escapeHtml(label)}: ${escapeHtml(stickyProxyLabel)}">${stickyBar}<span class="slot-chip-name">${escapeHtml(stickyProxyLabel)}</span><span class="slot-chip-sub" data-sticky-secs>${Math.ceil(remMs / 1000)}s</span></span>`;
+        return `<span class="slot-chip sticky-reserved" title="${escapeHtml(label)}: ${escapeHtml(stickyProxyLabel)}">${stickyBar}<span class="slot-chip-name">${escapeHtml(stickyProxyLabel)}</span><span class="slot-chip-sub" data-sticky-secs>${Units.age(Math.ceil(remMs / 1000), "second")}</span></span>`;
       }
       return `<span class="slot-chip idle" title="${escapeHtml(label)}"></span>`;
     }
@@ -673,7 +672,7 @@ export function topologyRuntimePanelHtml(group = "") {
   // genTps is the LAST completed request's rate — llama.cpp holds it while the
   // slot is idle, so label it "last" to not read as a live figure.
   const tpsHtml = gen > 0
-    ? `<span class="slots-head-tps" title="${escapeHtml(t("tpsLastHelp"))}"><span class="slots-head-tps-lbl">${escapeHtml(t("tpsLastLabel"))}</span> ${escapeHtml(gen.toFixed(1))} t/s</span>`
+    ? `<span class="slots-head-tps" title="${escapeHtml(t("tpsLastHelp"))}"><span class="slots-head-tps-lbl">${escapeHtml(t("tpsLastLabel"))}</span> ${escapeHtml(Units.say(gen.toFixed(1), "t/s"))}</span>`
     : "";
   return `
     <div class="topology-runtime-panel llama" data-topology-runtime-panel="${escapeHtml(group)}">
@@ -695,7 +694,7 @@ export function proxyTelemetryLines(item) {
     request.stream !== undefined ? `stream: ${request.stream ? "yes" : "no"}` : "",
     request.messages !== undefined ? `messages: ${request.messages}, chars: ${request.promptTextChars || 0}, images: ${request.imageParts || 0}` : "",
     request.maxTokens ? `max tokens: ${request.maxTokens}` : "",
-    item?.firstByteMs ? `first byte: ${item.firstByteMs} ms` : "",
+    item?.firstByteMs ? `first byte: ${Units.say(item.firstByteMs, "ms")}` : "",
     item?.chunks ? `chunks: ${item.chunks}` : "",
     stream.events ? `stream events: ${stream.events}, delta chars: ${stream.deltaTextChars || 0}` : "",
     usage.prompt_tokens || usage.completion_tokens || usage.total_tokens
@@ -722,13 +721,13 @@ export function proxyTelemetrySummary(item) {
   const totalTokens = usage.total_tokens || usage.totalTokens || item?.usageTokens || "-";
   const promptTokens = usage.prompt_tokens ?? usage.promptTokens ?? "-";
   const evalTokens = usage.completion_tokens ?? usage.completionTokens ?? "-";
-  const firstByte = item?.firstByteMs ? `${item.firstByteMs}ms` : "-";
+  const firstByte = item?.firstByteMs ? Units.age(item.firstByteMs, "millisecond") : "-";
   const chunks = item?.chunks !== undefined ? item.chunks : "-";
   return [
     model,
     messages,
-    `${totalTokens} tok`,
-    `${promptTokens}/${evalTokens} tok`,
+    Units.say(totalTokens, "tok"),
+    Units.say(`${promptTokens}/${evalTokens}`, "tok"),
     `fb ${firstByte}`,
     `${chunks} chunks`,
   ].join(" · ");
@@ -846,7 +845,7 @@ export function routeModelCardHtml() {
     return `<div class="topology-model-card">${head}<div class="muted">${escapeHtml(t("routeModelCardLoading"))}</div></div>`;
   }
   const data = card.data || {};
-  const status = cardRow(t("routeModelCardStatus"), `${data.status || "—"} · ${data.tookMs ?? "?"} ms`);
+  const status = cardRow(t("routeModelCardStatus"), `${data.status || "—"} · ${Units.say(data.tookMs ?? "?", "ms")}`);
   if (card.state === "error" || !data.ok) {
     const words = card.error || t("routeModelCardFailed", { error: data.error || `HTTP ${data.status || "?"}` });  // `card.error`: the question itself failed
     return `<div class="topology-model-card">${head}
@@ -979,7 +978,7 @@ export function drawRouteTokenHistory() {
       // actually flowed.
       const derived = samples.filter((s) => s.source === "usage").length;
       const avg = (fn) => samples.reduce((sum, s) => sum + Number(fn(s) || 0), 0) / samples.length;
-      meta.textContent = `${derived ? t("topologyTokenHistoryDerived", { count: String(derived) }) + " · " : ""}${samples.length} ${t("topologyTokenHistoryRuns")} · avg prompt ${formatTps(avg((s) => s.promptTps))} / gen ${formatTps(avg((s) => s.evalTps))} t/s`;
+      meta.textContent = `${derived ? t("topologyTokenHistoryDerived", { count: String(derived) }) + " · " : ""}${samples.length} ${t("topologyTokenHistoryRuns")} · avg prompt ${formatTps(avg((s) => s.promptTps))} / gen ${Units.say(formatTps(avg((s) => s.evalTps)), "t/s")}`;
     }
   }
 }
@@ -1000,9 +999,9 @@ const ROUTE_LATENCY_ROWS = [
 // its form, so 999.6 is "1.0 s", never "1000 ms".
 export function formatLatencyMs(ms) {
   const value = Number(ms);
-  if (value >= 999.5) return `${(value / 1000).toFixed(1)} s`;
-  if (value >= 9.95) return `${Math.round(value)} ms`;
-  return `${value.toFixed(1)} ms`;
+  if (value >= 999.5) return Units.say((value / 1000).toFixed(1), "s");
+  if (value >= 9.95) return Units.say(Math.round(value), "ms");
+  return Units.say(value.toFixed(1), "ms");
 }
 
 // `latency` is undefined while it loads, {error} when it did not, else the
@@ -1378,7 +1377,7 @@ export function topologyLlamaActivity(cellId) {
       summary: [
         `${clients.size || active.length} clients`,
         `${routes.size || active.length} routes`,
-        usageTotal ? `${usageTotal} tok` : "",
+        usageTotal ? Units.say(usageTotal, "tok") : "",
       ].filter(Boolean).join(" · "),
     };
   }
@@ -1396,7 +1395,7 @@ export function topologyLlamaActivity(cellId) {
       summary: [
         `${clients.size || recent.length} clients`,
         `${routes.size || recent.length} routes`,
-        usageTotal ? `${usageTotal} tok` : "",
+        usageTotal ? Units.say(usageTotal, "tok") : "",
       ].filter(Boolean).join(" · "),
     };
   }

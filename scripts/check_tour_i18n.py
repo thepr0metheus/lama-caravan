@@ -20,9 +20,13 @@ Sources of truth and the checks against them:
 Stdlib-only, no JS runtime needed: the dictionaries are parsed by their fixed
 formatting (language blocks at a known indent, one string per line).
 """
+import json
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_messages_i18n import LooseUnits  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 errors = []
@@ -56,6 +60,10 @@ def tour_keys(block):
     return set(re.findall(r'^  (\w+): "', block, re.M))
 
 
+def tour_texts(block):
+    return {key: json.loads(said) for key, said in re.findall(r'^  (\w+): ("(?:[^"\\]|\\.)*"),?$', block, re.M)}
+
+
 en_keys = tour_keys(tour_blocks["en"])
 if len(en_keys) < 40:
     sys.exit(f"check_tour_i18n: en block parsed to only {len(en_keys)} keys")
@@ -69,6 +77,9 @@ for code in LANGS:
         fail(f"TOUR_STRINGS.{code}: missing key {k}")
     for k in sorted(keys - en_keys):
         fail(f"TOUR_STRINGS.{code}: unknown key {k} (not in en)")
+    for key, text in tour_texts(tour_blocks[code]).items():
+        for pair in LooseUnits(code).findings(text, tour_texts(tour_blocks["en"]).get(key, "")):
+            fail(f"TOUR_STRINGS.{code}.{key}: «{pair}» — a line may part them, write \\u00a0 between (#787)")
 for code in sorted(set(tour_blocks) - set(LANGS)):
     fail(f"TOUR_STRINGS: language `{code}` is not in LANGS (dead translation)")
 
@@ -105,11 +116,12 @@ for code in LANGS:
     anchors = re.findall(r'^      \[(null|"[^"]*"),', block, re.M)
     if anchors != en_anchors:
         fail(f"HF_TOUR.{code}: step anchors {anchors} differ from en {en_anchors}")
-    if code != "en":
+    for i, body in enumerate(re.findall(r'^       ("(?:[^"\\]|\\.)*")\],$', block, re.M)):
         # A step body still in English is a language the tour never reached.
-        for i, body in enumerate(re.findall(r'^       ("(?:[^"\\]|\\.)*")\],$', block, re.M)):
-            if i < len(en_bodies) and body == en_bodies[i]:
-                fail(f"HF_TOUR.{code}: step {i + 1} is still the English text")
+        if code != "en" and i < len(en_bodies) and body == en_bodies[i]:
+            fail(f"HF_TOUR.{code}: step {i + 1} is still the English text")
+        for pair in LooseUnits(code).findings(json.loads(body), json.loads(en_bodies[i]) if i < len(en_bodies) else ""):
+            fail(f"HF_TOUR.{code}: step {i + 1}: «{pair}» — a line may part them, write \\u00a0 between (#787)")
 for code in sorted(set(hf_blocks) - set(LANGS)):
     fail(f"HF_TOUR: language `{code}` is not in LANGS (dead translation)")
 

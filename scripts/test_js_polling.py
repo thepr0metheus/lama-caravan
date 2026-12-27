@@ -64,7 +64,7 @@ const reset = () => { st.setState({ config: { MODEL_FILE: "keep.gguf" }, runtime
   globalThis.__timers.length = 0; globalThis.__calls = []; localStorage.clear(); m.stopSystemMonitor(); m.stopTopologyMonitor();
   for (const pace of [m.MONITOR_PACE, m.TOPOLOGY_PACE, m.ON_DEMAND_PACE]) { pace.reset(); pace.now = () => globalThis.__paceNow; } globalThis.__paceNow = 1000;
   globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {};
-  globalThis.__stubReturns = { "charts.formatEventTime": (v) => (v ? "T" + v : ""), "charts.renderLlamaClientsInnerHtml": () => "<i>clients</i>", "form.readConfigForm": () => ({ MODEL_FILE: "form.gguf", THREADS: "8" }),
+  globalThis.__stubReturns = { "charts.renderLlamaClientsInnerHtml": () => "<i>clients</i>", "form.readConfigForm": () => ({ MODEL_FILE: "form.gguf", THREADS: "8" }),
     "dialogs.appPrompt": async () => null, "llama-edit.closeConfirmModal": rec("closeConfirmModal"), "topology-activity.proxyTelemetrySummary": () => "tps 12", "topology-activity.refreshTopologyActivityState": rec("refreshTopologyActivityState"),
     "topology-render.refreshTopology": async () => { globalThis.__calls.push(["refreshTopology", null]); }, "topology-render.renderAll": rec("renderAll") };
   globalThis.__stubSetters["version-chip.VersionChip"]({ show: rec("VersionChip.show") }); };
@@ -402,7 +402,7 @@ PINS = [
           for (const way of ways) { globalThis.fetch = way; seen[code].push([...new Set([await said(() => chip.read()), await said(m.refreshLiveState)])].join(" | ")); } }
         return seen;
       } finally { globalThis.fetch = fetch; await initLanguage("en"); }
-    })()''', '{"en": ["The caravan did not answer", "The caravan did not answer (502)", "The answer broke off"], "de": ["Die Karawane hat nicht geantwortet", "Die Karawane hat nicht geantwortet (502)", "Die Antwort ist abgebrochen"], "es": ["La caravana no respondió", "La caravana no respondió (502)", "La respuesta se cortó"], "zh": ["Caravan 没有响应", "Caravan 没有响应 (502)", "响应中断了"], "ar": ["لم يُجب Caravan", "لم يُجب Caravan (502)", "انقطع الرد"], "ru": ["Караван не ответил", "Караван не ответил (502)", "Ответ оборвался"]}',
+    })()''', '{"en": ["The caravan did not answer", "The caravan did not answer (502)", "The answer broke off"], "de": ["Die Karawane hat nicht geantwortet", "Die Karawane hat nicht geantwortet (502)", "Die Antwort ist abgebrochen"], "es": ["La caravana no respondió", "La caravana no respondió (502)", "La respuesta se cortó"], "zh": ["Caravan 没有响应", "Caravan 没有响应 (502)", "响应中断了"], "ar": ["لم تُجب القافلة", "لم تُجب القافلة (502)", "انقطع الرد"], "ru": ["Караван не ответил", "Караван не ответил (502)", "Ответ оборвался"]}',
      "#772: Караван не отвечает — страница машины и доска говорят это сами, на языке страницы: такт доски, чип при возврате на вкладку, страница посредника вместо ответа; "
      "раньше внизу всплывало «Failed to fetch» браузера. #787: слова ставит сам вопрос к Каравану, оборванный ответ назван оборванным"),
     ("checkout_chip_heard_on_return", '',

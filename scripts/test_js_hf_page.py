@@ -261,7 +261,7 @@ NOTICE = ('<div class="hf-confirm-box" role="dialog" aria-modal="true"><div clas
           '<div class="hf-confirm-lines"><p>one &lt;i&gt;</p><p>two</p></div><div class="hf-confirm-actions">'
           '<button type="button" class="hf-confirm-ok primary" data-t="hf-confirm-ok">OK</button></div></div>')
 # What the question of a deletion says (issue #762, model-deletion.js), and the copies the pin's disk holds of the two names.
-ASKED, NAMED = "Delete 3 model files from the disk? This cannot be undone. (25.0 GB)", "Assemblies that need these files will be deleted too:"
+ASKED, NAMED = "Delete 3 model files from the disk? This cannot be undone. (25.0\u00a0GB)", "Assemblies that need these files will be deleted too:"
 CHANGED = "The list has changed since this page read it, and nothing was deleted."
 # What the page reads right before the question of a deletion: what of the repository lies on the disk, and which downloads run.
 READ = [["GET", LOCAL_G, None], ["GET", "/api/hf/download/jobs", None]]
@@ -276,8 +276,8 @@ SORT = ('<option value="downloads">Downloads</option><option value="likes">Likes
         '<option value="date">Date</option><option value="aa">AA Score</option><option value="olb">Open LLM</option>')
 TOKEN_OFF = ["⟦missing⟧ not set", "not set — gated models unavailable"]
 # The disk card as /models draws it (issue #25): one rule, StoreCard, pinned by value.
-CARD_OK = '<div class="mdl-card" data-t="models-place-card" data-t-id="local"><div class="mdl-card-h"><span aria-hidden="true">⟦home⟧</span><span class="nm">This controller&#39;s disk</span></div><div class="mdl-free"><b>120 GB</b><span>free of 1.8 TB</span></div><span class="mdl-store-bar" aria-hidden="true"><i style="width:93%"></i></span><div class="mdl-full">93% full</div></div>'
-CARD_LOW = '<div class="mdl-card" data-t="models-place-card" data-t-id="local"><div class="mdl-card-h"><span aria-hidden="true">⟦home⟧</span><span class="nm">This controller&#39;s disk</span><span class="mdl-store-state warn">low on space</span></div><div class="mdl-free"><b>49.0 GB</b><span>free of 1.8 TB</span></div><span class="mdl-store-bar low" aria-hidden="true"><i style="width:97%"></i></span><div class="mdl-full">97% full</div></div>'
+CARD_OK = '<div class="mdl-card" data-t="models-place-card" data-t-id="local"><div class="mdl-card-h"><span aria-hidden="true">⟦home⟧</span><span class="nm">This controller&#39;s disk</span></div><div class="mdl-free"><b>120\u00a0GB</b><span>free of 1.8\u00a0TB</span></div><span class="mdl-store-bar" aria-hidden="true"><i style="width:93%"></i></span><div class="mdl-full">93% full</div></div>'
+CARD_LOW = '<div class="mdl-card" data-t="models-place-card" data-t-id="local"><div class="mdl-card-h"><span aria-hidden="true">⟦home⟧</span><span class="nm">This controller&#39;s disk</span><span class="mdl-store-state warn">low on space</span></div><div class="mdl-free"><b>49.0\u00a0GB</b><span>free of 1.8\u00a0TB</span></div><span class="mdl-store-bar low" aria-hidden="true"><i style="width:97%"></i></span><div class="mdl-full">97% full</div></div>'
 CARD_MISSING = '<div class="mdl-card" data-t="models-place-card" data-t-id="local"><div class="mdl-card-h"><span aria-hidden="true">⟦home⟧</span><span class="nm">This controller&#39;s disk</span><span class="mdl-store-state bad">folder not found</span></div></div>'
 
 PINS = [
@@ -605,13 +605,13 @@ PINS = [
      J([[[Q, '<span class="hfp-local" title="Files on disk: 1">⟦installed⟧ 1</span>'],
          [G, '<span class="hfp-local" title="Files on disk: 3">⟦installed⟧ 3</span>'
              f'<span class="mdl-shelf" data-t="hf-shelf-copy" data-t-id="{G}" title="Sky &amp; Co — Engines&#39; SSD cache\n'
-             '/ssd/G/a/Q8\n2.00 GB · all of its files\n\nSky &amp; Co — Engines&#39; SSD cache\n'
-             '/ssd/G/a/Q4\n1.00 GB · all of its files\n\nA machine keeps more copies than it named.">⟦machines⟧ Sky &amp; Co</span>'],
+             '/ssd/G/a/Q8\n2.00\u00a0GB · all of its files\n\nSky &amp; Co — Engines&#39; SSD cache\n'
+             '/ssd/G/a/Q4\n1.00\u00a0GB · all of its files\n\nA machine keeps more copies than it named.">⟦machines⟧ Sky &amp; Co</span>'],
          [M, ""]],
         '<span class="hfp-local" title="Файлов на диске: 3">⟦installed⟧ 3</span>'
         f'<span class="mdl-shelf" data-t="hf-shelf-copy" data-t-id="{G}" title="Sky &amp; Co — SSD-кэш движков\n'
-        '/ssd/G/a/Q8\n2.00 GB · все его файлы\n\nSky &amp; Co — SSD-кэш движков\n'
-        '/ssd/G/a/Q4\n1.00 GB · все его файлы\n\nМашина держит больше копий, чем назвала.">⟦machines⟧ Sky &amp; Co</span>']),
+        '/ssd/G/a/Q8\n2.00\u00a0ГБ · все его файлы\n\nSky &amp; Co — SSD-кэш движков\n'
+        '/ssd/G/a/Q4\n1.00\u00a0ГБ · все его файлы\n\nМашина держит больше копий, чем назвала.">⟦machines⟧ Sky &amp; Co</span>']),
      "рядом с ✓ одно имя машины с двумя папками, папка двух частей кванта названа один раз; без названных копий знака нет"),
 
     ("star_saves_favorites_without_selecting", "",
@@ -691,7 +691,7 @@ PINS = [
         await click({ act: "open-repo", repo: Q }); const opened = page.activeId;
         page.activeId = null; const states = page.repoStates.size; await click({ act: "bench" });
         return [benchOpen, benchClosed, refreshed, lowOpen, lowClosed, cards, starred, frontier, noCheckpoint, checkpoint, untouched, opened, page.repoStates.size - states]; })()""",
-     J([[True, True], False, [f"{BENCH_G}&force=1"], [2], [], [True, True], [[G], "/api/hf/favorites"], [True, G, False], 0, [" safetensors · 22.4 GB"], True, Q, 0]),
+     J([[True, True], False, [f"{BENCH_G}&force=1"], [2], [], [True, True], [[G], "/api/hf/favorites"], [True, G, False], 0, [" safetensors · 22.4\u00a0GB"], True, Q, 0]),
      "кнопки репозитория: панель бенчмарков и обновление с force=1; низкие группы по числу бит; дерево и прочие файлы; звезда; фронтир с меткой репозитория; чекпойнт — только если он есть (вопрос), и только по кнопке, что называет его вид: кнопка без вида не называет ничего (#441); чужое действие и клик мимо — ничего; переход в другой репозиторий; без выбранного — ничего"),
 
     ("whisper_download_confirms_the_complete_folder", "",
@@ -704,7 +704,7 @@ PINS = [
         await boot({ [FILES_URL(repo)]: { ok: true, files: [], table: [{ runner: "whisper", word: "large-v3-turbo", ...checkpoint }], ctranslate2: checkpoint } });
         await page.select(repo); await settle();
         const button = node(page.el.repo, { act: "checkpoint", kind: "table", folder });
-        const renders = page.el.repo.innerHTML.includes("CTranslate2 · 4 files");
+        const renders = page.el.repo.innerHTML.includes("CTranslate2 · files: 4");
         await fire(button, "click"); await settle();
         const refused = calls().filter(([, path]) => path === "/api/hf/download").length;
         const plan = asked[0][1];
@@ -736,7 +736,7 @@ PINS = [
                        table: [{ runner: "translate", word: "facebook/nllb-200-1.3B", ...short }], translate: short } });
         await page.select(repo); await settle();
         const button = node(page.el.repo, { act: "checkpoint", kind: "table", folder });
-        const renders = page.el.repo.innerHTML.includes("PyTorch · 6 files");
+        const renders = page.el.repo.innerHTML.includes("PyTorch · files: 6");
         const empty = page.el.repo.innerHTML.includes("hfp-empty");
         answers.push(true);
         replies["/api/hf/download"] = { ok: true, jobId: "nllb" };
@@ -777,7 +777,7 @@ PINS = [
         const body = typeof sent[0]?.body === "string" ? JSON.parse(sent[0].body) : sent[0]?.body;
         return [asked.map((a) => a.slice(0, 2)), sent.length, body?.repo, body?.files.map((file) => [file.name, file.destDir])];
      })()""",
-     J([[[" balanced · 30.2 GB", "strata-engine/Qwen4-35B-A3B-Strata → Qwen4-35B-A3B-Strata/strata-engine/balanced/"]], 1,
+     J([[[" balanced · 30.2\u00a0GB", "strata-engine/Qwen4-35B-A3B-Strata → Qwen4-35B-A3B-Strata/strata-engine/balanced/"]], 1,
         "strata-engine/Qwen4-35B-A3B-Strata",
         [["Qwen4-35B-A3B-Balanced.strata", "Qwen4-35B-A3B-Strata/strata-engine/balanced"],
          ["Qwen4-35B-A3B-PLE-Q4.gguf", "Qwen4-35B-A3B-Strata/strata-engine/balanced"],
@@ -791,7 +791,7 @@ PINS = [
      r"""await (async () => { await boot({ [FILES_URL(G)]: FILES() }); const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle();
         const box = (paths, checked) => { const n = node(e.repo, { act: "pick", paths: JSON.stringify(paths) }); n.checked = checked; return n; };
         await fire(box(["g-Q4_K_M.gguf", "mmproj-g-bf16.gguf", "not-there.gguf"], true), "change");
-        const picked = [page.downloads.picks(G), e.dock.hidden, e.dock.innerHTML.includes('<span class="hfp-sel">Selected 2 · 7.2 GB</span>'), e.repo.innerHTML.includes('data-t="hf-file-check" data-t-id="g-Q4_K_M.gguf" checked')];
+        const picked = [page.downloads.picks(G), e.dock.hidden, e.dock.innerHTML.includes('<span class="hfp-sel">Selected 2 · 7.2\u00a0GB</span>'), e.repo.innerHTML.includes('data-t="hf-file-check" data-t-id="g-Q4_K_M.gguf" checked')];
         await fire(box(["g-Q4_K_M.gguf"], false), "change"); const unpicked = page.downloads.picks(G);
         await fire(node(e.repo, { act: "bench" }), "change"); const notABox = page.downloads.picks(G);
         page.activeId = null; await fire(box(["g-Q8_0.gguf"], true), "change");
@@ -886,7 +886,7 @@ PINS = [
      J({lang: [silent, f"{silent} (502)", cut, cut, cut] for lang, silent, cut in (
          ("ru", "Караван не ответил", "Ответ оборвался"), ("en", "The caravan did not answer", "The answer broke off"),
          ("de", "Die Karawane hat nicht geantwortet", "Die Antwort ist abgebrochen"), ("es", "La caravana no respondió", "La respuesta se cortó"),
-         ("zh", "Caravan 没有响应", "响应中断了"), ("ar", "لم يُجب Caravan", "انقطع الرد"))}),
+         ("zh", "Caravan 没有响应", "响应中断了"), ("ar", "لم تُجب القافلة", "انقطع الرد"))}),
      "#787: Караван не ответил, вместо него ответил шлюз или ответ оборвался — поиск, список файлов и токен говорят это на языке страницы, хотя общего словаря у /hf сначала нет; раньше там стояли «Failed to fetch», "
      "«network error» и «Unexpected token '<'» браузера"),
 
@@ -989,10 +989,10 @@ PINS = [
      J([[[], []],
         [[[ASKED, f"{COPIES[0]}\n{COPIES[1]}\n{COPIES[2]}", "Delete", True, {"lines": [f"{NAMED} box:c1. Running ones are stopped first."], "notice": False}]],
          CHECKED, [["busy", "busy"], ["free", "free"]]],
-        [[*CHECKED, ["POST", "/api/models/gc", {"files": COPIES, "withCells": ["box:c1"]}], ["GET", LOCAL_G, None]], [["busy", "busy"], ["free", "free"], ["busy", "busy"], ["free", "free"]], "25 GB freed · Assemblies deleted with the files: 1"],
+        [[*CHECKED, ["POST", "/api/models/gc", {"files": COPIES, "withCells": ["box:c1"]}], ["GET", LOCAL_G, None]], [["busy", "busy"], ["free", "free"], ["busy", "busy"], ["free", "free"]], "25\u00a0GB freed · Assemblies deleted with the files: 1"],
         [[ASKED, f"{NAMED} box:c1. Running ones are stopped first.", None], [CHANGED, ASKED, f"{NAMED} box:c7 and box:c1. Running ones are stopped first."]],
         ["Not everything was deleted", "", "OK", False,
-         {"lines": ["25 GB freed\nAssemblies deleted with the files: 1", f"{COPIES[0]}\nPermission denied"], "notice": True}],
+         {"lines": ["25\u00a0GB freed\nAssemblies deleted with the files: 1", f"{COPIES[0]}\nPermission denied"], "notice": True}],
         "Failed to delete: not a gguf",
         ["", [["The caravan did not answer the deletion", "", "OK", False, {"lines": [UNANSWERED], "notice": True}]], ["GET", "GET", "POST", "POST", "GET", "GET"]],
         [[[CHANGED, "", "OK", False, {"lines": [], "notice": True}]], READ]]),
@@ -1014,9 +1014,9 @@ PINS = [
         const went = await press([true], () => { folders = []; return { ok: true, deleted: [FOLDER], freedGb: 3, kept: [], cells: [{ hostId: "box", cellId: "c1" }], stopped: [], strata: [] }; });
         return [before, again, went, drawn()]; })()""",
      J([[["tiny-build/acme/compact"]],
-        [["Delete the folder “tiny-build/acme/compact” from the disk? It holds 14 files. This cannot be undone. (3.00 GB)", "", [f"{NAMED} day (Studio)."]],
-         [CHANGED, "", ["Delete the folder “tiny-build/acme/compact” from the disk? It holds 15 files. This cannot be undone. (3.00 GB)", f"{NAMED} day (Studio)."]]],
-        [[["Delete the folder “tiny-build/acme/compact” from the disk? It holds 15 files. This cannot be undone. (3.00 GB)", "", [f"{NAMED} day (Studio)."]]],
+        [["Delete the folder “tiny-build/acme/compact” from the disk? It holds 14 files. This cannot be undone. (3.00\u00a0GB)", "", [f"{NAMED} day (Studio)."]],
+         [CHANGED, "", ["Delete the folder “tiny-build/acme/compact” from the disk? It holds 15 files. This cannot be undone. (3.00\u00a0GB)", f"{NAMED} day (Studio)."]]],
+        [[["Delete the folder “tiny-build/acme/compact” from the disk? It holds 15 files. This cannot be undone. (3.00\u00a0GB)", "", [f"{NAMED} day (Studio)."]]],
          [["POST", "/api/models/gc", {"files": ["tiny-build/acme/compact"], "withCells": ["box:c1"]}]]], []]),
      "корзина папки (issue #772): один вопрос с папкой и сборкой, которая её читает, по имени, а не по отметке «машина:номер»; «да» — один запрос на удаление этой папки той же дверью, что и файлы; папки нет — корзины нет; "
      "вопрос называет папку папкой и говорит, сколько в ней файлов (#787: «Удалить 1 файл модели»), её путь в окне стоит один раз — и тогда, когда список изменился и о папке спросили снова"),
@@ -1030,9 +1030,9 @@ PINS = [
         await boot({ [FILES_URL(ID)]: listing, [LOCAL_URL(ID)]: disk }); const e = page.el; page.catalog.setResults([{ id: ID }]); await page.select(ID); await settle();
         const press = async (names) => { asked = []; answers = [false]; await fire(node(e.repo, { act: "delete", names: JSON.stringify(names) }), "click"); await settle(); return asked.map((q) => [q[0], q[1], q[4].lines]); };
         const said = [await press([FOLDER]), await press([GGUF])]; copy.referencedBy = ["legacy"]; return [...said, await press([GGUF])]; })()""",
-     J([[["Delete the folder “birch/acme/BF16” from the disk? It holds 3 files. This cannot be undone. (5.00 GB)", "",
+     J([[["Delete the folder “birch/acme/BF16” from the disk? It holds 3 files. This cannot be undone. (5.00\u00a0GB)", "",
           ["Model files that lie in the folder will be deleted with it (1): birch/acme/BF16/birch-BF16.gguf."]]],
-        [["Delete 1 model file from the disk? This cannot be undone. (2.00 GB)", "birch/acme/BF16/birch-BF16.gguf", []]],
+        [["Delete 1 model file from the disk? This cannot be undone. (2.00\u00a0GB)", "birch/acme/BF16/birch-BF16.gguf", []]],
         [["The controller's own launch config names some of these files; those cannot be deleted here.", "birch/acme/BF16/birch-BF16.gguf", []]]]),
      "корзина папки, в которой лежит и файл со своей строкой (issue #772): вопрос называет этот файл и вес всей папки; negative: корзина самого файла спрашивает только о нём; "
      "файл собственной настройки контроллера — сообщение с его путём"),
@@ -1045,7 +1045,7 @@ PINS = [
         await boot({ [FILES_URL(ID)]: listing, [LOCAL_URL(ID)]: disk }); const e = page.el; page.catalog.setResults([{ id: ID }]); await page.select(ID); await settle();
         asked = []; answers = [false]; await fire(node(e.repo, { act: "delete", names: JSON.stringify([FOLDER]) }), "click"); await settle();
         return [e.repo.innerHTML.includes(OWN), asked.map((q) => [q[0], q[1], q[4].lines])]; })()""",
-     J([False, [["Delete the folder “cedar/acme/BF16” from the disk? This cannot be undone. (5.00 GB)", "",
+     J([False, [["Delete the folder “cedar/acme/BF16” from the disk? This cannot be undone. (5.00\u00a0GB)", "",
                  ["Model files that lie in the folder will be deleted with it (1): cedar/acme/BF16/cedar-own-BF16.gguf."]]]]),
      "чекпойнт и свой GGUF в одной папке (issue #772): Hugging Face этого GGUF не показывает, строки у него на странице нет, а вопрос корзины папки его называет: заново его не скачать; "
      "сколько в папке файлов, контроллер не сказал — вопрос без числа (#787)"),
@@ -1100,9 +1100,9 @@ PINS = [
         await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: names, localFiles: { "g-Q8_0.gguf": { size: 12 * GB, copies } } } }); page.catalog.setResults(REPOS()); await page.select(G); await settle();
         const press = async (code) => { localStorage.setItem("llamacppAdminLang", code); asked = []; await page.deletion.run(G, names); return [asked[0][0], asked[0][2]]; };
         return [await press("de"), await press("ru"), await press("en")]; })()""",
-     J([["1 Modelldatei von der Festplatte löschen? Dies kann nicht rückgängig gemacht werden. (12.0 GB)", "Löschen"],
-        ["Удалить 1 файл модели с диска? Это необратимо. (12.0 GB)", "Удалить"],
-        ["Delete 1 model file from the disk? This cannot be undone. (12.0 GB)", "Delete"]]),
+     J([["1 Modelldatei von der Festplatte löschen? Dies kann nicht rückgängig gemacht werden. (12.0\u00a0GB)", "Löschen"],
+        ["Удалить 1 файл модели с диска? Это необратимо. (12.0\u00a0ГБ)", "Удалить"],
+        ["Delete 1 model file from the disk? This cannot be undone. (12.0\u00a0GB)", "Delete"]]),
      "вопрос удаления — на языке, на котором страница говорит сейчас: общего словаря она до первого нажатия не читала, а тур меняет язык без перезагрузки"),
 
     ("two_files_of_one_name_are_two_files_to_every_press", "",
@@ -1152,14 +1152,14 @@ PINS = [
          replies[STAGED] = { ok: false, error: "g-Q8_0.gguf: not in the last freshness report — run a check first" };
          asked = []; answers = [true]; globalThis.__fetchCalls.length = 0;
          await fire(btn(["g-Q8_0.gguf"]), "click");
-         const unreported = [asked[0][1].includes("(12.0 GB)"), calls().filter(([m]) => m === "POST").map(([, , body]) => body), doc.els.hfToast.textContent];
+         const unreported = [asked[0][1].includes("(12.0\u00a0GB)"), calls().filter(([m]) => m === "POST").map(([, , body]) => body), doc.els.hfToast.textContent];
          return [empty, declined, accepted, refused, many, unreported]; })()""",
      J([[0, 0],
-        [["Download the new build?", "g-Q8_0.gguf will be downloaded from Hugging Face (12.0 GB) over the file on this disk.\n\nThe current build is kept as the previous one, so it can be put back.", "fetch new", False],
+        [["Download the new build?", "g-Q8_0.gguf will be downloaded from Hugging Face (12.0\u00a0GB) over the file on this disk.\n\nThe current build is kept as the previous one, so it can be put back.", "fetch new", False],
          ["GET /api/models/freshness"]],
         [["GET", "/api/models/freshness", None], ["POST", "/api/models/staged/download", {"file": "gemma-4-12B-it-GGUF/bartowski/Q8_0/g-Q8_0.gguf"}], ["GET", "/api/hf/download/status?job=s1", None], ["GET", "/api/hf/download/jobs", None]],
         ["busy", {"g-Q8_0.gguf": "fetch new"}],
-        [["Download the new build?", "g-Q8_0.gguf will be downloaded from Hugging Face (12.0 GB) over the file on this disk.\n\nThe current build is not kept: once the new one arrives, it cannot be put back.\nThis row has 2 files; all of them are fetched.", "fetch new", True],
+        [["Download the new build?", "g-Q8_0.gguf will be downloaded from Hugging Face (12.0\u00a0GB) over the file on this disk.\n\nThe current build is not kept: once the new one arrives, it cannot be put back.\nThis row has 2 files; all of them are fetched.", "fetch new", True],
          [{"file": "gemma-4-12B-it-GGUF/bartowski/Q8_0/g-Q8_0.gguf"}, {"file": "gemma-4-12B-it-GGUF/bartowski/Q4_K_M/g-Q4_K_M.gguf"}]],
         [True, [{"file": "g-Q8_0.gguf"}], "g-Q8_0.gguf: not in the last freshness report — run a check first"]]),
       "«fetch new» на /hf (issue #266): пустой список — ничего; вопрос тот же, что на /models, размер — из сведений репозитория (хранит прежнюю — не опасный, не хранит — опасный), «нет» — только чтение отчёта, ни одной посылки; посылка идёт ключом отчёта сторожа (путь на диске, не путь на HF), принято — док спрашивает о задании по номеру из ответа; отказ — тост, кнопка свободна; строка из двух файлов — вопрос называет оба и качает оба; отчёт файла не знает — посылка его путём, сервер отказывает своими словами, тост"),
@@ -1526,7 +1526,7 @@ PINS = [
                 e.sizeChips.innerHTML.includes('aria-pressed="true">Все <em>0</em></button>'), e.list.innerHTML.includes("Search to browse"), e.tokenBtn.kids[".hfp-token-label"].textContent,
                 BAR_WORDS.map(({ key }) => [key, doc.els[`word:${key}`].textContent])]; })()""",
      J(["поставщик или модель", "Поиск по Hugging Face", "Найти", "Сохранить", "Изменить", "Очистить",
-        [["Машины", "Машины — Машины, подключённые к каравану"],
+        [["Машины", "Машины — Машины, подключённые к Каравану"],
          ["Схема железа", "Схема железа — Из чего собрана эта машина и как быстро связаны её части"],
          ["Схема железа", "Схема железа — Выбрать машину: из чего она собрана и как быстро связаны её части"],
          ["Модели", "Модели — Всё, что контроллер может раздавать: размеры, какие сборки что используют, и чистка остального."],
@@ -1535,8 +1535,8 @@ PINS = [
          ["Движки", "Движки — Айдишники движков, версии на машинах и заметки"],
          ["Параметры запуска движков", "Параметры запуска движков"],
          ["Маршрутизация", "Маршрутизация — Куда идут запросы: клиенты, пулы и модели"],
-         ["Бенчмарки", "Бенчмарки — Бенчмарки моделей каравана"],
-         ["Счётчики токенов", "Счётчики токенов — Сколько караван сгенерировал — по периодам и за всё время"]],
+         ["Бенчмарки", "Бенчмарки — Бенчмарки моделей Каравана"],
+         ["Счётчики токенов", "Счётчики токенов — Сколько Караван сгенерировал — по периодам и за всё время"]],
         '<option value="downloads">Загрузки', "Результаты <em>0</em>", "⟦favorite⟧ Избранное <em>0</em>", True, False, "HF-токен",
         [["boardPageName", "Главная доска"], ["appTitle", "LAMA CARAVAN"], ["authLogout", "Выйти"]]]),
      "язык страницы: подписи, кнопки, порядок, вкладки, чипы и подпись токена — по-русски, английского не остаётся; подписи и подсказки всех "

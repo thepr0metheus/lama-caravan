@@ -998,7 +998,7 @@ export class MachineMap {
   ghostParts(ghost, part, scale) {
     const cell = this.fullNamed(ghost.cellId);
     const name = t("machineGhost", { cell });
-    const gb = (v) => `≈${MachineMap.gb(v)} ${MachineSize.unit}`;
+    const gb = (v) => `≈${t("trainGib", { n: MachineMap.gb(v) })}`; // the dictionary's words, as in the hover: RackGauge.display looks the figure up there
     const split = Number.isFinite(part?.weightsGb) && Number.isFinite(part?.cacheGb);
     const here = split ? t("machineGhostSplit", { weights: MachineMap.gb(part.weightsGb), cache: MachineMap.gb(part.cacheGb) }) : gb(part.gb);
     const title = `${name} · ${here} · ${ghost.words}`;

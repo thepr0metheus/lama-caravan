@@ -174,7 +174,7 @@ const said = {
     panel.includes('max="60"'), panel.includes('min="1" max="1440" step="1" inputmode="numeric" value="60" data-pb-queue-field="clientTimeoutSec"'),
     new ModelQueueSettings({}).panelHtml(POLICY),
     (() => { const o = new ModelQueueSettings({}); o.open = true; return o.panelHtml({ queueYieldSec: 90 }).includes('min="0" max="60" step="0.5"'); })()],
-  button: [settings.buttonHtml(POLICY).includes(">Queue: 1.5 min · 25 min</button>"), settings.buttonHtml(POLICY).includes('aria-expanded="true"')],
+  button: [settings.buttonHtml(POLICY).includes(">Queue: 1.5\u00a0min · 25\u00a0min</button>"), settings.buttonHtml(POLICY).includes('aria-expanded="true"')],
 };
 ''' + emit("said")
 
@@ -211,7 +211,7 @@ def main():
     check(got["running"] == [["openwebui", "p4", True]], "в слоте — запрос openwebui из Pool-4, с того мига, как получил слот (slotAt)")
     check(got["waiting"] == [["b", "openwebui", "p4", "r1", "refuse"], ["c", "hermes", "gpt", "r3", "next"]],
           "ждущие — в порядке прокси (position), а не в порядке портов; negative: у каждого своё «куда»")
-    check(got["chip"] == {"text": "1 of 1 · 2 waiting", "title": "The model's queue: 1 of 1 slots busy, 2 waiting", "waiting": True},
+    check(got["chip"] == {"text": "1 of 1 · 2 waiting", "title": "The model's queue: 1 of 1 slot busy, 2 waiting", "waiting": True},
           "строка модели: «1 из 1 · ждут 2», янтарная")
     check(got["slotted"] == ["q"] and got["qwenChip"] == "1 of ?",
           "запрос со slotAt — уже в слоте, хоть фаза ещё «queued»; negative: слотов никто не сказал — «?», а не 1")
@@ -223,7 +223,7 @@ def main():
     h = got["html"]
     check(h["state"] and h["running"] and h["waits"] == 2, "полоса: состояние «ждут», слот «идёт 2:10 · конец неизвестен», два ждущих")
     check(h["next"] == [True, False], "первый в очереди помечен «следующий в слот»; negative: второй — нет")
-    check(h["notes"] == [["refuse", "This request's deadline: 25 min → 503. Not the queue's limit."],
+    check(h["notes"] == [["refuse", "This request's deadline: 25\u00a0min → 503. Not the queue's limit."],
                          ["next", "This request's deadline: 1:30 → row 2. Not the queue's limit."]],
           "подпись шкалы ждущего (issue #199): чей это дедлайн и куда ведёт конец — «→ 503» или «→ строка 2»; число подписи — то же, "
           "что у конца самой шкалы (25 мин / 1:30), а не общий предел очереди")
@@ -231,7 +231,7 @@ def main():
           and h["notes"][0][1] != h["notes"][1][1] and "503" in h["notes"][0][1] and "row 2" in h["notes"][1][1],
           "negative: личный дедлайн перехода и дедлайн 503 различены — один текст на оба случая краснеет")
     check(h["fills"] == ["6.7", "72.2"], "закрашено столько, сколько ждёт")
-    check(h["ticks"] == [["20%", "40%", "60%", "80%"], ["33.33%", "66.67%"]] and h["labels"] == [["0", "5", "10", "15", "20", "25 min"], ["0", "0:30", "1:00", "1:30"]],
+    check(h["ticks"] == [["20%", "40%", "60%", "80%"], ["33.33%", "66.67%"]] and h["labels"] == [["0", "5", "10", "15", "20", "25\u00a0min"], ["0", "0:30", "1:00", "1:30"]],
           "деления: 25 мин — по 5 мин, подписи в минутах, у конца — единица; 90 с — по 30 с, подписи часами")
     check(h["times"] == ["waited 1:40 · 23:20 left", "waited 1:05 · 25\u00a0s left"], "слова у шкалы: сколько ждёт и сколько осталось")
     check(h["who"] == [True, True, True, False],
@@ -249,7 +249,7 @@ def main():
     check(lo["head"] == "Waiting: 2 · longest — 0:40 · next leaves in 5\u00a0s",
           "ближайший уход — у того, кто его сказал; без предела в него не считается")
     check(got["empty"] == {"chip": None, "html": True}, "negative: пустая очередь — на строке ничего, в полосе «никто не ждёт», «занято 0 из ?»")
-    check(got["scales"] == [[["20%", "40%", "60%", "80%"], ["0", "5", "10", "15", "20", "25 min"]],
+    check(got["scales"] == [[["20%", "40%", "60%", "80%"], ["0", "5", "10", "15", "20", "25\u00a0min"]],
                             [["33.33%", "66.67%"], ["0", "0:30", "1:00", "1:30"]],
                             [["50%"], ["0", "5", "10\u00a0s"]],
                             [["22.22%", "44.44%", "66.67%", "88.89%"], ["0", "1:00", "2:00", "3:00", "4:30"]],
@@ -283,8 +283,8 @@ def main():
           "в слоте — сколько идёт и сколько ещё ждёт его клиент (срок сказал прокси: clientDeadline; владелец, 2026-10-26: «почему не известен?»); "
           "срок прошёл — «0 с», а не минус; negative: срока нет — «конец неизвестен», как прежде")
     rs = got["runScale"]
-    check(rs[0] == [[3600, 0.3, 3.6], "run", "0.3", ["0.3", "3.6"], ["0", "15", "30", "45", "60 min"], False, True,
-                    "running 2:10 · the client waits 57:40 more", ["run", "The client's timeout for the whole answer: 60 min."]],
+    check(rs[0] == [[3600, 0.3, 3.6], "run", "0.3", ["0.3", "3.6"], ["0", "15", "30", "45", "60\u00a0min"], False, True,
+                    "running 2:10 · the client waits 57:40 more", ["run", "The client's timeout for the whole answer: 60\u00a0min."]],
           "в слоте — шкала клиента от прихода запроса до его тайм-аута (владелец, 2026-10-27: «почему конец неизвестен? мы знаем, когда "
           "начался запрос, и порог отключения»): янтарное — 10 с в очереди, полосы — 130 с работы, остальное — сколько клиент ещё ждёт; "
           "деления по 15 мин; подпись — тайм-аут клиента на весь ответ, число то же, что у конца шкалы (60 мин, issue #199); "
@@ -319,22 +319,22 @@ def main():
           and "overflow-y: auto" in rule(".pb-queue-live") and re.search(r"grid-template-rows: auto minmax\(\d+px, 1fr\)", rule(".pb-queue-main")) is not None,
           "список очереди прокручивается в своём держателе (`.pb-queue-live`), и держатель берёт высоту полосы, а без места — не меньше своей; "
           "negative: у самого списка ни прокрутки, ни предела в 112 px (владелец, 2026-10-27: «вижу баг визуальный внизу» — второй ждущий был разрезан пополам)")
-    check(got["pills"] == ["Queue: at once · no limit", "Queue: 1.5 min · 25 min", "Queue: at once · 1:30", "Queue: 1.67 min · no limit"],
+    check(got["pills"] == ["Queue: at once · no limit", "Queue: 1.5\u00a0min · 25\u00a0min", "Queue: at once · 1:30", "Queue: 1.67\u00a0min · no limit"],
           "кнопка в шапке «Модели»: «Очередь: 1,5 мин · 25 мин»; нули — «сразу» и «без предела»; сохранённое не кратным полминуте (100 с) — "
           "минуты с двумя знаками, а не длинная дробь")
-    check(got["said"] == [["A busy model is waited for up to 1.5 min, then the pool's next ready row.",
-                           "With nowhere to go — wait up to 25 min, then the client gets 503.",
-                           "Clients wait up to 60 min — give your agents this timeout."],
+    check(got["said"] == [["A busy model is waited for up to 1.5\u00a0min, then the pool's next ready row.",
+                           "With nowhere to go — wait up to 25\u00a0min, then the client gets 503.",
+                           "Clients wait up to 60\u00a0min — give your agents this timeout."],
                           ["A busy model gives way at once when the pool has somewhere to go.",
                            "With nowhere to go — wait until the client drops the request itself.",
-                           "Clients wait up to 60 min — give your agents this timeout."]],
+                           "Clients wait up to 60\u00a0min — give your agents this timeout."]],
           "настройки словами и сколько ждут клиенты — тайм-аут, какой ставить агентам (владелец, 2026-10-26: «писать „установите такое вашему "
           "агенту, чтобы билось“», «я планирую всем агентам такой период ожидания поставить»); negative: нули сказаны как есть — "
           "«уступает сразу», «пока клиент не оборвёт»; ожидание клиентов несказанное — час")
     calls, ok, notes, wrong = got["saved"]
     check(calls == [["/api/agent-proxies/policy", {"policy": {"queueLimitSec": 1500}}]] and ok,
           "предел, вписанный в минутах (25), уходит в политику прокси секундами (1500)")
-    yield_words = "From 0 to 25 min in half-minute steps, and no longer than the wait with nowhere to go"
+    yield_words = "From 0 to 25\u00a0min in half-minute steps, and no longer than the wait with nowhere to go"
     check(notes == ["Saved: the models' queue", "A whole number from 0 to 60", yield_words, yield_words, yield_words, "A whole number from 1 to 1440"]
           and wrong == ["25", "1.5", "1.5", "1.5", "60"],
           "negative: 61 мин, «abc», 1.25 (не шаг в полминуты), 26 мин при пределе 25, 0 мин ожидания клиентов — не отправлены, сказано, в каких "

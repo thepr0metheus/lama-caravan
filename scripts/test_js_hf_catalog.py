@@ -270,8 +270,8 @@ PINS = [
     ("numbers_and_sizes", "",
      r"""[HfFormat.count(999), HfFormat.count(61351), HfFormat.count(1268083), HfFormat.count(undefined),
         HfFormat.bytes(12669647328), HfFormat.bytes(175115712), HfFormat.bytes(1000), HfFormat.bytes(0), HfFormat.gib(50 * GB, 1)]""",
-     '["999","61.4k","1.3M","0","11.8 GB","167 MB","1 MB","—","50.0"]',
-     "числа: счёт 999/61.4k/1.3M; размеры в двоичных GB и MB, крошечный — 1 MB, ноль — «—»"),
+     '["999","61.4k","1.3M","0","11.8\u00a0GB","167\u00a0MB","1\u00a0MB","—","50.0"]',
+     "числа: счёт 999/61.4k/1.3M; размеры в двоичных GB и MB, крошечный — 1\u00a0MB, ноль — «—»"),
 
     ("time_left_is_the_shared_rule", "",
      r"""(() => { const at = """ + eta_inputs() + r""".map((s) => HfFormat.eta(s));

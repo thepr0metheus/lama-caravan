@@ -31,7 +31,7 @@ Seven accounts:
        llama-server refuses it, prism names it (the server's twin is llama.rs's refusal). It tests
        the whole path, folders included, which the labeling rule never reads.
   5. The vendor prefixes stand once, in hf-repo-view.js beside the vocabulary; quant-name.js asks
-     HfQuant.prefixes() and HfQuant.base(, keeping no list of its own.
+     HfQuant.prefixes(), keeping no list of its own.
   6. Both copies run the ONE table of cases: rust/crates/admin/tests/contract.rs reads
      table("hf_quant"), scripts/test_js_hf_repo_view.py reads Contract.table("hf_quant").
   7. The measured case is pinned on both sides and on the board's reading: the Rust hf tests,
@@ -136,8 +136,8 @@ def main():
     if prefix_holders != [RULE_JS]:
         problems.append(f"PREFIXES stands in {prefix_holders}, not once in {RULE_JS}: the vendor prefixes have a second home")
     reading = (ROOT / READING_JS).read_text(encoding="utf-8")
-    if "HfQuant.prefixes()" not in reading or "HfQuant.base(" not in reading:
-        problems.append(f"{READING_JS} no longer asks HfQuant.prefixes()/HfQuant.base(: the reading keeps its own prefix rule, and the two drift")
+    if "HfQuant.prefixes()" not in reading:
+        problems.append(f"{READING_JS} no longer asks HfQuant.prefixes(): the reading keeps its own prefix rule, and the two drift")
 
     contract_rs = (ROOT / "rust/crates/admin/tests/contract.rs").read_text(encoding="utf-8")
     if 'table("hf_quant")' not in contract_rs:

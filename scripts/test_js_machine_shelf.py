@@ -167,12 +167,12 @@ def main():
     check(got["htmlCounts"] == {"lanes": 3, "shelves": 2, "pictures": ["card", "card", "ram", "disk", "disk"]},
           "в разметке три полосы памяти и две полосы полок, у полки — картинка диска")
     cache, work = w[3], w[4]
-    check(cache["side"] == "916.0 GiB · /mnt/nvme/llama-model-cache" and cache["free"] == "205.0 free" and cache["total"] == 916,
+    check(cache["side"] == "916.0\u00a0GiB · /mnt/nvme/llama-model-cache" and cache["free"] == "205.0 free" and cache["total"] == 916,
           "полка названа полкой: папка и объём её диска, свободно — с диска; negative: не «SSD nvme0n1» — связи с диском нет (#502), "
           "и SSD/HDD у кэша не сказаны, раз скаут их не сказал")
     check(cache["blocks"] == [["copy", "model copies", 85], ["other", "foreign files", 3], ["other", "other on the disk", 623]],
           f"кэш: копии одной суммой (managedBytes), чужие файлы, остальное занятое — «другое на диске» (916 − 205 − 85 − 3 = 623); получено {cache['blocks']}")
-    check(work["side"] == "SSD · 916.0 GiB · /mnt/nvme/strata · assemblies in use: 1"
+    check(work["side"] == "SSD · 916.0\u00a0GiB · /mnt/nvme/strata · assemblies in use: 1"
           and work["blocks"] == [["copy", "org/qwen38/IQ3_XXS", 113], ["copy", "org/ds41/IQ4_NL", 114], ["other", "made by engines", 173],
                                  ["other", "other on the disk", 311]],
           f"SSD-кэш: каждая копия по имени, сделанное движками, остальное; SSD сказан, раз скаут сказал rotational=false; сборок в работе — 1; получено {work}")
@@ -182,9 +182,9 @@ def main():
           == [["Cache", None, [], "", "The scout did not measure the disk of this shelf."], ["SSD cache", None, [], "", "The scout did not measure the disk of this shelf."]],
           "negative: диск полки не измерен — полосы нет и подпись говорит это; не пустой и не свободный диск")
     silent = [None, "The scout did not measure the disk of this shelf."]
-    check(got["free"]["none"] == [silent, silent] and got["free"]["second"] == [["Free · 205.0 GiB", ""], silent],
+    check(got["free"]["none"] == [silent, silent] and got["free"]["second"] == [["Free · 205.0\u00a0GiB", ""], silent],
           f"#787: полка, чей диск не измерен, говорит об этом одними словами предупреждения: «Свободно · —» поверх него нет; у измеренной рядом — своё число; получено {got['free']}")
-    check(got["free"]["full"] == [["Free · 0.0 GiB", ""]] * 2 and got["free"]["broken"] == [[silent, silent]] * 3,
+    check(got["free"]["full"] == [["Free · 0.0\u00a0GiB", ""]] * 2 and got["free"]["broken"] == [[silent, silent]] * 3,
           f"negative: полный диск измерен — «0.0», а не молчание; измерение без свободного места или больше самого диска — не измерение; получено {got['free']}")
     check(got["shape"][3:] == [["other"] * 4, ["other"] * 4],
           "живая правка читает блок полки как «other», как его читает страница (shapeOf): полосы не переписываются целиком каждый такт")

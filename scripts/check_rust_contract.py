@@ -25,6 +25,8 @@ Rules, each read from the code and not from what it says of itself; tests are ou
 12. One lock to a statement: a method that hands out a guard (`fn facts(&self) -> MutexGuard<…>`) is not called twice in one statement.
     The first guard is let go only at the statement's end, and the second call waits for it forever: a llama start of 2026-11-19 stopped
     exactly there, its process running, its record never written, every reading of the cell queued behind the facts it held (#189).
+13. A function has a caller in the program. One that its tests alone call, or nobody, is kept and moved from file to file for nothing, and the
+    compiler does not say so of a `pub fn` (#787). What stood so on 2026-12-27 is in UNCALLED, and that list only shrinks.
 
 Fails on any of them. Negative self-test: scripts/test_guards_fail.py.
 
@@ -57,6 +59,39 @@ LONG = {
     "rules/src/scope_ceiling.rs": "the ceiling of one cell's scope and the bound its machine draws for one more cell are one arithmetic over one figure: `weigh` weighs by the ceiling's own `need_room`, the ceiling is clamped by the bound's `highest_mib`, and the refusal and the interim log say one head sentence — cut the file in two and each half reaches into the other's private figures, and their tests read each other's numbers",
     "scout/src/process/cell_process.rs": "one process under one change-lock: `start`, `relaunch` and `stop` are the same child's three changes, each saying in place what it does with the machine's figures; the figures themselves already live apart in `bound.rs`",
     "admin/src/domain/runner/mod.rs": "what a runner is, in one file: the `Runner` trait, its `RunnerRow`, the `RunnerRegistry` that is the only list, and the unknown stand-in — one reason, the runner abstraction; the runners themselves already live apart, one to a file",
+}
+
+#: Functions no line of the program calls, by file relative to rust/crates, as counted on 2026-12-27. One that is gone or has a caller goes
+#: from here, and a new one does not come.
+UNCALLED = {
+    "admin/src/cloud/data.rs": "delete_account",
+    "admin/src/common/cloud_file/levels.rs": "is_set",
+    "admin/src/common/window.rs": "props_served",
+    "admin/src/domain/aliases/migration/fields_to_values.rs": "fields_by_alias",
+    "admin/src/domain/client_proxy.rs": "for_port set_route",
+    "admin/src/domain/engine_adds/mod.rs": "package_text",
+    "admin/src/domain/param_agent/standing.rs": "bindings_of",
+    "admin/src/domain/runner/mod.rs": "catalog_by_link",
+    "admin/src/domain/runner/package/facts.rs": "licence_reads",
+    "admin/src/domain/runner/row_fields.rs": "every_field",
+    "admin/src/fleet/clients.rs": "fallback_port_for",
+    "admin/src/fleet/launch/migration.rs": "before_shell_line",
+    "admin/src/fleet/server_cells.rs": "delete_slot",
+    "admin/src/models/locator.rs": "library_file",
+    "admin/src/routes/asked.rs": "int_strict",
+    "admin/src/routes/pages.rs": "static_subdir",
+    "admin/src/status.rs": "models_disk",
+    "admin/src/store/agent_access/call.rs": "holds_on_host",
+    "admin/src/store/topology.rs": "model_params model_comments",
+    "admin/src/web/table.rs": "add_files",
+    "net/src/digest.rs": "verifies",
+    "net/src/kept.rs": "idle_count",
+    "net/src/stream.rs": "shut_down",
+    "os/src/lib.rs": "terminate_this_thread",
+    "rules/src/cell_config.rs": "refused_role refused_type",
+    "rules/src/llama_memory.rs": "expert_mib",
+    "rules/src/model_kind.rs": "of_jobs",
+    "rules/src/responses_stream.rs": "as_summary",
 }
 
 #: Each third-party package, with why it is here. A new one fails until it says.
@@ -207,6 +242,9 @@ GONE_TREE = re.compile(r"caravan/[a-z_/*]+\.py|the Python side|\b[Tt]wins? of\b"
 #: A slice read within its bounds and the first piece of a split have a default that cannot happen.
 NO_ABSENCE_THERE = re.compile(r"\.get(_mut)?\(\.\.|\.get(_mut)?\([a-z_.]+\.\.|\.split\(.*\)\.next\(\)")
 FN_LINE = re.compile(r"^(\s*)(?:pub(?:\([a-z]+\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([a-z_0-9]+)")
+#: A module of tests in a file of its own: `#[cfg(test)]`, other attributes, `mod name;`.
+TEST_MODULE = re.compile(r'#\[cfg\(test\)\]\s*(?:#\[path = "([^"]+)"\]\s*|#\[[^\]]*\]\s*)*(?:pub(?:\([a-z]+\))?\s+)?mod\s+(\w+)\s*;')
+NAME = re.compile(r"\b[a-z_][a-z_0-9]*\b")
 #: A method that hands out a lock guard, found by its signature: `fn facts(&self) -> MutexGuard<…>`. Its name goes to LOCKED, so a
 #: lock added tomorrow is guarded tomorrow; the call is read with what it stands on, since two locks of one name are two locks.
 LOCK_FN = re.compile(r"\bfn\s+([a-z_0-9]+)\s*\([^)]*\bself\b[^)]*\)\s*->\s*(?:std::sync::)?(?:MutexGuard|RwLockReadGuard|RwLockWriteGuard)")
@@ -325,12 +363,27 @@ class Source:
         if self.rel.endswith("/tests.rs"):
             return 0
         for number, line in enumerate(self.lines[:-1]):
-            if line.strip() == "#[cfg(test)]" and self.lines[number + 1].rstrip().endswith("{") and self.lines[number + 1].startswith("mod "):
-                return number
+            if line.strip() == "#[cfg(test)]":
+                item = next((one for one in self.lines[number + 1:] if not one.startswith("#[")), "")
+                if re.match(r"(?:pub(?:\(\w+\))? )?mod .*\{$", item.rstrip()):
+                    return number
         return len(self.lines)
 
     def working_lines(self):
         return list(enumerate(self.lines[:self.end]))
+
+    def of_tests(self, line):
+        """Whether the item of `line`, or the `impl` it stands in, says `#[cfg(test)]` above it: the tests' own way in, and no part of the program."""
+        above = line - 2
+        while above >= 0 and self.lines[above].strip().startswith("#["):
+            if self.lines[above].strip() == "#[cfg(test)]":
+                return True
+            above -= 1
+        if not self.lines[line - 1].startswith(" "):
+            return False
+        # The nearest line above at the left edge: the `impl` this item stands in, or the brace that closed one before it.
+        around = next((at for at in range(above, -1, -1) if re.match(r"(?:unsafe )?impl\b|\}", self.lines[at])), None)
+        return around is not None and self.lines[around] != "}" and self.of_tests(around + 1)
 
     def functions(self):
         """(name, line, length, column) of each function in the working part, by its braces."""
@@ -370,6 +423,30 @@ def check_functions(source, problems):
             problems.append(f"{source.rel}:{line}: fn {name} is {length} lines, the limit is {FUNCTION_LINES}: this is how proxy() reached 1170")
         if column == 0 and name != "main" and name not in FREE_FUNCTIONS.get(source.rel, {}):
             problems.append(f"{source.rel}:{line}: fn {name} stands outside an impl: objects by default, or its reason in FREE_FUNCTIONS")
+
+
+def test_files(found):
+    """The files and folders `#[cfg(test)] mod name;` brings in."""
+    out = set()
+    for source in found:
+        folder = source.path.parent if source.path.name in ("mod.rs", "lib.rs", "main.rs") else source.path.with_suffix("")
+        for path, name in TEST_MODULE.findall(source.text):
+            out |= {source.path.parent / path} if path else {folder / f"{name}.rs", folder / name}
+    return out
+
+
+def check_callers(found, problems):
+    """Rule 13, by names: a function whose name stands on one working line of the workspace, its own, has no caller. Another function of the
+    same name hides it, so this says less than there is and never more."""
+    tests = test_files(found)
+    working = [source for source in found if not tests & {source.path, *source.path.parents}]
+    said = Counter(name for source in working for line in source.lines[: source.end] for name in NAME.findall(line))
+    uncalled = {(source.rel, name): line for source in working for name, line, _length, _column in source.functions()
+                if said[name] == 1 and name != "main" and not source.of_tests(line)}
+    listed = {(rel, name) for rel, names in UNCALLED.items() for name in names.split()}
+    problems += [f"{rel}:{line}: no line of the program calls fn {name}: it goes, with its test, or says #[cfg(test)] where only tests may ask it"
+                 for (rel, name), line in uncalled.items() if (rel, name) not in listed]
+    problems += [f"{rel}: UNCALLED names {name}, which has a caller or is gone: the list lies" for rel, name in sorted(listed - set(uncalled))]
 
 
 def check_state(source, problems):
@@ -486,6 +563,7 @@ def main():
         check_locks(source, locks, problems)
         check_gone_tree(source, problems)
         check_unsafe(source, problems)
+    check_callers(found, problems)
     check_third_party(problems)
     check_lints(problems)
     check_tables(problems)

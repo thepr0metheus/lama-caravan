@@ -188,7 +188,7 @@ class RackTest:
     def memory_total(self, machine):
         self.prepare(1440)
         scope = ".machine-map-totals" if machine else ".machine-glance"
-        for lang, unit in (("ru", "ГиБ"), ("en", "GiB")):
+        for lang, unit, board in (("ru", "ГиБ", "ГБ"), ("en", "GiB", "GB")):
             self.c.eval(f"setLang('{lang}').then(draw)")
             url, actual, total = self.c.eval(f"""(async () => {{
               const el = document.querySelector('{scope} [data-node-metric-val="box:vram"]');
@@ -199,7 +199,7 @@ class RackTest:
             }})()""")
             print(url, actual, total)
             self.screenshot(f"total{scope}-{lang}")
-            expected = "1.0 / 48.0 " + (unit if machine else "GB")
+            expected = "1.0 / 48.0 " + (unit if machine else board)
             assert (actual, total) == (lang, expected), (url, actual, total, lang, expected)
 
     def run(self, width):
@@ -217,8 +217,8 @@ class RackTest:
         assert self.initial[5] == self.initial[6]
         if width >= 1400:
             assert self.initial[2:4] == [214, [40]*4]
-        assert c.eval("document.querySelector('.train-head').title.includes('105,4 ГиБ')")
-        assert c.eval("document.querySelector('.rack-now').innerText") == "20,5 ГиБ"
+        assert c.eval("document.querySelector('.train-head').title.includes('105,4\u00a0ГиБ')")
+        assert c.eval("document.querySelector('.rack-now').innerText") == "20,5\u00a0ГиБ"
         assert c.eval("document.querySelector('.train-step input').placeholder==='30' && document.querySelector('.train-step').innerText.includes('ГиБ')")
         c.click('[data-rack-step="0"]')
         c.key("ArrowLeft", 37)
@@ -234,7 +234,7 @@ class RackTest:
         assert c.eval("b.train.gauge.index") == 0
         c.eval("document.activeElement.blur()")
         c.click('[data-t-id="cache"] .ui-lane-head')
-        assert c.eval("document.querySelector('.rack-detail').innerText.includes('163,0 ГиБ')")
+        assert c.eval("document.querySelector('.rack-detail').innerText.includes('163,0\u00a0ГиБ')")
         self.measure("disk")
         c.key("Escape", 27)
         assert c.eval("!document.querySelector('.rack-detail')")
@@ -404,7 +404,7 @@ class RackReview(RackTest):
               !!icon?.querySelector('path[d]') && icon.getBoundingClientRect().width>=12 && left.scrollWidth<=left.clientWidth+1];
           }).sort()""")
         label = "Предыдущий прогноз"
-        expected = [["gpu-1", "1,0 ГиБ", label, label, 1, True], ["ram", previous_ram, label, label, 1, True]]
+        expected = [["gpu-1", "1,0\u00a0ГиБ", label, label, 1, True], ["ram", previous_ram, label, label, 1, True]]
         assert marks == (expected if previous_ram else []), marks
 
     def picker(self):
@@ -463,7 +463,7 @@ class RackReview(RackTest):
         self.measure("empty")
         first = c.eval("figures()")
         self.forecast_marks()
-        assert all(first) and "32,06" in first[0] and first[1] == "5,93 ГиБ", first
+        assert all(first) and "32,06" in first[0] and first[1] == "5,93\u00a0ГиБ", first
         observed = []
         for step in ("used", "used-again", "third-report"):
             c.eval("tickPlan()")
@@ -483,12 +483,12 @@ class RackReview(RackTest):
         assert c.eval("requests.length===2 && focused.matches('[data-rack-menu]')")
         c.eval("pendingPlan(weigh(4096))")
         self.measure("more-pending")
-        self.forecast_marks("4 ГиБ")
+        self.forecast_marks("4\u00a0ГиБ")
         assert c.eval("requests.length===3 && figures()[0].includes('Предыдущий')")
         c.eval("pendingPlan(weigh(3072))")
         self.measure("fresh")
         self.forecast_marks()
-        assert c.eval("figures()[1]==='3 ГиБ' && !figures()[0].includes('Предыдущий') && focused===document.activeElement")
+        assert c.eval("figures()[1]==='3\u00a0ГиБ' && !figures()[0].includes('Предыдущий') && focused===document.activeElement")
         for free, verdict in ((6144,"none"),(8192,"card"),(None,"unknown"),(6144,"none"),(8192,"card")):
             c.eval(f"node.gpus[1].memoryFreeMiB={free if free else 'null'};tickPlan()")
             assert c.eval("b.train.refreshing && !b.train.ready(b.plan) && b.plan.trainPlace().verdict==='unknown'")
@@ -505,7 +505,7 @@ class RackReview(RackTest):
         assert c.eval("!figures()[0].includes('32,06') && !figures()[2] && !writes.length")
         c.eval("b.mountTrain(document)")
         c.eval("pendingPlan(weigh())")
-        assert c.eval("figures()[1]==='5,93 ГиБ'")
+        assert c.eval("figures()[1]==='5,93\u00a0ГиБ'")
         c.eval("tickPlan()")
         c.eval("window.late=pendingPlan;b.plan.fields.ENV='CUDA_VISIBLE_DEVICES=0';b.mountTrain(document)")
         c.eval("late(weigh())")
@@ -533,7 +533,7 @@ class RackReview(RackTest):
         assert c.eval("document.activeElement.hasAttribute('data-rack-menu') && b.train.gauge.index===1")
         c.eval("window.running=true;Object.assign(node.servers[0],{phase:'running',status:'running'});selectCell('c1');finish()")
         assert c.eval("b.train.gauge.paused && b.train.gauge.seconds===15 && b.train.gauge.index===1")
-        assert c.eval("[...document.querySelectorAll('.rack-left')].map(el=>el.textContent)") == ["20,5 ГиБ", "—", "—", "—"]
+        assert c.eval("[...document.querySelectorAll('.rack-left')].map(el=>el.textContent)") == ["20,5\u00a0ГиБ", "—", "—", "—"]
         c.eval("document.querySelector('[data-train-cards]').focus()")
         c.key(" ", 32)
         assert c.eval("document.activeElement.dataset.trainAction==='main' && !b.train.selected")
@@ -617,11 +617,11 @@ class RackReview(RackTest):
             words = c.eval("document.querySelector('.rack-detail').innerText")
             print("disk", free, gap, words.splitlines()[-1])
             if gap:
-                assert f"не хватит {gap},0 ГиБ" in words
+                assert f"не хватит {gap},0\u00a0ГиБ" in words
             else:
                 assert "не хватит" not in words
             if free is not None:
-                assert f"примерно {max(0, free-20)},0 ГиБ" in words
+                assert f"примерно {max(0, free-20)},0\u00a0ГиБ" in words
             else:
                 assert "Размер неизвестен" in words
             self.measure("empty" if free == 9 else str(free))
@@ -768,7 +768,7 @@ class RackReview(RackTest):
                     bar.querySelector('button strong').innerText.includes('Long model name') &&
                     bar.querySelector('button span').scrollWidth<=bar.querySelector('button span').clientWidth}})()"""), lane
         c.click('[data-t-id="gpu-1"] .ui-lane-head')
-        assert c.eval("""['Long model name','31,2 ГиБ','1,4 ГиБ','KV'].every(t=>document.querySelector('.rack-detail').innerText.includes(t))""")
+        assert c.eval("""['Long model name','31,2\u00a0ГиБ','1,4\u00a0ГиБ','KV'].every(t=>document.querySelector('.rack-detail').innerText.includes(t))""")
         self.measure("parts")
         c.key("Escape", 27)
         c.click(self.wagon)

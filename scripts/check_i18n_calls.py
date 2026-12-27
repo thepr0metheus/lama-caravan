@@ -57,9 +57,15 @@ An error is said by its `message`, which is made in the reader's language where 
 `ApiRefusal`, `NoAnswer`). `String(error)` puts the English word «Error:» before those words: a dozen presses did so in
 every language (issue #787), so the guard refuses it in the pages' modules.
 
+The words a page holds in its own HTML for a key are the English dictionary's (`FirstWords`,
+issue #787): they are what a person reads until the dictionary comes. Nobody held them, and
+five notes and three hovers of the board told of things that had changed since: that the
+scout installs on Linux only, that a command is given «the assembly's reserved port».
+
 Dynamic keys (t(someVar), t(`x${y}`)) cannot be checked and are skipped: this
 looks only at plain string literals.
 """
+import html
 import json
 import re
 import sys
@@ -67,7 +73,7 @@ import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_messages_i18n import NON_LATIN, DroppedLetters, untranslated  # noqa: E402
+from check_messages_i18n import NON_LATIN, DroppedLetters, LoneForm, LooseUnits, untranslated  # noqa: E402
 from _rust_source import RustSource  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -109,7 +115,14 @@ COPIED_WORDS = {"quantsHelpLink", "modelEnginesTitle", "modelDiskWorkLabel",
                 # the disk card /hf draws with the same rule as /models (issue #25)
                 "storeLocalName", "storeStateOk", "storeStateLowSpace", "storeStateReadOnly",
                 "storeStateForeign", "storeStateNotMounted", "storeStateMissing", "storeStateUnknown",
-                "mdlFreeOf", "mdlPercentFull"}
+                "mdlFreeOf", "mdlPercentFull",
+                # the units of a size, as every other page writes them (issue #794)
+                "unitMB", "unitGB", "unitTB"}
+#: The /hf page's strings whose number is never one: a word may stand after it in its one form.
+HF_SEVERAL = {
+    "hfFetchNewMore": "asked of a row that holds several files",
+    "dlInterruptedFiles": "said where several files are left; for the only one there is dlInterrupted",
+}
 PLACEHOLDER = re.compile(r"\{\w+\}")
 #: /hf words that are the same in every language by design: names, units.
 HF_SAME_EVERYWHERE = {
@@ -222,6 +235,13 @@ def check_hf_table(blocks) -> list:
             verdict = code != "en" and untranslated(code, key, block[key], en[key], HF_SAME_EVERYWHERE)
             if verdict:
                 problems.append(f"HFS.{code}.{key}: {verdict}")
+            for pair in LooseUnits(code).findings(block[key], en[key]):
+                problems.append(f"HFS.{code}.{key}: «{pair}» — a line may part them, write \\u00a0 between (#787)")
+            lone = LoneForm.twice(block[key]) if code != "zh" else []  # Chinese has one form, and its brackets are brackets
+            if code == "en" and key not in HF_SEVERAL:
+                lone += LoneForm({"n", "total"}).plurals(block[key])
+            for words in lone:
+                problems.append(f"HFS.{code}.{key}: «{words}» in one form for every number — this table counts nothing, write «files: {{n}}» (#787)")
         if code != "en" and code not in NON_LATIN:
             for key, why in DroppedLetters(code, block, HF_SAME_EVERYWHERE).findings():
                 problems.append(f"HFS.{code}.{key}: {why}")
@@ -341,6 +361,108 @@ def check_bar_words(blocks) -> list:
     return problems
 
 
+class FirstWords:
+    """What a page says of a key in its own HTML, before static/js/i18n.js writes it in the reader's language."""
+
+    #: An element with its attributes and the text up to the next tag.
+    ELEMENT = re.compile(r'<[a-z][\w-]*((?:\s+[\w:-]+(?:="[^"]*")?)*)\s*/?>([^<]*)')
+    ATTRIBUTE = re.compile(r'([\w:-]+)="([^"]*)"')
+    #: What applyLanguage() writes from each attribute: the text of the element ("") or the attributes named here.
+    WRITTEN = {"data-i18n": ("",), "data-i18n-placeholder": ("placeholder",), "data-title-i18n": ("title", "aria-label"),
+               "data-i18n-tip": ("aria-label",), "data-i18n-aria": ("aria-label",)}
+    #: An icon or a link written in a sentence (`[[page|URL]]`, i18n-data.js): the page's own text holds the word alone.
+    MARK = re.compile(r"\[\[[^|\]]*\|([^\]]*)\]\]")
+
+    def __init__(self, words: dict):
+        self.words = words
+        self.seen = 0
+
+    @staticmethod
+    def _flat(text: str) -> str:
+        return " ".join(html.unescape(text).split())
+
+    def _said(self, keys: str) -> str:
+        """The dictionary's words of `keys`, joined as static/js/title-words.js joins a hover of several."""
+        return self._flat(" — ".join(dict.fromkeys(self.MARK.sub(r"\1", self.words[key]) for key in keys.split(" "))))
+
+    def of_page(self, name: str, text: str) -> list:
+        """The words of one page that are not the dictionary's."""
+        problems = []
+        bar = BAR.search(text)
+        for found in self.ELEMENT.finditer(text):
+            has = dict(self.ATTRIBUTE.findall(found.group(1)))
+            for asks, places in self.WRITTEN.items():
+                # A key the shared dictionary has not is the tour's own, or an unknown one, which the lookup above names.
+                if not all(key in self.words for key in has.get(asks, "?").split(" ")):
+                    continue
+                for place in places:
+                    # The short name of a bar's icon is its label alone, by the template's own rule (gen_header.py, initial_name).
+                    if place == "aria-label" and asks == "data-title-i18n" and bar and bar.start() <= found.start() < bar.end():
+                        continue
+                    held = self._flat(has.get(place, "") if place else found.group(2))
+                    self.seen += 1
+                    if held and held != self._said(has[asks]):
+                        line = text.count("\n", 0, found.start()) + 1
+                        problems.append(f"{name}:{line} {place or 'text'} of `{has[asks]}`: the page says {held[:90]!r}, "
+                                        f"the English dictionary {self._said(has[asks])[:90]!r}")
+        return problems
+
+    def problems(self) -> list:
+        """Every page's. None looked at is a failure: the pages name their words another way now."""
+        found = [problem for path in sorted((ROOT / "static").glob("*.html"))
+                 for problem in self.of_page(f"static/{path.name}", path.read_text(encoding="utf-8"))]
+        return found or ([] if self.seen else ["no word of a page with a key was found: this guard is looking at nothing"])
+
+
+class BareUnits:
+    """A unit the code of the pages writes after a figure by itself (issue #794): the page then says «8 t/s» in every language. The words of the units are
+    rows of the dictionaries, and static/js/units.js says them: `Units.say(8, "t/s")`, `Units.age(45, "second")`.
+
+    Seen: a template that writes a unit after its figure (`${n} GB`, `${n}ms`, `</b> req`), a string of a unit after a space (`" GB"`) and a unit
+    as a value of its own (`unit = "GB"`). Not seen: a unit of one letter as such a value, which is the «s» of an English plural more often.
+    """
+
+    MODULE = "units.js"
+    ROWS = re.compile(r"static ROWS = \{(.*?)\};", re.S)
+    ROW = re.compile(r'"?([\w/]+)"?: "unit\w+"')
+    #: The words of a length of time that stand right beside the figure in English. Intl has them (`Units.age`), so they are no rows.
+    TIMES = {"m", "h", "d"}
+    #: What a browser reads and no person does: a style, and the hours asked of the controller.
+    UNREAD = re.compile(r'style="[^"]*"|(?:animation-\w+:|setProperty\(|[?&]range=).*')
+    #: Texts of the pages: the /hf page's table, held to its account above, and the tours.
+    TABLES = {"hf-text.js", "onboarding-strings.js", "i18n-data.js"}
+    #: Two letters that read as a unit and are none.
+    NAMES = {("hardware-chip.js", "TB"): "the mark of a Thunderbolt port"}
+
+    def __init__(self, folder: Path):
+        self.folder = folder
+        source = folder / self.MODULE
+        rows = self.ROWS.search(source.read_text(encoding="utf-8")) if source.exists() else None
+        self.units = set(self.ROW.findall(rows.group(1))) if rows else set()
+        either = "|".join(sorted(map(re.escape, self.units | self.TIMES), key=len, reverse=True))
+        tight = "|".join(sorted((unit for unit in self.units | self.TIMES if unit in self.TIMES or unit in {"s", "ms", "W"}), key=len, reverse=True))
+        value = "|".join(re.escape(unit) for unit in sorted(self.units) if len(unit) > 1)
+        space = r"(?: |\u00a0|\\u00a0)"
+        self.marks = [re.compile(rf"(?:\}}|</\w+>){space}({either})(?:/\w+)?(?![\w/=-])"), re.compile(rf"\}}({tight})(?![\w:;(/=-])"),
+                      re.compile(rf'"{space}({either})(?:/s)?(?![\w/=-])'), re.compile(rf'[=?:|+] "({value})"(?!:)')]
+
+    def of_module(self, name: str, text: str) -> list:
+        found = []
+        for number, line in enumerate(text.splitlines(), 1):
+            code = "" if line.lstrip().startswith(("//", "*", "/*")) else self.UNREAD.sub("", line.split(" // ")[0])
+            for hit in (hit for mark in self.marks for hit in mark.finditer(code)):
+                if (name, hit.group(1)) not in self.NAMES:
+                    found.append(f"static/js/{name}:{number}: «{hit.group(0).strip()}»")
+        return found
+
+    def problems(self) -> list:
+        """Every module's. No unit read off units.js is a failure: the rule would look for nothing."""
+        if not self.units:
+            return [f"static/js/{self.MODULE}: no `static ROWS` with the units found: this guard is looking at nothing"]
+        return [found for path in sorted(self.folder.glob("*.js")) if path.name not in self.TABLES and path.name != self.MODULE
+                for found in self.of_module(path.name, path.read_text(encoding="utf-8"))]
+
+
 def main() -> int:
     # English is its own module since the split — and it is still the canonical
     # set, because t() falls back to it for every key another language lacks.
@@ -421,12 +543,24 @@ def main() -> int:
         print(f"i18n words /hf copies (time left, the models page, the registry's names, the bar): {len(pace)} problem(s):", file=sys.stderr)
         for problem in pace[:40]:
             print(f"  - {problem}", file=sys.stderr)
-    if missing or wiring or table or pace:
+    first = FirstWords(shared_block("en"))
+    stale = first.problems()
+    if stale:
+        print(f"i18n first words: {len(stale)} place(s) of a page say other words than static/js/i18n/en.js:", file=sys.stderr)
+        for problem in stale[:40]:
+            print(f"  - {problem}", file=sys.stderr)
+    bare = BareUnits(ROOT / "static" / "js").problems()
+    if bare:
+        print(f"i18n units: {len(bare)} place(s) of the code write a unit in English for every language; let `Units` say it (static/js/units.js, #794):",
+              file=sys.stderr)
+        for problem in bare[:40]:
+            print(f"  - {problem}", file=sys.stderr)
+    if missing or wiring or table or pace or stale or bare:
         return 1
     print(f"i18n calls OK: {checked} lookups resolve — t(\"…\") in JS, "
           f"[data-i18n*] in HTML, hfT(\"…\") on /hf "
           f"({len(known)} shared keys + {len(hf_known)} hf keys defined, "
-          f"the hf table whole in {len(blocks)} languages)")
+          f"the hf table whole in {len(blocks)} languages, {first.seen} first words of the pages are the dictionary's)")
     return 0
 
 

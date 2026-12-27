@@ -63,7 +63,8 @@ let answer = true, confirmHook = null, typed = null, chosen = "move", filled = n
 // The answers of the confirms in turn, when a click asks more than one: the first that is not given here is `answer`.
 let answers = [];
 const prompted = [], choiceAsked = [];
-const say = (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (_, name) => (vars[name] === undefined ? `{${name}}` : vars[name]));
+const { Counting, translate } = await import("../static/js/i18n-data.js");
+const say = (key, vars = {}) => (key in en ? translate("en", key, vars) : `?${key}`);
 const { CopyReasons } = await import("../static/js/copy-reasons.js");
 // As i18n.js does when it loads: a refusal is said by its key where the page has words for it, else in the words it came with.
 (await import("../static/js/utils.js")).sayRefusals(({ key, params, error }) =>
@@ -135,17 +136,17 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
 // ── the figures as words ──
 {
   const line = ModelCacheLine.of(node(FACTS));
-  eq(line.figures(), "holds 12.0 GB · 400 GB free of 900 GB", "what the cache holds and what the disk has left, in the units the pages print (fmtGb, fmtSpace)");
+  eq(line.figures(), "holds 12.0\u00a0GB · 400\u00a0GB free of 900\u00a0GB", "what the cache holds and what the disk has left, in the units the pages print (fmtGb, fmtSpace)");
   const big = ModelCacheLine.of(node({ ...FACTS, disk: { totalBytes: 7 * 2 ** 40, freeBytes: 5.5 * 2 ** 40 } }));
-  eq(big.figures(), "holds 12.0 GB · 5.5 TB free of 7.0 TB", "a disk of terabytes says terabytes");
-  eq(ModelCacheLine.of(node({ ...FACTS, managedBytes: null })).figures(), "400 GB free of 900 GB", "negative: what the cache holds was not measured — left out, not '0'");
-  eq(ModelCacheLine.of(node({ ...FACTS, disk: null })).figures(), "holds 12.0 GB", "negative: the disk could not be measured — left out");
+  eq(big.figures(), "holds 12.0\u00a0GB · 5.5\u00a0TB free of 7.0\u00a0TB", "a disk of terabytes says terabytes");
+  eq(ModelCacheLine.of(node({ ...FACTS, managedBytes: null })).figures(), "400\u00a0GB free of 900\u00a0GB", "negative: what the cache holds was not measured — left out, not '0'");
+  eq(ModelCacheLine.of(node({ ...FACTS, disk: null })).figures(), "holds 12.0\u00a0GB", "negative: the disk could not be measured — left out");
   eq(ModelCacheLine.of(node({ keep: 2 })).figures(), "", "negative: nothing measured — no figures at all");
-  eq(ModelCacheLine.of(node({ ...FACTS, managedBytes: 0 })).figures().startsWith("holds 0.00 GB"), true, "boundary: an empty cache holds 0 — that is a measure, and it is said");
+  eq(ModelCacheLine.of(node({ ...FACTS, managedBytes: 0 })).figures().startsWith("holds 0.00\u00a0GB"), true, "boundary: an empty cache holds 0 — that is a measure, and it is said");
   eq([ModelCacheLine.of(node({ ...FACTS, disk: { totalBytes: 0, freeBytes: 0 } })).disk, ModelCacheLine.of(node({ ...FACTS, disk: { totalBytes: 9 } })).disk,
       ModelCacheLine.of(node({ ...FACTS, disk: { totalBytes: "9", freeBytes: 1 } })).disk],
      [null, null, null], "negative: a disk of no size, with a figure missing or in text, is not a disk");
-  eq(ModelCacheLine.of(node({ ...FACTS, disk: { totalBytes: 100 * GB, freeBytes: 400 * GB } })).figures(), "holds 12.0 GB",
+  eq(ModelCacheLine.of(node({ ...FACTS, disk: { totalBytes: 100 * GB, freeBytes: 400 * GB } })).figures(), "holds 12.0\u00a0GB",
      "negative: more free than the disk holds cannot be — the disk part is left out, not drawn as a figure that contradicts itself");
   eq([ModelCacheLine.of(node({ ...FACTS, managedBytes: "12" })).heldBytes, ModelCacheLine.of(node({ ...FACTS, managedBytes: NaN })).heldBytes], [null, null],
      "negative: a held figure that is text or not a number is not a figure");
@@ -168,11 +169,11 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
 {
   const line = ModelCacheLine.of(node(FACTS));
   const html = line.html();
-  pin(html.includes('data-t="node-cache-foreign" data-t-id="h1"') && html.includes("Files Caravan did not download: 3 · 67.0 GB")
+  pin(html.includes('data-t="node-cache-foreign" data-t-id="h1"') && html.includes("Files the caravan did not download: 3 · 67.0\u00a0GB")
       && html.includes('data-t="node-cache-delete" data-t-id="h1" data-cache-delete-foreign="h1"'),
       "files the scout did not download are said with their number and size, and the button that deletes them stands on that line");
-  eq(line.folders(), "hand-copied · 61.0 GB\nspeech · 6.00 GB", "the folders they lie in, one to a line");
-  pin(html.includes(escapeHtml(en.modelCacheForeignHelp)) && html.includes("hand-copied · 61.0 GB"), "the line's help says why the scout leaves them and where they lie");
+  eq(line.folders(), "hand-copied · 61.0\u00a0GB\nspeech · 6.00\u00a0GB", "the folders they lie in, one to a line");
+  pin(html.includes(escapeHtml(en.modelCacheForeignHelp)) && html.includes("hand-copied · 61.0\u00a0GB"), "the line's help says why the scout leaves them and where they lie");
   for (const [facts, why] of [[{ ...FACTS, foreign: { files: 0, bytes: 0, folders: [] } }, "none lie there"], [{ ...FACTS, foreign: null }, "the scout did not say"],
                               [{ ...FACTS, foreign: { files: 2, bytes: null, folders: [] } }, "their size is not a number"],
                               [{ ...FACTS, foreign: { files: "2", bytes: 5 } }, "their number is text"], [{ ...FACTS, foreign: "none" }, "it is not a block"]]) {
@@ -208,7 +209,7 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
   await ModelCacheLine.setKeep(b, refresh);
   eq(sent(), [{ path: "/api/topology/client-llama/cache-keep", method: "POST", body: { hostId: "h1", keep: 3 } }],
      "the box sends its machine and the number, as a number, to the controller — and nothing else");
-  eq(spoken, ["The cache of Box keeps the last: 3 · Freed 30.0 GB · files deleted: 2"], "the operator is told what the scout did: the setting, and the files that went with it");
+  eq(spoken, ["The cache of Box keeps the last: 3 · Freed 30.0\u00a0GB · files deleted: 2"], "the operator is told what the scout did: the setting, and the files that went with it");
   pin(b.disabled === false && b.blurred === 1 && refreshes.length === 1,
       "the box is free again, lets go of the focus (a box that holds it holds the board's redraw back), and the board draws what the controller now holds");
 
@@ -251,7 +252,7 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
       && html.includes('<input type="number" class="cache-budget" min="1" step="1" inputmode="numeric" value="" placeholder="not set" data-t="node-cache-budget" data-t-id="h1" data-cache-budget="h1">')
       && html.includes("At most:") && html.includes(">GB</span>") && !html.includes("data-cache-keep"),
       "a scout of 2.38 gets the budget's box in GB in place of the count's: empty with \"not set\" while none is chosen — the last models rule then");
-  pin(html.includes(escapeHtml(en.modelCacheBudgetHelp.replace("{n}", "1"))), "its help says what it keeps, and what an empty box means (the last 1 model)");
+  pin(html.includes(escapeHtml(say("modelCacheBudgetHelp", { n: 1 }))) && html.includes("Empty: it keeps the last model."), "its help says what it keeps, and what an empty box means (the last model)");
   const set = ModelCacheLine.of(node({ ...B, budgetBytes: 100 * GB }));
   pin(set.budgetGb === 100 && set.html().includes('value="100"'), "a chosen budget stands in the box, in GB (the board's GB: 2^30, as the figures beside it)");
   const old = ModelCacheLine.of(node(FACTS));
@@ -279,8 +280,8 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
   const b = box(" 100 ");
   await ModelCacheLine.setBudget(b, refresh);
   eq(sent(), [{ path: "/api/topology/client-llama/cache-budget", method: "POST", body: { hostId: "h1", budgetBytes: 100 * GB } }],
-     "the box sends its machine and the budget in bytes (100 GB × 2^30)");
-  eq(spoken, ["The cache of Box keeps at most 100 GB · Freed 30.0 GB · files deleted: 2"], "the operator is told the budget and what went with it");
+     "the box sends its machine and the budget in bytes (100\u00a0GB × 2^30)");
+  eq(spoken, ["The cache of Box keeps at most 100\u00a0GB · Freed 30.0\u00a0GB · files deleted: 2"], "the operator is told the budget and what went with it");
   pin(b.disabled === false && b.blurred === 1 && refreshes.length === 1, "the box is free again, lets go of the focus, and the board is drawn again");
   reset();
   globalThis.__fetchReply["/api/topology/client-llama/cache-budget"] = { ok: true, result: { ok: true, budgetBytes: null, removed: 0, freedBytes: 0, waiting: false } };
@@ -306,7 +307,7 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
 {
   const B = { ...FACTS, budgetBytes: null, managedBytes: 95 * GB, dir: "/home/u/llama-model-cache", keepsLastCopies: true };
   const DIR = "/api/topology/client-llama/cache-dir";
-  const KEEP_OLD = " Deleting works only when the library has every copy. Otherwise the cache stays in the old folder, and Caravan names the copies the library does not have.";
+  const KEEP_OLD = " Deleting works only when the library has every copy. Otherwise the cache stays in the old folder, and the caravan names the copies the library does not have.";
   st.setTopology({ nodes: [node(B)] });
   reset();
   typed = " /mnt/hdd/models ";
@@ -317,12 +318,12 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
      "first the folder is asked, the present one in the box");
   const q = choiceAsked[0];
   eq([q.message, q.opts.title, q.opts.detail, q.opts.confirmLabel, q.opts.choice, q.opts.choices.map((c) => [c.value, c.label, c.confirmLabel ?? null])],
-     [`The old folder holds 95.0 GB of Caravan's files. Move them to the new folder, or delete them?${KEEP_OLD}`, "Move the model cache?",
+     [`The old folder holds 95.0\u00a0GB of the caravan's files. Move them to the new folder, or delete them?${KEEP_OLD}`, "Move the model cache?",
       "/home/u/llama-model-cache → /mnt/hdd/models", "Move", "move", [["move", "Move them", null], ["delete", "Delete them", "Delete"]]],
      "then whether the files go with it or are deleted, naming how much, where from and where to, and when they may be deleted — moving them pressed first, and the button says «Delete» where they are deleted (#772)");
   eq(sent(), [{ path: DIR, method: "POST", body: { hostId: "h1", path: "/mnt/hdd/models", how: "move" } }],
      "the controller gets the machine, the folder trimmed, and the choice");
-  eq(spoken, ["Moving 95.0 GB to /mnt/hdd/models: the page shows how far it is"], "a move under way is said as one, with its size");
+  eq(spoken, ["Moving 95.0\u00a0GB to /mnt/hdd/models: the page shows how far it is"], "a move under way is said as one, with its size");
   pin(refreshes.length === 1 && asked.length === 0, "the page is drawn again, and no other question was asked");
   reset();
   typed = "/mnt/hdd/models";
@@ -330,13 +331,13 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
   globalThis.__fetchReply[DIR] = { ok: true, result: { ok: true, dir: "/mnt/hdd/models", removed: 5, freedBytes: 95 * GB } };
   await ModelCacheLine.moveFolder("h1", refresh);
   eq(sent()[0].body.how, "delete", "deleting them is the other choice, sent as it is");
-  eq(spoken, ["The model cache of Box is in /mnt/hdd/models now · Freed 95.0 GB · files deleted: 5"], "the operator is told where the cache is and what went");
+  eq(spoken, ["The model cache of Box is in /mnt/hdd/models now · Freed 95.0\u00a0GB · files deleted: 5"], "the operator is told where the cache is and what went");
   reset();
   typed = "/mnt/hdd/models";
   chosen = "delete";
   globalThis.__fetchReply[DIR] = { ok: true, result: { ok: true, dir: "/mnt/hdd/models", removed: 0, freedBytes: 0, kept: [{ name: "a-Q4", sizeBytes: 4 * GB, pair: "itself" }] } };
   await ModelCacheLine.moveFolder("h1", refresh);
-  pin(spoken[0].endsWith(". These copies stayed on the disk. These are the library's own files: a-Q4 (4.00 GB)."), `the files of the library stay in the folder that is left, and are named (got ${spoken[0]})`);
+  pin(spoken[0].endsWith(". These copies stayed on the disk. These are the library's own files: a-Q4 (4.00\u00a0GB)."), `the files of the library stay in the folder that is left, and are named (got ${spoken[0]})`);
   reset();
   typed = "/mnt/hdd/models";
   chosen = "delete";
@@ -390,13 +391,13 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
   reset();
   globalThis.__fetchReply["/api/topology/client-llama/cache-delete-foreign"] = { ok: true, result: { ok: true, removed: 3, freedBytes: 71_000_000_001 } };
   await ModelCacheLine.deleteForeign("h1", refresh);
-  eq(asked.map((a) => a.message), ["On Box, delete the files in the model cache that Caravan did not download. Files: 3, 66.1 GB. They cannot be restored."],
+  eq(asked.map((a) => a.message), ["On Box, delete the files in the model cache that the caravan did not download. Files: 3, 66.1\u00a0GB. They cannot be restored."],
      "the question names the machine, how many files and how big");
-  eq([asked[0].opts.title, asked[0].opts.detail, asked[0].opts.confirmLabel], ["Delete files from the model cache?", "hand-copied · 61.0 GB · speech · 6.00 GB", "Delete"],
+  eq([asked[0].opts.title, asked[0].opts.detail, asked[0].opts.confirmLabel], ["Delete files from the model cache?", "hand-copied · 61.0\u00a0GB · speech · 6.00\u00a0GB", "Delete"],
      "and the folders they lie in, on a title of its own, with a button that says delete");
   eq(sent(), [{ path: "/api/topology/client-llama/cache-delete-foreign", method: "POST", body: { hostId: "h1", expectBytes: 71_000_000_001 } }],
      "yes: the controller gets the machine and the size to the byte — the scout deletes only if it is still that size");
-  eq(spoken, ["Freed 66.1 GB · files deleted: 3"], "the operator is told what went");
+  eq(spoken, ["Freed 66.1\u00a0GB · files deleted: 3"], "the operator is told what went");
   pin(refreshes.length === 1, "and the board draws what the controller holds now");
 
   reset();
@@ -500,7 +501,7 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
 // ── the words ──
 {
   const langs = JSON.parse(process.env.LANGS), keys = JSON.parse(process.env.KEYS);
-  const holes = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
+  const holes = (s) => [...String(s).replace(Counting.BLOCK, "{$1}").matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
   const want = { modelCacheHeld: "size", modelCacheFree: "free,total", modelCacheForeign: "n,size", modelCacheDeleteConfirm: "host,n,size", modelCacheKept: "host,n",
                  modelCacheFreed: "n,size", modelCacheNothingYet: "host",
                  diskLowChip: "pct", diskLowTitle: "limit",
@@ -562,18 +563,18 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
     return asked[0].message;
   };
   const other = { id: "h2", name: "Shed", modelCache: { keep: 1, work: { dir: "/ssd", chosen: true, inventory: [item] } } };
-  const ASKS = "Delete a/b (1 GiB) from this machine?";
+  const ASKS = "Delete a/b (1\u00a0GiB) from this machine?";
   eq(await pressed("there"), `${ASKS} The copy in the library stays.`, "the library has it: said, and by the machine's own look");
   eq(sent().map((c) => [c.method, c.path, c.body]),
      [["GET", PAIR, null], ["POST", "/api/topology/client-llama/cache-work-delete", { hostId: "h1", name: item.name, expectBytes: GB, expectFiles: item.files }]],
      "the machine is asked before the window opens, and the copy goes after a yes");
-  eq([asked[0].opts.title, asked[0].opts.confirmLabel, spoken, refreshes.length], [en.cacheQuantDeleteTitle, en.deleteAction, ["Freed 1 GiB · files deleted: 1"], 1], "then what went is said");
-  eq([await pressed("none"), posts().length], [`${ASKS} The library does not have this model in full. This is the last copy Caravan knows of.`, 1], "the last copy: said before the press, and it goes by the person's word");
+  eq([asked[0].opts.title, asked[0].opts.confirmLabel, spoken, refreshes.length], [en.cacheQuantDeleteTitle, en.deleteAction, ["Freed 1\u00a0GiB · files deleted: 1"], 1], "then what went is said");
+  eq([await pressed("none"), posts().length], [`${ASKS} The library does not have this model in full. This is the last copy the caravan knows of.`, 1], "the last copy: said before the press, and it goes by the person's word");
   eq(await pressed("none", [other]), `${ASKS} The library does not have this model in full. This may be the last copy.`, "the same name alone is no promise of a copy");
   item.fileFacts = [{ file: item.files[0], bytes: GB }];
   eq(await pressed("none", [other]), `${ASKS} The library does not have this model in full. There is a copy of it on: Shed.`, "another machine has it: named");
-  eq(await pressed("unknown"), `${ASKS} Caravan does not know whether the library has this model. This may be the last copy.`, "a silent library: not known, and said so");
-  eq(await pressed(undefined), `${ASKS} Caravan does not know whether the library has this model. This may be the last copy.`, "negative: a scout of before asked nobody — the window never says that the library keeps it");
+  eq(await pressed("unknown"), `${ASKS} The caravan does not know whether the library has this model. This may be the last copy.`, "a silent library: not known, and said so");
+  eq(await pressed(undefined), `${ASKS} The caravan does not know whether the library has this model. This may be the last copy.`, "negative: a scout of before asked nobody — the window never says that the library keeps it");
   eq(await pressed(null), ASKS, "nothing of it came whole: there is no copy to speak of, and no blank at the end");
   reset(); pair("none"); answer = false;
   await ModelCacheLine.deleteWorkQuant("h1", item.name, refresh);
@@ -608,24 +609,24 @@ for (const why of pass) console.log("  ok  " + why);
   reset();
   globalThis.__fetchReply["/api/topology/client-llama/cache-clear"] = { ok: true, result: { ok: true, removed: 5, freedBytes: 95 * GB } };
   await ModelCacheLine.clear("h1", refresh);
-  eq([asked[0].message.includes("95.0 GB"), asked[0].message.includes("Box"), asked[0].opts.title, asked[0].opts.confirmLabel], [true, true, "Clear the model cache?", "Clear"], "Clear asks first, naming how much goes and where");
+  eq([asked[0].message.includes("95.0\u00a0GB"), asked[0].message.includes("Box"), asked[0].opts.title, asked[0].opts.confirmLabel], [true, true, "Clear the model cache?", "Clear"], "Clear asks first, naming how much goes and where");
   const OLD_SCOUT = "The scout of this machine is an old one: when it deletes, it does not check whether the library has the copies. Update the scout first.";
   pin(asked[0].message.includes(`${OLD_SCOUT} An assembly brings`) && !asked[0].message.includes("library keeps"), "a scout that does not say that it keeps the last copies: the window says that it deletes them too");
   eq(sent(), [{ path: "/api/topology/client-llama/cache-clear", method: "POST", body: { hostId: "h1" } }], "yes: the machine is named");
-  eq([spoken, refreshes.length], [["Freed 95.0 GB · files deleted: 5"], 1], "what went is said, and the card drawn anew");
+  eq([spoken, refreshes.length], [["Freed 95.0\u00a0GB · files deleted: 5"], 1], "what went is said, and the card drawn anew");
   // Of three models the library has two: the third stays, and is named (a scout of 2.82).
   const STAYS = "Copies the library does not have stay on the disk.";
-  const KEPT = [{ name: "c-Q4", sizeBytes: 4 * GB, pair: "none" }], STAYED = "These copies stayed on the disk. The library does not have the file: c-Q4 (4.00 GB).";
+  const KEPT = [{ name: "c-Q4", sizeBytes: 4 * GB, pair: "none" }], STAYED = "These copies stayed on the disk. The library does not have the file: c-Q4 (4.00\u00a0GB).";
   st.setTopology({ nodes: [node({ ...ON, keepsLastCopies: true })] });
   reset();
   globalThis.__fetchReply["/api/topology/client-llama/cache-clear"] = { ok: true, result: { ok: true, removed: 2, freedBytes: 8 * GB, kept: KEPT } };
   await ModelCacheLine.clear("h1", refresh);
   pin(asked[0].message.includes(`The files of a running assembly stay. ${STAYS} An assembly brings`) && !asked[0].message.includes(OLD_SCOUT), "the window says what becomes of the copies the library lacks");
-  eq([spoken, refreshes.length], [[`Freed 8.00 GB · files deleted: 2. ${STAYED}`], 1], "and the answer names what stayed, with its size and the reason");
+  eq([spoken, refreshes.length], [[`Freed 8.00\u00a0GB · files deleted: 2. ${STAYED}`], 1], "and the answer names what stayed, with its size and the reason");
   reset();
   globalThis.__fetchReply["/api/topology/client-llama/cache-clear"] = { ok: true };
   await ModelCacheLine.clear("h1", refresh);
-  eq([spoken, refreshes.length], [["Freed 0.00 GB · files deleted: 0"], 1], "negative: an answer with no result names nothing and does not throw");
+  eq([spoken, refreshes.length], [["Freed 0.00\u00a0GB · files deleted: 0"], 1], "negative: an answer with no result names nothing and does not throw");
   st.setTopology({ nodes: [node(ON)] });
   reset();
   answer = false;
@@ -666,7 +667,7 @@ for (const why of pass) console.log("  ok  " + why);
   eq([prompted[0]?.message, ask.value, ask.placeholder, ask.example, ask.needed, ask.confirmLabel],
      ["Where does the library lie on Box? The full path of the folder on that machine:", "", "", true, "Type the full path of the folder first.", "Next"],
      "the folder asked: the box empty, no placeholder for a machine whose system is not said, and Next waits for a path and says why");
-  eq([asked.length, asked[1]?.opts.title, asked[1]?.opts.detail, asked[1]?.opts.confirmLabel, asked[1]?.message.includes("95.0 GB"), asked[1]?.message.includes("6 minutes")],
+  eq([asked.length, asked[1]?.opts.title, asked[1]?.opts.detail, asked[1]?.opts.confirmLabel, asked[1]?.message.includes("95.0\u00a0GB"), asked[1]?.message.includes("6 minutes")],
      [2, "Turn off the model cache?", "/Volumes/models", "Turn off…", true, true],
      "the last question names the folder exactly as typed, trimmed — never a placeholder — what a start will cost and what goes");
   pin(asked[1].message.startsWith("The folder is there on Box: it is the caravan's library “Main”; models in it: 12.\n\n"), "and first what the scout found there");
@@ -674,7 +675,7 @@ for (const why of pass) console.log("  ok  " + why);
   eq(sent().map((c) => [c.method, c.path, c.body]),
      [["GET", LOOK("/Volumes/models"), null], ["POST", "/api/topology/client-llama/cache-off", { hostId: "h1", off: true, library: "/Volumes/models" }]],
      "the scout looks at the folder before anything turns off; yes: the machine, the switch and the library");
-  eq(spoken, ["The model cache of Box is off: models are read from /Volumes/models · Freed 95.0 GB · files deleted: 5"], "it says from where it reads now and what went");
+  eq(spoken, ["The model cache of Box is off: models are read from /Volumes/models · Freed 95.0\u00a0GB · files deleted: 5"], "it says from where it reads now and what went");
   for (const through of [false, true]) {
     st.setTopology({ nodes: [node({ ...ON, keepsLastCopies: true, canThrough: through })] });
     reset();
@@ -684,7 +685,7 @@ for (const why of pass) console.log("  ok  " + why);
     globalThis.__fetchReply["/api/topology/client-llama/cache-off"] = { ok: true, result: { ok: true, off: true, library: through ? null : "/Volumes/models", removed: 2, freedBytes: 8 * GB, kept: KEPT } };
     await ModelCacheLine.turnOff("h1", refresh);
     pin(asked.at(-1).message.endsWith(`the files of a running assembly stay. ${STAYS}`), `the last question says what stays (${through ? "through the controller" : "from the folder"})`);
-    pin(spoken[0].endsWith(`Freed 8.00 GB · files deleted: 2. ${STAYED}`), "and what stayed is named after it");
+    pin(spoken[0].endsWith(`Freed 8.00\u00a0GB · files deleted: 2. ${STAYED}`), "and what stayed is named after it");
   }
   st.setTopology({ nodes: [node(ON)] });
   for (const [platform, example] of [["darwin", "/Volumes/…"], ["linux", "/mnt/…"], ["windows", ""], ["", ""]]) {
@@ -776,7 +777,7 @@ for (const why of pass) console.log("  ok  " + why);
   globalThis.__fetchReply["/api/topology/client-llama/cache-dir"] = { ok: true, result: { dir: "/mnt/ssd/cache", moving: true, totalBytes: 9 * GB } };
   await ModelCacheLine.turnOn("h1", refresh);
   eq([choiceAsked.length, choiceAsked[0]?.opts.detail, sent().map((c) => [c.path.split("/").pop(), c.body.how]), spoken],
-     [1, "/home/u/cache → /mnt/ssd/cache", [["cache-dir", "move"], ["cache-off", undefined]], ["Moving 9.00 GB to /mnt/ssd/cache: the page shows how far it is"]],
+     [1, "/home/u/cache → /mnt/ssd/cache", [["cache-dir", "move"], ["cache-off", undefined]], ["Moving 9.00\u00a0GB to /mnt/ssd/cache: the page shows how far it is"]],
      "what the old folder still holds is asked about — move or delete — and the answer goes with the folder; a move under way is said");
   reset();
   filled = { dir: "/mnt/ssd/cache", budget: "50" };

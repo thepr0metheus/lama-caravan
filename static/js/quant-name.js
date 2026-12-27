@@ -89,12 +89,6 @@ export class QuantName {
     return parts.filter((part) => !part.digit).map((part) => t(part.word)).join(" · ");
   }
 
-  // The name without its vendor prefix (UD-IQ4_XS → IQ4_XS): HfQuant's one rule, beside the dictionary's vocabulary
-  // (issues #73, #217). Kept as the reading's own door: the pages that ask QuantName ask it here.
-  static base(quant) {
-    return HfQuant.base(quant);
-  }
-
   // The legend's rows: every letter token, the digit and the vendor prefixes, in the table's order.
   static legend() {
     return [...TOKENS, DIGIT, ...prefixTokens()];
@@ -210,14 +204,6 @@ export class QuantName {
     return QuantName.TONES[String(band)] || "";
   }
 
-  // Where a band stands among the five, counted from what loses most: 0 is the worst, the last is the reference
-  // (the order the axis of the launch's quant step walks). null for a band this list has no place for — a page
-  // asked this of an unknown band says "not known", it does not draw a place.
-  static step(band) {
-    const at = QuantName.STEPS.indexOf(String(band));
-    return at < 0 ? null : at;
-  }
-
   // The quality bands and what each of them stands for, in average bits per weight, worst first (issue #210,
   // the owner: «кванты на шкале разместить — шкала качества»; issue #274: the page used to print the same 44
   // quants twice — here as chips, under it as rows — and the ranges overlapped, because the bands were keyed
@@ -240,46 +226,5 @@ export class QuantName {
   // The share of an F16 file of the same model, roughly: half the bits, half the file.
   static sizePct(avg) {
     return Math.round((avg / HfQuant.bits("F16")) * 100);
-  }
-
-  //: The size grades from small to large.
-  //: Read off the table's grade rows, not written again here (issue #312): the order of the sizes is one
-  //: fact, and the place it is said is the place the legend prints it — the second list is what drifted.
-  static GRADES = TOKENS.filter((tok) => tok.group === "grade").map((tok) => tok.text);
-
-  // The next steps up the one table (HfQuant's, the bits /quants prints): the quants with more average bits than this one, the
-  // nearest first, one per average (IQ4_NL and Q4_0 both weigh 4: the first the table lists stands for both), at most `count`.
-  // The full-precision formats are the reference, not a step: they are never named better. A quant the table does not weigh,
-  // and the top of it, have none: [].
-  static better(quant, count = 3) {
-    const avg = HfQuant.avgBits(QuantName.base(quant));
-    if (avg == null) return [];
-    const steps = HfQuant.known().filter((q) => !FLOATS[q]).map((q) => ({ quant: q, avg: HfQuant.avgBits(q) }))
-      .filter((step) => step.avg > avg).sort((a, b) => a.avg - b.avg);
-    return steps.filter((step, at) => !at || step.avg !== steps[at - 1].avg).slice(0, count);
-  }
-
-  // All of it for one quant, as the card of a cell's window said it (issue #73; no page asks since that card went, #772), and where
-  // the quant stands among the five bands (issue #210):
-  // the parts of the name, its average bits and share of F16, its quality band with the colour that band wears
-  // and the place it holds among them (null when the band is unknown to the list), whether it carries a size grade,
-  // and the next steps up. null when there is nothing to say — no part
-  // to read and no bits to weigh: an absence, not a guess. A name the rule reads but the table does not weigh has its parts and
-  // no average, band, step or steps.
-  static reading(quant) {
-    const name = String(quant || "").trim();
-    if (!name) return null;
-    const parts = QuantName.parts(name) || [];
-    const base = QuantName.base(name);
-    const avg = HfQuant.avgBits(base);
-    if (!parts.length && avg == null) return null;
-    const band = HfQuant.band(base);
-    return {
-      name, parts, avg,
-      pct: avg == null ? null : QuantName.sizePct(avg),
-      band, tone: QuantName.tone(band), at: QuantName.step(band),
-      graded: parts.some((part) => QuantName.GRADES.includes(part.text)),
-      better: QuantName.better(name),
-    };
   }
 }

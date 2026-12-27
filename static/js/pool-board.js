@@ -66,6 +66,7 @@ import { setTopology, topology, ui } from "./state.js";
 import { OwnClick, StepCarry } from "./step-carry.js";
 import { ACTIVITY_SEEN } from "./topology-activity.js";
 import { flushPendingTopologyRender, pressHeld, renderTopology } from "./topology-render.js";
+import { Units } from "./units.js";
 import {
   READING_LANDED,
   fetchModelSpeeds,
@@ -610,12 +611,12 @@ export class PoolBoard {
   // An answer's size and time as the window says them.
   static size(bytes) {
     const n = Number(bytes) || 0;
-    return n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 102.4) / 10} KB` : `${Math.round(n / 104857.6) / 10} MB`;
+    return n < 1024 ? Units.say(n, "B") : n < 1048576 ? Units.say(Math.round(n / 102.4) / 10, "KB") : Units.say(Math.round(n / 104857.6) / 10, "MB");
   }
 
   static took(ms) {
     const n = Number(ms) || 0;
-    return n < 1000 ? `${n} ms` : `${(n / 1000).toFixed(1)} s`;
+    return n < 1000 ? Units.say(n, "ms") : Units.say((n / 1000).toFixed(1), "s");
   }
 
   // An answer's text as it is easiest to read: JSON laid out, anything else as it came.

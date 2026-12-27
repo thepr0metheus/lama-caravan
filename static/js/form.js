@@ -65,6 +65,7 @@ import { _modelBenchKey, fetchPickerBenchBatch, repoOnlyWords, serverBenchCache 
 import { CELL_FORM, formConfigOf } from "./remote-cells.js";
 import { ModelRating } from "./model-rating.js";
 import { state, topology } from "./state.js";
+import { TitleWords } from "./title-words.js";
 import { $, api, escapeHtml, formatCtxTokens, toast } from "./utils.js";
 import { PackageFields } from "./package-fields.js";
 export function syncToggleLabel(input) {
@@ -148,7 +149,7 @@ export function ctxNativeButtonState(native, value) {
   return {
     hidden: false,
     label: formatCtxTokens(n),
-    title: t("ctxNativeBtnTitle", { value: String(n) }),
+    title: t("ctxNativeBtnTitle", { n }),
     active: Number(value || 0) === n,
   };
 }
@@ -379,10 +380,6 @@ export function modelWindowFor(pfx) {
   return AskedWindow.positive(row?.ggufMeta?.contextLength ?? row?.contextLength) || 0;
 }
 
-export function badge(text, kind) {
-  return `<span class="badge ${kind || ""}">${text}</span>`;
-}
-
 // `testId` stamps data-t on badges a test needs to find. Most badges describe a
 // model and are asserted through the card that holds them; the ones that report
 // a FAULT are the ones worth locating directly — see docs/testability.md.
@@ -422,14 +419,6 @@ export function mcFormatMtime(mtime) {
   const sec = Number(mtime);
   if (!sec || sec <= 0) return "";
   return Dating.of(lang).dayYear(sec);
-}
-
-export function modelOptionLabel(row) {
-  const tags = [];
-  if (row.capability === "vision_likely") tags.push(t("visionLikelyBadge"));
-  else tags.push(t("textBadge"));
-  if (row.suggestedMmproj) tags.push(t("projectorFoundBadge"));
-  return `${row.path} (${row.sizeGb} ${MachineSize.pageUnit}) - ${tags.join(" / ")}`;
 }
 
 // ── Model combobox ────────────────────────────────────────────────────────────
@@ -590,7 +579,8 @@ export function mcUpdateTrigger(selectEl) {
       const hfBtn = document.createElement("a");
       hfBtn.className = "mc-hf-link";
       hfBtn.href = `/hf?q=${encodeURIComponent(repoId)}`;
-      hfBtn.title = `Open ${repoId} in HF Browser`;
+      hfBtn.dataset.titleI18n = "mdlHfRepo";   // the words of the same link on /models; a change of language writes them again by this key
+      TitleWords.apply(hfBtn, t);
       hfBtn.textContent = "HF";
       hfBtn.addEventListener("click", e => e.stopPropagation());
       trigger.appendChild(hfBtn);

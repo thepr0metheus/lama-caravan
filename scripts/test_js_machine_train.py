@@ -61,23 +61,23 @@ assert.equal(RackGauge.shortage(null,200*G),null);
 assert.equal(RackGauge.shortage(9*G,null),null);
 for (const [free,gap] of [[9,211],[0,220],[183,37],[220,0]]) assert.equal(RackGauge.shortage(free*G,200*G),gap*G);
 assert.equal(RackGauge.room(G),0);
-assert.equal(RackGauge.size(113202019848),"105.4 GiB");
-assert.notEqual(RackGauge.size(1),"0 GiB");
+assert.equal(RackGauge.size(113202019848),"105.4\u00a0GiB");
+assert.notEqual(RackGauge.size(1),"0\u00a0GiB");
 const measured=new MachineMap({gpus:[{index:0,memoryTotalMiB:100,memoryUsedMiB:40,memoryFreeMiB:0}],
   cpu:{ram:{totalGb:32,usedGb:12,availableGb:9}}}).lanes();
 assert.deepEqual(measured.map(l=>l.freeBytes),[0,9*G]);
 assert.equal(new MachineMap({}).lanes()[0].freeBytes,null);
-for(const [used,free,label] of [[32062,142,"142 MiB"],[31946,258,"258 MiB"],[32062,0,"0.0 GiB"],[32062,null,"≈545 MiB"],[null,null,"—"]]){
+for(const [used,free,label] of [[32062,142,"142\u00a0MiB"],[31946,258,"258\u00a0MiB"],[32062,0,"0.0\u00a0GiB"],[32062,null,"≈545\u00a0MiB"],[null,null,"—"]]){
   const [lane]=new MachineMap({gpus:[{index:1,memoryTotalMiB:32607,memoryUsedMiB:used,memoryFreeMiB:free}]}).lanes();
   assert.ok(RackGauge.facts(lane).includes(">"+label+"</span>"),label);
 }
 assert.equal(shelves({...volume,mount:"/disk"},{...volume,mount:"/disk",device:"other"}).length,2);
 assert.equal(shelves({...anonymous,mount:"/disk"},{...anonymous,mount:"/disk"}).length,1);
 assert.equal(RackGauge.room(null),null);
-assert.equal(RackGauge.size(142*2**20),"142 MiB");
-assert.equal(RackGauge.size(0),"0.0 GiB");
-assert.equal(RackGauge.size(.05*2**20),"<1 MiB");
-assert.equal(RackGauge.size(-.5*G),"-512 MiB");
+assert.equal(RackGauge.size(142*2**20),"142\u00a0MiB");
+assert.equal(RackGauge.size(0),"0.0\u00a0GiB");
+assert.equal(RackGauge.size(.05*2**20),"<1\u00a0MiB");
+assert.equal(RackGauge.size(-.5*G),"-512\u00a0MiB");
 assert.equal(RackGauge.size(null),say("trainUnknown"));
 const {RackFace}=await import("../static/js/rack-face.js");
 const {CaravanIcon}=await import("../static/js/caravan-icons.js");
@@ -85,7 +85,7 @@ for (const [role,glyph] of Object.entries({card:"gpu",ram:"ram",disk:"models",pa
   assert.equal(RackFace.icon(role),CaravanIcon.html(glyph,0,"rack-icon"));
 }
 assert.ok(RackFace.icon("train").includes('viewBox="0 0 28 22"'));
-assert.equal(RackFace.power(27.7),"27.7 W");
+assert.equal(RackFace.power(27.7),"27.7\u00a0W");
 assert.equal(RackFace.percent(0),"0.0%");
 assert.equal(RackFace.percent(null),"—");
 const {CardFigures}=await import("../static/js/card-figures.js");
@@ -119,7 +119,7 @@ const machine=diskMap(), [diskView]=diskViews(machine);
 assert.deepEqual(diskView.blocks.map(p=>[p.tone,p.value.toFixed(2)]),
   [["current","105.43"],["models","533.78"],["cache","84.98"],["service","8.83"],["free","162.54"],["reserve","20.00"]]);
 assert.ok(diskView.table().indexOf("Demo/b/")<diskView.table().indexOf("Demo/a/"));
-assert.match(diskView.table(),/639\.2 GiB/);
+assert.match(diskView.table(),/639\.2\u00a0GiB/);
 machine.inspected="";
 assert.equal(diskViews(machine)[0].blocks[0].value,639.21);
 assert.equal(diskViews(diskMap({inventory:[{...inventory[0],files:[current.libraryFile,"two"]}]}))[0].blocks[0].tone,"models");
@@ -139,7 +139,7 @@ assert.deepEqual(both.files.map(f=>[f.name,f.bytes]),[["/cache/"+first,85*G],["/
 assert.equal(both.blocks[0].tone,"models");
 assert.ok(both.table().includes("12/14/2026") && both.table().includes("&lt;tag&gt;&amp;") && !both.table().includes("<tag>"));
 assert.equal(both.table().split("12/14/2026").length,2);
-assert.ok(!both.table().includes("1970") && both.table().includes("0.0 GiB"));
+assert.ok(!both.table().includes("1970") && both.table().includes("0.0\u00a0GiB"));
 assert.equal(both.files[2].state,say("machineShelfInUse"));
 const [cacheDisk,workDisk]=diskViews(diskMap({inventory:[group],disk:{...volume,device:"other"}},{inventory:[cacheRow]}));
 assert.equal(cacheDisk.files.length,2);
@@ -303,32 +303,32 @@ assert.doesNotMatch(original,/data-machine-part-kind="train:ple"/);
 assert.equal(train.view().pieces("ram").some(item=>item.index===2),false);
 assert.equal(train.view().pieces("0")[0].bytes,3*G);
 assert.equal(train.view().pieces("1")[0].bytes,6*G);
-assert.match(train.view().strip("1"),/1\.8 GiB/);
+assert.match(train.view().strip("1"),/1\.8\u00a0GiB/);
 assert.doesNotMatch(original,/tensor/);
 {
   const pack=train.view();
   const dense=2114*2**20;
   pack.memory={...pack.memory,ramDenseBytes:dense,residentExpertsBytes:30*G,ramWeightsBytes:30*G+dense};
   pack.bound={said:"fits",needMiB:44167,boundMiB:51265,roomMiB:1024};
-  for(const word of ["32.06 GiB","30 GiB","2.06 GiB","5.93 GiB"]) assert.ok(pack.strip("ram").includes(word),word);
-  assert.equal(pack.remaining("ram"),"5.93 GiB");
+  for(const word of ["32.06\u00a0GiB","30\u00a0GiB","2.06\u00a0GiB","5.93\u00a0GiB"]) assert.ok(pack.strip("ram").includes(word),word);
+  assert.equal(pack.remaining("ram"),"5.93\u00a0GiB");
   pack.bound={...pack.bound,said:"above",boundMiB:45190};
-  assert.equal(pack.remaining("ram"),"-1 MiB");
+  assert.equal(pack.remaining("ram"),"-1\u00a0MiB");
   pack.bound.roomMiB=null;
   assert.equal(pack.remaining("ram"),say("rackNoPlan"));
   pack.memory.ramWeightsBytes=41*G;
-  assert.doesNotMatch(pack.strip("ram"),/41 GiB|32.06 GiB/);
+  assert.doesNotMatch(pack.strip("ram"),/41\u00a0GiB|32.06\u00a0GiB/);
   assert.match(pack.strip("ram"),/inconsistent/i);
   assert.equal(pack.pieces("ram").length,0);
   pack.bound={said:"fits",needMiB:44167,boundMiB:51265,roomMiB:1024};
   assert.equal(pack.remaining("ram"),say("rackNoPlan"));
   pack.memory.ramWeightsBytes=null;
   pack.memory.residentExpertsBytes=null;
-  assert.match(pack.strip("ram"),/2.06 GiB/);
+  assert.match(pack.strip("ram"),/2.06\u00a0GiB/);
   assert.match(pack.strip("ram"),/unknown/i);
   pack.memory.residentExpertsBytes=0;
   pack.memory.ramWeightsBytes=dense;
-  assert.match(pack.strip("ram"),/0 GiB/);
+  assert.match(pack.strip("ram"),/0\u00a0GiB/);
 }
 const view=train.view();
 const running=train.view();running.inspection={...cell,holds:true};
@@ -337,19 +337,19 @@ assert.equal(running.remaining("1"),say("rackNoPlan"));
 running.forecast=true;
 running.memory=structuredClone(running.memory);
 Object.assign(running.memory.cards[1],{releaseMiB:512,freeMiB:8703,shortGiB:1/1024});
-assert.match(running.warning("1"),/1 MiB/);
-assert.match(running.warning("1"),/512 MiB/);
-assert.equal(running.remaining("1"),"-1 MiB");
+assert.match(running.warning("1"),/1\u00a0MiB/);
+assert.match(running.warning("1"),/512\u00a0MiB/);
+assert.equal(running.remaining("1"),"-1\u00a0MiB");
 Object.assign(running.memory.cards[0],{releaseMiB:0,freeMiB:142,totalBytes:null,shortGiB:7.25299100857228});
-assert.match(running.warning("0"),/Short by 7\.3 GiB/);
+assert.match(running.warning("0"),/Short by 7\.3\u00a0GiB/);
 assert.doesNotMatch(running.warning("0"),/Replacement frees|use by this copy is unknown/);
 assert.equal(running.remaining("0"),say("rackNoPlan"));
 Object.assign(running.memory.cards[0],{totalBytes:128*2**20,shortGiB:0});
-assert.equal(running.remaining("0"),"14 MiB");
+assert.equal(running.remaining("0"),"14\u00a0MiB");
 running.memory.cards[1].releaseMiB=null;
 assert.match(running.warning("1"),/unknown/i);
 assert.equal(running.remaining("1"),say("rackNoPlan"));
-assert.equal(view.remaining("0"),"1.0 GiB");
+assert.equal(view.remaining("0"),"1.0\u00a0GiB");
 assert.equal(view.remaining("ram"),say("rackNoPlan"));
 assert.deepEqual(view.modelChange("main","0"),{kind:"model",cards:[0,1],mode:"layer",shares:[1,2]});
 assert.deepEqual(view.modelChange("mode","row"),{kind:"model",cards:[1,0],mode:"row",shares:[2,1]});
@@ -427,7 +427,7 @@ assert.match(editor.placesHtml("E1"),/--size \{v\}/);
 d.addTab("E2","E1");d.placeLine("E2","card","--select {card}");
 assert.deepEqual(d.payload().commands.E1,cmd);
 assert.deepEqual(d.payload().commands.E2.places.card,["--select","{card}"]);
-for (const [pieces,bytes,expected] of [[null,null,"Number of pieces unknown"],[0,null,"Size unknown"],[1,0,"0 GiB"],[3,2*G,"2 GiB"]]) {
+for (const [pieces,bytes,expected] of [[null,null,"Number of pieces unknown"],[0,null,"Size unknown"],[1,0,"0\u00a0GiB"],[3,2*G,"2\u00a0GiB"]]) {
   editor.modelPath="test.gguf";
   const result=await d.previewPart(async(url,body)=>{assert.equal(body.modelPath,"test.gguf");return {partSize:{pieces,bytes}}},editor.modelPath);
   editor.probe={path:editor.modelPath,key:d.fingerprint(),answer:result};
@@ -1314,12 +1314,12 @@ for(const state of ["starting","running","leaving"]){
       assert.equal(number(),"30");
     }
     for(const [template,from,presses] of [
-      [{integer:true,min:1,max:32},"30",[[1,"31",BOTH],[1,"32",[BOTH[0],["Increase · "+say("rackStepMax",{n:"32 GiB"}),say("rackStepMax",{n:"32 GiB"}),false]]],[1,"32"],[-1,"31",BOTH]]],
-      [{integer:true,min:1,max:32},"2",[[-1,"1",[["Decrease · "+say("rackStepMin",{n:"1 GiB"}),say("rackStepMin",{n:"1 GiB"}),false],BOTH[1]]],[-1,"1"],[1,"2",BOTH]]],
+      [{integer:true,min:1,max:32},"30",[[1,"31",BOTH],[1,"32",[BOTH[0],["Increase · "+say("rackStepMax",{n:"32\u00a0GiB"}),say("rackStepMax",{n:"32\u00a0GiB"}),false]]],[1,"32"],[-1,"31",BOTH]]],
+      [{integer:true,min:1,max:32},"2",[[-1,"1",[["Decrease · "+say("rackStepMin",{n:"1\u00a0GiB"}),say("rackStepMin",{n:"1\u00a0GiB"}),false],BOTH[1]]],[-1,"1"],[1,"2",BOTH]]],
       [{min:.5,max:3},"1.3",[[-1,"0.5"],[1,"1.5",BOTH],[1,"2.5"],[1,"3"]]],
       [{min:0},"1.1",[[-1,"0.1"],[-1,"0"],[-1,"0"],[1,"1"]]],
       // The bounds were narrowed after the number was saved: the way back is open.
-      [{integer:true,min:1,max:16},"30",[[1,"30"],[-1,"16",[BOTH[0],["Increase · "+say("rackStepMax",{n:"16 GiB"}),say("rackStepMax",{n:"16 GiB"}),false]]]]],
+      [{integer:true,min:1,max:16},"30",[[1,"30"],[-1,"16",[BOTH[0],["Increase · "+say("rackStepMax",{n:"16\u00a0GiB"}),say("rackStepMax",{n:"16\u00a0GiB"}),false]]]]],
     ]){
       const run=await saved({pid:21,slotValues:{wave:from}});
       run.aliases=wide(template);run.mount();await tick();

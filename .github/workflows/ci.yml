@@ -480,6 +480,7 @@ jobs:
           python3 scripts/test_js_poll_pace.py
           python3 scripts/test_js_utils.py
           python3 scripts/test_js_i18n.py
+          python3 scripts/test_js_units.py
           python3 scripts/test_js_river.py
           python3 scripts/test_js_river_minnow.py
           python3 scripts/test_js_river_trout.py
@@ -652,6 +653,9 @@ jobs:
           # that could not, both reporting green while the thing they guard was
           # deleted.
           python3 scripts/check_undefined_names.py
+          # Its sister for the pages: a name of another module read and not imported throws only when its line is reached (#787).
+          python3 scripts/check_js_names.py
+          python3 scripts/test_js_names.py
           # tests/golden/ is a photograph of one operator's fleet and is never
           # mirrored, so the public tree has no snapshots to compare against.
           # Skip there, out loud; in a tree that has the directory the test

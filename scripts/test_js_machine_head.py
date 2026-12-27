@@ -78,7 +78,7 @@ _fail = []
 
 # The rows of the working cells of the probe's machine, by the order the list keeps, with their call (the owner's pick B, 2026-11-08).
 ROW_CALL = [
-    ["c22020", True, "2 requests · 1 waiting · generating 41 t/s", "", 'data-legend-call="c22020" data-t="machine-map-call" data-t-id="c22020"'],
+    ["c22020", True, "2 requests · 1 waiting · generating 41\u00a0t/s", "", 'data-legend-call="c22020" data-t="machine-map-call" data-t-id="c22020"'],
     ["c22010", False, "", "", 'data-legend-call="c22010" data-t="machine-map-call" data-t-id="c22010"'],
     ["c22001", False, "", "", 'data-legend-call="c22001" data-t="machine-map-call" data-t-id="c22001"'],
     ["c22003", False, "", "", 'data-legend-call="c22003" data-t="machine-map-call" data-t-id="c22003"'],
@@ -86,7 +86,7 @@ ROW_CALL = [
 # The same rows of the same machine while its cell reads a prompt: the figure is the reading rate, and the hover spells out the sizes the line writes short (issue #182).
 # The order is by size, and c22010 stands above c22001 since its RAM that is not weights joined its figure (issue #175).
 ROW_READ = [
-    ["c22020", True, "1 request · reading the prompt 8 t/s · ×4 2048/512", "Slots 4 · Batch / micro-batch 2048 / 512",
+    ["c22020", True, "1 request · reading the prompt 8\u00a0t/s · ×4 2048/512", "Slots 4 · Batch / micro-batch 2048 / 512",
      'data-legend-call="c22020" data-t="machine-map-call" data-t-id="c22020"'],
     ["c22010", False, "", "", 'data-legend-call="c22010" data-t="machine-map-call" data-t-id="c22010"'],
     ["c22001", False, "", "", 'data-legend-call="c22001" data-t="machine-map-call" data-t-id="c22001"'],
@@ -1675,7 +1675,10 @@ const xmap = new M.MachineMap(XN, { cells: xcell(big), chosen: "c22020" });
 out.exactGhost = { spill: dashes(big), kvRam: dashes(exact({ KV_OFFLOAD: "0" })), byFiles: dashes(F({ how: "spread", bytes: 39.6 * GIB, config: L70 })),
                    words: [xmap.sizeWords(XN.servers[0]), M.MachineMap.fitWords(xmap.fit(XN.servers[0])), xmap.benchVerdict(XN.servers[0]).words],
                    kvRamWords: M.MachineMap.fitWords(new M.MachineMap(XN, { cells: xcell(exact({ KV_OFFLOAD: "0" })) }).fit(XN.servers[0])),
-                   html: xmap.lanesHtml() };
+                   html: xmap.lanesHtml(),
+                   // Drawn on the rack, a block's size is written the rack's way in its hover too: its figure is looked up in those words (RackGauge.display).
+                   small: (await import("../static/js/rack-gauge.js")).RackGauge.display({ device: "card", blocks: xmap.ghostBlocks({ cellId: "c22020", words: "part 1 of 2", series: 1 },
+                     { gb: 14.8, weightsGb: 14.4, cacheGb: 0.4 }, 1024) }).blocks.map((b) => b.title) };
 
 // The cells in the list of models, on a machine whose first card holds 2 GB of something else.
 const BN = {
@@ -2669,8 +2672,8 @@ def section_rack(got):
     others = [row for row in lg if row[6] == "other"]
     check([row[0] for row in others] == ["other processes", "Xorg"] and all(row[7] is None and row[4] == "machine-map-legend-other" for row in others) and lg.index(others[-1]) == 4,
           "чужие процессы от 1 ГБ — в конце того, что на картах, и не кнопки")
-    check(r["room"] == [["24.0 free", "24.0 GiB free now"], ["≈4.0 left", "≈4.0 GiB will be left after the start"],
-                        ["≈0.0 left", "≈0.0 GiB will be left after the start"], ["", ""]],
+    check(r["room"] == [["24.0 free", "24.0\u00a0GiB free now"], ["≈4.0 left", "≈4.0\u00a0GiB will be left after the start"],
+                        ["≈0.0 left", "≈0.0\u00a0GiB will be left after the start"], ["", ""]],
           "место у полосы: без доли на ней — замер как есть, «свободно сейчас»; с долей плана или выбранной ячейки — остаток своим словом и "
           "знаком оценки, в подсказке целиком «останется после запуска» (issue #153: «≈23.7 своб.» под планом 25.1 ГБ в RAM прочли как "
           "свободное до плана); negative: без доли — не «останется»; доля больше свободного — не меньше нуля; машина цифр не сказала — "
@@ -2693,7 +2696,7 @@ def section_rack(got):
           and re.search(r'<strong class="ui-legend-name">[^<]*</strong><span class="ui-legend-figure">\d+\.\d GiB</span>', pl["html"]),
           "issue #92: число строки стоит сразу за её именем и говорит свою единицу («8.0 GiB»)")
     m3, m4, mr = r["metrics"]
-    check([x["word"] for x in m3] == ["33.6%", "25.8%", "117.7 W"] and m3[0]["attrs"] == 'data-t="machine-map-metric" data-t-id="gpu-3:load" data-machine-chart="node:h1:gpu"'
+    check([x["word"] for x in m3] == ["33.6%", "25.8%", "117.7\u00a0W"] and m3[0]["attrs"] == 'data-t="machine-map-metric" data-t-id="gpu-3:load" data-machine-chart="node:h1:gpu"'
           and m3[0]["valAttrs"] == 'data-node-metric-val="h1:gpu:3"' and m3[1]["sparkAttrs"] == 'data-node-metric-spark="h1:mem:3"' and m3[2]["valAttrs"] == 'data-node-metric-val="h1:power:3"',
           "у карты свои загрузка, память и мощность, с ключами монитора; нажатие открывает график машины")
     check([x["word"] for x in m4] == ["—", "—", "—"], "negative: что карта не сказала, то прочерк, а не ноль")
@@ -2708,8 +2711,8 @@ def section_rack(got):
           "negative (issue #22): выбранная стоящая (c22007) не строка списка — только то, что на картах, и чужие процессы (без имени ячейки); её пунктир на полосах остался (ниже)")
     check(r["smallPlan"]["slots"] == [["c22007", 0], ["c22020", 1]], "линия того, что будет запущено, на первом месте и рядом с чужой линией")
     check(r["order"] == [["c22001", "c22020"], ["c22020", "c22001"]], "список по размеру: самая большая первой, и порядок идёт за цифрами")
-    check(r["priceInRow"] == "9.0 GiB goes to RAM · the processor computes it", "цену RAM говорит и строка ячейки: полосы под стойкой больше нет")
-    check(r["price"] == ["9.0 GiB goes to RAM · the processor computes it", "fits on the cards", "9.0 GiB goes to RAM", "9.0 GiB goes to RAM"],
+    check(r["priceInRow"] == "9.0\u00a0GiB goes to RAM · the processor computes it", "цену RAM говорит и строка ячейки: полосы под стойкой больше нет")
+    check(r["price"] == ["9.0\u00a0GiB goes to RAM · the processor computes it", "fits on the cards", "9.0\u00a0GiB goes to RAM", "9.0\u00a0GiB goes to RAM"],
           "цена RAM сказана на панели, раз на полосе слов нет: считает процессор — только у llama.cpp с частью на картах; negative: у vLLM и без карт этого не сказано")
     check([k["owner"] for k in r["card0"]["links"]] == ["c22010", "c22020"] and [k["owner"] for k in r["ram"]["links"]] == ["c22010", "c22020"]
           and r["card0"]["links"][1] == {"slot": 1, "up": False, "down": True, "here": True, "from": r["card0"]["links"][1]["from"], "owner": "c22020", "shown": True, "series": 4}
@@ -2759,8 +2762,8 @@ def section_rides(got):
     check(r["short"]["verdict"] == "none", "negative: в RAM столько нет: не влезет, как и при нехватке карты")
     check(r["blind"]["verdict"] == "rides", "negative: машина не сказала, что занято в RAM: не отказ, а сказанное как есть")
     check(r["over"]["verdict"] == "none", "negative: и так не влезает на карту: не влезет")
-    check(r["words"] == "12.0 GiB stays in RAM and comes to the card for every pass" and r["tone"] == "idle", "панель называет цену словами, и план не зелёный: будет медленнее")
-    check(r["speedWords"] == "12.0 GiB stays in RAM and comes to the card for every pass: ≈ 4.8 tokens/s, 40× slower",
+    check(r["words"] == "12.0\u00a0GiB stays in RAM and comes to the card for every pass" and r["tone"] == "idle", "панель называет цену словами, и план не зелёный: будет медленнее")
+    check(r["speedWords"] == "12.0\u00a0GiB stays in RAM and comes to the card for every pass: ≈ 4.8\u00a0tokens/s, 40× slower",
           f"оценка скорости (DecodeSpeed) — в тех же словах, когда её можно посчитать (получено {r['speedWords']!r})")
     check(r["speedNone"] is None, "negative: все веса на карте — вердикт не «rides», оценки в словах нет")
     check(r["speedFacts"][0] == {"now": 4.77, "full": 192, "slower": 40.3} and r["speedFacts"][1] is None,
@@ -2799,7 +2802,7 @@ def section_rides(got):
     check(print_lanes[0]["grips"] == [] and print_lanes[1]["grips"] == [] and print_lanes[2]["grips"] == [[True, "Drag: how much of it lies on RAM"]],
           "ручка одна, на RAM: доля карты — GPU_MEMORY_UTILIZATION, её ручка не трогает")
     check(print_lanes[1]["links"] == 1 and print_lanes[2]["links"] == 1, "куски сшиты линией, как у других")
-    check("12.0 GiB stays in RAM and comes to the card for every pass" in p["panel"] and "CPU_OFFLOAD_GB=12" in p["panel"] and "<b>→ GPU 1 · RAM</b>" in p["panel"],
+    check("12.0\u00a0GiB stays in RAM and comes to the card for every pass" in p["panel"] and "CPU_OFFLOAD_GB=12" in p["panel"] and "<b>→ GPU 1 · RAM</b>" in p["panel"],
           "строка плана: куда, какая цена и что изменится")
     check("not counted" not in got["planMap"]["ridesSize"], f"negative: доля RAM посчитана: «не считается» здесь неправда (получено {got['planMap']['ridesSize']})")
     run = got["planMap"]["ridesRunning"]
@@ -2859,7 +2862,7 @@ def section_plan_map(got):
     check(on["chosen"] == "c22020" and [b for b in on["lanes"][1]["blocks"]] == [["c22020", "estimate"], ["c22020", "estimate-cache"]],
           "план: его ячейка выбрана, на карте её пунктир — веса и кэш")
     check(on["lanes"][1]["notes"] == ["≈20.0 GiB · 63% of the card · layers 0–19"], f"подпись: сколько, сколько карты, какие слои (получено {on['lanes'][1]['notes']})")
-    check(on["lanes"][1]["free"] == "≈12.0 left" and on["lanes"][1]["freeTitle"] == "≈12.0 GiB will be left after the start"
+    check(on["lanes"][1]["free"] == "≈12.0 left" and on["lanes"][1]["freeTitle"] == "≈12.0\u00a0GiB will be left after the start"
           and on["lanes"][0]["free"] == "12.0 free" and on["lanes"][2]["free"] == "50.0 free",
           f"план в руках — его дорожка говорит, что останется после запуска (остаток — со знаком оценки), а дорожки, где его нет, — свою "
           f"свободу числом машины (получено {[(l['free'], l['freeTitle']) for l in on['lanes']]})")
@@ -2892,14 +2895,14 @@ def section_plan_map(got):
           "полоса под указателем говорит, ляжет ли; другие молчат")
     ev = p["evict"]
     check(ev["holders"] == [] and [b[0] for b in ev["lanes"][0]["blocks"]] == ["c22020", "c22020"] and ev["lanes"][0]["free"] == "≈4.0 left"
-          and ev["lanes"][0].get("freeTitle") == "≈4.0 GiB will be left after the start",
+          and ev["lanes"][0].get("freeTitle") == "≈4.0\u00a0GiB will be left after the start",
           "вытесняемая не рисуется, её место считается свободным, а под полосой — то, что останется после плана, словами остатка и со знаком оценки")
     check(ev["bench"] == ["c22007", "c22020"] and "gives way: gemma" in ev["panels"] and "gives way: :" not in ev["panels"],
           "но в списке она есть, и строка плана говорит, кто уступит — именем, как её называет доска; negative: не портом")
     mv = p["moved"]
     moved_line = re.search(r'<span class="machine-pick-words">(.*?)</span>', mv["choice"]).group(1)
     standing_line = re.search(r'<span class="machine-pick-words">(.*?)</span>', on["choice"]).group(1)
-    check("<b>→ GPU 1 · RAM</b> 7.6 GiB goes to RAM · the processor computes it · changes " in moved_line,
+    check("<b>→ GPU 1 · RAM</b> 7.6\u00a0GiB goes to RAM · the processor computes it · changes " in moved_line,
           f"работающая: куда ляжет — словами, в её второй строке этого нет (получено {moved_line})")
     check(re.search(r"</b> changes ", standing_line) is not None,
           f"negative: стоящая: сразу что изменится, куда ляжет уже сказала её вторая строка (получено {standing_line})")
@@ -3092,7 +3095,7 @@ def section_groups(got):
                             [[None, ""], [None, ""], [None, ""]]] and g["lanesRekeyed"],
           "смена цвета дорожки меняет ключ живой отрисовки при тех же блоках. Значка группы в дорожке нет")
     shared = g["shared"]
-    caption = "RTX 3090 · 24.0 GiB · 52 °C"
+    caption = "RTX 3090 · 24.0\u00a0GiB · 52 °C"
     check(shared["caption"] == [caption, "RTX 3090"] and shared["detail"]
           and shared["live"] == [caption] * 2 and shared["empty"] == caption,
           "GPU 0 всегда называет карту. Число сборок и имя первого резидента сохранены в подробностях")
@@ -3161,8 +3164,8 @@ def section_stop_memory(got, ui_css):
                      "Stopping Shockem/Qwen3.8 · IQ3_XXS · running 0 of 1"]
     check(all(sm["band"][k]["page"] == stopping_band for k in ("t0", "t2", "t45", "t85")) and sm["band"]["t45"]["raw"][:2] == ["idle", "No assembly is running"],
           "шапка: «Stopping <имя> · running 0 of 1», занятой, имя — в своём элементе; negative: не «No assembly is running», пока карта держит память")
-    check(sm["size"]["t2"]["page"] == "30.9 GiB on the cards" and sm["size"]["t85"]["page"] == "memory freed" and sm["freedWords"][0] == "memory freed"
-          and sm["freedWords"][1]["freed"] is True and sm["size"]["t2"]["raw"] == "41.9 GiB in RAM",
+    check(sm["size"]["t2"]["page"] == "30.9\u00a0GiB on the cards" and sm["size"]["t85"]["page"] == "memory freed" and sm["freedWords"][0] == "memory freed"
+          and sm["freedWords"][1]["freed"] is True and sm["size"]["t2"]["raw"] == "41.9\u00a0GiB in RAM",
           "размер в строке: что держит по замеру карты; машина освободила всё, а процесс ещё не сброшен — «memory freed»; negative: не «41.9 GiB in RAM» "
           "по устаревшему RSS и не «memory not measured», когда замер был")
     left = sm["left"]
@@ -3298,24 +3301,24 @@ def section_infer_estimate(e):
     """Issue #144: a stopped InferSSD's place says its RAM by its launcher's rule — the free RAM less 0.5 GiB — and «won't fit now» when that
     leaves its launcher no more than 0.5 GiB; a machine that does not say its RAM leaves the share not known, never 0."""
     print("issue #144 — оценка места InferSSD говорит и о RAM: свободная RAM машины без 0,5 ГБ:")
-    rule = "its RAM: the machine's free RAM at its start, less 0.5 GiB"
-    size = f"≈31.0 GiB, what its runner takes · {rule}"
+    rule = "its RAM: the machine's free RAM at its start, less 0.5\u00a0GiB"
+    size = f"≈31.0\u00a0GiB, what its runner takes · {rule}"
     unknown = "Process RAM usage is measured after launch"
     ghost = "mrfakename/DeepSeek-V4.1-Flash-1017-GGUF · Q8_0 also keeps weights in RAM. Process usage is measured after launch"
     f = e["free"]
     check(f["place"] == {"verdict": "card", "cards": [["1", 31]], "ramGb": 50.9, "needGb": 81.9, "rule": 0.5, "short": None, "unknown": False}
-          and f["estimate"] == f"≈31.0 GiB on GPU 1 + ≈50.9 GiB in RAM · {rule}" and f["size"] == size and f["verdict"] == "fits on GPU 1",
+          and f["estimate"] == f"≈31.0\u00a0GiB on GPU 1 + ≈50.9\u00a0GiB in RAM · {rule}" and f["size"] == size and f["verdict"] == "fits on GPU 1",
           f"issue #144: 51,4 ГБ свободно — место: 31,0 на GPU 1 и 50,9 в RAM (её запускатель оставляет системе 0,5), оценка и строка размера "
           f"говорят правило; negative: не «≈31.0 GiB» одной картой (получено {f})")
-    check(f["ramLane"] == [[["estimate", 50.9, "≈50.9"]], "51.4 free", ""] and f.get("ramTitle") == "51.4 GiB free now",
+    check(f["ramLane"] == [[["estimate", 50.9, "≈50.9"]], "51.4 free", ""] and f.get("ramTitle") == "51.4\u00a0GiB free now",
           f"defect-history (до 2.1.21, стенд): полоса RAM под пунктиром выбранной стоящей сборки читалась «≈0.5 left» — оценочную занятость "
           f"стоящей сборки принимали за занятое место, и на пустую машину нечего было положить (issue #163); теперь пунктир её доли ≈50,9 "
           f"на полосе, а свобода — число машины; остаток после запуска говорит план, которому он и нужен (issue #153: «останется», а не «своб.»); "
           f"negative: не пусто (получено {f['ramLane']}, {f.get('ramTitle')})")
     s, edge, over = e["short"], e["edge"], e["over"]
     check(s["place"] == {"verdict": "none", "cards": [], "ramGb": 0, "needGb": 31, "rule": None, "short": [0.9, 1], "unknown": False}
-          and s["estimate"] == "RAM: 0.9 GiB free, its launcher needs more than 1.0 GiB" and s["verdict"] == "won't fit now"
-          and s["ramLane"] == [[], "0.9 free", ""] and s.get("ramTitle") == "0.9 GiB free now",
+          and s["estimate"] == "RAM: 0.9\u00a0GiB free, its launcher needs more than 1.0\u00a0GiB" and s["verdict"] == "won't fit now"
+          and s["ramLane"] == [[], "0.9 free", ""] and s.get("ramTitle") == "0.9\u00a0GiB free now",
           f"RAM мало (0,9 свободно): «сейчас не влезет», и оценка говорит почему — не цифрой карты; на полосе RAM пунктира нет (получено {s})")
     check(edge["place"]["verdict"] == "none" and edge["place"]["short"] == [1, 1] and edge["verdict"] == "won't fit now"
           and over["place"]["verdict"] == "card" and over["place"]["ramGb"] == 0.6 and over["ramLane"][0] == [["estimate", 0.6, "≈0.6"]],
@@ -3323,14 +3326,14 @@ def section_infer_estimate(e):
           f"(получено {edge['place']}, {over['place']})")
     b = e["blind"]
     check(b["place"] == {"verdict": "card", "cards": [["1", 31]], "ramGb": 0, "needGb": 31, "rule": None, "short": None, "unknown": True}
-          and b["estimate"] == f"≈31.0 GiB on GPU 1 · {unknown}" and b["ramLane"] == [[], "", ghost],
+          and b["estimate"] == f"≈31.0\u00a0GiB on GPU 1 · {unknown}" and b["ramLane"] == [[], "", ghost],
           f"машина не говорит, сколько RAM занято: карта сказана, расход процесса в ОЗУ измеряется после запуска, полоса говорит то же; negative: не 0 и не "
           f"«влезет» молча (получено {b})")
     p, res = e["plain"], e["resident"]
     check(p["place"] == {"verdict": "card", "cards": [["1", 31]], "ramGb": 0, "needGb": 31, "rule": None, "short": None, "unknown": False}
-          and p["estimate"] == "≈31.0 GiB on GPU 1" and p["size"] == "≈31.0 GiB, what its runner takes" and p["ramLane"] == [[], "51.4 free", ""],
+          and p["estimate"] == "≈31.0\u00a0GiB on GPU 1" and p["size"] == "≈31.0\u00a0GiB, what its runner takes" and p["ramLane"] == [[], "51.4 free", ""],
           "negative: раннер одной карты без правила RAM (PersonaPlex) — только карта, ни слов о RAM, ни пунктира")
-    check(res["estimate"] == f"≈31.0 GiB on GPU 1 · {unknown}" and res["size"] == "≈31.0 GiB, what its runner takes · plus its share of RAM: not known before it runs"
+    check(res["estimate"] == f"≈31.0\u00a0GiB on GPU 1 · {unknown}" and res["size"] == "≈31.0\u00a0GiB, what its runner takes · plus its share of RAM: not known before it runs"
           and res["ramLane"] == [[], "51.4 free", ghost],
           "negative: раннер держит веса в RAM без правила (Basalt) — замер процесса после запуска; правило есть только у InferSSD")
 
@@ -3344,20 +3347,20 @@ def section_infer_ram(r):
     check(k["ram"] == [["other", 7.8, "7.8 GiB", "other"], ["c7d71845e", 50.6, "50.6 GiB", None]] and k["title"] == "the system and other processes · 7.8 GiB" and k["foot"] == "",
           f"issue #138: раннер держит веса в RAM (реестр: keepsRam) — RSS 50,6 ГБ, что пишет «Обзор», — её блок, своим цветом без штриховки; "
           f"«система» — остаток 7,8 из 58,4 (получено {k['ram']})")
-    check(k["row"] == ["81.7 GiB", "GPU 1 + RAM", "running"] and k["words"] == "31.1 GiB on the cards + 50.6 GiB in RAM",
+    check(k["row"] == ["81.7 GiB", "GPU 1 + RAM", "running"] and k["words"] == "31.1\u00a0GiB on the cards + 50.6\u00a0GiB in RAM",
           f"в списке «Запущенные» — полный объём 81,7 ГБ, «GPU 1 + RAM»; строка размера — и карта, и RAM (получено {k['row']}, {k['words']!r})")
     check(m["ram"] == [["other", 7.8, "7.8 GiB", "other"], ["c7d71845e", 50.6, "50.6 GiB", "service"]]
           and m["title"] == "the system and other processes · 7.8 GiB" and m["foot"] == ""
-          and m["row"] == ["81.7 GiB", "GPU 1 + RAM", "running"] and m["words"] == "31.1 GiB on the cards + 50.6 GiB in RAM",
+          and m["row"] == ["81.7 GiB", "GPU 1 + RAM", "running"] and m["words"] == "31.1\u00a0GiB on the cards + 50.6\u00a0GiB in RAM",
           f"issue #175 (владелец: «модель какими то служебными что ли держит и в RAM, хотя все веса на видеокарте… можно часть заштрихованной "
           f"памяти на RAM помечать»): та же сборка, у которой раннер весов в RAM не держит, — её RSS 50,6 ГБ тот же кусок полосы, но штриховкой; "
           f"цифра строки та же 81,7 (дефектом было: весь RAM «система», в списке 31,1) (получено {m['ram']}, {m['words']!r})")
     check(u["ram"] == [["other", 58.4, "58.4 GiB", "other"]] and u["title"] == f"the system and other processes · 58.4 GiB · RAM not measured: {name}"
           and u["foot"] == f"RAM not measured: {name}" and u["row"] == ["31.1 GiB", "GPU 1", "RAM not measured"]
-          and u["words"] == "31.1 GiB on the cards · RAM not measured",
+          and u["words"] == "31.1\u00a0GiB on the cards · RAM not measured",
           f"RSS никто не сказал: блока нет, но полоса, подсказка блока системы, строка списка и строка размера говорят «RAM не замерена»; "
           f"negative: не 0 и не молча в «систему» (получено {u})")
-    check(z["ram"] == [["other", 58.4, "58.4 GiB", "other"]] and z["foot"] == "" and z["row"] == ["31.1 GiB", "GPU 1", "running"] and z["words"] == "31.1 GiB on the cards",
+    check(z["ram"] == [["other", 58.4, "58.4 GiB", "other"]] and z["foot"] == "" and z["row"] == ["31.1 GiB", "GPU 1", "running"] and z["words"] == "31.1\u00a0GiB on the cards",
           "negative: RSS сказан нулём — в RAM у неё ничего, и это не «не замерено»")
     check(r["rule"] == [{"own": True, "gb": 3}, {"own": False, "gb": None}, {"own": True, "gb": 50.6}, {"own": True, "gb": None},
                         {"own": True, "gb": None}, {"own": True, "gb": 0}, {"own": False, "gb": None}, {"own": False, "gb": None}],
@@ -3408,7 +3411,7 @@ def main():
           f"порядок карты — порядок создания: созданная позже не берёт раньший цвет ни по имени, ни по номеру; negative: строка с портом, "
           f"но без имени ячейки — не ячейка: ни цвета, ни строки, ни счёта (получено {mo})")
     c0 = got["card0"]
-    check(c0["label"] == "GPU 0" and c0["side"] == "RTX 3090 · 24.0 GiB · 52 °C" and c0["free"] == "12.0 free" and c0["total"] == 24576,
+    check(c0["label"] == "GPU 0" and c0["side"] == "RTX 3090 · 24.0\u00a0GiB · 52 °C" and c0["free"] == "12.0 free" and c0["total"] == 24576,
           "карта: номер, имя без «NVIDIA GeForce», объём и температура рядом; справа — сколько свободно; числа скаута, хотя он пишет их строкой")
     check(c0["blocks"] == [
         {"value": 1024, "kind": "other", "name": "Xorg", "short": "Xorg", "figure": "1.0 GiB", "title": "Xorg · 1.0 GiB", "owner": ""},
@@ -3427,7 +3430,7 @@ def main():
           "блок ячейки — кнопка выбора по её имени (cellId), с меткой для теста")
     check(c0["attrs"] == 'data-t="machine-map-lane" data-t-id="gpu-0"' and c0["foot"] == "", "метка полосы для теста; negative: подписи под полосой нет")
     c1 = got["card1"]
-    check(c1["side"] == "RTX 5090 · 31.8 GiB · 48 °C" and c1["free"] == "23.8 free"
+    check(c1["side"] == "RTX 5090 · 31.8\u00a0GiB · 48 °C" and c1["free"] == "23.8 free"
           and [b.get("series") for b in c1["blocks"] if "series" in b] == [4]
           and c1["blocks"][0] == {"value": 4104, "kind": "other", "name": "other processes", "short": "other processes", "figure": "4.0 GiB", "title": "other processes · 4.0 GiB", "owner": ""},
           "та же ячейка на второй карте — тем же цветом (4): одна ячейка — один цвет на всех полосах")
@@ -3459,7 +3462,7 @@ def main():
 
     print("полоса RAM:")
     r = got["ram"]
-    check(r["label"] == "RAM" and r["side"] == "60.5 GiB · CPU —" and r["free"] == "51.7 free" and r["total"] == 60.5,
+    check(r["label"] == "RAM" and r["side"] == "60.5\u00a0GiB · CPU —" and r["free"] == "51.7 free" and r["total"] == 60.5,
           "RAM: объём и загрузка процессора рядом, свободно справа")
     check(got["ramRoom"] == [{"total": "60.5", "free": "51.7"}, {"total": "60.5", "free": None}, {"total": None, "free": None}, {"total": "8.0", "free": "0.0"}],
           "issue #281: RAM машины целиком — всего и свободно, для строки объёма узла «Место»; negative: не сказанное занятое или объём — null "
@@ -3494,10 +3497,10 @@ def main():
           f"после работающих и с пометкой запуска; штриховкой они не помечены: у этой сборки веса в RAM и есть её память (#175); "
           f"«other processes» и «system» — только остаток (получено {lm['lanes']})")
     check(lm["rows"] == [["caption", "running"], ["c22001", "0.5 GiB", "GPU 0", 1], ["caption", "coming"], ["c9427d2e2", "71.8 GiB", "GPU 1 + RAM", "estimate"]]
-          and lm["doing"] == "loading model · 46.0/105.4 GiB · 44% · 2.9 GiB/s · ~25 s left",
+          and lm["doing"] == "loading model · 46.0/105.4 GiB · 44% · 2.9\u00a0GiB/s · ~25\u00a0s left",
           f"issue #98: в списке она — среди ячеек в пути, с тем, что держит (30,9 + 40,9 = 71,8 ГБ, где — GPU 1 + RAM) и что делает; "
           f"negative: не «≈0.3» оценки и не в группе работающих (получено {lm['rows']}, {lm['doing']!r})")
-    check(lm["blockTitle"] == "Shockem/Qwen3.8 · IQ3_XXS · 30.9 GiB · loading model · 46.0/105.4 GiB · 44% · 2.9 GiB/s · ~25 s left — click to choose",
+    check(lm["blockTitle"] == "Shockem/Qwen3.8 · IQ3_XXS · 30.9 GiB · loading model · 46.0/105.4 GiB · 44% · 2.9\u00a0GiB/s · ~25\u00a0s left — click to choose",
           f"issue #98: подсказка её блока — имя страницы, сколько держит здесь и что делает запуск (получено {lm['blockTitle']!r})")
     check(lm["pair"] == [["other", 264, False, None, "other"], ["c9427d2e2", 31636, True, 2, None]],
           f"negative: незамеренная ячейка в пути не занимает цвет — замеренная за ней берёт следующий после работающих (получено {lm['pair']})")
@@ -3552,7 +3555,7 @@ def main():
           "последняя строка есть у каждой ячейки: у выбранной (c22020) открыта, у остальных спрятана")
     hermes = launch_of(p, "c22020")
     stops = got["rowStops"]
-    check('data-machine-bench-size="c22020">12.0 GiB on the cards + 41.0 GiB in RAM</span>' in hermes and 'data-t-state="running">running</span>' in hermes
+    check('data-machine-bench-size="c22020">12.0\u00a0GiB on the cards + 41.0\u00a0GiB in RAM</span>' in hermes and 'data-t-state="running">running</span>' in hermes
           and 'data-cell-window-open' not in hermes
           and 'data-node-cell-stop' not in hermes and 'data-t="machine-model-stop"' not in hermes and 'data-t="machine-model-start"' not in hermes
           and 'class="ui-btn ui-btn--main ui-btn--danger" title="Stop server" data-node-cell-stop="box" data-cell-id="c22020" data-t="machine-model-stop" data-t-id="c22020">Stop</button>' in stops["c22020"],
@@ -3564,7 +3567,7 @@ def main():
           "раскрытая строка говорит имя ячейки (cellId) первым, с подписью «cell» (issue #101); negative: ни одного номера порта в строке — ни «:22020», ни 22020")
     gemma = launch_of(p, "c22010")
     check("machine-bench-fit--busy" in gemma and "loading its weights" in gemma
-          and 'data-machine-bench-size="c22010">2.0 GiB on the cards + 5.0 GiB in RAM<' in gemma
+          and 'data-machine-bench-size="c22010">2.0\u00a0GiB on the cards + 5.0\u00a0GiB in RAM<' in gemma
           and "data-cell-window-open" not in gemma and 'data-cell-id="c22010"' in stops["c22010"],
           "грузит веса — жёлтые слова, и её RAM не веса в её же цифре (#175); negative: окна у неё строитель не рисовал (полная карточка) — кнопки окна нет")
     giga = launch_of(p, "c22003")
@@ -3583,19 +3586,19 @@ def main():
           and 'data-t="machine-model-start"' not in stopped and "data-node-cell-stop" not in stopped and stops["c22007"] == "",
           "остановленную ячейку можно выбрать: строитель не сказал ни размера, ни места — так и сказано; negative (issue #87): ни «Запустить», "
           "ни «Остановить» в окне — её запуск у тумблера, и у стоящей ячейки строка без «Остановить»")
-    check(got["words"] == ["12.0 GiB on the cards + 41.0 GiB in RAM", "3.0 GiB in RAM", "memory not measured", "2.0 GiB on the cards + 5.0 GiB in RAM"]
+    check(got["words"] == ["12.0\u00a0GiB on the cards + 41.0\u00a0GiB in RAM", "3.0\u00a0GiB in RAM", "memory not measured", "2.0\u00a0GiB on the cards + 5.0\u00a0GiB in RAM"]
           and got["zeroRss"] == "memory not measured",
           "что держит: на картах — сумма по картам, и к ней её RAM, даже если веса на карте (#175); без карт — RSS; не сказано — «не замерена»; "
           "negative: RSS 0 у живого процесса — не «0 ГБ»")
-    check(got["brokenSub"] == ["its process runs, its engine does not answer", "1.0 GiB on the cards · RAM not measured"],
+    check(got["brokenSub"] == ["its process runs, its engine does not answer", "1.0\u00a0GiB on the cards · RAM not measured"],
           "сломанная: процесс жив, движок молчит — словами; скаут не сказал её RSS — так и сказано, а не молчание (#175: она лежит на полосе ОЗУ)")
     tr = got["trouble"]
-    check(tr[0] == ["busy", "crashed", "running · crashed 2× since it was last started by hand", "1.0 GiB on the cards · RAM not measured", False]
-          and tr[1] == ["busy", "crashed", "running · crashed 1× since it was last started by hand", "1.0 GiB on the cards · RAM not measured", False],
+    check(tr[0] == ["busy", "crashed", "running · crashed 2× since it was last started by hand", "1.0\u00a0GiB on the cards · RAM not measured", False]
+          and tr[1] == ["busy", "crashed", "running · crashed 1× since it was last started by hand", "1.0\u00a0GiB on the cards · RAM not measured", False],
           "defect-history (2026-10-26): ячейка в беде на странице машины — только окно, и беду говорит её строка, у каждой ячейки, а не только у выбранной: падала (сторож "
           "поднял) — янтарная и «💥 crashed …×», кнопка окна у обеих; negative (2026-11-08): слово «контроллер не достаёт» ушло — "
           "сборка слушает петлю своей машины, контроллер доходит через скаут, и старое `unreachable` строки не красит")
-    check(tr[2] == ["good", "running", "running", "1.0 GiB on the cards · RAM not measured", False],
+    check(tr[2] == ["good", "running", "running", "1.0\u00a0GiB on the cards · RAM not measured", False],
           "negative: без беды (0 падений, порт доступен) — зелёная, без лишних слов")
 
     print("полоса статуса в строке шапки:")
@@ -3714,7 +3717,7 @@ def main():
           and f'aria-label="{esc(hot)}"' in heat["reading"] and heat["reading"].endswith(">⟦temperature⟧ 76 °C</span>"),
           "issue #359: шапка страницы машины спрашивает про самый горячий датчик тот же класс, что и карточка на доске: значок node-heat, "
           "источник есть в доступном имени, в строке только температура (#694)")
-    check("node-heat--" not in heat["reading"] and "nvme@nvme0" in heat["reading"] and "50 °C" in heat["reading"],
+    check("node-heat--" not in heat["reading"] and "nvme@nvme0" in heat["reading"] and "50\u00a0°C" in heat["reading"],
           "свежий отсчёт не приглушён и не окрашен (75,5 под лимитом процессора), а в наведении — все датчики, каждый со своим градусом")
     check("node-heat--stale" in heat["stale"] and esc(_en("nodeHeatStale").replace("{s}", "90")) in heat["stale"],
           "отсчёту больше 90 с (или времени отсчёта нет) — тот же значок приглушён, и слово о возрасте в наведении; порог не свой, из класса")
@@ -3796,7 +3799,7 @@ def main():
           f"issue #117: подсказка фактов догоняет их слова, тоже один раз — строка шапки может их обрезать, и подсказка говорит их целиком; "
           f"negative: не старые слова и не запись на каждом такте (получено {lv['factsHover']})")
     check(lv["mapWrites"] == 1, "полосы карты переписаны один раз: второй тик с теми же числами не трогает их")
-    check(lv["rowSize"] == "12.0 GiB on the cards + 41.0 GiB in RAM" and lv["rowSizeWrites"] == 1,
+    check(lv["rowSize"] == "12.0\u00a0GiB on the cards + 41.0\u00a0GiB in RAM" and lv["rowSizeWrites"] == 1,
           "слова строки ячейки — на месте, один раз, и в них её RAM не веса (#175): её кнопки «Окно» и «Остановить» не перерисованы и держат фокус")
     bl = got["bandBusyLive"]
     check(bl["first"]["inner"] == 'Starting <span class="machine-band-name">Shockem/Qwen3.8 &lt;x&gt; · IQ3_XXS</span> · running 1 of 2'
@@ -3871,7 +3874,7 @@ def main():
     check(ip["after"]["map"] == 0 and ip["free"] == "51.5 free" and ip["hatched"] == ["1.32%", "1.65%"],
           "занятая RAM сдвинулась — на месте поменялись «свободно» и ширина заштрихованного куска, что держит остаток занятого (#175): кнопки "
           "ячеек не перерисованы, фокус и наведение остаются (щелчок не попадает между двумя переписями)")
-    check(ip["freeTitle"] == ["51.7 GiB free now", "51.5 GiB free now"],
+    check(ip["freeTitle"] == ["51.7\u00a0GiB free now", "51.5\u00a0GiB free now"],
           f"и подсказка места правится на месте вместе со словами; negative: не та, что была нарисована (получено {ip['freeTitle']})")
     check(ip["chosen"] == [["c22020", "true"]], "выбранная ячейка после правки на месте — по-прежнему обведена и aria-pressed")
     check(ip["letGo"] == [[], "false", 0], "выбор снят — на месте снята и обводка, и aria-pressed; полосы целиком не переписаны")
@@ -3889,8 +3892,8 @@ def main():
     check('data-calls="2"' in ca["html"] and "data-calls" not in ca["idleHtml"] and ca["words"] == ["3", "", "", "", "", ""],
           "разметка блока: data-calls с числом запросов; negative: 0, несказанное, дробь, отрицательное — без атрибута")
     ri = ca["ring"]
-    check(ri["before"] == [] and ri["during"] == [["c22020", "calling", True, "false", "2 requests · 1 waiting · generating 41 t/s"]] and ri["after"] == []
-          and ri["line"] == [False, "true", "2 requests · 1 waiting · generating 41 t/s", None],
+    check(ri["before"] == [] and ri["during"] == [["c22020", "calling", True, "false", "2 requests · 1 waiting · generating 41\u00a0t/s"]] and ri["after"] == []
+          and ri["line"] == [False, "true", "2 requests · 1 waiting · generating 41\u00a0t/s", None],
           "вариант B: ячейка отвечает — у её точки кольцо, состояние calling, строка под ней появляется на месте со словами; перестала — кольцо и "
           "состояние сняты, строка гаснет и держит последние слова, пока гаснет; negative: до запроса — ни кольца, ни строки")
     check(ca["hover"] == ["Slots 4 · Batch / micro-batch 2048 / 512", None],
@@ -3899,8 +3902,8 @@ def main():
     check(ca["rowCall"] == [ROW_CALL, ROW_READ],
           f"строка ячейки знает её вызов: отвечающая — со словами и наведением, остальные работающие — без, у каждой метка для теста; "
           f"issue #182: в чтении цифра — скорость чтения, и размеры вписаны в строку (получено {ca['rowCall']})")
-    check(ca["lineWords"] == ["1 request · generating 42 t/s", "3 requests · 2 waiting · no request measured yet",
-                              "2 requests · reading the prompt 59 t/s · ×4 2048/512", ""],
+    check(ca["lineWords"] == ["1 request · generating 42\u00a0t/s", "3 requests · 2 waiting · no request measured yet",
+                              "2 requests · reading the prompt 59\u00a0t/s · ×4 2048/512", ""],
           "слова строки (issue #182): стадия подписана, её скорость целым числом, как в колонке, а в чтении — ещё размеры, в которые читает; "
           "negative: цифры нет — названа её причина, а не молчание; ячейка, что не отвечает, — пусто")
     check(ip["reshaped"] == [1, 1],
@@ -4163,17 +4166,21 @@ def main():
     check(dr["cpu"] == {"verdict": "ram", "cards": [], "ram": [43.17, 40.88, 2.29], "need": 43.17}
           and dr["cpuPlain"] == {"verdict": "ram", "cards": [], "ram": [41.89, 39.6, 2.29], "need": 41.89},
           "сборка на CPU — черновик с ней в RAM, среди весов")
-    check(dr["words"] == ["≈43.2 GiB with the cache · the draft's own cache is not counted",
-                          "≈41.9 GiB with the cache · the draft's size is not known", "≈41.9 GiB with the cache", "≈41.9 GiB with the cache"],
+    check(dr["words"] == ["≈43.2\u00a0GiB with the cache · the draft's own cache is not counted",
+                          "≈41.9\u00a0GiB with the cache · the draft's size is not known", "≈41.9\u00a0GiB with the cache", "≈41.9\u00a0GiB with the cache"],
           f"размер говорит, что собственный кэш черновика не посчитан, а черновика не из библиотеки — что его размер не известен; "
           f"negative: без черновика — как было (got {dr['words']})")
     eg = got["exactGhost"]
-    title = "Hermes · ≈22.9 GiB · part 1 of 3 · layers 12–40 · weights ≈14.4 GiB · cache and buffers ≈8.5 GiB"
-    check(eg["spill"][0] == [["estimate", 14699.52, "would go here Hermes", "≈14.4 GiB", title],
-                             ["estimate-cache", 8720, "cache Hermes", "≈8.5 GiB", title]]
-          and [b[0] for b in eg["spill"][2]] == ["estimate", "estimate-cache"] and eg["spill"][2][0][3] == "≈5.9 GiB",
+    title = "Hermes · ≈22.9 GiB · part 1 of 3 · layers 12–40 · weights ≈14.4\u00a0GiB · cache and buffers ≈8.5\u00a0GiB"
+    check(eg["spill"][0] == [["estimate", 14699.52, "would go here Hermes", "≈14.4\u00a0GiB", title],
+                             ["estimate-cache", 8720, "cache Hermes", "≈8.5\u00a0GiB", title]]
+          and [b[0] for b in eg["spill"][2]] == ["estimate", "estimate-cache"] and eg["spill"][2][0][3] == "≈5.9\u00a0GiB",
           "пунктир на карте — два блока: веса и бледнее «кэш Hermes» (ячейка названа, как её называет доска, без порта), в подсказке какая он часть, "
           "какие слои и сколько чего на этой карте; в RAM — так же")
+    check(eg["small"] == ["would go here Hermes · weights ≈14.4\u00a0GiB · cache and buffers ≈0.4\u00a0GiB · part 1 of 2",
+                          "would go here Hermes · weights ≈14.4\u00a0GiB · cache and buffers ≈410\u00a0MiB · part 1 of 2"],
+          f"#787: на полосе число блока и то же число в его подсказке — один текст: кэш меньше 1 ГиБ сказан в МиБ и там и там. Слова подсказки пишет словарь, "
+          f"с неразрывным пробелом, и число ищется в них тем же текстом (получено {eg['small']})")
     check('class="ui-lane-blk ui-lane-blk--estimate ui-lane-blk--s1"' in eg["html"]
           and 'class="ui-lane-blk ui-lane-blk--estimate-cache ui-lane-blk--s1"' in eg["html"],
           "issue #185: пунктир на полосе — не только оценка: он в цвете той сборки, которой станет (одна ячейка на машине — первый цвет), "
@@ -4182,7 +4189,7 @@ def main():
           "кэш в RAM — на полосе RAM только бледный блок кэша; negative: блока весов нулевой ширины нет")
     check([[b[0] for b in lane] for lane in eg["byFiles"]] == [["estimate"], ["estimate"], []] and "without the cache" in eg["byFiles"][0][0][4],
           "negative: оценка по размеру файлов — один блок на карту, без бледного: кэш никто не считал, и подсказка это говорит")
-    check(eg["words"] == ["≈62.5 GiB with the cache", "9.1 GiB goes to RAM", "9.1 GiB goes to RAM"]
+    check(eg["words"] == ["≈62.5\u00a0GiB with the cache", "9.1\u00a0GiB goes to RAM", "9.1\u00a0GiB goes to RAM"]
           and eg["kvRamWords"] == "its cache goes to RAM",
           "слова: «≈62.5 ГБ с кэшем», «9.1 ГБ уйдёт в RAM»; кэш в RAM — «кэш уйдёт в RAM»")
 
@@ -4218,7 +4225,7 @@ def main():
           "и строка называет модель так, как она лежит в хранилище, и движок (issue #157); negative: ничего не выбрано — такой группы нет; "
           "блока выбранной модели нет совсем")
     running = launch_of(html, "c22001")
-    check('<span class="machine-bench-size" data-machine-bench-size="c22001">0.6 GiB in RAM</span>' in running
+    check('<span class="machine-bench-size" data-machine-bench-size="c22001">0.6\u00a0GiB in RAM</span>' in running
           and '<span class="machine-bench-fit machine-bench-fit--good" data-machine-bench-fit="c22001" data-t-state="running">running</span>' in running,
           "работающая — что держит сейчас и «работает» зелёным; negative: не «влезет на карты» — она уже там")
     check('data-machine-bench-size="c22017">size not known</span>'
@@ -4229,13 +4236,13 @@ def main():
           and html.count("machine-bench-fit--busy") == 3,
           "в пути — жёлтым, что делает: копирует модель (файл и цифры копии), запускается, останавливается; те же слова, что у фишки «в пути»")
     ld = bn["load"]
-    check(ld == {"warming": "loading its weights · 12.0/42.0 GiB · 29% · 480 MB/s · ~2 min left",
-                 "starting": "starting · 3.0 GiB · 1.0 GiB/s", "still": "starting", "resolving": "starting"},
+    check(ld == {"warming": "loading its weights · 12.0/42.0 GiB · 29% · 480\u00a0MB/s · ~2\u00a0min left",
+                 "starting": "starting · 3.0 GiB · 1.0\u00a0GiB/s", "still": "starting", "resolving": "starting"},
           "1.3.662: грузит веса — сколько из всей модели, доля, скорость, остаток (как копия); старт, чей процесс уже читает, — "
           "сколько и как быстро; negative: старт без замера — только слово")
     wv = bn["verdicts"]
-    check(wv == [[{"tone": "busy", "words": "loading its weights", "state": "warming"}, "8.0 GiB on the cards · RAM not measured"],
-                 [{"tone": "bad", "words": "its process runs, its engine does not answer", "state": "broken"}, "4.0 GiB on the cards · RAM not measured"],
+    check(wv == [[{"tone": "busy", "words": "loading its weights", "state": "warming"}, "8.0\u00a0GiB on the cards · RAM not measured"],
+                 [{"tone": "bad", "words": "its process runs, its engine does not answer", "state": "broken"}, "4.0\u00a0GiB on the cards · RAM not measured"],
                  [{"tone": "good", "words": "running", "state": "running"}, "memory not measured"]],
           "держит память: грузит веса — жёлтым, сломана — красным, работает — зелёным; что держит — по картам, и что скаут не сказал её RAM — "
           "сказано рядом, а не молчанием (#175); не измерено — так и сказано")
@@ -4275,10 +4282,10 @@ def main():
     check(not any(f'data-t="machine-model-ctx" data-t-id="{p}"' in panels for p in ("c22018", "c22005", "c22030", "c22026", "c22023")),
           "negative: у речи, у ячейки движка без чисел, у ячейки без модели и где контекст не сказан — строки контекста нет, "
           "а не «0» и не прочерк")
-    check('data-t-state="spill">18.9 GiB goes to RAM</span>' in panels and 'machine-bench-fit--idle" data-machine-bench-fit="c22009"' in panels,
+    check('data-t-state="spill">18.9\u00a0GiB goes to RAM</span>' in panels and 'machine-bench-fit--idle" data-machine-bench-fit="c22009"' in panels,
           "не влезает на карты — сколько уйдёт в RAM, спокойным тоном: это не отказ")
     check('machine-bench-fit--busy" data-machine-bench-fit="c22026" data-t-state="none">won&#39;t fit now</span>' in panels
-          and "≈31.0 GiB, what its runner takes" in panels,
+          and "≈31.0\u00a0GiB, what its runner takes" in panels,
           "раннер со своим замером — «столько берёт раннер»; на свою карту не влезает — «сейчас не влезет» жёлтым")
     check("takes its card&#39;s free memory · plus its share of RAM: not known before it runs" in bn["strata"]
           and 'data-t-state="free">fits on GPU 1</span>' not in bn["strata"],
@@ -4291,8 +4298,8 @@ def main():
     check('<span class="machine-bench-size" data-machine-bench-size="c22005">size not known</span><span class="machine-bench-fit machine-bench-fit--idle" data-machine-bench-fit="c22005" data-t-state="unknown">place not known</span>' in panels
           and 'data-machine-more="c22005"' in panels and '<strong class="machine-model-cell-name">ollama-qwen · ⟦text⟧ LLM</strong><span class="machine-model-runner">Ollama</span>' in panels,
           "сборка движка — размер и место не известны, так и сказано; negative: работа не из словаря («nonsense») не названа")
-    check(bn["sizes"] == ["≈39.6 GiB by file size, without the cache", "takes its card's free memory · plus its share of RAM: not known before it runs",
-                          "≈31.0 GiB, what its runner takes", "size not known"],
+    check(bn["sizes"] == ["≈39.6\u00a0GiB by file size, without the cache", "takes its card's free memory · plus its share of RAM: not known before it runs",
+                          "≈31.0\u00a0GiB, what its runner takes", "size not known"],
           "что весит — словами: по файлам, своё правило Strata, замер раннера, не известно")
     check(bn["models"] == [["Hermes-4-70B-GGUF", 1, "llm"], ["Strata-Kimi", 1, "llm"]]
           and sorted({jobs for _, jobs in bn["cellJobs"]}) == ["", "asr", "embed", "llm", "llm nonsense", "tts"],
@@ -4323,16 +4330,16 @@ def main():
 
     print("куда ляжет — пунктир на полосах:")
     g = got["ghost"]
-    check(g["hermes"] == [[[16425.79, "≈16.0 GiB", "would go here lmstudio-community/Hermes-4-70B-GGUF",
-                            "lmstudio-community/Hermes-4-70B-GGUF · ≈16.0 GiB · part 1 of 2 · llama.cpp · ≈39.6 GiB by file size, without the cache"]],
-                          [[24124.61, "≈23.6 GiB", "would go here lmstudio-community/Hermes-4-70B-GGUF",
-                            "lmstudio-community/Hermes-4-70B-GGUF · ≈23.6 GiB · part 2 of 2 · llama.cpp · ≈39.6 GiB by file size, without the cache"]], []],
+    check(g["hermes"] == [[[16425.79, "≈16.0\u00a0GiB", "would go here lmstudio-community/Hermes-4-70B-GGUF",
+                            "lmstudio-community/Hermes-4-70B-GGUF · ≈16.0 GiB · part 1 of 2 · llama.cpp · ≈39.6\u00a0GiB by file size, without the cache"]],
+                          [[24124.61, "≈23.6\u00a0GiB", "would go here lmstudio-community/Hermes-4-70B-GGUF",
+                            "lmstudio-community/Hermes-4-70B-GGUF · ≈23.6 GiB · part 2 of 2 · llama.cpp · ≈39.6\u00a0GiB by file size, without the cache"]], []],
           "выбрана стоящая — пунктир на картах, куда ляжет: доля каждой (первая карта занята на 2 ГБ — ей меньше); в подсказке — что весит "
           "и по чему; имя — подпись хранилища (производитель/модель, issue #16); negative: в RAM — ничего")
-    check(g["spill"][2] == [[18.86, "≈18.9 GiB", "would go here Llama-3.3-70B", "Llama-3.3-70B · ≈18.9 GiB · part 3 of 3 · llama.cpp · ≈70.7 GiB by file size, without the cache"]]
-          and g["spill"][0][0][1] == "≈21.0 GiB" and g["spill"][1][0][1] == "≈30.8 GiB",
+    check(g["spill"][2] == [[18.86, "≈18.9\u00a0GiB", "would go here Llama-3.3-70B", "Llama-3.3-70B · ≈18.9 GiB · part 3 of 3 · llama.cpp · ≈70.7\u00a0GiB by file size, without the cache"]]
+          and g["spill"][0][0][1] == "≈21.0\u00a0GiB" and g["spill"][1][0][1] == "≈30.8\u00a0GiB",
           "не влезает на карты — пунктир заполняет их, остаток — пунктиром в RAM")
-    check(g["strata"][0] == [] and g["strata"][1][0][:2] == [32607, "≈31.8 GiB"], "Strata — на своей карте, всё её свободное")
+    check(g["strata"][0] == [] and g["strata"][1][0][:2] == [32607, "≈31.8\u00a0GiB"], "Strata — на своей карте, всё её свободное")
     check(g["none"] == [[], [], []] and g["running"] == [[], [], []] and g["reserved"] == [[], [], []],
           "negative: не влезет — пунктира нет нигде; выбрана работающая или ячейка без модели — тоже")
     check('class="ui-lane-blk ui-lane-blk--estimate ui-lane-blk--s3"' in g["lanesHtml"]
@@ -4342,7 +4349,7 @@ def main():
           "а не чья это память")
     # Issue #163: the dashes of a chosen cell that only stands say where it would go; they are not a hold on the machine.
     free = got["ghost"]["free"]
-    check(free["hermes"] == [["22.0 free", "22.0 GiB free now"], ["31.8 free", "31.8 GiB free now"], ["51.8 free", "51.8 GiB free now"]]
+    check(free["hermes"] == [["22.0 free", "22.0\u00a0GiB free now"], ["31.8 free", "31.8\u00a0GiB free now"], ["51.8 free", "51.8\u00a0GiB free now"]]
           and free["none"] == free["hermes"],
           f"defect-history (до 2.1.21, стенд): остановленная сборка, выбранная в списке, держала свою оценку занятой: дорожка пустой "
           f"карты читалась «≈8.2 left», и новая сборка не размещалась; теперь свобода — число машины, а пунктир остаётся подсказкой, "
@@ -4375,7 +4382,7 @@ def main():
     bp = got["bpanels"]
     stood = launch_of(bp, "c22020")
     bstops = got["bRowStops"]
-    check('data-machine-bench-size="c22020">≈39.6 GiB by file size, without the cache</span>' in stood and '>fits on the cards</span>' in stood
+    check('data-machine-bench-size="c22020">≈39.6\u00a0GiB by file size, without the cache</span>' in stood and '>fits on the cards</span>' in stood
           and 'data-cell-window-open' not in stood
           and "data-node-cell-play" not in stood and "machine-model-start" not in stood and "machine-model-stop" not in stood and bstops["c22020"] == "",
           "выбрана стоящая: что весит и куда ляжет; negative (issue #87): «Запустить» в окне нет — её запуск у тумблера питания, "
@@ -4392,7 +4399,7 @@ def main():
           and 'title="Not running" data-t="machine-model-stop" data-t-id="c22017" disabled>Stop</button>' in bstops["c22017"],
           "в пути — жёлтые слова с тем, что делает; «Остановить» строки — закрыта, раз строитель её не дал; в окне кнопки нет")
     sb = got["bsubs"]
-    check(sb["c22011"].endswith("stopping…") and sb["c22012"].endswith("starting") and sb["c22023"] == "≈0.3 GiB by file size, without the cache · in RAM"
+    check(sb["c22011"].endswith("stopping…") and sb["c22012"].endswith("starting") and sb["c22023"] == "≈0.3\u00a0GiB by file size, without the cache · in RAM"
           and sb["c22014"] == "takes its card's free memory · plus its share of RAM: not known before it runs · fits on GPU 1"
           and sb["c22030"] == "no model yet — choose it in the assembly window" and sb["c22005"] == "size not known · place not known",
           "вторая строка ряда — теми же словами, что фишка «в пути»")
@@ -4524,11 +4531,11 @@ def main():
                                         ["c22017", "no place yet", "voice.safetensors · 4.0/8.0 GiB · 50%", 0,
                                          "voice-clone\nplace not known\nvoice.safetensors · 6.0/8.0 GiB · 75%"],
                                         ["c22012", "no place yet", "starting", 0, "c22012\nplace not known\nstarting"],
-                                        ["c22020", "GPU 0–1", "stopped", 0, "lmstudio-community/Hermes-4-70B-GGUF · ≈39.6 GiB\n≈39.6 GiB by file size, without the cache\nfits on the cards"]],
+                                        ["c22020", "GPU 0–1", "stopped", 0, "lmstudio-community/Hermes-4-70B-GGUF · ≈39.6 GiB\n≈39.6\u00a0GiB by file size, without the cache\nfits on the cards"]],
           "RAM заполнилась, копия пошла дальше - блоки те же: вердикт окна и подсказки актуальны; negative: удалённые колонки не обновляются, "
           "строки без перемен не тронуты; negative: строка заголовков - слова над колонками, не строка данных, "
           "и патч не пишет в неё цифру первой строки")
-    check(lb["cardFull"]["mapWrites"] == 1 and lb["cardFull"]["window"]["c22020"] == ["7.3 GiB goes to RAM", "spill", "machine-bench-fit machine-bench-fit--idle"]
+    check(lb["cardFull"]["mapWrites"] == 1 and lb["cardFull"]["window"]["c22020"] == ["7.3\u00a0GiB goes to RAM", "spill", "machine-bench-fit machine-bench-fit--idle"]
           and "c22014" not in lb["cardFull"]["verdicts"] and "c22014" not in lb["cardFull"]["window"],
           "вторую карту занял чужой процесс — на её полосе блок прибавился, полосы переписаны целиком; вердикт окна пересчитан: Hermes теперь "
           "отдаст 7.3 ГБ в RAM; negative: ячейка модели, которая не выбрана, не переписывается — её строки на странице нет")
@@ -4536,12 +4543,12 @@ def main():
           and lb["drawn"].get("c22017") == ["voice.safetensors · 4.0/8.0 GiB · 50%", "downloading", "machine-bench-fit machine-bench-fit--busy"]
           and (lb["ramFull"]["verdicts"].get("c22017") or [""])[0] == "voice.safetensors · 6.0/8.0 GiB · 75%",
           "живой патч строк работающей и той, что в пути: «работает» зелёным; копия — её цифры, и они идут дальше на месте")
-    check(lb["sizes"] == {"c22001": "0.6 GiB in RAM", "c22017": "size not known", "c22020": None}
-          and lb["moved"] == {"size": "0.9 GiB in RAM", "writes": 1, "still": None, "windowStill": 0}
-          and lb["windowSizes"] == {"c22020": ["≈39.6 GiB by file size, without the cache", 0]},
+    check(lb["sizes"] == {"c22001": "0.6\u00a0GiB in RAM", "c22017": "size not known", "c22020": None}
+          and lb["moved"] == {"size": "0.9\u00a0GiB in RAM", "writes": 1, "still": None, "windowStill": 0}
+          and lb["windowSizes"] == {"c22020": ["≈39.6\u00a0GiB by file size, without the cache", 0]},
           "размер в строке — на месте: работающая держит 0.6 ГБ, потом 0.9 — переписано; размер конфигурации в строке не нарисован (issue #56) — "
           "negative: патч не создаёт копию, которой страница не рисовала; в окне размер стоящей не менялся и не переписан")
-    check(lb["sizeMoved"] == {"row": [None, None], "window": ["≈41.2 GiB by file size, without the cache", 1]},
+    check(lb["sizeMoved"] == {"row": [None, None], "window": ["≈41.2\u00a0GiB by file size, without the cache", 1]},
           "issue #50, issue #56: размер сменился — патч пишет туда, где нарисован: окно конфигурации; в строке-карточке размера нет — "
           "один факт во всех местах, где нарисован, и ни одной копии, которой страница не рисовала")
     check("c22018" not in lb["cardFull"]["verdicts"] and "c22030" not in lb["cardFull"]["verdicts"],
@@ -4549,20 +4556,20 @@ def main():
 
     print("доля блока на полосе (issue #522):")
     sl = got["shareLanes"]
-    check('data-t="machine-map-block" data-t-id="c22020"><strong>Hermes-4-70B</strong><span>20.0</span></button>' in sl["html"] and "20.0 GiB — click to choose\n83%\"" in sl["html"],
+    check('data-t="machine-map-block" data-t-id="c22020"><strong>Hermes-4-70B</strong><span>20.0</span></button>' in sl["html"] and "20.0\u00a0GiB — click to choose\n83%\"" in sl["html"],
           "карта: ячейка держит 83% её памяти, но блок стоит на 38% строки (брусок карты — 38% строки) и места для доли у него нет — единица и доля в подсказке")
     check("<strong>Hermes-4-70B</strong><span>40.0</span>" in sl["html"] and "click to choose\n63%\"" in sl["html"],
           "RAM: брусок на всю строку, блок ячейки на 63% строки — число без единицы, доля — в подсказке, после всех слов блока")
-    check('title="the system and other processes · 10.0 GiB\n16%"' in sl["html"] and "<strong>the system" in sl["html"],
+    check('title="the system and other processes · 10.0\u00a0GiB\n16%"' in sl["html"] and "<strong>the system" in sl["html"],
           "чужое в RAM: полное имя в разметке, доля — в подсказке под его словами")
     check([b[1] for b in sl["lanes"][0][2]] == ["20.0 GiB"] and all(b[2].count("\n") == 0 for lane in sl["lanes"] for b in lane[2]),
           "негатив: сами части полосы (их `figure` и `title`) долю не несут — её даёт часть ui-parts по общему правилу, а не каждый, кто строит блок")
     gpu1 = re.search(r'data-t-id="gpu-1">.*?data-t-id="ram"', sl["html"], re.S).group(0)
     check(sl["lanes"][1][1] is None and "ui-lane-bar" not in gpu1 and "ui-lane-blk" not in gpu1 and "%" not in re.sub(r"--lane-bar: \d+%", "", gpu1.split('class="ui-lane-metrics"')[0]),
           "negative: размер карты не сказан — у её полосы нет ни бруска, ни блоков (хотя ячейка держит на ней 4.0 GiB), и нет ни доли, ни «0%», ни «—»: нет целого — ничего не показываем")
-    check(got["shareLive"] == [["Hermes-4-70B · 20.0 GiB — click to choose\n83%", "<strong>Hermes-4-70B</strong><span>20.0</span>", "Hermes-4-70B · 20.0 GiB — click to choose\n83%"],
-                               ["the system and other processes · 10.0 GiB\n16%", "<strong>the system and other processes</strong><span>10.0</span>", None],
-                               [got["shareLanes"]["lanes"][2][2][1][2].replace("40.0 GiB", "40.0 GiB") + "\n63%", "<strong>Hermes-4-70B</strong><span>40.0</span>", got["shareLanes"]["lanes"][2][2][1][2].replace("40.0 GiB", "40.0 GiB") + "\n63%"]],
+    check(got["shareLive"] == [["Hermes-4-70B · 20.0\u00a0GiB — click to choose\n83%", "<strong>Hermes-4-70B</strong><span>20.0</span>", "Hermes-4-70B · 20.0\u00a0GiB — click to choose\n83%"],
+                               ["the system and other processes · 10.0\u00a0GiB\n16%", "<strong>the system and other processes</strong><span>10.0</span>", None],
+                               [got["shareLanes"]["lanes"][2][2][1][2].replace("40.0 GiB", "40.0\u00a0GiB") + "\n63%", "<strong>Hermes-4-70B</strong><span>40.0</span>", got["shareLanes"]["lanes"][2][2][1][2].replace("40.0 GiB", "40.0\u00a0GiB") + "\n63%"]],
           "живой патч пишет в уже нарисованные блоки те же слова, что и рисунок: подсказку со строкой доли и лицо блока без доли, а подпись кнопки для чтеца — ту же подсказку")
     print("картинки у полос стойки:")
     pc = got["pictures"]

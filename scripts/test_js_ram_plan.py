@@ -2,7 +2,7 @@
 """Actual ram-plan.js: what a cell keeps in the machine's memory, for the cell form's RAM scale (1.3.574).
 
 The owner, 2026-10-18, looking at the form of a Strata cell: "I do not see the planned amount of RAM on the scale on the right" — the VRAM
-scale said "≈ 31.4 GB", the RAM scale only what was in use. The figure is the runner's own promise (runner.py, ram_reservation), the one a
+scale said "≈ 31.4\u00a0GB", the RAM scale only what was in use. The figure is the runner's own promise (runner.py, ram_reservation), the one a
 start sends the scout and the scout refuses a start by; the form asks the controller for it (POST /api/cell-ram-plan), so the rule has one
 copy. RamPlan is the answer and the arithmetic the scale needs; RamPlanAsk is the asking: one per form, a moment after the last change,
 an answer for a config the form no longer holds dropped.
@@ -36,14 +36,15 @@ const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON
 {
   const words = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href);
   const { SettingRow } = await import(pathToFileURL(process.env.JS_ROOT + "/settings-model.js").href);
+  const { Units } = await import(pathToFileURL(process.env.JS_ROOT + "/units.js").href);
   const plan = { runner: "basalt", ram: { reserveMiB: 10240 },
     need: { weightsMiB: 32768, kvMiB: 3072, buffersMiB: 1024, draftMiB: 0, cacheMiB: 8192, totalMiB: 45056 },
     ceiling: { highMiB: 46080, totalMiB: 64000, needMiB: 45056, measured: true, raised: true } };
   const measured = RamPlan.from(plan);
   eq(measured.need.cache, 8192, "conversation budget is separate from KV");
-  pin(measured.holdsWords().text.includes("44.0 GB") && measured.holdsWords().title.includes("3.00 GB"), "the total includes both caches once");
+  pin(measured.holdsWords().text.includes("44.0\u00a0GB") && measured.holdsWords().title.includes("3.00\u00a0GB"), "the total includes both caches once");
   const partial = RamPlan.from({ ...plan, ram: null, need: { cacheMiB: 8192, totalMiB: null } });
-  pin(partial.holdsWords().text.includes("8.0 GiB") && partial.reserveMiB === null, "cache-only plan without invented weights");
+  pin(partial.holdsWords().text.includes("8.0\u00a0GiB") && partial.reserveMiB === null, "cache-only plan without invented weights");
   for (const language of ["ru","de","es","zh","ar","en"]) {
     await words.setLang(language);
     const card = { ram: null, need: { weightsMiB: 0, cacheMiB: 8192, totalMiB: null },
@@ -56,9 +57,9 @@ const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON
       && !JSON.stringify(free).includes("44.8") && free.text !== "ramCeilingFree", language + " #316: available RAM at launch determines the ceiling");
     if (language === "ru") pin(free.text.includes("доступной памяти при запуске"), "the scout sizes at launch");
     const manual = RamPlan.from({ ...card, ceiling: { ...card.ceiling, highSaid: "operator", highMiB: 14000 } }).ceilingWords();
-    pin(manual.whose === "named" && manual.text.includes("13.7 GB"), language + " manual ceiling still wins");
+    pin(manual.whose === "named" && manual.text.includes(Units.say("13.7", "GB")), language + " manual ceiling still wins");
     const ordinary = RamPlan.from({ ...card, ram: { reserveMiB: 10240 } }).ceilingWords();
-    pin(ordinary.whose === "share" && ordinary.text.includes("44.8 GB"), language + " the share is still known for weights in RAM");
+    pin(ordinary.whose === "share" && ordinary.text.includes(Units.say("44.8", "GB")), language + " the share is still known for weights in RAM");
     const help = words.fieldHelp("CACHE_RAM");
     pin(["Basalt","Strata","Strata-DS","llama.cpp","PrismML","8192","-1","0","auto"].every(word => help.includes(word)), language + " defaults and limits");
     // The row of the alias that holds the conversation cache on the «Settings» step (#651 step 5.4c: a row is an alias, by its role; #752): its own
@@ -70,8 +71,8 @@ const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON
     if (language === "ru") {
       const refused = RamPlan.from({ ...plan, ram: null, need:{cacheMiB:8192,totalMiB:null},
         needVsBound: { said:"above",needMiB:8192,roomMiB:2048,boundMiB:0 } }).ceilingWords().title;
-      pin(refused.includes("8,0 ГиБ и ещё 2,0 ГиБ запаса") && refused.includes("0 МиБ") && refused.includes("откажет"), "нулевая граница и обязательный запас");
-      for (const line of [measured.holdsWords(), measured.ceilingWords()]) pin(line.title.includes("кэш разговоров 8,0 ГиБ"), "budget in both memory breakdowns");
+      pin(refused.includes("8,0\u00a0ГиБ и ещё 2,0\u00a0ГиБ запаса") && refused.includes("0\u00a0МиБ") && refused.includes("откажет"), "нулевая граница и обязательный запас");
+      for (const line of [measured.holdsWords(), measured.ceilingWords()]) pin(line.title.includes("кэш разговоров 8,0\u00a0ГиБ"), "budget in both memory breakdowns");
       pin(RamPlan.from({ ...plan, need: { cacheMiB: 0 } }).holdsWords().text.includes("выключен"), "zero is disabled");
       pin(RamPlan.from({ ...plan, runner: "prism", cacheUnlimited: true, need: { cacheMiB: null } }).holdsWords().text.includes("без лимита"), "unlimited is named");
     }
@@ -100,13 +101,13 @@ const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON
   const lifted = at({ highMiB: 54275, maxMiB: 57344, totalMiB: 65536, raised: true });
   eq(lifted.ceiling, { high: 54275, total: 65536, named: false, raised: true, measured: false, need: 0 },
      "the ceiling the machine's scout will set for this promise travels with the promise: the form and the start say one number");
-  eq(pair(lifted.ceilingWords()), { text: "memory ceiling 53.0 GB",
-      title: "The machine will let its assembly hold 53.0 GB of memory: the 51.3 GB it promises there, and room above for what its figure leaves out. "
+  eq(pair(lifted.ceilingWords()), { text: "memory ceiling 53.0\u00a0GB",
+      title: "The machine will let its assembly hold 53.0\u00a0GB of memory: the 51.3\u00a0GB it promises there, and room above for what its figure leaves out. "
       + "The engine's need in the machine's memory is not weighed: the ceiling stands above it with room for what nobody measured." },
      "a promise above its share of the machine says the ceiling it lifted and where the ceiling comes from — the promise and the room above it, "
      + "and says in words that the need itself was not weighed (issue #207: the Settings step of the build path reads these very words)");
   eq(at({ highMiB: 45875, maxMiB: 52428, totalMiB: 65536, raised: false }).ceilingWords().title,
-     "The machine will let its assembly hold 44.8 GB — its share of the 64.0 GB of memory the machine has. "
+     "The machine will let its assembly hold 44.8\u00a0GB — its share of the 64.0\u00a0GB of memory the machine has. "
      + "The engine's need in the machine's memory is not weighed: the ceiling stands above it with room for what nobody measured.",
      "a promise under its share says the share it is given, not a room the promise never needed — and says in words the need was not weighed "
      + "wherever the ceiling is read (issue #207)");
@@ -121,15 +122,15 @@ const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON
     const at = (ceiling) => RamPlan.from({ ram: { reserveMiB: 52531 }, headroomMiB: 2048, ceiling });
     const theirs = at({ highMiB: 47104, maxMiB: 52428, totalMiB: 65536, highSaid: "operator", raised: false, measured: false, needMiB: 47104 });
     eq(theirs.ceiling, { high: 47104, total: 65536, named: true, raised: false, measured: false, need: 47104 },
-       "the answer says whose figure the ceiling is, and the plan carries that word: the 46.0 GB the operator wrote, not the share the machine would have given");
-    eq(pair(theirs.ceilingWords()), { text: "memory ceiling 46.0 GB",
-        title: "The ceiling is the 46.0 GB you set for this assembly: the start writes that figure into its memory scope, and nothing of the machine's shares moves it." },
+       "the answer says whose figure the ceiling is, and the plan carries that word: the 46.0\u00a0GB the operator wrote, not the share the machine would have given");
+    eq(pair(theirs.ceilingWords()), { text: "memory ceiling 46.0\u00a0GB",
+        title: "The ceiling is the 46.0\u00a0GB you set for this assembly: the start writes that figure into its memory scope, and nothing of the machine's shares moves it." },
        "the scale says whose number this is — the machine's share and the room above a promise have no part in it, and are not said over it (issue #192: "
-       + "a machine ran a year on a 46 GiB ceiling written by hand while the form answered with its own near miss beside it)");
+       + "a machine ran a year on a 46\u00a0GiB ceiling written by hand while the form answered with its own near miss beside it)");
     pin(theirs.ceilingWords().title.indexOf("is not weighed") === -1,
         "negative: a ceiling someone wrote is not sized by a need and does not say the need was unweighed — that sentence belongs to the rule's arithmetic");
     const noMachine = at({ highMiB: 47104, maxMiB: 52428, totalMiB: null, highSaid: "operator" });
-    pin(noMachine.ceiling !== null && noMachine.ceilingWords().text === "memory ceiling 46.0 GB",
+    pin(noMachine.ceiling !== null && noMachine.ceilingWords().text === "memory ceiling 46.0\u00a0GB",
         "a named ceiling stands without the machine's memory: their figure is the whole of it, and no share of an unreported machine is needed to show it");
     pin(at({ highMiB: 47104, totalMiB: null }).ceiling === null && at({ highMiB: 47104, totalMiB: null, highSaid: "rule" }).ceiling === null
         && at({ highMiB: 47104, totalMiB: null, highSaid: "operator" }).ceiling.named === true,
@@ -150,9 +151,9 @@ const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON
      "the parts the controller weighed travel with the promise: the same figures the chips of the estimate are drawn from");
   pin(wide.addGb === 47104 / 1024 && wide.fits(50),
       "the scale's bar and the scout's cut stay the promise: the scout refuses a start by what the weights ask, not by the sum");
-  eq(wide.holdsWords(), { text: "while it works it holds 57.7 GB of memory — its cache and buffers come with its weights",
-       title: "What it holds there: its weights 46.0 GB, its KV cache 10.0 GB, its buffers 1.69 GB, its draft none." },
-     "defect-history (#189): the form said 46.0 GB and the assembly went on to hold 57.7, its scope never told — the whole of it is said now");
+  eq(wide.holdsWords(), { text: "while it works it holds 57.7\u00a0GB of memory — its cache and buffers come with its weights",
+       title: "What it holds there: its weights 46.0\u00a0GB, its KV cache 10.0\u00a0GB, its buffers 1.69\u00a0GB, its draft none." },
+     "defect-history (#189): the form said 46.0\u00a0GB and the assembly went on to hold 57.7, its scope never told — the whole of it is said now");
   pin(answer({ ...parts, totalMiB: 47104 }).holdsWords() === null && answer({ ...parts, totalMiB: 46000 }).holdsWords() === null,
       "negative: a need no bigger than the promise says nothing new and draws no line — the promise is the figure, once");
   pin(answer(null).holdsWords() === null && answer({}).holdsWords() === null
@@ -160,19 +161,19 @@ const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON
       "negative: an answer of no need (a controller too old to send one), and a need whose parts were not weighed and so says no sum, draw nothing");
   const sized = answer(parts, { highMiB: 60096, maxMiB: 61120, totalMiB: 65536, raised: true, measured: true, needMiB: 59072 });
   eq(sized.ceilingWords().title,
-     "The machine will let its assembly hold 58.7 GB of memory: the 57.7 GB it will hold there, part by part, and room above that a measurement leaves. "
-     + "Its parts: weights 46.0 GB, KV cache 10.0 GB, buffers 1.69 GB, draft none.",
+     "The machine will let its assembly hold 58.7\u00a0GB of memory: the 57.7\u00a0GB it will hold there, part by part, and room above that a measurement leaves. "
+     + "Its parts: weights 46.0\u00a0GB, KV cache 10.0\u00a0GB, buffers 1.69\u00a0GB, draft none.",
      "a ceiling raised by a measured need says it was sized by the sum, and the sum's parts with it — not by the promise it did not use");
   const unknown = answer({ weightsMiB: 47104, kvMiB: null, buffersMiB: null, draftMiB: null, totalMiB: null },
     { highMiB: 49152, maxMiB: 52428, totalMiB: 65536, raised: true, measured: false, needMiB: 47104 });
   eq(unknown.ceilingWords().title,
-     "The machine will let its assembly hold 48.0 GB of memory: the 46.0 GB it promises there, and room above for what its figure leaves out. "
+     "The machine will let its assembly hold 48.0\u00a0GB of memory: the 46.0\u00a0GB it promises there, and room above for what its figure leaves out. "
      + "The engine's need in the machine's memory is not weighed: the ceiling stands above it with room for what nobody measured. "
-     + "Its parts: weights 46.0 GB, KV cache not known, buffers not known, draft not known.",
+     + "Its parts: weights 46.0\u00a0GB, KV cache not known, buffers not known, draft not known.",
      "the old wording stays for an unwweighed cell, the parts it could not weigh are named as not known — a nought would be a figure for what "
      + "nobody measured — and the ceiling says in words it stands over a need nobody weighed (issue #207: the Settings step of the build path "
      + "reads these very words)");
-  eq(unknown.ceilingWords().text, "memory ceiling 48.0 GB",
+  eq(unknown.ceilingWords().text, "memory ceiling 48.0\u00a0GB",
      "negative: the unweighed need is told in the tip's words, not drawn as a zero need beside the ceiling (issue #207: an absence is said, "
      + "never counted)");
   pin(sized.ceilingWords().title.indexOf("is not weighed") === -1,
@@ -189,15 +190,15 @@ const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON
   const withFit = (fit) => RamPlan.from(
     { ram: { reserveMiB: 47104, who: "llama.cpp" }, headroomMiB: 2048, need: parts, ceiling: overCeiling, needVsBound: fit });
   pin(!marked(answer(parts, overCeiling)),
-      "negative (а): the figures alone do not speak — need 57.7 GB over a 48.0 GB ceiling is no sentence while the answer's `needVsBound` "
+      "negative (а): the figures alone do not speak — need 57.7\u00a0GB over a 48.0\u00a0GB ceiling is no sentence while the answer's `needVsBound` "
       + "field does not say it: a page that reads the fit out of the numbers is a second arithmetic where the rules are the one copy");
   const onlyCache = boundMiB => RamPlan.from({ ram: null, need: {cacheMiB:8192, totalMiB:null},
     ceiling: { highMiB:45875, totalMiB:65536 }, needVsBound:{said:"above",needMiB:8192,roomMiB:2048,boundMiB} });
-  pin(marked(onlyCache(0)) && onlyCache(0).ceilingWords().title.includes("0 MiB"), "a zero bound is an actual refusal");
+  pin(marked(onlyCache(0)) && onlyCache(0).ceilingWords().title.includes("0\u00a0MiB"), "a zero bound is an actual refusal");
   pin(!marked(onlyCache(undefined)) && !marked(onlyCache(null)), "a missing bound is no figure");
-  pin(onlyCache(9000).ceilingWords().title.includes("8.0 GiB plus 2.0 GiB") && marked(onlyCache(9000)), "the required margin explains this refusal");
+  pin(onlyCache(9000).ceilingWords().title.includes("8.0\u00a0GiB plus 2.0\u00a0GiB") && marked(onlyCache(9000)), "the required margin explains this refusal");
   pin(marked(withFit({ said: "above", needMiB: 59072, roomMiB: 9216, boundMiB: 51200 }))
-      && withFit({ said: "above", needMiB: 59072, roomMiB: 9216, boundMiB: 51200 }).ceilingWords().title.includes("needs 57.7 GiB plus 9.0 GiB of headroom, the ceiling is 50.0 GiB"),
+      && withFit({ said: "above", needMiB: 59072, roomMiB: 9216, boundMiB: 51200 }).ceilingWords().title.includes("needs 57.7\u00a0GiB plus 9.0\u00a0GiB of headroom, the ceiling is 50.0\u00a0GiB"),
       "the answer said above — the sentence is said, with both figures of the rules in it (the refusal itself the machine says at the request, by these same figures — A3b)");
   pin(!marked(withFit({ said: "fits", needMiB: 59072, roomMiB: 9216, boundMiB: 61440 })),
       "a fitting need says nothing new: its two figures are already in the ceiling's line, and a sentence per plain case is noise");
@@ -228,9 +229,9 @@ const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON
 {
   const at = (mib) => new RamPlan(mib, 2048, "Strata");
   pin(at(51200).fits(52) && !at(51201).fits(52),
-      "boundary: with 52 GB free and 2 GB left to the system a promise of 50 GB (51200 MiB) fits and one MiB more does not — the scout's own cut (MemoryLedger.short)");
+      "boundary: with 52\u00a0GB free and 2\u00a0GB left to the system a promise of 50\u00a0GB (51200\u00a0MiB) fits and one MiB more does not — the scout's own cut (MemoryLedger.short)");
   pin(!at(52531).fits(52.1) && at(40 * 1024).fits(52.1),
-      "the Swift IQ3_S promise (51.3 GB) does not fit 52.1 GB free, a 40 GB one does");
+      "the Swift IQ3_S promise (51.3\u00a0GB) does not fit 52.1\u00a0GB free, a 40\u00a0GB one does");
   pin(new RamPlan(1024, 0, "").fits(1) && !new RamPlan(1025, 0, "").fits(1),
       "no room left to the system: the promise fits what is free, to the MiB");
   pin(!at(1).fits(0) && !at(1).fits(2), "negative: nothing free (or only the system's room) fits nothing");
@@ -261,7 +262,7 @@ const STRATA = { ok: true, runner: "strata", ram: { reserveMiB: 52531, who: "Str
   const r = rig({ a: STRATA });
   const A = { RUNNER: "strata", MODEL_FILE: "a" };
   pin(r.ask.planFor(A, r.again) === null && r.timers.queue.length === 1 && r.timers.queue[0].ms === 160 && r.calls.length === 0,
-      "the first draw has no plan and asks nothing yet: the controller is asked a moment (160 ms) after the last change, not at once");
+      "the first draw has no plan and asks nothing yet: the controller is asked a moment (160\u00a0ms) after the last change, not at once");
   pin(r.ask.said === "asking",
       "issue #207: a config under a question is named as such — whoever shows it (the Settings step of the build path) says it is asking, "
       + "and promises nothing else meanwhile");
@@ -398,9 +399,9 @@ const STRATA = { ok: true, runner: "strata", ram: { reserveMiB: 52531, who: "Str
   eq([lifted.whose, share.whose, named.whose, measured.whose], ["promise", "share", "named", "need"],
      "the words say whose the figure is — the machine's promise with room above it, its plain share, the operator's own, a sum of weighed parts: "
      + "whoever draws it names it by this field and never reads the sentence back");
-  pin([lifted, share, named, measured].every((words) => words.title.startsWith(words.sized)) && lifted.sized.startsWith("The machine will let its assembly hold 53.0 GB"),
+  pin([lifted, share, named, measured].every((words) => words.title.startsWith(words.sized)) && lifted.sized.startsWith("The machine will let its assembly hold 53.0\u00a0GB"),
       "`sized` is the first sentence of the hover and nothing else, and the whole hover stays the same one");
-  pin(named.sized.startsWith("The ceiling is the 46.0 GB you set") && !named.sized.includes("The machine will let"),
+  pin(named.sized.startsWith("The ceiling is the 46.0\u00a0GB you set") && !named.sized.includes("The machine will let"),
       "negative: the operator's own figure is said as theirs — the machine's «will let» is not said over it (issue #192)");
 
   // the asking says what it holds, so a page that asks once per assembly knows without asking again
@@ -413,7 +414,7 @@ const STRATA = { ok: true, runner: "strata", ram: { reserveMiB: 52531, who: "Str
   eq(r.ask.ceilingLine(), RamPlanAsk.askingLine(), "while the question is on its way the line says so");
   await r.fire();
   const said = r.ask.ceilingLine();
-  pin(said.state === "ceiling" && said.words.whose === "promise" && said.text === "memory ceiling 53.0 GB" && said.title === said.words.title,
+  pin(said.state === "ceiling" && said.words.whose === "promise" && said.text === "memory ceiling 53.0\u00a0GB" && said.title === said.words.title,
       "an answered question says its ceiling through RamPlan.ceilingWords — the one rule of the words");
   const memory = rig({ a: { ...STRATA, ceiling: null } });
   memory.ask.planFor(A, memory.again, "sierra-pc", "c1"); await memory.fire();

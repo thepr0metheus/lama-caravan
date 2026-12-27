@@ -124,13 +124,13 @@ PINS += [
     ("a_hint_goes_when_the_work_starts",
      "",
      'said(tick({ genTps: 211.27, requestsProcessing: 1 }, true, tick({ genTps: 211.27, requestsProcessing: 0 }, true)))',
-     json.dumps({"busy": True, "held": False, "text": "211.3 t/s", "title": ""}),
+     json.dumps({"busy": True, "held": False, "text": "211.3\u00a0t/s", "title": ""}),
      "defect-history (a title would outlive the state): the cell held its speed, then a request came — the same line is plain again, the `held` "
      "class and the hint are gone, and no empty title is left behind to hide the row's own"),
     ("the_hint_comes_when_the_work_ends",
      "",
      'said(tick({ genTps: 211.27, requestsProcessing: 0 }, true, tick({ genTps: 211.27, requestsProcessing: 1 }, true)))',
-     json.dumps({"busy": False, "held": True, "text": f"{LAST} 211.3 t/s", "title": HELP}),
+     json.dumps({"busy": False, "held": True, "text": f"{LAST} 211.3\u00a0t/s", "title": HELP}),
      "the request ended: the same line stops breathing at once, the speed turns into the last one and takes its hint"),
     ("a_stopped_cell_loses_its_speed",
      "",
@@ -151,13 +151,13 @@ PINS += [
     ("block_working",
      "",
      'saidBlock(tickBlock({ genTps: 41.7, promptTps: 912.4, requestsProcessing: 1 }, true))',
-     json.dumps({"speed": ["41.7 t/s", "", "41.70 t/s"], "prompt": ["912 t/s", "", PROMPT.replace("{tps}", "912.4")], "slots": SLOTS}),
+     json.dumps({"speed": ["41.7\u00a0t/s", "", "41.70\u00a0t/s"], "prompt": ["912\u00a0t/s", "", PROMPT.replace("{tps}", "912.4")], "slots": SLOTS}),
      "positive: the block of a cell answering a request — its row says the speed of this moment and the prompt's, each as short as the row has "
      "room for and exact in the hover; the speed is not called the last one"),
     ("block_waiting_holds_the_last",
      "",
      'saidBlock(tickBlock({ genTps: 41.7, requestsProcessing: 0 }, true))',
-     json.dumps({"speed": ["41.7 t/s", f"{LAST} 41.70 t/s", f"{LAST} 41.70 t/s\n{HELP}"], "slots": SLOTS}),
+     json.dumps({"speed": ["41.7\u00a0t/s", f"{LAST} 41.70\u00a0t/s", f"{LAST} 41.70\u00a0t/s\n{HELP}"], "slots": SLOTS}),
      "the request ended: the figure stays and is called the last one, in the line's own words, where the row keeps what it has no room for; a "
      "prompt nobody read has no caption either"),
     ("block_waiting_no_speed",
@@ -168,7 +168,7 @@ PINS += [
     ("block_not_told",
      "",
      'saidBlock(tickBlock({ genTps: 5 }, true)).speed',
-     json.dumps(["5 t/s", f"{LAST} 5 t/s", f"{LAST} 5 t/s\n{HELP}"]),
+     json.dumps(["5\u00a0t/s", f"{LAST} 5\u00a0t/s", f"{LAST} 5\u00a0t/s\n{HELP}"]),
      "negative: the server does not say how many requests run — the speed is held, as the line holds it: nobody claims that the cell answers"),
     # Issue #123: the Russian words said «запросов ещё не было» — there were no requests — of a Basalt cell whose log showed requests answered;
     # every other language said, as the board knows, that no request was MEASURED. The board cannot know that no request came.
@@ -187,8 +187,8 @@ PINS += [
         const answers = saidBlock(block);
         tickBlock({ genTps: 41.7, requestsProcessing: 0 }, true, block);
         return [answers, saidBlock(block), was[0] === at("speed") && was[1] === at("prompt")]; })()""",
-     json.dumps([{"speed": ["41.7 t/s", "", "41.70 t/s"], "prompt": ["912 t/s", "", PROMPT.replace("{tps}", "912.4")], "slots": SLOTS},
-                 {"speed": ["41.7 t/s", f"{LAST} 41.70 t/s", f"{LAST} 41.70 t/s\n{HELP}"], "slots": SLOTS}, True]),
+     json.dumps([{"speed": ["41.7\u00a0t/s", "", "41.70\u00a0t/s"], "prompt": ["912\u00a0t/s", "", PROMPT.replace("{tps}", "912.4")], "slots": SLOTS},
+                 {"speed": ["41.7\u00a0t/s", f"{LAST} 41.70\u00a0t/s", f"{LAST} 41.70\u00a0t/s\n{HELP}"], "slots": SLOTS}, True]),
      "defect-history (1.3.621, до выкладки): the same block, a tick later — a request came: the figure and what is said of it are rewritten in "
      "place, the very same elements; negative: «no request measured yet» does not stay under a measured speed, nor the prompt's figure when its "
      "server says none any more"),
@@ -226,7 +226,7 @@ PINS += [
     ("load_line_moves",
      "",
      '(() => { const r = LOADEL(); m._liveLoad(r, { readBytes: 12 * GIB, modelBytes: 42 * GIB, readBytesPerSec: 480 * MIB, slotConfig: {} }, "warming"); return saidLoad(r); })()',
-     json.dumps({"text": "loading model into VRAM… · 12.0/42.0 GB · 29% · 480 MB/s · ~2 min left", "looping": False, "width": "29%"}),
+     json.dumps({"text": "loading model into VRAM… · 12.0/42.0 GB · 29% · 480\u00a0MB/s · ~2\u00a0min left", "looping": False, "width": "29%"}),
      "1.3.662: the load line of a cell on its way is patched in place — its words with how far, how fast and how long, and its bar "
      "stops looping and stands at the share"),
     ("load_line_unmeasured_loops",
@@ -237,8 +237,8 @@ PINS += [
     ("load_line_in_the_tick",
      "",
      'tickLoad({ phase: "warming", readBytes: 3 * GIB, modelBytes: 6 * GIB, readBytesPerSec: GIB })',
-     json.dumps({"card": {"text": "loading model into VRAM… · 3.0/6.0 GB · 50% · 1.0 GB/s · ~5 s left", "looping": False, "width": "50%"},
-                 "line": {"text": "loading model into VRAM… · 3.0/6.0 GB · 50% · 1.0 GB/s · ~5 s left", "looping": False, "width": "50%"}}),
+     json.dumps({"card": {"text": "loading model into VRAM… · 3.0/6.0 GB · 50% · 1.0\u00a0GB/s · ~5\u00a0s left", "looping": False, "width": "50%"},
+                 "line": {"text": "loading model into VRAM… · 3.0/6.0 GB · 50% · 1.0\u00a0GB/s · ~5\u00a0s left", "looping": False, "width": "50%"}}),
      "the tick of the board patches a warming cell's card and its folded line's strip with its load (syncTopologyLive)"),
     ("load_line_not_while_running",
      "",

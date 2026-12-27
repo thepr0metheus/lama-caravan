@@ -9,14 +9,15 @@ ROOT = Path(__file__).resolve().parent.parent
 PROBE = r'''
 import "./_js_globals.mjs";
 import assert from "node:assert/strict";
-const en = (await import("../static/js/i18n/en.js")).default;
-globalThis.__stubReturns = {"i18n.t": (key, vars = {}) => String(en[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? `{${name}}`)};
+const { translate } = await import("../static/js/i18n-data.js");
+globalThis.__stubReturns = {"i18n.t": (key, vars = {}) => translate("en", key, vars)};
 const { RequestReasoning: R } = await import("../static/js/request-reasoning.js");
 assert.equal(R.label({}), "No data");
 assert.equal(R.label({request: {reasoning: {mode: "default"}}}), "Default");
 assert.notEqual(R.label({}), R.label({reasoning: {asked: {mode: "off"}}}));
 assert.match(R.words({mode: "on", effort: "minimal"}), /On.*minimal/);
 assert.match(R.words({mode: "specified", budgetTokens: 0}), /budget 0 tokens/);
+assert.match(R.words({mode: "specified", budgetTokens: 1}), /budget 1 token$/);
 const changed = {reasoning: {asked: {mode: "on", effort: "high"}, sent: {mode: "on", effort: "low"}}};
 assert.match(R.label(changed), /high → .*low/);
 assert.match(R.details(changed), /Requested by client.*high.*Forwarded to engine.*low/s);

@@ -65,10 +65,10 @@ eq(LastCopy.stayed({ kept: [kept("a", "none", 7), kept("b", "none", 5)] }, size)
 eq(Object.keys(CopyReasons.KEYS), [WORDS.NONE, WORDS.ITSELF, WORDS.OTHER, WORDS.WRITTEN, WORDS.UNKNOWN], "every word of a machine has a sentence here, and the worst is read first");
 eq(LastCopy.stayed({ kept: Object.keys(CopyReasons.KEYS).reverse().map((word, at) => kept(`m${at}`, word)) }, size),
    "These copies stayed on the disk. The library does not have the file: m4 (4 B). These are the library's own files: m3 (4 B). The library has another file, or only a part of it: m2 (4 B). "
-   + "The file in the library was written less than 10 minutes ago: m1 (4 B). Caravan could not tell whether the library has the file: m0 (4 B).",
+   + "The file in the library was written less than 10 minutes ago: m1 (4 B). The caravan could not tell whether the library has the file: m0 (4 B).",
    "each by its own reason, in one order whatever the machine's is");
 eq(LastCopy.stayed({ kept: [kept("a", "unknown"), kept("b", "none"), kept("c", "later"), kept("d", "toString"), kept("e")] }, size),
-   "These copies stayed on the disk. The library does not have the file: b (4 B). Caravan could not tell whether the library has the file: a (4 B), c (4 B), d (4 B), e (4 B).",
+   "These copies stayed on the disk. The library does not have the file: b (4 B). The caravan could not tell whether the library has the file: a (4 B), c (4 B), d (4 B), e (4 B).",
    "negative: a reason this page does not know is not called absent from the library");
 const many = (n) => LastCopy.stayed({ kept: Array.from({ length: n }, (_, at) => kept(`m${at + 1}`, "none")) }, size);
 eq([many(8).endsWith("m8 (4 B)."), many(9).endsWith("m8 (4 B), +1."), many(9).includes("m9")], [true, true, false], "eight names in a line, and how many more there are");
@@ -81,12 +81,12 @@ eq([told(() => LastCopy.say("Freed 3", { kept: [kept("a", "none")] }, size)), to
 // ── a refusal: every page shows it by the message `api()` makes of the answer ──
 const refused = (key, params) => refusalSaid({ ok: false, error: "h1: words of the scout", key, params });
 eq(refused(WORDS.FOLDER_KEEPS, { unknown: "c", none: "a, b, +2" }),
-   "The folder stays, and nothing was deleted. The library does not have the file: a, b, +2. Caravan could not tell whether the library has the file: c. Move the folder together with its files.",
+   "The folder stays, and nothing was deleted. The library does not have the file: a, b, +2. The caravan could not tell whether the library has the file: c. Move the folder together with its files.",
    "a folder that keeps such copies: said in the page's words, with their names, by each reason");
 eq(refused(WORDS.FOLDER_IS_LIBRARY, { [WORDS.FOLDER]: "/mnt/lib" }),
    "The folder /mnt/lib lies in the library or holds one: the files there are not copies. Nothing was changed. Choose another folder for the copies.", "a folder of the library is no folder for the copies, and says which it is");
 eq(refused(WORDS.FOLDER_UNASKED, { [WORDS.FOLDER]: "/mnt/lib" }),
-   "Caravan could not tell whether the folder /mnt/lib lies in the library. Nothing was deleted. Try again later.", "nor are the files of one nobody could tell of deleted");
+   "The caravan could not tell whether the folder /mnt/lib lies in the library. Nothing was deleted. Try again later.", "nor are the files of one nobody could tell of deleted");
 eq([refused(WORDS.FOLDER_KEEPS, { later: "a" }), refused(WORDS.FOLDER_KEEPS, {}), refused(WORDS.FOLDER_KEEPS), refused()], Array(4).fill("h1: words of the scout"),
    "negative: with no reason this page knows there is no sentence with a hole in it: the machine's own words stand, as in any refusal without a key");
 
@@ -129,17 +129,17 @@ eq([LastCopy.elsewhere(undefined, "h1", row), LastCopy.elsewhere([machine("h2", 
 eq([LastCopy.ofOne("there", []), LastCopy.ofOne("there", ["H2"]), LastCopy.ofOne(null, [])], ["The copy in the library stays.", "The copy in the library stays.", ""],
    "the library has it: said; nothing of the copy came whole: there is none to speak of");
 eq([LastCopy.ofOne("none", []), LastCopy.ofOne("none", ["H2", "H3"])],
-   ["The library does not have this model in full. This is the last copy Caravan knows of.", "The library does not have this model in full. There is a copy of it on: H2, H3."],
+   ["The library does not have this model in full. This is the last copy the caravan knows of.", "The library does not have this model in full. There is a copy of it on: H2, H3."],
    "the library lacks it: it is the last copy, unless another machine has one");
 eq([LastCopy.ofOne("other", []), LastCopy.ofOne("itself", []), LastCopy.ofOne("other", ["H2"])],
-   ["The library has another file under this name, or only a part of it. This is the last copy Caravan knows of.",
-    "This is the library's own file: the folder of the copies lies in the library. This is the last copy Caravan knows of.",
+   ["The library has another file under this name, or only a part of it. This is the last copy the caravan knows of.",
+    "This is the library's own file: the folder of the copies lies in the library. This is the last copy the caravan knows of.",
     "The library has another file under this name, or only a part of it. There is a copy of it on: H2."],
    "another file, and the library's own: neither gives this copy back");
 eq(LastCopy.ofOne("written", []), "The file in the library was written less than 10 minutes ago and may not be complete. This may be the last copy.",
    "a file that may be written still: nobody can tell yet");
 eq([LastCopy.ofOne("unknown", []), LastCopy.ofOne("unknown", ["H2"])],
-   ["Caravan does not know whether the library has this model. This may be the last copy.", "Caravan does not know whether the library has this model. There is a copy of it on: H2."],
+   ["The caravan does not know whether the library has this model. This may be the last copy.", "The caravan does not know whether the library has this model. There is a copy of it on: H2."],
    "negative: not known is not «the last», and not «the library keeps it» either");
 
 // ── the words ──

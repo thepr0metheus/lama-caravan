@@ -781,6 +781,21 @@ _LANE_OF = r"""(() => { const held = [globalThis.__fields, st.topology, st.ui.ac
   const seen = (role) => { const two = lane(role, [CLIENT({ agents: [{ id: "a1" }, { id: "a2" }] })]), html = two.topologyClients.innerHTML, none = lane(role, []).topologyClients.innerHTML;
     return [!two.topologyClientAddBtn.hidden, html.includes('data-client-rename="c1"'), html.includes("<strong>C</strong>"), (none.match(/<div class="topology-muted">([^<]*)/) || [])[1]]; };
   const all = ["admin", "viewer", "", undefined].map(seen); [globalThis.__fields] = held; st.setTopology(held[1]); st.ui.accountRole = held[2]; return all; })()"""
+
+
+# #787: the browser's tab says what the head of the page says. A machine's page has its machine's name there, and that is no word of a language.
+_MACHINE_TAB = r"""await (async () => { const { BOARD_VIEW } = await import(pathToFileURL(process.env.JS_ROOT + "/board-view.js").href);
+  const held = [globalThis.__fields, st.topology, document.querySelector, BOARD_VIEW.machine], said = [];
+  globalThis.__stubReturns = { ...(globalThis.__stubReturns || {}), "llama-edit.runnerRegistry": () => [] };
+  const box = () => ({ innerHTML: "", hidden: false, dataset: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, setAttribute() {}, querySelector: () => null, querySelectorAll: () => [] });
+  for (const machine of ["h1", "gone-7", null]) {
+    const head = { textContent: "Main board", key: "boardPageName", removeAttribute(name) { if (name === "data-i18n") this.key = null; } };
+    globalThis.__fields = { topologyLlamaServers: box(), topologyProxies: box(), toast: box() }; document.title = "as it was"; BOARD_VIEW.machine = machine;
+    document.querySelector = (sel) => (sel === ".page-title" ? head : null);
+    st.setTopology({ proxies: [], clients: [], routers: [], assignments: {}, nodes: [{ id: "h1", name: "alpha-pc", servers: [], gpus: [] }], hosts: [] });
+    m.renderTopology();
+    said.push([head.textContent, document.title, head.key]); }
+  delete globalThis.__stubReturns["llama-edit.runnerRegistry"]; [globalThis.__fields, , document.querySelector, BOARD_VIEW.machine] = held; st.setTopology(held[1]); return said; })()"""
 PINS += [
     ("a_viewer_s_lane_has_no_button_the_caravan_would_refuse",
      '', _LANE_OF,
@@ -792,6 +807,10 @@ PINS += [
      json.dumps({"lanes": [["", True], ["clients", False], ["clients", True]], "drawings": 3}),
      "файл клиентов не прочитан: в полосе слова о файле, а не «ждём клиентов»; файл испортился, починился — полоса перерисовывается; negative: файл прочитан — прежние слова; "
      "последний прочитанный список и вправду был пуст — под словами о файле прежние слова"),
+    ("the_tab_of_a_machines_page_says_its_machine",
+     '', _MACHINE_TAB, json.dumps([["alpha-pc", "alpha-pc — Lama Caravan", None], ["gone-7", "gone-7 — Lama Caravan", None], ["Main board", "as it was", "boardPageName"]]),
+     "страница машины называет её в заголовке и во вкладке, и смена языка имени не трогает: ключа у заголовка больше нет (#787); машины, которой на доске нет, — именем из адреса; "
+     "negative: у главной доски заголовок и вкладка остаются за языком"),
     ("lane_switch_counts_by_board",
      '',
      '[m.laneSwitchCounts({ clients: [{ agents: [1, 2] }, { agents: [3] }], hosts: [{}, {}] }, { isMachine: false }),'

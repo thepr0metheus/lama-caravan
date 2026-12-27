@@ -6,7 +6,7 @@ What's pinned by value. `escapeHtml` — all five characters, and non-strings.
 "[object Object]" and restore had been dead on arrival), a string and a Blob
 go through as-is, the JSON header, a failure throws `data.error` or
 statusText, a 401 outside /api/auth/ and not on /login redirects to /login,
-but not on auth paths or on the sign-in page itself. `toast` — text, class, the time it takes to read the words, 3.2 s at least, and a
+but not on auth paths or on the sign-in page itself. `toast` — text, class, the time it takes to read the words, 3.2\u00a0s at least, and a
 second toast that keeps its own. `copyText` — the clipboard, otherwise textarea+execCommand with
 an honest false. Memory and boolean formats. `positionTooltip` — clamped to
 the window's edges and repositioned under the trigger. `markPageState` — a
@@ -148,15 +148,15 @@ PINS = [
      '[[13800],true,false]',
      "слова после слов: время первых не уносит вторые с экрана раньше срока; negative: своё время вышло — слова ушли"),
     ("pill", '', '[m.pill("ok", "good"), m.pill("x")]', '["<span class=\\"pill good\\">ok</span>","<span class=\\"pill \\">x</span>"]', "пилюля с видом; без вида — пустой класс"),
-    ("fmt_gb_one_format", '', '[m.fmtGb(150 * 2 ** 30), m.fmtGb(100 * 2 ** 30), m.fmtGb(14.5 * 2 ** 30), m.fmtGb(8 * 2 ** 30), m.fmtGb(0)]', '["150 GB","100 GB","14.5 GB","8.00 GB","0.00 GB"]',
+    ("fmt_gb_one_format", '', '[m.fmtGb(150 * 2 ** 30), m.fmtGb(100 * 2 ** 30), m.fmtGb(14.5 * 2 ** 30), m.fmtGb(8 * 2 ** 30), m.fmtGb(0)]', '["150\u00a0GB","100\u00a0GB","14.5\u00a0GB","8.00\u00a0GB","0.00\u00a0GB"]',
      "гигабайты одним форматом: от 100 — целые, от 10 — одна десятичная, ниже — две; копия жила в странице моделей и понадобилась панели хранилищ — две копии формата разъезжаются"),
     ("copy_text_clipboard", '', 'await (async () => { let got = ""; Object.defineProperty(globalThis, "navigator", { value: { language: "en", clipboard: { writeText: async (t) => { got = t; } } }, configurable: true }); const ok = await m.copyText("abc"); return [ok, got]; })()', '[true,"abc"]', "буфер обмена доступен — текст ушёл, true"),
     ("copy_text_fallback_and_failure", '', 'await (async () => { const ok = await m.copyText("abc"); const el = globalThis.__created; globalThis.__exec = false; const bad = await m.copyText("abc"); return [ok, bad]; })()', '[true,false]', "без clipboard — textarea+execCommand; execCommand false — честный false"),
     ("copy_text_fallback_cleans_up", '', 'await (async () => { let made = null; document.createElement = () => { made = mkEl({ select() { this.selected += 1; }, remove() { this.removed += 1; } }); return made; }; await m.copyText("abc"); return [made.value, made.appended, made.selected, made.removed, made.style.props["position"] ?? made.style.position]; })()', '["abc",1,1,1,"fixed"]',
      "запасной путь: textarea с текстом добавлена, выделена, удалена; позиционирована вне потока"),
     ("format_bool", '', '["1", "true", "YES", "on", "0", "false", "", null].map(m.formatBool)', '[true,true,true,true,false,false,false,false]', "булево из строк: 1/true/yes/on без учёта регистра"),
-    ("format_memory_mib", '', '[m.formatMemoryMiB(512), m.formatMemoryMiB(1024), m.formatMemoryMiB(1536), m.formatMemoryMiB(10240), m.formatMemoryMiB(24576), m.formatMemoryMiB("n/a")]', '["512 MiB","1.00 GB","1.50 GB","10.0 GB","24.0 GB","n/a"]',
-     "память: до 1 GiB — MiB, дальше GB с двумя десятичными, от 10 GiB — с одной"),
+    ("format_memory_mib", '', '[m.formatMemoryMiB(512), m.formatMemoryMiB(1024), m.formatMemoryMiB(1536), m.formatMemoryMiB(10240), m.formatMemoryMiB(24576), m.formatMemoryMiB("n/a")]', '["512\u00a0MiB","1.00\u00a0GB","1.50\u00a0GB","10.0\u00a0GB","24.0\u00a0GB","n/a"]',
+     "память: до 1\u00a0GiB —\u00a0MiB, дальше GB с двумя десятичными, от 10\u00a0GiB — с одной"),
     ("position_tooltip_clamps", '', '(() => { const tip = mkEl({ offsetWidth: 320, offsetHeight: 80 }); const trig = { querySelector: (s) => (s === ".tooltip" ? tip : null), getBoundingClientRect: () => ({ left: 10, width: 20, top: 30, bottom: 50 }) }; globalThis.innerWidth = 1000; m.positionTooltip(trig); return [tip.style.props["--tooltip-left"], tip.style.props["--tooltip-top"], tip.classList.has("below")]; })()', '["172px","58px",true]',
      "подсказка у левого края: центр зажат до 12+ширина/2; сверху не помещается — уходит под триггер"),
     ("position_tooltip_above_when_room", '', '(() => { const tip = mkEl({ offsetWidth: 100, offsetHeight: 40 }); const trig = { querySelector: () => tip, getBoundingClientRect: () => ({ left: 400, width: 20, top: 300, bottom: 320 }) }; globalThis.innerWidth = 1000; m.positionTooltip(trig); return [tip.style.props["--tooltip-left"], tip.style.props["--tooltip-top"], tip.classList.has("below")]; })()', '["410px","292px",false]',

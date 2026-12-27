@@ -7,6 +7,7 @@ import { t } from "./i18n.js";
 import { topologyModelIcon } from "./model-meta.js";
 import { formatCtxTokens, formatTps } from "./polling.js";
 import { escapeHtml } from "./utils.js";
+import { Units } from "./units.js";
 
 /** The body of a card: the block of its model (or engine, vLLM, table, command, reserved) and the class of the card. */
 export class CellBody {
@@ -74,7 +75,7 @@ export class CellBody {
       <div class="node-model-ident">
         <strong class="node-model-name" title="${escapeHtml(vllmModel || vllmName)}${vllmAlias ? escapeHtml(` · served as ${vllmAlias}`) : ""}"><span>${escapeHtml(vllmName)}</span></strong>
       </div>
-      ${statusRow || `<div class="node-model-row2"><span class="model-chips">${CellChips.jobs(BoardEngines.VLLM, s.cellMeta, _scfg)}${CellChips.runnerChip(BoardEngines.VLLM)}${deviceChip}${memBadge}${vllmFmt ? mbadge("quant", `${CaravanIcon.html("quant")} ${escapeHtml(vllmFmt)}`) : ""}${s.vllmStats ? mbadge("cmd", `${CaravanIcon.html("active")} ${s.vllmStats.requestsRunning}${s.vllmStats.requestsWaiting ? ` ${CaravanIcon.html("queue")}` + s.vllmStats.requestsWaiting : ""}`, "running / queued requests") : ""}${s.vllmStats && s.vllmStats.genTps != null ? mbadge("bench", `${formatTps(s.vllmStats.genTps)} t/s`) : ""}${mbadge("cmd", `${CaravanIcon.html("health")} /v1/models`)}${_scfg.MAX_MODEL_LEN ? mbadge("ctx", `${CaravanIcon.html("context-window")} ${escapeHtml(formatCtxTokens(Number(_scfg.MAX_MODEL_LEN)))}`) : ""}${staleSrcChip}${crashChip}</span></div>`}
+      ${statusRow || `<div class="node-model-row2"><span class="model-chips">${CellChips.jobs(BoardEngines.VLLM, s.cellMeta, _scfg)}${CellChips.runnerChip(BoardEngines.VLLM)}${deviceChip}${memBadge}${vllmFmt ? mbadge("quant", `${CaravanIcon.html("quant")} ${escapeHtml(vllmFmt)}`) : ""}${s.vllmStats ? mbadge("cmd", `${CaravanIcon.html("active")} ${s.vllmStats.requestsRunning}${s.vllmStats.requestsWaiting ? ` ${CaravanIcon.html("queue")}` + s.vllmStats.requestsWaiting : ""}`, "running / queued requests") : ""}${s.vllmStats && s.vllmStats.genTps != null ? mbadge("bench", `${Units.say(formatTps(s.vllmStats.genTps), "t/s")}`) : ""}${mbadge("cmd", `${CaravanIcon.html("health")} /v1/models`)}${_scfg.MAX_MODEL_LEN ? mbadge("ctx", `${CaravanIcon.html("context-window")} ${escapeHtml(formatCtxTokens(Number(_scfg.MAX_MODEL_LEN)))}`) : ""}${staleSrcChip}${crashChip}</span></div>`}
     </div>` : "";
     // A cell of a runner whose package keeps a table of models (CellName: whisper's size, Moonshine's language, NLLB's checkpoint, the voice
     // clone's engine): the row its field names, titled by the table's name and the word; its health check is the one its registry row

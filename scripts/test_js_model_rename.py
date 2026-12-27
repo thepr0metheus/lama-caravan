@@ -30,6 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _counted_words import CountedWords  # noqa: E402
 from _contract import Contract  # noqa: E402
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
@@ -52,19 +53,9 @@ def _english():
 
 
 EN = _english()
-PLURAL = re.compile(r"\{(\w+), plural,((?:\s*(?:zero|one|two|few|many|other)\s*\{[^{}]*\})+)\s*\}")
-
-
 def en(key, **kw):
     """The English words of `key`, its counts written as the page's one rule writes them in English (one, other)."""
-    def count(found):
-        n = int(kw[found.group(1)])
-        forms = dict(re.findall(r"(zero|one|two|few|many|other)\s*\{([^{}]*)\}", found.group(2)))
-        return (forms["one"] if n == 1 else forms["other"]).replace("#", f"{n:,}")
-    text = PLURAL.sub(count, EN[key])
-    for k, v in kw.items():
-        text = text.replace("{" + k + "}", str(v))
-    return text
+    return CountedWords.written(EN[key], **kw)
 
 
 TABLE = Contract.table("store_rename")
@@ -230,10 +221,10 @@ PINS = [
        const facts = (...named) => ({ count: 1, bytes: 5 * GB, named, read: false }), said = (...named) => m.RenameQuestion.text({ place: "NAS", folder: true, facts: facts(...named), model: "M", ending: "",
          copies: { holders: [], unsure: [] }, name: NAME }).split("\n").slice(3, -1);
        return [folder, file, blind, said("box:c3f9a02b1", "legacy"), said("legacy")]; })()""",
-     json.dumps(["\n".join([en("mdlRenameFolder", place="NAS", n=2, size="7.00 GB"), en("mdlRenameStays", model="M"), "",
+     json.dumps(["\n".join([en("mdlRenameFolder", place="NAS", n=2, size="7.00\u00a0GB"), en("mdlRenameStays", model="M"), "",
                             en("mdlRenameCells", names="box:c3f9a02b1, gpu:c0aa11bb2"), en("mdlRenameCopies", names="Box (2)"),
                             en("mdlRenameCopiesAway", names="Gpu"), en("mdlRenameCopiesUnsure", names="Old")]),
-                 "\n".join([en("mdlRenameFile", place="NAS", size="5.00 GB"), en("mdlRenameStays", model="M"), en("mdlRenameKeepsEnding", ending=".gguf"), "",
+                 "\n".join([en("mdlRenameFile", place="NAS", size="5.00\u00a0GB"), en("mdlRenameStays", model="M"), en("mdlRenameKeepsEnding", ending=".gguf"), "",
                             EN["mdlRenameCellsNone"], EN["mdlRenameCopiesNone"]]),
                  "\n".join([en("mdlRenameFile", place="NAS", size="?"), en("mdlRenameStays", model="M"), en("mdlRenameKeepsEnding", ending=".gguf"), "",
                             EN["mdlRenameCellsUnknown"], EN["mdlRenameCopiesUnknown"]]),
@@ -267,7 +258,7 @@ PINS = [
        return [job, s.calls, [o.message, o.title, o.detail, o.value, o.select, o.confirmLabel, o.needed, o.checking, o.scene, o.check], o.text.split("\n")[0], w.seen.checks]; })()""",
      json.dumps([{"id": "mv-r1"}, [{"path": "/api/model-stores/move", "method": "POST", "body": {"files": ["M/a/Q4"], "from": "lib-a", "to": "lib-a", "as": "M/a/Q4_K_M"}}],
                  [EN["mdlRenameTitle"], EN["mdlRenameTitle"], "M/a/Q4", "M/a/Q4", [4, 6], EN["mdlRenameGo"], EN["mdlRenameNeeded"], EN["mdlRenameChecking"], "move", "function"],
-                 en("mdlRenameFolder", place="NAS", n=2, size="7.00 GB"), [{"ok": True}]], ensure_ascii=False),
+                 en("mdlRenameFolder", place="NAS", n=2, size="7.00\u00a0GB"), [{"ok": True}]], ensure_ascii=False),
      "окно подтверждения: заголовок, старый путь над полем, поле с ним же и выбранным последним именем, кнопка «Переименовать», пустое поле не уходит, "
      "пока спрашиваем — так и сказано, вьючная лама переноса; кнопка окна шлёт переименование: тот же путь, одно место с обеих сторон, новый путь в `as`; "
      "задание, которое взял сервер, возвращается странице"),

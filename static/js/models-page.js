@@ -5,8 +5,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // author → quant → files) in columns — status, size here and in the library,
 // age — with which cells use each file, downloads, moves (model-moves.js),
 // renames inside a place (model-rename.js) and deletion of what nobody uses.
-// Data: /api/models/unused (this disk), /api/model-stores/files (the
-// libraries), /api/models/freshness, /api/hf/download/jobs, /api/model-notes, /api/engine-ids and /api/model-fits
+// Data: /api/models/unused (this disk), /api/model-stores/files (the libraries), /api/models/freshness, /api/hf/download/jobs, /api/model-notes, /api/engine-ids and /api/model-fits
 // (one comment on each model, whatever its quants); deletion: model-deletion.js
 // (/api/models/gc, which takes what its question named and nothing else).
 import { settleAppConfirm } from "./dialogs.js";
@@ -32,6 +31,7 @@ import { mountStores } from "./model-stores.js";
 import { SignOut } from "./sign-out.js";
 import { ui } from "./state.js";
 import { TextBoxes } from "./text-boxes.js";
+import { Units } from "./units.js";
 import { $, api, escapeHtml, fmtGb, markPageState, toast, fillVersionChipFromHealth } from "./utils.js";
 import { WhoLooks } from "./who-looks.js";
 //: The controller's own models directory, as the stores registry names it.
@@ -483,7 +483,7 @@ function draw() {
       + `${facts.jobsHtml(facts.single(f.path), f.path)}${facts.windowHtml(facts.single(f.path), f.path)}`
       + `<span class="mdl-c-status">${used}${alsoInLibrary(f.path)}${shelves.chip(f.path)}${freshChip(f.path)}`
       + `${way ? moves.rowHtml(f.path) : renaming ? "" : updateBtns(f.path)}${way || !moves ? "" : moves.stayedHtml(f.path) + moves.renameHtml(f.path)}</span>`
-      + `${sizes(f.sizeBytes, libSize(f))}<span class="mdl-c-age">${f.ageDays}d</span><span class="mdl-c-go">${go}</span></div>`;
+      + `${sizes(f.sizeBytes, libSize(f))}<span class="mdl-c-age">${Units.age(f.ageDays, "day")}</span><span class="mdl-c-go">${go}</span></div>`;
   };
   // A row that is a whole folder says so. Without this a whisper cache reads
   // as one more file, and "move 1 item" would quietly mean six thousand.
@@ -518,7 +518,7 @@ function draw() {
       + `${facts.jobsHtml(facts.single(f.path), f.path)}${facts.windowHtml(facts.single(f.path), f.path)}`
       + `<span class="mdl-c-status"><span class="mdl-lib" title="${escapeHtml(t("mdlInLibrary", { name: where }))}">${CaravanIcon.html("library")} ${escapeHtml(where)}</span>`
       + `${way ? moves.rowHtml(f.path) : moves ? moves.renameHtml(f.path) : ""}</span>`
-      + `${sizes(0, libSize(f))}<span class="mdl-c-age">${f.ageDays}d</span><span class="mdl-c-go">${go}</span></div>`;
+      + `${sizes(0, libSize(f))}<span class="mdl-c-age">${Units.age(f.ageDays, "day")}</span><span class="mdl-c-go">${go}</span></div>`;
   };
   // A model on its way (issue #47): the destination path is known, the file is
   // not here yet. The row says so — grey, no checkbox (nothing to delete), no
@@ -540,7 +540,7 @@ function draw() {
       + `<span class="mdl-c-status">${progressBar(f.path, f.dl)}</span>`
       + `${sizeCells}<span class="mdl-c-age"></span><span class="mdl-c-go"></span></div>`;
   };
-  const age = (days) => (days === Infinity ? "" : `${days}d`);
+  const age = (days) => (days === Infinity ? "" : Units.age(days, "day"));
   // Three nesting levels — model, author, quantisation — all rendered by this
   // one helper, so they share a hook and are told apart by data-t-id. The
   // <summary> carries its own hook because that is the element you click to

@@ -3,18 +3,16 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { BOARD_CLOCK } from "./board-clock.js";
 import { option } from "./form.js";
 import { topology } from "./state.js";
-import { renderTopologyLogDetail, topologyLogSummary } from "./topology-modals.js";
+import { topologyLogSummary } from "./topology-modals.js";
+import { Units } from "./units.js";
 import { $, api, escapeHtml, pill, toast } from "./utils.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { RequestReasoning } from "./request-reasoning.js";
 
 // ── Request History modal ──────────────────────────────────────────────────
-export let historyRows = [];          // finished events (Requests tab)
-export let historyEventRows = [];     // all raw events (Events tab)
+export let historyRows = [];          // the requests that ended
 export let historyCurrentDate = "";
-export let historyEventDateLoaded = "";  // which date we last fully loaded event rows for
-export let historyTab = "requests";   // "requests" | "events"
 export let historyClientFilter = "";
 export let historyViaFilter = "";
 export let historyStatusFilter = "";
@@ -84,7 +82,7 @@ export function closeRequestHistory() {
 }
 
 // A request the caravan refused before any model answered it — no key, a wrong one, a paused or
-// unrouted route, a full queue — ends as "blocked", and the Requests tab showed only "finished":
+// unrouted route, a full queue — ends as "blocked", and the table showed only "finished":
 // a client turned away left no row (2026-10-11). It reads both, and a refused row says so.
 export function historyVia(row) {
   return row?.event === "blocked" ? "refused" : ((row?.item || {}).upstreamType || "llama");
@@ -102,28 +100,6 @@ export async function loadRequestHistory() {
     historyRows = data.rows || [];
     historyClientFilter = $("historyClientInput")?.value?.toLowerCase() || "";
     renderHistoryTable();
-  } catch (err) {
-    if (wrap) wrap.innerHTML = `<div class="history-loading history-error">${escapeHtml(err.message)}</div>`;
-  }
-}
-
-export async function loadHistoryEvents() {
-  const wrap = $("historyTableWrap");
-  if (!wrap) return;
-  // Use cached rows if already loaded for this date
-  if (historyEventDateLoaded === historyCurrentDate && historyEventRows.length) {
-    renderHistoryEvents();
-    return;
-  }
-  wrap.innerHTML = `<div class="history-loading">${escapeHtml(t("historyLoading"))}</div>`;
-  try {
-    const params = new URLSearchParams({ limit: 500 });
-    if (historyCurrentDate) params.set("date", historyCurrentDate);
-    const data = await api(`/api/agent-proxy-logs?${params}`);
-    _syncHistoryDateSelect(data);
-    historyEventRows = data.rows || [];
-    historyEventDateLoaded = historyCurrentDate;
-    renderHistoryEvents();
   } catch (err) {
     if (wrap) wrap.innerHTML = `<div class="history-loading history-error">${escapeHtml(err.message)}</div>`;
   }
@@ -181,10 +157,10 @@ export function renderHistoryTable() {
     const item = r.item || {};
     const startedAt = item.startedAt || r.time || 0;
     const ago = now - startedAt;
-    const agoStr = ago < 60 ? `${Math.round(ago)}s ago`
-      : ago < 3600 ? `${Math.round(ago / 60)}m ago`
-      : ago < 86400 ? `${Math.round(ago / 3600)}h ago`
-      : `${Math.round(ago / 86400)}d ago`;
+    const agoStr = ago < 60 ? t("ratSecsAgo", { s: Math.round(ago) })
+      : ago < 3600 ? t("ratMinsAgo", { m: Math.round(ago / 60) })
+      : ago < 86400 ? t("ratHoursAgo", { h: Math.round(ago / 3600) })
+      : t("ratDaysAgo", { d: Math.round(ago / 86400) });
     const timeStr = Dating.of(lang).timeSec(startedAt);
 
     const route = item.route || r.route || "—";
@@ -213,9 +189,9 @@ export function renderHistoryTable() {
     // A refusal at the door took no time worth a number: "—", not "0ms" as if it had run.
     const durationMs = Number(item.durationMs || 0);
     const durationStr = item.durationMs == null ? "—"
-      : durationMs >= 60000 ? `${(durationMs / 60000).toFixed(1)}m`
-      : durationMs >= 1000 ? `${(durationMs / 1000).toFixed(1)}s`
-      : `${durationMs}ms`;
+      : durationMs >= 60000 ? Units.age((durationMs / 60000).toFixed(1), "minute")
+      : durationMs >= 1000 ? Units.age((durationMs / 1000).toFixed(1), "second")
+      : Units.age(durationMs, "millisecond");
 
     const usage = item.stream?.usage || item.response?.usage || {};
     const promptTok = Number(usage.prompt_tokens || 0);
@@ -324,7 +300,7 @@ export function closeHistoryDetailPopup() {
 }
 
 export function renderHistoryDetailFull(row) {
-  // Like renderTopologyLogDetail but with Raw JSON always expanded
+  // Every part of the row that has something to say, and its raw JSON last, always unfolded.
   const item = row.item || {};
   const sections = [];
   sections.push(RequestReasoning.details(item));
@@ -355,9 +331,9 @@ export function renderHistoryDetailFull(row) {
   }
 
   const fields = [
-    item.durationMs != null && ["Duration", `${item.durationMs} ms`],
+    item.durationMs != null && ["Duration", Units.say(item.durationMs, "ms")],
     item.bytes != null && ["Bytes out", item.bytes],
-    item.firstByteMs != null && ["First byte", `${item.firstByteMs} ms`],
+    item.firstByteMs != null && ["First byte", Units.say(item.firstByteMs, "ms")],
     item.method && ["Method", item.method],
     item.path && ["Path", item.path],
     item.client && ["Client", item.client],
@@ -387,30 +363,11 @@ export function renderHistoryDetailFull(row) {
 
   const q = item.queue || row.queue;
   if (q && q.queuedMs) {
-    sections.push(`<div class="log-detail-section"><div class="log-detail-label">Queue</div><div class="log-detail-pills"><span class="log-detail-pill">waited: ${q.queuedMs} ms</span>${q.preempted ? `<span class="log-detail-pill">preempted: ${escapeHtml(q.preempted)}</span>` : ""}</div></div>`);
+    sections.push(`<div class="log-detail-section"><div class="log-detail-label">Queue</div><div class="log-detail-pills"><span class="log-detail-pill">waited: ${Units.say(q.queuedMs, "ms")}</span>${q.preempted ? `<span class="log-detail-pill">preempted: ${escapeHtml(q.preempted)}</span>` : ""}</div></div>`);
   }
 
   // Raw JSON always expanded (no <details> wrapper)
   sections.push(`<div class="log-detail-section"><div class="log-detail-label">Raw JSON</div><pre class="log-detail-pre">${escapeHtml(JSON.stringify(row, null, 2))}</pre></div>`);
 
   return `<div class="log-detail-body" style="border:none;padding:0">${sections.join("")}</div>`;
-}
-
-export function renderHistoryEvents() {
-  const wrap = $("historyTableWrap");
-  if (!wrap) return;
-  const rows = historyEventRows;
-  if (!rows.length) {
-    wrap.innerHTML = `<div class="history-loading">No events found</div>`;
-    return;
-  }
-  const items = rows.map((row) => {
-    const s = row.item?.status || row.status || 0;
-    const cls = s >= 400 || row.error || row.item?.error ? "failed" : "";
-    return `<details class="topology-log-row history-event-row ${cls}">
-      <summary>${escapeHtml(topologyLogSummary(row))}</summary>
-      <div class="log-detail-body">${renderTopologyLogDetail(row)}</div>
-    </details>`;
-  }).join("");
-  wrap.innerHTML = `<div class="history-event-list">${items}</div>`;
 }

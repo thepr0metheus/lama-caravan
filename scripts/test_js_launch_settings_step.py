@@ -290,7 +290,7 @@ def flow(body):
 # ── the names of the sets ─────────────────────────────────────────────────────────────────────────────────
 
 pin("names", "names(window_())",
-    ["Recommended by the maker", "Caravan defaults", "262144", "From assembly Q5_K_M · c22019", "From assembly Q4_K_M · c057f0b21"],
+    ["Recommended by the maker", "Defaults of the caravan", "262144", "From assembly Q5_K_M · c22019", "From assembly Q4_K_M · c057f0b21"],
     "набор каравана называется «Умолчания Каравана», набор из сборки — «Из сборки», её квант и её номер: не окно и не первые два значения")
 pin("names_given", flow("const b = window_(); b.preferences.rename('Loom-30B', 'defaults', 'As always'); b.preferences.rename('Loom-30B', 'cell:c22019', 'For the evening'); return names(b)"),
     ["Recommended by the maker", "As always", "262144", "For the evening", "From assembly Q4_K_M · c057f0b21"],
@@ -300,7 +300,7 @@ pin("names_ru", flow("await setLang('ru'); try { return names(window_()).slice(0
     "те же имена словами макета")
 pin("names_unbuilt", "[{ key: 'defaults', source: 'caravan', values: { 'u-01': 0 } }, { source: 'cell', cellId: 'c5', detail: '', values: { 'u-01': 8192 } }, { source: 'owner', name: '', values: { 'u-01': 8192 } }]"
     ".map((one) => LaunchSetNames.of(one))",
-    ["Caravan defaults", "From assembly c5", "window 8k"],
+    ["Defaults of the caravan", "From assembly c5", "window 8k"],
     "имя то же и там, где сборщика рядом нет; квант сборки не известен — остаётся её номер; набор владельца без имени называется по окну, как раньше")
 pin("names_apart", flow("const b = window_({ launches: [C1, saved('c22020', { 'u-01': '200576', 'u-02': '4', 'u-12': false }, { fields: { EXTRA_ARGS: '--x' } })] }); return names(b).slice(3)"),
     ["From assembly Q5_K_M · c22019", "From assembly Q5_K_M · c22020"],
@@ -351,7 +351,7 @@ pin("tile_words_ar", flow("await setLang('ar'); try { return new SetTile(card(wi
 
 pin("tiles_row", flow("""const b = with_("set:s-1"), all = [...tiles(b).querySelectorAll('[data-t="machine-build-card"]')];
         return all.map((one) => [one.dataset.buildKey, one.dataset.tState, one.getAttribute("aria-pressed"), one.getAttribute("aria-disabled"), one.querySelector("strong").textContent]);"""),
-    [["maker", "ok", "false", None, "Recommended by the maker"], ["defaults", "ok", "false", None, "Caravan defaults"], ["set:s-1", "on", "true", None, "262144"],
+    [["maker", "ok", "false", None, "Recommended by the maker"], ["defaults", "ok", "false", None, "Defaults of the caravan"], ["set:s-1", "on", "true", None, "262144"],
      ["cell:c22019", "ok", "false", None, "From assembly Q5_K_M · c22019"], ["cell:c057f0b21", "ok", "false", None, "From assembly Q4_K_M · c057f0b21"], ["draft", "dim", "false", "true", "Draft"]],
     "ряд плиток по порядку: производитель, Караван, наборы владельца, наборы из сборок, последним «Черновик» — без правок он тусклый и нажать его нельзя; выбранная плитка нажата")
 pin("tiles_read", flow("""const none = seen(tile(window_(), "draft")), b = edited("set:s-1", "u-01", 131072); return [seen(tile(b, "maker")), seen(tile(b, "draft")), none, tile(b, "draft").dataset.tState,
@@ -361,7 +361,7 @@ pin("tiles_read", flow("""const none = seen(tile(window_(), "draft")), b = edite
 pin("tiles_none", """[seen(tiles(window_({ engine: "" })).body), new SetTiles(window_({ engine: "" })).html()]""", ["", ""], "движок не выбран — наборов нет, и ряда нет")
 pin("tiles_tip", flow("""const b = window_(); return ["maker", "defaults", "set:s-1", "cell:c057f0b21", "draft"].map((key) => tip(b, key));"""),
     ["Recommended by the maker: Temperature: 0.7 · Nucleus: 0.8 · First words: 20 · the rest: the caravan's defaults",
-     "Caravan defaults: Context window: Trained window: 1 048 576 tokens · Parallel requests: 1 · KV cache type: q8_0 · Batch size: 1024 · Micro batch: 1024 · Flash attention: On · KV on the card: On · Chat template: On",
+     "Defaults of the caravan: Context window: Trained window: 1 048 576 tokens · Parallel requests: 1 · KV cache type: q8_0 · Batch size: 1024 · Micro batch: 1024 · Flash attention: On · KV on the card: On · Chat template: On",
      "262144: Context window: 262 144 · Temperature: 0.6 · Continuous batching: On · the rest: the caravan's defaults",
      "From assembly Q4_K_M · c057f0b21: Context window: 8192 · Temperature: 0.5 · more fields of the assembly: 1", "Draft: no changes"],
     "подсказка плитки называет имя и все значения набора, тысячи отделены; что встанет под набор — тоже сказано")
@@ -409,7 +409,7 @@ pin("tiles_fixed", flow("""const b = with_("set:s-1"); b.fix(); return [[...tile
 
 KINDS = """[["set:s-1", "u-01", 131072], ["maker", "u-08", 0.9], ["defaults", "u-03", 2048], ["cell:c22019", "u-01", 8192], ["", "u-03", 2048]]"""
 pin("draft_from", KINDS + """.map(([key, id, value]) => { const b = edited(key, id, value); return [b.picked.params, drafted(b), b.draft.was(id), b.launch().values[id]]; })""",
-    [["draft", "from “262144” · changed 1", "262144", 131072], ["draft", "from “Recommended by the maker” · changed 1", "0.7", 0.9], ["draft", "from “Caravan defaults” · changed 1", "1024", 2048],
+    [["draft", "from “262144” · changed 1", "262144", 131072], ["draft", "from “Recommended by the maker” · changed 1", "0.7", 0.9], ["draft", "from “Defaults of the caravan” · changed 1", "1024", 2048],
      ["draft", "from “From assembly Q5_K_M · c22019” · changed 1", "200576", 8192], ["draft", "no set · changed 1", "1024", 2048]],
     "изменили значение — выбран «Черновик»: он называет набор, из которого вырос, любого вида, и сколько изменено; «было» — значение того набора, а нет его — Каравана")
 pin("draft_undo", KINDS + """.map(([key, id, value]) => { const b = edited(key, id, value); b.draft.undo(); return [b.picked.params, drafted(b), kept(), b.launch().values[id] === value]; })""",
@@ -497,7 +497,7 @@ pin("rows_unread", flow("AliasCatalogReader.PAGE.data = null; const b = window_(
 
 pin("line_asked", flow("""const at = lined(with_("set:s-1")), first = [at.go(), at.go(), at.state(), at.ceiling()]; await settle(8);
         return [first, at.go(), at.state(), at.words("u-01"), at.words("u-13"), at.ceiling(), [at.c.asks.length, at.c.weighs.length, at.c.asks[0].engineId, at.c.asks[0].hostId, at.c.asks[0].values["u-01"], at.c.weighs[0].engineId, at.c.weighs[0].values["u-01"]]];"""),
-    [[True, False, "asking", ["asking", "counting…"]], False, "ready", ["--ctx-size", "262144"], [], ["ceiling", "46 GiB"], [1, 1, "E3", "box", "262144", "E3", "262144"]],
+    [[True, False, "asking", ["asking", "counting…"]], False, "ready", ["--ctx-size", "262144"], [], ["ceiling", "46\u00a0GiB"], [1, 1, "E3", "box", "262144", "E3", "262144"]],
     "команда и предел памяти спрошены один раз на запуск: с его айдишником, машиной и значениями; ответ называет слова каждой настройки")
 pin("line_stays", flow("""const at = lined(with_("set:s-1")); at.go(); await settle(8); const values = [131072, 65536, 32768], burst = values.map((value) => { at.b.edit("u-01", value); return at.go(); });
         const moving = [at.state(), at.words("u-01"), at.words("u-13"), at.ceiling()]; await settle(8); return [burst, moving, at.state(), at.words("u-01"), at.c.asks.map((one) => one.values["u-01"]), at.c.weighs.length];"""),
@@ -512,7 +512,7 @@ pin("line_other_machine", flow("""const at = lined(with_("set:s-1")); at.go(); a
 pin("line_refused", flow("""const at = lined(with_("set:s-1")); at.c.refuses = "There is no room for the projector."; at.go(); await settle(8); const said = at.line.said(at.b.launch()), local = [said.state, CellLines.gap(said), at.ceiling(), at.go()];
         const own = lined(with_("set:s-1")); own.c.reply = () => { throw Object.assign(new Error("400"), { data: { ok: false, error: "No such version on this machine." } }); }; own.go(); await settle(8); const theirs = own.line.said(own.b.launch());
         return [local, [theirs.state, CellLines.gap(theirs), own.ceiling()]];"""),
-    [["refused", "There is no room for the projector.", ["failed", "unknown"], False], ["refused", "No such version on this machine.", ["ceiling", "46 GiB"]]],
+    [["refused", "There is no room for the projector.", ["failed", "unknown"], False], ["refused", "No such version on this machine.", ["ceiling", "46\u00a0GiB"]]],
     "запуску отказали — страница или контроллер: на месте команды стоит причина; предел памяти известен там, где его взвесили")
 pin("line_down", flow("""const at = lined(with_("set:s-1")); let now = 0; at.line.lines.now = () => now; at.c.reply = () => { throw new Error("no network"); }; at.go(); await settle(8); const said = at.line.said(at.b.launch()), first = [said.state, CellLines.gap(said), at.go()];
         at.c.reply = null; now = CellLines.PATIENCE + 1; const again = at.go(); await settle(8); return [first, again, at.state()];"""),
@@ -522,7 +522,7 @@ pin("line_late", flow("""const at = lined(with_("set:s-1")), waits = []; at.c.re
     [["--ctx-size", "8192"], "ready", 0], "ответ на прежний вопрос пришёл после нового: он не показан, и страница не перерисована")
 pin("line_late_launch", flow("""const at = lined(with_("set:s-1")); let filled; const wait = new Promise((done) => { filled = done; }); at.c.config = async (launch) => { if (launch.values["u-01"] === 262144) await wait; return LaunchConfig.of(launch); };
         at.go(); await settle(8); at.b.edit("u-01", 8192); at.go(); await settle(8); filled(); await settle(8); return [at.c.weighs.map((one) => one.values["u-01"]), at.ceiling()];"""),
-    [["8192"], ["ceiling", "46 GiB"]], "прежний запуск собран позже нового: память взвешивают только у нового, и его ответ остаётся")
+    [["8192"], ["ceiling", "46\u00a0GiB"]], "прежний запуск собран позже нового: память взвешивают только у нового, и его ответ остаётся")
 pin("line_again", flow("""const at = lined(with_("set:s-1")); at.go(); await settle(8); at.line.again(); const stands = [at.state(), at.words("u-01"), at.ceiling()], asks = at.go(); await settle(8); return [stands, asks, at.state(), at.c.asks.length];"""),
     [["asking", ["--ctx-size", "262144"], ["asking", "counting…"]], True, "ready", 2], "алиасы прочитаны заново: команду того же запуска спрашивают ещё раз, прежние слова стоят")
 pin("line_none", flow("""const at = lined(window_({ file: "" })); return [at.go(), at.line.said(null), at.line.ceiling(null)];"""),
@@ -539,7 +539,7 @@ pin("memory_without_total", flow("""const at = lined(with_("set:s-1"));
     ["memory", True, True], "A missing memory total and the cache description are separated by one full stop.")
 pin("line_ceilings", """await (async () => { const said = []; for (const memory of [{ ram: { reserveMiB: 40960 }, ceiling: { highMiB: 47104, totalMiB: 65536, measured: true, raised: true, needMiB: 45056 } }, { need: { cacheMiB: 2048 }, ceiling: { highMiB: 47104, totalMiB: 65536 } }, { ram: { reserveMiB: 40960 } }, {}, null])
         { const at = lined(with_("set:s-1")); at.c.memory = memory; at.go(); await settle(8); const { state, text, tip } = at.line.ceiling(at.b.launch()); said.push([state, text, tip.slice(0, 60), tip.split("depends on available RAM").length - 1, tip.split("conversation cache").length - 1]); } return said; })()""",
-    [["ceiling", "46 GiB", "memory ceiling 46.0 GB. The machine will let its assembly ho", 0, 0], ["ceiling", "depends on RAM", "The memory ceiling depends on available RAM at launch. Its p", 1, 1],
+    [["ceiling", "46\u00a0GiB", "memory ceiling 46.0\u00a0GB. The machine will let its assembly ho", 0, 0], ["ceiling", "depends on RAM", "The memory ceiling depends on available RAM at launch. Its p", 1, 1],
      ["memory", "unknown", "The machine has not told of its memory: there is no share to", 0, 0], ["none", "not weighed", "Its need in the machine's memory is weighed by nothing: ther", 0, 0], ["failed", "unknown", "The machine did not answer: the ceiling is not known.", 0, 0]],
     "каждое состояние предела памяти — коротким словом в факте и целой фразой в подсказке, и ничего в ней не сказано дважды")
 
@@ -581,7 +581,7 @@ PILE = "M3 9H21V20H3ZM5 6H19M8 3H16"
 pin("step_none", step("{}", "return [facts(d.room), tips(d.room), acts(d.room), groups(d.room), command(d.room).state, says(d.room), seen(d.foot)];"),
     [["Set not picked", "Starts with 8 values", "Memory ceiling 46 GiB"],
      [["set", "none", "not picked"], ["starts", "known", "added by the caravan 8"],
-      ["ceiling", "known", "memory ceiling 46.0 GB. The machine will let its assembly hold 46.0 GB of memory: the 44.0 GB it will hold there, part by part, and room above that a measurement leaves."]],
+      ["ceiling", "known", "memory ceiling 46.0\u00a0GB. The machine will let its assembly hold 46.0\u00a0GB of memory: the 44.0\u00a0GB it will hold there, part by part, and room above that a measurement leaves."]],
      ["Save as set (shut)", "New set", "Clear the pick (shut)"], [MAIN, CARAVAN], "ready", [], ""],
     "набор не выбран: видно, сколько значений поставит Караван и сколько памяти дадут; «Убрать выбор» стоит закрытой, а не пропадает; сохранять нечего; нижней строки нет")
 pin("step_set", step('{ key: "set:s-1" }', """return [facts(d.room).slice(0, 2), tips(d.room)[1][2], acts(d.room), groups(d.room), ["u-01", "u-02", "u-12", "u-03"].map((id) => read(d.room, id)), d.room.querySelector(".set-fact").getAttribute("title"), seen(d.foot), d.room.querySelector("[data-launch-save] path").getAttribute("d")];"""),
@@ -669,10 +669,10 @@ pin("say_code", flow("""const said = []; for (const customCode of [true, null, f
 pin("say_sets", step("{}", """const said = [], { b } = d, { sets, makerNow } = b, tiles = () => d.room.querySelectorAll(".set-tile-press").map((one) => seen(one).split(" ").slice(0, 3).join(" ") + (one.getAttribute("aria-disabled") ? " (shut)" : ""));
         for (const [read, everRead, unread] of [["asking", false, 0], ["failed", false, 0], ["read", true, 2], ["asking", true, 0]]) { Object.assign(b, { read, everRead, unread }, everRead ? { sets, makerNow } : { sets: [], makerNow: {} }); d.draw(); said.push([says(d.room), tiles(), under(b, "maker"), groups(d.room).length]); }
         Object.assign(b, { read: "failed", everRead: false, sets: [], makerNow: {} }); d.draw(); d.tile("cell:c22019"); return [said, b.picked.params, facts(d.room)[0]];"""),
-    [[[[{"words": "Reading the saved sets… Try again", "tone": "", "state": "", "press": "Try again"}], ["Recommended by the (shut)", "Caravan defaults window", "From assembly Q5_K_M", "From assembly Q4_K_M", "Draft no changes (shut)"], "Reading the saved sets…", 2],
-      [[{"words": "The saved sets could not be read. Try again", "tone": "is-warn", "state": "", "press": "Try again"}], ["Recommended by the (shut)", "Caravan defaults window", "From assembly Q5_K_M", "From assembly Q4_K_M", "Draft no changes (shut)"], "The saved sets could not be read.", 2],
-      [[{"words": "Saved sets that could not be read, left out: 2.", "tone": "is-warn", "state": "", "press": ""}], ["Recommended by the", "Caravan defaults window", "262144 window 262", "From assembly Q5_K_M", "From assembly Q4_K_M", "Draft no changes (shut)"], "temperature 0.7 · top-p 0.8 · top-k 20", 2],
-      [[], ["Recommended by the", "Caravan defaults window", "262144 window 262", "From assembly Q5_K_M", "From assembly Q4_K_M", "Draft no changes (shut)"], "temperature 0.7 · top-p 0.8 · top-k 20", 2]], "cell:c22019", "Set From assembly Q5_K_M · c22019"],
+    [[[[{"words": "Reading the saved sets… Try again", "tone": "", "state": "", "press": "Try again"}], ["Recommended by the (shut)", "Defaults of the", "From assembly Q5_K_M", "From assembly Q4_K_M", "Draft no changes (shut)"], "Reading the saved sets…", 2],
+      [[{"words": "The saved sets could not be read. Try again", "tone": "is-warn", "state": "", "press": "Try again"}], ["Recommended by the (shut)", "Defaults of the", "From assembly Q5_K_M", "From assembly Q4_K_M", "Draft no changes (shut)"], "The saved sets could not be read.", 2],
+      [[{"words": "Saved sets that could not be read, left out: 2.", "tone": "is-warn", "state": "", "press": ""}], ["Recommended by the", "Defaults of the", "262144 window 262", "From assembly Q5_K_M", "From assembly Q4_K_M", "Draft no changes (shut)"], "temperature 0.7 · top-p 0.8 · top-k 20", 2],
+      [[], ["Recommended by the", "Defaults of the", "262144 window 262", "From assembly Q5_K_M", "From assembly Q4_K_M", "Draft no changes (shut)"], "temperature 0.7 · top-p 0.8 · top-k 20", 2]], "cell:c22019", "Set From assembly Q5_K_M · c22019"],
     "наборы читаются или не прочитаны: так и сказано, и на плитке производителя тоже — не «ничего не рекомендует»; умолчания Каравана и наборы сборок берутся; часть не прочитана — сказано сколько; перечитывают после сохранения — ничего не сказано")
 pin("say_retry", step('{ key: "set:s-1" }', """const { b } = d; let asked = 0; d.sets = () => { asked += 1; return { sets: [structuredClone(OWN), { ...structuredClone(OWN), id: "s-2", name: "Second" }], warnings: {}, makerNow: { "Loom-30B": MAKER }, makerEngineId: "E3" }; };
         const said = []; for (const fixed of [false, true]) { if (fixed) b.assembly.fix(b.launch()); Object.assign(b, { read: "failed", everRead: false }); d.draw(); d.press("[data-launch-retry]"); await settle(6); said.push([asked, says(d.room).map((one) => one.words), names(b).includes("Second"), b.picked.params, b.assembly.fixed]); } return said;"""),
@@ -776,7 +776,7 @@ pin("hand_typing_drawn", flow("""const d = await Desk.at({ key: "set:s-1" }), sa
 PLACES = """const list = () => d.doc.hit("[data-setting-list]"), at = () => [list(), ...list().children.slice(0, 2), ...d.row("u-01").parentElement.children, ...d.doc.querySelectorAll('[data-t="machine-build-card"]')]; """
 pin("tile_takes", step("{}", PLACES + """const was = at(); list().scrollTop = 30; d.drawn.length = 0; const said = []; for (const key of ["set:s-1", "maker", "cell:c22019", "defaults", "defaults"]) { d.tile(key); await settle(4); said.push([d.b.picked.params, facts(d.room)[0], d.hand, at().every((one, n) => one === was[n]), list().scrollTop, d.b.step]); } return [said, d.drawn];"""),
     [[["set:s-1", "Set 262144", "machine-build-card", True, 30, "params"], ["maker", "Set Recommended by the maker", "machine-build-card", True, 30, "params"],
-      ["cell:c22019", "Set From assembly Q5_K_M · c22019", "machine-build-card", True, 30, "params"], ["defaults", "Set Caravan defaults", "machine-build-card", True, 30, "params"], ["", "Set not picked", "machine-build-card", True, 30, "params"]], ["place"] * 5],
+      ["cell:c22019", "Set From assembly Q5_K_M · c22019", "machine-build-card", True, 30, "params"], ["defaults", "Set Defaults of the caravan", "machine-build-card", True, 30, "params"], ["", "Set not picked", "machine-build-card", True, 30, "params"]], ["place"] * 5],
     "набор взяли, взяли другой, нажали ещё раз — набор снят: плитки и строки «Главного» те же и на тех же местах, список не прокрутился, клавиатура на плитке, шаг тот же (#13)")
 pin("path_name", step("{}", """const said = [], at = () => { const words = d.doc.hit('[data-build-nodes] [data-build-step="params"] strong'); said.push([seen(words), words.classes.includes("launch-path-line")]); }; at(); d.tile("cell:c22019"); await settle(4); at();
         d.type("u-01", "8192"); await d.away(); at(); return said;"""), [["No set", False], ["From assembly Q5_K_M · c22019", True], ["Draft", True]],

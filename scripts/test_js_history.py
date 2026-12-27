@@ -59,7 +59,6 @@ const calls = () => globalThis.__fetchCalls.map((c) => c.path);
 const ROW = (over = {}, item = {}) => ({ time: 1_700_000_070, event: "finished", item: { route: "hotel", client: "10.0.0.7", startedAt: 1_700_000_070, status: 200, durationMs: 2500, upstreamType: "llama", request: { model: "gpt-5.6-terra-extended-long-name" }, stream: { usage: { prompt_tokens: 100, completion_tokens: 50 } }, ...item }, ...over });
 const ROWS = () => [ROW({}, { rescued: { hops: 0, trail: [] } }), ROW({}, { route: "scout", client: "10.0.0.8", status: 502, error: "boom", upstreamType: "cloud", durationMs: 90, stream: null }), ROW({}, { route: "saved", upstreamType: "cloud", rescued: { hops: 1, trail: [{ from: "mm:3f9a02b1c4d5", status: 400 }] }, durationMs: 65000 })];
 const reqUrl = () => "/api/agent-proxy-logs?limit=500&event=finished%2Cblocked" + (m.historyCurrentDate ? "&date=" + m.historyCurrentDate : "");
-const evUrl = () => "/api/agent-proxy-logs?limit=500" + (m.historyCurrentDate ? "&date=" + m.historyCurrentDate : "");
 const load = async (rows, extra = {}) => { globalThis.__fetchReply[reqUrl()] = { rows, dates: [m.historyCurrentDate || "2026-09-05"], date: m.historyCurrentDate || "2026-09-05", ...extra }; await m.loadRequestHistory(); };
 const setFilter = (id, value) => { F()[id].value = value; fire(id, id === "historyClientInput" ? "input" : "change"); };
 // Экспортные let модуля снаружи не присваиваются (живые привязки ESM только на чтение):
@@ -114,12 +113,8 @@ PINS = [
      '[2,1]', "статус: ok — 2xx, error — 4xx/5xx"),
     ("empty_states", '', 'await (async () => { await load([]); const a = wrap().innerHTML.includes("No requests found"); await load(ROWS()); setFilter("historyClientInput", "zzz"); const b = wrap().innerHTML.includes("No matching requests"); return [a, b, m._historyFilteredRows.length]; })()',
      '[true,true,0]', "пусто: «No requests found»; отфильтровано в ноль — «No matching requests», список для кликов пуст"),
-    ("render_without_wrap", 'delete globalThis.__fields.historyTableWrap;', 'await (async () => { await m.loadRequestHistory(); m.renderHistoryTable(); m.renderHistoryEvents(); return calls().length; })()', '0', "negative: без обёртки — ни запроса, ни исключения"),
-    ("events_load_and_cache", 'globalThis.__fetchReply[evUrl()] = { rows: [ROW(), ROW({}, { status: 500 })], dates: [m.historyCurrentDate || "2026-09-05"], date: m.historyCurrentDate || "2026-09-05" };',
-     'await (async () => { await m.loadHistoryEvents(); const a = [calls().length, (wrap().innerHTML.match(/history-event-row/g) || []).length, (wrap().innerHTML.match(/history-event-row failed/g) || []).length]; await m.loadHistoryEvents(); return [...a, calls().length, m.historyEventDateLoaded === m.historyCurrentDate]; })()',
-     '[1,2,1,1,true]', "события: запрос без event; строка с ошибкой помечена; повторная загрузка той же даты — из кэша"),
-    ("events_empty", '', '(() => { m.historyEventRows.length = 0; m.renderHistoryEvents(); return wrap().innerHTML; })()', '"<div class=\\"history-loading\\">No events found</div>"', "negative: без событий — подсказка"),
-    ("detail_full_sections", '', '(h => [h.includes("Upstream error body"), h.includes("&quot;code&quot;: 400"), h.includes("model: gpt"), h.includes("<td>2500 ms</td>"), h.includes("waited: 800 m"), h.includes("<details"), h.includes("Raw JSON")])(m.renderHistoryDetailFull({ upstreamErrorBody: "{\\"code\\":400}", cloudMeta: { model: "gpt" }, item: { durationMs: 2500, queue: { queuedMs: 800 } } }))',
+    ("render_without_wrap", 'delete globalThis.__fields.historyTableWrap;', 'await (async () => { await m.loadRequestHistory(); m.renderHistoryTable(); return calls().length; })()', '0', "negative: без обёртки — ни запроса, ни исключения"),
+    ("detail_full_sections", '', '(h => [h.includes("Upstream error body"), h.includes("&quot;code&quot;: 400"), h.includes("model: gpt"), h.includes("<td>2500\u00a0ms</td>"), h.includes("waited: 800\u00a0m"), h.includes("<details"), h.includes("Raw JSON")])(m.renderHistoryDetailFull({ upstreamErrorBody: "{\\"code\\":400}", cloudMeta: { model: "gpt" }, item: { durationMs: 2500, queue: { queuedMs: 800 } } }))',
      '[true,true,true,true,true,false,true]', "детали: секции как в логе, но Raw JSON всегда раскрыт (без details)"),
     ("detail_error_without_body", '', '(h => [h.includes("log-detail-value\\">boom"), h.includes("Upstream error body")])(m.renderHistoryDetailFull({ item: { error: "boom" } }))', '[true,false]', "ошибка без тела апстрима — отдельной строкой"),
     # 2026-11-04: the Stream section is what the journal has to say about a stream; a line past 1 MiB was counted and not read,
@@ -128,10 +123,10 @@ PINS = [
      '(h => [h.includes("log-detail-label\\">Stream"), h.includes("log-detail-key\\">Events</td>"), h.includes("log-detail-key\\">Text chars</td>"), h.includes("log-detail-key\\">Finish</td>"), h.includes("log-detail-key\\">Tokens</td>")])(m.renderHistoryDetailFull({ item: { stream: { events: 4, deltaTextChars: 9, finishReasons: ["stop"], usage: { total_tokens: 20 } } } }))',
      '[true,true,true,true,true]', "секция Stream: события, буквы, причина окончания, токены"),
     ("detail_past_cap_named_when_there_is_one", '',
-     '(h => [h.includes("log-detail-label\\">Stream"), h.includes("lines not read (past 1 MiB)"), h.includes("<td>2</td>")])(m.renderHistoryDetailFull({ item: { stream: { events: 0, deltaTextChars: 0, finishReasons: [], usage: {}, done: false, linesPastCap: 2 } } }))',
+     '(h => [h.includes("log-detail-label\\">Stream"), h.includes("lines not read (past 1\u00a0MiB)"), h.includes("<td>2</td>")])(m.renderHistoryDetailFull({ item: { stream: { events: 0, deltaTextChars: 0, finishReasons: [], usage: {}, done: false, linesPastCap: 2 } } }))',
      '[true,true,true]', "negative: поток, прочитанный только кусками (событий ноль), всё равно показывает секцию и число строк, которые не прочитались"),
     ("detail_no_past_cap_row_when_nothing_was_missed", '',
-     '(h => [h.includes("log-detail-key\\">Events</td>"), h.includes("lines not read (past 1 MiB)"), h.includes("<td>2</td>")])(m.renderHistoryDetailFull({ item: { stream: { events: 3, deltaTextChars: 5, finishReasons: [], usage: {}, done: true, linesPastCap: 0 } } }))',
+     '(h => [h.includes("log-detail-key\\">Events</td>"), h.includes("lines not read (past 1\u00a0MiB)"), h.includes("<td>2</td>")])(m.renderHistoryDetailFull({ item: { stream: { events: 3, deltaTextChars: 5, finishReasons: [], usage: {}, done: true, linesPastCap: 0 } } }))',
      '[true,false,false]', "отсутствие называется: Stream, прочитанный целиком, молчит о пределе — строки нет, когда нечего назвать"),
     ("popup_created_and_bound", '', '(() => { m.openHistoryDetailPopup(ROW()); const p = F().historyDetailPanel; return [!!p, p.innerHTML.includes("history-detail-popup-title"), p.innerHTML.includes("hotel · :"), "hidden" in p.attrs, p.className]; })()',
      '[true,true,false,false,"history-detail-overlay"]', "попап деталей создан, заголовок — сводка строки, показан"),

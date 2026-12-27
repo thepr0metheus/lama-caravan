@@ -86,7 +86,7 @@ PINS = [
     ("scheduled_nobody", "", "strip_of({ ...middle, state: 'scheduled', done: 0, skipped: 0, left: { people: 0, seconds: 0 } })[0]", '"Scheduled for 02:00 · Nobody to ask Stop"',
      "one whose chosen participants are all hidden by now has its tasks, and nobody to give them to"),
     ("resuming", "const back = { ...middle, resuming: true };", "[strip_of(back), strip_of(back, { admin: false }), strip_of({ ...back, state: 'stopping' })[0]]",
-     '[["Caravan was updated. The check will go on in a moment. Stop", ["halt 4"], "13 of 60"], ["Caravan was updated. The check will go on in a moment.", [], "13 of 60"], "Stopping…"]',
+     '[["The caravan was updated. The check will go on in a moment. Stop", ["halt 4"], "13 of 60"], ["The caravan was updated. The check will go on in a moment.", [], "13 of 60"], "Stopping…"]',
      "after an update the check waits for the first word of its machine, says so, and keeps its place in the strip (#790)"),
     ("running", "", "strip_of(middle)", '["Checking Amber Arithmetic, task 3 of 11 · 14 of 60 in all · about 35 min left Stop", ["halt 4"], "13 of 60"]',
      "a check at work names the model, the category, the task in it, how many in all and the time that is left"),
@@ -118,7 +118,7 @@ PINS = [
      "made.held()[0].value", '"code"', "a category above the sticky bar cannot keep the visible one in place"),
     ("over_gone", "", "over('done', { skipped: 2, done: 9 })", '["Check complete · 9 of 11", [], "no strip"]', "tasks passed over with nobody left to name them for keep it too"),
     ("over_error", "", "[over('done', { error: 'hand' })[0].replace(t('nomHandStop'), 'BY HAND'), over('failed', { error: 'worker', done: 0 })[0], over('restarted', { done: 3 })[0]]",
-     '["Check complete · 11 of 11 BY HAND", "Check interrupted by an error · 0 of 11 Could not start the check", "Caravan restarted. The check stopped and completed marks were saved. · 3 of 11"]',
+     '["Check complete · 11 of 11 BY HAND", "Check interrupted by an error · 0 of 11 Could not start the check", "The caravan restarted. The check stopped and completed marks were saved. · 3 of 11"]',
      "an error and a restart of the caravan are always told"),
     ("viewer", "", "[strip_of(middle, { admin: false }), page({ status: middle, admin: false }).rows.check.bar().includes('nm-night')]",
      '[["Checking Amber Arithmetic, task 3 of 11 · 14 of 60 in all · about 35 min left", [], "13 of 60"], false]', "a viewer sees the bar and none of its buttons"),
@@ -163,7 +163,7 @@ PINS = [
      '["0", "1", "2", "1", "4", "4", "4"]', "the order is made once, as the window opens: no press moves a row under the hand"),
     ("time", "const made = await opened('checkCategory', 'count', { open: 'count' }); const said = (...who) => { made.editor.part.who = new Set(who); made.editor.part.update(); return estimate(made).split('.')[0]; };",
      "[said('amber'), said('birch'), said('amber', 'birch'), said('cedar'), said()]",
-     '["1 participant × 2 tasks, about 2 min", "1 participant × 2 tasks, about 1 min", "2 participants × 2 tasks, about 2 min", "1 participant × 2 tasks, about 2 min", "Select participants and tasks"]',
+     '["1 participant × 2 tasks, about 2\u00a0min", "1 participant × 2 tasks, about 1\u00a0min", "2 participants × 2 tasks, about 2\u00a0min", "1 participant × 2 tasks, about 2\u00a0min", "Select participants and tasks"]',
      "the window counts a start where one was measured, and each task with its pause, by the numbers of the controller"),
     # The way to it.
     ("password", "let go; const made = page({ ready: () => new Promise((done) => { go = done; }) }); made.open = 'count'; const way = made.press('checkPerson', 'cedar');"

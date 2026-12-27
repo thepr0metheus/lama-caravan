@@ -9,6 +9,7 @@ import { t } from "./i18n.js";
 import { LastCopy } from "./last-copy.js";
 import { LibraryFolder } from "./library-folder.js";
 import { topology, ui } from "./state.js";
+import { Units } from "./units.js";
 import { api, escapeHtml, fmtGb, fmtSpace, toast } from "./utils.js";
 export class ModelCacheLine {
   static KEEPS = [1, 2, 3, 4, 5];
@@ -48,7 +49,7 @@ export class ModelCacheLine {
       && Number.isSafeInteger(row.bytes) && row.bytes >= 0 && this.counts.get(row.name) === 1;
   }
 
-  size(bytes) { return this.shared ? RackGauge.folderSize(bytes) : fmtGb(bytes ?? 0, this.machine ? MachineSize.unit : "GB"); }
+  size(bytes) { return this.shared ? RackGauge.folderSize(bytes) : fmtGb(bytes ?? 0, this.machine ? MachineSize.unit : Units.word("GB")); }
 
   get drawn() { return this.facts !== null; }
 

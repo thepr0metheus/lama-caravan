@@ -13,8 +13,8 @@ export class HfFormat {
   static bytes(b) {
     const v = Number(b) || 0;
     if (!v) return "—";
-    if (v >= 1073741824) return `${(v / 1073741824).toFixed(1)} GB`;
-    return `${Math.max(1, Math.round(v / 1048576))} MB`;
+    if (v >= 1073741824) return hfT("unitGB", { n: (v / 1073741824).toFixed(1) });
+    return hfT("unitMB", { n: Math.max(1, Math.round(v / 1048576)) });
   }
 
   static gib(b, digits = 1) {

@@ -263,7 +263,7 @@ def main():
     check([d["state"] for d in dr["noLayers"]] == ["cards", "unknown"],
           "заголовок слоёв не говорит: 999 — все (это и есть «все» сборщика); negative: 500 — не известно")
     check(dr["experts"]["place"] == {"cardsGb": 0.5, "ramGb": 1, "known": True, "why": ""} and dr["experts"]["state"] == "split"
-          and dr["experts"]["said"] == {"key": "draftExpertsInRam", "args": {"cards": "0.50 GB", "ram": "1.00 GB"}},
+          and dr["experts"]["said"] == {"key": "draftExpertsInRam", "args": {"cards": "0.50\u00a0GB", "ram": "1.00\u00a0GB"}},
           "CPU_MOE_DRAFT у MoE-черновика — его эксперты (1 ГиБ) в RAM, остальное (0.5) на картах")
     check(dr["expertsInRam"]["state"] == "ram" and dr["expertsInRam"]["place"]["ramGb"] == 1.5,
           "эксперты в RAM при 0 слоях на картах — весь черновик в RAM")

@@ -68,6 +68,6 @@ export class QuantSaid {
 
   /** All of it in one line: the hover of the bar and what a screen reader calls it. */
   get line() {
-    return [this.name, this.size, this.bits && t("quantCardBits", { avg: this.bits }), this.grade || t("quantNoGrade"), this.where, this.entry.foreign, this.entry.file.name].filter(Boolean).join(" · ");
+    return [this.name, this.size, this.bits && t("quantCardBits", { avg: this.entry.avg ?? this.entry.bits }), this.grade || t("quantNoGrade"), this.where, this.entry.foreign, this.entry.file.name].filter(Boolean).join(" · ");
   }
 }

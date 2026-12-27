@@ -32,15 +32,6 @@ impl Daytime {
         }
         Ok(format!("{hour:02}:{minute:02}"))
     }
-
-    /// "HH:MM" as minutes since midnight.
-    pub fn minutes_of_day(value: &str) -> Result<i64, AppError> {
-        let clean = Self::of_text(Coerce::strip(value))?;
-        let number = |text: &str| text.parse::<i64>().map_err(|_| AppError::new(format!("time out of range: {clean}")));
-        let (hour, minute) =
-            clean.split_once(':').ok_or_else(|| AppError::new(format!("time must look like HH:MM, got: {clean}")))?;
-        Ok(number(hour)? * 60 + number(minute)?)
-    }
 }
 
 #[cfg(not(feature = "half_two"))]
@@ -56,6 +47,5 @@ mod tests {
         assert_eq!(Daytime::hhmm(Some(&json!("")), "03:00").unwrap(), "03:00");
         assert_eq!(Daytime::hhmm(Some(&json!("24:00")), "03:00").unwrap_err().message, "time out of range: 24:00");
         assert_eq!(Daytime::hhmm(Some(&json!("noon")), "03:00").unwrap_err().message, "time must look like HH:MM, got: noon");
-        assert_eq!(Daytime::minutes_of_day("01:30").unwrap(), 90);
     }
 }

@@ -85,9 +85,9 @@ if run.returncode != 0:
 got = json.loads(run.stdout.strip().splitlines()[-1])
 
 HEAD = '<div class="mdl-card" data-t="models-place-card" data-t-id="local"><div class="mdl-card-h"><span aria-hidden="true">⟦home⟧</span><span class="nm">This controller&#39;s disk</span>'
-check(got["card_ok"] == HEAD + '</div><div class="mdl-free"><b>120 GB</b><span>free of 1.8 TB</span></div><span class="mdl-store-bar" aria-hidden="true"><i style="width:93%"></i></span><div class="mdl-full">93% full</div></div>',
+check(got["card_ok"] == HEAD + '</div><div class="mdl-free"><b>120\u00a0GB</b><span>free of 1.8\u00a0TB</span></div><span class="mdl-store-bar" aria-hidden="true"><i style="width:93%"></i></span><div class="mdl-full">93% full</div></div>',
       f"здоровый диск: имя, свободно и всего, полоса и процент заполнения; состояния нет — слово не печатаем (получено {got['card_ok'][:120]!r})")
-check(got["card_low"] == HEAD + '<span class="mdl-store-state warn">low on space</span></div><div class="mdl-free"><b>49.0 GB</b><span>free of 1.8 TB</span></div><span class="mdl-store-bar low" aria-hidden="true"><i style="width:97%"></i></span><div class="mdl-full">97% full</div></div>',
+check(got["card_low"] == HEAD + '<span class="mdl-store-state warn">low on space</span></div><div class="mdl-free"><b>49.0\u00a0GB</b><span>free of 1.8\u00a0TB</span></div><span class="mdl-store-bar low" aria-hidden="true"><i style="width:97%"></i></span><div class="mdl-full">97% full</div></div>',
       "low-space: янтарное слово состояния и янтарная полоса — вердикт сервера, не клиента")
 check(got["card_missing"] == HEAD + '<span class="mdl-store-state bad" title="gone">folder not found</span></div></div>',
       "negative: не измерено — цифр нет, даже если числа пришли; причина в подсказке слова")
@@ -98,7 +98,7 @@ check('<span aria-hidden="true">⟦library⟧</span><span class="nm">shelf &lt;b
 check('<span class="nm">lib-b</span>' in got["card_unnamed"], "negative: библиотека без имени — её id, не пустота")
 check(got["used"] == [93, 97, None, None, 100],
       f"полнота в процентах: 93 и 97; не измерено и нулевой всего — null, не 0; пусто свободно — 100 (получено {got['used']})")
-check(got["open"].endswith('<button class="mdl-open">Open ⟦forward⟧</button></div><div class="mdl-free"><b>120 GB</b><span>free of 1.8 TB</span></div><span class="mdl-store-bar" aria-hidden="true"><i style="width:93%"></i></span><div class="mdl-full">93% full</div></div>') and "mdl-open" not in got["card_ok"],
+check(got["open"].endswith('<button class="mdl-open">Open ⟦forward⟧</button></div><div class="mdl-free"><b>120\u00a0GB</b><span>free of 1.8\u00a0TB</span></div><span class="mdl-store-bar" aria-hidden="true"><i style="width:93%"></i></span><div class="mdl-full">93% full</div></div>') and "mdl-open" not in got["card_ok"],
       "вход в место — только где есть список мест (/models); /hf рисует без кнопки")
 check(got["same_room"] and got["same_room_low"],
       "одна диск — один блок: комната, полоса и процент /models (общий словарь) и /hf (своя таблица) совпадают дословно")

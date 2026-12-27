@@ -91,10 +91,10 @@ const reset = () => {};
 PINS = [
     # ── the words of a time (run-time.js) ──
     ("lasted", "", "await say('ru', () => [-5, 0, 59, 60, 59 * MIN + 59, HOUR, 4 * HOUR + 3 * MIN, DAY - 1, DAY, DAY + 59 * MIN, 3 * DAY + 16 * HOUR].map(RunTime.lasted))",
-     '["меньше минуты","меньше минуты","меньше минуты","1 мин","59 мин","1 ч","4 ч 3 мин","23 ч 59 мин","1 дн.","1 дн.","3 дн. 16 ч"]',
+     '["меньше минуты","меньше минуты","меньше минуты","1\u00a0мин","59\u00a0мин","1\u00a0ч","4\u00a0ч 3\u00a0мин","23\u00a0ч 59\u00a0мин","1\u00a0дн.","1\u00a0дн.","3\u00a0дн. 16\u00a0ч"]',
      "два старших числа длительности: первая минута — словами, ровный час и ровные сутки без нуля; negative: отрицательной длительности нет"),
     ("running", "", "await say('ru', (w) => [w.running(at(18, 10)), w.running(NOW - 20), w.running(at(6, 6, 58, 21)), w.running(NOW - DAY), w.running(NOW - DAY + 1), w.running(at(10, 0, 0, 30, 12, 2025))])",
-     '["с 18:10 · 4 ч 3 мин","с 22:13 · меньше минуты","с 21 дек. · 3 дн. 16 ч","с 23 дек. · 1 дн.","с 22:13 · 23 ч 59 мин","с 30 дек. 2025 г. · 359 дн. 12 ч"]',
+     '["с 18:10 · 4\u00a0ч 3\u00a0мин","с 22:13 · меньше минуты","с 21 дек. · 3\u00a0дн. 16\u00a0ч","с 23 дек. · 1\u00a0дн.","с 22:13 · 23\u00a0ч 59\u00a0мин","с 30 дек. 2025 г. · 359\u00a0дн. 12\u00a0ч"]',
      "работающая: час начала и длительность; от суток — день начала, с годом, если год другой"),
     ("last", "", """await say('ru', (w) => [w.last(at(18, 9), at(18, 10)), w.last(at(23, 55, 0, 23), at(0, 10)), w.last(at(9, 0, 0, 21), at(9, 0, 0, 24)), w.last(at(18, 9, 3), at(18, 9, 50)),
          w.last(null, at(6, 28)), w.last(at(9, 0, 0, 30, 12, 2025), at(9, 5, 0, 30, 12, 2025)), w.last(at(9, 0, 0, 30, 12, 2025), at(9, 0, 0, 3, 1)), w.last(at(6, 0, 0, 23), at(5, 59, 59)), w.last(at(6, 0, 0, 23), at(6, 0))].map(plain))""",
@@ -106,7 +106,7 @@ PINS = [
          "de":["seit 18:10 · 4 Std. 3 Min.","seit 21. Dez. · 3 T. 16 Std.","24. Dez. · 18:09–18:10","21.–24. Dez.","Läuft seit 24. Dezember 2026 um 18:10","Lief zuletzt 24. Dezember 2026, 18:09–18:10 Uhr, 1 Min."],
          "es":["desde 18:10 · 4 h 3 min","desde 21 dic · 3 d 16 h","24 dic · 18:09–18:10","21–24 dic","En ejecución desde 24 de diciembre de 2026 a las 18:10","Última ejecución: 24 de diciembre de 2026, 18:09–18:10, 1 min"],
          "zh":["18:10 起 · 4 小时 3 分钟","12月21日 起 · 3 天 16 小时","12月24日 · 18:09–18:10","12/21 – 12/24","自 2026年12月24日 18:10 起运行","上次运行：2026/12/24 18:09–18:10，1 分钟"],
-         "ar":["منذ 06:10 م · 4 س 3 د","منذ 21 ديسمبر · 3 ي 16 س","24 ديسمبر · 06:09–06:10 م","21–24 ديسمبر","تعمل منذ 24 ديسمبر 2026 في 6:10 م","آخر تشغيل 24 ديسمبر 2026، 6:09–6:10 م، 1 د"]}""",
+         "ar":["منذ 06:10 م · 4 س 3 د","منذ 21 ديسمبر · 3 ي 16 س","24 ديسمبر · 06:09–06:10 م","21–24 ديسمبر","يعمل منذ 24 ديسمبر 2026 في 6:10 م","آخر تشغيل 24 ديسمبر 2026، 6:09–6:10 م، 1 د"]}""",
      "шесть языков: порядок и знаки своего языка; половина суток, общая для двух часов, написана один раз, в конце; подсказка — полные день и часы"),
     ("zones", "", "[times('en', NOW, 'Asia/Tokyo').last(at(18, 9), at(18, 10)), times('en').last(at(11, 58), at(12, 3)), times('en').last(at(23, 55, 0, 23), at(0, 10)), times('en').last(at(18, 9, 3), at(18, 9, 50))]",
      '["Dec 25 · 03:09–03:10 AM","Dec 24 · 11:58 AM–12:03 PM","Dec 24 · 11:55 PM–12:10 AM","Dec 24 · 06:09 PM"]',
@@ -160,31 +160,31 @@ PINS = [
          return [of(), of({ runs: [] }), of({ runs: [ran("c1", at(1, 0, 0, 20), null)] }), of({ gaps: [gap] }), of({}, silent), of({ gaps: [gap] }, silent), of({ runs: [], gaps: [gap] }),
            of({ since: at(17, 30) }), of({ since: at(17, 30), runs: [ran("c1", at(1, 0, 0, 20), null)] }), of({ since: at(17, 30) }, silent), of({ failed: true, since: NOW - 5, runs: [] }),
            stripOf(new RunDay({}, HERE, NOW)).sum(), stripOf(new RunDay({ error: "x" }, HERE, NOW)).sum()]; })()""",
-     '["3 starts in 24 h","no change in 24 h","no change in 24 h","3 starts, no data for 40 min","3 starts, no data for 12 min","3 starts, no data for 52 min","no change, no data for 40 min","2 starts since 05:30 PM","no change since 05:30 PM","2 starts since 05:30 PM, no data for 12 min","The journal of runs could not be read","Reading the journal of runs…","The journal of runs could not be read"]',
+     '["3 starts in 24\u00a0h","no change in 24\u00a0h","no change in 24\u00a0h","3 starts, no data for 40\u00a0min","3 starts, no data for 12\u00a0min","3 starts, no data for 52\u00a0min","no change, no data for 40\u00a0min","2 starts since 05:30 PM","no change since 05:30 PM","2 starts since 05:30 PM, no data for 12\u00a0min","The journal of runs could not be read","Reading the journal of runs…","The journal of runs could not be read"]',
      "итог под полосой: сколько запусков началось за сутки; без данных сколько-то — рядом с числом, и слов «за сутки» тогда нет; первый день — с какого часа; не прочитан и читается — разные слова; "
      "negative: работающая с позавчера — не запуск этих суток"),
     ("sum_ru", "", """await say("ru", (w) => { const of = (over, node = HERE) => stripOf(dayOf(over, node), GROUP, { times: w }).sum(), many = (n) => Array.from({ length: n }, (_, i) => ran("c1", at(1, 0) + i * 60, at(1, 0) + i * 60 + 30));
          return [of({ runs: many(63) }), of({ runs: many(1) }), of({ runs: [] }), of({ runs: many(63) }, { ...HERE, lastSeen: at(22, 1), online: false }), of({ since: at(17, 30) })]; })""",
-     '["за сутки 63 запуска","за сутки 1 запуск","за сутки смен не было","63 запуска, 12 мин без данных","с 17:30 — 2 запуска"]',
+     '["за сутки 63 запуска","за сутки 1 запуск","за сутки смен не было","63 запуска, 12\u00a0мин без данных","с 17:30 — 2 запуска"]',
      "слова заметки 23796, пункты 7, 10 и 12"),
     ("a_run_through_a_silence", "", """[stripOf(dayOf({ runs: [ran("c1", at(8, 0), at(18, 0))], gaps: [{ from: at(12, 0), to: at(12, 40), silent: "machine" }, { from: at(17, 50), to: at(18, 20), silent: "machine" }] })),
          stripOf(dayOf({ runs: [ran("c1", at(8, 0), at(18, 0)), ran("c2", at(9, 0), at(11, 0))], gaps: [{ from: at(12, 0), to: at(12, 40), silent: "caravan" }] })), stripOf(dayOf({ since: at(17, 30), runs: [ran("c1", at(1, 0, 0, 20), null)] }))]
          .map((strip) => [strip.gaps.map((gap) => [gap.why, clock(gap.start), clock(gap.end)]), strip.sum()])""",
-     '[[[["machine","18:00:00","18:20:00"]],"1 start, no data for 20 min"],[[["caravan","12:00:00","12:40:00"]],"2 starts, no data for 40 min"],[[],"no change since 05:30 PM"]]',
+     '[[[["machine","18:00:00","18:20:00"]],"1 start, no data for 20\u00a0min"],[[["caravan","12:00:00","12:40:00"]],"2 starts, no data for 40\u00a0min"],[[],"no change since 05:30 PM"]]',
      "тот же запуск до молчания и после него не прерван: штриховка только там, где его нет; один из двух сразу занял половину высоты — на другой молчание видно; работает с позавчера — её отрезок полный и до начала записи, а под полосой всё равно «с 17:30»: "
      "кто работал рядом с ней раньше, никто не записал"),
     ("a_short_silence", "", """[at(12, 1, 35), at(12, 0, 7)].map((to) => stripOf(dayOf({ runs: [ran("c1", at(8, 0), at(12, 0))], gaps: [{ from: at(12, 0), to, silent: "caravan" }] })))
          .map((strip) => [strip.gaps.map((gap) => [gap.why, clock(gap.start), clock(gap.end)]), strip.sum(), strip.say(strip.marks[1])])""",
-     '[[[["caravan","12:00:00","12:01:35"]],"1 start, no data for 1 min","12:00–12:01 PM · Caravan was not running"],[[["caravan","12:00:00","12:00:07"]],"1 start, no data for under a minute","12:00 PM · Caravan was not running"]]',
+     '[[[["caravan","12:00:00","12:01:35"]],"1 start, no data for 1\u00a0min","12:00–12:01 PM · the caravan was not running"],[[["caravan","12:00:00","12:00:07"]],"1 start, no data for under a minute","12:00 PM · the caravan was not running"]]',
      "сколько бы ни длилось время без данных, оно заштриховано и названо: Караван не записал 95 с, а отчёт машины говорит 180 с"),
     ("marks_said", "", """(() => { const strip = (over, node, said) => said_(stripOf(dayOf(over, node, said))), said_ = (one) => one.marks.map((mark) => one.say(mark));
          const silent = { ...HERE, lastSeen: at(22, 1), online: false };
          return [strip(), strip({ since: at(17, 30), gaps: [{ from: at(19, 0), to: at(19, 40), silent: "machine" }, { from: at(20, 0), to: at(20, 40), silent: "caravan" }], runs: [ran("c2", null, at(18, 0))] }), strip({}, silent), strip({ runs: [ran("c2", null, null)] }, { ...silent, online: true }),
            strip({ runs: [] }, HERE, { error: "x", at: at(22, 0) })]; })()""",
-     '[["Sierra-9B · 08:10 AM–06:08 PM · 9 h 58 min","Tango-4B · 06:09–06:10 PM · 1 min","Sierra-9B · since 06:10 PM · 4 h 3 min"],'
-     '["before 05:30 PM · no records","Tango-4B · 06:00 PM","07:00–07:40 PM · the machine was silent","08:00–08:40 PM · Caravan was not running"],'
-     '["Sierra-9B · 08:10 AM–06:08 PM · 9 h 58 min","Tango-4B · 06:09–06:10 PM · 1 min","Sierra-9B · since 06:10 PM, last report at 10:01 PM","since 10:01 PM · the machine does not answer"],'
-     '["Tango-4B","since 10:01 PM · Caravan does not answer"],["The journal of runs could not be read"]]',
+     '[["Sierra-9B · 08:10 AM–06:08 PM · 9\u00a0h 58\u00a0min","Tango-4B · 06:09–06:10 PM · 1\u00a0min","Sierra-9B · since 06:10 PM · 4\u00a0h 3\u00a0min"],'
+     '["before 05:30 PM · no records","Tango-4B · 06:00 PM","07:00–07:40 PM · the machine was silent","08:00–08:40 PM · the caravan was not running"],'
+     '["Sierra-9B · 08:10 AM–06:08 PM · 9\u00a0h 58\u00a0min","Tango-4B · 06:09–06:10 PM · 1\u00a0min","Sierra-9B · since 06:10 PM, last report at 10:01 PM","since 10:01 PM · the machine does not answer"],'
+     '["Tango-4B","since 10:01 PM · the caravan does not answer"],["The journal of runs could not be read"]]',
      "под мышью: имя, часы и длительность; у идущей — с какого часа, при молчании — и час последнего отчёта; у штриховки — причина; negative: начала не слышали — длительности нет"),
 
     # ── what is lit ──
@@ -192,8 +192,8 @@ PINS = [
          const lit = (light) => { const one = strip.lit(light); return one && [one.words, [...(one.runs || [])].map((run) => clock(run.start)), one.gap?.why ?? "", strip.marks.indexOf(one.mark)]; };
          const key = (n) => ({ group: "g1", key: strip.marks[n].key });
          return [lit(null), lit({ cell: "c1" }), lit({ cell: "c2" }), lit({ cell: "c9" }), lit(key(0)), lit(key(2)), lit(key(3)), lit({ group: "g2", key: strip.marks[2].key }), lit({ group: "g1", key: "run c1 1 1" })]; })()""",
-     '[null,["Sierra-9B · 2 starts · 14 h 1 min",["08:10:00","18:10:00"],"",-1],["Tango-4B · 2 starts",["02:00:00","18:09:00"],"",-1],null,'
-     '["Whiskey-7B · 01:00–01:30 AM · 30 min",["01:00:00"],"",0],["Sierra-9B · 08:10 AM–06:08 PM · 9 h 58 min",["08:10:00","18:10:00"],"",2],["Tango-4B · 06:09–06:10 PM · 1 min",["02:00:00","18:09:00"],"",3],null,null]',
+     '[null,["Sierra-9B · 2 starts · 14\u00a0h 1\u00a0min",["08:10:00","18:10:00"],"",-1],["Tango-4B · 2 starts",["02:00:00","18:09:00"],"",-1],null,'
+     '["Whiskey-7B · 01:00–01:30 AM · 30\u00a0min",["01:00:00"],"",0],["Sierra-9B · 08:10 AM–06:08 PM · 9\u00a0h 58\u00a0min",["08:10:00","18:10:00"],"",2],["Tango-4B · 06:09–06:10 PM · 1\u00a0min",["02:00:00","18:09:00"],"",3],null,null]',
      "строка сборки зажигает все её запуски и их сумму, отрезок — себя и остальные запуски своей сборки; negative: запуски под прежней моделью — не этой строки; начало одного неизвестно — суммы времени нет; чужая полоса и отрезок, которого нет, не горят"),
     ("a_gap_lit", "", """(() => { const strip = stripOf(dayOf({ gaps: [{ from: at(19, 0), to: at(19, 40), silent: "machine" }], runs: [ran("c1", at(8, 10), at(18, 8))] })), mark = strip.marks[1], one = strip.lit({ group: "g1", key: mark.key });
          return [one.words, one.gap === mark, one.runs === undefined, strip.parts(one).match(/class="[^"]*"/g)]; })()""",
@@ -224,12 +224,12 @@ PINS = [
          return [html.replace(/<div class="run-bar"[^>]*>/, "<BAR>"), html.match(/<div class="run-bar"([^>]*)>/)[1].trim()]; })()""",
      '["<div class=\\"run-strip\\" data-run-strip=\\"g1\\"><BAR><s data-run-gap=\\"before\\" style=\\"--at:0.000%;--wide:3.264%\\"></s><i data-run-of=\\"c1\\" class=\\"is-live\\" style=\\"--at:50.000%;--wide:50.000%;--row:0;--rows:2\\"></i>'
      '<i data-run-of=\\"c2\\" style=\\"--at:75.000%;--wide:0.001%;--row:1;--rows:2\\"></i></div><div class=\\"run-line\\"><time>10:13 PM</time><b title=\\"2 starts since 11:00 PM\\"><span><bdi>2 starts since 11:00 PM</bdi></span></b><span>now</span></div></div>",'
-     '"role=\\"slider\\" tabindex=\\"0\\" data-t=\\"run-strip\\" data-t-id=\\"g1\\" aria-label=\\"Who ran on this GPU in the last 24 h\\" aria-valuemin=\\"1\\" aria-valuemax=\\"3\\" aria-valuenow=\\"3\\" aria-valuetext=\\"2 starts since 11:00 PM\\""]',
+     '"role=\\"slider\\" tabindex=\\"0\\" data-t=\\"run-strip\\" data-t-id=\\"g1\\" aria-label=\\"Who ran on this GPU in the last 24\u00a0h\\" aria-valuemin=\\"1\\" aria-valuemax=\\"3\\" aria-valuenow=\\"3\\" aria-valuetext=\\"2 starts since 11:00 PM\\""]',
      "разметка: места и ширина — доли суток, слева время сутки назад, справа «сейчас»; для чтеца — ползунок по отрезкам со словами"),
     ("name_gives_way", "", """(() => { const strip = stripOf(dayOf({ gaps: [{ from: at(5, 0), to: at(6, 0), silent: "machine" }] })), line = (light) => strip.line(strip.lit(light)); return [line(null), line({ group: "g1", key: strip.marks[0].key }),
          line({ group: "g1", key: strip.marks[2].key }), line({ cell: "c1" })]; })()""",
-     '[["3 starts, no data for 1 h","<span><bdi>3 starts, no data for 1 h</bdi></span>"],["05:00–06:00 AM · the machine was silent","<span><bdi>05:00–06:00 AM</bdi> · <bdi>the machine was silent</bdi></span>"],'
-     '["Tango-4B · 06:09–06:10 PM · 1 min","<bdi>Tango-4B</bdi><span> · <bdi>06:09–06:10 PM</bdi> · <bdi>1 min</bdi></span>"],["Sierra-9B · 2 starts · 14 h 1 min","<bdi>Sierra-9B</bdi><span> · <bdi>2 starts</bdi> · <bdi>14 h 1 min</bdi></span>"]]',
+     '[["3 starts, no data for 1\u00a0h","<span><bdi>3 starts, no data for 1\u00a0h</bdi></span>"],["05:00–06:00 AM · the machine was silent","<span><bdi>05:00–06:00 AM</bdi> · <bdi>the machine was silent</bdi></span>"],'
+     '["Tango-4B · 06:09–06:10 PM · 1\u00a0min","<bdi>Tango-4B</bdi><span> · <bdi>06:09–06:10 PM</bdi> · <bdi>1\u00a0min</bdi></span>"],["Sierra-9B · 2 starts · 14\u00a0h 1\u00a0min","<bdi>Sierra-9B</bdi><span> · <bdi>2 starts</bdi> · <bdi>14\u00a0h 1\u00a0min</bdi></span>"]]',
      "у имени под полосой своё место: в узком окне сокращается оно, а не часы после него; каждый факт читается в своём направлении; negative: у итога и у штриховки имени нет"),
     ("markup_escaped", "", """(() => { const strip = new RunStrip(dayOf({ runs: [ran('<i id="x">', at(1, 0), at(1, 5), { name: '<b>"n"</b>' })] }), { id: '"><u>', cards: [1], cells: [] }, { times: times() }), html = strip.html({ group: '"><u>', key: strip.marks[0].key });
          return [/<u>|<b>"|<i id/.test(html), html.includes("&lt;b&gt;&quot;n&quot;&lt;/b&gt;")]; })()""",
@@ -252,34 +252,34 @@ PINS = [
     ("asks_again", "", """await (async () => { const page = await read({ ask: (host, n) => (n === 2 ? Promise.reject(new Error("busy")) : Promise.resolve(answer({ revision: n < 2 ? "1-1" : "1-2" }))) }), seen = [];
          const now = async () => { const strip = page.draw(); await settle(); seen.push([page.asked.length, strip.sum(), page.strips.said.error]); };
          page.now = NOW + 60; page.node = { ...HERE, runsRevision: "1-2", lastSeen: NOW + 60 }; await now(); page.now = NOW + 120; await now(); page.ms = 1999; await now(); page.ms = 2000; await now(); await now(); return seen; })()""",
-     '[[2,"3 starts in 24 h","busy"],[2,"3 starts, no data for 2 min","busy"],[2,"3 starts, no data for 2 min","busy"],[3,"3 starts, no data for 2 min",""],[3,"3 starts in 24 h",""]]',
+     '[[2,"3 starts in 24\u00a0h","busy"],[2,"3 starts, no data for 2\u00a0min","busy"],[2,"3 starts, no data for 2\u00a0min","busy"],[3,"3 starts, no data for 2\u00a0min",""],[3,"3 starts in 24\u00a0h",""]]',
      "ответ не пришёл — прежний остаётся и верен до своей минуты, дальше штриховка; спрашиваю снова, но не чаще, чем велит шаг опроса; пришёл — штриховки нет"),
     ("asks_until_the_journal_is_read", "", """await (async () => { const unread = { failed: true, since: NOW - 5, runs: [ran("c1", at(18, 10), null)] }, seen = [];
          const page = pageOf({ ask: (host, n) => Promise.resolve(answer(n < 4 ? unread : {})) });
          const now = async (ms) => { Object.assign(page, { ms, now: NOW + ms / 1000, node: { ...HERE, lastSeen: NOW + ms / 1000 } }); page.draw(); await settle(); const strip = page.draw();
            seen.push([page.asked.length, strip.sum(), gapsOf(strip.day).map(([why, , , end]) => [why, end]), strip.runs.map((run) => run.cellId), strip.live.size]); };
          for (const ms of [0, 1999, 2000, 5999, 6000]) await now(ms); page.open = false; await now(300_000); page.open = true; await now(600_000); return seen; })()""",
-     '''[[1,"The journal of runs could not be read",[["unread","22:13:54"]],["c1"],1],[1,"The journal of runs could not be read",[["unread","22:13:55"]],["c1"],1],[2,"The journal of runs could not be read",[["unread","22:13:56"]],["c1"],1],[2,"The journal of runs could not be read",[["unread","22:13:59"]],["c1"],1],[3,"The journal of runs could not be read",[["unread","22:14:00"]],["c1"],1],[3,"The journal of runs could not be read",[["unread","22:18:54"]],["c1"],1],[4,"3 starts in 24 h",[],["c1","c2","c1"],1]]''',
+     '''[[1,"The journal of runs could not be read",[["unread","22:13:54"]],["c1"],1],[1,"The journal of runs could not be read",[["unread","22:13:55"]],["c1"],1],[2,"The journal of runs could not be read",[["unread","22:13:56"]],["c1"],1],[2,"The journal of runs could not be read",[["unread","22:13:59"]],["c1"],1],[3,"The journal of runs could not be read",[["unread","22:14:00"]],["c1"],1],[3,"The journal of runs could not be read",[["unread","22:18:54"]],["c1"],1],[4,"3 starts in 24\u00a0h",[],["c1","c2","c1"],1]]''',
      "журнал не прочитан, модели те же, номер тот же: это не ответ — спрашиваю снова через 2, 4, 8 с, пока ящик открыт; всё до «сейчас» под штриховкой, а запуск, который сервер слышал сам, виден; "
      "прочитан — штриховки нет; negative: при закрытом ящике вопроса нет"),
     ("another_machine", "", """await (async () => { let give; const page = pageOf({ ask: (host) => (host === "box" ? new Promise((done) => { give = done; }) : Promise.resolve(answer({ hostId: host, runs: [] }))) });
          page.draw(); page.node = { ...HERE, id: "other" }; const before = page.draw().sum(); give(answer()); await settle(); const late = page.draw().sum(); await settle(); const after = page.draw().sum();
          return [page.asked, before, late, after, page.strips.strip({ ...HERE, id: "" }, GROUP, buildOf).sum()]; })()""",
-     '[["box","other"],"Reading the journal of runs…","Reading the journal of runs…","no change in 24 h","Reading the journal of runs…"]',
+     '[["box","other"],"Reading the journal of runs…","Reading the journal of runs…","no change in 24\u00a0h","Reading the journal of runs…"]',
      "страница ушла на другую машину: ответ прежней не показан, спрошена новая; negative: у машины без номера не спрашиваю"),
     ("the_mouse", "", """await (async () => { const page = await read(), seen = [], now = (what) => seen.push([what, page.el.words(), page.el.lit()]);
          page.over(at(12, 0)); now("segment"); page.over(at(18, 9, 30)); now("another"); page.over(at(12, 0), { buttons: 1 }); now("a button is down"); page.row("c1"); now("row"); page.row("c9"); now("a row with no run"); page.away(); now("away");
          page.over(at(12, 0)); page.fire("mouseout", { relatedTarget: null }); now("out of the window"); page.over(at(12, 0)); page.fire("mouseout"); now("to another part"); page.draw(); now("drawn anew"); return seen; })()""",
-     '[["segment","Sierra-9B · 08:10 AM–06:08 PM · 9 h 58 min",2],["another","Tango-4B · 06:09–06:10 PM · 1 min",1],["a button is down","Tango-4B · 06:09–06:10 PM · 1 min",1],["row","Sierra-9B · 2 starts · 14 h 1 min",2],'
-     '["a row with no run","3 starts in 24 h",0],["away","3 starts in 24 h",0],["out of the window","3 starts in 24 h",0],["to another part","Sierra-9B · 08:10 AM–06:08 PM · 9 h 58 min",2],["drawn anew","Sierra-9B · 08:10 AM–06:08 PM · 9 h 58 min",2]]',
+     '[["segment","Sierra-9B · 08:10 AM–06:08 PM · 9\u00a0h 58\u00a0min",2],["another","Tango-4B · 06:09–06:10 PM · 1\u00a0min",1],["a button is down","Tango-4B · 06:09–06:10 PM · 1\u00a0min",1],["row","Sierra-9B · 2 starts · 14\u00a0h 1\u00a0min",2],'
+     '["a row with no run","3 starts in 24\u00a0h",0],["away","3 starts in 24\u00a0h",0],["out of the window","3 starts in 24\u00a0h",0],["to another part","Sierra-9B · 08:10 AM–06:08 PM · 9\u00a0h 58\u00a0min",2],["drawn anew","Sierra-9B · 08:10 AM–06:08 PM · 9\u00a0h 58\u00a0min",2]]',
      "мышь на отрезке и на строке меняет слова и свет, ушла — снова итог; перерисовка света не гасит; negative: пока мышь нажата, ничего не меняется; у сборки без запусков — итог"),
     ("the_keys", "", """await (async () => { const page = await read(), seen = [], now = (what) => seen.push([what, page.el.words(), page.el.attrs["aria-valuenow"]]), press = (key, over) => page.key(key, over).prevented;
          page.focus(); now("came"); const stopped = [press("ArrowLeft")]; now("left"); press("ArrowLeft"); press("ArrowLeft"); now("the first"); press("End"); now("end"); press("Home"); now("home"); press("ArrowRight"); now("right");
          stopped.push(press("ArrowLeft", { altKey: true }), press("Tab"), press("a")); now("not ours"); page.focus(false); now("left the strip"); page.focus(); now("came back");
          page.over(at(18, 30)); now("the mouse"); press("ArrowLeft"); now("the keys go on from it"); page.away(); now("the mouse is away"); return [seen, stopped]; })()""",
-     '[[["came","Sierra-9B · since 06:10 PM · 4 h 3 min","3"],["left","Tango-4B · 06:09–06:10 PM · 1 min","2"],["the first","Sierra-9B · 08:10 AM–06:08 PM · 9 h 58 min","1"],["end","Sierra-9B · since 06:10 PM · 4 h 3 min","3"],'
-     '["home","Sierra-9B · 08:10 AM–06:08 PM · 9 h 58 min","1"],["right","Tango-4B · 06:09–06:10 PM · 1 min","2"],["not ours","Tango-4B · 06:09–06:10 PM · 1 min","2"],["left the strip","3 starts in 24 h","3"],["came back","Tango-4B · 06:09–06:10 PM · 1 min","2"],'
-     '["the mouse","Sierra-9B · since 06:10 PM · 4 h 3 min","3"],["the keys go on from it","Tango-4B · 06:09–06:10 PM · 1 min","2"],["the mouse is away","Tango-4B · 06:09–06:10 PM · 1 min","2"]],[1,0,0,0]]',
+     '[[["came","Sierra-9B · since 06:10 PM · 4\u00a0h 3\u00a0min","3"],["left","Tango-4B · 06:09–06:10 PM · 1\u00a0min","2"],["the first","Sierra-9B · 08:10 AM–06:08 PM · 9\u00a0h 58\u00a0min","1"],["end","Sierra-9B · since 06:10 PM · 4\u00a0h 3\u00a0min","3"],'
+     '["home","Sierra-9B · 08:10 AM–06:08 PM · 9\u00a0h 58\u00a0min","1"],["right","Tango-4B · 06:09–06:10 PM · 1\u00a0min","2"],["not ours","Tango-4B · 06:09–06:10 PM · 1\u00a0min","2"],["left the strip","3 starts in 24\u00a0h","3"],["came back","Tango-4B · 06:09–06:10 PM · 1\u00a0min","2"],'
+     '["the mouse","Sierra-9B · since 06:10 PM · 4\u00a0h 3\u00a0min","3"],["the keys go on from it","Tango-4B · 06:09–06:10 PM · 1\u00a0min","2"],["the mouse is away","Tango-4B · 06:09–06:10 PM · 1\u00a0min","2"]],[1,0,0,0]]',
      "клавиатура приходит на последний отрезок, стрелки ходят по отрезкам, Home и End — к концам; ушла — итог, вернулась — на прежний; мышь и клавиши продолжают друг друга; negative: чужие клавиши и сочетания — странице"),
     ("writes_little", "", """await (async () => { const page = await read(), seen = []; const now = () => { const was = page.el.writes; page.draw(); seen.push(page.el.writes - was); };
          now(); page.now = at(22, 13, 59); now(); page.now = at(22, 14, 1); now(); now(); page.over(at(12, 0)); const lit = page.el.writes; page.over(at(12, 1)); page.over(at(13, 0)); seen.push(page.el.writes - lit); return seen; })()""",

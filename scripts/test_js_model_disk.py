@@ -5,7 +5,7 @@ The owner, 2026-11-03, looking at the old line on the machine's page: "make it p
 red until one is chosen — no start that needs it until then, with a hint where to choose it — and every folder either moved with its files, moved with them
 deleted, or removed (its files deleted, the cache back in its own folder, the SSD cache's row red again).
 
-Later that day: the engines' models stay in the SSD cache up to a limit he changes there (300 GiB unless he says); the row says to choose a fast disk and what the engines
+Later that day: the engines' models stay in the SSD cache up to a limit he changes there (300\u00a0GiB unless he says); the row says to choose a fast disk and what the engines
 write to it, warns when the disk spins and when it has less room than the limit leaves.
 
 Pinned, by value: for whom the block is drawn; the head (on or off, Clear only while the cache holds something, the switch); the disk as a bar, and no bar
@@ -166,7 +166,7 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
   pin(draw(FACTS).includes('data-live-diskbar') && draw(FACTS).includes('style="width: 50%"') && draw(FACTS).includes('style="width: 10%"'), "the bar is drawn in its shares");
   eq(ModelDisk.of(node({ ...FACTS, managedBytes: null })).meterParts().parts.map((p) => p.value), [600 * GB], "negative: the cache not measured — all the used space is other files, no share made up");
   pin(!draw({ ...FACTS, disk: null }).includes("data-live-diskbar"), "negative: a disk nobody measured has no bar — an empty one would read as a free disk");
-  pin(draw(FACTS).includes('data-live-cachefigures>holds 100 GiB · 400 GiB free of 1000 GiB</div>'), "the figures stand under the bar, patched in place");
+  pin(draw(FACTS).includes('data-live-cachefigures>holds 100\u00a0GiB · 400\u00a0GiB free of 1000\u00a0GiB</div>'), "the figures stand under the bar, patched in place");
 }
 
 // ── the cache's folder ──
@@ -176,7 +176,7 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
   pin(html.includes('data-t="node-cache-dir-change" data-t-id="h1" data-cache-dir="h1"'), "Change… is found by the hook the card's line has");
   pin(!html.includes("data-cache-dir-remove"), "negative: a folder nobody chose cannot be removed — there is nothing to go back to");
   const chosen = draw({ ...FACTS, dir: "/mnt/hdd/cache", dirChosen: true });
-  pin(chosen.includes('data-t="node-cache-dir-remove" data-t-id="h1" data-cache-dir-remove="h1"') && chosen.includes('title="Back to /home/u/llama-model-cache: what Caravan downloaded into this folder is deleted"'),
+  pin(chosen.includes('data-t="node-cache-dir-remove" data-t-id="h1" data-cache-dir-remove="h1"') && chosen.includes('title="Back to /home/u/llama-model-cache: what the caravan downloaded into this folder is deleted"'),
       "a chosen folder has its ⟦close⟧, and its tip names where the cache goes back to and what goes");
   pin(draw({ ...FACTS, budgetBytes: 2 * GB }).includes('data-cache-budget="h1"') && draw({ keep: 3, managedBytes: 0 }).includes('data-cache-keep="h1"'),
       "the rule: the budget's box where the scout keeps one, the box of the last N where it does not");
@@ -203,16 +203,16 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
       "none chosen: the moment of choosing says what to choose — a fast disk");
   const set = draw({ ...FACTS, work: { dir: "/mnt/nvme/ssd-cache", chosen: true, bytes: 2.3 * GB } });
   pin(!row(set, "node-cache-work").includes("mdisk-row--bad") && row(set, "node-cache-work").includes('data-t-state="chosen"')
-      && set.includes("Engines&#39; SSD cache · <span data-live-workbytes>used 2.30 GiB</span>") && set.includes('<code class="mdisk-path" dir="ltr">/mnt/nvme/ssd-cache</code>')
+      && set.includes("Engines&#39; SSD cache · <span data-live-workbytes>used 2.30\u00a0GiB</span>") && set.includes('<code class="mdisk-path" dir="ltr">/mnt/nvme/ssd-cache</code>')
       && set.includes('data-cache-work-remove="h1"'), "chosen: its path whole, what lies there, Change… and ⟦close⟧");
   pin(!draw({ ...FACTS, work: { dir: "/mnt/nvme/ssd-cache", chosen: true, bytes: 0 } }).includes("SSD cache · "), "negative: nothing made there yet: no size after the name");
   // Issue #91, as the main session saw it: «SSD cache · 818 GB», «Models 810 GB at most 900 GB», «97.8 GB free of 916 GB · … outside the folder» —
   // what the 818 was went unsaid, and «Model cache» beside «SSD cache» read as two caches of one kind.
   const seen = draw({ ...FACTS, off: true, work: { dir: "/mnt/nvme/caravan/ssd-cache", chosen: true, bytes: 818 * GB, modelsBytes: 810 * GB, budgetBytes: 900 * GB,
     models: [{ name: "M/Q8_0", bytes: 810 * GB }], disk: { freeBytes: 97.8 * GB, totalBytes: 916 * GB } } });
-  pin(seen.includes("Engines&#39; SSD cache · <span data-live-workbytes>used 818 GiB</span>") && seen.includes("data-live-workmodels>models take 810 GiB</span>")
-      && seen.includes("<span>limit</span>") && seen.includes("disk: 97.8 GiB free of 916 GiB · other files 0.20 GiB"),
-      "issue #91: every figure says what it is — used 818 GiB, models take 810 GiB, the limit, the disk's free of its whole and the other files on it");
+  pin(seen.includes("Engines&#39; SSD cache · <span data-live-workbytes>used 818\u00a0GiB</span>") && seen.includes("data-live-workmodels>models take 810\u00a0GiB</span>")
+      && seen.includes("<span>limit</span>") && seen.includes("disk: 97.8\u00a0GiB free of 916\u00a0GiB · other files 0.20\u00a0GiB"),
+      "issue #91: every figure says what it is — used 818\u00a0GiB, models take 810\u00a0GiB, the limit, the disk's free of its whole and the other files on it");
   pin(!/data-live-workbytes>\d/.test(seen) && !seen.includes(">Models ") && !seen.includes("at most") && !seen.includes("outside the folder"),
       "negative (issue #91): no bare figure after the name, and none of the old words that said nothing of what a figure is");
   pin(seen.includes('<span class="mdisk-name" title="') && seen.includes(">Model cache</span>") && en.modelDiskWorkLabel !== en.modelCacheHead
@@ -228,15 +228,15 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
   pin(disked.includes('data-t="node-cache-work-disk" data-t-id="h1"'), "the whole-disk bar stands in the work row (issue #34)");
   pin(disked.includes('class="is-models" style="width:66.5%"') && disked.includes('class="is-rest" style="width:0.7%"')
       && disked.includes('class="is-other" style="width:22.8%"'),
-      "models 665, the folder's rest 7, the unmarked outside 228 — each its share of the whole 1000 GiB disk");
+      "models 665, the folder's rest 7, the unmarked outside 228 — each its share of the whole 1000\u00a0GiB disk");
   pin(disked.includes('class="mdisk-work-limit" style="left:78%"'), "the «at most» limit stands as a tick at its share of the disk");
-  pin(disked.includes('<div class="mdisk-figures">disk: 100 GiB free of 1000 GiB · other files 228 GiB</div>'),
+  pin(disked.includes('<div class="mdisk-figures">disk: 100\u00a0GiB free of 1000\u00a0GiB · other files 228\u00a0GiB</div>'),
       "the figures say the free of the whole and the unmarked place outside the folder — each named (issue #91)");
   const noDisk = draw({ ...FACTS, work: { dir: "/mnt/nvme/strata", chosen: true, bytes: 672 * GB, budgetBytes: 780 * GB } });
   pin(!noDisk.includes("mdisk-work-bar"), "negative: the scout did not measure the disk — no bar, not a zero one");
   const noOutside = draw({ ...FACTS, work: { dir: "/mnt/nvme/strata", chosen: true, bytes: 672 * GB,
     disk: { freeBytes: 328 * GB, totalBytes: 1000 * GB }, modelsBytes: 665 * GB, models: [{ name: "M/Q4", bytes: 665 * GB }], budgetBytes: 780 * GB } });
-  pin(noOutside.includes('<div class="mdisk-figures">disk: 328 GiB free of 1000 GiB</div>'),
+  pin(noOutside.includes('<div class="mdisk-figures">disk: 328\u00a0GiB free of 1000\u00a0GiB</div>'),
       "negative: nothing lies outside the folder — the figures say only the free of the whole");
 }
   pin(set.includes('data-t="node-cache-work-apart" data-t-id="h1">Apart from the model cache: its Turn off and Clear do not touch this folder.</span>'),
@@ -249,13 +249,13 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
                  models: [{ name: "q/q-00001-of-00002.gguf", bytes: 60 * GB }, { name: "mtp-q2_0.gguf", bytes: 10 * GB }] };
   const ssd = draw({ ...FACTS, work: full });
   pin(ssd.includes('<input type="number" class="cache-budget" min="1" step="1" inputmode="numeric" value="300"') && ssd.includes('data-cache-work-budget="h1"'),
-      "the limit's box holds the folder's 300 GiB");
-  pin(ssd.includes('data-t="node-cache-limit-max" data-t-id="h1">at most ≈572 GiB</span>'),
+      "the limit's box holds the folder's 300\u00a0GiB");
+  pin(ssd.includes('data-t="node-cache-limit-max" data-t-id="h1">at most ≈572\u00a0GiB</span>'),
       "and says the most this disk can give it — the scout's number (#164), so that the hint here and the refusal of a bigger number cannot disagree");
   pin(!draw({ ...FACTS, work: { ...full, budgetMaxBytes: undefined } }).includes("node-cache-limit-max")
       && !draw({ ...FACTS, work: { ...full, budgetMaxBytes: null } }).includes("node-cache-limit-max"),
       "negative: a machine that names no bound is not answered with a ceiling nobody measured");
-  pin(ssd.includes('title="q/q-00001-of-00002.gguf · 60.0 GiB\nmtp-q2_0.gguf · 10.0 GiB" data-live-workmodels>models take 70.0 GiB</span>'),
+  pin(ssd.includes('title="q/q-00001-of-00002.gguf · 60.0\u00a0GiB\nmtp-q2_0.gguf · 10.0\u00a0GiB" data-live-workmodels>models take 70.0\u00a0GiB</span>'),
       "what its models take, with their names in the tip");
   pin(!ssd.includes("node-cache-work-fast") && !ssd.includes("node-cache-work-hdd") && !ssd.includes("node-cache-work-short"),
       "negative: an SSD with room: no hint of a disk, no warning");
@@ -263,7 +263,7 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
   pin(hdd.includes('data-t="node-cache-work-hdd" data-t-id="h1">⟦warn⟧ This folder is on an HDD: the engine stalls here. Move it to a folder on an SSD.</span>') && !hdd.includes("node-cache-work-fast"),
       "a disk that spins is said in red, and why");
   const tight = draw({ ...FACTS, work: { ...full, disk: { totalBytes: 1000 * GB, freeBytes: 100 * GB }, budgetMaxBytes: 172 * GB } });
-  pin(tight.includes("⟦warn⟧ The disk has 100 GiB free — less than the 230 GiB the limit still leaves for models: a bigger model will not fit."),
+  pin(tight.includes("⟦warn⟧ The disk has 100\u00a0GiB free — less than the 230\u00a0GiB the limit still leaves for models: a bigger model will not fit."),
       "a limit the disk cannot hold is said before a start meets it, by the bound the scout named (#164), not by one the page counts");
   pin(!draw({ ...FACTS, work: { ...full, disk: null } }).includes("node-cache-work-short") && !draw({ ...FACTS, work: { ...full, modelsBytes: undefined } }).includes("node-cache-work-short"),
       "negative: a disk or models nobody measured warn of nothing");
@@ -296,7 +296,7 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
 {
   const moving = { what: "cache", to: "/mnt/hdd/cache", doneBytes: 3 * GB, totalBytes: 12 * GB };
   const html = draw({ ...FACTS, moving });
-  pin(html.includes('data-t="node-cache-moving" data-t-id="h1" data-t-state="cache"') && html.includes("Moving the model cache to /mnt/hdd/cache: 3.00 GiB of 12.0 GiB")
+  pin(html.includes('data-t="node-cache-moving" data-t-id="h1" data-t-state="cache"') && html.includes("Moving the model cache to /mnt/hdd/cache: 3.00\u00a0GiB of 12.0\u00a0GiB")
       && html.includes('data-live-moveshare style="width: 25%"'), "a move says what moves where and how far, with its bar");
   pin(!draw(FACTS).includes("node-cache-moving") && !draw({ ...FACTS, moving: { what: "else", to: "/x", doneBytes: 1, totalBytes: 2 } }).includes("node-cache-moving"),
       "negative: no move, or one the board cannot read, draws nothing");
@@ -314,20 +314,20 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
   const bar = { querySelectorAll: () => disk };
   const el = { querySelector: (sel) => ({ "[data-live-diskbar]": bar, "[data-live-movewords]": words, "[data-live-moveshare]": share })[sel] || null };
   ModelDisk.patch(el, node({ ...FACTS, managedBytes: 200 * GB, moving: { what: "work", to: "/mnt/x", doneBytes: 1 * GB, totalBytes: 4 * GB } }));
-  eq([disk[0].style.width, disk[1].style.width, share.style.width, words.textContent], ["40%", "20%", "25%", "Moving the engines' SSD cache to /mnt/x: 1.00 GiB of 4.00 GiB"],
+  eq([disk[0].style.width, disk[1].style.width, share.style.width, words.textContent], ["40%", "20%", "25%", "Moving the engines' SSD cache to /mnt/x: 1.00\u00a0GiB of 4.00\u00a0GiB"],
      "the bar's shares, a move's share and its words are written in place");
   const one = [seg()];
   ModelDisk.patch({ querySelector: (sel) => (sel === "[data-live-diskbar]" ? { querySelectorAll: () => one } : null) }, node(FACTS));
   eq(one[0].style.width, "", "negative: a bar whose parts came or went is not patched — the fingerprint draws it again");
   ModelDisk.patch(null, node(FACTS));
   pass.push("negative: no element, no patch, no throw");
-  const held = { textContent: "used 2.00 GiB" }, models = { textContent: "models take 1.00 GiB" };
+  const held = { textContent: "used 2.00\u00a0GiB" }, models = { textContent: "models take 1.00\u00a0GiB" };
   const work = { querySelector: (sel) => ({ "[data-live-workbytes]": held, "[data-live-workmodels]": models })[sel] || null };
   ModelDisk.patch(work, node({ ...FACTS, work: { dir: "/ssd/cache", chosen: true, bytes: 40 * GB, modelsBytes: 38 * GB } }));
-  eq([held.textContent, models.textContent], ["used 40.0 GiB", "models take 38.0 GiB"],
+  eq([held.textContent, models.textContent], ["used 40.0\u00a0GiB", "models take 38.0\u00a0GiB"],
      "what the SSD cache holds is written in place as a copy grows — with the words that say what each figure is, as the drawing says them (issue #91)");
   ModelDisk.patch(work, node({ ...FACTS, work: { dir: "/ssd/cache", chosen: true } }));
-  eq([held.textContent, models.textContent], ["used 40.0 GiB", "models take 38.0 GiB"], "negative: figures not said leave the last ones, never an empty or a zero");
+  eq([held.textContent, models.textContent], ["used 40.0\u00a0GiB", "models take 38.0\u00a0GiB"], "negative: figures not said leave the last ones, never an empty or a zero");
 }
 
 // ── the clicks ──
@@ -335,7 +335,7 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
   const DIR = "/api/topology/client-llama/cache-dir", WORK = "/api/topology/client-llama/cache-work";
   const chosenCache = { ...FACTS, dir: "/mnt/hdd/cache", dirChosen: true, managedBytes: 30 * GB, keepsLastCopies: true };
   // A copy the library lacks keeps the folder it is in: the window says so before the press, and the answer names it (a scout of 2.82).
-  const KEEPS = "If the library does not have one of the copies, the folder and all its files stay, and Caravan names that copy.";
+  const KEEPS = "If the library does not have one of the copies, the folder and all its files stay, and the caravan names that copy.";
   const OLD_SCOUT = "The scout of this machine is an old one: when it deletes, it does not check whether the library has the copies. Update the scout first.";
   const KEPT = { __status: 409, error: "h1: stays", key: "modelFolderKeepsCopies", params: { none: "a-Q4" } };
   const KEPT_WORDS = "The folder stays, and nothing was deleted. The library does not have the file: a-Q4. Move the folder together with its files.";
@@ -344,10 +344,10 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
   globalThis.__fetchReply[DIR] = { ok: true, result: { ok: true, dir: "/home/u/llama-model-cache", removed: 4, freedBytes: 30 * GB } };
   await ModelCacheLine.removeFolder("h1", refresh);
   eq([asked[0].message, asked[0].opts.title, asked[0].opts.confirmLabel],
-     [`On Box, the model cache goes back to /home/u/llama-model-cache, and what Caravan downloaded into /mnt/hdd/cache (30.0 GiB) is deleted. ${KEEPS} An assembly brings its model again when it starts.`,
+     [`On Box, the model cache goes back to /home/u/llama-model-cache, and what the caravan downloaded into /mnt/hdd/cache (30.0\u00a0GiB) is deleted. ${KEEPS} An assembly brings its model again when it starts.`,
       "Remove this folder of the model cache?", "Remove"], "⟦close⟧ asks first, naming where the cache goes back to and what goes");
   eq(sent(), [{ path: DIR, body: { hostId: "h1", path: "", how: "delete" } }], "yes: the folder is removed, its files deleted");
-  eq(spoken, ["The model cache of Box is in /home/u/llama-model-cache now · Freed 30.0 GiB · files deleted: 4"], "and the operator is told");
+  eq(spoken, ["The model cache of Box is in /home/u/llama-model-cache now · Freed 30.0\u00a0GiB · files deleted: 4"], "and the operator is told");
   reset();
   globalThis.__fetchReply[DIR] = KEPT;
   await ModelCacheLine.removeFolder("h1", refresh);
@@ -385,11 +385,11 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
   globalThis.__fetchReply[WORK] = { ok: true, result: { ok: true, moving: true, dir: "/mnt/fast/ssd-cache", totalBytes: 2 * GB, files: 3 } };
   await ModelCacheLine.chooseWork("h1", refresh);
   eq([prompted[0].opts.value, choiceAsked[0].message, choiceAsked[0].opts.title, choiceAsked[0].opts.detail],
-     ["/mnt/nvme/ssd-cache", "The old folder holds 2.00 GiB of Caravan's files. Move them to the new folder, or delete them? Deleting works only when the library has every copy. "
-      + "Otherwise the cache stays in the old folder, and Caravan names the copies the library does not have.", "Move the SSD cache?", "/mnt/nvme/ssd-cache → /mnt/fast/ssd-cache"],
+     ["/mnt/nvme/ssd-cache", "The old folder holds 2.00\u00a0GiB of the caravan's files. Move them to the new folder, or delete them? Deleting works only when the library has every copy. "
+      + "Otherwise the cache stays in the old folder, and the caravan names the copies the library does not have.", "Move the SSD cache?", "/mnt/nvme/ssd-cache → /mnt/fast/ssd-cache"],
      "Change…: the present folder in the box, then whether the files go with it");
   eq(sent()[0].body, { hostId: "h1", path: "/mnt/fast/ssd-cache", how: "move" }, "moving them is sent");
-  eq(spoken, ["Moving 2.00 GiB to /mnt/fast/ssd-cache: the page shows how far it is"], "a move under way is said as one");
+  eq(spoken, ["Moving 2.00\u00a0GiB to /mnt/fast/ssd-cache: the page shows how far it is"], "a move under way is said as one");
   reset();
   typed = "/mnt/nvme/ssd-cache";
   await ModelCacheLine.chooseWork("h1", refresh);
@@ -398,10 +398,10 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
   reset();
   globalThis.__fetchReply[WORK] = { ok: true, result: { ok: true, dir: "/home/u/llama-model-cache", chosen: false, removed: 3, freedBytes: 2 * GB } };
   await ModelCacheLine.removeWork("h1", refresh);
-  eq(asked[0].message, "On Box, the models of the engines and of on-demand groups and what the assemblies made in /mnt/nvme/ssd-cache (2.00 GiB) are deleted. Until a folder is chosen again, the engines that need it do not start and on-demand groups do not answer. The folder itself and anything else in it stay. " + KEEPS,
+  eq(asked[0].message, "On Box, the models of the engines and of on-demand groups and what the assemblies made in /mnt/nvme/ssd-cache (2.00\u00a0GiB) are deleted. Until a folder is chosen again, the engines that need it do not start and on-demand groups do not answer. The folder itself and anything else in it stay. " + KEEPS,
      "⟦close⟧ by the SSD cache asks first, naming what goes — the engines' models too — and that the engines that need it stop starting");
   eq(sent(), [{ path: WORK, body: { hostId: "h1", path: "", how: "delete" } }], "yes: the folder is removed");
-  eq(spoken, ["Box has no SSD cache folder: until one is chosen, the engines that need it do not start and on-demand groups do not answer · Freed 2.00 GiB · files deleted: 3"], "and the operator is told the engines and the groups wait");
+  eq(spoken, ["Box has no SSD cache folder: until one is chosen, the engines that need it do not start and on-demand groups do not answer · Freed 2.00\u00a0GiB · files deleted: 3"], "and the operator is told the engines and the groups wait");
   reset();
   globalThis.__fetchReply[WORK] = KEPT;
   await ModelCacheLine.removeWork("h1", refresh);
@@ -423,12 +423,12 @@ const row = (html, name) => { const m = html.match(new RegExp(`<div class="mdisk
   globalThis.__fetchReply[LIMIT] = { ok: true, result: { ok: true, budgetBytes: 500 * GB, removed: 0, freedBytes: 0, waiting: false } };
   await ModelCacheLine.setWorkBudget(box(" 500 "), refresh);
   eq(sent(), [{ path: LIMIT, body: { hostId: "h1", budgetBytes: 500 * GB } }], "the limit in GB goes to the controller in bytes");
-  eq(spoken, ["Models in the SSD cache on Box may take up to 500 GiB"], "and the operator is told");
+  eq(spoken, ["Models in the SSD cache on Box may take up to 500\u00a0GiB"], "and the operator is told");
   reset();
   globalThis.__fetchReply[LIMIT] = { ok: true, result: { ok: true, budgetBytes: 300 * GB, removed: 2, freedBytes: 70 * GB, waiting: false } };
   await ModelCacheLine.setWorkBudget(box(""), refresh);
   eq(sent()[0].body, { hostId: "h1", budgetBytes: null }, "an empty box gives the folder its own limit back");
-  eq(spoken, ["Models in the SSD cache on Box may take up to 300 GiB · Freed 70.0 GiB · files deleted: 2"], "what a lower limit deleted is said");
+  eq(spoken, ["Models in the SSD cache on Box may take up to 300\u00a0GiB · Freed 70.0\u00a0GiB · files deleted: 2"], "what a lower limit deleted is said");
   for (const bad of ["0", "2.5", "x"]) {
     reset();
     const b = box(bad);
@@ -495,10 +495,10 @@ const inventoryNode = {id: "inventory-host", name: "Inventory host", modelCache:
   const root = { querySelector: () => null, querySelectorAll: sel => sel === "[data-work-quant]" ? [element] : [] };
   const report = inventory => ModelDisk.patch(root, node({ ...FACTS, work: { dir: "/fast", chosen: true, inventory } }));
   report([{ ...quant, bytes: 5 * GB }]);
-  eq([size.textContent, bar.value], ["5.00 GiB", 1.5], "a live quant shows its binary size and partial progress");
+  eq([size.textContent, bar.value], ["5.00\u00a0GiB", 1.5], "a live quant shows its binary size and partial progress");
   report([{ ...quant, bytes: 12 * GB, progressParts: 1.75 }]);
   report([]);
-  eq([size.textContent, bar.value], ["12.0 GiB", 1.75], "the next reading advances both, a missing row cannot overwrite them");
+  eq([size.textContent, bar.value], ["12.0\u00a0GiB", 1.75], "the next reading advances both, a missing row cannot overwrite them");
 }
 const inventory = ModelDisk.of(inventoryNode).inventoryHtml();
 pin(inventory.includes("<strong>Gemma</strong>") && inventory.includes("owner/<wbr>Gemma") && inventory.includes("Q8_0") && inventory.includes("is-shut") && !inventory.includes("<progress"),
@@ -558,9 +558,9 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
   const data = { dirs: [mtp, gone], bytes: 6.5 * GB, files: 12 };
   const facts = { ...FACTS, engineData: data };
   const html = draw(facts);
-  pin(html.includes('data-t="node-engine-data" data-t-id="h1"') && html.includes(">Engine data · 6.50 GiB</span>"),
+  pin(html.includes('data-t="node-engine-data" data-t-id="h1"') && html.includes(">Engine data · 6.50\u00a0GiB</span>"),
       "the engine data card stands with its name and the total weight the scout said");
-  pin(html.includes('<code class="mdisk-path" dir="ltr">/home/u/Strata-data/mtp</code>') && html.includes(">6.50 GiB · "),
+  pin(html.includes('<code class="mdisk-path" dir="ltr">/home/u/Strata-data/mtp</code>') && html.includes(">6.50\u00a0GiB · "),
       "each folder's path whole, with its weight and its file count");
   pin(html.includes('<span class="mdisk-warn">the folder is gone</span>'), "a folder that is gone is named as gone, in red — not weighed as zero");
   pin(html.includes('data-engine-data="h1"') && !html.includes("data-engine-data-remove"),
@@ -569,7 +569,7 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
   const empty = draw({ ...FACTS, engineData: { dirs: [] } });
   pin(empty.includes("No folders named: what the engines wrote outside the library is not shown") && empty.includes(">Name…</button>"),
       "nothing named: the words say so, and the button is Name…");
-  pin(!empty.includes("· 0.00 GiB"), "negative: no made-up total for folders nobody named");
+  pin(!empty.includes("· 0.00\u00a0GiB"), "negative: no made-up total for folders nobody named");
   const odd = draw({ ...FACTS, engineData: { dirs: [{ dir: "relative", exists: true }, { dir: "/no-standing" }, null] } });
   pin(odd.includes("No folders named"), "a row without a path or without its standing is no fact");
   // The list asked, comma-separated; an empty list forgets; a step back sends nothing; the same list sends nothing.
@@ -623,11 +623,11 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
   pin(draw({...facts,disk:null}).includes(`⟦warn⟧ <bdi>${en.diskNoReading}</bdi>`), "missing measurement keeps the warning and explanation");
   pin(draw({...facts,modelsBytes:GB}).includes(`⟦warn⟧ <bdi>${en.modelCacheHead} · ${en.diskPartial}</bdi>`), "a contradictory total is a warning");
   pin(!/data-cache-(work-)?budget|data-cache-keep/.test(html + ModelCacheLine.of(node(facts)).html()), "new scout has no folder limit, including the card");
-  pin(html.includes("163 GiB") && html.match(/data-disk-space=/g)?.length === 1, "183 free less one 20 GiB reserve");
-  pin(html.includes("3 GiB") && html.includes(en.diskUnlisted), "models without a group stay separate from service files");
+  pin(html.includes("163\u00a0GiB") && html.match(/data-disk-space=/g)?.length === 1, "183 free less one 20\u00a0GiB reserve");
+  pin(html.includes("3\u00a0GiB") && html.includes(en.diskUnlisted), "models without a group stay separate from service files");
   pin(html.indexOf("live/y") < html.indexOf("cached/x") && !html.includes("data-work-quant-delete"), "active first, held and active cannot be deleted");
   const apart = draw({...facts,work:{...facts.work,disk:{...disk,mount:"/second",freeBytes:9*GB}}});
-  pin(apart.match(/data-disk-space=/g)?.length === 2 && apart.includes("0 GiB"), "two equal-size disks, no negative available space");
+  pin(apart.match(/data-disk-space=/g)?.length === 2 && apart.includes("0\u00a0GiB"), "two equal-size disks, no negative available space");
   pin(draw({...facts,modelsBytes:GB}).includes(en.diskPartial), "inconsistent inventory is labelled");
   pin(draw({...facts,disk:null,work:null}).includes(en.diskNoReading), "unknown disk is not zero");
   pin(!/data-cache-clear|data-disk-choose|data-disk-check/.test(ModelDisk.of(node(facts), "", false).html()), "viewer cannot mutate or run checks");
@@ -744,8 +744,8 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
   const actions = new DiskActions({}, {refresh,name:(mark)=>names[mark]});
   const said = (answer) => new DiskOutcome(answer,shelf).html(), outcome = said(yes);
   pin(outcome.startsWith("⟦done⟧ ") && said(no).startsWith("⟦warn⟧ "), "distinct symbols for a fit and a shortfall");
-  pin(/^⟦done⟧ <bdi>[^<]*22\.1 GiB[^<]*<\/bdi>/.test(outcome) && outcome.indexOf("Old/q/first") < outcome.indexOf("Old/r/next"),"use scout order, show remaining bytes");
-  pin(said(no).includes("37.9 GiB") && !said(no).includes(en.diskRemoval),"negative estimate promises no removals");
+  pin(/^⟦done⟧ <bdi>[^<]*22\.1\u00a0GiB[^<]*<\/bdi>/.test(outcome) && outcome.indexOf("Old/q/first") < outcome.indexOf("Old/r/next"),"use scout order, show remaining bytes");
+  pin(said(no).includes("37.9\u00a0GiB") && !said(no).includes(en.diskRemoval),"negative estimate promises no removals");
   // #763. Why a copy goes out of its turn, and every copy that does not match the library: what lies there, and what becomes of it.
   {
     const lone = (file,library,word,more={}) => ({shelf:"work",file,bytes:GB,library,word,neededBy:[],inUse:false,...more});
@@ -758,11 +758,11 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
     const html = said(told);
     const rowOf = (file) => html.split("<li>").filter((row) => row.includes(`>${file}<`)).at(-1);
     // Each part keeps its own direction: beside Arabic words a number went to the far end of the line, away from its GiB.
-    pin(html.includes(`Old/q/first</bdi> · <bdi>${en.diskWork}</bdi> · <bdi>17.5 GiB</bdi> · <bdi>${en.diskOtherFile}</bdi></li>`),"the reason stands in the row of the copy that goes");
-    pin(html.includes(`Old/r/next</bdi> · <bdi>${en.modelCacheHead}</bdi> · <bdi>21.6 GiB</bdi></li>`),"an ordinary copy goes by its turn, with no reason beside it");
+    pin(html.includes(`Old/q/first</bdi> · <bdi>${en.diskWork}</bdi> · <bdi>17.5\u00a0GiB</bdi> · <bdi>${en.diskOtherFile}</bdi></li>`),"the reason stands in the row of the copy that goes");
+    pin(html.includes(`Old/r/next</bdi> · <bdi>${en.modelCacheHead}</bdi> · <bdi>21.6\u00a0GiB</bdi></li>`),"an ordinary copy goes by its turn, with no reason beside it");
     for (const [why,word] of [["partial",en.cacheQuantIncomplete],["gone",en.diskNoFile]])
-      pin(said({...yes,candidates:[{...candidates[0],why},candidates[1]]}).includes(`<bdi>17.5 GiB</bdi> · <bdi>${word}</bdi></li>`),`${why}, in words`);
-    pin(html.includes(`<bdi>${en.diskUnpaired}</bdi> · <bdi>10</bdi> · <bdi>11 GiB</bdi></summary>`),"how many copies do not match the library, and what they take");
+      pin(said({...yes,candidates:[{...candidates[0],why},candidates[1]]}).includes(`<bdi>17.5\u00a0GiB</bdi> · <bdi>${word}</bdi></li>`),`${why}, in words`);
+    pin(html.includes(`<bdi>${en.diskUnpaired}</bdi> · <bdi>10</bdi> · <bdi>11\u00a0GiB</bdi></summary>`),"how many copies do not match the library, and what they take");
     pin(rowOf("Old/q/first").includes(en.diskOtherFile) && rowOf("Old/q/first").includes(en.diskGoesFirst),"another file in its place");
     pin(rowOf("Lost/q/waits").includes(en.modelCacheHead) && rowOf("Lost/q/waits").includes(en.diskNoFile) && rowOf("Lost/q/waits").includes(en.diskWaits),"no file, and it stays for now");
     pin(rowOf("Lost/q/needed").includes(`${en.diskNeeded}: <bdi dir="ltr">box:c1, bay:c2</bdi>`) && !html.includes("legacy"),"the assemblies it stays for");
@@ -807,7 +807,7 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
       return spoken.at(-1);
     };
     eq(await refused("modelFolderKeepsCopies", { none: "a-Q4", unknown: "b-Q4" }),
-       "The folder stays, and nothing was deleted. The library does not have the file: a-Q4. Caravan could not tell whether the library has the file: b-Q4. Move the folder together with its files.",
+       "The folder stays, and nothing was deleted. The library does not have the file: a-Q4. The caravan could not tell whether the library has the file: b-Q4. Move the folder together with its files.",
        "the choice of a disk that is refused names the models, by the reason");
     pin(asked.at(-1).message.includes(keeps), "and the window said before the press that such a copy keeps the folder");
     eq(await refused("modelFolderIsLibrary", { folder: "/target/caravan" }), say("modelFolderIsLibrary", { folder: "/target/caravan" }), "a disk whose folder for models is the library's is refused in the page's words");
@@ -858,14 +858,14 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
     const free = (freeBytes,more={}) => ({disk:{...disk,freeBytes,...more},work:{...start.work,disk:{...disk,freeBytes,...more}}});
     const idle = `⟦info⟧ <bdi>${en.diskPolicy}</bdi>`;
     const fits = await opened(yes);
-    pin(fits.says().includes("22.1 GiB") && fits.says().includes("Old/q/first"),"the answer of the check stands by the button");
+    pin(fits.says().includes("22.1\u00a0GiB") && fits.says().includes("Old/q/first"),"the answer of the check stands by the button");
     fits.report(free(disk.freeBytes-8*MIB));
-    pin(fits.says().includes("22.1 GiB") && fits.says().includes("Old/r/next"),"a report with 8 MiB less leaves the answer where it stands");
+    pin(fits.says().includes("22.1\u00a0GiB") && fits.says().includes("Old/r/next"),"a report with 8\u00a0MiB less leaves the answer where it stands");
     fits.report(free(disk.freeBytes-2*GB));
-    pin(fits.says().includes("39 GiB") && fits.says().includes("20.1 GiB"),"and its figures are of the disk as it is now");
+    pin(fits.says().includes("39\u00a0GiB") && fits.says().includes("20.1\u00a0GiB"),"and its figures are of the disk as it is now");
     const short = await opened(no,{picked:pick(big)});
     short.report(free(disk.freeBytes+37*GB));
-    pin(short.says().startsWith("⟦warn⟧ ") && short.says().includes("40 GiB") && short.says().includes("0.9 GiB"),"an answer that it does not fit stays as well, with what lacks now");
+    pin(short.says().startsWith("⟦warn⟧ ") && short.says().includes("40\u00a0GiB") && short.says().includes("0.9\u00a0GiB"),"an answer that it does not fit stays as well, with what lacks now");
     const room = {...yes,disk:{...disk,device:"d",freeBytes:400*GB},requiredBytes:0,candidates:[],candidateBytes:0,removeCount:0,remainingBytes:200*GB};
     for (const [why,more,asked=yes,where] of [["these copies make no room any more",free(disk.freeBytes-3*GB)],["fewer copies are enough by now",free(disk.freeBytes+20*GB)],
       ["nothing has to go any more",free(disk.freeBytes+40*GB)],["it fits by now",free(disk.freeBytes+38*GB),no,{picked:pick(big)}],
@@ -882,9 +882,9 @@ eq(sent()[1], {path: "/api/topology/client-llama/cache-work-delete", body: {host
     eq(fits.says(),idle,"negative: another file is picked, and the answer goes");
     // The scout measures the disk for its answer: a model deleted since the page's last report is counted already.
     const fresh = await opened({...yes,disk:{...disk,freeBytes:213*GB},requiredBytes:7*GB,candidates:[candidates[0]],candidateBytes:candidates[0].bytes,removeCount:1,remainingBytes:30.5*GB});
-    pin(fresh.says().includes("7 GiB") && fresh.says().includes("30.5 GiB"),"the answer's own reading of the disk is newer than the page's");
+    pin(fresh.says().includes("7\u00a0GiB") && fresh.says().includes("30.5\u00a0GiB"),"the answer's own reading of the disk is newer than the page's");
     fresh.report(free(213*GB));
-    pin(fresh.says().includes("30.5 GiB"),"and the report that comes after says the same");
+    pin(fresh.says().includes("30.5\u00a0GiB"),"and the report that comes after says the same");
     // What stands there for an answer goes with its reason, not with the free space.
     const loading = copy("New/C/model.gguf",GB,{complete:false,loading:true});
     const refused = await opened({__status:409,error:"a model transfer is in progress"},{facts:{...start,inventory:[next,busy,loading]}});

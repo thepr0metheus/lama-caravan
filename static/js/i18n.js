@@ -10,8 +10,10 @@ import { $, escapeHtml, sayRefusals } from "./utils.js";
 import { HeaderLanguage, PageTheme } from "./header-preferences.js";
 import { TitleWords } from "./title-words.js";
 import { fieldWords } from "./engine-words.js";
+import { Units } from "./units.js";
 
 export let lang = storedLanguage();
+Units.speak(lang);
 export let theme = PageTheme.stored(localStorage);
 /** A sentence of the page's dictionary. It also goes past the markup, into a hover, a question or a toast, so a value of it that is hidden from its
  *  reader is said here (issue #772). */
@@ -35,8 +37,6 @@ export function errorWords(error) {
   const asItCame = () => String(error?.message ?? said?.error ?? error);
   if (!said || !hasKey(lang, said.key)) return asItCame();
   const params = { ...AliasRoles.namedIn(said.params, t) };
-  // The controller sends refusal parameters as strings. A plural needs a number.
-  if (said.key === "bvTextLength" && /^[0-9]+$/.test(params.n)) params.n = Number(params.n);
   if (said.key === CopyReasons.FOLDER_KEEPS) {
     params.why = CopyReasons.said(said.params, t);
     // The machine names its models for a reason this page has no sentence for: they stand in the machine's own.
@@ -85,6 +85,7 @@ export function onLangChange(fn) { repaintAfterLangChange = fn; }
 export async function setLang(code) {
   if (!code || code === lang || !LANGS.some((l) => l.code === code)) return;
   lang = await loadLanguage(code);
+  Units.speak(lang);
   localStorage.setItem(LANG_KEY, lang);
   applyLanguage();
   repaintAfterLangChange?.();
@@ -98,6 +99,7 @@ export async function setLang(code) {
  *  language without a reload. */
 export async function initLanguage(code = lang) {
   lang = await loadLanguage(code);
+  Units.speak(lang);
   return lang;
 }
 
@@ -140,6 +142,7 @@ export function applyLanguage() {
     else if (key === "pagePanelNote") el.innerHTML = t(key, {}, true);
     else el.textContent = t(key);
   });
+  TitleWords.tab(document);
   document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
     el.placeholder = t(el.dataset.i18nPlaceholder);
   });

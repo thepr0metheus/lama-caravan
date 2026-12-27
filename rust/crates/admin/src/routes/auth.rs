@@ -47,7 +47,10 @@ impl AuthRoutes {
                 "<p class=\"sub\" data-i18n=\"sub\">Sign in to the fleet controller</p>",
                 "<p class=\"sub\" data-i18n=\"subSetup\">Create the first account</p>",
             )
-            .replace("<title>LAMA CARAVAN — sign in</title>", "<title>LAMA CARAVAN — first run</title>")
+            .replace(
+                "<title data-i18n=\"title\">LAMA CARAVAN — sign in</title>",
+                "<title data-i18n=\"titleSetup\">LAMA CARAVAN — first run</title>",
+            )
     }
 
     fn login(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {

@@ -207,7 +207,7 @@ PINS = [
      '(() => { const r = follow(CELL({ phase: "running", ...EARLY }), CELL({ phase: "running", ...LATER }));'
      ' return { same: r.same, line: r.now.badges.slice(0, 2).map(words), states: r.now.badges.slice(0, 2).map(stateOf),'
      ' tip: titleOf(r.now.badges[1]) }; })()',
-     json.dumps({"same": True, "line": ["RAM 5.5G", "GPU 2.4G"], "states": ["held", "held"], "tip": f"{GPU_TIP} — GPU0: 2.4 GiB"},
+     json.dumps({"same": True, "line": ["RAM 5.5G", "GPU 2.4G"], "states": ["held", "held"], "tip": f"{GPU_TIP} — GPU0: 2.4\u00a0GiB"},
                 ensure_ascii=False),
      "defect-history (2026-11-07): a running cell drawn at the start of its process (RAM 3.7G, GPU 0.3G) and ticked with the report of a "
      "minute later says what it holds now on its folded line — RAM 5.5G, GPU 2.4G, the tip split by card — exactly what the builder "

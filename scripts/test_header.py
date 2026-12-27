@@ -319,14 +319,16 @@ def test_the_words():
 
 def test_the_generator():
     print("the generator:")
-    page = '<body>\n  <header class="topbar hf-header" data-t="header">\n    <h1>x</h1>\n  </header>\n  <main>m</main>\n</body>\n'
+    page = '<title>x - y</title>\n<body>\n  <header class="topbar hf-header" data-t="header">\n    <h1>x</h1>\n  </header>\n  <main>m</main>\n</body>\n'
     made = AppHeader.put_into(page, "models")
     check(made is not None and made.count(AppHeader.BEGIN) == 1 and made.count(AppHeader.END) == 1, "a page with a bar of its own gets the template's, between the two comments")
-    check(made is not None and made.startswith("<body>\n") and made.endswith("  <main>m</main>\n</body>\n"), "what stands around the bar is untouched")
+    check(made is not None and made.startswith("<title>Models on disk — Lama Caravan</title>\n<body>\n") and made.endswith("  <main>m</main>\n</body>\n"),
+          "the tab says the page's name in the bar and then the program's (issue #787); what stands around the two is untouched")
     check(AppHeader.put_into(made, "models") == made, "a second run changes nothing")
     check(AppHeader.put_into(made, "hf") != made, "the same page put through another page's row changes (the row is what decides)")
     check(AppHeader.put_into("<body></body>\n", "models") is None, "a page with no bar is not given one in silence")
     check(AppHeader.put_into(page + page, "models") is None, "a page with two bars is not guessed at")
+    check(AppHeader.put_into(page.replace("<title>x - y</title>\n", ""), "models") is None, "a page with no tab is not left without one in silence")
     # The other half of "the same text every time" is not another call of the same expression: two calls of it cannot
     # answer differently. It is a call made after the generator drew another page — a generator that keeps a state of
     # its own between the draws answers differently there, and its pages drift apart while the check says nothing.

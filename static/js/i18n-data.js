@@ -110,14 +110,15 @@ export class Counting {
     return this.forms.select(n);
   }
 
-  /** Each block of `text` whose var in `vars` is a number, written in that number's form. */
+  /** Each block of `text` whose var in `vars` is a count, written in that number's form. A count is a number or its bare figures, "160": so a refusal
+   *  of the controller brings it. "?" is a count the page does not know, and stands by the word of many (issue #787). */
   fill(text, vars) {
     return text.replace(Counting.BLOCK, (block, name, branches) => {
-      const n = vars[name];
-      if (typeof n !== "number" || !Number.isFinite(n)) return block;
+      const n = /^\d+$/.test(vars[name]) ? Number(vars[name]) : vars[name], unknown = n === "?";
+      if (!unknown && (typeof n !== "number" || !Number.isFinite(n))) return block;
       const said = Object.fromEntries([...branches.matchAll(Counting.BRANCH)].map(([, form, words]) => [form, words]));
-      const words = said[`=${n}`] ?? said[this.form(n)] ?? said.other;
-      return words === undefined ? block : words.replaceAll("#", this.figure(n));
+      const words = unknown ? said.other : said[`=${n}`] ?? said[this.form(n)] ?? said.other;
+      return words === undefined ? block : words.replaceAll("#", unknown ? n : this.figure(n));
     });
   }
 }

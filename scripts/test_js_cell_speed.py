@@ -2,7 +2,7 @@
 """Actual cell-speed.js: when a cell's line breathes, and which speed it shows (1.3.588).
 
 The owner, 2026-10-18, shown a Strata cell on the machine page: the switch of the line breathed, both video cards stood at 0 %, and the line said
-"211.3 t/s". The cell had answered once and held its last speed (the scout holds it while the cell is idle); the line took a speed above 0 for
+"211.3\u00a0t/s". The cell had answered once and held its last speed (the scout holds it while the cell is idle); the line took a speed above 0 for
 work. The rule is a request running now: the scout says how many (`requestsProcessing`) and the line breathes on a number above 0. The held
 speed stays on the line, quiet, with `last` before it and its hint on hover.
 
@@ -70,12 +70,12 @@ def told(text, said="", tip="", state="known"):
 
 FACTS = [
     ("held", {"genTps": 555.08, "promptTps": 5786.4, "requestsProcessing": 0},
-     [told("555 t/s", f"{LAST} 555.1 t/s", HELP), {**QUIET, "text": "5786 t/s", "tip": en("cwPromptSpeed").replace("{tps}", "5786.4")}],
+     [told("555\u00a0t/s", f"{LAST} 555.1\u00a0t/s", HELP), {**QUIET, "text": "5786\u00a0t/s", "tip": en("cwPromptSpeed").replace("{tps}", "5786.4")}],
      "between two answers the speed is the last one's: the row has the figure alone, the hover and the reader's words say it is the last one, exactly"),
-    ("working", {"genTps": 45.678, "requestsProcessing": 1}, [told("45.7 t/s", tip="45.7 t/s"), QUIET],
+    ("working", {"genTps": 45.678, "requestsProcessing": 1}, [told("45.7\u00a0t/s", tip="45.7\u00a0t/s"), QUIET],
      "while it answers the figure is of this moment: negative — nothing says `last`; a prompt's speed nobody said has no words"),
     ("slow", {"genTps": 0.51234, "promptTps": 9.8765, "requestsProcessing": 1},
-     [told("0.512 t/s", tip="0.5 t/s"), {**QUIET, "text": "9.88 t/s", "tip": en("cwPromptSpeed").replace("{tps}", "9.9")}],
+     [told("0.512\u00a0t/s", tip="0.5\u00a0t/s"), {**QUIET, "text": "9.88\u00a0t/s", "tip": en("cwPromptSpeed").replace("{tps}", "9.9")}],
      "three digits that mean something, whatever the size: a slow model is not rounded to nothing"),
     ("none_yet", {"genTps": 0, "requestsProcessing": 0}, [told(UNREAD, en("cwSpeedNone"), state="unknown"), QUIET],
      "no request measured yet: said as not known, with the reason; negative — not a dash and not 0"),
@@ -145,7 +145,7 @@ PINS += [
     ("words_use_the_number_handed_over",
      "",
      '[new CellSpeed({ genTps: 41.7, requestsProcessing: 1 }, true).words((n) => "N"), new CellSpeed({ genTps: 41.7, requestsProcessing: 0 }, true).words((n) => "N")]',
-     json.dumps(["N t/s", f"{LAST} N t/s"]),
+     json.dumps(["N\u00a0t/s", f"{LAST} N\u00a0t/s"]),
      "the board's formatter writes the number (the class does not import polling.js): a plain figure while working, `last` before it when held"),
     ("hint_only_for_a_held_speed",
      "",

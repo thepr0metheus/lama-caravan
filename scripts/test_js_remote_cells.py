@@ -27,6 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _counted_words import CountedWords  # noqa: E402
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 
@@ -47,20 +48,13 @@ EN = _table("en")
 RU = _table("ru")
 
 
-def _said(table, key, kw):
-    text = table[key]
-    for k, v in kw.items():
-        text = text.replace("{" + k + "}", str(v))
-    return text
-
-
 def en(key, **kw):
-    return _said(EN, key, kw)
+    return CountedWords.written(EN[key], **kw)
 
 
 def ru(key, **kw):
     """The same words in Russian: an English literal left in the code says the English words there too."""
-    return _said(RU, key, kw)
+    return CountedWords.written(RU[key], "ru", **kw)
 
 
 STUBS = ("topology-render,topology-modals,cables,routers,cloud,history,dialogs,favorites,config-locator,"
@@ -472,7 +466,7 @@ PINS = [
      'globalThis.__fetchReply["/api/topology/server-cell/action"] = { ok: true, peak: { state: "measured", checked: true, warn: true,'
      ' ram: { mib: 23040, at: 1797516300, needMiB: 24192, boundMiB: 23552, fit: "above" }, cards: null } };',
      'await (async () => { try { await rc.cellServiceAction("c22001", "start"); const said = toastText(); await boardRead();'
-     ' return { warned: said.includes("RAM may run short") && said.includes("23.7 GiB") && said.includes("23.0 GiB") && said.includes("22.5 GiB, 17.12.2026 14:05"),'
+     ' return { warned: said.includes("RAM may run short") && said.includes("23.7\u00a0GiB") && said.includes("23.0\u00a0GiB") && said.includes("22.5\u00a0GiB, 17.12.2026 14:05"),'
      ' pending: rc._pendingCellActions.get("c22001") ?? null }; } finally { delete globalThis.__fetchReply["/api/topology/server-cell/action"]; } })()',
      '{"warned": true, "pending": null}',
      'issue #712, слово владельца 19.12.2026: старт, чей пик может не поместиться, идёт; ответ несёт предупреждение, и страница говорит его как предупреждение: '
@@ -796,7 +790,7 @@ PINS = [
      ' for (const key of ["cellDeletedSilent", "cellDeletedOffBoard", "cellDeletedRefused"]) {'
      ' globalThis.__fetchReply["/api/topology/server-slot/delete"] = { ok: true, removed: true, stop: { ok: false, error: "c1 is deleted, and box unreachable", key, params: { name: "Night box" } } };'
      ' await rc.deleteServerSlot("c22001"); shown.push(toastText()); } } return { shown, deleting: [...rc._deletingSlots] }; })()',
-     json.dumps({"shown": [_said(_table(code), key, {"name": "Night box"}) for code in ("ar", "de", "es", "ru", "zh", "en")
+     json.dumps({"shown": [_table(code)[key].replace("{name}", "Night box") for code in ("ar", "de", "es", "ru", "zh", "en")
                            for key in ("cellDeletedSilent", "cellDeletedOffBoard", "cellDeletedRefused")], "deleting": []}, ensure_ascii=False),
      'issue #772: сборка удалена, а машина молчит, снята с доски или не подтвердила остановку: страница говорит это на языке читателя, без английской причины'),
     ('dss_a_stopped_model_is_no_news',
@@ -1027,7 +1021,7 @@ PINS = [
      'await (async () => { const i = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href); const shown = [];'
      ' for (const lang of ["ar","de","es","ru","zh","en"]) { await i.setLang(lang);'
      ' await rc.serveEngine("h2", "lmstudio", "LM Studio", "Studio", "start"); shown.push(toastText()); } return shown; })()',
-     json.dumps([_said(_table(code), "driverOtherMachine", {"host": "Studio", "other": "Lab"})
+     json.dumps([_table(code)["driverOtherMachine"].replace("{host}", "Studio").replace("{other}", "Lab")
                  for code in ("ar", "de", "es", "ru", "zh", "en")], ensure_ascii=False),
      'отказ при пуске через err.message называет обе машины на языке страницы'),
     ('disconnect_another_scout_keeps_its_controller',
@@ -1588,9 +1582,9 @@ PINS = [
      'list: ["c.gguf", "d.gguf", "6.50"].map((said) => __panel.list.innerHTML.includes(said)), marked: [...rc.CELL_FORM.cachedModels], purging: rc.CELL_FORM.purging }; })()',
      json.dumps({"asked": [en("topologyPurgeCacheConfirm", host="h1", last=en("modelLastCopiesStay"))],
                  "status": "⟦done⟧ " + en("topologyPurgeCacheDone") + ": " + en("topologyPurgeCacheResult", n=2, gb="8.00") + ". "
-                 + en("modelCopiesStayed", why=en("modelCopiesNone", models="c-Q4 (4.00 GB)") + " " + en("modelCopiesUnknown", models="d-Q4 (2.50 GB)")),
+                 + en("modelCopiesStayed", why=en("modelCopiesNone", models="c-Q4 (4.00\u00a0GB)") + " " + en("modelCopiesUnknown", models="d-Q4 (2.50\u00a0GB)")),
                  "toast": "⟦done⟧ " + en("topologyPurgeCacheDone") + ": " + en("topologyPurgeCacheResult", n=2, gb="8.00") + ". "
-                 + en("modelCopiesStayed", why=en("modelCopiesNone", models="c-Q4 (4.00 GB)") + " " + en("modelCopiesUnknown", models="d-Q4 (2.50 GB)")),
+                 + en("modelCopiesStayed", why=en("modelCopiesNone", models="c-Q4 (4.00\u00a0GB)") + " " + en("modelCopiesUnknown", models="d-Q4 (2.50\u00a0GB)")),
                  "list": [True, True, True], "marked": ["a/c.gguf", "b/d.gguf"], "purging": False}, ensure_ascii=False),
      'positive: the window says what becomes of the copies the library lacks; the answer names them by the reason; the list is read again and holds them — it was drawn '
      'as empty whatever stayed'),

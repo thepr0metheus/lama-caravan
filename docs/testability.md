@@ -109,12 +109,17 @@ page.getByRole('heading', { level: 1 })   // exactly one, on every page
 ```
 
 **Do not assert on its NAME to identify the page.** It is translated, like
-everything else visible — under `?lang=ru` it reads `Доска`, not `Main board`. For
+everything else visible — under `?lang=ru` it reads `Главная доска`, not `Main board`. For
 "which page am I on", use `data-t-page` or the URL; both are language-
 independent. The heading is for people, and for `getByRole` by role rather
 than by name.
 
-The `header-page-title` hook is on it, on all five pages.
+The `header-page-title` hook is on it, on every page.
+
+**The browser's tab says the same**, then the program's name: `Главная доска — Lama Caravan`. Until issue #787 it said the
+English words of the HTML in every language. One rule writes it, `TitleWords.tab` (`static/js/title-words.js`), whenever a
+language comes or a machine's page writes its machine's name into the heading; what the tab says before that is the template's
+(`scripts/gen_header.py`, from the same row as the heading). A test does not tell pages apart by it either.
 
 ## Which page: `data-t-page` on `<body>`
 

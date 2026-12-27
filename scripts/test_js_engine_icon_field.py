@@ -109,9 +109,9 @@ const UNITS = { en: ['KiB', 'MiB'], ru: ['КиБ', 'МиБ'], de: ['KiB', 'MiB']
 const FETCH = { en: 'download', ru: 'скач', de: 'lädt', es: 'descarg', zh: '下载', ar: 'تُنزّل' };
 for (const [l, [kib, mib]] of Object.entries(UNITS)) {
   const file = langs[l].engineIconHint, address = langs[l].engineIconAddressHint;
-  assert.ok(file.includes(`64 ${kib}`) && !file.includes(mib) && !file.includes(`2 ${mib}`), `${l}: the file box says its own ceiling, 64 ${kib}, and no other`);
+  assert.ok(file.includes(`64\u00a0${kib}`) && !file.includes(mib) && !file.includes(`2\u00a0${mib}`), `${l}: the file box says its own ceiling, 64 ${kib}, and no other`);
   assert.ok(!file.includes(FETCH[l]), `${l}: the file box does not promise a download — nobody fetches what the person picked`);
-  assert.ok(address.includes(`2 ${mib}`) && address.includes(FETCH[l]) && address.includes('128 × 128') && !address.includes(`64 ${kib}`),
+  assert.ok(address.includes(`2\u00a0${mib}`) && address.includes(FETCH[l]) && address.includes('128 × 128') && !address.includes(`64\u00a0${kib}`),
     `${l}: the address box says the ceiling of a download, 2 ${mib}, that the caravan fetches the picture, and what it makes of it`);
   assert.ok(langs[l].engineIconAddress && langs[l].engineIconUrlHttp, `${l}: the way and its refusal have words`);
 }

@@ -51,7 +51,9 @@ impl EngineCatalog {
             if row.get("id").and_then(Value::as_str) != Some(id) {
                 return Err(AppError::new("stored engine identity is unreadable"));
             }
-            ParamEntries::text(row, "name", 80)?;
+            if row.get("name").is_some() {
+                ParamEntries::text(row, "name", 80)?;
+            }
             Self::stored_note(row.get("note"))?;
         }
         let mut seen = std::collections::HashSet::new();
@@ -212,33 +214,42 @@ impl EngineCatalog {
         said
     }
 
-    /// Names are editable; executable identity remains the registry's, never a name-match guess. The owner's note (issue #52) is kept by
-    /// the Permanent ID: a put that states no note keeps it, so a rename cannot erase it; a stated note replaces it, an empty one takes it away.
-    /// The icon comes ready (#723): whoever calls this has read the body's field, fetched what an address pointed at and made the
-    /// picture to size, so that nothing slow happens while the state is locked.
+    /// Names are editable; executable identity remains the registry's, never a name-match guess. The owner's name and note (issue #52) are
+    /// kept by the Permanent ID: a put that states one of them leaves the other as it is; an empty note takes the note away. An engine nobody
+    /// named has no name here (#787): every page calls it by its own word, in its own language, and an engine that starts by an engine ID's
+    /// own line is known to that ID alone, so no id is refused for it. The icon comes ready (#723): whoever calls this has read the body's
+    /// field, fetched what an address pointed at and made the picture to size, so that nothing slow happens while the state is locked.
     pub fn put(doc: &mut Document, registry: &RunnerRegistry, row: &Value, icon: IconGiven) -> Result<Value, AppError> {
         let id = row.get("id").and_then(Value::as_str).ok_or_else(|| AppError::new("engine id required"))?;
         Self::id(id)?;
-        let name = ParamEntries::text(row, "name", 80)?;
-        let stated = Self::note(row.get("note"))?;
+        let name = row.get("name").filter(|name| !name.is_null()).map(|_| ParamEntries::text(row, "name", 80)).transpose()?;
+        let note = Self::note(row.get("note"))?;
         let mut stored = Self::stored(doc)?;
         let groups = &mut stored.groups;
         if !groups.contains_key(id) && groups.len() >= 128 {
             return Err(AppError::new("engine catalog is full"));
         }
-        if groups.iter().any(|(other, group)| {
-            other != id && group.get("name").and_then(Value::as_str).is_some_and(|s| s.to_lowercase() == name.to_lowercase())
-        }) {
+        if let Some(name) = name.as_deref().map(str::to_lowercase)
+            && groups.iter().any(|(other, group)| {
+                other != id && group.get("name").and_then(Value::as_str).is_some_and(|s| s.to_lowercase() == name)
+            })
+        {
             return Err(AppError::new("engine name is already in the catalog"));
         }
-        let kept = groups.get(id).and_then(|group| group.get("note")).and_then(Value::as_str);
-        let note = stated.as_deref().or(kept).filter(|text| !text.is_empty()).map(str::to_string);
-        let mut entry = json!({"id": id, "name": name});
-        if let Some(note) = note {
-            Coerce::put(&mut entry, "note", json!(note));
+        let mut entry = json!({"id": id});
+        for (field, stated) in [("name", name), ("note", note)] {
+            let kept = || groups.get(id)?.get(field)?.as_str().map(str::to_string);
+            if let Some(text) = stated.or_else(kept).filter(|text| !text.is_empty()) {
+                Coerce::put(&mut entry, field, json!(text));
+            }
         }
-        groups.insert(id.into(), entry);
         icon.store(doc, id);
+        // An entry is what the owner said of the engine: where nothing of it is left, there is none.
+        if entry.as_object().is_some_and(|said| said.len() > 1) || EngineIcons::get(doc, id).is_some() {
+            groups.insert(id.into(), entry);
+        } else {
+            groups.shift_remove(id);
+        }
         doc.insert("engineCatalog".into(), stored.value());
         Self::list(doc, registry)
     }

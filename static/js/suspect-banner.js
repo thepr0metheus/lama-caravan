@@ -35,8 +35,7 @@ export class LlamaSuspectBanner {
   }
 
   message(row) {
-    return t("llamaSuspectMsgHost").replace("{host}", row.name || row.hostId)
-      .replace("{n}", String(row.crashes15m || 0));
+    return t("llamaSuspectMsgHost", { host: row.name || row.hostId, n: row.crashes15m || 0 });
   }
 
   rowHtml(row) {

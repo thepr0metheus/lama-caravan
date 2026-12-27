@@ -414,7 +414,7 @@ class HandCases(Cases):
         person = self.person(Hotel())
         day = person.read("eye.words('g1')")
         person.on_strip("g1", 12)
-        self.expect("the mouse on a run says it", [person.read("eye.words('g1')").split(" · ")[0], person.read("eye.words('g1')").split(" · ")[-1]], ["Sierra-9B", "6 ч"])
+        self.expect("the mouse on a run says it", [person.read("eye.words('g1')").split(" · ")[0], person.read("eye.words('g1')").split(" · ")[-1]], ["Sierra-9B", "6\u00a0ч"])
         self.expect("… and lights every run of its assembly", person.read("eye.lit('g1')"), ["sierra", "sierra"])
         self.expect("… and none of the other strip", person.read("eye.lit('g0')"), [])
         self.shoot(person, "hand", "mouse on a run")
@@ -423,7 +423,7 @@ class HandCases(Cases):
         person.on_strip("g0", 10, down=.8)
         self.expect("of two at once the one under the mouse", person.read("eye.lit('g0')"), ["yankee"])
         person.over("eye.row('sierra')")
-        self.expect("the mouse on a row: all its runs and their sum", [person.read("eye.lit('g1')"), person.read("eye.words('g1')")], [["sierra", "sierra"], "Sierra-9B · 2 запуска · 10 ч 3 мин"])
+        self.expect("the mouse on a row: all its runs and their sum", [person.read("eye.lit('g1')"), person.read("eye.words('g1')")], [["sierra", "sierra"], "Sierra-9B · 2 запуска · 10\u00a0ч 3\u00a0мин"])
         self.shoot(person, "hand", "mouse on a row")
         person.over("eye.row('victor')")
         self.expect("a row of one that never worked lights nothing", [person.read("eye.lit('g1')"), person.read("eye.words('g1')")], [[], day])
@@ -481,7 +481,7 @@ class HandCases(Cases):
         self.expect("two minutes with the menu open: the head, the strip, its bar, the row, the menu and the keyboard's place are the same elements", now["same"], [True] * 6)
         self.expect("… the menu is open", now["open"])
         self.expect("… the page read the groups meanwhile", person.asked("/api/on-demand/groups") - beats >= 2)
-        grown = [int(said["when"].split(" ч ")[1].split()[0]) for said in (was, now)]
+        grown = [int(said["when"].partition("\u00a0ч ")[2].split()[0]) for said in (was, now)]
         self.expect(f"… and the time has grown by two minutes ({was['when']} → {now['when']})", grown[1] - grown[0] in (2, 3))
         self.expect("… the day's beginning with it", was["left"] != now["left"])
 
@@ -527,7 +527,7 @@ class HandCases(Cases):
         strip = person.read("eye.strips()[1]")
         mute = next(mark for mark in strip["marks"] if mark["gap"] == "mute")
         self.expect("hatched from the last report to now", [round(mute["left"] / strip["wide"], 2), round(mute["right"]) >= round(strip["wide"]) - 1], [round(1 - 20 / 1440, 2), True])
-        self.expect("the words under it say how long nobody knows of", strip["words"], "7 запусков, 1 ч 8 мин без данных")
+        self.expect("the words under it say how long nobody knows of", strip["words"], "7 запусков, 1\u00a0ч 8\u00a0мин без данных")
         self.expect("no segment is of a model that works: nobody knows", person.read("eye.all('.run-bar i.is-live').length"), 0)
         person.wait("eye.row('sierra').closest('.build-line').dataset.buildPhase === 'unknown'")   # the groups say it a beat later
         self.expect("no row changed its place", person.read("eye.ids()"), order)

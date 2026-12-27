@@ -94,7 +94,8 @@ const { escapeHtml: esc } = await import(pathToFileURL(process.env.JS_ROOT + "/u
 // Routing's tour stands on this board's parts (static/js/onboarding-tours.js): each anchor must be one the board draws.
 const tours = await import(pathToFileURL(process.env.JS_ROOT + "/onboarding-tours.js").href);
 const { drawn } = await import("./_tour_anchors.mjs");
-const fill = (s, v) => String(s).replace(/\{(\w+)\}/g, (_, k) => v[k]);
+const { Counting } = await import(pathToFileURL(process.env.JS_ROOT + "/i18n-data.js").href);
+const fill = (s, v) => Counting.written("en", String(s), v).replace(/\{(\w+)\}/g, (_, k) => v[k]);
 // A model of Box's entry as the controller makes its output (rust/crates/admin/src/fleet/machine_models.rs): on its scout's address
 // and port, named by the model, with the ports its running copies leased. A cell is no output of its own since 2026-11-07
 // (Papyrus caravan-scout-port-lease): it holds a port only while it runs, and it is a copy of its machine's model.
@@ -1271,7 +1272,7 @@ PINS = [
      ' b.key({ key: "Escape", preventDefault() {}, target: node({}) }); const closed = b.probe;'
      ' return [log.calls[0], busy.includes(\'data-t-state="busy"\') && busy.includes(esc(en.pbProbeWaiting)),'
      ' done.includes(\'<code>POST https://caravan-api.example.org/v1/chat/completions</code>\'), done.includes(\'data-t-state="done"\'),'
-     ' done.includes(\'<p class="pb-probe-status ok" data-t="pb-probe-status"><b>200</b> · application/json · 1.2 s · 512 B</p>\'),'
+     ' done.includes(\'<p class="pb-probe-status ok" data-t="pb-probe-status"><b>200</b> · application/json · 1.2\u00a0s · 512\u00a0B</p>\'),'
      ' done.includes(esc(JSON.stringify({ model: "gpt-6.1-sol", choices: [] }, null, 2))), done.includes(`<h4>${esc(en.pbProbeSent)}</h4>`),'
      ' refusedPaid, log.asks[0][0] === fill(en.pbProbePaidAsk, { client: "Hermes" }), sentPaid, closed]; })()',
      '[["/api/consumers/probe",{"routeId":"client-hermes","path":"/v1/chat/completions","model":"Standart"}],true,true,true,true,true,true,[1,1],true,2,null]',
@@ -1286,7 +1287,7 @@ PINS = [
      ' b.probe = { id: "client-hermes", path: "/v1/audio/speech", busy: true }; const late = b.runProbe("client-bot", "/v1/audio/speech");'
      ' b.probe = null; const landed = await late;'
      ' return [failed.includes(\'data-t-state="failed"\') && failed.includes(esc(fill(en.pbProbeFailed, { error: "controller is down" }))),'
-     ' audio.includes(\'<audio controls src="data:audio/mpeg;base64,SUQz"></audio>\') && audio.includes("80 ms · 2 KB"), landed, b.probe]; })()',
+     ' audio.includes(\'<audio controls src="data:audio/mpeg;base64,SUQz"></audio>\') && audio.includes("80\u00a0ms · 2\u00a0KB"), landed, b.probe]; })()',
      '[true,true,null,null]',
      "контроллер не смог спросить — окно говорит почему; речь — плеер прямо в окне; negative: ответ на проверку, окно которой закрыли, "
      "никуда не ложится"),
@@ -1303,7 +1304,7 @@ PINS = [
          hermes.includes(`<li class="pb-miss-more">${esc(fill(en.pbClientMissesMore, { n: "2" }))}</li>`), bot.includes("pb-client-misses"),
          [m.PoolBoard.size(900), m.PoolBoard.size(5000), m.PoolBoard.took(830), m.PoolBoard.took(2340), m.PoolBoard.when(0), m.PoolBoard.pretty("[1]", "text/plain")],
          part(h, 'data-pb-client="client-hermes"').includes('class="pb-client-misses"'), [badge("client-hermes"), badge("client-bot")]]; })()''',
-     r'''[true,["POST /api/show 404 ×5 · Oct 12, 10:13 AM","/v1/models 401 ×1 · Oct 11, 06:26 AM"],true,true,false,["900 B","4.9 KB","830 ms","2.3 s","—","[1]"],false,["⟦warn⟧ 6+",null]]''',
+     r'''[true,["POST /api/show 404 ×5 · Oct 12, 10:13 AM","/v1/models 401 ×1 · Oct 11, 06:26 AM"],true,true,false,["900\u00a0B","4.9\u00a0KB","830\u00a0ms","2.3\u00a0s","—","[1]"],false,["⟦warn⟧ 6+",null]]''',
      "в полосе под доской — ошибки клиента за 30 дней: метод и путь, код, сколько раз и когда последний, причина — в подсказке, остальные — числом; "
      "запись без метода — только путь; на карточке клиента остаётся значок «⚠ N» с числом раз (6+ — не меньше: часть строк обрезана); "
      "negative: ошибок нет — списка нет и значка нет; списка на самой карточке нет (1.3.532)"),
@@ -2306,7 +2307,7 @@ PINS = [
        const idle = b.modelDetailsHtml("out:mm:gemma");
        return [strip.includes('<div class="pb-queue-live" data-pb-scroll="dock"><div class="pb-queue" data-t="pb-queue" data-t-state="waiting">'),
          strip.includes(esc(fill(en.pbQueueRunning, { time: "2:10" }))), strip.includes(esc(en.pbQueueTo503)), strip.includes(esc(en.pbQueueNext)),
-         strip.includes(esc(fill(en.pbQueueYieldSaid, { time: "1.5 min" }))) && strip.includes(esc(fill(en.pbQueueLimitSaid, { time: "25 min" }))),
+         strip.includes(esc(fill(en.pbQueueYieldSaid, { time: "1.5\u00a0min" }))) && strip.includes(esc(fill(en.pbQueueLimitSaid, { time: "25\u00a0min" }))),
          strip.includes('data-pb-queue-open data-t="pb-queue-edit"'), idle.includes('data-t-state="idle"') && idle.includes(esc(en.pbQueueNobody)),
          b.modelDetailsHtml("acc:sub/gpt-sol").includes("pb-queue"), strip.includes("<b>Hermes</b> · Standart"), strip.includes("· std<"),
          b.poolName("std"), b.poolName("gone")]; })()""",
@@ -2489,7 +2490,7 @@ PINS = [
      r"""await (async () => { const [b] = board(); const shut = b.modelsHtml(); st.topology.proxyPolicy = { queueYieldSec: 90, queueLimitSec: 1500 };
        const [b2] = board(); await b2.click({ target: node({ "data-pb-queue-open": "" }) }); const open = b2.modelsHtml();
        return [shut.includes('data-pb-queue-open aria-expanded="false" data-t="pb-queue-settings"') && shut.includes(">" + esc(fill(en.pbQueuePill, { wait: en.pbQueueAtOnce, limit: en.pbQueueNoLimit })) + "</button>"),
-         shut.includes("pb-queue-panel"), open.includes(">" + esc(fill(en.pbQueuePill, { wait: "1.5 min", limit: "25 min" })) + "</button>"),
+         shut.includes("pb-queue-panel"), open.includes(">" + esc(fill(en.pbQueuePill, { wait: "1.5\u00a0min", limit: "25\u00a0min" })) + "</button>"),
          open.includes('data-t="pb-queue-panel"') && open.indexOf("pb-queue-panel") < open.indexOf('class="pb-card'), b2.queue.open]; })()""",
      '[true,false,true,true,true]',
      "шапка «Модели»: кнопка говорит обе настройки («сразу · без предела» без них, «1,5 мин · 25 мин» с ними); щелчок открывает поля над карточками; "
@@ -2532,7 +2533,7 @@ PINS = [
        return { calls: log.calls.map(([, { policy }]) => policy), limitThen, kept, shown, fields: [limit.value, late.value, wrong.value, name.value], notes: log.notes, pending: b.pending }; })()""",
      json.dumps({"calls": [{"queueYieldSec": 180}, {"queueLimitSec": 2400}, {"clientName": "no"}, {"clientName": "pi"}],
                  "limitThen": ["40"] * 4, "kept": {"queueYieldSec": 180, "queueLimitSec": 2400, "clientName": "pi"}, "shown": [40], "fields": ["40", "3", "", "pi"],
-                 "notes": ["Saved: the models' queue", "Saved: the models' queue", "From 0 to 40 min in half-minute steps, and no longer than the wait with nowhere to go",
+                 "notes": ["Saved: the models' queue", "Saved: the models' queue", "From 0 to 40\u00a0min in half-minute steps, and no longer than the wait with nowhere to go",
                            "must be up to 80 printable Latin characters", "Saved: the name providers see"], "pending": False}),
      "#772: поля, отпущенные одно за другим, пока сохраняется первое, уходят все, по одному и по порядку, каждое — по настройкам, которые контроллер хранит к своей "
      "очереди: 41 мин терпения сверено с новым пределом 40, а не с прежним 25. Страница нарисована один раз, ответом на последнее: раньше второе поле показало бы прежнее "
@@ -2556,8 +2557,8 @@ PINS = [
        st.topology.proxyPolicy = { queueYieldSec: 90, clientTimeoutSec: 1800 }; const [b2] = board(); const half = b2.modelDetailsHtml("out:mm:gemma");
        return [head.includes("<b>" + esc(en.pbQueueSettingsTitle) + "</b>"), head.includes('data-t="pb-queue-edit"'),
          side.split('data-t="pb-queue-edit"').length - 1, side.indexOf('data-t="pb-queue-edit"') < side.indexOf("pb-queue-legend"),
-         strip.startsWith('<div class="pb-queue-wrap"><div class="pb-queue-main"><div class="pb-dock-cell"'), side.includes(wait("60 min")),
-         half.includes(wait("30 min")), half.includes(wait("60 min"))]; })()""",
+         strip.startsWith('<div class="pb-queue-wrap"><div class="pb-queue-main"><div class="pb-dock-cell"'), side.includes(wait("60\u00a0min")),
+         half.includes(wait("30\u00a0min")), half.includes(wait("60\u00a0min"))]; })()""",
      '[true,true,1,true,true,true,true,false]',
      "в полосе «Изменить» стоит в строке заголовка настроек, над словами и легендой — подножие полосы его больше не срезает; "
      "состояние модели стоит над её очередью, в той же колонке, и настройки начинаются от верха полосы; сказано, сколько ждут клиенты, — "

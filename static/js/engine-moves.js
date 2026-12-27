@@ -55,7 +55,7 @@ export class EngineMoves {
   /** The look nobody answered in time, as a refusal the page knows the words of. */
   static late() {
     const seconds = EngineMoves.PATIENCE / 1000;
-    return Object.assign(new Error(`the caravan did not answer in ${seconds} s`), { data: { key: "engineMovesLate", params: { seconds } } });
+    return Object.assign(new Error(`the caravan did not answer in ${seconds} seconds`), { data: { key: "engineMovesLate", params: { seconds } } });
   }
 
   /** The next look, where something goes on by itself, or where the last one brought no answer. */

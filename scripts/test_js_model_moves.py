@@ -44,6 +44,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _counted_words import CountedWords  # noqa: E402
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 from pace_cases import expected as eta_expected, inputs_js as eta_inputs  # noqa: E402
@@ -69,19 +70,9 @@ def _english():
 EN = _english()
 
 
-PLURAL = re.compile(r"\{(\w+), plural,((?:\s*(?:zero|one|two|few|many|other)\s*\{[^{}]*\})+)\s*\}")
-
-
 def en(key, **kw):
     """The English words of `key`; a count written as the page's one rule writes it in English (one, other)."""
-    def count(found):
-        n = int(kw[found.group(1)])
-        forms = dict(re.findall(r"(zero|one|two|few|many|other)\s*\{([^{}]*)\}", found.group(2)))
-        return (forms["one"] if n == 1 else forms["other"]).replace("#", f"{n:,}")
-    text = PLURAL.sub(count, EN[key])
-    for k, v in kw.items():
-        text = text.replace("{" + k + "}", str(v))
-    return text
+    return CountedWords.written(EN[key], **kw)
 
 
 Q = "Qwen/unsloth/Q4/q.gguf"
@@ -89,7 +80,7 @@ Q = "Qwen/unsloth/Q4/q.gguf"
 #: page has escaped it for an attribute or a text node.
 LOCAL_ESC = EN["storeLocalName"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
 ROW_Q = ('<span class="mdl-dl mdl-move-bar" data-t="models-move-progress" data-t-id="%s" data-move-job="mv-1" data-move-path="%s"'
-         ' title="2.50 GB / 10.0 GB"><span class="mdl-dl-bar" style="width:25%%"></span><span class="mdl-dl-text">⟦moving⟧ NAS · copying 25%%</span></span>'
+         ' title="2.50\u00a0GB / 10.0\u00a0GB"><span class="mdl-dl-bar" style="width:25%%"></span><span class="mdl-dl-text">⟦moving⟧ NAS · copying 25%%</span></span>'
          '<button class="mdl-mini mdl-move-stop" type="button" data-move-stop="mv-1" data-t="models-move-stop" data-t-id="%s"'
          ' title="Stop" aria-label="Stop">⟦close⟧</button>') % (Q, Q, Q)
 STAYED_B = ('<span class="mdl-stayed" data-t="models-move-stayed" data-t-id="b/b.gguf">⟦warn⟧ %s</span>'
@@ -203,8 +194,8 @@ PINS = [
        const second = await step(3.5); const third = await step(5.5);
        return [first, second, third, summary.innerHTML, globalThis.__changes]; })()""",
      json.dumps(["⟦moving⟧ NAS · copying 25%",
-                 "⟦moving⟧ NAS · copying 35% · 102 MB/s · " + en("moveEtaMinutes", n=3),
-                 "⟦moving⟧ NAS · copying 55% · 133 MB/s · " + en("moveEtaMinutes", n=2),
+                 "⟦moving⟧ NAS · copying 35% · 102\u00a0MB/s · " + en("moveEtaMinutes", n=3),
+                 "⟦moving⟧ NAS · copying 55% · 133\u00a0MB/s · " + en("moveEtaMinutes", n=2),
                  "⟦moving⟧ " + en("movesInFlight", n=2, pct=20) + " · " + en("moveEtaMinutes", n=3), 0], ensure_ascii=False),
      'скорость и остаток — из двух ответов, не из одного: первый — только проход; 1 ГБ за 10 с — 102 МБ/с и ~3 мин на оставшиеся копию и сверку; следующее чтение сглажено (133, не 205); строка у кнопки считает всё в пути'),
     ("a_checked_copy_counts_down_to_its_removal", '',
@@ -218,7 +209,7 @@ PINS = [
      r"""await (async () => { const { summary } = await mount(); const bar = plant({ moveJob: "mv-1", movePath: "Qwen/unsloth/Q4/q.gguf" }); globalThis.__planted = { "[data-move-path]": [bar] };
        const step = async (done) => { const j = JOB({ workDone: done * GB }); j.files[0].done = done * GB; globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [j] }; globalThis.__now += 10000; await tick(); return bar.text.innerHTML; };
        await step(3.5); const paused = await step(3.5); return [paused, summary.innerHTML]; })()""",
-     json.dumps(["⟦moving⟧ NAS · copying 35% · 102 MB/s · " + en("moveEtaMinutes", n=3), "⟦moving⟧ " + en("movesInFlight", n=2, pct=13) + " · " + en("moveEtaMinutes", n=5)], ensure_ascii=False),
+     json.dumps(["⟦moving⟧ NAS · copying 35% · 102\u00a0MB/s · " + en("moveEtaMinutes", n=3), "⟦moving⟧ " + en("movesInFlight", n=2, pct=13) + " · " + en("moveEtaMinutes", n=5)], ensure_ascii=False),
      'пауза в байтах (ожидание после сверки, библиотека держит) — не медленная сеть: скорость держит последнее значение, иначе остаток очереди рос бы без предела (живьём было «~299 ч»)'),
     ("the_wait_and_the_bytes_add_up", '',
      r"""await (async () => { const j = JOB({ workDone: 20 * GB }); j.files[0] = { ...j.files[0], phase: "proven", done: 10 * GB, removeIn: 55 };
@@ -236,7 +227,7 @@ PINS = [
      'живьём так читалось 17 файлов и 324 ГБ работы; как только скорость есть — остаток честный: 19 с ожидания + 328 ГБ работы по 200 МБ/с ≈ 29 мин'),
     ("time_left_and_speed_in_words", '',
      r"""(() => [""" + eta_inputs() + r""".map((s) => m.MoveTracker.eta(s)), [0, 5e5, 107374182.4, 2 ** 31].map((b) => m.MoveTracker.speed(b))])()""",
-     json.dumps([eta_expected(en), ["", "1 MB/s", "102 MB/s", "2.0 GB/s"]], ensure_ascii=False),
+     json.dumps([eta_expected(en), ["", "1\u00a0MB/s", "102\u00a0MB/s", "2.0\u00a0GB/s"]], ensure_ascii=False),
      'остаток словами: неизвестно — ничего; секунды — шагом 5, от минуты — минуты вверх, от часа — часы и минуты, суток нет; скорость — МБ/с, от 1 ГБ/с — ГБ/с; '
      'случаи — таблица scripts/pace_cases.py, одна на /models и /hf (правило в static/js/pace-rule.js)'),
     ("waiting_says_why_and_turns_red", '',
@@ -312,7 +303,7 @@ PINS = [
        bar.classList.add("stalled"); globalThis.__planted = { "[data-move-path]": [bar], "[data-move-branch]": [br] };
        const j = JOB({ workDone: 5 * GB }); j.files[0].done = 5 * GB; globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [j] }; await tick();
        return [bar.bar.style.width, bar.text.innerHTML, bar.title, bar.classList.has("stalled"), br.innerHTML, summary.innerHTML, polls().length, globalThis.__changes]; })()""",
-     json.dumps(["50%", "⟦moving⟧ NAS · copying 50%", "5.00 GB / 10.0 GB", False, "⟦moving⟧ 1 · 25%", "⟦moving⟧ " + en("movesInFlight", n=2, pct=18), 2, 0], ensure_ascii=False),
+     json.dumps(["50%", "⟦moving⟧ NAS · copying 50%", "5.00\u00a0GB / 10.0\u00a0GB", False, "⟦moving⟧ 1 · 25%", "⟦moving⟧ " + en("movesInFlight", n=2, pct=18), 2, 0], ensure_ascii=False),
      'сдвинулись только байты — дерево НЕ перерисовывается (свернуло бы ветки и съело клик по «Остановить»): полоса, слово, подсказка, цвет, чип ветки и строка у кнопки меняются на месте; страница не тревожится'),
     ("a_file_arriving_or_staying_tells_the_page", '',
      r"""await (async () => { await mount(); const j = JOB(); j.files[0] = { ...j.files[0], item: "done", phase: "removed", done: 10 * GB }; globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [j] }; await tick(); const arrived = globalThis.__changes;
@@ -347,7 +338,7 @@ PINS = [
      r"""await (async () => { const picked = () => [{ path: "a/a.gguf", size: 4 * GB }, { path: "b/b.gguf", size: 6 * GB }, { path: "whisper/models--x", size: GB, kind: "whisper" }];
        const { button } = await mount([], { picked }); globalThis.__fetchReply["/api/model-stores/move"] = { ok: true, job: { id: "mv-9" } }; globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [JOB({ id: "mv-9" })] };
        await button.listeners.click[0](); await settle(); return [globalThis.__confirms[0][0], globalThis.__confirms[0][1], globalThis.__confirms[0][2], calls(), globalThis.__changes, button.disabled]; })()""",
-     json.dumps([en("moveConfirm", count=3, size="11.0 GB", name="NAS") + "\n\n" + en("moveConfirmFolders", n=1), "Move", EN["movesTitle"],
+     json.dumps([en("moveConfirm", count=3, size="11.0\u00a0GB", name="NAS") + "\n\n" + en("moveConfirmFolders", n=1), "Move", EN["movesTitle"],
                  [{"path": "/api/model-stores/move", "method": "POST",
                    "body": {"files": ["a/a.gguf", "b/b.gguf", "whisper/models--x"], "to": "lib-a", "from": "local"}},
                   {"path": "/api/model-stores/moves", "method": "GET", "body": None}], 1, False]),
@@ -428,7 +419,7 @@ PINS = [
      r"""await (async () => { const { tree } = await mount([]); globalThis.__fetchReply["/api/model-stores/move"] = { ok: true, job: { id: "mv-9" } }; globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [JOB({ id: "mv-9" })] };
        const btn = { dataset: { moveOpen: "a/a.gguf", moveScope: "file", size: String(4 * GB) } }; const c = click(tree, on("[data-move-open]", btn)); await c.r; await settle();
        return [c.prevented(), globalThis.__confirms[0][0], calls().map((x) => [x.path, x.body]), globalThis.__changes]; })()""",
-     json.dumps([1, en("moveConfirm", count=1, size="4.00 GB", name="NAS"),
+     json.dumps([1, en("moveConfirm", count=1, size="4.00\u00a0GB", name="NAS"),
                  [["/api/model-stores/move", {"files": ["a/a.gguf"], "to": "lib-a", "from": "local"}],
                   ["/api/model-stores/moves", None]], 1]),
      '⇢ у файла: тот же вопрос, что у кнопки, про этот один файл, и перенос в единственную библиотеку — без выбора галочками; клик не сворачивает ветку'),
@@ -441,7 +432,7 @@ PINS = [
        const btn = { dataset: { moveOpen: "Qwen", moveScope: "branch" }, closest: (s) => (s === "details" ? details : null) };
        const c = click(tree, on("[data-move-open]", btn)); await c.r; await settle();
        return [globalThis.__confirms[0][0], calls()[0].body]; })()""",
-     json.dumps([en("moveConfirm", count=3, size="10.0 GB", name="NAS") + "\n\n" + en("moveConfirmFolders", n=1),
+     json.dumps([en("moveConfirm", count=3, size="10.0\u00a0GB", name="NAS") + "\n\n" + en("moveConfirmFolders", n=1),
                  {"files": ["Qwen/a.gguf", "Qwen/b.gguf", "Qwen/whisper-x"], "to": "lib-a", "from": "local"}]),
      '⇢ у ветки: везёт всё, у чего в ней есть своя ⇢ (здесь, не читается ячейкой, не в пути), — папки в том числе; строка из библиотеки не едет: ветка отправляет с ЭТОГО диска, и файла, которого тут нет, она не найдёт; вопрос называет, сколько из этого папки'),
     ("a_move_back_asks_and_posts_its_source", '',
@@ -449,7 +440,7 @@ PINS = [
        const btn = { dataset: { moveOpen: "L/l.gguf", moveScope: "file", moveFrom: "lib-a", size: String(2 * GB) } };
        const c = click(tree, on("[data-move-open]", btn)); await c.r; await settle();
        return [globalThis.__confirms[0][0], calls().map((x) => [x.path, x.body])]; })()""",
-     json.dumps([en("moveConfirm", count=1, size="2.00 GB", name=EN["storeLocalName"]),
+     json.dumps([en("moveConfirm", count=1, size="2.00\u00a0GB", name=EN["storeLocalName"]),
                  [["/api/model-stores/move", {"files": ["L/l.gguf"], "to": "local", "from": "lib-a"}],
                   ["/api/model-stores/moves", None]]], ensure_ascii=False),
      'перенос обратно: ⇢ у строки библиотеки везёт файл на этот диск — вопрос называет его теми же словами, а запрос несёт и «куда», и «откуда»'),

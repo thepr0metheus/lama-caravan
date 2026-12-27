@@ -115,8 +115,8 @@ PINS = [
         const stopped = [{}, {}], open = [up, { mark: "open", card: 1 }];
         return [chip(...stopped, page(0, 2), []), chip(...stopped, page(0, 2), [ask("p0/r1", "a", QUEUED(2994))]), chip(...open, page(1, 0), []), chip(...open, page(1, 1), [runs]), chip(...stopped, page(0, 0), []), chip(...open, page(0, 0), [runs])]; })()''',
      json.dumps([["ждут 2", "Запросов в очереди модели: 2. Из них сообщений со страницы машины: 2"], ["ждут 3", "Запросов в очереди модели: 3. Из них сообщений со страницы машины: 2"],
-                 ["1 из ?", "Очередь модели: занято слотов 1 из ?, ждут 0"], ["2 из ? · ждут 1", "Очередь модели: занято слотов 2 из ?, ждут 1. Из них сообщений со страницы машины: 1"], None,
-                 ["1 из ?", "Очередь модели: занято слотов 1 из ?, ждут 0"]], ensure_ascii=False),
+                 ["1 из ?", "Очередь модели: занято 1 из ? слотов, ждут 0"], ["2 из ? · ждут 1", "Очередь модели: занято 2 из ? слотов, ждут 1. Из них сообщений со страницы машины: 1"], None,
+                 ["1 из ?", "Очередь модели: занято 1 из ? слотов, ждут 0"]], ensure_ascii=False),
      "#772: сообщения со страницы машины сосчитаны на карточке вместе с запросами программ, как в панели; сколько их — в подсказке; отвечает на сообщение — место занято; negative: сообщений нет — число прежнее"),
 
     # ── the special cases of the issue
@@ -177,7 +177,7 @@ PINS = [
 
     ("the_head_of_a_card_is_whole_in_its_hover", "",
      '''(() => { const said = (w) => all(host(w), "pb-tile-card").slice(0, 2).map((el) => el.hit("em")), off = ONE({ a: {} }, [cell("a", { mark: "off" })], { on: false });
-        return [text(said(off)[1]), ...[off, OWNER(), OWNER({ machines: [machine(MODELS(), { online: false })] })].map((w) => said(w).map((el) => el.getAttribute("title") === text(el)))]; })()''',
+        return [text(said(off)[1]), ...[off, OWNER(), OWNER({ machines: [machine(MODELS(), { online: false })] })].map((w) => said(w).map((el) => el.getAttribute("title").replace(/\s+/g, " ") === text(el)))]; })()''',
      '["группа выключена", [true, true], [true, true], [true, true]]', "Слова справа в шапке плитки в узком окне обрезаются: целиком они в подсказке"),
 
     ("groups_still_read", "", '''(() => { const w = OWNER({ said: null }); return [count(w), tiles(w).at(-1), heads(w)[0]]; })()''',

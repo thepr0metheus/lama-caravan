@@ -16,7 +16,9 @@ A browser is not in CI, so what the stylesheets say is read from their text (scr
   - the RAM's line (static/css/monitor.css) is a row of its word, its bar and its figures: the bar takes what the two leave, with no margin
     of its own; a fill that is not measured (hidden) is not drawn — an empty bar must not read as a full one either;
   - on the glance the processor's head and its cells stand on the first line, and the RAM's line spans the second; negative: no rule
-    places the RAM's bar itself under the processor's head any more (the rule that drew it there).
+    places the RAM's bar itself under the processor's head any more (the rule that drew it there);
+  - of a graphics card's line «GPU 0», its name and its figures, the name alone gives way (#794): all three did, and «431.50 Вт», a sign longer than
+    «431.50W», broke the other two in two at 1196 px. How it looks at each width: scripts/test_js_board_widths_chrome.py, which needs a browser.
 
 Run: python3 scripts/test_css_machine_glance.py
 """
@@ -83,6 +85,14 @@ check(GLANCE_LINE.get("grid-column") == "1 / -1" and GLANCE_LINE.get("grid-row")
       "on the glance the processor's cells stand on the head's line, and the RAM's line spans the second")
 check(not named(".machine-glance .node-cpu-row > .node-ram-bar"),
       "defect-history (issue #82): no rule places the RAM's bar itself under the processor's head — that bar read as the processor's load")
+
+NUMBER, FIGURES = declared(".machine-glance .node-gpu-head > strong"), declared(".machine-glance .node-gpu-util")
+CALLED = declared(".node-gpu-name", ROWS)
+print("a graphics card's line (#794):")
+check(all((one.get("flex"), one.get("white-space")) == ("none", "nowrap") for one in (NUMBER, FIGURES)),
+      "«GPU 0» and the figures keep their line: neither gives way, neither breaks")
+check(CALLED.get("overflow") == "hidden" and CALLED.get("text-overflow") == "ellipsis" and "flex" not in CALLED,
+      "the card's name gives way, and ends with an ellipsis")
 
 if _fail:
     print(f"\ncss machine glance FAILED: {len(_fail)}")

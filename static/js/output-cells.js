@@ -19,8 +19,6 @@ export class OutputCells {
   static ENGINE = { ok: "running", stopped: "stopped", auth: "failed", unreachable: "failed" };
   // A model of a machine's entry (its scout, 1.3.506): the scout's own words, the same four.
   static MACHINE = { running: "running", starting: "starting", failed: "failed", stopped: "stopped" };
-  // The word a row says beside its name (i18n keys). A running row says none — its dot speaks.
-  static WORDS = { stopped: "stopped", starting: "starting", stopping: "rtCellStopping", failed: "failed", unknown: "unknown" };
 
   constructor(topology) {
     this.nodes = topology?.nodes || [];

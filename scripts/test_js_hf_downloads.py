@@ -212,7 +212,7 @@ PINS = [
         const accepted = [posts.length, dl.jobs.length, dl.count(), asked.length];
         asked = []; dl.setDisk({ ok: true, freeGb: 20, totalGb: 100 }); dl.toggle(B, [F("b.gguf", "Q8_0", 8 * GIB)], true); await dl.start(); await settle();
         return [declined, accepted, [posts.length, asked.length]]; })()""",
-     '[[0,0,1,[["Not enough space on the models disk","This download needs about 13.0 GB, and the models disk has 10 GB free.","Download anyway",true]]],[1,1,0,1],[2,0]]',
+     '[[0,0,1,[["Not enough space on the models disk","This download needs about 13.0\u00a0GB, and the models disk has 10\u00a0GB free.","Download anyway",true]]],[1,1,0,1],[2,0]]',
      "не влезает: спрашивает окном страницы (опасное действие); «нет» — ничего не уходит, выбор цел; «да» — качает; влезает — не спрашивает"),
 
     ("writing_over_asks_first", "",
@@ -255,7 +255,7 @@ PINS = [
         const yes = [posts, dl.jobs.map((j) => [j.jobId, j.title, j.totalFiles]), dl.picks(G)];
         reset(); dl.setDisk({ ok: true, freeGb: 20, totalGb: 100 }); answers = [false, true]; await dl.startCheckpoint(G, ST);
         return [no, yes, [asked.map((a) => a[0]), posts.length]]; })()""",
-     '[[0,0,[[" safetensors · 22.4 GB","google/gemma-4-12B-it → gemma-4-12B-it/google/safetensors/","Download",false]]],'
+     '[[0,0,[[" safetensors · 22.4\u00a0GB","google/gemma-4-12B-it → gemma-4-12B-it/google/safetensors/","Download",false]]],'
      '[[["/api/hf/download",{"repo":"google/gemma-4-12B-it","files":[{"path":"model-00001-of-00002.safetensors","name":"model-00001-of-00002.safetensors","size":12000000000,"destDir":"gemma-4-12B-it/google/safetensors"},'
      '{"path":"config.json","name":"config.json","size":1000,"destDir":"gemma-4-12B-it/google/safetensors"}]}]],[["c1","google/gemma-4-12B-it",2]],["keep.gguf"]],'
      '[["Not enough space on the models disk"],0]]',
@@ -283,9 +283,9 @@ PINS = [
         clock += 2000; replies[URL] = S({ total_bytes_done: 60 * MIB, current_idx: 1, current_file: "a-00002.gguf", file_bytes_done: 10 * MIB }); await runTimers(); look();
         clock += 1000; replies[URL] = S({ total_bytes_done: 50 * MIB, current_idx: 5 }); await runTimers(); look();
         return [seen, timers.map((t) => t.ms), gets.length]; })()""",
-     '[[["running",10,1,"a-00001.gguf",20,0,"File 1/2 — a-00001.gguf (20%)"],["running",14,1,"a-00001.gguf",28,2097152,"File 1/2 — a-00001.gguf (28%) — 2.0 MB/s — ~45 s left"],'
-     '["retrying",14,1,"a-00001.gguf",28,1468006,"Connection dropped — retrying — File 1/2 — a-00001.gguf (28%) — 1.4 MB/s"],'
-     '["running",60,2,"a-00002.gguf",20,8262779,"File 2/2 — a-00002.gguf (20%) — 7.9 MB/s — ~15 s left"],["running",50,2,"a-00001.gguf",0,8262779,"File 2/2 — a-00001.gguf (0%) — 7.9 MB/s — ~20 s left"]],[600],5]',
+     '[[["running",10,1,"a-00001.gguf",20,0,"File 1/2 — a-00001.gguf (20%)"],["running",14,1,"a-00001.gguf",28,2097152,"File 1/2 — a-00001.gguf (28%) — 2.0\u00a0MB/s — ~45\u00a0s left"],'
+     '["retrying",14,1,"a-00001.gguf",28,1468006,"Connection dropped — retrying — File 1/2 — a-00001.gguf (28%) — 1.4\u00a0MB/s"],'
+     '["running",60,2,"a-00002.gguf",20,8262779,"File 2/2 — a-00002.gguf (20%) — 7.9\u00a0MB/s — ~15\u00a0s left"],["running",50,2,"a-00001.gguf",0,8262779,"File 2/2 — a-00001.gguf (0%) — 7.9\u00a0MB/s — ~20\u00a0s left"]],[600],5]',
      "опрос: доля по байтам, файл и его доля; скорость — со второго ответа, сглаженная 0.7/0.3; шаг назад по байтам скорость не трогает; «повтор соединения» — всё ещё идёт; номер файла не больше числа файлов; в подписи бегущей строки — «~N s left» словами страницы /models (осталось байт ÷ медленный темп: 86 MiB при 2 MiB/s — 43 s, и секунды идут шагом 5 — «~45 s»), у повтора соединения и у первого ответа — без него"),
 
     ("resumed_speed_ignores_the_part_on_disk", "",
@@ -296,7 +296,7 @@ PINS = [
         clock += 600; replies[URL] = S(640 * MIB); await runTimers(); speeds.push(Math.round(job.speed));
         clock += 1000; replies[URL] = S(660 * MIB); await runTimers(); speeds.push(Math.round(job.speed));
         return [speeds, dl.jobLabel(job)]; })()""",
-     '[[0,0,20971520],"File 1/1 — q.gguf (39%) — 20.0 MB/s — ~55 s left"]',
+     '[[0,0,20971520],"File 1/1 — q.gguf (39%) — 20.0\u00a0MB/s — ~55\u00a0s left"]',
      "продолжение: скачок от нуля до уже скачанной части — не скорость; скорость считается со следующего шага (20 MB/s, а не 1 GB/s), и время до конца — от неё же: 1040 MiB при 20 MiB/s — 52 s, то есть «~55 s»"),
 
     ("follow_adopts_a_job_started_elsewhere", "",
@@ -385,9 +385,9 @@ PINS = [
           bytesDone: done, bytesTotal: total, pollError: "" });
         return [lab(10 * MIB, 0, 450 * MIB), lab(10 * MIB, 0, 600 * MIB), lab(10 * MIB, 0, 36000 * MIB), lab(10 * MIB, 0, 36100 * MIB),
                 lab(10 * MIB, 0, 900000 * MIB), lab(0, 0, 100)]; })()""",
-     '["File 1/1 — m.gguf (0%) — 10.0 MB/s — ~45 s left","File 1/1 — m.gguf (0%) — 10.0 MB/s — ~1 min left",'
-     '"File 1/1 — m.gguf (0%) — 10.0 MB/s — ~1 h 0 min left","File 1/1 — m.gguf (0%) — 10.0 MB/s — ~1 h 1 min left",'
-     '"File 1/1 — m.gguf (0%) — 10.0 MB/s — ~25 h 0 min left","File 1/1 — m.gguf (0%)"]',
+     '["File 1/1 — m.gguf (0%) — 10.0\u00a0MB/s — ~45\u00a0s left","File 1/1 — m.gguf (0%) — 10.0\u00a0MB/s — ~1\u00a0min left",'
+     '"File 1/1 — m.gguf (0%) — 10.0\u00a0MB/s — ~1\u00a0h 0\u00a0min left","File 1/1 — m.gguf (0%) — 10.0\u00a0MB/s — ~1\u00a0h 1\u00a0min left",'
+     '"File 1/1 — m.gguf (0%) — 10.0\u00a0MB/s — ~25\u00a0h 0\u00a0min left","File 1/1 — m.gguf (0%)"]',
      "подпись строки — правило и слова страницы /models: «~45 s left», ровно 60 s — «~1 min», час — «~1 h 0 min», за час — минуты вверх («~1 h 1 min»), "
      "суток нет («~25 h 0 min»); "
 "нет ни скорости, ни темпа — подпись без обеих приписок, как до 1.3.565"),
@@ -507,7 +507,7 @@ PINS = [
         const done = [dl.interrupted.map((r) => r.current_file), changes - before, posts.at(-1)];
         const asks = asked.length, sent = posts.length; await dl.discard("nowhere", "c.gguf");
         return [declined, refused, down, done, [asked.length - asks, posts.length - sent]]; })()""",
-     '[[0,2,[["Delete the unfinished file?","a.gguf: 1.0 GB will be deleted. Downloading it again starts from zero.","Delete",true]]],'
+     '[[0,2,[["Delete the unfinished file?","a.gguf: 1.0\u00a0GB will be deleted. Downloading it again starts from zero.","Delete",true]]],'
      '[2,"Failed to delete: a running download is writing this file"],[2,"Failed to delete: offline"],[["b.gguf"],1,["/api/hf/download/discard",{"destDir":"gemma/bartowski/Q4_K_M","name":"a.gguf"}]],[0,0]]',
      "удалить недокачанное — только после окна, которое говорит, сколько уйдёт; ответ «да» уходит с папкой и именем, строка пропадает; "
      "negative: «нет» — ничего не шлёт; отказ и сбой — тост, строка остаётся; строки нет — ни окна, ни запроса"),
@@ -565,14 +565,14 @@ PINS = [
         dl.setDisk({ ok: true, freeGb: 50, totalGb: 200 }); const known = dl.html(() => false);
         dl.setDisk({ ok: true, freeGb: 10, totalGb: 200 }); const tight = dl.html(() => false);
         return [empty, dl.visible(),
-          closed.includes('<span class="hfp-sel">Selected 3 · 9.1 GB</span>'), closed.includes("→ gemma-4-12B-it-GGUF/bartowski/Q4_K_M/ · gemma-4-12B-it-GGUF/bartowski/default/ +1<"),
+          closed.includes('<span class="hfp-sel">Selected 3 · 9.1\u00a0GB</span>'), closed.includes("→ gemma-4-12B-it-GGUF/bartowski/Q4_K_M/ · gemma-4-12B-it-GGUF/bartowski/default/ +1<"),
           closed.includes('aria-expanded="false">Details ⟦down⟧'), closed.includes('data-act="download" data-t="hf-download-start">Download<'), closed.includes("hf-selection-plan"), closed.includes("hf-downloads-toggle"),
           open.includes('aria-expanded="true">Hide ⟦up⟧'), open.includes('<div class="hfp-plan-dir">Qwen3.6-35B-A3B-GGUF/unsloth/Q8_0/</div>'),
           open.includes('data-act="sel-remove" data-repo="bartowski/gemma-4-12B-it-GGUF" data-path="mmproj-a.gguf" data-t="hf-selection-remove" data-t-id="mmproj-a.gguf"'),
-          open.includes("free space unknown"), open.includes("⟦warn⟧ writes over 1 file(s) on disk — you will be asked first"), open.includes("nothing on disk is written over"),
+          open.includes("free space unknown"), open.includes("⟦warn⟧ writes over files on disk: 1 — you will be asked first"), open.includes("nothing on disk is written over"),
           open.includes('data-act="sel-clear" data-t="hf-selection-clear">Clear selection<'), clean.includes("⟦done⟧ nothing on disk is written over"),
           known.includes('<i class="used" style="width:75.0%"></i><i class="plan" style="left:75.0%;width:4.5%"></i>'), known.includes('<span class="hfp-good">fits</span>'),
-          known.includes("50 GB free of 200 GB · about 40.9 GB left after"), tight.includes('<span class="hfp-bad">does not fit</span>'), tight.includes("10 GB free of 200 GB · about 4.1 GB short"), tight.includes("left after")]; })()""",
+          known.includes("50\u00a0GB free of 200\u00a0GB · about 40.9\u00a0GB left after"), tight.includes('<span class="hfp-bad">does not fit</span>'), tight.includes("10\u00a0GB free of 200\u00a0GB · about 4.1\u00a0GB short"), tight.includes("left after")]; })()""",
      '[[false,"<div class=\\"hfp-dock-bar\\"><span class=\\"grow\\"></span></div>"],true,true,true,true,true,false,false,true,true,true,true,true,false,true,true,true,true,true,true,true,false]',
      "док: пусто — пустая полоса; выбор — сколько и сколько весит, первые две папки и +N, «подробнее»/«скрыть», «скачать»; план — папки, ✕ на файлах, диск неизвестен, что перезапишется или ничего, очистка; диск известен — полоса занято|план, влезает/не влезает, сколько останется или сколько не хватает (с местом на сборку), а не отрицательный остаток"),
 
@@ -596,9 +596,9 @@ PINS = [
           r2.includes('data-t="hf-download-cancel" data-t-id="dlj2"') && r2.includes(">Starting…<"),
           r3.includes('data-act="job-dismiss" data-uid="dlj3" data-t="hf-download-dismiss" aria-label="Close">⟦close⟧</button>') && r3.includes(">Error: disk full<"), r3.includes("hf-download-cancel"),
           r4.includes(">Done — files: 5<") && !r4.includes("<button"), r5.includes(">Cancelling…<") && r5.includes("width:100%") && !r5.includes("<button"),
-          p1.includes('<div class="hfp-job-title">a/m · m-Q4.gguf</div>') && p1.includes('<span class="hfp-bar is-stalled"><i style="width:25%"></i></span>') && p1.includes('<div class="hfp-job-label hfp-warn">Interrupted — 1.0 GB / 4.0 GB downloaded</div>'),
+          p1.includes('<div class="hfp-job-title">a/m · m-Q4.gguf</div>') && p1.includes('<span class="hfp-bar is-stalled"><i style="width:25%"></i></span>') && p1.includes('<div class="hfp-job-label hfp-warn">Interrupted — 1.0\u00a0GB / 4.0\u00a0GB downloaded</div>'),
           p1.includes('data-act="resume" data-dest="m/a/Q4_K_M" data-name="m-Q4.gguf" data-t="hf-download-resume" data-t-id="m-Q4.gguf">Resume</button>'),
-          p2.includes(">Interrupted — 300 MB on disk, source unknown<"), p2.includes("hf-download-resume"), dl.jobsButtonHtml(), dl.visible(),
+          p2.includes(">Interrupted — 300\u00a0MB on disk, source unknown<"), p2.includes("hf-download-resume"), dl.jobsButtonHtml(), dl.visible(),
           [p1, p2].map((p) => p.includes('data-act="discard" data-dest="') && p.includes('data-t="hf-download-discard"') && p.includes(">Delete</button>"))]; })()""",
      '[["<button type=\\"button\\" class=\\"hfp-btn is-warn\\" data-act=\\"jobs\\" data-t=\\"hf-downloads-toggle\\" aria-expanded=\\"false\\">⟦download⟧ Downloads · 2 interrupted ⟦down⟧</button>",false],'
      '"<button type=\\"button\\" class=\\"hfp-btn is-warn\\" data-act=\\"jobs\\" data-t=\\"hf-downloads-toggle\\" aria-expanded=\\"true\\">⟦download⟧ Downloads · 3 running · 63% · 2 interrupted ⟦up⟧</button>",'
@@ -613,7 +613,7 @@ PINS = [
         dl.jobsOpen = true; const h = dl.html(() => false); const mark = 'hfp-job-label hfp-warn">';
         const label = (id) => { const at = h.indexOf(`data-t="hf-download-interrupted" data-t-id="${id}"`); const from = h.indexOf(mark, at) + mark.length; return h.slice(from, h.indexOf("</div>", from)); };
         return [label("m-00004.gguf"), label("one.gguf"), label("n.gguf")]; })()""",
-     '["Interrupted — 8.0 GB / 74.0 GB downloaded · 2 files left","Interrupted — 1.0 GB / 4.0 GB downloaded","Interrupted — 300 MB on disk, source unknown"]',
+     '["Interrupted — 8.0\u00a0GB / 74.0\u00a0GB downloaded · 2 files left","Interrupted — 1.0\u00a0GB / 4.0\u00a0GB downloaded","Interrupted — 300\u00a0MB on disk, source unknown"]',
      "прерванное задание из нескольких файлов говорит, сколько файлов осталось; из одного — как раньше; negative: без манифеста — «источник неизвестен» и без счёта файлов"),
 
     ("discard_of_a_job_says_the_rest_of_it_goes_too", "",
@@ -622,8 +622,8 @@ PINS = [
         dl.interrupted = [row, single]; answers = [false, false];
         await dl.discard(row.destDir, "m-00004.gguf"); await dl.discard(single.destDir, "one.gguf");
         return [asked.map((a) => a[1]), posts.length, dl.interrupted.length]; })()""",
-     '[["m-00004.gguf: 1.0 GB will be deleted, and the rest of its job (2 more) will not be downloaded. Downloading it again starts from zero.",'
-     '"one.gguf: 1.0 GB will be deleted. Downloading it again starts from zero."],0,2]',
+     '[["m-00004.gguf: 1.0\u00a0GB will be deleted, and the rest of its job (2 more) will not be downloaded. Downloading it again starts from zero.",'
+     '"one.gguf: 1.0\u00a0GB will be deleted. Downloading it again starts from zero."],0,2]',
      "удалить прерванное задание из нескольких файлов: окно говорит, что остальные его файлы не скачаются; из одного файла — прежние слова; «нет» ничего не шлёт"),
 
     ("resume_brings_the_whole_job", "",

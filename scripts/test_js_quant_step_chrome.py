@@ -367,14 +367,14 @@ class DraftCases(Cases):
         page = self.open(1980, 1000)
         self.block(self.LARGE)
         got = self.quant(MadeUp.SMALL)
-        assert [line["says"] for line in got["lines"]] == ["RTX 3090 · 24,0 ГиБ, выше графика"] and got["lines"][0]["words"]["left"] > got["bars"][-1]["at"]["right"], ("at the right, over nobody", got["lines"])
+        assert [line["says"] for line in got["lines"]] == ["RTX 3090 · 24,0\u00a0ГиБ, выше графика"] and got["lines"][0]["words"]["left"] > got["bars"][-1]["at"]["right"], ("at the right, over nobody", got["lines"])
         got = self.quant(MadeUp.CODER)
         assert all(abs(line["words"]["left"] - got["view"]["left"]) < 2 for line in got["lines"]), ("at the left, where the bars are low", got["lines"])
         low = [bar for bar in got["bars"] if bar["at"]["left"] < max(line["words"]["right"] for line in got["lines"])]
         assert min(bar["fill"]["top"] for bar in low) > max(line["words"]["bottom"] for line in got["lines"]) - 1, ("over no bar", low[-1]["quant"], got["lines"])
         got = self.quant(MadeUp.CLOSE)
         first, second = got["lines"][:2]
-        assert [first["says"], second["says"]] == ["RTX 3090 · 24,0 ГиБ", "RTX 5090 · 31,8 ГиБ"] and 0 < first["top"] - second["top"] < 15, (first, second)
+        assert [first["says"], second["says"]] == ["RTX 3090 · 24,0\u00a0ГиБ", "RTX 5090 · 31,8\u00a0ГиБ"] and 0 < first["top"] - second["top"] < 15, (first, second)
         assert second["words"]["left"] > got["bars"][-1]["at"]["right"] and (first["words"]["right"] <= second["words"]["left"] or second["words"]["right"] <= first["words"]["left"]), ("side by side, over no word of one another", first["words"], second["words"])
         page = self.open(393, 852, touch=True)
         self.quant(MadeUp.CLOSE)
@@ -531,7 +531,7 @@ class HandCases(Cases):
         on, and back on the step the bar is marked and in sight. A part of a file is only looked at: the path still asks for a quant."""
         page = self.open()
         self.quant(MadeUp.CODER)
-        assert self.of(self.look(), "UD-Q8_K_XL")["hover"] == "UD-Q8_K_XL · 33,5 ГиБ · 8,5 бит · почти без потерь · нет на машине · Tern-Coder-30B-A3B-UD-Q8_K_XL.gguf", self.of(self.look(), "UD-Q8_K_XL")["hover"]
+        assert self.of(self.look(), "UD-Q8_K_XL")["hover"] == "UD-Q8_K_XL · 33,5\u00a0ГиБ · 8,5 бита · почти без потерь · нет на машине · Tern-Coder-30B-A3B-UD-Q8_K_XL.gguf", self.of(self.look(), "UD-Q8_K_XL")["hover"]
         got = self.viewed("UD-Q8_K_XL")
         assert got["line"]["load"]["href"] == self.there(MadeUp.CODER, "UD-Q8_K_XL") and self.of(got, "UD-Q8_K_XL")["on"] and page.eval("page.build.picked.quant") == "", got["line"]
         assert self.of(got, "Q8_0")["mark"]["link"].endswith("pick=Q8_0"), "and so does the sign under a bar"

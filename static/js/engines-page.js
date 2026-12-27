@@ -10,7 +10,6 @@
 import { appConfirm, settleAppConfirm } from "./dialogs.js";
 import { EngineAdding } from "./engine-adding.js";
 import { EngineEditWindow } from "./engine-edit-window.js";
-import { EngineEntry } from "./engine-entry.js";
 import { EngineGroups } from "./engine-groups.js";
 import { EngineIdDetail } from "./engine-id-detail.js";
 import { EngineIdChoices } from "./engine-id-form.js";
@@ -178,9 +177,10 @@ export class EnginesPage {
     else if (act === "version") { this.openedFrom = number; void this.versionWindow.open(row.engine, version); }
   }
 
-  /** An entry of the catalogue written: what the person changed of a name, an icon, a note. A refusal is thrown: the window says it. */
+  /** An entry of the catalogue written: what the person changed of a name, an icon, a note. The caravan keeps the rest, and the word this page calls an engine nobody
+   *  named by is not sent as its name (#787). A refusal is thrown: the window says it. */
   async saveEntry(entry) {
-    this.engines = await new EngineEntry(this.get).write(entry);
+    this.engines = (await this.get("/api/engine-catalog/put", { method: "POST", body: entry })).engines;
     this.paint();
   }
 

@@ -44,6 +44,7 @@ import { CardPin } from "./placement.js";
 import { formCell, formMachine, formOnControllerMachine, topologyHost } from "./remote-cells.js";
 import { EngineGate } from "./engine-gate.js";
 import { state, topology, ui } from "./state.js";
+import { Units } from "./units.js";
 import { $, api, escapeHtml } from "./utils.js";
 import { PackageFields } from "./package-fields.js";
 // Runner tabs (labels + trade-off tooltips + the benefits line) and the
@@ -1129,7 +1130,7 @@ export function drawScriptPreview(pfx, tokens) {
   api("/api/script-preview?path=" + encodeURIComponent(tok)).then((res) => {
     if (_scriptPreviewRequests.get(pre) !== request) return;
     delete pre.dataset.i18n;
-    meta.textContent = `${res.path} · ${res.size} B`;
+    meta.textContent = `${res.path} · ${Units.say(res.size, "B")}`;
     pre.textContent = res.content + (res.truncated ? "\n…" : "");
   }).catch((e) => {
     if (_scriptPreviewRequests.get(pre) !== request) return;

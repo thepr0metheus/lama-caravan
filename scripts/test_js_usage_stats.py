@@ -405,14 +405,14 @@ check(got["tok"][1:] == ["0", "0", "12"], f"0/null/строка → {got['tok'][
 print("usageStatsOverview:")
 ov = got["overview"]
 check('<div class="us-bignum">$12.35</div>' in ov, "облачный итог округлён до цента")
-check("7 req · 1,500 tok" in ov or "7 req · 1500 tok" in ov, "облачные токены = prompt+completion, запросы как есть")
+check("7\u00a0req · 1,500\u00a0tok" in ov or "7\u00a0req · 1500\u00a0tok" in ov, "облачные токены = prompt+completion, запросы как есть")
 check('25,000 <span class="us-bignum-unit">tok</span>' in ov or '25000 <span' in ov, "локальные токены просуммированы")
 check("≈ $0.012 " in ov, "«стоило бы в облаке» — три знака ниже доллара")
 check(ov.count('<div class="us-mini-row"><span>') == 3 + 1,
       f"мини-список облака обрезан до ТРЁХ моделей, локальный — одна (строк {ov.count('<div class=\"us-mini-row\"><span>')})")
 check("&lt;b&gt;evil&lt;/b&gt;" in ov and "<b>evil</b>" not in ov, "имя модели экранировано — HTML не исполнится")
 emp = got["overviewEmpty"]
-check("$0.00" in emp and "0 req · 0 tok" in emp, "пустая статистика — нули, а не NaN и не исключение")
+check("$0.00" in emp and "0\u00a0req · 0\u00a0tok" in emp, "пустая статистика — нули, а не NaN и не исключение")
 check(emp.count("no data in this window") == 2, "…и «нет данных» в обоих мини-списках")
 
 print("usageStatsModelTable:")
@@ -693,9 +693,9 @@ check("≈ $699 at API prices" in sp["api"], "строка расхода бер
 print("issue #79: неизвестная цена — не ноль:")
 up79 = got["unpriced"]
 check("API price unknown: qwen4-max-preview" in up79["all"] and 'data-t="spend-cost" data-t-state="unknown"' in up79["all"]
-      and 'class="spend-line-cost unpriced"' in up79["all"] and "≈ $0" not in up79["all"] and "7K req · 1.9B tok" in up79["all"],
+      and 'class="spend-line-cost unpriced"' in up79["all"] and "≈ $0" not in up79["all"] and "7K\u00a0req · 1.9B\u00a0tok" in up79["all"],
       "весь месяц в модель без цены в таблице: «цена API неизвестна» и какой модели её нет; negative: не «≈ $0 at API prices»")
-check("7000 requests went to models with no API price in the price table" in up79["all"],
+check("7,000 requests went to models with no API price in the price table: their cost is not in the sum." in up79["all"],
       "подсказка строки говорит, сколько запросов без цены и что их стоимости в сумме нет")
 check("≈ $12.40 at API prices, without qwen4-max-preview: price unknown" in up79["mixed"] and 'data-t-state="partly"' in up79["mixed"]
       and "gpt-x" not in up79["mixed"],
@@ -703,8 +703,8 @@ check("≈ $12.40 at API prices, without qwen4-max-preview: price unknown" in up
 check("≈ $0 at API prices" in up79["free"] and 'data-t-state="priced"' in up79["free"] and "unpriced" not in up79["free"]
       and "price unknown" not in up79["free"],
       "negative: цена известна, а запросы ничего не стоили (нет токенов) — это настоящий ноль, и он так и сказан")
-check(up79["unnamed"]["text"] == "API price unknown: 1.2K req" and up79["unnamed"]["state"] == "unknown"
-      and up79["noRows"]["text"] == "API price unknown: 5 req",
+check(up79["unnamed"]["text"] == "API price unknown: 1.2K\u00a0req" and up79["unnamed"]["state"] == "unknown"
+      and up79["noRows"]["text"] == "API price unknown: 5\u00a0req",
       f"контроллер не назвал модель — сказано, сколько запросов без цены, а не ноль (got {up79['unnamed']['text']!r}, {up79['noRows']['text']!r})")
 
 print("issue #80: можно ли слать сейчас:")
@@ -770,13 +770,13 @@ check("gpt-6" in ro and "recovered — 120 requests succeeded since" in ro and "
 print("скорость облачной модели (issue #30):")
 sp = got["speed"]
 check(got["speed_unread"] == "", "negative: замер ещё не прочитан — строки нет: не знаем, а не «0 ток/с»")
-check(sp["line"] == '<span class="cloud-model-speed" data-t="cloud-model-speed" title="Measured by the proxy: median of the last 24h, 3 requests">≈ 42.5 tok/s · first token 380 ms</span>',
+check(sp["line"] == '<span class="cloud-model-speed" data-t="cloud-model-speed" title="Measured by the proxy: median of the last 24h, 3 requests">≈ 42.5\u00a0tok/s · first token 380\u00a0ms</span>',
       f"тихая строка: медиана скорости и первый токен, в подсказке — чей замер, окно и сколько запросов за ним (получено {sp['line']!r})")
-check("≈ 10.0 tok/s" in sp["noTtft"] and "first token" not in sp["noTtft"],
+check("≈ 10.0\u00a0tok/s" in sp["noTtft"] and "first token" not in sp["noTtft"],
       "negative: первый токен не замерен — сказано только скорость, времени нет (не выдумано)")
 check(sp["zero"] == "" and sp["unknown"] == "" and sp["ofZero"] is None,
       "negative: скорость 0 или модель не замерена — строки нет вовсе, ноль не рисуется как скорость")
-check("<b>" not in sp["evil"] and "≈ 5.3 tok/s" in sp["evil"] and "13 ms" in sp["evil"],
+check("<b>" not in sp["evil"] and "≈ 5.3\u00a0tok/s" in sp["evil"] and "13\u00a0ms" in sp["evil"],
       f"имя модели с HTML ищется как есть и в строку не попадает; числа округлены (получено {sp['evil']!r})")
 check(sp["of"] == 42.5 and sp["window"] == 24 and sp["asked"] == ["/api/token-history?group=model&range=24h"],
       f"один запрос на все модели: group=model и окно из одной константы (получено {sp['asked']})")

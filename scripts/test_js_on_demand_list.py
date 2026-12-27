@@ -369,7 +369,7 @@ PINS = [
         const [, one] = membersOf([group({ cells: [group().cells[0], cell("c2", "Strata", { waits, queue })] })]);
         return { asked: row({}), with_its_run: row({ run: { state: "stopped", card: null } }), hover: one.title }; })()''',
      '''{"asked": ["waiting", "waits its turn · 1 request, 14\u00a0s", "wait"], "with_its_run": ["waiting", "waits its turn · 1 request, 14\u00a0s", "wait"],
-        "hover": "waits its turn: at work it needs 16.5 GiB on GPU 1, beside Flash-Basalt there would be 16.3"}''',
+        "hover": "waits its turn: at work it needs 16.5\u00a0GiB on GPU 1, beside Flash-Basalt there would be 16.3"}''',
      "#761: модели мешает только память в работе. Строка говорит «ждёт очереди», а не «нет места», подсказка называет числа и соседку"),
 
     ("members_and_free_cards", '',
@@ -461,7 +461,7 @@ PINS = [
          ["od-join:g1a2b3c4d:c8", "n-c8 Cancel Waits to join the group: the machine looks for room on its disk and compares old copies with the library. The assembly joins by itself. "
                                   "Then the group switches on."],
          ["od-join-copy:g1a2b3c4d:c8", ""],
-         ["od-join:g1a2b3c4d:c9", "n-c9 Cancel Waits to join the group: the machine does not answer. Caravan asks it again, and the assembly joins by itself."],
+         ["od-join:g1a2b3c4d:c9", "n-c9 Cancel Waits to join the group: the machine does not answer. The caravan asks it again, and the assembly joins by itself."],
          ["od-join-copy:g1a2b3c4d:c9", ""],
          ["od-join:g1a2b3c4d:c6", "n-c6 Cancel Waits to join the group: the machine is still bringing the files of this assembly's former settings. The assembly joins by itself."],
          ["od-join-copy:g1a2b3c4d:c6", ""],
@@ -587,9 +587,9 @@ PINS = [
           return { initial, normal, phase, during, ended, next: span.textContent };
         } finally { Date.now = realNow; globalThis.document = realDoc; }
      })()''',
-     '''{"initial": ["od:g1a2b3c4d:c1:run", true, true, "2 requests · generating 42 t/s", false], "normal": true,
-        "phase": "status", "during": [true, "3 requests · generating 57 t/s", "status"], "ended": ["on the card", "status"],
-        "next": "1 request · generating 18 t/s"}''',
+     '''{"initial": ["od:g1a2b3c4d:c1:run", true, true, "2 requests · generating 42\u00a0t/s", false], "normal": true,
+        "phase": "status", "during": [true, "3 requests · generating 57\u00a0t/s", "status"], "ended": ["on the card", "status"],
+        "next": "1 request · generating 18\u00a0t/s"}''',
      "скорость и число запросов занимают слот слов внутри имени. Второй строки у сборки группы нет, у обычной сборки она есть. "
      "На такте часы показывают сводку, живое обновление пишет в тот же узел, а после запроса там снова состояние группы"),
 

@@ -18,8 +18,7 @@ slot. VALUES are pinned:
   whose registry row keeps its model in a field of its own, #440), while
   seamless/transcribe KEEP them — as-is;
 - LLAMA_MODELS_DIR: field → state.paths.modelsDir, trailing slashes trimmed;
-- badge does NOT escape its text, mbadge escapes title and data-t but not the
-  text — as-is (every caller passes its own strings, never user input);
+- mbadge escapes title and data-t but not the text — as-is (every caller passes its own strings, never user input);
 - mcFormatMtime depends on Node's locale — the snapshot runs under en_US/UTC;
 - a file only a library holds is a picker row like any other, with a 📚 chip
   naming the library (escaped: the name is the operator's);
@@ -141,10 +140,7 @@ const out = {
   templateGone: ["isQwenModelPath", "openClawQwenTemplatePath", "openClawQwenTemplateExists", "renderChatTemplateOptions", "renderChatTemplateHint"].filter((n) => n in m),
   // The family's recommendations left the form with the family's fields (#651): its advice is in flags, placed by alias.
   familyGone: ["getFamilyRecommendations", "familyRecChipHtml"].filter((n) => n in m),
-  fmt: { badge: m.badge("<b>", "warn"), badgeNoKind: m.badge("x"),
-         mbadge: m.mbadge("fault", "T", 'a"<b', "id<1"), mbadgePlain: m.mbadge("ok", "T"),
-         label: m.modelOptionLabel({ path: "p.gguf", sizeGb: "4.1", capability: "vision_likely", suggestedMmproj: "mm" }),
-         labelText: m.modelOptionLabel({ path: "p", sizeGb: 1 }),
+  fmt: { mbadge: m.mbadge("fault", "T", 'a"<b', "id<1"), mbadgePlain: m.mbadge("ok", "T"),
          mtime: [m.mcFormatMtime(0), m.mcFormatMtime(-5), m.mcFormatMtime("x"), m.mcFormatMtime(1700000000), m.mcFormatMtime("1700000000")],
          jobs: { llm: m.jobChips(["llm"]), two: m.jobChips(["asr", "tts"]),
                  none: m.jobChips([]), unknown: m.jobChips(["sorcery"]),
@@ -188,13 +184,14 @@ m.mcFilterList({ children: items }, ""); out.filter.blank = items.map((i) => i.h
 {
   const keep = document.createElement, keepCss = globalThis.CSS;
   globalThis.CSS = { escape: (x) => String(x) };
-  document.createElement = (tag) => ({ tag, style: {}, dataset: {}, children: [], appendChild(c) { this.children.push(c); }, addEventListener(ev, fn) { (this.listeners ||= {})[ev] = fn; } });
+  document.createElement = (tag) => ({ tag, style: {}, dataset: {}, attrs: {}, children: [], appendChild(c) { this.children.push(c); }, setAttribute(name, word) { this.attrs[name] = word; },
+    addEventListener(ev, fn) { (this.listeners ||= {})[ev] = fn; } });
   const trigger = { innerHTML: "", children: [], appendChild(c) { this.children.push(c); } };
   const wrap = { classList: { contains: (c) => c === "mc-wrap" }, querySelector: (sel) => (sel === ".mc-trigger" ? trigger : null) };
   const draw = (id, value) => { trigger.children.length = 0; m.mcUpdateTrigger({ id, value, previousElementSibling: wrap }); return trigger.children.find((c) => c.tag === "a") || null; };
   const link = draw("tr-MODEL_FILE", "Qwen3-GGUF/Qwen/Q4_K_M/x.gguf");
   let stopped = 0; link.listeners.click({ stopPropagation() { stopped += 1; } });
-  out.hfLink = { href: link.href, text: link.textContent, target: link.target ?? null, rel: link.rel ?? null, cls: link.className, title: link.title, stopped,
+  out.hfLink = { href: link.href, text: link.textContent, target: link.target ?? null, rel: link.rel ?? null, cls: link.className, title: link.title, reader: link.attrs["aria-label"] ?? null, asks: link.dataset.titleI18n ?? null, stopped,
                  other: draw("tr-MMPROJ_FILE", "Qwen3-GGUF/Qwen/Q4_K_M/x.gguf") !== null, flat: draw("tr-MODEL_FILE", "plain.gguf") !== null, empty: draw("tr-MODEL_FILE", "") !== null };
   document.createElement = keep; globalThis.CSS = keepCss;
 }
@@ -559,7 +556,7 @@ out.ctxNative.applyNothing = [m.applyCtxNative("te-"), globalThis.__fields["te-C
   const draw = () => {
     box.innerHTML = "stale"; aside.innerHTML = "stale";
     try { m.renderModelInsight("tr-"); } catch (e) { return "threw: " + String((e && e.message) || e); }
-    return [box.innerHTML.includes("29.8 GB"), box.innerHTML.includes("chooseProjectorHint") || box.innerHTML.includes("multimodal"),
+    return [box.innerHTML.includes("29.8\u00a0GB"), box.innerHTML.includes("chooseProjectorHint") || box.innerHTML.includes("multimodal"),
             box.innerHTML === "", aside.innerHTML.includes("aside-vram-empty"), aside.innerHTML === "stale", aside.innerHTML.includes("Batch size unknown")];
   };
   globalThis.__stubReturns["remote-cells.formConfigOf"] = () => ({ MODEL_FILE: "" });
@@ -713,7 +710,7 @@ out.ctxNative.applyNothing = [m.applyCtxNative("te-"), globalThis.__fields["te-C
     conversation: () => holds?.text || "", holdsWords: () => holds,
     ceilingWords: () => (ceiling ? { text: `memory ceiling ${ceiling}`, title: "the machine will let its assembly hold this much" } : null) });
   const pools = (ramPlan, { slot, extra } = {}) => {
-    cpu.ram = { totalGb: 64, usedGb: 12 };         // 52 GB free
+    cpu.ram = { totalGb: 64, usedGb: 12 };         // 52\u00a0GB free
     if (slot !== undefined) globalThis.__stubReturns["llama-edit._commandCellSlot"] = () => slot;
     globalThis.__fields = { "tr-asideVramBar": aside, "tr-RUNNER": { value: "strata" }, "tr-ENV": { value: "" } };
     m.renderAsideVramBar("tr-", 6, true, { cards: [0], hard: true, ramPlan, ...(extra || {}) });
@@ -728,11 +725,11 @@ out.ctxNative.applyNothing = [m.applyCtxNative("te-"), globalThis.__fields["te-C
              mine: ram.includes("aside-pool-mine"), vramNote: (vram.match(/<div class="aside-vram-plan">([^<]*)<\/div>/) || [])[1] ?? null };
   };
   out.ramPlan = { short: pools(plan(51201)), exact: pools(plan(51200)), roomy: pools(plan(40 * 1024)), near: pools(plan(49 * 1024 + 512)),
-                  cache: pools(plan(null, 2048, null, { text: "conversation cache 8.0 GiB", title: "cache alone" })),
+                  cache: pools(plan(null, 2048, null, { text: "conversation cache 8.0\u00a0GiB", title: "cache alone" })),
                   none: pools(null), noRoom: pools(plan(52 * 1024, 0)), noRoomOver: pools(plan(52 * 1024 + 1, 0)),
-                  ceiling: pools(plan(51200, 2048, "53.0 GB")),
+                  ceiling: pools(plan(51200, 2048, "53.0\u00a0GB")),
                   // What the cell will really hold while it works (issue #189): a line of its own, under the promise, over the ceiling.
-                  holds: pools(plan(51200, 2048, "53.0 GB", { text: "while it works it holds 57.7 GB", title: "weights 46.0 GB, cache 10.0 GB" })),
+                  holds: pools(plan(51200, 2048, "53.0\u00a0GB", { text: "while it works it holds 57.7\u00a0GB", title: "weights 46.0\u00a0GB, cache 10.0\u00a0GB" })),
                   running: pools(plan(51201), { slot: { phase: "running", gpuMem: { 0: 5632 } } }), stopped: pools(plan(51201), { slot: { phase: "stopped" } }) };
   cpu.ram = {};
   TR_GPUS.length = 0;
@@ -1263,7 +1260,7 @@ check(got["ratedChoices"] == [["rated/a/Q4/m.gguf", 5], ["plain/a/Q4/m.gguf", 0]
       f"выбор модели знает оценку папки, в которой она лежит — число нажатий (issue #180) (владелец, 2026-10-31: «в месте, где выбираем»); negative: у другой модели и у файла прямо в библиотеке её нет (got {got['ratedChoices']})")
 _form_js = (ROOT / "static" / "js" / "form.js").read_text(encoding="utf-8")
 check('<span class="mc-item-name">${escapeHtml(fname)}</span>${ModelRating.markHtml(item.rating, t)}' in _form_js, "строка выбора рисует оценку сразу за именем файла")
-check(got["exports"] == 36, "form.js экспортирует 36 имён (−mcOpen, −mcAwaitPick, #193; −подсказка и список шаблонов чата, #772; −getFamilyRecommendations, −familyRecChipHtml, "
+check(got["exports"] == 34, "form.js экспортирует 34 имени (−modelOptionLabel, −badge, #787; −mcOpen, −mcAwaitPick, #193; −подсказка и список шаблонов чата, #772; −getFamilyRecommendations, −familyRecChipHtml, "
       "+FormSpeculation, #651)")
 _secret = got.get("secretField", {})
 check('type="password"' in _secret.get("key", "") and 'autocomplete="off"' in _secret.get("key", "")
@@ -1281,7 +1278,7 @@ check(got["tableRows"] == [
     ["translate", "facebook/nllb-200-distilled-600M", "NLLB · 600M distilled", None, False]],
       "строка стоит на папке слова в библиотеке и несёт раннер и слово; размер — у строки библиотеки этой папки; "
       "negative: слова нет в `onDisk` — строка тусклая, у Moonshine тоже (раньше «на диске» всегда); размера, которого библиотека "
-      f"не знает, нет — ни «~250 MB», ни 0 (got {got['tableRows']})")
+      f"не знает, нет — ни «~250\u00a0MB», ни 0 (got {got['tableRows']})")
 check(got["tableRowsRemote"] is True,
       "форма машины (tr-) тушит строки по тому же правилу, что своя: одно правило на все таблицы (раньше NLLB на машине не тускнел)")
 check(got["tableNotSt"] == ["Qwen3-8B/Qwen/BF16"] and got["tableValuesOfBefore"] == 0,
@@ -1343,9 +1340,11 @@ check(got["placeThreads"] == {"PLACE_THREADS": "16", "THREADS": "4"} and got["pl
       "issue #127: потоки места из скрытого поля формы ячейки (index.html) сохраняются с ячейкой, рядом с THREADS оператора; "
       "negative: поля нет — пусто, не undefined")
 check(got["hfLink"] == {"href": "/hf?q=Qwen%2FQwen3-GGUF", "text": "HF", "target": None, "rel": None, "cls": "mc-hf-link",
-                        "title": "Open Qwen/Qwen3-GGUF in HF Browser", "stopped": 1, "other": False, "flat": False, "empty": False},
+                        "title": "Open this repository on Hugging Face", "reader": "Open this repository on Hugging Face", "asks": "mdlHfRepo",
+                        "stopped": 1, "other": False, "flat": False, "empty": False},
       "ссылка «HF» у поля модели — обычная ссылка на страницу HF каравана с репозиторием в запросе, в ЭТОЙ ЖЕ вкладке (2026-10-17): без target и без стрелки ↗; щелчок по ней не открывает список "
-      "(stopPropagation); negative: у поля mmproj, у файла без папки репозитория и у пустого поля ссылки нет "
+      "(stopPropagation); подсказка и имя для чтеца — слова словаря, те же, что у такой ссылки на /models, и ссылка называет их ключ: смена языка переписывает "
+      "их на месте (#787: стояло английское «Open … in HF Browser» на всех языках); negative: у поля mmproj, у файла без папки репозитория и у пустого поля ссылки нет "
       f"(получено {got['hfLink']})")
 
 check(got["comboFollows"] == {"opened": ["p.gguf", ["m/p.gguf"]], "written": [["Text only", [""]], ["q.gguf", ["m/q.gguf"]], ["x.gguf", []]], "pressed": ["p.gguf", ["m/p.gguf"]],
@@ -1412,8 +1411,6 @@ check(got["byPath"] == ["a.gguf"], "modelsByPath — Map по path из state.mo
 
 print("форматтеры:")
 fmt = got["fmt"]
-check(fmt["badge"] == '<span class="badge warn"><b></span>', "badge НЕ экранирует текст — как есть")
-check(fmt["badgeNoKind"] == '<span class="badge ">x</span>', "badge без kind — пустой класс с пробелом, как есть")
 check(fmt["mbadge"] == '<span class="mbadge mbadge-fault" title="a&quot;&lt;b" data-t="id&lt;1">T</span>',
       "mbadge экранирует title и data-t")
 check(fmt["mbadgePlain"] == '<span class="mbadge mbadge-ok">T</span>', "mbadge без title/testId — без атрибутов")
@@ -1427,8 +1424,6 @@ check(jobs["compound"] == '<span class="mbadge mbadge-job" data-t="model-job-spe
       "составная работа несёт ОБА значка: 🌐 в одиночку читался бы как обычный перевод текста")
 check(jobs["none"] == "" and jobs["unknown"] == "",
       "negative: работы нет или она неизвестна — чипа НЕТ, а не выдуманный «LLM»")
-check(fmt["label"] == "p.gguf (4.1 GB) - Vision likely / Proj", "modelOptionLabel: vision + projector")
-check(fmt["labelText"] == "p (1 GB) - Text", "modelOptionLabel: текстовая модель без проектора")
 check(fmt["mtime"][:3] == ["", "", ""], "mcFormatMtime: 0, отрицательное, мусор → \"\"")
 check(fmt["mtime"][3] == "Nov 14, 2023" and fmt["mtime"][4] == "Nov 14, 2023", "mcFormatMtime: секунды (число и строка) → короткая дата en_US")
 
@@ -1446,29 +1441,29 @@ check(got.get("redraw") == [True, ["gone/q/absent.gguf", True]] and "redrawError
       f"(got {got.get('redraw')}, {got.get('redrawError', '')})")
 
 pb = got.get("planBar") or {}
-check(pb.get("strata") == {"wontFit": False, "plan": True, "add": "13.6 GB"},
+check(pb.get("strata") == {"wontFit": False, "plan": True, "add": "13.6\u00a0GB"},
       "defect-history: форма Strata с выбранной моделью рисует её план — всё свободное на карте (13.6 ГБ) и строку "
-      "«как она берёт память»; было «≈ 37.2 GB ✗ won't fit» по сумме llama на карте, где она работает "
+      "«как она берёт память»; было «≈ 37.2\u00a0GB ✗ won't fit» по сумме llama на карте, где она работает "
       f"(живая проверка 2026-10-13) (got {pb.get('strata')})")
-check(pb.get("strataShort") == {"wontFit": True, "plan": True, "add": "6.00 GB"},
+check(pb.get("strataShort") == {"wontFit": True, "plan": True, "add": "6.00\u00a0GB"},
       "на карте свободно 5.5 ГБ из нужных 6 — «won't fit» сразу, без запаса в 1 ГБ: скаут откажет ровно здесь "
       f"(got {pb.get('strataShort')})")
-check(pb.get("vllm") == {"wontFit": True, "plan": True, "add": "28.7 GB"},
+check(pb.get("vllm") == {"wontFit": True, "plan": True, "add": "28.7\u00a0GB"},
       "vLLM с моделью — его резерв (0.9 × 31.8 ГБ карты), а не сумма llama по файлу; при 13.6 ГБ свободных — "
       "не влезет; и строка под полосой: веса 36.5 ГБ не помещаются в резерв одной карты (CardShare) "
       f"(got {pb.get('vllm')})")
-check(pb.get("vllmFits") == {"wontFit": True, "plan": False, "add": "28.7 GB"},
+check(pb.get("vllmFits") == {"wontFit": True, "plan": False, "add": "28.7\u00a0GB"},
       "negative: та же карта и тот же резерв, но веса 10 ГБ в него помещаются — строки о весах нет (резерв по-прежнему не влезает в 13.6 свободных) "
       f"(got {pb.get('vllmFits')})")
-check((pb.get("llama") or {}).get("plan") is False and (pb.get("llama") or {}).get("add") not in (None, "13.6 GB"),
+check((pb.get("llama") or {}).get("plan") is False and (pb.get("llama") or {}).get("add") not in (None, "13.6\u00a0GB"),
       "negative: llama.cpp с той же моделью — по-прежнему своя цифра (доля VRAM при выгрузке слоёв), "
       f"без строки плана (got {pb.get('llama')})")
 bo = got.get("barOptions") or {}
-check(bo.get("hard") == {"wontFit": True, "total": "32.0 GB", "note": "&lt;b&gt;x&lt;/b&gt;"},
+check(bo.get("hard") == {"wontFit": True, "total": "32.0\u00a0GB", "note": "&lt;b&gt;x&lt;/b&gt;"},
       f"точное правило: 6 ГБ на 5.5 свободных — «won't fit»; только её карта (32 ГБ); строка экранирована (got {bo.get('hard')})")
-check(bo.get("grace") == {"wontFit": False, "total": "32.0 GB", "note": None},
+check(bo.get("grace") == {"wontFit": False, "total": "32.0\u00a0GB", "note": None},
       f"оценка без hard — запас 1 ГБ, как было: 6 на 5.5 ещё «впритык», строки плана нет (got {bo.get('grace')})")
-check(bo.get("all") == {"wontFit": False, "total": "48.0 GB", "note": None},
+check(bo.get("all") == {"wontFit": False, "total": "48.0\u00a0GB", "note": None},
       f"без cards — все карты машины, как было (got {bo.get('all')})")
 bu = got.get("barUnknown") or {}
 check(bu.get("unknown") == {"unknown": english("estimateUnknown"), "pools": True, "add": None, "select": None},
@@ -1484,8 +1479,8 @@ check(bu.get("said") == {"unknown": "&lt;b&gt;start&lt;/b&gt; weighs", "pools": 
 check(bu.get("saidKnown") == {"unknown": None, "pools": True, "add": None, "select": None},
       f"negative: размер известен (0) — строки «не известно» нет, какие бы слова ни дали (got {bu.get('saidKnown')})")
 br = got.get("barRunning") or {}
-check(br.get("running") == {"wontFit": False, "mine": "5.50 GB"},
-      f"работающая ячейка уже держит свою память: полоса рисует её «this cell 5.50 GB» внутри занятого и ничего не добавляет (got {br.get('running')})")
+check(br.get("running") == {"wontFit": False, "mine": "5.50\u00a0GB"},
+      f"работающая ячейка уже держит свою память: полоса рисует её «this cell 5.50\u00a0GB» внутри занятого и ничего не добавляет (got {br.get('running')})")
 check(br.get("stopped") == {"wontFit": True, "mine": None} and br.get("noCell") == {"wontFit": True, "mine": None},
       f"negative: остановленная ячейка и «ячейки нет» ничего не держат — те же 6 ГБ на 5.5 свободных «won't fit», без «this cell» (got {br.get('stopped')}, {br.get('noCell')})")
 known, missing, restored, cpu, unset, values = got["batchLines"]
@@ -1506,13 +1501,13 @@ dl = got.get("draftLine") or {}
 
 
 def gb_of(text):
-    """The number of a figure the line shows ("27.9 GB"), or None."""
+    """The number of a figure the line shows ("27.9\u00a0GB"), or None."""
     return float(text.split()[0]) if text and text.split()[0].replace(".", "", 1).isdigit() else None
 
 
 mtp_line, none_line = dl.get("mtp") or {}, dl.get("none") or {}
-check(mtp_line.get("hook") == "cards" and mtp_line.get("draft") == "1.28 GB" and mtp_line.get("model") == "16.4 GB",
-      f"в строке своя часть «Draft 1.28 GB» с крючком cell-remote-draft (cards) — между MMProj и Files (got {mtp_line})")
+check(mtp_line.get("hook") == "cards" and mtp_line.get("draft") == "1.28\u00a0GB" and mtp_line.get("model") == "16.4\u00a0GB",
+      f"в строке своя часть «Draft 1.28\u00a0GB» с крючком cell-remote-draft (cards) — между MMProj и Files (got {mtp_line})")
 check(gb_of(mtp_line.get("files")) is not None and gb_of(none_line.get("files")) is not None
       and abs(gb_of(mtp_line["files"]) - gb_of(none_line["files"]) - 1.28) < 0.06
       and abs(gb_of(mtp_line.get("runtime")) - gb_of(none_line.get("runtime")) - 1.28) < 0.06,
@@ -1522,10 +1517,10 @@ check(html_lib.unescape(mtp_line.get("note") or "") == "⟦mtp⟧ The draft's ow
       f"под строкой сказано, что собственный KV-кэш черновика не посчитан, — а не пропущено молча (got {mtp_line.get('note')!r})")
 for name in ("none", "noFile"):
     line = dl.get(name) or {}
-    check(line.get("hook") is None and line.get("said") is False and line.get("note") is None and line.get("files") == "17.3 GB",
+    check(line.get("hook") is None and line.get("said") is False and line.get("note") is None and line.get("files") == "17.3\u00a0GB",
           f"negative ({name}): SPEC_TYPE none или файла нет — ни части «Draft», ни строки о нём; файлы — модель с проектором (got {line})")
 ram_line = dl.get("ram") or {}
-check(ram_line.get("hook") == "ram" and ram_line.get("draft") == "1.28 GB" and ram_line.get("runtime") == mtp_line.get("runtime")
+check(ram_line.get("hook") == "ram" and ram_line.get("draft") == "1.28\u00a0GB" and ram_line.get("runtime") == mtp_line.get("runtime")
       and html_lib.unescape(ram_line.get("note") or "").startswith("⟦mtp⟧ The draft is in RAM (SPEC_DRAFT_N_GPU_LAYERS 0)"),
       f"SPEC_DRAFT_N_GPU_LAYERS 0 — черновик в RAM: так и сказано, в целом он есть (got {ram_line})")
 un_line = dl.get("unsized") or {}
@@ -1535,29 +1530,29 @@ check(un_line.get("hook") == "unsized" and un_line.get("draft") == "—" and un_
       f"черновика нет в библиотеке — «Draft —» и сказано, какого файла нет (экранировано), а не 0 в сумме (got {un_line})")
 
 rp = got.get("ramPlan") or {}
-check(rp["cache"]["holds"] == "conversation cache 8.0 GiB" and rp["cache"]["note"] is None,
+check(rp["cache"]["holds"] == "conversation cache 8.0\u00a0GiB" and rp["cache"]["note"] is None,
       "кэш в RAM виден и без обещания весов на сборке, которая помещается на картах")
-note = "keeps its weights in memory · needs 50.0 GB free, plus 2.00 GB left for the system"
-check(rp.get("short") == {"add": "50.0 GB", "wontFit": True, "fill": "bad", "note": note, "ceiling": None, "ceilingTip": None,
+note = "keeps its weights in memory · needs 50.0\u00a0GB free, plus 2.00\u00a0GB left for the system"
+check(rp.get("short") == {"add": "50.0\u00a0GB", "wontFit": True, "fill": "bad", "note": note, "ceiling": None, "ceilingTip": None,
                           "holds": None, "holdsTip": None, "mine": False, "vramNote": None},
-      f"шкала RAM показывает обещание Strata: 51201 МиБ при 52 ГБ свободных и 2 ГБ, что скаут оставляет системе, — «≈ 50.0 GB ✗ won't fit», красный отрезок и строка под полосой (got {rp.get('short')})")
-check(rp.get("exact", {}).get("wontFit") is False and rp.get("exact", {}).get("add") == "50.0 GB" and rp.get("exact", {}).get("fill") == "warn",
+      f"шкала RAM показывает обещание Strata: 51201 МиБ при 52 ГБ свободных и 2 ГБ, что скаут оставляет системе, — «≈ 50.0\u00a0GB ✗ won't fit», красный отрезок и строка под полосой (got {rp.get('short')})")
+check(rp.get("exact", {}).get("wontFit") is False and rp.get("exact", {}).get("add") == "50.0\u00a0GB" and rp.get("exact", {}).get("fill") == "warn",
       f"boundary: ровно 50 ГБ (51200 МиБ) — влезает до МиБ, как режет скаут (MemoryLedger.short); запас меньше 1 ГБ — жёлтый (got {rp.get('exact')})")
-check(rp.get("roomy", {}).get("wontFit") is False and rp.get("roomy", {}).get("fill") == "good" and rp.get("roomy", {}).get("add") == "40.0 GB",
+check(rp.get("roomy", {}).get("wontFit") is False and rp.get("roomy", {}).get("fill") == "good" and rp.get("roomy", {}).get("add") == "40.0\u00a0GB",
       f"обещание 40 ГБ при 52 свободных — влезает, зелёный отрезок (got {rp.get('roomy')})")
-check(rp.get("near", {}).get("fill") == "warn" and rp.get("near", {}).get("wontFit") is False and rp.get("near", {}).get("add") == "49.5 GB",
+check(rp.get("near", {}).get("fill") == "warn" and rp.get("near", {}).get("wontFit") is False and rp.get("near", {}).get("add") == "49.5\u00a0GB",
       f"49.5 ГБ при 52 − 2 = 50 «свободных» после запаса: влезает, но меньше ГБ в запасе — жёлтый, не красный (got {rp.get('near')})")
 check(rp.get("none") == {"add": None, "wontFit": False, "fill": None, "note": None, "ceiling": None, "ceilingTip": None,
                          "holds": None, "holdsTip": None, "mine": False, "vramNote": None},
       f"negative: без плана (движок, которому контроллер ничего не обещает) на шкале RAM ничего, кроме занятого, — как было до 1.3.574; "
       f"и потолка нет: он считается из обещания (got {rp.get('none')})")
-check(rp.get("ceiling", {}).get("note") == note and rp.get("ceiling", {}).get("ceiling") == "memory ceiling 53.0 GB"
+check(rp.get("ceiling", {}).get("note") == note and rp.get("ceiling", {}).get("ceiling") == "memory ceiling 53.0\u00a0GB"
       and rp.get("ceiling", {}).get("ceilingTip") == "the machine will let its assembly hold this much",
       f"строка под полосой RAM: потолок, который машина выставит этой сборке, — тот же ответ контроллера, что и обещание, и под ним (issue #183 шаг 3; "
       f"сборка Basalt держала 42.4 ГиБ под потолком 42.3 ГиБ, и форма про потолок молчала) (got {rp.get('ceiling')})")
-check(rp.get("holds", {}).get("holds") == "while it works it holds 57.7 GB"
-      and rp.get("holds", {}).get("holdsTip") == "weights 46.0 GB, cache 10.0 GB"
-      and rp.get("holds", {}).get("ceiling") == "memory ceiling 53.0 GB" and rp.get("holds", {}).get("note") == note,
+check(rp.get("holds", {}).get("holds") == "while it works it holds 57.7\u00a0GB"
+      and rp.get("holds", {}).get("holdsTip") == "weights 46.0\u00a0GB, cache 10.0\u00a0GB"
+      and rp.get("holds", {}).get("ceiling") == "memory ceiling 53.0\u00a0GB" and rp.get("holds", {}).get("note") == note,
       f"под обещанием — строка того, что сборка будет держать, пока работает, а под ней потолок: обещание это веса, а к весам ид\n"
       f"дут кэш окна и буферы батчей, и ровно этой разницы не хватило сборке Basalt (issue #189); её подсказка называет части "
       f"(got {rp.get('holds')})")
@@ -1568,7 +1563,7 @@ check(rp.get("noRoom", {}).get("wontFit") is False and rp.get("noRoomOver", {}).
       f"запаса системе нет (ответ без него) — обещание сравнивается со свободным как есть: 52 ГБ влезает, МиБ сверху — нет (got {rp.get('noRoom')}, {rp.get('noRoomOver')})")
 check(rp.get("running", {}).get("add") is None and rp.get("running", {}).get("note") is None and rp.get("running", {}).get("wontFit") is False,
       f"negative: работающая ячейка уже держит память внутри «занято» — обещание поверх не рисуется, дважды не считается (got {rp.get('running')})")
-check(rp.get("stopped", {}).get("wontFit") is True and rp.get("stopped", {}).get("add") == "50.0 GB",
+check(rp.get("stopped", {}).get("wontFit") is True and rp.get("stopped", {}).get("add") == "50.0\u00a0GB",
       f"остановленная ячейка ничего не держит — обещание рисуется, как у новой (got {rp.get('stopped')})")
 
 print("🎓 у CTX_SIZE — обученное окно одним нажатием:")
@@ -1578,7 +1573,7 @@ check(cn["ggufWins"] == 262144, "заголовок файла главнее с
 check(cn["running"] == 131072, "файла нет в каталоге — число с карточки запущенной ячейки, спрятанное редактором на поле")
 check(cn["placeholder"] == 4096, "as-is: плейсхолдер прошлого прохода — последний источник")
 check(cn["unknown"] == 0, "никто не знает — ноль, кнопки не будет")
-title = ("Set CTX_SIZE to the trained window — 262144 tokens, what the weights were trained with. "
+title = ("Set CTX_SIZE to the trained window — 262,144 tokens, what the weights were trained with. "
          "Going above it needs YaRN; going below saves KV memory.")
 check(cn["state"][0] == {"hidden": False, "label": "262k", "title": title, "active": False},
       "подпись кнопки — само число, подсказка называет его обученным")

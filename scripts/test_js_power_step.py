@@ -128,8 +128,8 @@ RUN = "llama-server.c22001.log"
 WINDOW = "Контекст на запрос: 262\u00a0144 токена — так говорит сервер · модель обучена на 1\u00a0048\u00a0576"
 HOLDS, UNDER = "держит сейчас", "держит сейчас · под её потолком 44.0 ГиБ"
 #: The facts of `UP`, with their explanations, and an assembly's that says its state alone.
-FACTS = {"Состояние": "работает", "Скорость": "555 t/s", "Чтение запроса": "5786 t/s", "Контекст": "262k из 1049k", "Видеопамять": "23.6 ГиБ", "RAM": "23.4 из 44 ГиБ", "Слоты": "2"}
-SAID = {"Скорость": "последн. 555.1 t/s", "Контекст": WINDOW, "Видеопамять": HOLDS, "RAM": UNDER}
+FACTS = {"Состояние": "работает", "Скорость": "555 ток/с", "Чтение запроса": "5786 ток/с", "Контекст": "262k из 1049k", "Видеопамять": "23.6 ГиБ", "RAM": "23.4 из 44 ГиБ", "Слоты": "2"}
+SAID = {"Скорость": "последн. 555.1\u00a0ток/с", "Контекст": WINDOW, "Видеопамять": HOLDS, "RAM": UNDER}
 TABS = ["● Разговор", "Журнал"]
 START = {"words": "Старт", "shut": False, "starts": True, "stops": False}
 
@@ -145,15 +145,15 @@ def less(facts, *gone, **changed):
 
 
 OPEN = {"shut": False, "words": ""}
-SPEEDS = [["555 t/s", SAID["Скорость"]], ["5786 t/s", None]]
-ANSWERS = ["Слоты 2 последн. 555.1 t/s Hermes running 9s moshi running 9s", "Для этого запроса нет данных о параметрах размышлений."]
+SPEEDS = [["555 ток/с", SAID["Скорость"]], ["5786 ток/с", None]]
+ANSWERS = ["Слоты 2 последн. 555.1 ток/с Hermes running 9 с moshi running 9 с", "Для этого запроса нет данных о параметрах размышлений."]
 
 PINS = [
     # ─────────────────────────────── requirements 2–5, 8: one screen, a row of facts, one card, the conversation first
     ("runs", "", "await both(() => state())",
      _j({"ru": state(FACTS, f"{LEAD} {FIELD}", SAID, field=OPEN),
          "en": {"facts": {"State": "running", "Speed": "555 t/s", "Prompt reading": "5786 t/s", "Context": "262k of 1049k", "Video memory": "23.6 GiB", "RAM": "23.4 of 44 GiB", "Slots": "2"},
-                "says": {"Speed": "last 555.1 t/s", "Context": "Context per request: 262,144 tokens, as its server says · the model is trained for 1,048,576", "Video memory": "held now",
+                "says": {"Speed": "last 555.1\u00a0t/s", "Context": "Context per request: 262,144 tokens, as its server says · the model is trained for 1,048,576", "Video memory": "held now",
                          "RAM": "held now · under its 44.0 GiB ceiling"},
                 "under": [], "tabs": ["● Talk", "Log"], "panel": "Straight to the assembly, past the pools and their routes · in: text, pictures? · out: text Attach a picture Messages the model sees: 8. Send",
                 "talk": "now", "start": None, "field": OPEN}}),
@@ -183,8 +183,8 @@ PINS = [
         return { embeds: of({ cellMeta: { kinds: ["embed"] } }), hears: of({ cellMeta: { kinds: ["asr"], maxAudioMs: 30000 }, ctxServed: null, ctxMax: null, ctxTrained: null }, { engine: { RUNNER: "whisper", CTX_SIZE: "" } }),
           inAnEngine: of({ genTps: 30 }, engine({ loaded: true, memBytes: 6 * GIB, vramBytes: 5 * GIB })), notInItsMemory: of({}, engine({ loaded: false })), itsLog: (() => { of({}, engine({ loaded: true })); return press("machine-build-tab", "log").panel; })() }; })""",
      _j({"embeds": [less(FACTS, "Скорость", "Чтение запроса"), TABS, NO_WAY],
-         "hears": [{"Состояние": "работает", "Окно звука": "30 s", "Видеопамять": "23.6 ГиБ", "RAM": "23.4 из 44 ГиБ", "Слоты": "2"}, TABS, NO_WAY],
-         "inAnEngine": [{"Состояние": "работает", "Скорость": "30 t/s", "Видеопамять": "5.0 ГиБ", "RAM": "1.0 ГиБ", "Слоты": "2"}, TABS, NO_WAY],
+         "hears": [{"Состояние": "работает", "Окно звука": "30 с", "Видеопамять": "23.6 ГиБ", "RAM": "23.4 из 44 ГиБ", "Слоты": "2"}, TABS, NO_WAY],
+         "inAnEngine": [{"Состояние": "работает", "Скорость": "30 ток/с", "Видеопамять": "5.0 ГиБ", "RAM": "1.0 ГиБ", "Слоты": "2"}, TABS, NO_WAY],
          "notInItsMemory": [{"Состояние": "работает", "Слоты": "2"}, TABS, NO_WAY], "itsLog": QUIET_LOG}),
      "у эмбеддингов нет скорости, у речи вместо контекста — длина звука, у сборки внутри движка — память по словам движка, а своего журнала нет. Пустых подписей нет ни у кого."
      " Говорить не с чем — вкладка «Разговор» остаётся первой и говорит это словами"),

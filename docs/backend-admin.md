@@ -2458,7 +2458,7 @@ request record (upstream host/port recovery, usage tokens, phase) for the dashbo
 127.0.0.1:8080, and a provider's leg, a pool's own answer or a refused request (`upstreamType` `cloud`) names none: what a proxy
 before issue #126 wrote there was its client's record's made-up address. `RecordPlace` is that rule, on the monitor and on the rows
 of the journal's thirty days alike (`load_agent_proxy_logs`).
-`load_agent_proxy_logs` reads one date's JSONL (filterable, capped at 2000 rows; `event` names one event or several, comma-separated — the history's Requests tab reads `finished,blocked`);
+`load_agent_proxy_logs` reads one date's JSONL (filterable, capped at 2000 rows; `event` names one event or several, comma-separated — the request history reads `finished,blocked`);
 `proxy_daily_stats` folds a day's `received`/`blocked`/`finished` events into per-route
 total/failed/paused counts (paused = blocked by route mode, not a real failure). (Matching the
 journal of the controller's own single server to requests by time went with that server in

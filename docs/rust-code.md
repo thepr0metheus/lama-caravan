@@ -244,6 +244,7 @@ hierarchy". A runner is a row or a class in `rust/crates/admin/src/domain/runner
 | A third-party package only with a written reason | code nobody watches | guard |
 | TLS is named in `net` alone | one opinion on a provider's certificate | guard |
 | Every public name is described | the reason stays with the code | compiler |
+| A function has a caller in the program; one its tests alone need says `#[cfg(test)]` | the compiler is silent about a `pub fn` nobody calls: `minutes_of_day` was kept for its own test (#787). What was left of them stands in `UNCALLED`, and that list only shrinks | guard |
 | One compiler: `rust/rust-toolchain.toml` | what CI checked is what runs | guard |
 | A module of the controller's tests says which half of them it is built in | with two marks, or a mark in a form of its own, its tests are in neither half, and both halves pass without them (#759) | guard |
 | A test binary runs under a time limit and ends with the run that started it | two hung tests of an abandoned `cargo test` spun a Mac for three days | runner, guard |

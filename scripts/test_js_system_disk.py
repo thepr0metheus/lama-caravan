@@ -66,7 +66,7 @@ PINS = [
      "третья группа открывается: кому нужна модель сказано, галочек в ней нет"),
     ("tick", WINDOW % "" + f" await v.tick('system-free-pick', '{CEDAR}');",
      "[seen(v.at('system-free-now')), seen(v.at('system-free-picked')), v.at('system-free-pick-all', 'free').indeterminate, v.window.querySelectorAll('[data-t=\"system-disk-bar\"] i').map((one) => one.getAttribute('title')).slice(1, 3), v.at('system-free-delete').disabled]",
-     said(["Свободно 1 500 ГБ, станет 1 510 ГБ", "Отмечено: 1 модель, 10 ГБ", True, ["Отмечено: 10 ГБ", "Файлы, которые не нужны ни одной сборке: 50 ГБ"], False]), "отметили модель: видно, сколько станет свободно"),
+     said(["Свободно 1 500 ГБ, станет 1 510 ГБ", "Отмечено: 1 модель, 10 ГБ", True, ["Отмечено: 10\u00a0ГБ", "Файлы, которые не нужны ни одной сборке: 50\u00a0ГБ"], False]), "отметили модель: видно, сколько станет свободно"),
     ("tick-group", WINDOW % "" + " await v.tick('system-free-pick-all', 'free'); const all = [seen(v.at('system-free-picked')), v.at('system-free-pick', 'Fern-2B/pinelab').checked]; await v.tick('system-free-pick-all', 'free', false);",
      "[all, seen(v.at('system-free-picked'))]", said([["Отмечено: 2 модели, 12 ГБ", True], "Ничего не отмечено"]), "галочка группы отмечает и снимает всю группу"),
     ("find", WINDOW % "" + " await v.type('system-free-find', 'birch');", f"[{LIST}, v.doc.activeElement.getAttribute('data-t'), v.at('system-free-needed') === null]",
@@ -82,7 +82,7 @@ PINS = [
     ("delete", WINDOW % "" + f" await v.tick('system-free-pick', '{CEDAR}'); await v.tick('system-free-pick', '{BIRCH}'); await v.hook('system-free-delete'); const asked = [seen(v.window.hit('h2')), seen(v.window.hit('[data-win-body]')), seen(v.window.hit('[data-win-foot]')), v.doc.activeElement.getAttribute('data-t')];"
      " await v.hook('system-free-do');", "[asked, v.window === null, v.said, v.caravan.asked, v.body('disk').includes('не нужны ни одной сборке 2 ГБ'), v.doc.activeElement.getAttribute('data-t')]",
      said([["Удалить 2 модели, 58 ГБ?", "Birch-70B 48 ГБ Cedar-8B 10 ГБ Вернуть можно только новой загрузкой. Сборки не пострадают: ни одна эти файлы не читает.", "Назад Удалить 2 модели", "system-free-back"],
-           True, "Освобождено 41.5 GB", [["models/gc", {"files": ["Birch-70B/oakworks/Q2/birch.gguf", "Cedar-8B/oakworks/Q4/cedar-1.gguf", "Cedar-8B/oakworks/Q4/cedar-2.gguf"], "withCells": []}]], False, "system-free-space-open"]),
+           True, "Освобождено 41.5\u00a0ГБ", [["models/gc", {"files": ["Birch-70B/oakworks/Q2/birch.gguf", "Cedar-8B/oakworks/Q4/cedar-1.gguf", "Cedar-8B/oakworks/Q4/cedar-2.gguf"], "withCells": []}]], False, "system-free-space-open"]),
      "удаление спрашивает, говорит последствия и уходит одним запросом; нужный вариант остаётся"),
     ("double-click", WINDOW % "" + f" await v.tick('system-free-pick', '{CEDAR}'); await v.hook('system-free-delete'); const twice = async (detail) => {{ v.doc.fire('click', {{ target: v.at('system-free-do'), detail }}); await settle(); return [v.window !== null, v.caravan.asked.length]; }};",
      "[await twice(2), await twice(1)]", "[[true, 0], [false, 1]]", "второй щелчок двойного попал на «Удалить» вопроса, которого никто не прочёл: он не ответ"),
@@ -92,7 +92,7 @@ PINS = [
      said(["Освободить место", "Ничего не отмечено", []]), "окно закрыли на вопросе: ничего не удалено, новое окно чистое"),
     ("reopened-amid", WINDOW % "" + HELD + f" await v.tick('system-free-pick', '{CEDAR}'); await v.hook('system-free-delete'); await v.hook('system-free-do'); await v.hook('system-free-space-close'); await v.hook('system-free-space-open');"
      " const amid = [seen(v.window.hit('h2')), seen(v.window.hit('[data-win-foot]')), v.at('system-free-do').disabled]; held.go(); await settle();", "[amid, v.window === null, v.said, v.caravan.asked.length]",
-     said([["Удалить 1 модель, 10 ГБ?", "Назад Удаляю…", True], True, "Освобождено 41.5 GB", 1]), "окно закрыли и открыли, пока удаление идёт: оно говорит об удалении, а не предлагает отмечать заново"),
+     said([["Удалить 1 модель, 10 ГБ?", "Назад Удаляю…", True], True, "Освобождено 41.5\u00a0ГБ", 1]), "окно закрыли и открыли, пока удаление идёт: оно говорит об удалении, а не предлагает отмечать заново"),
     ("stale-closed", WINDOW % "it.answers['POST /api/models/gc'] = () => { throw Object.assign(new Error('x'), { status: 409, data: { ok: false, stale: true, error: 'x' } }); };" + HELD
      + f" await v.tick('system-free-pick', '{CEDAR}'); await v.hook('system-free-delete'); await v.hook('system-free-do'); await v.hook('system-free-space-close'); held.go(); await settle();",
      "[v.window && seen(v.window.hit('h2')), v.at('system-free-again') && seen(v.at('system-free-again'))]", said(["Удалить 1 модель, 10 ГБ?", "Список изменился после того, как страница его прочла. Ничего не удалено."]),
@@ -105,17 +105,17 @@ PINS = [
     ("kept", WINDOW % "it.answers['POST /api/models/gc'] = ({ files }) => ({ deleted: files.slice(1), freedGb: 4, cells: [], kept: [{ path: files[0], error: 'the disk is read-only' }], stopped: [], strata: [] });"
      + f" await v.tick('system-free-pick', '{CEDAR}'); await v.hook('system-free-delete'); await v.hook('system-free-do');",
      "[seen(v.window.hit('h2')), seen(v.window.hit('[data-win-body]')), seen(v.window.hit('[data-win-foot]'))]",
-     said(["Удалено не всё", "Освобождено 4 GB Cedar-8B/oakworks/Q4/cedar-1.gguf the disk is read-only", "OK"]), "файл не удалился: окно ждёт читателя и говорит причину"),
+     said(["Удалено не всё", "Освобождено 4 ГБ Cedar-8B/oakworks/Q4/cedar-1.gguf the disk is read-only", "OK"]), "файл не удалился: окно ждёт читателя и говорит причину"),
     ("stopped-by-name", WINDOW % "it.answers['/api/models/unused'].assemblies = { 'dune:c1': 'day (Dune)' }; it.answers['POST /api/models/gc'] = ({ files }) => ({ deleted: files, freedGb: 4, cells: [], kept: [], stopped: [{ hostId: 'dune', cellId: 'c1' }], strata: [] });"
      + f" await v.tick('system-free-pick', '{CEDAR}'); await v.hook('system-free-delete'); await v.hook('system-free-do');",
-     "[seen(v.window.hit('h2')), seen(v.window.hit('[data-win-body]'))]", said(["Освобождено 4 GB", "Остановлены, но не удалены, потому что их файл остался: day (Dune)"]),
+     "[seen(v.window.hit('h2')), seen(v.window.hit('[data-win-body]'))]", said(["Освобождено 4 ГБ", "Остановлены, но не удалены, потому что их файл остался: day (Dune)"]),
      "сборку остановили, и она осталась: окно называет её именем и машиной, а не отметкой «dune:c1» (#772)"),
     ("kept-closed", WINDOW % "it.answers['POST /api/models/gc'] = ({ files }) => ({ deleted: files.slice(1), freedGb: 4, cells: [], kept: [{ path: files[0], error: 'the disk is read-only' }], stopped: [], strata: [] });" + HELD
      + f" await v.tick('system-free-pick', '{CEDAR}'); await v.hook('system-free-delete'); await v.hook('system-free-do'); await v.hook('system-free-space-close'); held.go(); await settle();",
      "v.window && [seen(v.window.hit('h2')), seen(v.window.hit('[data-win-body]')).includes('the disk is read-only')]", said(["Удалено не всё", True]), "окно закрыли, а файл не удалился: окно встаёт снова и говорит причину"),
     ("kept-last-copy", WINDOW % "it.answers['POST /api/models/gc'] = ({ files }) => ({ deleted: files.slice(1), freedGb: 4, cells: [], stopped: [], strata: [], kept: [{ path: files[0], error: 'a last copy', key: 'modelFolderKeepsCopies', params: { none: 'Cedar-8B', written: 'Fern-2B +3' } }] });"
      + f" await v.tick('system-free-pick', '{CEDAR}'); await v.hook('system-free-delete'); await v.hook('system-free-do');", "[seen(v.window.hit('h2')), seen(v.window.hit('[data-win-body]')), v.window.open]",
-     said(["Удалено не всё", "Освобождено 4 GB Cedar-8B/oakworks/Q4/cedar-1.gguf Папка осталась, ничего не удалено. В библиотеке нет файла: Cedar-8B. Файл в библиотеке записан меньше 10 минут назад: Fern-2B +3. Перенесите папку вместе с файлами.", True]),
+     said(["Удалено не всё", "Освобождено 4 ГБ Cedar-8B/oakworks/Q4/cedar-1.gguf Папка осталась, ничего не удалено. В библиотеке нет файла: Cedar-8B. Файл в библиотеке записан меньше 10 минут назад: Fern-2B +3. Перенесите папку вместе с файлами.", True]),
      "отказ «последняя копия»: файл не спрятан, причина и модели названы словами"),
     ("failed", WINDOW % "it.refuses['POST /api/models/gc'] = refused(500, 'the disk is away');" + f" await v.tick('system-free-pick', '{CEDAR}'); await v.hook('system-free-delete'); await v.hook('system-free-do'); const words = [seen(v.window.hit('h2')), seen(v.window.hit('[data-win-body]'))]; await v.hook('system-free-read');",
      "[words, seen(v.window.hit('h2')), seen(v.at('system-free-picked'))]", said([["Удалить не удалось", "the disk is away"], "Освободить место", "Отмечено: 1 модель, 10 ГБ"]), "запрос не прошёл: причина в самом окне, отметка цела"),
@@ -128,7 +128,7 @@ PINS = [
      said([1, 1, True, "Файлы, которые нужны сборкам 340 ГБ Файлы, которые не нужны ни одной сборке 50 ГБ"]), "то же, а окно закрыли крестиком: список прочитан заново, и строка говорит новое"),
     ("in-part", WINDOW % "it.answers['POST /api/models/gc'] = ({ files }) => ({ ok: false, deleted: [], freedGb: 4, cells: [], stopped: [], strata: [], kept: [{ path: files[0], error: 'x', key: 'gcKeptInPart', params: { why: 'Permission denied' } }] });"
      + f" await v.tick('system-free-pick', '{CEDAR}'); await v.hook('system-free-delete'); await v.hook('system-free-do');", "[seen(v.window.hit('h2')), seen(v.window.hit('[data-win-body]'))]",
-     said(["Удалено не всё", "Освобождено 4 GB Cedar-8B/oakworks/Q4/cedar-1.gguf удалена не вся: остальное диск не отдал — Permission denied. Модель уже не целая. Удалите остаток или скачайте модель заново."]),
+     said(["Удалено не всё", "Освобождено 4 ГБ Cedar-8B/oakworks/Q4/cedar-1.gguf удалена не вся: остальное диск не отдал — Permission denied. Модель уже не целая. Удалите остаток или скачайте модель заново."]),
      "папка ушла не целиком: сколько освободилось и что с моделью, сказано в окне"),
     ("nothing-spare", WINDOW % "const it2 = it.answers['/api/models/unused']; it2.files = it2.files.filter((one) => one.referenced);", "[seen(v.at('system-free-nothing')), v.at('system-free-delete').disabled]",
      said(["Лишнего нет: каждый файл нужен сборкам.", True]), "лишнего нет: сказано"),

@@ -384,8 +384,8 @@
                 <!-- The fleet's incidents: routes that failed, fell back or were slow.
                      It lived on the controller machine's node, which goes away when
                      that machine's cells move to its scout; it is the whole board's. -->
-                <button id="boardIncidentsBtn" type="button" class="icon-action prominent board-incidents-btn" data-board-incidents data-t="board-incidents-open" data-title-i18n="topologyIncidentsOpen" title="Incidents"><span class="caravan-mark" style="--mark:var(--icon-warn)" aria-hidden="true"></span> <span data-board-incidents-count>0</span></button>
-                <button id="usageStatsBtn" type="button" class="icon-action prominent" data-title-i18n="usageStatsBtn" aria-label="Usage &amp; spend statistics">
+                <button id="boardIncidentsBtn" type="button" class="icon-action prominent board-incidents-btn" data-board-incidents data-t="board-incidents-open" data-title-i18n="topologyIncidentsOpen" title="Open incidents"><span class="caravan-mark" style="--mark:var(--icon-warn)" aria-hidden="true"></span> <span data-board-incidents-count>0</span></button>
+                <button id="usageStatsBtn" type="button" class="icon-action prominent" data-title-i18n="usageStatsBtn" aria-label="Statistics">
                   <!-- Drawn in the toolbar's line style: the colour emoji 📊 stood out among its one-colour neighbours (2026-10-08). -->
                   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="20" x2="6" y2="13"/><line x1="12" y1="20" x2="12" y2="5"/><line x1="18" y1="20" x2="18" y2="10"/><line x1="3" y1="20" x2="21" y2="20"/></svg>
                 </button>
@@ -400,7 +400,7 @@
                  one of the two buttons above opens it. -->
             <div id="scoutAdd" class="scout-add" data-t="board-scout-add" data-t-state="idle" data-survives-render hidden>
               <div class="scout-install" data-scout-install data-t="scout-install" data-t-state="idle">
-                <div class="scout-install-hint" data-i18n="scoutInstallHint">Linux x86_64 with systemd only: on macOS or ARM the command stops at its first step. Run it on the new machine, under the user the scout will run as. It prints an address: enter it below.</div>
+                <div class="scout-install-hint" data-i18n="scoutInstallHint">Linux x86_64 with systemd, and a Mac with Apple Silicon (macOS), where the scout only reports the machine: on any other system the command stops at its first step. Run it on the new machine, under the user the scout will run as. It prints an address: enter it below.</div>
                 <div class="scout-add-row">
                   <code class="scout-install-command" data-scout-install-command data-t="scout-install-command" hidden></code>
                   <button type="button" class="scout-install-copy" data-scout-install-copy data-t="scout-install-copy" data-i18n="scoutInstallCopy" hidden>Copy</button>
@@ -422,7 +422,7 @@
                 <div class="scout-add-row">
                   <input class="scout-find-networks" type="text" data-scout-find-networks data-t="scout-find-networks"
                          autocomplete="off" spellcheck="false" data-i18n-placeholder="scoutFindNetworksPh"
-                         data-i18n-aria="scoutFindNetworksPh" placeholder="networks to scan — e.g. 10.0.30.0/24">
+                         data-i18n-aria="scoutFindNetworksPh" placeholder="networks to scan — e.g. 10.0.30.0/24; empty: this controller's own">
                   <button type="button" class="scout-find-run" data-scout-find-run data-t="scout-find-run"
                           data-i18n="scoutFindRun">Scan</button>
                 </div>
@@ -570,7 +570,7 @@
             <div class="field command-cell-fields" id="tr-commandFields" style="display:none">
               <div class="label-row"><label for="tr-COMMAND">COMMAND</label></div>
               <input id="tr-COMMAND" name="COMMAND" type="text" class="cmd-command-input" placeholder="bash ~/my_server.sh $PORT" style="width:100%" data-t="cell-remote-command">
-              <p class="field-note" data-i18n="cmdPortNote">$PORT is exported to the assembly's reserved port; the command is exec'd. Don't prefix with exec — it's added.</p>
+              <p class="field-note" data-i18n="cmdPortNote">$PORT is exported to the port the scout leases the assembly at each start; the command is exec'd. Don't prefix with exec — it's added. Listen on 127.0.0.1: the scout reaches the assembly there, the network does not.</p>
               <select id="tr-CELL_DEVICE" hidden><option value="auto">auto</option><option value="gpu">GPU</option><option value="cpu">CPU</option></select>
               <div class="cmd-two-col">
                 <div>
@@ -702,7 +702,7 @@
                 <div id="tr-strataReserve" data-field="STRATA_VRAM_RESERVE_MIB">
                   <div class="label-row" style="margin-top:8px"><label for="tr-STRATA_VRAM_RESERVE_MIB">STRATA_VRAM_RESERVE_MIB</label></div>
                   <input id="tr-STRATA_VRAM_RESERVE_MIB" name="STRATA_VRAM_RESERVE_MIB" type="number" min="0" step="256" placeholder="0" style="width:100%" data-t="cell-remote-strata-reserve">
-                  <div class="field-note insight-warn" id="tr-strataReserveNote" style="display:none" data-i18n="strataBuildNoReserve" data-t="cell-remote-strata-reserve-note">A Qwen4-35B-A3B build takes no VRAM reserve in Caravan yet, and its start refuses one. Clear the field.</div>
+                  <div class="field-note insight-warn" id="tr-strataReserveNote" style="display:none" data-i18n="strataBuildNoReserve" data-t="cell-remote-strata-reserve-note">A Qwen4-35B-A3B build takes no VRAM reserve in the caravan yet, and its start refuses one. Clear the field.</div>
                 </div>
               </div>
               <!-- What a DeepSeek set reads beside its own parts: found in the library when the cell is saved (StrataDeepSeekRunner). -->
@@ -716,11 +716,11 @@
                   <div class="label-row" style="margin-top:8px"><label for="tr-STRATA_META_FILE">STRATA_META_FILE</label></div>
                   <input id="tr-STRATA_META_FILE" name="STRATA_META_FILE" style="width:100%" spellcheck="false" data-t="cell-remote-strata-meta">
                 </div>
-                <div class="field-note" data-i18n="strataDsFilesNote" data-words-field="STRATA_ENGRAM_FILE">Empty fields are found in the library when the assembly is saved, by the names Strata gives them; the drafter and the picture reader too (SPEC_DRAFT_MODEL_FILE, MMPROJ_FILE).</div>
+                <div class="field-note" data-i18n="strataDsFilesNote" data-words-field="STRATA_ENGRAM_FILE">Empty fields are found in the library when the assembly is saved, by the names Strata gives them, and so are the drafter and the picture reader (SPEC_DRAFT_MODEL_FILE, MMPROJ_FILE). The engine for DeepSeek (strata-dsv41) comes from Strata's signed feed at the first start.</div>
               </div>
               <!-- The note under the panel (#563). A pack's and a DeepSeek set's says the draft layer their start brings; a Qwen4 build's
                    start brings none and makes no pack, so llama-edit.js syncBuildFields shows the build its own. -->
-              <div id="tr-strataPackNote"><p class="field-note" data-i18n="strataPanelNote">The engine is installed on the machine from its package — strata, or strata-ds for a DeepSeek set — into ~/engines. Every start brings the model's parts and its draft layer from the caravan's library; the pack is made from them in seconds.</p></div>
+              <div id="tr-strataPackNote"><p class="field-note" data-i18n="strataPanelNote">The engine is installed on the machine from its package — Strata, or Strata · DeepSeek for a DeepSeek set — into ~/engines. Every start brings the model's parts and its draft layer from the library; the pack is made from them in seconds.</p></div>
               <p class="field-note" id="tr-strataBuildNote" style="display:none" data-i18n="strataBuildPanelNote">Every start runs on a version of the Strata package installed on the machine, in ~/engines, and brings the build's files from the library: the model file, its PLE table, its Loop file and its tokenizer.</p>
             </div>
             <div class="field" id="tr-basaltFields" style="display:none" data-t="cell-remote-basalt-fields">
@@ -735,7 +735,7 @@
                      the budget itself (#327). -->
                 <div class="label-row" style="margin-top:8px"><label for="tr-BASALT_RESIDENT_GIB" data-i18n="pmExpertsInRamGib">Experts in RAM, GiB</label></div>
                 <input id="tr-BASALT_RESIDENT_GIB" name="BASALT_RESIDENT_GIB" type="number" min="1" max="4096" step="1" inputmode="numeric" style="width:100%" data-t="cell-remote-basalt-resident-gib">
-                <div class="field-note" data-i18n="pmExpertsInRamGibHelp">Basalt keeps at most this many GiB of MoE experts in RAM (--resident-budget-gib). Empty: Caravan weighs what the machine can spare. The assembly’s memory need and its ceiling follow this figure. llama.cpp takes a count of layers instead.</div>
+                <div class="field-note" data-i18n="pmExpertsInRamGibHelp">Basalt keeps at most this many GiB of MoE experts in RAM (--resident-budget-gib). Empty: the caravan weighs what the machine can spare. The assembly’s memory need and its ceiling follow this figure. llama.cpp takes a count of layers instead.</div>
               </div>
             </div>
             <div id="tr-conversationSlot" style="display:none" data-t="cell-remote-conversation-cache"></div>
@@ -778,7 +778,7 @@
               <div class="label-row" style="margin-top:8px"><label for="tr-PAGE_URL">PAGE_URL</label></div>
               <input id="tr-PAGE_URL" name="PAGE_URL" inputmode="url" spellcheck="false" autocomplete="off" placeholder="https://talk.example.org" style="width:100%" data-t="cell-remote-page-url">
               <!-- A div, not a <p>: the editor hides every <p> inside a field (monitor.css). -->
-              <div class="field-note" data-i18n="pagePanelNote">The assembly answers plain http in the LAN, and a microphone needs a secure page. Give the page a name of its own on the reverse proxy in front of the assembly — https, with WebSocket passed on to the assembly's port — and write it here: the card's link opens it.</div>
+              <div class="field-note" data-i18n="pagePanelNote">The assembly answers plain http in the LAN, and a microphone needs a secure page. Give the page a name of its own on the reverse proxy in front of the assembly — https, with WebSocket passed on to the assembly's port — and write it here: the card's URL opens it.</div>
             </div>
             <div class="field whisper-cell-fields" id="tr-whisperFields" style="display:none">
               <div class="label-row" style="margin-top:8px"><label for="tr-WHISPER_MODEL">WHISPER_MODEL</label></div>

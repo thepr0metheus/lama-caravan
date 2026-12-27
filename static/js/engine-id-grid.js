@@ -14,6 +14,7 @@
 import { CaravanIcon } from "./caravan-icons.js";
 import { EngineIdLabel } from "./engine-id-label.js";
 import { EngineNote } from "./engine-note.js";
+import { EngineWords } from "./engine-words.js";
 import { HostWords } from "./host-words.js";
 import { FitPicker, ModelFits } from "./model-fits.js";
 import { escapeHtml } from "./utils.js";
@@ -57,11 +58,11 @@ export class EngineIdGrid {
   }
 
   /** How a page names engine ID `row` (ModelFits.named) by the rows `known` of the registry and the engines' catalog (EngineNote.rows). An engine that
-   *  neither knows is called as its ID's own name calls it (issue #748). A name that says the engine and the version is not said a second time beside
-   *  them: the ID is its number alone. */
+   *  neither names is called as its ID's own name calls it (issue #748): a note written on it is a row of the catalog, and no name (#787). A name that says the
+   *  engine and the version is not said a second time beside them: the ID is its number alone. */
   static named(row, known, words, language) {
     const named = ModelFits.named(row, known, words, language), told = EngineIdLabel.engineOf(row);
-    const engine = EngineNote.rowOf(known, row.engine) ? named.engine : told;
+    const engine = EngineWords.called(EngineNote.rowOf(known, row.engine), language, words) || told;
     return { ...named, engine, label: told === engine ? String(row.number) : named.label };
   }
 

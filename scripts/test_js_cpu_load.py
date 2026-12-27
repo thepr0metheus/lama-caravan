@@ -65,7 +65,7 @@ const drawn = (node = box()) => {
   page.ends = () => { const last = (page.sparks["box:cpu"] || "").match(/([\d.]+)"/g) && (page.sparks["box:cpu"].match(/points="([^"]*)"/) || [])[1]?.split(" ").at(-1); return last ? Math.round((14 - Number(last.split(",")[1])) / 14 * 100) : null; };
   return page;
 };
-const all = (figure, size = "125,5 ГиБ") => ({ column: figure, name: `CPU ${figure}`, hover: `${size} · CPU ${figure}`, notes: [`${size} · CPU ${figure}`] });
+const all = (figure, size = "125,5\u00a0ГиБ") => ({ column: figure, name: `CPU ${figure}`, hover: `${size} · CPU ${figure}`, notes: [`${size} · CPU ${figure}`] });
 const same = (page, figure, size) => { const said = page.said(), want = all(figure, size); return JSON.stringify(said) === JSON.stringify(want) ? "same" : said; };
 await setLang("ru");
 """
@@ -81,7 +81,7 @@ PINS = [
      "В1: в последнем отсчёте нагрузки нет — число стоит на последней точке графика, а не пропадает"),
     # В2 — the monitor's tick writes all of them; so does a report between two ticks.
     ("the_tick", 'sampled([1.2, 8.4]); const p = drawn(); p.put(p.html.match(/<div hidden class="rack-notes">.*?<\\/div>/s)[0].replace("rack-notes", "rack-detail")); sampled([1.2, 8.4, 60.1]); p.tick();',
-     '[p.said(), p.ends()]', '[{"column":"60,1%","name":"CPU 60,1%","hover":"125,5 ГиБ · CPU 60,1%","notes":["125,5 ГиБ · CPU 60,1%","125,5 ГиБ · CPU 60,1%"]},60]',
+     '[p.said(), p.ends()]', '[{"column":"60,1%","name":"CPU 60,1%","hover":"125,5\u00a0ГиБ · CPU 60,1%","notes":["125,5\u00a0ГиБ · CPU 60,1%","125,5\u00a0ГиБ · CPU 60,1%"]},60]',
      "В2: новый отсчёт без отчёта машины — все места говорят его сразу, и раскрытые подробности полосы тоже"),
     ("the_report", 'sampled([1.2, 8.4]); const p = drawn(box({ cpu: { loadPct: 77, ram: { totalGb: 125.5, usedGb: 30 } } }));', '[same(p, "8,4%"), same(p.tick(), "8,4%")]', '["same","same"]',
      "В2: пришёл отчёт машины с другим средним — число прежнее, и тик монитора пишет то же"),
@@ -102,7 +102,7 @@ PINS = [
     # В5 — the board's Compute panel keeps the average of the last minute.
     ("compute_panel", 'sampled([1.2, 8.4]);', '[MachineCpu.of(box()).loadWords()]', '["0.3%"]', "В5: панель «Compute» главной доски по-прежнему пишет среднее за минуту"),
     ("english", 'sampled([1.2, 8.4]); await setLang("en"); let p; try { p = drawn(); } finally { await setLang("ru"); }', 'p.said()',
-     '{"column":"8.4%","name":"CPU 8.4%","hover":"125.5 GiB · CPU 8.4%","notes":["125.5 GiB · CPU 8.4%"]}', "по-английски — те же места, своя десятичная точка"),
+     '{"column":"8.4%","name":"CPU 8.4%","hover":"125.5\u00a0GiB · CPU 8.4%","notes":["125.5\u00a0GiB · CPU 8.4%"]}', "по-английски — те же места, своя десятичная точка"),
 ]
 
 if __name__ == "__main__":

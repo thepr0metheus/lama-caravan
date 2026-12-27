@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _counted_words import CountedWords  # noqa: E402
 from _js_pins import run  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,10 +30,7 @@ EN = (ROOT / "static" / "js" / "i18n" / "en.js").read_text(encoding="utf-8")
 
 def en(key, **kw):
     m = re.search(r'^\s*' + re.escape(key) + r':\s*("(?:[^"\\]|\\.)*"),\s*$', EN, re.M)
-    text = json.loads(m.group(1))
-    for k, v in kw.items():
-        text = text.replace("{" + k + "}", str(v))
-    return text
+    return CountedWords.written(json.loads(m.group(1)), **kw)
 
 
 PREAMBLE = r"""
@@ -120,7 +118,7 @@ PINS = [
      "(() => { banner.render(el, { hostSuspects: [HOST] }); const was = buttons(); was[1].focus(); "
      "banner.render(el, { hostSuspects: [{ ...HOST, crashes15m: 4, lastSeenAt: HOST.lastSeenAt + 12 }] }); "
      "return [seen(el.querySelector('.llama-suspect-msg')), buttons().every((one, n) => one === was[n]), page.activeElement === was[1]]; })()",
-     json.dumps(["⟦warn⟧ " + en("llamaSuspectMsgHost", host="Box A", n=4) + " · 2:11:32 PM", True, True], ensure_ascii=False),
+     json.dumps(["⟦warn⟧ " + en("llamaSuspectMsgHost", host="Box A", n=4).replace("\u00a0", " ") + " · 2:11:32 PM", True, True], ensure_ascii=False),
      "ещё одно падение в ту же минуту: число и время в строке — новые (#764); кнопки те же, клавиатура осталась на «Скрыть»"),
     ("a_press_over_a_new_crash",
      "",

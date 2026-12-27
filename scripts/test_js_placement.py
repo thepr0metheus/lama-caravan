@@ -33,6 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _contract import Contract  # noqa: E402
+from _counted_words import CountedWords  # noqa: E402
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
 from _js_pins import emit  # noqa: E402
 
@@ -54,7 +55,8 @@ const { ComputeFields, LaunchThreads, PlacementPlan, PlacementPanel } = await im
 const PLACE = new Set(__ASSEMBLY__.fields.place);
 const THREADS_TABLE = __PLACE_THREADS__;
 const en = (await import(pathToFileURL(root + "/i18n/en.js").href)).default;
-const fill = (s, args) => s.replace(/\{(\w+)\}/g, (m, k) => (k in args ? String(args[k]) : m));
+const { Counting } = await import(pathToFileURL(root + "/i18n-data.js").href);
+const fill = (s, args) => Counting.written("en", s, args).replace(/\{(\w+)\}/g, (m, k) => (k in args ? String(args[k]) : m));
 // An element's text as the page shows it: what escapeHtml wrote, read back.
 const shown = (s) => (s === null || s === undefined ? null
   : s.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"));
@@ -424,8 +426,7 @@ check(none["verdict"] == "over" and every["verdict"] == "spill"
       "all_experts_free_vram: с тем же числом слоёв 3090 вмещает модель, когда все эксперты в RAM")
 
 
-def fill_py(text, **kw):
-    return re.sub(r"\{(\w+)\}", lambda m_: str(kw.get(m_.group(1), m_.group(0))), text)
+fill_py = CountedWords.written
 
 
 check(mo["known"] == [True, False, False, False],

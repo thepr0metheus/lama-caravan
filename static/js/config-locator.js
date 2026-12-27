@@ -144,7 +144,7 @@ function searchIndex(pfx) {
       tabKey: loc?.tabKey || "",
       tabIndex: loc ? loc.tabIndex : -1,
       flags: flags[field] || [],
-      help: fieldHelp(field),
+      help: fieldHelp(field).replaceAll("\u00a0", " "),   // between a number and its unit a person types a plain space
     };
   });
 }

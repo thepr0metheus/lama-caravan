@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PLACES = re.findall(r'<span id="(\w+Tip)"[^>]*></span>', (ROOT / "static/index.html").read_text(encoding="utf-8"))
 #: What is said at each of them, by its beginning.
 SAID = {
-    "topologyClientsTip": "Программы, которые вызывают модели через караван",
+    "topologyClientsTip": "Программы, которые вызывают модели через Караван",
     "topologyMachinesTip": "Каждая машина со скаутом одним взглядом",
     "nvidiaMonitorTip": "Raw nvidia-smi snapshot",
     "nvidiaIntervalTip": "Интервал обновления сырого вывода nvidia-smi",

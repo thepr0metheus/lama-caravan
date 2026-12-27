@@ -1,3 +1,4 @@
+import { Units } from "./units.js";
 // What a device's figures read as: the row of a card on a machine's rack (machine-head.js) when it is drawn, and the monitor's tick
 // (charts.js) that keeps it current. One rule for both, or a row would change its look with its first tick. A figure nobody reported
 // reads as a dash, never as a zero.
@@ -24,6 +25,6 @@ export class CardFigures {
   }
 
   static power(watts) {
-    return watts === null || watts === undefined ? "—" : `${Number(watts).toFixed(1)} W`;
+    return watts === null || watts === undefined ? "—" : Units.say(Number(watts).toFixed(1), "W");
   }
 }

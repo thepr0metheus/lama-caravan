@@ -74,7 +74,7 @@ eq(PeakMark.of({ state: "later", checked: true, ram: { mib: 5, at: 1 }, cards: n
   const ram = mark.scaleHtml("ram", { totalGb: 60, othersGb: 6.8, calcMib: 43 * GIB });
   pin(ram.tick.includes("is-calc") && ram.tick.includes("is-peak is-peak"), "the scale has a mark for the plan and one for the peak");
   pin(ram.line.includes("calculated 43.0") && ram.line.includes("peak 41.2"), "the line under it says «calculated 43.0 · peak 41.2»");
-  pin(!ram.line.includes("17.12.2026 14:05>") && ram.line.includes('title="Peak of 17.12.2026 14:05: RAM 41.2 GiB, card 1 — 22.1 GiB."'),
+  pin(!ram.line.includes("17.12.2026 14:05>") && ram.line.includes('title="Peak of 17.12.2026 14:05: RAM 41.2\u00a0GiB, card 1 — 22.1\u00a0GiB."'),
       "the date is in the hover, with the memory and the card");
   const left = (html, kind) => Number(new RegExp(`is-${kind}[^"]*" style="left:([0-9.]+)%`).exec(html)[1]);
   eq([left(ram.tick, "calc"), left(ram.tick, "peak")], [((6.8 * 1024 + 43 * 1024) / (60 * 1024) * 100).toFixed(1) * 1, ((6.8 * 1024 + 42188) / (60 * 1024) * 100).toFixed(1) * 1],
@@ -97,7 +97,7 @@ eq(PeakMark.of({ state: "later", checked: true, ram: { mib: 5, at: 1 }, cards: n
 {
   const basalt = PeakMark.of({ state: "measured", checked: false, warn: false, ram: { mib: 47.6 * GIB | 0, at: NIGHT }, cards: [{ card: 1, mib: 27.4 * GIB | 0, at: NIGHT }] });
   const ram = basalt.scaleHtml("ram", { totalGb: 60, othersGb: 5.1, calcMib: 43.1 * GIB | 0 });
-  pin(ram.tick.includes("is-below") && ram.line.includes("is-below") && ram.line.includes("The calculated RAM, 43.1 GiB, is below the peak."),
+  pin(ram.tick.includes("is-below") && ram.line.includes("is-below") && ram.line.includes("The calculated RAM, 43.1\u00a0GiB, is below the peak."),
       "a plan lower than the peak: the peak's mark and the line are the red state, and the hover says by how much the plan is short");
   const cards = basalt.scaleHtml("cards", { totalGb: 32, othersGb: 0.6, calcMib: 26 * GIB, cards: [1] });
   pin(cards.line.includes("is-below"), "the card scale does the same");
@@ -115,8 +115,8 @@ eq(PeakMark.of({ state: "later", checked: true, ram: { mib: 5, at: 1 }, cards: n
   const ram = { mib: 23_040, at: THEN, needMiB: 24_192, boundMiB: 23_552, fit: "above" };
   const block = { state: "measured", checked: true, ram, cards: null, warn: true };
   const wording = {
-    en: "By the peak, RAM may run short: with its margin it needs 23.7 GiB, the available ceiling is 23.0 GiB. Peak 22.5 GiB, 17.12.2026 14:05.",
-    ru: "По пику памяти может не хватить ОЗУ: с запасом нужно 23,7 ГиБ, доступный предел 23,0 ГиБ. Пик 22,5 ГиБ, 17.12.2026 14:05.",
+    en: "By the peak, RAM may run short: with its margin it needs 23.7\u00a0GiB, the available ceiling is 23.0\u00a0GiB. Peak 22.5\u00a0GiB, 17.12.2026 14:05.",
+    ru: "По пику памяти может не хватить ОЗУ: с запасом нужно 23,7\u00a0ГиБ, доступный предел 23,0\u00a0ГиБ. Пик 22,5\u00a0ГиБ, 17.12.2026 14:05.",
   };
   for (const [language, want] of Object.entries(wording)) {
     await words.setLang(language);
@@ -143,7 +143,7 @@ eq(PeakMark.of({ state: "later", checked: true, ram: { mib: 5, at: 1 }, cards: n
   const card = PeakMark.of({ state: "measured", checked: true, ram: null, warn: true,
     cards: [{ card: 0, mib: 19_500, at: THEN, needMiB: 20_524, freeMiB: 20_000, fit: "above" }, { card: 1, mib: 1000, at: THEN, needMiB: 2024, freeMiB: 3000, fit: "fits" }] });
   const cardWords = card.warnWords();
-  pin(cardWords.includes("card 0") && !cardWords.includes("card 1") && cardWords.includes("20.1 GiB") && cardWords.includes("19.5 GiB") && !cardWords.includes("RAM"),
+  pin(cardWords.includes("card 0") && !cardWords.includes("card 1") && cardWords.includes("20.1\u00a0GiB") && cardWords.includes("19.5\u00a0GiB") && !cardWords.includes("RAM"),
       "only the card that falls short is named: its need 20.1 over its free 19.5, and the memory, which fits, is not");
 }
 
@@ -167,15 +167,15 @@ eq(PeakMark.of({ state: "later", checked: true, ram: { mib: 5, at: 1 }, cards: n
 {
   const mark = PeakMark.of(measured());
   const row = mark.rowWords();
-  eq([row.text, row.state], ["peak 22.1 + 41.2 GiB", "peak"], "the row says the cards' sum, a plus, and the memory, as its size is said");
-  pin(row.title.startsWith("Peak of 17.12.2026 14:05: RAM 41.2 GiB, card 1 — 22.1 GiB."), "its hover has the date");
+  eq([row.text, row.state], ["peak 22.1 + 41.2\u00a0GiB", "peak"], "the row says the cards' sum, a plus, and the memory, as its size is said");
+  pin(row.title.startsWith("Peak of 17.12.2026 14:05: RAM 41.2\u00a0GiB, card 1 — 22.1\u00a0GiB."), "its hover has the date");
   const stale = PeakMark.of(measured({ state: "stale" })).rowWords();
-  pin(stale.text === "peak 22.1 + 41.2 GiB · outdated" && stale.state === "stale" && stale.title.includes("not checked by this peak"),
+  pin(stale.text === "peak 22.1 + 41.2\u00a0GiB · outdated" && stale.state === "stale" && stale.title.includes("not checked by this peak"),
       "an outdated peak says the word, and the hover says why it decides nothing");
   eq(mark.rowWords(40 * GIB).state, "below", "a row that knows its memory plan lower than the peak is red");
   eq(mark.rowWords(45 * GIB).state, "peak", "negative: a plan above the peak is no red state");
   const onlyRam = PeakMark.of({ state: "measured", checked: false, ram: { mib: 41_000, at: THEN }, cards: null, warn: false }).rowWords();
-  eq(onlyRam.text, "peak 40.0 GiB", "a peak of the memory alone is said alone: no «0 +» in front of it");
+  eq(onlyRam.text, "peak 40.0\u00a0GiB", "a peak of the memory alone is said alone: no «0 +» in front of it");
   const unknown = PeakMark.of({ state: "unmeasured", checked: true, ram: null, cards: null }).rowWords();
   eq(unknown.text, "peak: consumption unknown", "no peak: «consumption unknown»");
   eq(PeakMark.of({ state: "unmeasured", checked: false, ram: null, cards: null }).rowWords(), null, "negative: an engine with a rule says nothing in its row");
@@ -199,7 +199,7 @@ eq(PeakMark.of({ state: "later", checked: true, ram: { mib: 5, at: 1 }, cards: n
   const drawn = line(measured({ ram: { mib: 41.2 * GIB | 0, at: THEN } }));
   pin(drawn.indexOf("machine-bench-size") < drawn.indexOf("machine-bench-fit") && drawn.indexOf("machine-bench-fit") < drawn.indexOf("data-machine-bench-peak"),
       "the peak stands last in the row's line: the size and the verdict stay together");
-  pin(drawn.includes("peak 22.1 + 41.2 GiB") && drawn.includes("data-machine-peak-forget=\"c7001\""), "the row says the peak and carries the button");
+  pin(drawn.includes("peak 22.1 + 41.2\u00a0GiB") && drawn.includes("data-machine-peak-forget=\"c7001\""), "the row says the peak and carries the button");
   pin(line(undefined).includes("data-machine-bench-peak=\"c7001\"") && line(undefined).includes("hidden"), "a row the controller said no peak of keeps its hidden place for the live patch");
 
   // I3: the controller puts the plan's figure beside the memory's peak (`ram.calcMiB`, the cell window's «calculated»); a peak above it is red,
@@ -209,8 +209,8 @@ eq(PeakMark.of({ state: "later", checked: true, ram: { mib: 5, at: 1 }, cards: n
     const above = measured({ ram: { mib: Math.round(47.6 * GIB), at: NIGHT, calcMiB: Math.round(43.1 * GIB) }, cards: [{ card: 1, mib: Math.round(27.4 * GIB), at: NIGHT }] });
     const red = redOf(above);
     eq(red.state, "below", "a peak of the memory above the plan's figure is the red state");
-    pin(red.text === "peak 27.4 + 47.6 GiB" && red.title.includes("Peak of 18.12.2026 02:15: RAM 47.6 GiB, card 1 — 27.4 GiB.")
-        && red.title.includes("The calculated RAM, 43.1 GiB, is below the peak."), "the mockup's state 4: the words, the date, and the plan's figure in the hover");
+    pin(red.text === "peak 27.4 + 47.6\u00a0GiB" && red.title.includes("Peak of 18.12.2026 02:15: RAM 47.6\u00a0GiB, card 1 — 27.4\u00a0GiB.")
+        && red.title.includes("The calculated RAM, 43.1\u00a0GiB, is below the peak."), "the mockup's state 4: the words, the date, and the plan's figure in the hover");
     pin(PeakMark.rowOf(above, "c7001").includes('data-t-state="below"') && PeakMark.rowOf(above, "c7001").includes("is-below"), "the row carries the red state in its markup");
     eq(redOf(measured({ ram: { mib: 41.2 * GIB | 0, at: THEN, calcMiB: 43.1 * GIB | 0 } })).state, "peak", "negative: a peak under the plan's figure is no red");
     eq(redOf(measured({ ram: { mib: 41.2 * GIB | 0, at: THEN, calcMiB: 41.2 * GIB | 0 } })).state, "peak", "negative: a peak equal to the plan's figure is no red");

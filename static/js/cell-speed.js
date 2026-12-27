@@ -1,5 +1,6 @@
 // What the line of a running cell says of speed — and whether the line breathes.
 import { t } from "./i18n.js";
+import { Units } from "./units.js";
 
 /**
  * The speed on a cell's line and whether the cell is working, from one rule.
@@ -65,7 +66,7 @@ export class CellSpeed {
   /** The words on the line: the speed, its number written by `format` (the board's formatTps), with `last` before it when it is held. */
   words(format) {
     if (!(this.speed > 0)) return "";
-    const speed = `${format(this.speed)} t/s`;
+    const speed = Units.say(format(this.speed), "t/s");
     return this.held ? `${t("tpsLastLabel")} ${speed}` : speed;
   }
 
@@ -76,7 +77,7 @@ export class CellSpeed {
 
   /** A rate as a row of facts has room for it: whole from a hundred, else three digits that mean something. The exact one is in the hover. */
   static short(tps) {
-    return `${tps >= 100 ? Math.round(tps) : Number(tps.toPrecision(3))} t/s`;
+    return Units.say(tps >= 100 ? Math.round(tps) : Number(tps.toPrecision(3)), "t/s");
   }
 
   /** Its two facts in the row of the Power step (stage-parts.js, issue #676): how fast it writes an answer, and how fast it read the last prompt.

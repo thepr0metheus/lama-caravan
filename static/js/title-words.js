@@ -3,6 +3,8 @@
 // shared dictionary (i18n.js, `data-title-i18n` with its keys apart by a space) and /hf's own table (hf-page.js) both make the hover by it.
 export class TitleWords {
   static SEPARATOR = " — ";
+  /** The program, as a browser's tab names it. scripts/gen_header.py reads it here for the tab a page has before its script comes. */
+  static PROGRAM = "Lama Caravan";
 
   /** The keys of a hover, as an attribute names them: apart by a space. */
   static keys(said) {
@@ -22,5 +24,22 @@ export class TitleWords {
     el.title = text;
     el.setAttribute("aria-label", text);
     return text;
+  }
+
+  /** The browser's tab: what the page's own head says, then the program (issue #787: eleven tabs stood in English in every language). Whoever
+   *  writes the head calls it: a language (i18n.js) or `machine`. A head that says nothing leaves the tab. */
+  static tab(doc) {
+    const head = doc.querySelector(".page-title")?.textContent.trim();
+    if (head) doc.title = TitleWords.join([head, TitleWords.PROGRAM]);
+  }
+
+  /** The head and the tab of a machine's page: the machine's name. A name is no word of a language, so the head gives up its key: the next
+   *  language leaves it. */
+  static machine(doc, name) {
+    const head = doc.querySelector(".page-title");
+    if (!head || !name) return;
+    head.removeAttribute("data-i18n");
+    head.textContent = name;
+    TitleWords.tab(doc);
   }
 }

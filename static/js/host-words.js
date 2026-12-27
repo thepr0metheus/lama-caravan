@@ -2,6 +2,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 import { BOARD_CLOCK } from "./board-clock.js";
 import { t } from "./i18n.js";
 import { topology } from "./state.js";
+import { Units } from "./units.js";
 import { escapeHtml } from "./utils.js";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1"]);
@@ -22,12 +23,12 @@ export class HostWords {
   // Compact age for status lines: 45s / 12m / 5h / 3d.
   static _ageShort(seconds) {
     const s = Math.max(0, Math.floor(Number(seconds)));
-    if (s < 90) return s + "s";
+    if (s < 90) return Units.age(s, "second");
     const m = Math.floor(s / 60);
-    if (m < 90) return m + "m";
+    if (m < 90) return Units.age(m, "minute");
     const h = Math.floor(m / 60);
-    if (h < 36) return h + "h";
-    return Math.floor(h / 24) + "d";
+    if (h < 36) return Units.age(h, "hour");
+    return Units.age(Math.floor(h / 24), "day");
   }
 
   // What a host's banner says about its scout's silence. ONE function for the
@@ -110,10 +111,10 @@ export class HostWords {
 
   static formatUptime(sec) {
     const s = Math.floor(sec || 0);
-    if (s < 60) return `${s}s`;
-    if (s < 3600) return `${Math.floor(s / 60)}m`;
+    if (s < 60) return Units.age(s, "second");
+    if (s < 3600) return Units.age(Math.floor(s / 60), "minute");
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
-    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    return m > 0 ? `${Units.age(h, "hour")} ${Units.age(m, "minute")}` : Units.age(h, "hour");
   }
 
   // Whether this machine is the one the controller runs on (its scout says the

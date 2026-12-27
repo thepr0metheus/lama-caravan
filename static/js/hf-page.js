@@ -1,6 +1,5 @@
 import { CaravanIcon } from "./caravan-icons.js";
-// The /hf page: search Hugging Face, choose a repository and its files,
-// download them to the models disk.
+// The /hf page: search Hugging Face, choose a repository and its files, download them to the models disk.
 //
 // Two columns. On the left, the search and its filters over the list, with
 // the results and the favorites as two tabs. On the right, the repository
@@ -9,12 +8,9 @@ import { CaravanIcon } from "./caravan-icons.js";
 // benchmarks and the frontier in hf-bench.js, the owner's comment on a model
 // in hf-comments.js, the stars in hf-stars.js, words in hf-text.js.
 //
-// Every click goes through a few containers that never change (delegation),
-// and a container is only rewritten when its markup changed — and never while
-// a pointer is held down over the list: a row replaced between mousedown and
-// mouseup swallows the click, and background loads replace rows all the time.
-// A comment box being typed in is not rewritten either: the container is drawn
-// around it (hf-paint.js).
+// Every click goes through a few containers that never change (delegation), and a container is only rewritten when its markup changed — and
+// never while a pointer is held down over the list: a row replaced between mousedown and mouseup swallows the click, and background loads
+// replace rows all the time. A comment box being typed in is not rewritten either: the container is drawn around it (hf-paint.js).
 import { autoStartOnce, createTour, initTourButtons } from "./onboarding.js";
 import { agreed, answerSaid, asked, escapeHtml, heldMs, markPageState, sayRefusals } from "./utils.js";
 import { HeaderMachines } from "./header-machines.js";
@@ -39,6 +35,7 @@ import { SignOut } from "./sign-out.js";
 import { FitHands, FitPicker, ModelFits, ModelFitsReading } from "./model-fits.js";
 import { StoreCard } from "./store-card.js";
 import { HF_LANGS, LANG_KEY, hfT, hfText } from "./hf-text.js";
+import { Units } from "./units.js";
 import { WhoLooks } from "./who-looks.js";
 
 //: Repositories whose file lists load at once in the background.
@@ -246,6 +243,7 @@ export class HfPage {
     // The page says its language; a language is a translation only, and every page keeps its left-to-right layout (the owner,
     // 2026-11-07: Arabic mirrored read as a broken interface). A language change reloads the page, so this is said once.
     this.doc.documentElement.lang = hfText.lang;
+    Units.speak(hfText.lang, hfT);  // a size on this page is worded from its own table: the shared one comes with a deletion alone
     this.doc.documentElement.dataset.theme = PageTheme.stored(this.storage);
     e.searchInput.placeholder = hfT("searchPlaceholder");
     e.searchInput.setAttribute("aria-label", hfT("a11ySearchModels"));

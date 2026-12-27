@@ -19,6 +19,7 @@ import { CellMessages } from "./cell-message.js";
 import { errorWords, t } from "./i18n.js";
 import { QueueTime } from "./model-queue.js";
 import { OnDemandTalk } from "./on-demand-talk.js";
+import { Units } from "./units.js";
 import { api, escapeHtml } from "./utils.js";
 
 /** How a message of a group's queue ended without an answer, as the page says it over the field. What is kept of the end is the controller's own:
@@ -576,9 +577,9 @@ export class CellChat {
   /** A size as the chip says it: MB from a million bytes, KB from a thousand, bytes below. */
   static fileSize(n) {
     const bytes = Number(n) || 0;
-    if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`;
-    if (bytes >= 1_000) return `${Math.round(bytes / 1_000)} KB`;
-    return `${bytes} B`;
+    if (bytes >= 1_000_000) return Units.say((bytes / 1_000_000).toFixed(1), "MB");
+    if (bytes >= 1_000) return Units.say(Math.round(bytes / 1_000), "KB");
+    return Units.say(bytes, "B");
   }
 }
 

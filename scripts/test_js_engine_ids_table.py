@@ -54,7 +54,7 @@ PINS = [
 
     ("table_foot", "", visit("""const el = v.doc.hit("#engine-ids"); return [el.contains(v.row("E21")), el.getAttribute("data-t-state"), el.querySelectorAll(".engine-ids-foot svg").length, ...el.querySelectorAll(".engine-ids-foot").map((line) => seen(line))]; """),
      said([True, "read", 1, "Порядок — как у вкладок на странице «Параметры запуска». Тяните строку за . Команд — в скольких алиасах у айдишника есть команда. Сборок — сколько сборок его взяли.",
-           "Номер удалённой строки получает следующая новая строка. Старые копии файла, где караван хранит настройки, помнят номер, а не строку. Так же в вашей переписке, задачах и заметках: запись со старым номером могла относиться к прежней строке."]),
+           "Номер удалённой строки получает следующая новая строка. Старые копии файла, где Караван хранит настройки, помнят номер, а не строку. Так же в вашей переписке, задачах и заметках: запись со старым номером могла относиться к прежней строке."]),
      "Адрес /engines#engine-ids ведёт к таблице. Под ней сказано про порядок, счёт и номера"),
 
     ("table_own_launch", "", visit("""const { launch } = v.caravan.engines.poly.versions[0].ids[0], mark = () => { const el = v.row("E28").hit('[data-t="engine-ids-launch-badge"]'); return [seen(el), el.classes.includes("is-busy")]; };
@@ -172,7 +172,7 @@ PINS = [
     ("table_under_the_incidents", "", """await (async () => { const caravan = new MadeUpCaravan({ engines: ROWS() }), doc = new Page('<div id="enginesIncidents"></div><div id="enginesIds"></div><div id="enginesEndings"></div>'); doc.defaultView = { location: { search: "" }, addEventListener() {} };
         const page = new EnginesPage(doc, caravan.call), { paint } = page, drawn = [], block = () => doc.querySelector('[data-t="engines-incidents"]'); page.paint = () => { paint.call(page); drawn.push([block() && seen(block()), doc.querySelectorAll('[data-t="engine-ids-row"]').length]); };
         const done = page.load(), first = [...drawn]; await done; await settle(); const stood = block(); await page.load(); return [first, new Set(drawn.map(([words]) => words)).size, drawn.at(-1)[1], block() === stood]; })()""",
-     said([[["Инциденты весь караван — медленные или неудачные запросы через порты каравана за сутки Открыть", 0]], 1, 9, True]),
+     said([[["Инциденты весь Караван — медленные или неудачные запросы через порты Каравана за сутки Открыть", 0]], 1, 9, True]),
      "Блок «Инциденты» стоит над таблицей с первого рисования, вместо числа тире: таблица под мышью потом не прыгает. Новое чтение страницы его не перерисовывает"),
 
     ("table_unread", "", """await (async () => { const says = async (path) => { const v = await Visit.open({ engines: ROWS(), before: (c) => { c.refuse[path] = { error: "the store is locked", status: 500 }; } }); return [v.note, v.numbers.length, !!v.doc.querySelector('[data-t="engine-ids-new"]')]; };

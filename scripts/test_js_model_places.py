@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Snapshot of static/js/model-places.js — where the library's files lie on the machines (issue #252).
 
-The operator saw a 474 GiB quant's copies only on that machine's own card; the row of the model, on the page
+The operator saw a 474\u00a0GiB quant's copies only on that machine's own card; the row of the model, on the page
 he opens to ask where a model is, said nothing of them. The module is the page's half of that answer and it
 has two faces, so it holds both: `ShelfWords` draws the word on a row out of the `alsoOn` the controller put
 on the same rows it sent, and `MachineShelves` draws the block of shelves under the places of /models.
@@ -12,7 +12,7 @@ controller does (`rules::StorePath::lies_in`) and answers from the machines' rep
 the row's chip: the machine's name and, when several keep a copy, the count; the tooltip of each copy names
 the machine, its shelf in the words the machine page already uses for it, the folder the copy lies in — the
 shelf's folder and the path inside the store it is a copy of — and what it weighs; a copy the machine does
-not weigh says no size, which is not "0 GB"; whether a cell reads it, or the copy holds all its files, is
+not weigh says no size, which is not "0\u00a0GB"; whether a cell reads it, or the copy holds all its files, is
 said when the machine said it and silent when it did not;
 
 absence, which has three shapes and is drawn apart: a row of a file no machine names gets no chip; a row the
@@ -94,7 +94,7 @@ PINS = [
     ("a_row_names_every_machine_that_keeps_the_file", '',
      r"""(() => { const h = chip("DeepSeek/Q8/x-00001.gguf");
         return [h.includes('class="mdl-shelf"'), h.includes("Sirius +1"), h.includes("/mnt/nvme/shelf/DeepSeek/Q8"),
-                h.includes("473 GB"), h.includes("/volume1/models/DeepSeek/Q8"), h.includes("NAS"),
+                h.includes("473\u00a0GB"), h.includes("/volume1/models/DeepSeek/Q8"), h.includes("NAS"),
                 h.includes("Engines&#39; SSD cache"), h.includes("Model cache")]; })()""",
      "[true,true,true,true,true,true,true,true]",
      "строка файла называет каждую машину, что держит его копию: её имя, полку её теми же словами, что страница "
@@ -102,9 +102,9 @@ PINS = [
 
     ("a_copy_the_machine_did_not_weigh_says_no_size", '',
      r"""(() => { const h = chip("DeepSeek/Q8/x-00001.gguf");
-        return [h.includes("0 GB"), h.includes("null"), h.split("NAS").length - 1, h.includes("all of its files")]; })()""",
+        return [h.includes("0\u00a0GB"), h.includes("null"), h.split("NAS").length - 1, h.includes("all of its files")]; })()""",
      "[false,false,1,true]",
-     "копия, которую машина не взвешивала, не получает «0 GB» и не получает слова «null»; про кэш-полку "
+     "копия, которую машина не взвешивала, не получает «0\u00a0GB» и не получает слова «null»; про кэш-полку "
      "(машина молчит: не читает ли её сборка, цела ли копия) сказано только то, что она сказала"),
 
     ("what_is_read_now_and_what_is_only_partly_there_is_said", '',
@@ -141,7 +141,7 @@ PINS = [
         return [(h.match(/class="mdl-machine"/g) || []).length, (h.match(/class="mdl-shelf-row"/g) || []).length,
                 h.includes(" Sirius</span>"), h.includes("/mnt/nvme/shelf"), h.includes("/home/sirius/.strata/models"),
                 h.includes("Engines&#39; SSD cache"), h.includes("Model cache"),
-                h.includes("690 GB · 240 GB free of 983 GB"), h.includes("1.9 TB free of 983 GB")]; })()""",
+                h.includes("690\u00a0GB · 240\u00a0GB free of 983\u00a0GB"), h.includes("1.9\u00a0TB free of 983\u00a0GB")]; })()""",
      "[1,2,true,true,true,true,true,true,true]",
      "блок: одна машина — её имя, и по строке на каждую полку с её папкой; у полки движков — сколько занимают "
      "модели и сколько свободно на её диске; у кэша моделей своих байтов нет — только диск"),
@@ -155,8 +155,8 @@ PINS = [
                 one({ word: "work", dir: "/d", copies: [], madeBytes: 3 * GB }),
                 one({ word: "work", dir: "/d", copies: [], madeBytes: 0 }),
                 one({ word: "work", dir: "/d", copies: [] })]; })()""",
-     json.dumps([["made by assemblies 2.00 GB +"], ["made by assemblies 2.00 GB"], ["made by assemblies 6.00 GB +"],
-                 ["made by assemblies 3.00 GB"], [], []], ensure_ascii=False),
+     json.dumps([["made by assemblies 2.00\u00a0GB +"], ["made by assemblies 2.00\u00a0GB"], ["made by assemblies 6.00\u00a0GB +"],
+                 ["made by assemblies 3.00\u00a0GB"], [], []], ensure_ascii=False),
      "то, что сделали сборки на этой полке, названо (это больше не одна сумма без имени): цифра та, что сказала сама машина "
      "— обрезанный список папок суммируется в меньше, чем полка держит; «+» стоит лишь там, где машина сказала, что список "
      "не весь; полке, где сборок нет (ноль или ничего не сказано), слова нет — ноль на прокторе выглядит цифрой, которую "
@@ -169,7 +169,7 @@ PINS = [
         const many = { hostId: "one", host: "One", shelves: [{ word: "cache", dir: "/c", copiesMore: true,
           copies: Array.from({ length: 14 }, (_, i) => ({ shelf: "cache", dir: "/c", name: "M" + i, bytes: null })) }] };
         return [titles[0].includes("Sirius — Engines' SSD cache"), titles[0].includes("/mnt/nvme/shelf/DeepSeek/Q8"),
-                titles[0].includes("473 GB"), titles[1].includes("A machine keeps more"),
+                titles[0].includes("473\u00a0GB"), titles[1].includes("A machine keeps more"),
                 new P.MachineShelves([many], "").html().includes("and 2 more")]; })()""",
      "[true,true,true,true,true]",
      "наведение на полку перечисляет её копии (кто, где, сколько); срезанный машинной проверкой список говорит, что "
@@ -178,7 +178,7 @@ PINS = [
     ("no_machine_keeps_a_cache_is_its_own_sentence", '',
      r"""(() => { const none = new P.MachineShelves([], "").html();
         return [none.includes("No machine keeps a cache of these files"), none.includes("mdl-machine"),
-                new P.MachineShelves(null, "").html(), new P.MachineShelves(null, "no answer in 8 s").html().includes("no answer in 8 s")]; })()""",
+                new P.MachineShelves(null, "").html(), new P.MachineShelves(null, "no answer in 8\u00a0s").html().includes("no answer in 8\u00a0s")]; })()""",
      json.dumps([True, False, "<p class=\"muted\">…</p>", True], ensure_ascii=False),
      "машин, которые держат кэш, нет — это отдельная фраза, а не пустой блок; ответа ещё нет — «…»; ответ не "
      "пришёл — его причина, и все три случая не похожи друг на друга на экране"),
