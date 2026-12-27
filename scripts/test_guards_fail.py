@@ -60,6 +60,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_ci_program_scripts import ProgramScripts  # noqa: E402
 from check_proxy_id_namespace import NAMESPACE as PROXY_NAMESPACE  # noqa: E402
+from test_js_boot import entries as swept  # noqa: E402
 
 #: The programs a guard may be told of: built in the tree, read from the copy by an absolute path.
 PROGRAM_PATHS = {name: str(Path(value).resolve()) for name, value in os.environ.items()
@@ -1746,45 +1747,54 @@ BREAKAGES = {
         ([], "static/js/main.js", 'BootStep.waitsFor("/api/state");', ''),
     ],
     # The page must load whole (2026-11-20: the board was dead at "Cannot access 'LAUNCH_CATALOG' before initialization").
-    # The first breakage is the outage itself, put back: the page's own entry dies on it. The rest belong to the second half of
+    # The second breakage is the outage itself, put back: the page's own entry dies on it. The rest belong to the second half of
     # the guard — every module of `static/js/` booted as an entry of its own. The board's own order of evaluation does NOT catch
     # those: read a binding in a constructor and the page still stands, while the module that owns the class dies when the graph
     # is entered from its side. The first five are the traps of issue #206, put back on purpose, in one line. The last four are
     # issue #208's: the sweep emptied, a lying ring row (gone module / closed ring), the cloud.js singleton ring put back, and a
     # page-visible name the move broke. RING stands empty now, so a returned ring has no row to hide behind.
+    #
+    # The first breakage sweeps every module, and so does the intact start: it is given the first one's arguments (GuardTrial.first), so this
+    # one stays first. The page itself boots with it, so a sweep that boots the page's own entry alone does not notice. The sweep that finds
+    # none boots none, the one cut short boots one. The others name the one module that dies of them (--only): one node for each, not one
+    # for every module of the board. Before that ten starts of the eleven swept them all, twice in a `checks` job, and took 40 % of the
+    # processor of its two self-tests (2026-12-27).
     "test_js_boot": [
-        ([], "static/js/cell-settings.js", "    this.given = catalog;\n    this.aliasReader = aliases;",
-         "    this.given = catalog ?? LAUNCH_CATALOG;\n    this.aliasReader = aliases;"),
-        # A static initialiser reads `MachineDrag.PAGE` while machine-head.js evaluates: the page boots, `machine-plan.js` dies.
+        # A static initialiser reads `MachineDrawer.DISK` while machine-head.js evaluates: the page boots, `machine-drawer.js` dies.
         ([], "static/js/machine-head.js",
          "  static get PANES() {\n"
          "    return [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, \"[data-machine-legend]\", \".launch-stage\", \"[data-stage-list]\", \"[data-setting-room]\", \"[data-setting-list]\", \"[data-build-nodes]\"];\n"
          "  }",
          "  static PANES = [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, \"[data-machine-legend]\", \".launch-stage\", \"[data-stage-list]\", \"[data-setting-room]\", \"[data-setting-list]\", \"[data-build-nodes]\"];"),
+        (["--only", "static/js/main.js"], "static/js/cell-settings.js", "    this.given = catalog;\n    this.aliasReader = aliases;",
+         "    this.given = catalog ?? LAUNCH_CATALOG;\n    this.aliasReader = aliases;"),
         # The board's singleton builds `ServerOrder` as its module evaluates: `server-order.js` dies, the page does not notice.
-        ([], "static/js/pool-board.js", "    this._sources = null;          //",
+        (["--only", "static/js/server-order.js"], "static/js/pool-board.js", "    this._sources = null;          //",
          "    this._sources = new ServerOrder();  //"),
         # The page's one set of landed readings read at construction (the defect of issue #206 in provider-glances.js).
-        ([], "static/js/provider-glances.js", "    this.given = { edit, connect, remove, retry, landed, resets };",
+        (["--only", "static/js/usage-stats.js"], "static/js/provider-glances.js",
+         "    this.given = { edit, connect, remove, retry, landed, resets };",
          "    this.given = { edit, connect, remove, retry, landed: landed ?? READING_LANDED, resets };"),
         # The builder builds its settings panel as its module evaluates: `launch-settings.js` dies.
-        ([], "static/js/machine-build.js", "    this.assembly = new LaunchAssembly();\n",
+        (["--only", "static/js/launch-settings.js"], "static/js/machine-build.js", "    this.assembly = new LaunchAssembly();\n",
          "    this.assembly = new LaunchAssembly();\n    this._panel = new LaunchSettingsPanel(this);\n"),
+        # The sweep cut short past its own list: every module of the folder has an answer, or the guard is red.
+        ([], "scripts/test_js_boot.py", "    boot = entries()\n", "    boot = entries()[:1]\n"),
         # The sweep narrowed to nothing it can find: a guard that booted no module must not read as one that checked everything.
         ([], "scripts/test_js_boot.py", '(ROOT / "static" / "js").rglob("*.js")',
          '(ROOT / "static" / "js").rglob("*.mjs")'),
         # A row of the ring list that names a module the tree does not have: the list lies, and the death behind it goes unlisted.
-        ([], "scripts/test_js_boot.py", 'RING = {}',
+        (["--only", "static/js/main.js"], "scripts/test_js_boot.py", 'RING = {}',
          'RING = {\n    "static/js/pools-gone.js": "a ring whose module is gone",\n}'),
         # A row of the ring list kept after the ring closed: a module that loads whole may not be forgiven by an old line.
-        ([], "scripts/test_js_boot.py", 'RING = {}',
+        (["--only", "static/js/main.js"], "scripts/test_js_boot.py", 'RING = {}',
          'RING = {\n    "static/js/main.js": "a ring that closed",\n}'),
         # The ring of issue #208 put back: cloud.js builds a singleton as it itself evaluates, reading a neighbour's class before
         # that module ran. With RING empty nothing forgives it, and the guard is red on that entry.
-        ([], "static/js/cloud.js", 'import { PoolCards } from "./pools.js";',
+        (["--only", "static/js/pools.js"], "static/js/cloud.js", 'import { PoolCards } from "./pools.js";',
          'import { PoolCards } from "./pools.js";\nconst POOL_CARDS = new PoolCards();'),
         # A page-visible name broken by a move: cloud.js stops exporting what topology-dnd.js imports, and the page no longer links.
-        ([], "static/js/cloud.js", 'export function closeCloudProviderModal() {', 'function closeCloudProviderModal() {'),
+        (["--only", "static/js/main.js"], "static/js/cloud.js", 'export function closeCloudProviderModal() {', 'function closeCloudProviderModal() {'),
     ],
     # The bar of every page is the template's, and the way back to the main board is in it (1.3.552): a page edited by hand, the
     # machine's window without its link (the defect that started this), a second bar, a stylesheet that takes the link away
@@ -3084,7 +3094,7 @@ class Jobs:
     #: Four at most when --jobs does not say, whatever the cores: the CI runner's container has 6 GiB, the host under it keeps about
     #: 40 of its 60 GiB for a model, and the runner takes two jobs at a time (#526).
     MOST = 4
-    #: The guards whose every start holds far more memory than one python, for it starts many processes at once. One start of
+    #: The guards whose start may hold far more memory than one python, for it starts many processes at once. A whole sweep of
     #: test_js_boot is a pool of up to 12 node processes, 950 MiB on a Mac (2026-12-06): four at once would be some 4 GiB of the
     #: runner's 6. Their starts run at most HEAVY_AT_ONCE at a time, whatever --jobs says. No guard here starts cargo (the image of
     #: the `checks` job has none): one that comes to start cargo, or a pool of its own, is named here.
@@ -3493,6 +3503,12 @@ def main():
     unknown = sorted(set(only) - set(guards))
     if unknown:
         print(f"guard self-test: FAILED — --only names no guard: {unknown}", file=sys.stderr)
+        return 1
+    # A breakage that asks one module by its name is red for its own reason only while the sweep holds that module. One that is gone, or that
+    # the sweep was narrowed past, is said here, by name.
+    missed = sorted({args[1] for args, *_ in BREAKAGES["test_js_boot"] if args} - set(swept()))
+    if missed:
+        print(f"guard self-test: FAILED — the sweep of test_js_boot does not hold the modules its breakages name: {missed}", file=sys.stderr)
         return 1
     unheard = sorted(Jobs.HEAVY - set(guards))
     if unheard:

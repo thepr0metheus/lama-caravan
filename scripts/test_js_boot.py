@@ -32,8 +32,12 @@ that dies without a row is red, a row whose module loads whole is red (the ring 
 module is gone is red, and a sweep that found no module at all is red: a guard that booted nothing must not read as one
 that checked everything. An empty table is not a blind guard — every module is still booted, and a new ring is red.
 
-Run: python3 scripts/test_js_boot.py
+`--only MODULE` boots that one entry and says so. It is for the self-test (scripts/test_guards_fail.py): it puts a ring back and
+asks the module that dies of it, one node instead of a sweep of them all. The check itself is started with no arguments.
+
+Run: python3 scripts/test_js_boot.py [--only static/js/main.js]
 """
+import argparse
 import os
 import subprocess
 import sys
@@ -118,6 +122,9 @@ def verdict(node, probe, entry):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Every module of the board must evaluate whole, booted as an entry of its own.")
+    parser.add_argument("--only", metavar="MODULE", help="boot this one module (static/js/…) instead of all of them")
+    only = parser.parse_args().only
     node = find_node()
     if node is None:
         print("js boot: SKIPPED — node не найден: " + ", ".join(node_search_paths()))
@@ -128,6 +135,10 @@ def main():
         print("js boot FAILED (1):")
         print("  - ни одного модуля под static/js/ — гард ничего не грузил и потому ничего не проверил")
         return 1
+    if only:
+        if only not in boot:
+            parser.error(f"--only: нет такого модуля: {only}")
+        boot = [only]
     probe = ROOT / "scripts" / ".probe_js_boot.tmp.mjs"
     probe.write_text(PROBE)
     try:
@@ -151,6 +162,10 @@ def main():
             unknown.append(f"{entry} — {words}")
         else:
             loaded += 1
+    judged = len(rang) + len(stale) + len(unknown) + loaded
+    if not only and judged != len(entries()):
+        print(f"js boot FAILED: проверено {judged} модулей из {len(entries())} — обход неполный")
+        return 1
     missing = sorted(row for row in RING if not (ROOT / row).is_file())
     for row in missing:
         stale.append(f"{row} — в списке кольца стоит модуль, которого нет в дереве")
@@ -163,6 +178,9 @@ def main():
         print(f"  RED  {line}")
     red = len(stale) + len(unknown)
     print(f"\njs boot: записей {len(boot)}, догрузились {loaded}, названных колец {len(rang)}, красного {red}")
+    if red == 0 and only:
+        print(f"js boot OK: собран только {only}, остальные модули не проверены")
+        return 0
     if red == 0:
         if rang:
             print("js boot OK: граф каждого модуля, кроме колец из списка выше, собирается целиком — "
