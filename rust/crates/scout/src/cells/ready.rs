@@ -14,6 +14,7 @@ use crate::cells::records::CellRecords;
 use crate::cells::table::Cell;
 use crate::log::Log;
 use crate::machine::{GpuProbe, Machine};
+use crate::models::CellsInUse;
 use crate::process::HostProcesses;
 use crate::ticking::Ticking;
 use rules::{CellDoor, RunReady};
@@ -40,6 +41,13 @@ impl Cells {
     /// neither to load nor to be ready, it would read as one that was up before this scout came, and get requests.
     pub fn loading(&self, cell: &Cell) -> bool {
         cell.process.launched_pid().is_some_and(|pid| !cell.answered(pid)) && !self.records.health_unsaid(&cell.id)
+    }
+
+    /// The cells whose start brings its files, or whose run still loads. Said from memory alone: the heartbeat asks it each second, and a look at
+    /// their views asks the system for its processes and each server for its figures.
+    pub fn on_their_way(&self) -> BTreeSet<String> {
+        let load = self.table.all().into_iter().filter(|(_, cell)| self.loading(cell)).map(|(id, _)| id);
+        self.table.loading_cells().into_iter().chain(load).collect()
     }
 }
 

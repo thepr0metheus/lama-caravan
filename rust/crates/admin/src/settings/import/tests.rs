@@ -123,6 +123,27 @@ fn accounts_that_do_not_open_refuse_the_file_before_anything_is_written() {
     assert_eq!(app.admin.read(|doc| doc["hfToken"].clone()), "hf_y");
 }
 
+/// Both refusals a person meets with a wrong file or a wrong password read in the language of the page (#772). The words stay for who asks the API.
+#[test]
+fn a_file_of_another_kind_and_a_wrong_passphrase_are_said_by_a_key() {
+    let (_folder, app) = caravan("settings-said");
+    let desk = SettingsBundle::of(&app);
+    let foreign = json!({"kind": "something", "files": {}});
+    let keys = bundle(json!({"provider-secrets": part(json!({"accounts": {}}))}));
+    let locked = SettingsBundle::encrypt_credentials(keys, "the right words").unwrap();
+    for (said, words, key) in [
+        (desk.preview_import(&foreign), "this file is not a Lama Caravan settings export", "settingsForeignFile"),
+        (desk.apply(&foreign, ""), "this file is not a Lama Caravan settings export", "settingsForeignFile"),
+        (
+            desk.apply(&locked, "other words"),
+            "wrong passphrase for the credentials in this settings file",
+            "settingsWrongPassword",
+        ),
+    ] {
+        assert_eq!(said.unwrap_err().answer(), json!({"error": words, "key": key, "params": {}}));
+    }
+}
+
 /// A file made without secrets has a mark in the place of each. The caravan puts back those it holds; the others stay empty, and the answer names them
 /// as the export did.
 #[test]

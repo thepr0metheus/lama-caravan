@@ -404,27 +404,6 @@
 .machine-model-line > :empty { display: none; }
 .machine-model-cell-name { font-weight: 650; color: var(--ui-text); }
 .machine-model-quant { font: 500 var(--ui-fs-fact)/1.35 var(--ui-mono); color: var(--ui-text-dim); }
-/* The loaded quant's chip and card in a cell's window (issue #73, the owner's choice «чип + карточка»): the chip says the average bits and
-   the quality in the band's tone; a press opens the card under the line — what the name means, the grades and the next steps up. The chip
-   is as high as its line (issue #131): the 34 px every button keeps (cards.css `button`) made a chip of one line a block of two.
-   The band's tone is ui.css's token (`--ui-band-*`), the one the /quants scale's steps and the launch's scale wear too (issue #210):
-   a band looks the same wherever it is drawn, and the tone's name comes from QuantName.tone, never from a page. */
-.machine-quant-chip { --quant-tone: var(--ui-muted); flex: none; display: inline-flex; align-items: center; gap: var(--ui-s1); min-height: 0; padding: 0 var(--ui-s2);
-  border: 1px solid color-mix(in srgb, var(--quant-tone) 45%, var(--ui-line)); border-radius: 999px; background: color-mix(in srgb, var(--quant-tone) 12%, transparent);
-  color: color-mix(in srgb, var(--quant-tone) 70%, var(--ui-text)); font: 500 var(--ui-fs-fact)/1.6 var(--ui-font); cursor: pointer; }
-.machine-quant-chip.is-low { --quant-tone: var(--ui-band-low); }
-.machine-quant-chip.is-mid { --quant-tone: var(--ui-band-mid); }
-.machine-quant-chip.is-high { --quant-tone: var(--ui-band-high); }
-.machine-quant-chip.is-top { --quant-tone: var(--ui-band-top); }
-.machine-quant-chip.is-ref { --quant-tone: var(--ui-band-ref); }
-.machine-quant-chip[aria-expanded="true"] { background: color-mix(in srgb, var(--quant-tone) 24%, transparent); }
-.machine-quant-card { flex: 1 0 100%; margin: var(--ui-s1) 0; padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2);
-  background: var(--ui-well); color: var(--ui-text-dim); font-size: var(--ui-fs-fact); line-height: 1.45; }
-.machine-quant-card[hidden] { display: none; }
-.machine-quant-card p { margin: 0 0 var(--ui-s1); }
-.machine-quant-card p:last-child { margin-bottom: 0; }
-.machine-quant-card code { font-family: var(--ui-mono); color: var(--ui-text); }
-.machine-quant-band { color: var(--ui-text); }
 .machine-model-ctx { color: var(--ui-muted); white-space: nowrap; }
 .machine-model-ctx.over { color: var(--warn); }
 .machine-bench-size { color: var(--ui-text-dim); font-variant-numeric: tabular-nums; }
@@ -1007,7 +986,7 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
 .train-acts button { min-height: 32px; margin-top: var(--ui-s1); padding-inline: var(--ui-s1); font-size: var(--ui-fs-fact); overflow-wrap: anywhere; }
 .train-acts button:last-child { background: color-mix(in srgb, var(--ui-act) 45%, var(--ui-surface)); }
 .train-acts button:only-child { grid-column: span 2; }
-.train-acts button:disabled { opacity: .65; cursor: default; }
+.train-acts button:disabled, .train-acts button[aria-disabled="true"] { opacity: .65; cursor: default; }
 [data-machine-train] button:is([aria-pressed="true"], :hover, [data-train-action="save"]) {
   background: color-mix(in srgb, var(--ui-act) 20%, var(--ui-surface)); border-color: var(--ui-act); }
 @container rack (width > 1190px) {
@@ -1213,6 +1192,11 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
   .machine-builds .build-line .build-pick.ui-legend-row { gap: var(--ui-s1); grid-template-columns: 22px minmax(0,1fr) auto; }
   .machine-builds .build-icon { width: 19px; height: 19px; }
   .machine-builds .build-data { max-width: 76px; }
+  .machine-builds .on-demand-list-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .machine-builds .on-demand-list-line .ui-menu .ui-btn--icon { grid-column: 2; grid-row: 1; }
+  .machine-builds .on-demand-list-switch { grid-column: 1 / -1; grid-row: 2; justify-self: end; }
+  .machine-builds .on-demand-list-add .ui-btn { white-space: normal; text-wrap: balance; min-height: var(--ui-h-quiet); height: auto;
+    line-height: 1.3; padding-block: 5px; text-align: center; justify-content: center; }
 }
 @media (max-height: 530px) {
   .machine-builds .build-heading > svg, .machine-builds .build-foot { display: none; }

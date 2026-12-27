@@ -82,7 +82,7 @@ const out = {};
 
 PINS = [
     ("t_lookup_fallback_and_key", '', '[m.t("saved"), m.t("noSuchKey"), m.t("gcFreed", { gb: "1.2" })]', '["Saved.","noSuchKey","1.2 GB freed"]', "перевод: английский по умолчанию; неизвестный ключ — сам ключ; подстановка"),
-    ("t_replaces_repeated_placeholder", '', '(s => [(s.match(/ZZQ/g) || []).length, s.includes("{to}")])(m.t("topologyCloudModelChangeWarn", { id: "b", from: "x", to: "ZZQ" }))', '[2,false]', "плейсхолдер, встречающийся дважды, подставляется оба раза"),
+    ("t_replaces_repeated_placeholder", '', '(s => [(s.match(/ZZQ/g) || []).length, s.includes("{port}")])(m.t("scoutFindNone", { networks: "x", port: "ZZQ" }))', '[2,false]', "плейсхолдер, встречающийся дважды, подставляется оба раза"),
     ("t_uses_current_language_with_english_fallback", '', 'await (async () => { await m.setLang("ru"); D.messages.en.__probeKey = "probe-en"; const a = [m.lang, m.t("saved") !== "Saved.", m.t("noSuchKey"), m.t("__probeKey")]; delete D.messages.en.__probeKey; await m.setLang("en"); return [...a, m.t("saved")]; })()', '["ru",true,"noSuchKey","probe-en","Saved."]',
      "на русском — русская строка; ключ, которого нет ни в одной таблице, — сам ключ; ключ только в английской таблице — английский текст (в настоящих таблицах такого нет: гвард полного покрытия, поэтому проба); обратно на английский"),
     # Issue #167: the controller's refusal of a start reached the operator as a toast of its English sentence. An answer that names its

@@ -185,7 +185,7 @@ impl<'app> FleetReads<'app> {
             MachineSettings::remember(&mut topology, &id, &report);
             AssemblyRuns::follow(&mut topology, &id, (&before, &own), (now, self.app.paths.host_report_ttl), &followed.ended);
             // What each run goes on (#760), kept before whatever is kept of a run reads it.
-            RunEngine::follow(doc, &self.app.runners, &id, (&previous, &report), now);
+            RunEngine::follow(doc, &self.app.runners, fields.as_ref(), &id, (&previous, &report), now);
             let mut topology = Topology::of(doc);
             // The runs that got ready first in this report, read before their measurement keeps them: the marks of their models (#720).
             let fresh = RunMeasure::fresh(&mut topology, &id, &own);
@@ -414,8 +414,6 @@ mod tests {
         );
     }
 
-    /// Issue #735: the board's read of the machines took the document as a change. Every reading then marked it changed, and its writer
-    /// copied and printed the whole document, 1.4 MB on the NAS, every 5 s under the lock every request waits for.
     #[test]
     fn a_run_reports_its_own_health_address_even_when_it_has_none() {
         for path in ["/old", ""] {
@@ -424,6 +422,8 @@ mod tests {
         assert!(HostReport::node(&json!({})).get("healthPath").is_none());
     }
 
+    /// Issue #735: the board's read of the machines took the document as a change. Every reading then marked it changed, and its writer
+    /// copied and printed the whole document, 1.4 MB on the NAS, every 5 s under the lock every request waits for.
     #[test]
     fn the_board_s_read_of_the_machines_changes_nothing() {
         let folder = crate::tests::TestFolder::new("reports-hosts-read");
@@ -685,7 +685,7 @@ mod tests {
     #[test]
     fn a_cell_s_refusal_keeps_its_advice_and_a_runaway_one_is_still_bounded() {
         let words = format!(
-            "model download failed: no room for {}.gguf (1/2): it takes 36.5 GB, more than the 10.0 GB the SSD cache may keep. Nothing was copied. Raise its limit on the machine's page (Model disk → SSD cache), or stop a cell that uses it.",
+            "model download failed: no room for {}.gguf (1/2): it takes 36.5 GB, more than the 10.0 GB the SSD cache may keep. Nothing was copied. Raise its limit on the machine's page (Disk → SSD cache), or stop a cell that uses it.",
             "q".repeat(60)
         );
         let kept = HostReport::node(&json!({"port": 5, "lastError": words}));

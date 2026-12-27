@@ -520,9 +520,9 @@ export class TrainCarry extends PartCarry {
   get valid() { return this.owner === this.train.address && (!this.train.local || this.train.local.active); }
 
   hold(drag) {
-    this.train.release = () => {
-      if (drag.drag?.part === this || drag.press?.part === this) drag.cancel();
-    };
+    const held = () => drag.drag?.part === this || drag.press?.part === this;
+    this.train.holding = held;
+    this.train.release = () => { if (held()) drag.cancel(); };
   }
 
   at(id) {

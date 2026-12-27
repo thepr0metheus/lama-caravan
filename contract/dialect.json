@@ -8,6 +8,7 @@
     {"status": 503, "kind": "queue_timeout", "told": 503, "payload": {"error": {"message": "The model `m` failed. Try again later.", "type": "server_error", "param": null, "code": "queue_timeout"}}, "headers": []},
     {"status": 503, "kind": "on_demand_stopped", "told": 503, "payload": {"error": {"message": "The model `m` was stopped while it was loading. Try again later.", "type": "server_error", "param": null, "code": "on_demand_stopped"}}, "headers": []},
     {"status": 503, "kind": "on_demand_silent", "told": 503, "payload": {"error": {"message": "The model `m` cannot be reached: its machine does not answer. Try again later.", "type": "server_error", "param": null, "code": "on_demand_silent"}}, "headers": []},
+    {"status": 503, "kind": "model_gone", "told": 503, "payload": {"error": {"message": "The model `m` cannot be reached: no machine of the caravan has it now. Try again later.", "type": "server_error", "param": null, "code": "model_gone"}}, "headers": []},
     {"status": 503, "kind": "on_demand_failed", "wait": 45, "told": 503, "payload": {"error": {"message": "The model `m` failed. Try again in 45 s.", "type": "server_error", "param": null, "code": "on_demand_failed"}}, "headers": [["Retry-After", "45"]]},
     {"status": 503, "kind": "on_demand_failed", "wait": 571, "told": 503, "payload": {"error": {"message": "The model `m` failed. Try again in 10 min.", "type": "server_error", "param": null, "code": "on_demand_failed"}}, "headers": [["Retry-After", "571"], ["x-should-retry", "false"]]},
     {"status": 503, "kind": "blocked", "told": 503, "payload": {"error": {"message": "This consumer is paused on the caravan's board.", "type": "server_error", "param": null, "code": null}}, "headers": [["Retry-After", "30"]]},
@@ -17,6 +18,7 @@
     {"kind": "upstream_reset", "payload": {"error": {"message": "The model `m` failed. Try again later.", "type": "server_error", "param": null, "code": "upstream_reset"}}},
     {"kind": "on_demand_stopped", "payload": {"error": {"message": "The model `m` was stopped while it was loading. Try again later.", "type": "server_error", "param": null, "code": "on_demand_stopped"}}},
     {"kind": "on_demand_silent", "payload": {"error": {"message": "The model `m` cannot be reached: its machine does not answer. Try again later.", "type": "server_error", "param": null, "code": "on_demand_silent"}}},
+    {"kind": "model_gone", "payload": {"error": {"message": "The model `m` cannot be reached: no machine of the caravan has it now. Try again later.", "type": "server_error", "param": null, "code": "model_gone"}}},
     {"kind": "on_demand_failed", "wait": 571, "payload": {"error": {"message": "The model `m` failed. Try again in 10 min.", "type": "server_error", "param": null, "code": "on_demand_failed"}}},
     {"kind": "", "payload": {"error": {"message": "The model `m` failed. Try again later.", "type": "server_error", "param": null, "code": "proxy_error"}}}
   ],

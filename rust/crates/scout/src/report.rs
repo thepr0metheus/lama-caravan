@@ -59,7 +59,7 @@ pub struct Report {
 
 impl Report {
     /// The version this scout reports: the floor a controller checks what it can ask against. It stands still, a release is named by its commit.
-    pub const VERSION: &'static str = "2.90.0";
+    pub const VERSION: &'static str = "2.91.0";
     const DEFAULT_PORT: i64 = 8092;
 
     /// How hot each part of the machine is (2.68.0, #340): every sensor that reads, each part once; `[]` where none reads, and then
@@ -460,8 +460,8 @@ mod tests {
         assert!(body.get("engineInstall").is_none() && body.get("engineTrial").is_none(), "neither job: {body}");
         assert_eq!(
             Report::VERSION,
-            "2.90.0",
-            "the scout that checks model parts against known folder sizes and supports quiet checks"
+            "2.91.0",
+            "the scout that says within a second that nothing starts any more, checks model parts against known folder sizes, can disconnect engine output for a model check, and keeps loading state and the health path across a restart"
         );
     }
 }

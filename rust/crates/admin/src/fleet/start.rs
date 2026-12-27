@@ -42,12 +42,14 @@ impl ScoutCellConfig {
     /// What a config sent to a scout never says: its port is the one the scout leases at the start.
     const LEASED: &'static str = "PORT";
 
+    /// A restart compares the same fields that leave the controller.
+    pub(crate) fn sends(key: &str) -> bool {
+        key != Self::KEY && key != Self::LEASED
+    }
+
     pub(crate) fn new(config: Option<&Value>, models_dir: &str) -> Self {
         let raw = config.map_or_else(Map::new, Coerce::fields);
-        Self {
-            sent: raw.into_iter().filter(|(key, _)| key != Self::KEY && key != Self::LEASED).collect(),
-            models_dir: models_dir.to_string(),
-        }
+        Self { sent: raw.into_iter().filter(|(key, _)| Self::sends(key)).collect(), models_dir: models_dir.to_string() }
     }
 
     pub(crate) fn located(&self, model_path: &str) -> BuildFields {
@@ -267,8 +269,7 @@ impl<'app> ScoutStart<'app> {
         hints
     }
 
-    /// A start forwarded to the machine's scout, of start body `body` built from build `slot` as the start read it. The scout answers with
-    /// the port it leased; the slot keeps none.
+    /// The body and the write guard use the placed slot. The caller keeps the saved build for restart comparisons.
     pub fn start(&self, body: &Value, slot: &Value) -> Result<Value, AppError> {
         let host_id = Coerce::stripped(body.get("hostId"));
         if host_id.is_empty() {

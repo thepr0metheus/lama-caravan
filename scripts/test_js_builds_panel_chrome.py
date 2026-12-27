@@ -372,8 +372,13 @@ class PanelTest(RackTest):
                     assert self.stood(after) == self.stood(before), (where, before, after)
                     order = [after[part] for part in ("name", "mark", "word", "toggle", "menu")]
                     order = order if way == "ltr" else [[-box[2], box[1], -box[0], box[3]] for box in order]
+                    if width <= 445:
+                        # On phones the card and menu share the first line. The switch and its refusal are below both.
+                        card, *order, menu = order
+                        assert card[2] <= menu[0] + .1 and abs(sum(card[1::2]) - sum(menu[1::2])) <= 2, (where, card, menu)
+                        assert max(card[3], menu[3]) <= min(box[1] for box in order) + .1, (where, card, menu, order)
                     assert all(a[2] <= b[0] + .1 for a, b in zip(order, order[1:])), (where, "one after another, none over another", order)
-                    middle = [(box[1] + box[3]) / 2 for box in order[1:]]
+                    middle = [(box[1] + box[3]) / 2 for box in (order if width <= 445 else order[1:])]
                     assert max(middle) - min(middle) <= 1, (where, "on one line", order)
         c.call("Emulation.setDeviceMetricsOverride", dict(width=1432, height=952, deviceScaleFactor=1, mobile=False))
         c.eval("node.gpus[1].name=shortName;window.refuse=null;view.listWords.clear();setLang('ru').then(()=>{document.documentElement.dir='ltr';draw();return next()})")

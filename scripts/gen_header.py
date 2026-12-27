@@ -50,7 +50,7 @@ class Page:
     file: str
     #: the page's own name: the bar's <h1>
     title: str
-    #: its key in the shared dictionary; "" for /hf, which keeps a table of its own and does not load it
+    #: its key in the shared dictionary; "" for /hf, which says its words from a table of its own
     title_key: str = ""
     #: the product's long name under the brand (the board's, the product's front page)
     tagline: bool = False

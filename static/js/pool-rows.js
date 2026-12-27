@@ -65,7 +65,7 @@ export class PoolCard {
       + (word ? `<span class="pb-word ${word.tone}" dir="auto" data-t="pb-row-word" data-t-state="${word.tone}">${escapeHtml(word.text)}</span>` : "")
       + (replace ? `<button class="pb-swap-open" type="button" data-pb-swap-open data-t="pb-swap-open" aria-expanded="${!!opened}" aria-label="${escapeHtml(t("poolReplace") + " · " + step.name)}">${escapeHtml(t("poolReplace"))}</button>` : "")
       + `<button class="pb-tool del" type="button" data-pb-row-remove data-t="pb-row-remove" title="${remove}" aria-label="${remove}">${CaravanIcon.html("delete")}</button>`
-      + `<span class="pb-dot out${step.open ? " open" : ""}" data-pb-out="row" title="${escapeHtml(t("pbDragRow"))}"></span></div>${opened ? this.swap.html() : ""}</li>`;
+      + `<span class="pb-dot out${step.open || step.gone ? " open" : ""}" data-pb-out="row" title="${escapeHtml(t("pbDragRow"))}"></span></div>${opened ? this.swap.html() : ""}</li>`;
   }
 }
 

@@ -689,7 +689,7 @@ class HandsTest(ChatTest):
         self.expect("the row that waits is a group named without its seconds, and holds the keyboard", name == ["group", "The message waits its turn"] and page.ask("held()") == "cell-chat-wait", (name, page.ask("held()")))
         self.expect("the seconds stand in no live region", page.ask("live()") == "", page.ask("live()"))
         tree = {(node["role"]["value"], (node.get("name") or {}).get("value")) for node in page.chrome.call("Accessibility.getFullAXTree")["nodes"] if node.get("role")}
-        strip = "slice of 2:00 over · " + RESIDENT + " answers · loading ≈25 s"
+        strip = "slice of 2:00 over · " + RESIDENT + " answers · loading ≈25\u00a0s"
         for said in (("group", "The message waits its turn"), ("button", "Cancel"), ("textbox", "Message to the model"), ("image", strip)):
             self.expect(f"the browser gives a reader the {said[0]} «{said[1]}»", said in tree, sorted(name for role, name in tree if role == said[0]))
         time.sleep(2.2)
@@ -732,7 +732,7 @@ class HandsTest(ChatTest):
             minutes, seconds = re.search(r"(\d+):(\d\d)", told["strip"]).groups()
             said[ahead] = (int(minutes) * 60 + int(seconds), told["words"])
         self.expect("the strip counts by the controller's clock", all(86 <= left <= 91 for left, _ in said.values()), said)
-        self.expect("so does the message", all(re.search(r"· [0-3] s$", words) for _, words in said.values()), said)
+        self.expect("so does the message", all(re.search(r"· [0-3]\u00a0s$", words) for _, words in said.values()), said)
 
     def left(self):
         """The page left while the message waits, and come back to."""

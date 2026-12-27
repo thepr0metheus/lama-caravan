@@ -2,7 +2,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // The owner's like or dislike of a model (rust/crates/admin/src/models/notes.rs, ModelRatings; the owner, 2026-10-31: "likes or dislikes on the
 // models at /machine, so that later, where we choose them and in the store of saved models, these marks are seen"). One mark for all its
 // quants, kept by the model's folder as its description is. One rule for what a mark is called and drawn, on every page that shows one:
-// /hf does not load the shared dictionary, so a page hands in its own words. A model with no mark draws nothing: no mark is no opinion.
+// /hf says its words from a table of its own, so a page hands in its own words. A model with no mark draws nothing: no mark is no opinion.
 //
 // A mark is COUNTED (issue #180, the owner, 2026-11-23: «можно ставить несколько лайков и дизлайков и чтобы было бы видно «×2»... нажал
 // 2 раза лайк = 👍2, нажал после этого 1 дизлайк = 👍1. Если нажал 10 дизлайков = 10 дизлайков. Нажал после этого 2 лайка = 8 дизлайков»):

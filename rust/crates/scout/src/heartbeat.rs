@@ -11,6 +11,7 @@ use crate::state::ScoutState;
 use os::clock::Clock;
 use rules::{Coerce, PythonJson};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -28,8 +29,6 @@ pub struct Heartbeat {
 impl Heartbeat {
     const PATH: &'static str = "/api/topology/client-heartbeat";
     const TIMEOUT: Duration = Duration::from_secs(5);
-    /// The phases of a cell on its way up: a beat comes sooner, and a restart of the scout would cut a copy in progress.
-    pub const STARTING_PHASES: [&'static str; 4] = ["resolving", "downloading", "loading", "warming"];
 
     /// The heartbeat of this scout.
     pub fn new(
@@ -91,31 +90,34 @@ impl Heartbeat {
         }
     }
 
-    /// Whether a cell of `views` is on its way up: its start under way, or its run loading.
-    fn on_its_way(views: &[Value]) -> bool {
-        views.iter().any(|view| {
-            view.get("loading") == Some(&Value::Bool(true))
-                || view.get("phase").and_then(Value::as_str).is_some_and(|phase| Self::STARTING_PHASES.contains(&phase))
-        })
-    }
-
-    /// One turn of the loop: beats, writes the outcome down, and says how long to rest. A scout nobody has paired yet has nobody to beat to: it records that it waits, rather than an error every minute. A short rest during a start, so that the admin UI receives download and loading progress in near-real-time.
-    pub fn turn(&self) -> Duration {
-        const DURING_A_START: u64 = 5;
+    /// One turn of the loop: beats, writes the outcome down, and rests. `changed_within` is a rest of so long, which a cell that fell cuts short. A scout nobody has paired yet has nobody to beat to: it records that it waits, rather than an error every minute.
+    pub fn turn(&self, changed_within: impl Fn(Duration) -> bool) {
         const USUAL: i64 = 60;
-        let status =
-            if Coerce::truthy(self.config.get("controllerUrl").as_ref()) { self.outcome() } else { json!({"state": "unpaired"}) };
-        self.record(&status);
-        if Self::on_its_way(&self.cells.views()) {
-            return Duration::from_secs(DURING_A_START);
-        }
         let said = self
             .config
             .get("heartbeatIntervalSeconds")
             .filter(|said| Coerce::truthy(Some(said)))
             .and_then(|said| Coerce::int(&said))
             .unwrap_or(USUAL);
-        Duration::from_secs(u64::try_from(said).unwrap_or(USUAL as u64))
+        let usual = u64::try_from(said).unwrap_or(USUAL as u64);
+        let beat = || {
+            let is_paired = Coerce::truthy(self.config.get("controllerUrl").as_ref());
+            self.record(&if is_paired { self.outcome() } else { json!({"state": "unpaired"}) });
+        };
+        Self::pace(usual, || self.cells.on_their_way(), beat, changed_within);
+    }
+
+    /// A beat and the rest after it: `usual` seconds, and during a start five, so that the board receives the download's and the load's progress in near-real-time. The rest is over as soon as other cells are on their way than when the report was begun: one that answered was said to start for up to five seconds more, and of a start that began in the usual rest nothing was reported until that rest was over (#772).
+    fn pace(usual: u64, on_their_way: impl Fn() -> BTreeSet<String>, beat: impl Fn(), changed_within: impl Fn(Duration) -> bool) {
+        const DURING_A_START: u64 = 5;
+        let told = on_their_way();
+        beat();
+        let rest = if told.is_empty() { usual } else { DURING_A_START };
+        for _ in 0..rest {
+            if on_their_way() != told || changed_within(Duration::from_secs(1)) {
+                return;
+            }
+        }
     }
 
     /// Whether a pairing may bring a fleet token this scout does not hold. When the controller's token is rotated, a paired scout still holds the old one, and a pairing bringing the new one was checked against the old one and refused. A new token is taken only for the SAME controller, and only after that controller accepts a heartbeat carrying it: whoever brings it knows the controller's current token, which is what the gate asks for.
@@ -157,17 +159,38 @@ impl Heartbeat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
 
-    /// Issue #751: a load was reported once a minute, for its cell has a process and stands `running` all along.
+    /// How many seconds one turn of the loop rests after its beat. `looks` says at each look which cells are on their way, a letter a cell, the last of them from then on; a cell falls at the second `falls_at`. A fall is told once, as `Watchdog::wait_for_change` tells it: a turn that does not mind it rests on.
+    fn rests(looks: &[&str], falls_at: u64) -> u64 {
+        let (looked, rested) = (Cell::new(0), Cell::new(0));
+        let on_their_way = || looks[looked.replace(looked.get() + 1).min(looks.len() - 1)].chars().map(String::from).collect();
+        let changed_within = |rest: Duration| {
+            let (from, to) = (rested.get(), rested.get() + rest.as_secs());
+            let falls = from < falls_at && falls_at <= to;
+            rested.set(if falls { falls_at } else { to });
+            falls
+        };
+        Heartbeat::pace(60, on_their_way, || (), changed_within);
+        rested.get()
+    }
+
+    /// Issue #772 (Н029): the lamp of a model that answered went on saying «starting», for no report was made while it started or one was just made.
     #[test]
-    fn a_cell_that_loads_is_on_its_way_until_it_answers() {
-        for phase in Heartbeat::STARTING_PHASES {
-            assert!(Heartbeat::on_its_way(&[json!({"id": "c1", "running": false, "phase": phase})]), "{phase}");
-        }
-        let ready = json!({"id": "c1", "running": true, "phase": "running", "ready": {"at": 1_000}});
-        assert!(!Heartbeat::on_its_way(std::slice::from_ref(&ready)), "negative: it answers");
-        let loads = json!({"id": "c2", "running": true, "phase": "running", "loading": true});
-        assert!(Heartbeat::on_its_way(&[ready, loads]), "one of the machine's cells loads");
-        assert!(!Heartbeat::on_its_way(&[json!({"id": "c1", "running": false, "phase": "stopped"})]), "negative: it stands");
+    fn the_controller_hears_within_a_second_who_starts_and_who_starts_no_more() {
+        const NEVER: u64 = 99;
+        let told = [
+            (rests(&["a", "a", "a", ""], NEVER), 2, "it answered in the second second of the rest"),
+            (rests(&["a", ""], NEVER), 0, "it answered while the report that calls it loading was made"),
+            (rests(&["", "", "", "a"], NEVER), 2, "a start that begins in the usual rest ends it"),
+            (rests(&["", "a"], NEVER), 0, "a start that began while the report was made"),
+            (rests(&["ab", "ab", "b"], NEVER), 1, "one of two answered"),
+            (rests(&["a"], NEVER), 5, "one that goes on is reported every five seconds, as before"),
+            (rests(&["a"], 2), 2, "a fall is told at once"),
+            (rests(&[""], 7), 7, "and with nothing on its way too"),
+            (rests(&[""], NEVER), 60, "negative: with nothing on its way the usual rest is whole"),
+        ];
+        let wrong: Vec<_> = told.iter().filter(|(rested, seconds, _)| rested != seconds).collect();
+        assert!(wrong.is_empty(), "(rested, should, when): {wrong:#?}");
     }
 }

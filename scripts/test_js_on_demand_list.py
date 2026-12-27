@@ -79,8 +79,8 @@ const answer = (groups) => ({ ok: true, groups });
 // a key the page has words for; c9's refusal carries no key — said as it came. c5 is in none: the answer says nothing of it.
 const ADMITS = [
   { cellId: "c7", may: true, error: null, key: null, params: null, cardFit: null },
-  { cellId: "c8", may: false, error: "c8 runs on GPU 0, 1 at once: an assembly of an on-demand group runs on one card, which its group gives it",
-    key: "onDemandJoinCards", params: { cell: "c8", cards: "GPU 0, 1" }, cardFit: null },
+  { cellId: "c8", may: false, error: "c8 runs on GPU 0, 1, the group holds GPU 1",
+    key: "onDemandJoinCard", params: { cell: "c8", runs: "GPU 0, 1", holds: "GPU 1" }, cardFit: null },
   { cellId: "c9", may: false, error: "c9 is an assembly of india, the group is on hotel", key: null, params: null, cardFit: null },
 ];
 const groupsOf = (shown, now = NOW) => OnDemand.of(answer(shown), now).forHost("hotel");
@@ -319,23 +319,23 @@ PINS = [
           stale: words([stale], "c3"), never: words([never], "c3"), quiet: words([quiet], "c3"), off: [words([off], "c3"), words([off], "c1")],
           noCount: words([noCount], "c2"), failed: [words([failed], "c5"), words([failed], "c6")], gone: words([group({ cells: [cell("c4", "Old", { gone: "deleted" })] })], "c4"),
           coming: words([coming], "c3"), leaving: words([leaving], "c1") }; })()''',
-     '''{"card": "on the card", "noClock": "on the card", "waiting": "waits its turn · 1 request, 14 s",
-        "stand": "", "stale": "coming onto the card · start ≈43 s before its changes", "never": "coming onto the card · start: not measured",
+     '''{"card": "on the card", "noClock": "on the card", "waiting": "waits its turn · 1 request, 14\u00a0s",
+        "stand": "", "stale": "coming onto the card · start ≈43\u00a0s before its changes", "never": "coming onto the card · start: not measured",
         "quiet": "", "off": ["", "on the card"], "noCount": "waits its turn",
         "failed": ["will not start: out of memory", "will not start: nothing said why"], "gone": "gone from the fleet",
-        "coming": "coming onto the card · start ≈8 s", "leaving": "giving the card up · finishing its answers"}''',
+        "coming": "coming onto the card · start ≈8\u00a0s", "leaving": "giving the card up · finishing its answers"}''',
      "состояние показывает, что сборка на карте, очередь или время старта при запуске. У стоящей сборки слов состояния нет при любом состоянии группы."),
 
     ("words_ru", '',
      '''await (async () => { await I.setLang("ru");
         try { return membersOf([group()]).map((m) => m.words); } finally { await I.setLang("en"); } })()''',
-     '''["на карте", "ждёт очереди · 1 запрос, 14 с", ""]''',
+     '''["на карте", "ждёт очереди · 1 запрос, 14\u00a0с", ""]''',
      "по-русски строки говорят о сборке на карте и об очереди. У стоящей сборки строки нет"),
 
     ("title_is_the_controllers_reason", '',
      '''(() => { const [c1, c2, c3] = membersOf([group()]); const gone = membersOf([group({ cells: [cell("c4", "Old", { gone: "deleted on 1 Dec" })] })])[0];
         return [c1.title, c2.title, c3.title, gone.title]; })()''',
-     '''["", "there is room on the card: a start takes ≈43 s", "", "deleted on 1 Dec"]''',
+     '''["", "there is room on the card: a start takes ≈43\u00a0s", "", "deleted on 1 Dec"]''',
      "подсказка строки — причина контроллера целой фразой (место есть и сколько займёт старт) и почему сборки нет во флоте; negative: где "
      "контроллер ничего не сказал, подсказки нет, а не выдуманная"),
 
@@ -368,7 +368,7 @@ PINS = [
         const row = (over) => { const [, m] = membersOf([group({ cells: [group().cells[0], cell("c2", "Strata", { waits, queue, ...over })] })]); return [m.state, m.words, m.look]; };
         const [, one] = membersOf([group({ cells: [group().cells[0], cell("c2", "Strata", { waits, queue })] })]);
         return { asked: row({}), with_its_run: row({ run: { state: "stopped", card: null } }), hover: one.title }; })()''',
-     '''{"asked": ["waiting", "waits its turn · 1 request, 14 s", "wait"], "with_its_run": ["waiting", "waits its turn · 1 request, 14 s", "wait"],
+     '''{"asked": ["waiting", "waits its turn · 1 request, 14\u00a0s", "wait"], "with_its_run": ["waiting", "waits its turn · 1 request, 14\u00a0s", "wait"],
         "hover": "waits its turn: at work it needs 16.5 GiB on GPU 1, beside Flash-Basalt there would be 16.3"}''',
      "#761: модели мешает только память в работе. Строка говорит «ждёт очереди», а не «нет места», подсказка называет числа и соседку"),
 
@@ -540,9 +540,9 @@ PINS = [
         const error = [el.span.textContent, el.dataset.odListPhase, el.span.className, el.attrs.title];
         const stand = update({}, NOW + 5);
         return { first, state, again, later, failed, error, stand: [stand, el.span.textContent, el.dataset.odListPhase, "title" in el.attrs] }; })()''',
-     '''{"first": true, "state": ["waits its turn · 1 request, 14 s", "waiting", "on-demand-list-why--wait",
-                                  "there is room on the card: a start takes ≈43 s", "name"],
-        "again": false, "later": [true, "waits its turn · 1 request, 19 s", "status"],
+     '''{"first": true, "state": ["waits its turn · 1 request, 14\u00a0s", "waiting", "on-demand-list-why--wait",
+                                  "there is room on the card: a start takes ≈43\u00a0s", "name"],
+        "again": false, "later": [true, "waits its turn · 1 request, 19\u00a0s", "status"],
         "failed": true, "error": ["will not start: out of memory", "status", "on-demand-list-why--bad", "will not start: out of memory"],
         "stand": [true, "", "name", false]}''',
      "такты меняют состояние и подсказку на месте. Сбой виден в фазе имени, остановка показывает имя в фазе состояния и снимает прежнюю подсказку"),
@@ -715,7 +715,7 @@ PINS = [
         const realNow = Date.now; Date.now = () => NOW * 1000;
         try { return { painted: v.view.paintList(), again: v.view.paintList(), words: c2.span.textContent, lost: lost.span.textContent,
                        list: v.view.list(NODE).items({ rowOf, cardOf }).map(keyOf) }; } finally { Date.now = realNow; } })()''',
-     '''{"painted": 1, "again": 0, "words": "waits its turn · 1 request, 14 s", "lost": "kept",
+     '''{"painted": 1, "again": 0, "words": "waits its turn · 1 request, 14\u00a0s", "lost": "kept",
         "list": ["od:g1a2b3c4d:5:10", "od:g1a2b3c4d:c1:run", "od:g1a2b3c4d:c2:stand", "od:g1a2b3c4d:c3:stand", "od-end:g1a2b3c4d:kept",
                  "od-add:0"]}''',
      "по такту вид пишет на месте строки сборок групп из того же чтения и часов страницы; второй такт без перемен ничего не пишет; список "
@@ -741,17 +741,17 @@ PINS = [
                   "runs": "After confirmation the assembly joins the GPU 1 group. A restart may be needed.",
                   "off": "After confirmation the assembly joins the GPU 1 group. The group stays off.",
                   "offRuns": "After confirmation the assembly joins the disabled group, finishes its replies and stops.",
-                  "no": "Not here: this assembly starts on GPU 0, 1 at once. In a group an assembly runs on one card.",
+                  "no": "Not here: this assembly runs on GPU 0, 1, and the group holds GPU 1",
                   "plain": "Not here: c9 is an assembly of india, the group is on hotel",
                   "unknown": "Release — the controller answers whether the group takes this assembly.", "same": ""},
-        "titles": ["c8 runs on GPU 0, 1 at once: an assembly of an on-demand group runs on one card, which its group gives it",
+        "titles": ["c8 runs on GPU 0, 1, the group holds GPU 1",
                    "c9 is an assembly of india, the group is on hotel", ""],
         "out": ["After confirmation the assembly leaves the group, finishes its replies and stops.", "After confirmation the assembly leaves the group and stays stopped.",
                 "Drag here — the assembly leaves the group"],
         "overs": [true, false, false, false], "from": ["g1a2b3c4d", null, null], "admit": [true, null, null, "GPU 1"]}''',
      "что несёт перетаскивание: вердикт — контроллера (admits): своя группа, «можно», «нельзя» с ключом и без; ответ без строки для сборки и "
      "контроллер до #454 без admits — «не сказано», а не «нельзя»; слова под указателем — таблица по включённости группы и тому, работает ли "
-     "сборка; отказ — словами страницы по ключу (onDemandJoinCards) или фразой контроллера как пришла, целая фраза — в подсказке; место над "
+     "сборка; отказ — словами страницы по ключу (onDemandJoinCard) или фразой контроллера как пришла, целая фраза — в подсказке; место над "
      "группой — путь наружу, под указателем — что будет с работающей и со стоящей; negative: над своей группой слов нет, сборка, которой "
      "флот не знает, ни из какой группы не несётся"),
 
@@ -780,12 +780,12 @@ PINS = [
                                              admin: true, carry: new OnDemandCarry({ cellId: "c7", over: { groupId: "gX", way: "in" } }) })).some((i) => !!i.target) }; })()''',
      '''{"away": ["od-drop:g1a2b3c4d:ok", "ok", false, "⟦add⟧ Drag an assembly here — any from the list"],
         "ok": ["od-drop:g1a2b3c4d:ok", "ok", true, "After confirmation the assembly joins the GPU 1 group. If there is room on the card, the enabled group may start the assembly automatically."],
-        "no": ["od-drop:g1a2b3c4d:no", "no", true, "Not here: this assembly starts on GPU 0, 1 at once. In a group an assembly runs on one card."],
+        "no": ["od-drop:g1a2b3c4d:no", "no", true, "Not here: this assembly runs on GPU 0, 1, and the group holds GPU 1"],
         "noAway": ["od-drop:g1a2b3c4d:no", "no", false, "⟦add⟧ Drag an assembly here — any from the list"],
         "unknown": ["od-drop:g1a2b3c4d:unknown", "unknown", true, "Release — the controller answers whether the group takes this assembly."],
         "same": false, "rekeyed": false,
         "replacement": [["od:g1a2b3c4d:c1:run", false], ["od:g1a2b3c4d:c2:stand", false], ["od:g1a2b3c4d:c3:stand", false]],
-        "title": "c8 runs on GPU 0, 1 at once: an assembly of an on-demand group runs on one card, which its group gives it",
+        "title": "c8 runs on GPU 0, 1, the group holds GPU 1",
         "out": [["od:g1a2b3c4d:5:10", "od:g1a2b3c4d:c1:run"], true, "od-out:g1a2b3c4d", "Drag here — the assembly leaves the group",
                 "od-out:g1a2b3c4d", "After confirmation the assembly leaves the group, finishes its replies and stops.", true],
         "noOut": false, "viewerOut": false, "carried": [true, false, false], "carriable": [true, false, false, false], "viewer": false, "broken": false}''',
@@ -984,7 +984,7 @@ PINS = [
      r'''{"stoppedIn": {"took": true, "writes": [["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c7"}]], "asks": ["c7\nFrom Outside groups to GPU 1 · NVIDIA GeForce RTX 5090 · On.\nIf there is room on the card, the enabled group may start the assembly automatically."], "opts": [{"title": "Move an assembly into the group", "confirmLabel": "Move an assembly into the group"}], "rereads": 1, "words": []},
         "runningIn": {"took": true, "writes": [["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c7"}]], "asks": ["c7\nFrom Outside groups to GPU 1 · NVIDIA GeForce RTX 5090 · On.\nThe assembly will finish its replies. It may need to restart on the new GPU."], "opts": [{"title": "Move an assembly into the group", "confirmLabel": "Move an assembly into the group"}], "rereads": 1, "words": []},
         "runningIntoOff": {"took": false, "writes": [], "asks": ["c7\nFrom Outside groups to GPU 1 · NVIDIA GeForce RTX 5090 · Off.\nThe destination group will stay off. It will reject requests until switched on. The assembly will finish its replies and stop without restarting."], "opts": [{"title": "Move an assembly into the group", "confirmLabel": "Move an assembly into the group"}], "rereads": 0, "words": []},
-        "refusedIn": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": ["The assembly did not join the group: this assembly starts on GPU 0, 1 at once. In a group an assembly runs on one card."]},
+        "refusedIn": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": ["The assembly did not join the group: this assembly runs on GPU 0, 1, and the group holds GPU 1"]},
         "sameIn": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": []},
         "unknownIn": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": ["The controller did not report which assemblies can move."]},
         "controllerSaysNo": {"took": false, "writes": [["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c7"}]], "asks": ["c7\nFrom Outside groups to GPU 1 · NVIDIA GeForce RTX 5090 · On.\nIf there is room on the card, the enabled group may start the assembly automatically."], "opts": [{"title": "Move an assembly into the group", "confirmLabel": "Move an assembly into the group"}], "rereads": 0, "words": ["The assembly did not join the group: this assembly runs on GPU 0, and the group holds GPU 1"]},
@@ -1048,7 +1048,7 @@ PINS = [
               return [over("c7").inWords(g), over("c8").inWords(g), over("c1", true, "out").outWords(g), await outQuestion(v),
                       strip(hint(group({ cells: [], on: false }))), strip(hint(group())), I.t("onDemandOutAskTitle"),
                       I.t("onDemandOutAskPress")]; } finally { await I.setLang("en"); } })()''',
-     r'''["После подтверждения сборка войдёт в группу GPU 1. Если на карте есть место, включённая группа может сама запустить сборку.", "Сюда нельзя: эта сборка стартует сразу на GPU 0, 1. В группе сборка работает на одной карте.", "После подтверждения сборка выйдет из группы, завершит ответы и остановится.", "Flash-Basalt · c1\nОткуда — GPU 1 · NVIDIA GeForce RTX 5090 · Включена. Куда — Вне групп.\nFlash-Basalt · c1 доведёт ответы и остановится. GPU 1 возьмёт следующая сборка группы.", "⟦add⟧ Пустая группа: перетащите сюда сборки, потом включите", "⟦add⟧ Перетащите сюда сборку — любую из списка", "Вынести сборку из группы?", "Вынести и остановить"]''',
+     r'''["После подтверждения сборка войдёт в группу GPU 1. Если на карте есть место, включённая группа может сама запустить сборку.", "Сюда нельзя: эта сборка работает на GPU 0, 1, а группа держит GPU 1", "После подтверждения сборка выйдет из группы, завершит ответы и остановится.", "Flash-Basalt · c1\nОткуда — GPU 1 · NVIDIA GeForce RTX 5090 · Включена. Куда — Вне групп.\nFlash-Basalt · c1 доведёт ответы и остановится. GPU 1 возьмёт следующая сборка группы.", "⟦add⟧ Пустая группа: перетащите сюда сборки, потом включите", "⟦add⟧ Перетащите сюда сборку — любую из списка", "Вынести сборку из группы?", "Вынести и остановить"]''',
      "по-русски — слова макета #453, экраны 1 и 2: «После подтверждения сборка войдёт в группу GPU 1. Если на карте есть место, включённая группа может сама запустить сборку.», "
      "«Сюда нельзя: …», «После подтверждения сборка выйдет из группы, завершит ответы и остановится.», вопрос «Вынести сборку из группы?» с «Вынести и "
      "остановить», «⟦add⟧ Перетащите сюда сборку — любую из списка» и у пустой выключенной группы «⟦add⟧ Пустая группа: перетащите сюда сборки, потом включите»"),
@@ -1352,8 +1352,8 @@ PINS = [
         };
         return { cards: await run("c8"), foreign: await run("c9"), unsaid: await run("c5"), failed: await run("c7"), reads: [v.log.refreshes, v.log.rereads] };
      })()''',
-     '''{"cards": ["Not here: this assembly starts on GPU 0, 1 at once. In a group an assembly runs on one card.",
-                  "The assembly did not join the group: this assembly starts on GPU 0, 1 at once. In a group an assembly runs on one card.", 0],
+     '''{"cards": ["Not here: this assembly runs on GPU 0, 1, and the group holds GPU 1",
+                  "The assembly did not join the group: this assembly runs on GPU 0, 1, and the group holds GPU 1", 0],
         "foreign": ["Not here: c9 is an assembly of india, the group is on hotel", "The assembly did not join the group: c9 is an assembly of india, the group is on hotel", 0],
         "unsaid": ["Not here: The controller did not report which assemblies can move.", "The controller did not report which assemblies can move.", 0],
         "failed": ["After confirmation the assembly joins the GPU 1 group. If there is room on the card, the enabled group may start the assembly automatically.",

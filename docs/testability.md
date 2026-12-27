@@ -85,7 +85,7 @@ change language on `/hf` was a picker buried inside its tour — `/models` had n
 version chip, and the back-link sat on the right on two pages and the left on
 two others.
 
-`/hf` keeps its own dictionary (it does not load the shared one), so its
+`/hf` says its words from a dictionary of its own (`hf-text.js`), so its
 language picker is built from that table and reloads the page on change;
 its version chip reads `/health` rather than the fleet state it never fetches.
 Every page's chip (`header-version-branch`) says the version alone, and the build — an image's commit or a
@@ -279,7 +279,9 @@ controller asks the internet by itself, for the benchmark tables, for npm's vers
 - `TestApp`, the controller of a unit test, asks a port that refuses at once. A test of what the internet says names its own stand-in.
 - The library of models is stood in for by a server that answers, `CARAVAN_HUB_URL`.
 
-A live controller is given neither variable.
+A live controller is given neither variable. With `CARAVAN_OUTSIDE_URL` each request of the controller to an `https://` address goes
+to the stand-in over plain `http://` with all of its headers, the providers' keys and sign-ins among them (`HttpClient::outside_at`). So a
+controller that holds real keys is never started with it, not even for a test.
 
 ## Read-only account
 
@@ -1235,9 +1237,6 @@ themselves.
 - `machine-pick`
 - `machine-plan-cancel`
 - `machine-plan-start`
-- `machine-quant-card`
-- `machine-quant-chip`
-- `machine-quant-help`
 - `machine-ram-limit-words`
 - `machine-side`
 - `machine-side-activity`
@@ -2103,8 +2102,8 @@ the pool's next request — in none while nobody does or it is not known, nor in
 in `data-t-state`: `go`, `warn`, `wait`, `mute`.
 
 The panel under the columns is `pb-dock`, with what it is about in `data-t-state`: `client`, `pool`, `model`, `direct`, or `empty` — then `pb-dock-empty`,
-with the key to the marks in `pb-marks-key`. A panel that is not pinned is `inert`: click a card before pressing anything in it. `pb-dock-id` and
-`pb-dock-body` carry the card (`model:out:<output>`, `pool:<pool>`) in `data-t-id`. A machine's model is `pb-dock-cell`: its phrase `pb-dock-say`, why it does
+with the key to the marks in `pb-marks-key`. A panel that is not pinned is `inert`: click a card before pressing anything in it. `pb-dock-in`, `pb-dock-id` and
+`pb-dock-body` carry the card (`model:out:<output>`, `pool:<pool>`) in `data-t-id`; in the panel that says the hint `pb-dock-in` carries none. A machine's model is `pb-dock-cell`: its phrase `pb-dock-say`, why it does
 not start or since when its machine is silent `pb-dock-why`, its facts `pb-dock-fact` with the fact's key in `data-t-id` (`pbFactCard`, `pbFactHolds`, `pbFactTakes`, `pbFactLoad`,
 `pbFactOn`, `pbFactYields`…), «Switch the group on» `pb-dock-switch`; its queue is `pb-queue`, or `pb-queue-mute` while the proxy is silent. A pool is
 `pb-dock-pool`: each row a `pb-dock-step` (`data-t-id` and `data-t-state` as its `pb-row`) with its phrase `pb-dock-say`, and beside them
@@ -2558,7 +2557,7 @@ assembly chosen says the same after its «Stopped», in `machine-build-phase`. A
 with no hash — the cell's id is its one number, and its removal is the ⋯ of its block (issue #104: the × beside the number is
 gone); a cell's start and stop are the launch block's power `launch-safety-toggle` (issue #87). The draft launch and placement previews do not add rows.
 An empty on-demand group keeps its header and its empty state. The header `on-demand-list-group`
-(`data-t-id` = the group's id, `data-t-state` = `on`, `off` or `unknown` — the controller did not say, and the card name's hint says so) names its card as the card's lane does, «On demand · GPU 1 · RTX 5090», and for an administrator carries the group's
+(`data-t-id` = the group's id, `data-t-state` = `on`, `off` or `unknown` — the controller did not say, and the card name's hint says so) names its card as the card's lane does, «GPU 1 · RTX 5090», and for an administrator carries the group's
 `on-demand-list-menu` with `on-demand-list-figures` — which opens `on-demand-list-panel` under the head, its two fields `sliceMinutes` and
 `waitSeconds`, `on-demand-list-cancel` and `on-demand-list-save` — and `on-demand-list-delete`, which asks first; a press the controller refused
 stands under the head in `on-demand-list-refused`, in its words. Between the head's line and those words stands the strip of the last day (#737):
@@ -2901,10 +2900,10 @@ server's own sentence in that line's `title`. Afterwards the rows say it, each b
 
 ## `/hf` keeps its own words
 
-It has the shared header, but not the shared dictionary: the page is six modules
-(`static/js/hf-*.js`) that import only `utils.js` and `onboarding.js`, and its
-words are the six-language table in `hf-text.js`. Expect a smaller
-vocabulary, not a missing one.
+It has the shared header and the shared code, but the words of its own modules
+(`static/js/hf-*.js`) are the six-language table in `hf-text.js`; the shared
+dictionary words the question before a deletion and the brook's switch. Expect a
+smaller vocabulary, not a missing one.
 
 Two columns and a dock, each a container that never changes: `hf-repo` holds
 the repository, `hf-dock` the selection plan and the downloads, `hf-frontier`

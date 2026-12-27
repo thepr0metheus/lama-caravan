@@ -1,6 +1,6 @@
 // The pure reading of a quant's name and its quality — no page, no DOM, no state. /quants (quants-page.js) and the
-// machine's assembly window (machine-head.js, issue #73) both read it: one source of the tokens, the quality bands and
-// the size share, so the numbers never drift between the page that explains quants and the window that shows one.
+// launch's Quant step (quant-said.js, issue #749) both read it: one source of the tokens, the quality bands and
+// the size share, so the numbers never drift between the page that explains quants and the step that shows one.
 // The bits themselves are HfQuant's (hf-repo-view.js) — the one table /hf sorts by; nothing is re-written here. The vendor
 // prefixes and the base rule are HfQuant's too (issue #217): they stand beside the dictionary's vocabulary that carries
 // the prefixed labels, and this reading asks there instead of keeping a second list.
@@ -80,9 +80,9 @@ export class QuantName {
     return [TOKENS.find((tok) => tok.text === match[1]), { ...DIGIT, text: match[2] }, ...rest];
   }
 
-  // The one-line note of a name: the short words of its tokens, the digit left to the bits column. The
-  // machine's quant card prints it («what it means»); /quants does not — its table says the family once in the
-  // header and keeps the rest in a column of its own (issue #274). "" for a name the rule cannot read.
+  // The one-line note of a name: the short words of its tokens, the digit left to the bits column. The two sides of
+  // the example of /quants print it; its table does not — it says the family once in the header and keeps the rest
+  // in a column of its own (issue #274). "" for a name the rule cannot read.
   static note(quant) {
     const parts = QuantName.parts(quant);
     if (!parts) return "";
@@ -108,10 +108,10 @@ export class QuantName {
     return GROUPS.map((group) => ({ ...group, tokens: rows.filter((row) => row.group === group.key) }));
   }
 
-  //: The short word of a quality band (the chip on a quant's card, the word the Band column of /quants prints).
+  //: The short word of a quality band (the word the Band column of /quants prints, the grade of the launch's Quant step).
   //: The band's sentence, the
   //: words a page prints over a group of quants, is the quantsQuality* key itself; these are the same bands in
-  //: the few words a card's line has room for.
+  //: the few words a line has room for.
   static BANDS = {
     quantsQualityLow: "quantCardBandLow",
     quantsQualityMid: "quantCardBandMid",
@@ -194,12 +194,12 @@ export class QuantName {
   }
 
   //: The five quality bands, most lost first — the direction the owner asked for (issue #210: «от самых
-  //: малых и потерных до близких к оригиналу»). These are the very bands the page's column and the card's chip
+  //: малых и потерных до близких к оригиналу»). These are the very bands the page's column and the launch's step
   //: say: a second set of bands would be a second opinion about the same weights.
   static STEPS = ["quantsQualityLow", "quantsQualityMid", "quantsQualityHigh", "quantsQualityTop", "quantsQualityRef"];
 
   //: What each band looks like: the name of its colour in ui.css, one for every place a band is drawn — the
-  //: chip on a quant's card, the word of the Band column, the dot of the launch's axis. "" for a band this
+  //: word of the Band column and the bars of the launch's Quant step. "" for a band this
   //: table has no colour for — a page draws no colour rather than guessing one.
   static TONES = {
     quantsQualityLow: "low", quantsQualityMid: "mid", quantsQualityHigh: "high",
@@ -242,7 +242,7 @@ export class QuantName {
     return Math.round((avg / HfQuant.bits("F16")) * 100);
   }
 
-  //: The size grades from small to large: what the window's card lists for a name that carries one.
+  //: The size grades from small to large.
   //: Read off the table's grade rows, not written again here (issue #312): the order of the sizes is one
   //: fact, and the place it is said is the place the legend prints it — the second list is what drifted.
   static GRADES = TOKENS.filter((tok) => tok.group === "grade").map((tok) => tok.text);
@@ -259,7 +259,8 @@ export class QuantName {
     return steps.filter((step, at) => !at || step.avg !== steps[at - 1].avg).slice(0, count);
   }
 
-  // What a cell's window says of its quant (issue #73), and where it stands among the five bands (issue #210):
+  // All of it for one quant, as the card of a cell's window said it (issue #73; no page asks since that card went, #772), and where
+  // the quant stands among the five bands (issue #210):
   // the parts of the name, its average bits and share of F16, its quality band with the colour that band wears
   // and the place it holds among them (null when the band is unknown to the list), whether it carries a size grade,
   // and the next steps up. null when there is nothing to say — no part

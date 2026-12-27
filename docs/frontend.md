@@ -18,7 +18,7 @@ Six pages share the code:
 | `static/index.html` | `/board` (`/` and `/index.html` redirect) | `/js/main.js` | the topology board (main app) |
 | `static/index.html` | `/machine?host=<id>` | `/js/main.js` | one machine's window: the same page, which shows that machine's whole card alone (board-view.js) |
 | `static/routing.html` | `/routing` (`/router` redirects) | `/js/main.js` | standalone router workspace; an inline classic script sets `window.ROUTER_STANDALONE = true` — it runs immediately, before the (deferred) module executes, so `main.js` sees the flag. Deep-link a router with `?id=<routerId>` (default `router:default`) |
-| `static/hf.html` | `/hf` | `/js/hf-page.js` | HuggingFace model browser: search and filters over the list on the left, the repository on the right, the selection and downloads in a dock along the bottom; imports only `utils.js` and `onboarding.js` from the shared code |
+| `static/hf.html` | `/hf` | `/js/hf-page.js` | HuggingFace model browser: search and filters over the list on the left, the repository on the right, the selection and downloads in a dock along the bottom; it says its words from a table of its own (`hf-text.js`) and shares the rest of its code with the other pages: some 340 modules, the shared dictionary among them |
 | `static/models.html` | `/models` | `/js/models-page.js` | places (this disk, libraries), filters and the model tree in columns: what a model is for and its trained context, sizes here and in the library, cells, downloads, moves, cleanup |
 | `static/system.html` | `/system` | `/js/system-page.js` | seven rows: Caravan, Scouts, Models' disk, Card driver, People and sign-ins, Agents, Settings file; each with a dot, a state and what opens under it (#768) |
 
@@ -477,16 +477,22 @@ estimates the room after those stops. Confirmation triggers a new reading before
 Only a proven shortage rules out a complete placement. A lower bound or missing measurement leaves
 the fit unknown. A reviewed custom line without a registry runner keeps its ordinary launch path.
 Builds based on fields omit alias values in both the assembly match and save.
-Apply on a saved assembly writes its config directly, after one more reading of the board (`TrainCommit.fresh`, #750). When somebody else has saved
+Apply on a saved assembly writes its config directly, after one more reading of the board (`TrainChange.fresh`, #750). When somebody else has saved
 the assembly since the last reading, nothing is written: the change is weighed over their record, and Apply wants another press. When the board cannot
 be read, nothing is written either, and «Try again» asks for the plan.
 The page may hold a newer record than it has drawn: while a text field has the keyboard its drawing waits (`topologyInteractionActive`). The train
 does not wait with it. `MachineTrain.mountBuild` takes the record the board holds, not the one of the last drawing, and is mounted again after every
 reading that Apply asks for, before the save and after it. Nothing else of the page is drawn, so the field keeps its words and its caret. Until the plan
-of the new record comes, the wagons stand as they were. A save that reaches the controller between that reading and the write is not seen: the controller
+of the new record comes, the wagons stand as they were. One case ends otherwise: the controller refuses the plan of the record somebody else has
+saved. The panel then holds the refusal and no field, so the keyboard goes to the panel itself (`RackPosition.restore`), and a field drawn later does
+not take the caret back. After a switch, Apply checks the original assembly against the new board. A refusal names it and keeps its change until it is
+opened again. A save that reaches the controller between that reading and the write is not seen: the controller
 compares no records.
 `TrainCommit` (train-commit.js, #704) owns the right side of the panel. The side is empty until a person changes something.
 A change brings Discard and Apply, and Apply stays disabled with its reason beside it until the controller has weighed the change.
+A press begun on an available plan goes through only if its revision and build stay the same. A press begun while a new plan is
+being calculated saves nothing. Discard remains available during that calculation. Enter while saving checks the next number after
+the answer. A plan without the command that number needs refuses the change (#772).
 Enter weighs a typed number in the lane its part lies in. With no lane yet, or on a card that takes no number, the reason asks for a lane.
 `TrainSteps` (train-steps.js, #750) owns «−» and «+» beside a number that has a unit. The controller has one unit, «ГиБ»; the page says it in its
 own language. A press changes the number by 1 and has the plan weighed at once. At the alias's `min` or `max` the button of that side says so in
@@ -499,15 +505,15 @@ A number brought back to what the process runs waits for nothing, and there is n
 The page never restarts the model. Discard returns what was saved last.
 Another hand can save the assembly while a change is not applied: an agent, another tab, the settings under the train. The change stays
 (`TrainCommit.again`, #750). The page asks for the plan of what is saved now, lays over it the wagons moved and the numbers typed here, and has them
-weighed anew. The note at the left says that the plan changed, and Apply writes those changes alone. A wagon dropped less than an answer ago goes
+weighed anew. The note at the left says that the plan changed, and Apply writes those changes alone. A wagon dropped before its answer is replayed on the new plan. An unfinished hover goes
 back to its lane. The number a person is typing keeps its field, its caret and its figures, unless the plan of their record is refused or has no such
 part. The change waits (`MachineTrain.mine`) until it is laid over their record: one more record may come first, or the plan may be refused once, and
 «Try again» lays the change again.
 `SavedRun` (saved-run.js) remembers a save for every place that saves an assembly: which launch there was then, what it runs, what is
 saved now and which place saved it. "Saved. Takes effect after the model restarts." stands at that place until another launch.
 A launch begins with its start, before there is a process. A record without a pid after one with a pid is another launch.
-The line outlives the board's new record, the choice of another assembly and a redrawn page. A reload of the page ends it: the
-controller does not say that a process runs on old settings. `TrainView.launch` words a plan as the start would run it, by the
+The line outlives the board's new record, the choice of another assembly and a redrawn page. After a reload the controller’s
+comparison restores the warning at Settings if the running build differs from the saved one (#772). `TrainView.launch` words a plan as the start would run it, by the
 controller's own command, so a number brought back to what the process runs waits for nothing.
 The panel is written by its parts. A part whose words did not change keeps its elements, so the typed field keeps its caret and a
 screen reader hears the new line. When the focused button goes, the focus moves to the panel, not to its head, which would open its hint.
@@ -609,7 +615,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   free room of its card is the forecast of a start this minute, and its places are the dashes on the lanes and the step «4 · Place». The hover of the
   row names each place, the moment of the measurement and that the settings changed since, or says the figure will be known after the first
   run. The hover of every build that stands ends with its RAM limit, the soft one (`BuildLimit`, build-limit.js): its own `MEMORY_CEILING_GB`, or the
-  controller's answer, asked when the pointer or the focus comes to the row. No answer, a viewer or macOS — no word of a limit. Search matches the name, author, quantization or number locally. Group headings stay
+  controller's answer, asked when the pointer or the focus comes to the row. The controller is not asked for a viewer, who reads a build's own figure alone. No answer or macOS — no word of a limit. Search matches the name, author, quantization or number locally. Group headings stay
   available with counts of matches and totals. Updating the list keeps the query, folds, selection and scroll anchor.
   Picking a row by number opens that assembly in the builder, including a stopped copy of another model.
   A second press closes it. Escape dismisses an open drawer before it reaches `MachinePick.escaped`. A chosen cell that stands stays chosen while the page shows it somewhere besides its
@@ -1061,8 +1067,9 @@ The head of a machine's page — variant В «Карта памяти» of the s
 
   A new launch's card (`EngineStage.draftHtml`) is a line and the tiles. The line is one line high whatever it says, the first of these that is so:
   the launch is locked and how to unlock it; nobody read which engines are blocked for the model, with «Try again» where the asking failed; the note of
-  the engine picked, cut there, with «Show all» that opens it in place (`BuildIdGrid.opened`); how to choose (`BuildIdGrid.hint`). So a pick moves no
-  tile: only «Show all» does. The tiles are the grid of engine-id-grid.js, an engine a tile (engine-tile.js, `BuildTile`), one of two versions or more two
+  the engine picked, cut there, with «Show all» that opens it in place (`BuildIdGrid.opened`); how to choose (`BuildIdGrid.hint`). So on a wide screen a pick moves no
+  tile: only «Show all» does. On a phone the row of facts over the card takes more lines once an engine is picked, and the tiles go 15–100 px down: that
+  is as meant. The tiles are the grid of engine-id-grid.js, an engine a tile (engine-tile.js, `BuildTile`), one of two versions or more two
   columns wide. A small tile fills the place large ones leave in a row above it (`grid-auto-flow: row dense`), and the keyboard goes by the rows as they
   are seen (`reading-flow: grid-rows`; Chrome 137 and later, another browser's Tab comes to such a tile later). A press on an ID's button
   picks it and goes on to the Quant step, a mouse carries it to the path, the ID picked pressed again is let go; the star beside it is a button of its
@@ -1227,7 +1234,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   on the page, so that trouble does not read as calm: a cell that crashed since it was last started by hand is amber and says how
   many times ("💥 crashed 2× since it was last started by hand"). (A cell the controller did not reach on its port was red until
   2026-11-08: the controller reaches every cell through its machine's scout now.)
-- `MachineSide` — the column in the Disk panel (#491). Two parts with their titles: the model disk (the model cache's line, model-cache.js,
+- `MachineSide` — the column in the Disk panel (#491). Two parts with their titles: the disk, by the tab's own word (the model cache's line, model-cache.js,
   or the words that the scout does not report it) and the activity (charts.js `nodeTelemetryRowsHtml`, a metric a line by the main
   board's glance rules, topology-board.css); the driver's warnings over them, the controller machine's server stats under the charts.
   The engines and the incidents that stood here moved to /engines (the owner, 2026-11-17): machine-engines.js `MachineEngines` draws
@@ -3646,10 +3653,10 @@ the readings (`TOPOLOGY_READINGS`, state.js) and is not believed, so the line do
 (`CellSettings.followBoard`), for every assembly, also with the tab closed. A reading never puts another foot in the place of one with its buttons: one
 of them may have the keyboard. Where the block is written over itself, the new words are laid over the old ones and the buttons stay the same (in-place.js).
 
-What the page cannot know: with which settings a process was started. No field of the board's row says it. `savedCommand` is the line of the
-next start, `slotConfig` and `slotValues` are what is saved now, `commandHistory` is kept for a typed command only, and `startedAt` is a moment
-without settings. The page takes the first record it hears of a process for what the process runs. So a reload of the page ends the line, and
-settings saved before the page was opened are not told from those of the process.
+The board's `restartPending` compares the saved build with the launch (#772). The controller keeps the same settings fingerprint as a
+measurement, including the engine ID. It takes the build sent at a successful start, or the build at the first report of a run begun elsewhere.
+A change before that report cannot be distinguished for a start the controller did not ask for. A process already running before this comparison
+was kept may have no fingerprint. With no comparison the page uses its own observations. A reading asked before a save cannot overrule it.
 
 Pinned in `scripts/test_js_settings_run.py` (which settings are the same, and the readings), `scripts/test_js_cell_settings.py` and `scripts/test_js_launch_settings_step.py` (the bar of either kind),
 `scripts/test_js_remote_cells.py` (`settings_*`: the whole way with the real form and save), and in a real Chrome, by hand,
@@ -5341,7 +5348,8 @@ reading and works out nothing of its own; `POOL_BOARD` is the page's one board, 
   (`mm:<hash>`, `eng:<id>`; only an engine's row says a port, `PoolParts.enginePort`), or a row with no cable. What a row says — the triangle
   of the one that takes the pool's next request, the mark of what its model does, its card, a word where these leave something unsaid — is decided in
   pool-step.js (issue #754); until then each row said the proxy's last word on it, which may be from before its model stopped. A target that is gone is
-  said in red, with no cable. The
+  said in red, with no cable, its dot a dashed ring. A deleted model's row keeps the name, the day and «Replace» (issue #775): where they have no room side by
+  side, the day stands under the name, at any width of the window. The
   "＋ row" row, in the pool's panel (and on a pool with no row), is a row that starts a new cable (`PoolParts.newOutHtml`,
   1.3.500 — a button added an open row until then): carried from any point of it onto a model, it adds the
   row with its cable in one write
@@ -5411,11 +5419,11 @@ the card pinned by a click (`PoolBoard.path`) and every cable a request runs thr
 pool. Each is measured from dot to dot by its key (`cableOf`: a client's from its card's mark to a pool's input or to its
 row of «Напрямую», a «Напрямую» row's on to its model, a pool row's to its model), in an SVG under the columns, 1px as the
 main board's (1.3.504; the serving row's and the lit path's 1.5px); the cable in the hand has an SVG of its own above them
-(`data-pb-live-layer`, 1.3.533: under the cards it would show in the gutters only, and a cable that leaves the strip starts
+(`data-pb-live-layer`, 1.3.533: under the cards it would show in the gutters only, and a cable that leaves the panel starts
 under a column). A pool row's cable has a wide invisible twin the pointer finds — a click on it cuts it after one question
 that names both ends; a client's and a «Напрямую» row's are what was called, with nothing to cut and no twin. A press on an
-output's dot that travels more than 5 px (`SLOP`) carries a new cable (`press`, `follow`, `release`; one that leaves the strip
-comes out of its top edge, `track`): a row's on a model (`POST /api/pools/connect-row`), a pool's "＋ row" — in its strip — on
+output's dot that travels more than 5 px (`SLOP`) carries a new cable (`press`, `follow`, `release`; one that leaves the panel
+comes out of its top edge, `track`): a row's on a model (`POST /api/pools/connect-row`), a pool's "＋ row" — in its panel — on
 a model (`POST /api/pools/add-row`), a model's — from its ⠿ or its input dot (1.3.587, `PoolParts.pullHtml`, hook
 `pb-pull-model`, drawn from the pointer to the dot, `REVERSE`) — on a pool (`POST /api/pools/add-row`) or on the Pools column
 off any pool (`POST /api/pools/create` with its `target`). A client draws no cable and a pool's input is no handle since
@@ -5460,7 +5468,10 @@ is about its model (`PoolDock.aim`: `direct:<pool>` → the model's details). A 
 levels and their handles — pressing a handle in the panel holds the board still as it did on the card
 (`switchDrag`) — and, under each bar, when its window resets (1.3.541: the card's meters say it in their hover only); one of an
 account with no limits to read, its state in words. Where the panel has no room for a second column of them (issue #772) the limits stand in one
-column and it scrolls. A client's card is a name, a key, how many models it sees
+column and it scrolls. A window of 552px and less, a phone's, has no room for one column of details beside the name either: 290px of the name, 33px of
+edges and a column of 230px (issue #772; on 340px the limits stood in 17px, their words cut). There the panel is one column: the name, the details over
+the whole width, the route, the foot; and it scrolls as one (`.pb-dock-in`). A drawing of the page leaves it where it was scrolled to (`data-pb-scroll`);
+another card is another element (its `data-t-id`) and begins at its top. A client's card is a name, a key, how many models it sees
 and a badge "⚠ N" (`missBadge`: how many times the lines it keeps say it was refused, "+" when lines were
 cut off); the entry's address stands once under the column's head (`entryHtml`, with its ⧉).
 
@@ -5684,7 +5695,7 @@ they were (`turn`) and the keyboard goes back to its button (`addressOf`, `focus
 names it, the marks of its jobs, the chip of its card, the row a new cable starts from — and a model's key.
 
 What of all this only a browser shows — what is cut, what stands on what, the way of a long name, a cable in the hand, the keyboard through a drawing —
-is held by `scripts/test_js_routing_chrome.py`, in four windows and six languages, by hand (AGENTS.md).
+is held by `scripts/test_js_routing_chrome.py`, in four windows and six languages, a deleted model's row in six (issue #775), by hand (AGENTS.md).
 
 - Owns: `PoolLive` — the markup of each part as it was written.
 - Key exports: `PoolReading`, `PoolLive`, `PoolParts`.
@@ -6227,9 +6238,8 @@ sound only from a click. The scene is `river-scene.js` over `river-world.js`, `r
 (WebGL, `river-gl.js`), `river-life.js`, `river-fish.js`, `river-frogs.js` and `river-art.js`.
 
 Words come from the shared dictionary through `i18n-data.js` (`translate`), not `i18n.js`: `i18n.js`
-imports form.js and with it half of the board. That makes `river.js` the one shared module /hf loads
-besides utils.js and onboarding.js, and it brings the shared tables to /hf lazily, after the page is
-up, for its own fifteen words; the HF page's own text stays on `hf-text.js`.
+imports form.js and with it half of the board. The switch reads that dictionary after the page is up, for
+its own few words, on /hf too; the HF page's own text stays on `hf-text.js`.
 
 The banks (1.3.536; the owner, 2026-10-13: "the fish and the striders go under the bank"): the bank is
 drawn over the water's edge, so nothing alive may cross it. `Channel.inward` says how far a point must
@@ -6628,7 +6638,7 @@ The pages that read a quant's name aloud. **quant-name.js** is the reading and n
 name into its tokens (an unreadable name is `null`, not a guess), `note` and `chipsHtml`'s chips, the legend and
 its groups (`legend`, `legendGroups` — each token answers exactly one of the groups' questions), the size as a
 share of an F16 file (`sizePct`), the steps up the table (`better`), and one `reading()` that carries all of it
-for a cell's window (issue #73). It also holds the WORDS a band wears — its short word (`BANDS`, `bandWord`),
+(the card of a cell's window drew it, issue #73; no page asks since that card went, #772). It also holds the WORDS a band wears — its short word (`BANDS`, `bandWord`),
 its colour's name (`tone`) and the order of the scale (`STEPS`, `step`) — and the FAMILIES the names fall into
 (`family`, `sharedTokens`, `variant`: what a row says that its family's header does not). The VERDICT is not
 here: `band()` asks `HfQuant.band()`, which decides by the AVERAGE bits the one rank table holds (issue #274;

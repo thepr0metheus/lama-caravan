@@ -36,13 +36,12 @@ pools ("ID (Pools)": a pool's name is the id of a model that a client puts in `m
 the pools' column and cards carry the word, 1.3.591) with **«Напрямую»** (Direct) on their top, and the models. The cables show only
 for a card pinned by a click, for a cable being drawn, and while requests run (the owner, 2026-10-27: "the cables only when we draw
 them, OR when a block is selected, OR when requests run"), with drops running along them; none crosses a column. A card says its name and what is news about it (a client refused, a row serving,
-a cell off) and no more: the rest stands in **the strip** under the columns (1.3.531–538; the owner,
-2026-10-13: "crowded and motley", and of three mockups he chose "details in a strip below"). The strip
+a cell off) and no more: the rest stands in **the panel** under the columns (1.3.531–538; the owner,
+2026-10-13: "crowded and motley", and of three mockups he chose "details in a strip below"). The panel
 says what the pointer is on — or the card pinned by a click: its name, its route across the columns (the clients that called
-it, its pools, its models) and its details. It is there only
-while a card is pointed at or pinned; with none it is hidden (2026-10-14: "do not show the bottom strip
-when nothing is pointed at or selected"). Pointed at, it is for reading and lets the pointer through, so
-a card under it can still be pinned; pinned, it is for using, and Esc or a click on the card lets it go.
+it, its pools, its models) and its details. It is always there and always of one height, and no card stands under it (issue #8; the
+owner, 2026-11-12); with nothing pointed at or pinned it says what to do and what the marks of the page mean (#754).
+Pointed at, it is for reading; pinned, it is for using, and Esc or a click on the card lets it go.
 
 - **A client's card** is its name, the tail of its key, how many models it sees ("Sees all 20", "Sees 17 of 20"), a badge
   "⚠ N" — how many times it was refused in the last 30 days —, a chip "⊘ name" for each thing blocked for it and "＋ Block". "＋
@@ -51,24 +50,25 @@ a card under it can still be pinned; pinned, it is for using, and Esc or a click
   finds the rest (a stopped model can be blocked before it runs); a model blocked for the client that a pool still calls says so;
   each tick is saved at once. A model or a source blocked for some clients says for whom on its own card ("⊘ Bot"). The entry's
   address stands once under the Clients head, with ⧉. A click on a client's card draws its cables to what it called over the last
-  three days. Its strip has the links to what the client gets there by GET — `/v1/models` and the model chosen beside it —
+  three days. Its panel has the links to what the client gets there by GET — `/v1/models` and the model chosen beside it —
   asked by the controller with the client's key (a browser opening the entry's address itself has no
   key and is refused), the buttons that send a short test as the client for each kind of work by POST —
   chat, responses, speech to text, text to speech, pictures, embeddings; a window shows what went out
   and what came back, and a picture asks first, it may cost money — and the client's errors of the last
   30 days: what it asked, the answer's status, how many times and when.
-- **A pool's strip** has its rows as the proxy says them — the rank, the model and where it stands,
-  the state in words, and under a row when the pool goes on to the next one — then "＋ row", "Pool
-  settings" and "Switch history" (below). An empty pool keeps its "＋" on its card.
+- **A pool's panel** has its rows (#754), each with its number, the mark of what the model does, the model, the card it stands on and one
+  phrase: that the next request comes here, after which row it would come, or why the pool passes the row over. Beside the rows stand
+  "＋ row", "Pool settings" and "Switch history" (below). An empty pool keeps its "＋" on its card.
 - **«Напрямую»** stands on the top of the pools' column and stays there while the pools scroll: a row for each model a client
   calls by its own name, without a pool, while such a request runs — all of them, however many (the owner: "let all be seen") —
   with who calls it, and, while a client or a model is pinned, the models called straight over the last three days. A client's
   cable runs to the row, the row's on to its model, so no cable crosses the pools.
-- **A model's strip** has its levels (below) and, for a machine's cell, its state in words.
+- **A model's panel** has its levels (below) or, for a machine's model, its mark, one phrase — what it does and what comes of a
+  request —, its card and memory, and its queue (#754).
 
-"＋ New pool" makes an empty pool, its name chosen in the field; "＋ row" (in the pool's strip) adds an
-open row; a row's output is cabled by dragging from its dot onto a model on the right. A cable pulled out of the strip comes out
-of its top edge. A click on a row's cable cuts it after one question that names both ends; a client's cables are what it called,
+"＋ New pool" makes an empty pool, its name chosen in the field; "＋ row" (in the pool's panel) is dragged onto a
+model on the right and adds the row with its cable; a row's output is cabled again by dragging from its dot. A cable pulled out of the
+panel comes out of its top edge. A click on a row's cable cuts it after one question that names both ends; a client's cables are what it called,
 not links to cut.
 ⠿ moves a row. When you delete a pool, the confirmation names the pool and lists the clients that will lose it.
 Cancel keeps the pool. Delete pool removes it and leaves the accounts connected.
@@ -112,13 +112,11 @@ cable cannot be drawn to a cell off the screen; pools of one model and of severa
   taken); a name the operator typed is never taken over, and a pool once cabled keeps its name.
 - A pool of one row is drawn as one line under its name, with no box and no rank (1.3.543). A pool of two rows and
   more is a ladder of rows in boxes, "N in turn" in its head, each row a number, the model, where it stands and how
-  it is. When the pool goes on from a row to the next one stands in the pool's strip, under the row: a
-  subscription's model when its switch level is left in a window ("next when 30% (5h) is left"), a cell when it is
-  busy or silent, anything else when it refuses.
-- A row says its state by a dot and a word, in the state's colour, only when the state is news — serving (green), a level
-  reached, closed, off (amber), missing (red), a sign-in asked for, a proxy that is silent. A row that is fit and waits
-  its turn, or that the proxy has not asked yet, is a bare dot (filled, hollow), with the words in its title and, in
-  full, in the strip. A silent proxy and a reason nobody knows keep their word: they are not "no news". The row's
+  it is. The row that takes the pool's next request wears a triangle, and in the pool's panel says so (#754); there a
+  subscription's model also says at what level the pool goes on from it ("next when 30% (5h) is left").
+- A row says what a machine's model does by its mark — an account's model has a cloud —, and a word stands at its right only where the
+  mark leaves something unsaid: answering, starting, off, a level or a limit reached, a sign-in asked for (#754). A model that is gone is
+  said in red. While the proxy is silent nobody knows who answers: no row wears the triangle, and a line over the pools says so. The row's
   grip and ✕ take no room until the row is pointed at, so the model's name and place are not cut for them.
 - "⇅ Arrange" puts each account's models in the order the pools' rows name them: the cables then run alongside one another more
   than across.
@@ -126,7 +124,7 @@ cable cannot be drawn to a cell off the screen; pools of one model and of severa
   moves a focused one a place). The pools' order is the file's own; the clients' is kept
   in the board's layout, beside the server cards' order, and the main board's clients follow it.
 
-**Pool settings** in the pool's strip set the window the pool states to its clients in
+**Pool settings** in the pool's panel set the window the pool states to its clients in
 `GET /v1/models` (`context_length`): a number, or blank for "not stated", and the switch "use the
 smallest window its steps' models report". Only enabled rows with a target and no deletion date
 count (`PoolRow::can_serve`). The pool takes the smallest window they name: a
@@ -171,19 +169,19 @@ name or without one: not `X-Forwarded-For`, `X-Real-IP` and `X-Forwarded-Proto`,
 An account's row says what its model does (1.3.631). A ChatGPT subscription's, an Anthropic key's and a DeepSeek key's
 models chat: their type serves nothing else. A key of another type — OpenAI, OpenRouter, Ollama, a
 custom one — serves a chat, an ear and a voice at one address, and its list says nothing of a model's
-work, so the operator says it: **What it does** in the model's strip — 💬 a chat, 🧬 embeddings, 🎧
+work, so the operator says it: **What it does** in the model's panel — 💬 a chat, 🧬 embeddings, 🎧
 speech to text, 🎧🌐 speech to a translation, 🔊 speech, or "not said". It holds in every pool whose row
 names the model, and its card wears the marks. A key's model nobody said a word of wears a quiet "?":
 its pool's kind is unknown, the list says nothing of its work, and the provider decides what it
 serves. Until 1.3.631 every account's row was a chat, and a pool of one key row with a recogniser
 behind it was refused every recording.
 
-Each row says the proxy's word on it, never a guess: serving now, switch level reached, stop level
+Why the pool passes a row over is the controller's word for the pool's next request, never a guess (#754): stop level
 reached, limit reached, payment needed, sign-in refused or missing, model not listed, chat only,
-limits unknown, switched off, a cell that is off, a model that is gone, busy (giving way), failed
-(next row). A missing model keeps its name beside a red note and a **Replace** button. A row whose cell does
-not run now says so before the proxy's word (1.3.504): "cell off", starting or stopping — and failed,
-in red — as the controller sees the cell at this moment; its cable stays.
+limits not read, excluded, a cell that is off, a model that is gone. A row that is only below its switch level, or busy, is still
+fit. A missing model keeps its name beside a red note and a **Replace** button. A row whose cell does
+not run now says that first (1.3.504): off, starting or stopping, and a red mark for one that does not start (#737),
+as the controller sees the cell at this moment; its cable stays.
 
 The right column's cards — the accounts and the machines, in one list — change places by their ⠿ (1.3.683); a machine may stand above
 a subscription. The order is one for every browser, kept on the controller with the machines' places (`layout.serverOrder`), and while it
@@ -201,10 +199,10 @@ A model's card is a line — its name and, at the right, what is news: what a ke
 nobody said it), its switch level ("switch 20% (7d)"),
 a chip when its pool has stepped aside ("↓ yielding") or stopped it ("■ stopped"),
 "in no pool" when none uses it; its ⠿ and ✕ show when the line is pointed at. The pools that use it are its
-route in the strip. An account's card in Routing sets nothing of the account up (the owner, 2026-10-12): it says the
+route in the panel. An account's card in Routing sets nothing of the account up (the owner, 2026-10-12): it says the
 account's state, its limits once — the provider's word when a limit is reached, and each window as one small
 bar with what is left, a red tick where a model of the card stops (when the window resets: in the bar's hover
-and in the strip) — its tripped endpoints and the last day's routed errors. The account's window
+and in the panel) — its tripped endpoints and the last day's routed errors. The account's window
 ⚙ and its saved resets (`↺ N`, below) stand on the main board, in its provider's block.
 
 ## The levels: on the model
@@ -212,7 +210,7 @@ and in the strip) — its tripped endpoints and the last day's routed errors. Th
 A subscription's model has **two levels** on each of its account's windows (the owner, 2026-10-12: the
 levels stand on the models, not in a pool), two triangle handles to drag (a red one up for the stop, a
 yellow one down for the switch). The account's card draws the 5H and WEEKLY windows once, small; the same bars
-with the model's own handles stand in the **model's strip** (1.3.534), and a model whose pool has stepped
+with the model's own handles stand in the **model's panel** (1.3.534), and a model whose pool has stepped
 aside or stopped it wears a chip on its card:
 
 - ▲ **stop**, red, under the bar: the share of the window the model never spends. When only that much is left, its rows
@@ -297,8 +295,12 @@ was named:
   in that model's queue. Once the machine counts as silent, the same request goes on to the next row by itself (#761), and with no row left its client
   hears 503 `on_demand_silent`: «The model `m` cannot be reached: its machine does not answer. Try again later.» The machine's next report puts
   its models back in their places, with nobody's help.
+- A machine taken off the board takes its models with it. A request that waits for one of them goes on to the next row 10 s later (#772), and with no
+  row left its client hears 503 `model_gone`: «The model `m` cannot be reached: no machine of the caravan has it now. Try again later.» The same
+  holds for a model deleted or renamed on the board.
 - A model that falls by itself is named for some seconds more: the controller asks the machines every 5 s, and each one that does not answer adds up
-  to 2 s to a round. What the caravan does itself — a start, a change of the model on a card, a switch — is said within half a second.
+  to 2 s to a round. What the caravan does itself — a start, a change of the model on a card, a switch — the page says 1.2–1.3 s later: it reads the
+  board every 1.5 s.
 - A model outside every group, on its way up, is named. llama.cpp says that it loads, and the request waits for it; an engine that opens its port only
   when the model is loaded (vLLM) refuses the request, and the request goes on at once. In a group the request waits with either.
 - A provider that answers 500 is named each time, for each request tries it first: the proxy remembers a refusal for a limit, a payment or a sign-in

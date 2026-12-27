@@ -2,6 +2,7 @@
 
 use crate::on_demand::OnDemandMark;
 use crate::openai_error::OpenAiError;
+use crate::own_refusal::OwnRefusal;
 use crate::provider_refusal::{ProviderRefusal, ProviderStream};
 use serde_json::Value;
 
@@ -62,6 +63,7 @@ impl OpenAiDialect {
         let what = match kind {
             OnDemandMark::STOPPED => "was stopped while it was loading",
             OnDemandMark::SILENT => "cannot be reached: its machine does not answer",
+            OwnRefusal::GONE => "cannot be reached: no machine of the caravan has it now",
             _ => "failed",
         };
         let when = wait.map_or_else(|| "later".to_string(), |wait| format!("in {}", OpenAiError::duration(wait)));

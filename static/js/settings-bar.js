@@ -64,6 +64,12 @@ export class SettingsBar {
       + `${Icon.svg("done", 14)}<span class="cw-dirty-text">${escapeHtml(t(line))}</span></div>` : "";
   }
 
+  /** Another panel saved the same build. Leave an edit and its focused buttons alone. */
+  static dismiss(doc, key) {
+    const slot = doc?.querySelector?.("[data-cell-window-foot]");
+    if (slot?.dataset.cellWindowFoot === String(key)) SettingsBar.follow(doc, slot, "");
+  }
+
   /** A reading of the board: the line comes or goes. The bar of what is not applied is the form's: its button may be under the hand. */
   static follow(doc, slot, html) {
     if (slot.innerHTML !== html && !slot.querySelector("[data-cell-window-apply]")) SettingsBar.paint(doc, slot, html);

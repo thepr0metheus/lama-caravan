@@ -714,3 +714,6 @@ fn the_board_s_restart_keeps_the_card_through_the_passes_between_its_stop_and_it
     assert_eq!(stand.hands.done(), Vec::<String>::new());
     assert_eq!(cards::said(&stand, &stand.group(), NEXT)["waits"], json!({"reason": "behind", "card": 0, "first": ON}));
 }
+
+#[path = "restart/tests.rs"]
+mod restart;

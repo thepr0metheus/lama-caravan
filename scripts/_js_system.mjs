@@ -221,7 +221,7 @@ export class MadeUpCaravan {
 
   /** A file taken back: tried first, or written over the settings. A refusal comes with a code of 200, and what is shut opens with the word "open" alone. */
   taken({ bundle, dryRun, passphrase }) {
-    if (bundle.kind !== "lama-caravan-settings") return { ok: false, error: "this file is not a Lama Caravan settings export" };
+    if (bundle.kind !== "lama-caravan-settings") return { ok: false, error: "this file is not a Lama Caravan settings export", key: "settingsForeignFile", params: {} };
     const at = (name) => bundle.files[name]?.content ?? null, own = Object.keys(this.settings), locked = (name) => !!at(name)?.enc;
     if (dryRun) {
       const said = own.map((name) => (at(name) === null ? { name, action: "skip", note: "not in the file" } : { name, action: JSON.stringify(at(name)) === JSON.stringify(this.settings[name]) ? "same" : "replace" }));
@@ -229,7 +229,7 @@ export class MadeUpCaravan {
       const retired = at("client-labels") ? [{ name: "client-labels", action: "skip", note: "nothing reads them" }] : [];
       return { ok: true, dryRun: true, changes: [...said, ...keys, ...retired], includesSecrets: bundle.includesSecrets, exportedAt: bundle.exportedAt, ...this.leaves };
     }
-    if (passphrase && passphrase !== "open") return { ok: false, error: "wrong passphrase" };
+    if (passphrase && passphrase !== "open") return { ok: false, error: "wrong passphrase for the credentials in this settings file", key: "settingsWrongPassword", params: {} };
     const names = [...own, ...Object.keys(KEYS)].filter((name) => at(name) !== null), left = names.filter((name) => locked(name) && !passphrase);
     for (const name of own) if (at(name) !== null) this.settings[name] = at(name);
     this.unreads(this.shut.filter((one) => !names.includes(one) || left.includes(one)));   // a file that was written reads again

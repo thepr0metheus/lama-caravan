@@ -222,6 +222,10 @@ PINS = [
      " await v.hook('system-token-revoke'); await v.hook('system-agent', 'herald');" + " const waits = v.at('system-right-edit', 'params.read').disabled; go(); await settle(); const told = " + TOLD + ";" + picks("params.read", "edit"),
      "[waits, told, " + CHIPS + ".every(([, on]) => on)]", said([True, MOVED, True]), "отказ пришёл, когда открыт уже другой агент: до ответа его права не меняют, после — меняют"),
     ("change-unread", OPEN + " v.caravan.refuses['POST /api/auth/agents'] = refused(409, UNREAD.error, UNREAD);" + picks("weightEndings.write"), "seen(v.at('system-row-refusal', 'agents'))", said(UNREAD), "Караван не прочёл настройки: строка говорит это, а не «запись изменили»"),
+    ("change-gone", OPEN + " v.caravan.refuses['POST /api/auth/agents'] = refused(404, 'agent account not found', { key: 'agentAccountGone', params: {} });" + picks("weightEndings.write"), TOLD, said("Записи этого агента больше нет."),
+     "запись удалили, пока её меняли: отказ на языке страницы (#772)"),
+    ("revoke-none", OPEN + " v.caravan.refuses['POST /api/auth/agents'] = refused(409, 'agent account has no token', { key: 'agentAccountNoToken', params: {} }); await v.hook('system-token-revoke');", TOLD,
+     said("У этого агента нет токена: отзывать нечего."), "токена уже нет: отказ говорит своё, а не «запись изменили, нажмите ещё раз» (#772)"),
     ("busy", OPEN + " let answer; const ask = v.page.get; v.page.get = (path, options) => (options?.method === 'POST' ? new Promise((done) => { answer = () => done(ask(path, options)); }) : ask(path, options));" + picks("models.download", "edit") + picks("weightEndings.write")
      + " const shut = () => [['system-right-turn', 'params.read'], ['system-right-edit', 'catalog.read'], ['system-right-save'], ['system-token-issue'], ['system-token-revoke'], ['system-event-give', 'assemblies.startAssigned']].map(([hook, id]) => v.at(hook, id).disabled); const during = shut(); answer(); await settle();", "[during, shut()]", said([[True] * 6, [False] * 6]),
      "пока запись меняется, всё, что изменило бы её ещё раз, ждёт ответа"),

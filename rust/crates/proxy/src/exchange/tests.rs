@@ -1,5 +1,6 @@
 //! What a client hears, over a socket of its own: the head it gets, its fields and its words. And which rows its request went to.
 
+use crate::clock::tests::HandClock;
 use crate::clock::{Clock, SystemClock};
 use crate::config::ProxyConfig;
 use crate::connection::Connection;
@@ -125,6 +126,63 @@ fn a_provider_that_takes_no_connection_costs_one_request_its_wait_and_not_every_
         assert_eq!(row_of_the_first(), json!("unreached"), "the next one did not go there at all");
     }
     assert_eq!(asked.load(Ordering::SeqCst), 3);
+    drop(std::fs::remove_dir_all(&folder));
+}
+
+/// Issue #772 (Р03): a machine was taken off the board while a request waited for its model. Ten seconds later the request goes on to the next row of
+/// its pool, and with no row left its client hears what became of the model.
+#[test]
+fn a_request_whose_machine_left_the_board_goes_on_or_hears_why() {
+    let folder = std::env::temp_dir().join(format!("caravan-exchange-gone-{}", std::process::id()));
+    let config = ProxyConfig::from_lookup(|said| match said {
+        "CARAVAN_DATA_DIR" => Some(folder.to_string_lossy().into_owned()),
+        "CARAVAN_RUST_ENTRY_PORT" => Some("1".to_string()),
+        _ => None,
+    })
+    .unwrap();
+    let clock = HandClock::at(1_000_000.0);
+    let proxy = Proxy::with_clock(config, clock.clone());
+    let (port, _) = speaking();
+    // Written whole beside the file and renamed: a request that waits reads the file four times a second.
+    let write = |file: &std::path::Path, said: &Value| {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file.with_extension("next"), said.to_string()).unwrap();
+        std::fs::rename(file.with_extension("next"), file).unwrap();
+    };
+    let output = json!({"id": "mm:a", "upstreamType": "machine", "upstreamModel": "a", "upstreamHost": "h", "upstreamPort": 8092,
+        "hostId": "box", "stopped": true, "onDemand": {"group": "g1", "state": "held"}});
+    let board = |outputs: &[Value]| {
+        let client = json!({"label": "client", "id": "client-client", "kind": "consumer", "apiKey": "client-key"});
+        let said = json!({"routes": [client], "policy": {"queueYieldSec": 3000, "queueLimitSec": 3500}, "routers": [{"id": "r", "outputs": outputs}]});
+        write(&proxy.config.proxies_file, &said);
+    };
+    let account = json!({"id": "speaking", "name": "speaking", "type": "custom", "baseUrl": format!("http://127.0.0.1:{port}/v1"), "authMode": "apiKey"});
+    let (gone, next) = (json!({"id": "a", "output": "mm:a"}), json!({"id": "b", "accountId": "speaking", "model": "m"}));
+    let pools =
+        json!([{"id": "p1", "name": "two rows", "steps": [gone, next]}, {"id": "p2", "name": "one row", "steps": [gone]}]);
+    write(&proxy.config.cloud_file, &json!({"accounts": [account], "pools": pools}));
+    write(&proxy.config.secrets_file, &json!({"speaking": {"apiKey": "k"}}));
+    let hears = |model: &'static str| {
+        board(std::slice::from_ref(&output));
+        let (said, heard) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| said.send(client_hears(&proxy, model, false)).unwrap());
+            while proxy.board.pending_items().is_empty() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            board(&[]);
+            clock.step(10.5);
+            let told = heard.recv_timeout(std::time::Duration::from_secs(20)).ok();
+            // One that waits on is let go, or the test would wait with it.
+            clock.step(4_000.0);
+            told
+        })
+    };
+    let went_on = hears("two rows");
+    assert!(went_on.as_ref().is_some_and(|told| told.contains("spoken")), "the next row answers: {went_on:?}");
+    let told = hears("one row").unwrap_or_else(|| "it waits on".to_string());
+    let words = "The model `one row` cannot be reached: no machine of the caravan has it now. Try again later.";
+    assert!(told.starts_with("HTTP/1.1 503 ") && told.contains(words) && told.contains("\"model_gone\""), "{told}");
     drop(std::fs::remove_dir_all(&folder));
 }
 

@@ -155,13 +155,13 @@ PINS = [
           unknown: w("teleport"), none: w(null), noReason: w(undefined), noNames: w("draining", { holder: "cX" }) }; })()''',
      '''{"failed": {"key": "onDemandWhyFailed", "vars": {"why": "no room on the card"}},
         "stopped": {"key": "onDemandWhyStopped", "vars": {}},
-        "starting": {"key": "onDemandWhyStarting", "vars": {"time": "≈30 s"}},
+        "starting": {"key": "onDemandWhyStarting", "vars": {"time": "≈30\u00a0s"}},
         "startingNo": {"key": "onDemandWhyStartingNoTime", "vars": {}},
         "draining": {"key": "onDemandWhyDraining", "vars": {"name": "Flash-Basalt"}},
         "drainingMany": {"key": "onDemandWhyDrainingMany", "vars": {"names": "Flash-Basalt, Mini-Q4"}},
         "leaving": {"key": "onDemandWhyLeaving", "vars": {"name": "Mini-Q4"}},
         "behind": {"key": "onDemandWhyBehind", "vars": {"name": "Flash-Basalt"}},
-        "free": {"key": "onDemandWhyFree", "vars": {"time": "≈47 s"}},
+        "free": {"key": "onDemandWhyFree", "vars": {"time": "≈47\u00a0s"}},
         "freeNo": {"key": "onDemandWhyFreeNoTime", "vars": {}},
         "noRoom": {"key": "onDemandWhyNoRoom", "vars": {"card": 0}},
         "noCard": {"key": "onDemandWhyNoRoomNoCard", "vars": {}},
@@ -256,7 +256,7 @@ PINS = [
 
     ("waits_how_an_estimate_reads", '',
      '[OnDemandWaits.approx(29.5), OnDemandWaits.approx(0), OnDemandWaits.approx(null), OnDemandWaits.approx(-5)]',
-     '["≈30 s", "", "", ""]',
+     '["≈30\u00a0s", "", "", ""]',
      "старт называется оценкой с тильдой. Без оценки функция возвращает пустую строку"),
 
     ("waits_time_words_carry_no_second_tilde", '',
@@ -272,19 +272,19 @@ PINS = [
         return doubled; })()""",
      "[]",
      "ни один из шести ключей времени не добавляет своего знака приближения: его ставит одна `OnDemandWaits.approx`, а словарь "
-     "дописывал второй, и строка писала «стартует: ≈≈30 с» (#592). Пин обходит все словари каталога, поэтому и новый язык попадётся"),
+     "дописывал второй, и строка писала «стартует: ≈≈30\u00a0с» (#592). Пин обходит все словари каталога, поэтому и новый язык попадётся"),
 
     ("swap_strip_counts_down_the_group_slice", '',
      '''(() => { const at = (slice, since, over = {}) => swapGroup({ slice, since, waiting: leaves({ c1: since + slice * 60 }), ...over });
         return { five: swapSaid(at(5, 892)), two: swapSaid(at(2, 892)), twoLater: swapSaid(at(2, 950)), clockLater: swapSaid(new OnDemandGroup(at(2, 950).raw, NOW + 1)) }; })()''',
      '''{"five": ["slice", "Swap on GPU 1 · not sooner than in 3:12",
-                  [["slice", "qwen4 on the card 1:48 of 5:00", 36], ["answer", "qwen4 answers", null], ["load", "loading ≈24 s", null]]],
+                  [["slice", "qwen4 on the card 1:48 of 5:00", 36], ["answer", "qwen4 answers", null], ["load", "loading ≈24\u00a0s", null]]],
         "two": ["slice", "Swap on GPU 1 · not sooner than in 0:12",
-                [["slice", "qwen4 on the card 1:48 of 2:00", 90], ["answer", "qwen4 answers", null], ["load", "loading ≈24 s", null]]],
+                [["slice", "qwen4 on the card 1:48 of 2:00", 90], ["answer", "qwen4 answers", null], ["load", "loading ≈24\u00a0s", null]]],
         "twoLater": ["slice", "Swap on GPU 1 · not sooner than in 1:10",
-                     [["slice", "qwen4 on the card 0:50 of 2:00", 41.7], ["answer", "qwen4 answers", null], ["load", "loading ≈24 s", null]]],
+                     [["slice", "qwen4 on the card 0:50 of 2:00", 41.7], ["answer", "qwen4 answers", null], ["load", "loading ≈24\u00a0s", null]]],
         "clockLater": ["slice", "Swap on GPU 1 · not sooner than in 1:09",
-                       [["slice", "qwen4 on the card 0:51 of 2:00", 42.5], ["answer", "qwen4 answers", null], ["load", "loading ≈24 s", null]]]}''',
+                       [["slice", "qwen4 on the card 0:51 of 2:00", 42.5], ["answer", "qwen4 answers", null], ["load", "loading ≈24\u00a0s", null]]]}''',
      "#743: пока идёт отрезок, полоса пишет «не раньше чем через M:SS» и показывает, сколько qwen4 уже на карте (`holders[].since`) из поля группы "
      "«Отрезок, мин» (`sliceMinutes`). Срок говорит контроллер (`place`, #751); секунда часов страницы убавляет отсчёт на секунду. negative: постоянные "
      "5 мин вместо поля дают «1:48 из 5:00» и при отрезке 2 мин"),
@@ -296,14 +296,14 @@ PINS = [
           noPause: two(600, 700, { c4: 1000, c1: 1000 }, { waitSeconds: 0 })[1], alike: two(700, 850, { c1: 1150, c4: 1150 })[2][0][1],
           draining: two(600, 700, {}, { waiting: { waits: drain } }) }; })()''',
      '''{"lastSlice": ["slice", "Swap on GPU 1 · not sooner than in 3:12",
-                       [["slice", "qwen4 on the card 1:48 of 5:00", 36], ["answer", "gemma, qwen4 answer", null], ["load", "loading ≈24 s", null]]],
+                       [["slice", "qwen4 on the card 1:48 of 5:00", 36], ["answer", "gemma, qwen4 answer", null], ["load", "loading ≈24\u00a0s", null]]],
         "otherSlice": ["slice", "Swap on GPU 1 · not sooner than in 3:20",
-                       [["slice", "gemma on the card 1:40 of 5:00", 33.3], ["answer", "qwen4, gemma answer", null], ["load", "loading ≈24 s", null]]],
-        "over": ["answer", "Swap on GPU 1 · after gemma, qwen4 answer and 10 s of quiet",
-                 [["slice", "slice of 5:00 over", 100], ["answer", "gemma, qwen4 answer", null], ["load", "loading ≈24 s", null]]],
+                       [["slice", "gemma on the card 1:40 of 5:00", 33.3], ["answer", "qwen4, gemma answer", null], ["load", "loading ≈24\u00a0s", null]]],
+        "over": ["answer", "Swap on GPU 1 · after gemma, qwen4 answer and 10\u00a0s of quiet",
+                 [["slice", "slice of 5:00 over", 100], ["answer", "gemma, qwen4 answer", null], ["load", "loading ≈24\u00a0s", null]]],
         "noPause": "Swap on GPU 1 · after gemma, qwen4 answer", "alike": "gemma on the card 2:30 of 5:00",
         "draining": ["answer", "Swap on GPU 1 · after gemma, qwen4 answer",
-                     [["slice", "slice of 5:00 over", 100], ["answer", "gemma, qwen4 answer", null], ["load", "loading ≈24 s", null]]]}''',
+                     [["slice", "slice of 5:00 over", 100], ["answer", "gemma, qwen4 answer", null], ["load", "loading ≈24\u00a0s", null]]]}''',
      "#751, уточнение 6: карту отдают две модели. Полоса называет обеих, как их назвал контроллер, а срок берёт самый поздний: отрезок идёт у той, что уходит последней. "
      "Оба отрезка прошли — «после ответов» обеих, без отсчёта; контроллер уже решил (`holders`) — то же без паузы. Сроки поровну — отрезок той, что пришла позже. "
      "До правки полоса называла одну и её срок"),
@@ -314,20 +314,20 @@ PINS = [
         const passed = swapSaid(swapGroup({ since: 600, waiting: leaves({ c1: 1010 }) })), quiet = swapSaid(swapGroup({ since: 600, holder: idle(995), waiting: leaves({ c1: 1005 }) }));
         const drain = swapSaid(swapGroup({ waiting: { waits: draining }, lanes }));
         return { passed, quiet, drain, clock: [passed, quiet, drain].map((said) => /\\d:\\d\\d/.test(said[1])) }; })()''',
-     '''{"passed": ["answer", "Swap on GPU 1 · after qwen4 answers and 10 s of quiet",
-                    [["slice", "slice of 5:00 over", 100], ["answer", "qwen4 answers", null], ["load", "loading ≈24 s", null]]],
-        "quiet": ["answer", "Swap on GPU 1 · after qwen4 answers and 10 s of quiet",
-                   [["slice", "slice of 5:00 over", 100], ["answer", "qwen4 answers", null], ["load", "loading ≈24 s", null]]],
+     '''{"passed": ["answer", "Swap on GPU 1 · after qwen4 answers and 10\u00a0s of quiet",
+                    [["slice", "slice of 5:00 over", 100], ["answer", "qwen4 answers", null], ["load", "loading ≈24\u00a0s", null]]],
+        "quiet": ["answer", "Swap on GPU 1 · after qwen4 answers and 10\u00a0s of quiet",
+                   [["slice", "slice of 5:00 over", 100], ["answer", "qwen4 answers", null], ["load", "loading ≈24\u00a0s", null]]],
         "drain": ["answer", "Swap on GPU 1 · after qwen4 answers",
-                   [["slice", "slice of 5:00 over", 100], ["answer", "qwen4 answers", null], ["load", "loading ≈24 s", null]]],
+                   [["slice", "slice of 5:00 over", 100], ["answer", "qwen4 answers", null], ["load", "loading ≈24\u00a0s", null]]],
         "clock": [false, false, false]}''',
      "#743, #744: отрезок прошёл — карта переходит только после ответа qwen4 и паузы её агента, конец ответа заранее неизвестен: полоса пишет "
-     "«после ответа qwen4 и 10 с тишины» без отсчёта, отвечает qwen4 или пауза уже идёт (последний ответ 5 с назад). Контроллер уже решил "
+     "«после ответа qwen4 и 10\u00a0с тишины» без отсчёта, отвечает qwen4 или пауза уже идёт (последний ответ 5\u00a0с назад). Контроллер уже решил "
      "перестановку (`draining`: qwen4 доводит ответы) — паузы он больше не ждёт, и полоса пишет «после ответа qwen4»"),
 
     ("swap_strip_says_the_pause_the_group_asks_for", '',
      '''[0, 45, 90].map((waitSeconds) => swapSaid(swapGroup({ since: 600, waitSeconds, waiting: leaves({ c1: 1000 + waitSeconds }) }))[1])''',
-     '''["Swap on GPU 1 · after qwen4 answers", "Swap on GPU 1 · after qwen4 answers and 45 s of quiet",
+     '''["Swap on GPU 1 · after qwen4 answers", "Swap on GPU 1 · after qwen4 answers and 45\u00a0s of quiet",
         "Swap on GPU 1 · after qwen4 answers and 1:30 of quiet"]''',
      "#744: пауза в словах полосы — поле группы «Ждать своего агента, с» (`waitSeconds`), а не постоянные 10 с: 0 — о паузе ни слова, "
      "45 — «45 с тишины», 90 — «1:30 тишины»"),
@@ -339,7 +339,7 @@ PINS = [
      '''{"pauseEndsLater": "Swap on GPU 1 · not sooner than in 0:08", "sliceEndsLater": "Swap on GPU 1 · not sooner than in 0:05",
         "aStopThatFailed": "Swap on GPU 1 · not sooner than in 0:27", "answers": "Swap on GPU 1 · not sooner than in 0:05", "queued": "Swap on GPU 1 · not sooner than in 0:05"}''',
      "#744, #751: до конца отрезка 5 с, но «не раньше чем» берёт миг из слова контроллера: пауза агента кончится через 8 с, или после неудачной остановки правило ждёт ещё 27 с. "
-     "qwen4 отвечает или ждёт её запрос — её миг едет вместе с часами (контроллер каждый раз говорит «сейчас + 10 с»), и полоса считает до конца отрезка: он стоит на месте, "
+     "qwen4 отвечает или ждёт её запрос — её миг едет вместе с часами (контроллер каждый раз говорит «сейчас + 10\u00a0с»), и полоса считает до конца отрезка: он стоит на месте, "
      "и карта раньше него не уйдёт. negative: отсчёт до мига отвечающей прыгал бы с 0:05 обратно на 0:10 при каждом чтении"),
 
     ("swap_strip_loading_by_the_last_start", '',
@@ -347,8 +347,8 @@ PINS = [
           holders: [], lanes: [{ card: 1, state: "starting", holders: [], next: "c2", since }] });
         return { early: swapSaid(starting(993, 23.7)), late: swapSaid(starting(960, 23.7)), unmeasured: swapSaid(starting(993, null)),
           parts: [starting(993, 23.7), starting(993, null)].map((g) => OnDemandSwap.of(g, g.member("c2")).parts.length) }; })()''',
-     '''{"early": ["load", "Loading on GPU 1 · 0:07 of ≈24 s", [["load", "loading ≈24 s", 29.5]]],
-        "late": ["load", "Loading on GPU 1 · 0:40 of ≈24 s", [["load", "loading ≈24 s", 100]]],
+     '''{"early": ["load", "Loading on GPU 1 · 0:07 of ≈24\u00a0s", [["load", "loading ≈24\u00a0s", 29.5]]],
+        "late": ["load", "Loading on GPU 1 · 0:40 of ≈24\u00a0s", [["load", "loading ≈24\u00a0s", 100]]],
         "unmeasured": ["load", "Loading on GPU 1 · 0:07, the last start was not measured", [["load", "loading: not measured", null]]],
         "parts": [1, 1]}''',
      "#743, решение координатора: загрузка идёт — у полосы одна часть, загрузка qwen3.8, ориентир — её прошлый старт (`expectSeconds`, "
@@ -384,7 +384,7 @@ PINS = [
      '''(() => { const two = (over, waiting) => swapSaid(swapGroup({ cards: [0, 1], other: idle(900), lanes: [laneOf(0, "c1", 990), laneOf(1, "c4", 730)], waiting: { waits: { reason: "no-room", card: over.card }, ...leaves(over.ats, { card: over.card }), ...waiting } }));
         return { gpu1: two({ card: 1, ats: { c4: 1030 } }), gpu0: two({ card: 0, ats: { c1: 1290 } })[1] }; })()''',
      '''{"gpu1": ["slice", "Swap on GPU 1 · not sooner than in 0:30",
-                       [["slice", "gemma on the card 4:30 of 5:00", 90], ["answer", "gemma answers", null], ["load", "loading ≈24 s", null]]],
+                       [["slice", "gemma on the card 4:30 of 5:00", 90], ["answer", "gemma answers", null], ["load", "loading ≈24\u00a0s", null]]],
         "gpu0": "Swap on GPU 0 · not sooner than in 4:50"}''',
      "#743, ревью !1221 (F1), #751: группа на двух картах. Какая освободится раньше, решает контроллер (`place.card`); полоса называет её, модель на ней и её отрезок"),
 
@@ -393,10 +393,10 @@ PINS = [
           swapSaid(swapGroup({ cards: [card], lanes: [laneOf(card, "c1", since)], waiting: { waits: { card, ...waits }, ...leaves({ c1: at }, { card }) } }))[1];
         return [head({ reason: "no-room" }), head({ reason: "no-room" }, 600, 1010), head({ reason: "draining", holder: "c1", since: 995 }),
           head({ reason: "starting", since: 993, expectSeconds: 23.7 }), head({ reason: "starting", since: 993, expectSeconds: null })]; })''',
-     '''[["Swap on GPU 0 · not sooner than in 3:12", "Swap on GPU 0 · after qwen4 answers and 10 s of quiet", "Swap on GPU 0 · after qwen4 answers",
-         "Loading on GPU 0 · 0:07 of ≈24 s", "Loading on GPU 0 · 0:07, the last start was not measured"],
-        ["Swap on GPU 3 · not sooner than in 3:12", "Swap on GPU 3 · after qwen4 answers and 10 s of quiet", "Swap on GPU 3 · after qwen4 answers",
-         "Loading on GPU 3 · 0:07 of ≈24 s", "Loading on GPU 3 · 0:07, the last start was not measured"]]''',
+     '''[["Swap on GPU 0 · not sooner than in 3:12", "Swap on GPU 0 · after qwen4 answers and 10\u00a0s of quiet", "Swap on GPU 0 · after qwen4 answers",
+         "Loading on GPU 0 · 0:07 of ≈24\u00a0s", "Loading on GPU 0 · 0:07, the last start was not measured"],
+        ["Swap on GPU 3 · not sooner than in 3:12", "Swap on GPU 3 · after qwen4 answers and 10\u00a0s of quiet", "Swap on GPU 3 · after qwen4 answers",
+         "Loading on GPU 3 · 0:07 of ≈24\u00a0s", "Loading on GPU 3 · 0:07, the last start was not measured"]]''',
      "#743, ревью !1221 (M3): в словах полосы стоит номер карты из ответа контроллера — GPU 0 и GPU 3, в каждом из пяти её видов"),
 
     ("swap_strip_says_a_name_as_text", '',
@@ -415,23 +415,24 @@ PINS = [
           swapGroup({ waiting: { waits: { reason: "starting", card: 1, since: 993, expectSeconds: 23.7 } }, holders: [] })]
           .map((g) => swapSaid(g)); } finally { await I.setLang("en"); } })()''',
      '''[["slice", "Перестановка на GPU 1 · не раньше чем через 0:12",
-         [["slice", "qwen4 на карте 1:48 из 2:00", 90], ["answer", "ответ qwen4", null], ["load", "загрузка ≈24 с", null]]],
-        ["answer", "Перестановка на GPU 1 · после ответа qwen4 и 10 с тишины",
-         [["slice", "отрезок 5:00 прошёл", 100], ["answer", "ответ qwen4", null], ["load", "загрузка ≈24 с", null]]],
-        ["answer", "Перестановка на GPU 1 · после ответов qwen4, gemma и 10 с тишины",
-         [["slice", "отрезок 5:00 прошёл", 100], ["answer", "ответы qwen4, gemma", null], ["load", "загрузка ≈24 с", null]]],
-        ["load", "Загрузка на GPU 1 · 0:07 из ≈24 с", [["load", "загрузка ≈24 с", 29.5]]]]''',
+         [["slice", "qwen4 на карте 1:48 из 2:00", 90], ["answer", "ответ qwen4", null], ["load", "загрузка ≈24\u00a0с", null]]],
+        ["answer", "Перестановка на GPU 1 · после ответа qwen4 и 10\u00a0с тишины",
+         [["slice", "отрезок 5:00 прошёл", 100], ["answer", "ответ qwen4", null], ["load", "загрузка ≈24\u00a0с", null]]],
+        ["answer", "Перестановка на GPU 1 · после ответов qwen4, gemma и 10\u00a0с тишины",
+         [["slice", "отрезок 5:00 прошёл", 100], ["answer", "ответы qwen4, gemma", null], ["load", "загрузка ≈24\u00a0с", null]]],
+        ["load", "Загрузка на GPU 1 · 0:07 из ≈24\u00a0с", [["load", "загрузка ≈24\u00a0с", 29.5]]]]''',
      "#743, #744: слова полосы по-русски — как в решениях владельца 22.12.2026: «не раньше чем через M:SS», «после ответа qwen4 и 10 с "
      "тишины», без отсчёта. Уходят две — «после ответов», обе по именам (#751)"),
 
     ("swap_strip_cut_words_are_whole_in_the_hover", '',
-     r"""(() => { // Each line the style may cut, as drawn: its hover and the words it shows.
+     r"""(() => { // Each line the style may cut, as drawn: its hover and the words it shows, the unit's no-break space with them.
+        const words = (html) => html.replace(/<[^>]*>/g, " ").replace(/ +/g, " ").trim();
         const lines = (g) => [...OnDemandSwap.of(g, g.member("c2")).html().matchAll(/<(?:div class="pb-swap-head"|span class="pb-swap-part )([^>]*)>(.*?)<\/(?:div|span)>/g)]
-          .map(([, attrs, inner]) => [/ title="([^"]*)"/.exec(attrs)?.[1] ?? null, strip(inner)]);
+          .map(([, attrs, inner]) => [/ title="([^"]*)"/.exec(attrs)?.[1] ?? null, words(inner)]);
         const drawn = [swapGroup({ since: 892, waiting: leaves({ c1: 1192 }) }), swapGroup({ since: 600, waiting: leaves({ c1: 1010 }) }),
           swapGroup({ waiting: { waits: { reason: "starting", card: 1, since: 993, expectSeconds: 23.7 } }, holders: [] })].map(lines);
-        return [drawn.map((rows) => rows.length), drawn.flat().filter(([hover, words]) => hover !== words), drawn[1][0]]; })()""",
-     '[[4, 4, 2], [], ["Swap on GPU 1 · after qwen4 answers and 10 s of quiet", "Swap on GPU 1 · after qwen4 answers and 10 s of quiet"]]',
+        return [drawn.map((rows) => rows.length), drawn.flat().filter(([hover, shown]) => hover !== shown), drawn[1][0]]; })()""",
+     '[[4, 4, 2], [], ["Swap on GPU 1 · after qwen4 answers and 10\u00a0s of quiet", "Swap on GPU 1 · after qwen4 answers and 10\u00a0s of quiet"]]',
      "#743, #744: в узкой панели длинное имя модели съедает конец строки, а там пауза «и 10 с тишины». Строка полосы и каждая её часть "
      "говорят свои слова целиком во всплывающей подсказке, в каждом виде полосы"),
 
@@ -721,7 +722,7 @@ PINS = [
           lacks: langs.map((code) => said(code, "modelDiskNoRoom", { need: 60, free: 31, reserve: 20, missing: 29 }).match(/[^.。]*[.。]$/)[0].trim()),
           holders: langs.map((code) => said(code, "machineHolders", { count: 2 })),
           page: t("onDemandReading") }; })()''',
-     '''{"count": 202, "missing": [], "mismatched": [],
+     '''{"count": 199, "missing": [], "mismatched": [],
         "machine": {"modelDiskNoRoom": "free,missing,need,reserve", "modelLibrarySilent": "", "modelFileNotInLibrary": "file", "modelFolderNotListed": "file",
           "modelFileNotOurs": "file", "modelFileAndFolder": "file", "modelFolderMoving": ""},
         "requests": [["0 requests", "1 request", "3 requests"], ["0 запросов", "1 запрос", "3 запроса"],

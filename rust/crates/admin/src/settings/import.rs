@@ -122,7 +122,8 @@ impl<'app> SettingsBundle<'app> {
             return Err(AppError::new("not a settings file"));
         }
         if Coerce::text(bundle.get("kind")) != Self::KIND {
-            return Err(AppError::new("this file is not a Lama Caravan settings export"));
+            return Err(AppError::new("this file is not a Lama Caravan settings export")
+                .said("settingsForeignFile", [] as [(&str, &str); 0]));
         }
         if bundle.get("format").and_then(Value::as_i64) != Some(Self::FORMAT) {
             let said = rules::PyRepr::of_value(bundle.get("format").unwrap_or(&Value::Null));

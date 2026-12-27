@@ -2,9 +2,9 @@
 """Value snapshot: a quality band of a quant has one colour, and every place that draws a band takes it from there
 (issue #210, the owner: «шкала качества» — на /quants и на экране выбора кванта).
 
-Three places draw the same five bands: the chip beside a quant's card (machine.css, issue #73), the word of the
-Band column of /quants (quants.css), and the bars of the launch's quant step with the lines under them (launch-quant.css, issue #749; an
-axis of dots before it, issue #268).
+Two places draw the same five bands: the word of the Band column of /quants (quants.css), and the bars of the launch's quant step with the
+lines under them (launch-quant.css, issue #749; an axis of dots before it, issue #268). The third, the chip of a cell's window (machine.css,
+issue #73), went with its card (#772).
 Before the issue each of them kept its own words and its own colour for a band: the chip's tone stood in machine.css,
 and a scale drawn today would have repeated it a second time and a third — three places where «near-lossless» could
 start meaning a different colour. So the tone's name is QuantName's (one reading, JS), the colour is a token of
@@ -16,8 +16,8 @@ word in the table's own column is what wears the colour now.
 
 Pinned by value, each claim with a named negative:
   - the five tokens exist in ui.css, each a colour of the theme's own language;
-  - each of the three sheets has, for every place it draws a band, one rule per band, and that rule sets nothing but the band's variable to its token;
-  - no band's rule in any of them colours itself from a state token again — the chip's old `var(--ui-good)` is gone;
+  - each of the two sheets has, for every place it draws a band, one rule per band, and that rule sets nothing but the band's variable to its token;
+  - no band's rule in any of them colours itself from a state token again, as the chip did with `var(--ui-good)`;
   - a bar and a grade's line have no colour of a band while their name is not a graded one; the line under the bars of a grade is drawn in the
     grade's colour; the frame of the picked bar (`is-on`) is a ring of its own and shifts nothing;
   - the row scrolls inside its room and never widens the page: nothing it stands in is held at its content's width, and its viewport scrolls
@@ -42,15 +42,14 @@ from _css_rules import CssRules  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 CSS = ROOT / "static" / "css"
-SHEETS = ("ui.css", "machine.css", "quants.css", "launch-path.css", "launch-quant.css")
+SHEETS = ("ui.css", "quants.css", "launch-path.css", "launch-quant.css")
 BANDS = ("low", "mid", "high", "top", "ref")
 #: What a band's rule may set, per sheet: the variable the band's colour goes into.
-HOMES = {"machine.css": "--quant-tone", "quants.css": "--band", "launch-quant.css": "--band"}
+HOMES = {"quants.css": "--band", "launch-quant.css": "--band"}
 #: Where a sheet draws a band. /quants draws it twice — the word of the Band column and the note under the
 #: table that says what that word means — and both wear the same token, so the sentence and the column cannot
 #: be read as two different bands (issue #274).
-SELECTORS = {"machine.css": [".machine-quant-chip.is-{}"],
-             "quants.css": [".quants-band.is-{}", ".quants-band-note.is-{}"],
+SELECTORS = {"quants.css": [".quants-band.is-{}", ".quants-band-note.is-{}"],
              "launch-quant.css": [".launch-quant-band.is-{}", ".launch-quant-bar.is-{}", ".launch-quant-dot.is-{}"]}
 #: A colour a band's rule may not name any more: the state token it used to take directly.
 OWN_COLOURS = ("var(--ui-busy)", "var(--ui-good)", "var(--ui-act)", "var(--ui-build-quant)")
@@ -160,7 +159,7 @@ def phone_problems(launch_css):
 def main():
     sheets = {name: (CSS / name).read_text(encoding="utf-8") for name in SHEETS}
     real = problems(sheets)
-    check(real == [], "one band, one colour, in all the drawings: a card's chip, the Band column's word of /quants, a bar of the launch and the line under it"
+    check(real == [], "one band, one colour, in all the drawings: the Band column's word of /quants, a bar of the launch and the line under it"
           + (f" — {'; '.join(real)}" if real else ""))
 
     phone = phone_problems(sheets["launch-path.css"])
@@ -182,14 +181,14 @@ def main():
           "negative: an opaque memory label hides the bars")
     check(named("launch-quant.css", ".launch-quant-legend[data-t-state] { order: 1;", ".launch-quant-legend[data-t-state] { display: none;", "size legend"),
           "negative: the phone loses the size legend")
-    check(named("machine.css", ".machine-quant-chip.is-top { --quant-tone: var(--ui-band-top); }",
-                ".machine-quant-chip.is-top { --quant-tone: var(--ui-good); }", "colours a band by itself"),
-          "negative: the chip takes a band's colour for itself again, as before — named")
+    check(named("quants.css", ".quants-band.is-top { --band: var(--ui-band-top); }",
+                ".quants-band.is-top { --band: var(--ui-good); }", "colours a band by itself"),
+          "negative: the Band column's word takes a band's colour for itself, as the chip did — named")
     check(named("ui.css", "  --ui-band-high: var(--ui-good);\n", "\n", "no --ui-band-high token"),
           "negative: a band has no token of its own, so every drawing would invent a colour — named")
     check(named("quants.css", ".quants-band.is-high { --band: var(--ui-band-high); }",
                 ".quants-band.is-high { --band: var(--ui-good); }", "does not say only --band"),
-          "negative: the Band column's word colours itself — the column and the card's chip would drift apart — named")
+          "negative: the Band column's word colours itself — the column and the launch's bars would drift apart — named")
     check(named("quants.css", ".quants-band-note.is-high { --band: var(--ui-band-high); }",
                 ".quants-band-note.is-high { --band: var(--ui-good); }", "does not say only --band"),
           "negative: the note under the table colours a band for itself — its sentence and the column beside it would mean two colours — named")

@@ -35,10 +35,12 @@ export class PoolDock {
 
   /** The whole panel. `reader` — {aim, pinned, name, subHtml, route, detailsHtml} of what is pointed at, or null; `bare` — the page has neither a machine
    *  nor an account; `silence` — that the controller does not answer (`oldHtml`). What the panel says of a card takes the pointer and the keyboard only
-   *  while the card is pinned: else it is `inert`. */
+   *  while the card is pinned: else it is `inert`. On a phone the card scrolls as one (pool-board.css): a drawing of the page leaves it where it was
+   *  (`data-pb-scroll`), and another card, another element by its id, begins at its top. */
   html(reader, bare, silence = null) {
+    const id = reader && escapeHtml(`${reader.aim.kind}:${reader.aim.id}`), card = reader ? ` data-t-id="${id}" data-pb-scroll="dock-card"` : "";
     return `<aside class="pb-dock" data-pb-dock data-pb-live="${PoolDock.LIVE}" data-t="pb-dock" data-t-state="${reader ? reader.aim.kind : "empty"}">${PoolDock.oldHtml(silence)}`
-      + `<div class="pb-dock-in" data-t="pb-dock-in"${reader?.pinned ? "" : " inert"}>${reader ? PoolDock.cardHtml(reader) : PoolDock.emptyHtml(bare, !!silence)}</div></aside>`;
+      + `<div class="pb-dock-in" data-t="pb-dock-in"${card}${reader?.pinned ? "" : " inert"}>${reader ? PoolDock.cardHtml(reader, id) : PoolDock.emptyHtml(bare, !!silence)}</div></aside>`;
   }
 
   /** A line over all the panel says, while the controller does not answer: `silence` — {since, now}, its moments, seconds; null — it answers. What stands on
@@ -51,8 +53,8 @@ export class PoolDock {
 
   /** The parts carry the card's id: of another card they are other elements, and what was typed for one is not left in a field of the next. A level of the
    *  route with no names says so (—): a pool no client called is not a blank. */
-  static cardHtml({ aim, name, subHtml, route, pinned, detailsHtml }) {
-    const id = escapeHtml(`${aim.kind}:${aim.id}`), said = escapeHtml(name);
+  static cardHtml({ name, subHtml, route, pinned, detailsHtml }, id) {
+    const said = escapeHtml(name);
     const line = ({ label, names }) => { const words = escapeHtml(names.join(", ")), what = escapeHtml(label); return `<div><dt title="${what}">${what}</dt><dd title="${words}">${words || "—"}</dd></div>`; };
     return `<div class="pb-dock-id" data-t="pb-dock-id" data-t-id="${id}"><b class="pb-dock-name" title="${said}">${said}</b><span class="pb-dock-sub">${subHtml}</span>`
       + `<dl class="pb-route" data-t="pb-route">${route.map(line).join("")}</dl>`

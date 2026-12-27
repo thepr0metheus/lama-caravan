@@ -48,9 +48,9 @@ export class SettingsRun {
 
   /** The dictionary's key of the line under the settings of assembly `key`: saved here, and whether that waits for a restart. "" is no line: nothing was
    *  saved here since its launch. */
-  static line(key) {
+  static line(key, dismiss) {
     const server = boardCell(key);
-    return server ? SettingsRun.of(server).run.line(SettingsRun.PLACE) : "";
+    return server ? SettingsRun.of(server).run.line(SettingsRun.PLACE, dismiss) : "";
   }
 
   /** Settings in one string. An empty field, or an empty list of the train's places, is no field, and the order says nothing. The role words are the

@@ -12,7 +12,9 @@ impl AgentAccess {
             let row = doc.changing_account(id, revision)?;
             let fields = row.as_object_mut().ok_or_else(Self::unavailable)?;
             if fields.remove("credential").is_none() {
-                return Err(AppError::with_status("agent account has no token", 409));
+                return Err(
+                    AppError::with_status("agent account has no token", 409).said("agentAccountNoToken", [] as [(&str, &str); 0])
+                );
             }
             row["revokedAt"] = json!(now);
             let account = Self::account(row, now);

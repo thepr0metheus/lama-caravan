@@ -101,8 +101,6 @@ impl<'app> CellOps<'app> {
         if host_id.is_empty() {
             return Err(AppError::with_status(format!("cell {id} has no machine"), 500));
         }
-        // An assembly of an on-demand group starts on the card its group put it on (issue #317).
-        let slot = OnDemandGroups::of(self.app).placed_slot(&id, &slot);
         Ok((id, host_id, slot))
     }
 
@@ -279,7 +277,9 @@ impl<'app> CellOps<'app> {
         // registered. A restart during an engine move already owns the turn.
         let manual = (by_hand && matches!(action.as_str(), "start" | "restart")).then(|| self.app.engine_moves.for_cell(&id));
         let _turn = manual.as_ref().map(|lock| lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
-        let (id, host_id, slot) = self.slot_by_id(id)?;
+        let (id, host_id, saved) = self.slot_by_id(id)?;
+        // A group may put this launch on another card. A restart compares the saved build on both sides.
+        let slot = OnDemandGroups::of(self.app).placed_slot(&id, &saved);
         ServerCells::refuse_controller_host(&host_id)?;
         // Whoever presses it wants the build as it is saved, or none of it: a check of it is over (#778), once nothing refuses the press.
         let check_over = || by_hand.then(|| self.app.on_demand.wishes.over(&id, "hand"));
@@ -318,7 +318,7 @@ impl<'app> CellOps<'app> {
         check_over();
         // The run of a check is none of the build's: a person's start takes its place, where the machine would say that the cell runs already.
         let again = action == "restart" || (by_hand && VariantRun::kept(&slot).is_some());
-        match self.launch((&host_id, &id), (&start_body, other), &slot, again)? {
+        match self.launch((&host_id, &id), (&start_body, other), (&slot, &saved), again)? {
             Launch::Asked(started) => Ok(PeakWarning::beside(answered(started), peak)),
             Launch::StillRuns(refusal) => Ok(answered(refusal)),
         }

@@ -8,8 +8,8 @@
  * The choice is kept in this browser (river-prefs.js), so the brook is there, or not, on every
  * page alike.
  *
- * Words come from the shared dictionary through i18n-data.js, not i18n.js: /hf does not load the
- * shared i18n module (it keeps its own table), and i18n.js would bring half of the board with it.
+ * Words come from the shared dictionary through i18n-data.js, not i18n.js: the switch needs a few
+ * words of it, and i18n.js would bring half of the board with them.
  */
 import { CaravanIcon } from "./caravan-icons.js";
 import { RiverPrefs } from "./river-prefs.js";

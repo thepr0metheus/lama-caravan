@@ -1,6 +1,7 @@
 // The controller owns the list, its order and the effects on pools. Only indices are written to the controls.
 import { appConfirm } from "./dialogs.js";
 import { t } from "./i18n.js";
+import { IsolatedWords } from "./isolated-words.js";
 import { api, escapeHtml } from "./utils.js";
 
 export class PoolQuestion {
@@ -81,15 +82,16 @@ export class PoolQuestion {
     const filled = new Set(this.models.flatMap((m, i) => answers[i].target ? m.enabledPools : []));
     const empty = [...new Set(this.models.flatMap(m => m.empty))].filter(name => !filled.has(name));
     const hint = this.consequence(answers);
-    const warning = empty.length ? t("poolLeft", { n: empty.length, names: empty.join(", ") }) : "";
+    const warning = empty.length ? IsolatedWords.text("poolLeft", { names: empty.map(name => t("poolNamed", { name })) }, { n: empty.length }) : "";
     this.dialog.querySelector(".pool-consequence").textContent = [hint, warning].filter(Boolean).join(" ");
   }
 
   consequence(answers) {
     if (this.action === "remove") return t("poolCutHint", { n: this.models.reduce((n, model) => n + model.rows, 0) });
     if (this.models.length > 1) {
-      return [answers.some(a => a.target) && t("poolReplaceManyHint"),
-        answers.some(a => !a.target) && t("poolRememberMany")].filter(Boolean).join(" ");
+      const kept = answers.filter(a => !a.target).length;
+      if (kept && kept < answers.length) return t("poolMixedHint", { later: t("poolLater") });
+      return t(kept ? "poolRememberMany" : "poolReplaceManyHint");
     }
     if (!answers[0].target) return t("poolRememberHint");
     const model = this.models[0], n = model.pools.length;

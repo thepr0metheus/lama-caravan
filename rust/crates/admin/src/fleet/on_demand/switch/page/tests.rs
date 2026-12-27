@@ -1943,6 +1943,14 @@ impl Page {
         Self::soon("return resolved", || page.progress()["cards"].is_null());
         page.seconds(5);
         assert_eq!(page.hands(), [format!("start {LONE}")], "{case}");
+        // Seats::return_to asks for the saved build again. Only subsequent edits should require a restart.
+        let app = &page.stand.app;
+        let fields = crate::domain::assembly::AssemblyFields::read(&app.runners).unwrap();
+        let mut resident = app.admin.read(|doc| Topology::slots_in(doc).unwrap()[LONE].clone());
+        let pending = |slot: &Value| crate::fleet::server_cells::RunEngine::restart_pending(slot, &fields);
+        assert_eq!(pending(&resident), Some(false), "{case}");
+        resident["config"]["MEMORY_CEILING_GB"] = json!("17");
+        assert_eq!(pending(&resident), Some(true), "{case}");
     }
 }
 

@@ -106,11 +106,9 @@ impl AgentDocument {
     }
 
     fn changing_account(&mut self, id: &str, revision: u64) -> Result<&mut Value, AppError> {
-        let account = self
-            .accounts
-            .iter_mut()
-            .find(|row| row["id"] == id)
-            .ok_or_else(|| AppError::with_status("agent account not found", 404))?;
+        let account = self.accounts.iter_mut().find(|row| row["id"] == id).ok_or_else(|| {
+            AppError::with_status("agent account not found", 404).said("agentAccountGone", [] as [(&str, &str); 0])
+        })?;
         if account["revision"] != revision {
             return Err(AppError::with_status("agent account changed: read the current revision", 409));
         }

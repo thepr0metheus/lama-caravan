@@ -5546,7 +5546,7 @@ PINS += [
      _DETAIL + ' const at = (extra, settle) => { board([mk(extra)]); return norm(ServerDetail.rows("c22001", settle)[0].html).replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim(); };',
      '[at({ phase: "stopped" }), at({ phase: "running", gpuIndexes: [0], gpuMem: { 0: 10240 }, service: "caravan-c22001", pid: 41 }), at({ phase: "running" }), at({ phase: "stopped" }, { motion: "start" }),'
      ' at({ phase: "stopped" }, { deleting: true })]',
-     json.dumps([_en("cwStateStopped"), _en("cwStateRunning") + " GPU0 10.0/24G caravan-c22001 · PID 41", _en("cwStateRunning") + " CPU", _en("cwStateStarting"), _en("cwStateDeleting")]),
+     json.dumps([_en("pathPhaseStopped"), _en("pathPhaseRunning") + " GPU0 10.0/24G caravan-c22001 · PID 41", _en("pathPhaseRunning") + " CPU", _en("pathPhaseStarting"), _en("cwStateDeleting")]),
      "«Состояние» в подробностях сборки — словами: стоит; работает, сколько держит на карте из её объёма, служба и номер процесса; без карты — CPU; запускают и "
      "удаляют — так и сказано, хотя доска ещё говорит «стоит»"),
     ("server_detail_says_why_it_fell",
@@ -5562,7 +5562,7 @@ PINS += [
          " ".join([_en("pathPhaseError"), _en("llamaErrOOM"), _en("onDemandStartAfterFall").replace("{cell}", "c1").replace("{group}", "g1"), "CUDA error: out of memory &lt;24G&gt;"]),
          " ".join([_en("pathPhaseError"), _en("llamaErrOOM"), "package &lt;rejected&gt;", "CUDA error: out of memory &lt;24G&gt;"]),
          " ".join([_en("pathPhaseError"), _en("llamaErrKvCache"), "CUDA error: out of memory &lt;24G&gt;"]), [" ".join([_en("pathPhaseError"), _en("llamaErrUnknown")]), False],
-         [_en("cwStateStopped"), _en("cwStateRunning") + " CPU", _en("cwStateStarting"), _en("cwStateDeleting")]]),
+         [_en("pathPhaseStopped"), _en("pathPhaseRunning") + " CPU", _en("pathPhaseStarting"), _en("cwStateDeleting")]]),
      "упавшая сборка говорит в «Состоянии», отчего она упала: причину словами читателя (их даёт CellError, и строку лога, которая называет её точнее, он читает тоже), и слова самой машины "
      "без разметки. Группа не дала машине поднять модель — сказано и это; отказ без ключа — словами контроллера. Причины в логе нет — так и сказано. "
      "negative: стоит, работает, запускают, удаляют — о прошлом падении ни слова"),

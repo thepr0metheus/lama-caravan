@@ -581,7 +581,7 @@ PINS = [
           strip: [strip.getAttribute("data-t"), strip.getAttribute("data-t-state"), strip.getAttribute("aria-label")],
           line: [line.tag, line.getAttribute("data-t")], nobodys: talkOf({ mine: { goes: { card: 1, reason: "on" } } }, { running: true }).html() }; })()''',
      '''{"busy": ["div", "cell-chat-over", "busy", ["strong", "span"], null], "held": ["div", "cell-chat-over", "held", ["strong", "span"], null],
-        "strip": ["pb-swap", "answer", "Swap on GPU 1 \\u00b7 after Qwen4-35B-A3B-Basalt answers and 10 s of quiet"], "line": ["p", "cell-chat-why"], "nobodys": ""}''',
+        "strip": ["pb-swap", "answer", "Swap on GPU 1 \\u00b7 after Qwen4-35B-A3B-Basalt answers and 10\u00a0s of quiet"], "line": ["p", "cell-chat-why"], "nobodys": ""}''',
      "слова над полем — один блок с состоянием в `data-t-state`, без `role`: он меняется сам, и диктор его не перебивает. Полоса — `pb-swap` «Маршрутизации»"),
 
     ("names_are_written_as_text", "",

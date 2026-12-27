@@ -30,6 +30,7 @@ use crate::models::model_list::ModelList;
 use crate::models::watch::ModelWatch;
 use crate::monitoring::MachineState;
 use crate::paths::CONTROLLER_HOST_ID;
+use crate::store::base::Document;
 use crate::store::topology::Topology;
 use os::Host;
 use rules::{AliasRole, Coerce};
@@ -204,6 +205,34 @@ impl<'app> TopologyServer<'app> {
         }
     }
 
+    fn project_slots(&self, doc: &Document, slots: &mut Map<String, Value>) -> BTreeMap<String, Value> {
+        // Compare the stored build before the engine projects its values into display-only fields.
+        let running = Topology::hosts_in(doc)
+            .into_iter()
+            .flat_map(|hosts| hosts.values())
+            .flat_map(AssemblyRuns::nodes)
+            .filter(|(_, node)| AssemblyRuns::up(node))
+            .map(|(cell, _)| cell)
+            .collect::<std::collections::BTreeSet<_>>();
+        let fields =
+            (!running.is_empty()).then(|| crate::domain::assembly::AssemblyFields::read(&self.app.runners).ok()).flatten();
+        let mut lines = BTreeMap::new();
+        for (cell, slot) in slots {
+            if running.contains(cell)
+                && let Some(pending) = fields.as_ref().and_then(|fields| RunEngine::restart_pending(slot, fields))
+            {
+                Coerce::put(slot, "restartPending", json!(pending));
+            }
+            if slot.get("engineId").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
+                if let Some(line) = SavedLine::of(self.app, doc, slot) {
+                    lines.insert(cell.clone(), line.form());
+                }
+                Coerce::put(slot, "config", Value::Object(EngineIds::slot_config(doc, &self.app.runners, slot).into_map()));
+            }
+        }
+        lines
+    }
+
     /// The cells the machines report, then the ones only the board keeps. A kept build on an engine ID with its own line (#721) says the
     /// line as the build window reads it (`ownLine`, `OwnLine::form`): whether its start is refused now and why, at every reading — the
     /// board withholds such a start and says why (the review of !1202, finding 4). The last refused start stays `startRefusal`, history.
@@ -214,15 +243,7 @@ impl<'app> TopologyServer<'app> {
                 let mut topology = Topology::of(doc);
                 (topology.hosts().clone(), topology.slots().clone())
             };
-            let mut lines = BTreeMap::new();
-            for (cell, slot) in &mut slots {
-                if slot.get("engineId").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
-                    if let Some(line) = SavedLine::of(self.app, doc, slot) {
-                        lines.insert(cell.clone(), line.form());
-                    }
-                    Coerce::put(slot, "config", Value::Object(EngineIds::slot_config(doc, &self.app.runners, slot).into_map()));
-                }
-            }
+            let lines = self.project_slots(doc, &mut slots);
             (hosts, slots, lines, StartCards::read(self.app, doc), DeletedRuns::without_a_row(self.app, doc))
         });
         let models_dir = self.app.models_dir_of(config);
@@ -245,7 +266,9 @@ impl<'app> TopologyServer<'app> {
             for node in &Self::nodes_of(client) {
                 if let Some(row) = Self::live_row_of(client, node, &slots).filter(|row| !gone.contains(&row.cell)) {
                     live_cells.push(row.cell.clone());
-                    let (said, silent) = self.live_row(&row, &reading);
+                    let (mut said, silent) = self.live_row(&row, &reading);
+                    let pending = row.slot.filter(|_| AssemblyRuns::up(node)).and_then(|slot| slot.get("restartPending"));
+                    Coerce::put(&mut said, "restartPending", json!(pending));
                     servers.push(said);
                     if silent {
                         unsaid.push(format!("{} {}", row.cell, Coerce::str_of(node.get("pid"))));

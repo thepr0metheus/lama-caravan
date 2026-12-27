@@ -704,7 +704,8 @@ MEASURE_PROBE = r'''
     "pathCellUnsaid", "machineBuildCacheCopyShort"];
   const fill = (text) => text.replace("{where}", "GPU 0 · GPU 1").replace("{n}", "2");
   const state = document.querySelector(".launch-path-switch.is-power .launch-safety-state");
-  const strong = document.querySelector(".launch-path-node strong");
+  // The quant's value or the place's: the names of the model and of the engine keep to one line whatever they say (issues #747, #748).
+  const strong = document.querySelector(".launch-path-node strong:not(.launch-path-line)");
   const lines = (el, text) => {
     const probe = el.cloneNode(false);
     probe.textContent = text;
@@ -749,13 +750,15 @@ class PathWords:
     the switch's line naming the engine ID in the six languages) was measured so too, by MEASURE_PROBE as it is over the CSS of index.html in its
     order in headless Chrome: the words before it repeated every maximum below, and the words after it left them as they were. «trust the model's
     code first» (issue #703) was measured by MEASURE_PROBE on the stand's own page in headless Chrome at 1389 × 868: the two widths were 132 px and
-    184 px, every maximum below came out again, and the new word takes two lines at most (one in Chinese and in Arabic)."""
+    184 px, every maximum below came out again, and the new word takes two lines at most (one in Chinese and in Arabic). «Kopie auf der Maschine»
+    (issue #772: German calls a machine by one word) was measured the same way: two lines, as the word before it took, and every maximum of the
+    tables before it came out again. The probe takes a value that wraps: the names of the model and of the engine keep to one line since #747 and #748."""
     KEYS = ["launchSafetyMissing", "launchLockReady", "launchSafetyFixed", "launchSafetyFrozenFirst", "launchSafetyPickPlace", "launchSafetyReadOnly",
             "launchSafetyNoRoom", "launchPowerReady", "launchPowerFailed", "launchPowerStarting", "launchPowerRunning", "launchPowerBroken",
             "launchPowerStopping", "launchPowerCannot", "launchPowerUnknown", "launchPowerRetry", "launchRetryTry", "launchTrustFirst",
             "pathModelNone", "pathPlaceAfterLock", "pathPlaceDrag", "pathPlaceTooSmall",
             "machineBuildNoParams", "pathCellUnsaid", "machineBuildCacheCopyShort"]
-    MEASURED = {"en": (2, 1, "01590276cdf73a35"), "ru": (2, 1, "887376735a311e95"), "de": (2, 2, "73384bd22f7cbf7e"),
+    MEASURED = {"en": (2, 1, "01590276cdf73a35"), "ru": (2, 1, "887376735a311e95"), "de": (2, 2, "0d7b6fbb0ad5b07f"),
                 "es": (2, 1, "c9a65f0aacb94cf0"), "zh": (1, 1, "97b7064366876459"), "ar": (2, 1, "5aebd6e7e207d4b2")}
 
     @classmethod

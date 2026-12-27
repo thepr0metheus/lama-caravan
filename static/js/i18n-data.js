@@ -306,7 +306,7 @@ export class Dating {
 /** One string in language `code`: its own, else English, else the key itself. Its counts are
  *  written first, by the rules of the language the string is in (Counting); then its {name}
  *  placeholders are filled from `vars` — every one of them: a placeholder may legitimately
- *  appear twice in one string (topologyCloudModelChangeWarn uses {to} in both clauses).
+ *  appear twice in one string (scoutFindNone names {port} in both sentences).
  *  The one rule for every page: t() (i18n.js) and the brook's switch (river.js) both ask here. */
 export function translate(code, key, vars = {}, rich = false) {
   const own = messages[code]?.[key];

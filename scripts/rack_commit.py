@@ -26,7 +26,7 @@ class RackCommit:
     """One window of the machine's page. `run` takes a case by its name; `cases` says at which windows each is worth a run."""
 
     cases = {"running": (1432, 1024, 393), "stopped": (1432,), "starting": (1432, 393), "fresh": (1432, 393), "refused": (1432, 393), "typed": (1432, 393), "unplaced": (1432, 393), "unplanned": (1432,),
-             "stale": (1432,), "drag": (1432, 393), "keyboard": (1432,), "touch": (393,), "process": (1432,), "race": (1432,), "another": (1432, 393), "elsewhere": (1432, 393), "inside": (1432, 393), "typing": (1432, 393), "tongues": (1432, 1024, 393),
+             "stale": (1432,), "drag": (1432, 393), "keyboard": (1432,), "recalculation": (1432,), "touch": (393,), "process": (1432,), "race": (1432,), "another": (1432, 393), "elsewhere": (1432, 393), "inside": (1432, 393), "typing": (1432, 393), "tongues": (1432, 1024, 393),
              "steps": (1432,), "taps": (393,), "bounds": (1432, 393)}
     languages = ("ru", "en", "de", "es", "zh", "ar")
     less, more = '[data-train-adjust="wave0/-1"]', '[data-train-adjust="wave0/1"]'
@@ -97,7 +97,7 @@ class RackCommit:
         const side=panel().querySelector(".train-commit > div"), left=panel().querySelector(".train-commit > span");
         const buttons=[...panel().querySelectorAll(".train-commit button")].filter(shown);
         const words=[...(side?.querySelectorAll("p,span") || [])].filter(el=>shown(el) && !el.children.length && !el.closest("button")).map(el=>flat(el.innerText)).filter(Boolean);
-        return {words,buttons:buttons.map(el=>[flat(el.innerText),!el.disabled]),left:left?flat(left.innerText):"",
+        return {words,buttons:buttons.map(el=>[flat(el.innerText),!el.disabled && el.ariaDisabled!=="true"]),left:left?flat(left.innerText):"",
           number:(field=>field&&(field.value||field.placeholder))(panel().querySelector('[data-train-value="wave0"]')),
           alert:[...panel().querySelectorAll('[role="alert"]')].filter(shown).map(el=>flat(el.innerText)),
           focus:document.activeElement===document.body?"body":document.activeElement.closest("[data-machine-train]")?"panel":document.activeElement.className};
@@ -708,6 +708,36 @@ class RackCommit:
         self.sees("taken up again and let go with Escape", left=HELP)
         self.c.eval("box.next();box.held=false")
         self.sees("the answer nobody waits for", left=HELP)
+
+    def recalculation(self):
+        """A new memory report leaves Apply under the keyboard, unless the person moved on."""
+        self.start(True)
+        self.c.eval("box.pick('c1')")
+        self.click(self.less)
+        self.c.eval("document.querySelector('[data-train-action=cancel]').focus()")
+        self.c.key("Tab", 9)
+        focused = "document.activeElement.dataset.trainAction"
+        assert self.c.eval(focused) == "save"
+        self.c.eval("box.held=true;box.poll();box.settled()")
+        self.sees("checking memory", [WEIGHING, RESTART], WAITS)
+        assert self.c.eval(focused) == "save", "Apply lost focus during recalculation"
+        self.enter()
+        self.press(APPLY)
+        assert self.c.eval("!box.writes.length && !box.board")
+        self.c.eval("box.next()")
+        assert self.c.eval(focused) == "save" and self.c.eval("!box.writes.length && !box.board")
+        self.c.eval("box.poll();box.settled()")
+        self.c.key("Tab", 9)
+        assert self.c.eval("window.chosen=document.activeElement;chosen.dataset.trainAction!=='save'")
+        self.c.eval("box.held=false;box.next()")
+        assert self.c.eval("chosen===document.activeElement")
+        self.c.eval("document.querySelector('[data-train-action=cancel]').focus()")
+        self.c.key("Tab", 9)
+        self.c.eval("box.poll();box.settled()")
+        assert self.c.eval(focused) == "save"
+        self.rack.screenshot("apply-after-refresh")
+        self.enter()
+        assert self.c.eval("box.writes.map(body=>body.values.wave0.value)") == ["29"]
 
     def keyboard(self):
         """The button goes and the keyboard stays in the panel, on nothing that opens a hint; the new line is said by an element that was there."""

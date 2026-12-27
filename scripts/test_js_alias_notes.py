@@ -140,7 +140,7 @@ const count=(html,needle)=>(html.match(needle)||[]).length;
 }
 {
   const e=editor('u-ctx'), html=e.html();
-  assert.ok(html.includes('data-t="alias-values-hints"')&&html.includes(say('paramsHintsHead')),'a number: the block «Hints for the build form»');
+  assert.ok(html.includes('data-t="alias-values-hints"')&&html.includes(say('paramsHintsHead')),'a number: the block «Hints for the assembly form»');
   assert.equal(count(html,/data-alias-notes-field="hint"/g),2);assert.ok(html.includes('value="8192"')&&html.includes('value="enough for chat"'));
   assert.ok(html.indexOf('data-t="alias-values-hints"')<html.indexOf('data-t="alias-commands"'),'the block stands above the tabs of the engine IDs (the notes are the alias\'s, not the tab\'s)');
   assert.ok(html.includes('data-alias-notes-act="hint-add"')&&count(html,/data-alias-notes-act="hint-remove"/g)===2);

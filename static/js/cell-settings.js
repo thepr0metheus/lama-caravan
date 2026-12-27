@@ -874,10 +874,10 @@ export class CellSettings {
   /** The tab's foot of build `key` (settings-bar.js): what is not applied, Discard and Apply — `running`: the build keeps the settings it
    *  started with until it restarts, and the foot says so —; else what was saved here (settings-run.js). A value nobody takes is said here too, and shuts
    *  «Apply»: its row may be scrolled away. It is named, unless it is of the one change the bar has just named. */
-  footHtml(key, { running = false } = {}) {
+  footHtml(key, { running = false, doc = globalThis.document } = {}) {
     const names = this.holds(key) ? this.changedNames(key) : [], refused = names.length ? this.refused()[0] : null;
     const why = refused ? SettingsBar.reason(refused, names.length) : "";
-    return SettingsBar.html(key, names, { running, busy: this.busy, saving: this.saving, why }) || SettingsBar.savedHtml(key, SettingsRun.line(key));
+    return SettingsBar.html(key, names, { running, busy: this.busy, saving: this.saving, why }) || SettingsBar.savedHtml(key, SettingsRun.line(key, () => SettingsBar.dismiss(doc, key)));
   }
 
   /** What somebody else saved of the build the form holds — another tab, an agent, this page's own train — comes into the tab (`told`), by the board's row as
@@ -893,7 +893,7 @@ export class CellSettings {
     SettingsRun.follow();
     this.catchUp(doc);
     const slot = doc?.querySelector?.("[data-cell-window-foot]");
-    if (slot) SettingsBar.follow(doc, slot, this.footHtml(slot.dataset.cellWindowFoot, { running: slot.dataset.running === "1" }));
+    if (slot) SettingsBar.follow(doc, slot, this.footHtml(slot.dataset.cellWindowFoot, { doc, running: slot.dataset.running === "1" }));
   }
 
   /** Redraw the values and their pending changes without replacing chat or log content — and never the host of the editor. */
@@ -982,7 +982,7 @@ export class CellSettings {
   paintFoot(doc, key = this.key) {
     if (!key) return;
     const slot = doc?.querySelector?.(`[data-cell-window-foot="${CellSettings.css(key)}"]`);
-    if (slot) SettingsBar.paint(doc, slot, this.footHtml(key, { running: slot.dataset?.running === "1" }));
+    if (slot) SettingsBar.paint(doc, slot, this.footHtml(key, { doc, running: slot.dataset?.running === "1" }));
   }
 
   /** The launch command of build `key` asked of the controller, where the build is not the one it was asked for last: what «Apply» would save of the one the

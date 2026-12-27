@@ -12,7 +12,6 @@ use crate::cells::table::Cell;
 use crate::commands::Commands;
 use crate::config::ScoutConfig;
 use crate::errors::AppError;
-use crate::heartbeat::Heartbeat;
 use crate::http_client::HttpClient;
 use crate::log::Log;
 use net::Sha256;
@@ -240,6 +239,8 @@ pub struct OwnUpdate {
 impl OwnUpdate {
     /// How often the release in place looks whether the process may end.
     pub const TURN: Duration = Duration::from_millis(250);
+    /// The phases of a cell on its way up: a restart of the scout would cut a copy in progress.
+    const STARTING_PHASES: [&'static str; 4] = ["resolving", "downloading", "loading", "warming"];
 
     /// The door of the running program.
     pub fn new(http: Arc<HttpClient>, commands: Arc<dyn Commands>, config: Arc<ScoutConfig>, clock: Arc<dyn Clock>) -> Self {
@@ -259,7 +260,7 @@ impl OwnUpdate {
     /// Cells that run outlive it.
     pub fn mid_work(cells: &[Value], jobs: &[(&str, Value)], moving: Option<String>) -> Vec<String> {
         let starting = cells.iter().filter_map(|cell| {
-            let phase = cell.get("phase").and_then(Value::as_str).filter(|phase| Heartbeat::STARTING_PHASES.contains(phase))?;
+            let phase = cell.get("phase").and_then(Value::as_str).filter(|phase| Self::STARTING_PHASES.contains(phase))?;
             let id = cell.get("id").and_then(Value::as_str).unwrap_or("?"); // absent-ok: a view of a cell names it; one that does not is said as `?`
             Some(format!("{} is {phase}", Cell::words(id, cell.get("port").and_then(Value::as_i64))))
         });
@@ -395,7 +396,7 @@ mod tests {
 
     #[test]
     fn a_restart_is_refused_only_for_what_it_would_cut() {
-        for phase in Heartbeat::STARTING_PHASES {
+        for phase in OwnUpdate::STARTING_PHASES {
             assert_eq!(
                 OwnUpdate::mid_work(&[json!({"id": "c22001", "port": 22001, "phase": phase})], &[], None),
                 [format!(":22001 is {phase}")]

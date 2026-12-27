@@ -31,7 +31,7 @@ import { pathToFileURL } from "node:url";
 const load = (name) => import(pathToFileURL(`${process.env.JS_ROOT}/${name}`).href);
 const { DialogDeletion, ModelDeletion } = await load("model-deletion.js");
 const { PoolQuestion } = await load("pool-question.js");
-const { setLang } = await load("i18n.js");
+const { setLang, t } = await load("i18n.js");
 const GB = 2 ** 30, GC = "/api/models/gc";
 const row = (path, gb, by = [], reads = []) => ({ path, sizeBytes: gb * GB, referencedBy: by, readBy: reads });
 const TALK = row("Talk/maker/Q8/talk.gguf", 8, ["box:c1", "gpu:c2"], ["box:c1"]), SIGHT = row("Talk/maker/Q8/sight.gguf", 1, ["box:c1"], ["box:c1"]);
@@ -167,6 +167,31 @@ PINS = [
        question.paint();
        return [hint.textContent.includes("West"), hint.textContent.includes("East")];
      })()""", J([True, False]), "A replacement keeps the old switch. Only an enabled row can clear the warning."),
+    ("mixed_answers_say_whose_rows_keep_a_name", "",
+     """await (async () => {
+       const model = name => ({ name, output: name, pools: ["North", "Team, day"], rows: 2, enabledPools: ["North", "Team, day"], empty: ["North", "Team, day"], choices: [{target: {output: "new"}}] });
+       const question = new PoolQuestion([model("one"), model("two")]), hint = {}, said = {};
+       const say = (...picked) => {
+         question.dialog = { querySelectorAll: () => picked.map(value => ({ value })), querySelector: key => key === "input:checked" ? {value: "replace"} : hint };
+         question.paint();
+         return hint.textContent;
+       };
+       for (const code of ["ru", "en", "de", "es", "zh", "ar"]) {
+         await setLang(code);
+         const both = say("0", "0"), none = say("-1", "-1"), mixed = say("0", "-1");
+         said[code] = [none.replace(t("poolRememberMany"), "").trim(), both === t("poolReplaceManyHint"), mixed === say("-1", "0"), mixed.includes(t("poolLater")) && !mixed.includes(t("poolRememberMany")), ...(code === "ru" ? [mixed] : [])];
+       }
+       await setLang("en");
+       return said;
+     })()""", J({"ru": ["«North» и «Team, day» останутся без моделей.", True, True, True,
+                       "Выбранные модели встанут на те же места. Где такая модель уже есть, второй строки не будет. "
+                       "Строки с ответом «Решу потом» сохранят имя удалённой модели, пулы будут их пропускать."],
+                "en": ["Pools “North” and “Team, day” will have no models left.", True, True, True],
+                "de": ["„North“ und „Team, day“ bleiben ohne Modelle.", True, True, True],
+                "es": ["«North» y «Team, day» quedarán sin modelos.", True, True, True],
+                "zh": ["以下 2 个池“North”和“Team, day”将没有可用模型。", True, True, True],
+                "ar": ["ستبقى المجموعات \u2068«North»\u2069 و\u2068«Team, day»\u2069 بلا نماذج.", True, True, True]}),
+     "One model is replaced and the other is left for later: the words say whose rows keep a name (#775). Equal answers keep their words. Every pool's name stands in quotes of its own."),
     ("names_what_goes_and_sends_what_it_named", "",
      'await deletion([TALK, SIGHT], [gone({ deleted: [TALK.path, SIGHT.path], freedGb: 9, cells: [cell("box", "c1"), cell("gpu", "c2")], stopped: [] })])',
      J({"did": [asked(["Delete 2 model files from the disk? This cannot be undone. (9.00 GB)",

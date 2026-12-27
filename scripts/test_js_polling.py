@@ -391,6 +391,20 @@ PINS = [
      '{"refreshLiveState":["Сохранено","down","Удалено",true],"refreshRoutingState":["Сохранено","down","Удалено",true]}',
      "#772: the answer of a press stays on the screen: a reading nobody pressed for said a second later that the connection is down, in its place. It is said by the "
      "next failure, once the answer had its time; negative: an answer covers the words of the beat at once"),
+    ("nobody_answered_is_said_in_the_page_s_words", '', '''await (async () => {
+      const { initLanguage } = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href), { toast } = F(), fetch = globalThis.fetch, chip = new m.CheckoutChip(), seen = {};
+      const said = async (read) => { toast.textContent = ""; toast.classList.remove("show"); globalThis.__paceNow += 60000; await read(); return toast.textContent; };
+      const nobody = [() => new TypeError("Failed to fetch"), () => Object.assign(new Error("502 Bad Gateway: not the caravan's answer"), { status: 502 })].map((made) => async () => { throw Object.assign(made(), { data: null }); });
+      try {
+        globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+        for (const code of ["en", "de", "es", "zh", "ar", "ru"]) { await initLanguage(code); const words = [await said(() => chip.read())];
+          for (const read of nobody) { __stubReturns["topology-render.refreshTopology"] = read; words.push(await said(m.refreshLiveState)); }
+          seen[code] = [...new Set(words)]; }
+        return seen;
+      } finally { globalThis.fetch = fetch; await initLanguage("en"); }
+    })()''', '{"en":["The Caravan does not answer"],"de":["Caravan antwortet nicht"],"es":["Caravan no responde"],"zh":["Caravan 没有响应"],"ar":["Caravan لا يستجيب"],"ru":["Караван не отвечает"]}',
+     "#772: Караван не отвечает — страница машины и доска говорят это сами, на языке страницы: такт доски, чип при возврате на вкладку, страница посредника вместо ответа; "
+     "раньше внизу всплывало «Failed to fetch» браузера"),
     ("checkout_chip_heard_on_return", '',
      '(() => { const ear = () => ({ hidden: true, on: {}, addEventListener(t, fn) { (this.on[t] ||= []).push(fn); } }); const doc = ear(), win = ear();'
      ' const chip = new m.CheckoutChip(); let reads = 0; chip.read = () => { reads += 1; }; chip.bind(doc, win);'

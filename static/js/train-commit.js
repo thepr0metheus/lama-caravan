@@ -2,8 +2,10 @@
 // change will do and its two buttons. A part whose words did not change keeps its elements: the field under the caret, the button under the
 // finger, the paragraph a screen reader listens to.
 import { BuildEdit } from "./build-edit.js";
+import { InPlace } from "./in-place.js";
 import { RackFace } from "./rack-face.js";
 import { RackPosition } from "./rack-gauge.js";
+import { TrainChange } from "./train-change.js";
 import { TrainView } from "./train-view.js";
 import { t } from "./i18n.js";
 import { escapeHtml as esc } from "./utils.js";
@@ -21,18 +23,20 @@ export class TrainCommit {
     Object.assign(this, { editor, view });
     // A wagon in hand decides nothing yet: the lane under it says what it meets there.
     this.over = !!editor.laneId && !editor.dropped;
-    this.edited = !!view && (!!editor.draft || editor.asked || editor.dirty.size > 0);
+    this.replaying = !!editor.mine && (!!editor.mine.proposal || editor.mine.asked || editor.dirty.size > 0);
+    this.edited = this.replaying || (!!view && (!!editor.draft || editor.asked || editor.dirty.size > 0));
     // The controller has the plan of the whole change.
     this.weighed = !!editor.draft && !editor.asked && !editor.dirty.size;
-    this.reason = this.edited && !this.over ? this.blocked() : null;
+    this.reason = (this.edited || (editor.stale && editor.refreshing)) && !this.over ? this.blocked() : null;
   }
 
   /** Why the change cannot be applied yet: its state and its words. Null: it can. */
   blocked() {
     const { saving, failure, pending, dirty } = this.editor;
     if (saving) return ["saving", t("trainSaving")];
+    if (this.editor.refreshing) return ["weighing", t("trainWeighing")];
     if (failure) return ["refused", failure];
-    if (pending) return ["weighing", t("trainWeighing")];
+    if (pending || this.replaying) return ["weighing", t("trainWeighing")];
     if (!dirty.size) return null;
     return [...dirty].some((id) => this.editor.checkedIn(id)) ? ["unchecked", t("trainUnchecked")] : ["unplaced", t("trainUnplaced")];
   }
@@ -48,7 +52,7 @@ export class TrainCommit {
     const { editor, view } = this;
     const { local, failure, pending, pickAgain, changed } = editor;
     const aside = !this.edited || this.over;
-    const said = aside && failure ? `<span role="alert">${esc(failure)}</span>` : aside && pending ? esc(t("loading"))
+    const said = aside && failure && !editor.refreshing ? `<span role="alert">${esc(failure)}</span>` : aside && pending ? esc(t("loading"))
       : pickAgain ? esc(t("rackPickAgain")) : changed ? esc(t("rackChanged")) : "";
     if (!view) return local && editor.initial && !pending ? said : "";
     const moved = (view.train.changes || []).map((change) => view.rows.find((row) => row.key === (change.aliasId || change.kind))?.words).filter(Boolean);
@@ -68,26 +72,33 @@ export class TrainCommit {
   line() {
     const { run, draft } = this.editor;
     const refused = this.reason?.[0] === "refused";
-    const key = !this.edited ? run?.line("train") : refused ? "" : run?.ahead("train", this.weighed ? TrainView.launch(draft) : null);
+    const editor = this.editor;
+    const dismiss = () => { if (editor.run === run) editor.draw(); };
+    const key = !this.edited ? run?.line("train", dismiss) : refused ? "" : run?.ahead("train", this.weighed ? TrainView.launch(draft) : null);
     return key ? `<span data-t="machine-train-line" data-t-state="${key}">${esc(t(key))}</span>` : "";
   }
 
   acts() {
     const { failure, pending, saving, stale, unsupported, revision } = this.editor;
-    const button = (hook, action, words, on = true) => `<button type="button" data-machine-own ${hook}`
-      + `${on ? ` data-train-action="${action}"` : " disabled"}>${esc(t(words))}</button>`;
-    const retry = button('data-t="machine-train-retry"', "retry", "trainRetry");
+    const button = (hook, action, words, on = true) => {
+      // A memory poll must not take the keyboard away from Apply. Keep its focus key but refuse every press.
+      const waits = action === "save" && this.editor.refreshing && this.weighed;
+      const key = on || waits ? ` data-train-action="${action}"` : "";
+      const off = waits ? ' aria-disabled="true"' : on ? "" : " disabled";
+      return `<button type="button" data-machine-own ${hook}${key}${off}>${esc(t(words))}</button>`;
+    };
+    const retry = button('data-t="machine-train-retry"', "retry", "trainRetry", !this.editor.refreshing);
     if (!this.edited) return !unsupported && (stale || (failure && !this.over) || (!this.view && !pending)) ? retry : "";
     const ready = this.weighed && !this.reason;
-    // Another plan is another button: a press that began on the plan before it applies nothing (MachineTrain.rememberPress).
+    // Another plan is another button: a press that began on the plan before it applies nothing (TrainPress.remember).
     return button('data-t="machine-train-discard"', "cancel", "cwDirtyDiscard", !saving)
-      + (stale ? retry : button(`data-t="machine-train-apply" data-train-plan="${revision}"`, "save", "cwDirtyApply", ready));
+      + ((stale || (this.replaying && failure)) && !this.editor.refreshing ? retry : button(`data-t="machine-train-apply" data-train-plan="${revision}"`, "save", "cwDirtyApply", ready));
   }
 
   /** «Apply»: a saved assembly is saved with the change. A new one is saved nowhere yet, and the change goes into its launch. */
   async apply() {
     const { editor } = this;
-    const { draft, local, run } = editor;
+    const { draft, local } = editor;
     if (local) {
       if (!local.active) return;
       this.settle(draft);
@@ -96,22 +107,28 @@ export class TrainCommit {
       editor.own = false;
       return;
     }
-    if (!(await this.fresh())) return;
-    editor.changed = false;
-    const stamp = ++editor.serial;
-    editor.saving = editor.own = true;
-    // Invalidate the owner of every earlier TrainCarry before releasing a held pointer.
-    editor.address = { ...editor.address };
-    editor.release?.();
-    editor.release = null;
-    editor.selected = "";
-    editor.draw();
+    const change = new TrainChange(this);
+    // A pending save outlives this panel. Let the browser ask before it abandons the request.
+    const pending = new AbortController();
+    globalThis.addEventListener?.("beforeunload", event => event.preventDefault(), { signal: pending.signal });
     try {
-      const body = { ...editor.request(draft), cacheModels: editor.inspection.server.cacheModels === true };
-      const result = await editor.write("/api/topology/server-cell/save-config", body);
+      if (await change.fresh()) await this.write(change, draft, pending);
+    } finally {
+      pending.abort();
+    }
+  }
+
+  async write(change, draft, pending) {
+    const { editor } = this;
+    const { run } = change;
+    const stamp = change.here ? ++editor.serial : null;
+    if (change.here) this.beginSave();
+    try {
+      const result = await editor.write("/api/topology/server-cell/save-config", change.body);
       if (result?.ok === false) throw result;
       BuildEdit.saySaved(result);
       // The person may look at another assembly by now. The save is remembered all the same.
+      pending.abort();
       run.save("train");
       run.note("train", TrainView.launch(draft));
       if (stamp !== editor.serial) return;
@@ -123,28 +140,27 @@ export class TrainCommit {
       await Promise.resolve(editor.saved()).catch(() => {});
     } catch (error) {
       if (stamp === editor.serial) { editor.failure = error; editor.own = false; }
+      else change.refused(error);
     }
     if (stamp !== editor.serial) return;
     editor.saving = false;
+    const id = editor.checkAfter;
+    editor.checkAfter = null;
+    if (id) editor.recheck(id);
     editor.draw();
     editor.refresh();
   }
 
-  /** Whether the record is still the one the change was weighed over: the board is read once more, for somebody else may have saved since its last reading (#750). Their
-   *  record has the change weighed anew (`again`), and that plan wants another press. A board that cannot be read lets nothing be written over. */
-  async fresh() {
-    const { editor } = this, { key } = editor;
-    editor.saving = true;
+  beginSave() {
+    const { editor } = this;
+    editor.changed = false;
+    editor.saving = editor.own = true;
+    // Invalidate the owner of every earlier TrainCarry before releasing a held pointer.
+    editor.address = { ...editor.address };
+    editor.release?.();
+    editor.release = editor.holding = null;
+    editor.selected = "";
     editor.draw();
-    try {
-      await editor.saved();
-      return key === editor.key;
-    } catch (failure) {
-      if (key !== editor.key) return false;
-      Object.assign(editor, { saving: false, stale: true, failure });
-      editor.draw();
-      return false;
-    }
   }
 
   /** The plan of a record another hand saved, and over it the change made here and not applied (#750): the plan that change began with, its last question, the
@@ -155,6 +171,15 @@ export class TrainCommit {
     Object.assign(editor, { mine, inputs });
     await editor.preview();
     if (editor.mine !== mine || !editor.current) return;
+    // A different engine may have no command for a number typed here or carried by the previous proposal.
+    const changed = proposal ? BuildEdit.changed(current.train.values, proposal.values) : [];
+    const touched = new Set([...editor.dirty, ...changed, proposal?.placement.aliasId]);
+    const missing = editor.view().rows.find(row => touched.has(row.key) && row.part.missingCommand);
+    if (missing) {
+      editor.mine = null;
+      editor.asked = true;
+      return editor.reject(missing.part.stillWords());
+    }
     if (proposal) {
       const { initial } = editor, was = current.train;
       const over = (saved, from, to) => BuildEdit.laid(saved, BuildEdit.changed(from, to), to);
@@ -163,11 +188,11 @@ export class TrainCommit {
       if (config.trainLayout) config.trainLayout = over(initial.config.trainLayout, was.config.trainLayout, proposal.config.trainLayout);
       await editor.preview(proposal.placement, "", { ...initial, config, ...(proposal.values ? { values: over(initial.values, was.values, proposal.values) } : {}) });
     }
-    if (asked) for (const id of editor.dirty) await editor.recheck(id);
+    if (editor.mine !== mine) return;
+    if (mine.asked && !editor.failure) for (const id of editor.dirty) await editor.recheck(id);
     if (editor.mine !== mine) return;
     editor.mine = null;
-    if (!editor.draft) return;
-    editor.changed = true;
+    if (editor.draft) editor.changed = true;
     editor.draw();
   }
 
@@ -193,14 +218,20 @@ export class TrainCommit {
     const was = panel.trainParts;
     const now = this.parts();
     // A press lies on a wagon: its element lives until the click.
-    if (was && !pending && !hover && holdWagon?.()) now.body = was.body;
+    if (was && (this.editor.holdRatio?.() || (!pending && !hover && holdWagon?.()))) now.body = was.body;
     // The plan of a record another hand saved is on its way: the wagons stand as they were, and with them the field that has the keyboard.
     if (mine && pending && !this.view && was?.body.includes("train-wagons")) now.body = was.body;
     const changed = Object.keys(now).filter((part) => now[part] !== was?.[part]);
     if (!changed.length) return;
     const position = panel.ownerDocument && new RackPosition(panel);
     const places = changed.map((part) => was && panel.querySelector?.(TrainCommit.places[part]));
-    if (places.every(Boolean)) places.forEach((place, i) => { place.innerHTML = now[changed[i]]; });
+    if (places.every(Boolean)) places.forEach((place, i) => {
+      const part = changed[i];
+      // A poll changes the state of the lone Retry, never the button under the pointer.
+      if (part === "acts" && !this.edited && this.editor.stale && place.ownerDocument) {
+        InPlace.write(place, `<div class="train-acts">${now.acts}</div>`);
+      } else place.innerHTML = now[part];
+    });
     else panel.innerHTML = TrainCommit.whole(now);
     panel.trainParts = now;
     position?.restore(panel);

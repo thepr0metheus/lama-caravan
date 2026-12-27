@@ -67,8 +67,41 @@ class BuildsTest(RackTest):
         c.click('#machine-edge-builds [data-machine-pick="custom"]')
         assert c.eval("[pick.cellId,b.inspected,choice.picked]") == ["custom", "custom", ""]
         self.measure_list()
+        self.phone()
         print("builds drawer Chrome OK: 6 rows, c5 selected, North → Ocean, selection retained across updates")
 
+
+    def phone(self):
+        """An administrator sees a group, its switch and the menu, and can add a group on the other card (#772)."""
+        c = self.c
+        c.eval("""(async()=>{
+          const {ON_DEMAND}=await import("/static/js/on-demand-view.js");
+          ON_DEMAND.admin=()=>true;
+          ui.latestOnDemand.answer.groups.length=1;
+          node.servers.length=2;
+          node.gpus.forEach(card=>card.name="NVIDIA GeForce RTX 4090");
+        })()""")
+        for width in (340, 360, 390, 430):
+            self.prepare(width)
+            for lang in ("de", "ru", "en", "es", "ar", "zh"):
+                c.eval(f"setLang('{lang}').then(draw).then(()=>document.fonts.ready).then(()=>true)")
+                caption = c.eval("""(()=>{
+                  const cap=document.querySelector(".machine-builds .on-demand-list-cap");
+                  const card=cap.querySelector("b"), range=document.createRange();
+                  range.selectNodeContents(card);
+                  return [card.innerText,range.getClientRects().length,cap.clientWidth,cap.scrollWidth];
+                })()""")
+                assert "RTX 4090" in caption[0] and caption[1] <= 2 and caption[2] >= caption[3], (width, lang, caption)
+                label = c.eval("""(()=>{
+                  const add=document.querySelector(".machine-builds .on-demand-list-add .ui-btn");
+                  const edge=add.getBoundingClientRect(), range=document.createRange();
+                  range.selectNodeContents(add);
+                  const ink=range.getBoundingClientRect();
+                  return [add.innerText,ink.left>=edge.left && ink.right<=edge.right &&
+                    ink.top>=edge.top && ink.bottom<=edge.bottom,add.clientWidth,add.scrollWidth];
+                })()""")
+                assert "RTX 4090" in label[0] and label[1] and label[2] >= label[3], (width, lang, label)
+        print("group headings and add buttons OK: four phone widths in six languages")
 
     def measure_list(self):
         result = self.c.eval("""(()=>{

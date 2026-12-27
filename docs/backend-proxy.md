@@ -139,9 +139,14 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
      switched off; `on_demand_silent` — the model's machine does not report (issue #761, docs/backend-admin.md, «A silent machine»), and a request that waited
      already ends the same way; `on_demand_failed` — the model did not start; `on_demand_stopped` — a person stopped it while it was loading, and a new
      request starts it again (issue #755). Where the refusal stands for minutes — the model fell twice in a row — the mark has `retryAt`, and the client hears `Retry-After` in
-     seconds and «Try again in 10 min.» for «Try again later.». The ordinary refusal of 30 s has no such field.
+     seconds and «Try again in 10 min.» for «Try again later.». One whose stream is open already hears the words alone: its head has gone out. The ordinary
+     refusal of 30 s has no such field.
      A mark that says `held` cannot change while the clients' file does not read (`Settings::stale`, #769): the group swaps nobody then. The request does not wait
      its limit for it. It goes to the next ready row of its pool, and with none it is refused at once with the words of settings that do not read.
+     A model the settings do not name any more is waited for 10 s in a row (`Named::GONE_FOR`, #772): its machine was taken off the board, or the model was
+     deleted or renamed there. A shorter gap changes nothing, for the settings may be read between two writes. After it the request goes to the next ready row of
+     its pool, and with none it ends with `Ending::Blocked` (503, `model_gone`). Before, it waited its limit, tens of minutes. A model that vanished as it
+     moved to another engine keeps the rule of the move, below.
    - During an engine move (#767), `@engine-move` holds a live output through a restart, even past the ordinary queue deadline.
      If a new model name replaces that output, the request cannot take its former port. The pool can use its next row and the
      ordinary queue limit applies again, counted from the original arrival.
@@ -553,7 +558,7 @@ the control-flow protocol `Exchange` is written against: `ClientGone`, `Stopped`
 `Inside`. A stop request is read by the request it is about: `Watch::check_stop` looks at most every 0.25 s for its id in the
 settings' `stops`, between chunks and at each 2 s turn of a socket read, and the answer ends with `Ending::Stopped`; the
 upstream's socket goes with it. The queue's own events are `queued`, `admitted`, `queue_keepalive`, `queue_yield`,
-`queue_limit` and `client_disconnected_queued`.
+`queue_limit`, `model_gone` and `client_disconnected_queued`.
 
 - Owns: the admission loop, the places, stop-request handling, the flow-control enum.
 - Key names: `Admission` (`wait`, `has_room`), `ModelQueue`, `Seat`, `Slot`, `Watch` (`turn`, `waited_for_upstream`,

@@ -21,6 +21,15 @@ what an eye and a hand meet, on the page itself over a made-up controller (`Cara
   * a pool's name typed while the last one's is being saved stays as it is typed, and Enter shows its own answer at once (issue #762);
   * a request waits, its model starts, answers and is done: the words follow, every ring of the page turns as one;
   * the page asks the controller for what it asked for before the tiles, and no oftener.
+`--only phone`: the panel in windows of 340, 360 and 390 px, in six languages (issue #772):
+  * the details of a card stand under its name, over the whole width, and no words of them are cut; both limits of a subscription are seen at once;
+  * the panel keeps its height, the columns stand, and all of it is seen by scrolling; the next card begins at its top, and a drawing of the page
+    leaves the panel where it was scrolled to;
+  * in a window one pixel wider than the last one of these the details stand beside the name, as on a desk.
+`--only gone`: the rows whose model is deleted, in six windows of 340 to 1877 px and in six languages (issue #775):
+  * 150 px of the name are seen at the least, and 220 px of the list of its replacements; the day goes under the name, the tick and the button under the
+    list, where there is no room for them, and only there; nothing leaves its row, and no words stand on others;
+  * the dot no cable leaves is dashed, and in both themes every word is read from its ground.
 `--only silence`: the controller goes away and comes back (issue #772), at 1432 × 900 and on a phone of 390 × 844:
   * after 10 s without an answer the page says nothing of it; after 25 s the panel does, over the details of the chosen model, which stay whole;
   * the line of the panel moves nothing: every pool, every tile and the panel itself stand where they stood; it is whole in six languages;
@@ -29,7 +38,7 @@ what an eye and a hand meet, on the page itself over a made-up controller (`Cara
 Needs Google Chrome (or Chromium): without one it prints «SKIPPED: Chrome not found» and ends with 0. CI's images have none, so it is not named
 in .github/workflows/ci.yml (scripts/check_ci_coverage.py EXEMPT); AGENTS.md says when to run it.
 
-Run: python3 scripts/test_js_routing_chrome.py [--only eye|hand|silence] [--shots DIR]
+Run: python3 scripts/test_js_routing_chrome.py [--only eye|hand|silence|phone|gone] [--shots DIR]
 """
 import argparse
 import base64
@@ -236,6 +245,21 @@ window.eye = {
     const drawn = (what, words, room) => eye.all(what, root).filter((el) => el.checkVisibility() && Number(getComputedStyle(el.closest(".pb-mark, .pb-model-grab, [data-pool-grip]")).opacity) > .3)
       .map((el) => { const r = eye.box(el); return { words, by: "", cut: "", hover: true, ...r, left: r.left - room, right: r.right + room }; });
     return [...said, ...drawn(".pb-mark", "a mark", 0), ...drawn(".pb-model-grab path, [data-pool-grip] path", "a grip", 1)];
+  },
+  // The rows whose model is deleted (issue #775): how much of the name is seen, whether the name, the day and the button stand inside the row, and whether the
+  // name and the day share a line — where there is room for both, and only there.
+  lost: () => eye.all(".pb-row:has(.pb-swap-open)").map((row) => {
+    const [name, day, target, swap] = [".pb-row-name", ".pb-place", ".pb-target", ".pb-swap-open"].map((what) => row.querySelector(what)), own = eye.box(row), [first, second, press] = [name, day, swap].map(eye.box);
+    const whole = Object.assign(day.cloneNode(true), { style: "position: absolute; max-width: none; white-space: nowrap" }); target.append(whole);
+    const asks = name.querySelector(".launch-path-line > span").scrollWidth + parseFloat(getComputedStyle(target).columnGap) + eye.box(whole).wide; whole.remove();
+    return { name: first.wide, day: eye.ink(day).right <= second.right + 1 && day.scrollWidth <= day.clientWidth + 1, line: second.top < first.bottom, fits: asks <= eye.box(target).wide, high: own.high,
+      inside: [first, second, press].every((r) => r.top >= own.top && r.bottom <= own.bottom && r.left >= own.left && r.right <= own.right), dot: getComputedStyle(row.querySelector(".pb-dot")).borderTopStyle };
+  }),
+  // The replacement opened under a row: its list, whether the tick and the button share a line with each other, and with the list where 220px of it have room.
+  swap() {
+    const box = document.querySelector(".pb-row-swap"), s = getComputedStyle(box), own = eye.box(box), [list, tick, press] = ["select", "label", "button"].map((what) => eye.box(box.querySelector(what))), gap = parseFloat(s.columnGap);
+    return { list: list.wide, line: press.top < list.bottom, pair: tick.top < press.bottom && press.top < tick.bottom, fits: 220 + gap + tick.wide + gap + press.wide <= box.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight),
+      inside: [list, tick, press].every((r) => r.top >= own.top && r.bottom <= own.bottom && r.left >= own.left && r.right <= own.right) };
   },
   ink(el) { const range = document.createRange(); range.selectNodeContents(el); return eye.box(range); },
   // How far a name has gone, and whether its last letter stands in its place.
@@ -811,9 +835,181 @@ class SilentCases(EyeCases):
                 self.shoot(person, "silence", when, language, str(wide))
 
 
+class Subscribed(Caravan):
+    """The same machine, and the subscription says its two limits, with the levels its models step aside and stop at."""
+
+    def topology(self, query):
+        levels = {"switchAt": {"18000": 30, "604800": 20}, "stopAt": {"18000": 10, "604800": 5}}
+        return {**super().topology(query), "modelLevels": {"default": levels, "set": {}, "max": 50}}
+
+    @property
+    def said(self):
+        limits = [{"windowSeconds": seconds, "remainingPct": left, "resetsAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.born + seconds))} for seconds, left in ((18000, 64), (604800, 38))]
+        return {**super().said, "/api/cloud-accounts/subscription-usage": lambda _query: {"ok": True, "limits": limits}}
+
+
+class PhoneCases(EyeCases):
+    """A window with no room for one column of details beside the name (pool-board.css): they stand under it."""
+
+    WINDOWS = ((340, 844), (360, 844), (390, 844))
+    #: The last window of a phone, and the first one of a desk.
+    TURNS = 552, 553
+    LIMITS = """document.querySelector('[data-pb-node="model:acc:plan/sol"]')"""
+    CARDS = {"the limits": LIMITS, "a pool": """document.querySelector('[data-pb-pool="p3"].pb-pool .pb-pool-id')""", "a model": Person.name(SOUTH), "a client": "document.querySelector('.pb-client')"}
+    INSIDE = "document.querySelector('.pb-dock-in')"
+    #: Where the parts of a card stand from the panel's own corner, and which bars of its limits are seen whole.
+    STANDS = """(() => { const dock = eye.at(".pb-dock"), [name, body, route, foot] = [".pb-dock-name", ".pb-dock-body", ".pb-route", ".pb-dock-foot"].map((what) => eye.at(what)), whole = (r) => r.top >= dock.top && r.bottom <= dock.bottom;
+        return { order: body.top >= name.bottom && route.top >= body.bottom && foot.top >= route.bottom, left: [name.left, body.left, route.left, foot.left].map(Math.round), wide: dock.wide - body.wide, name: Math.round(name.top - dock.top),
+          bars: eye.all(".pb-dock .sub-usage-bar").map((el) => whole(eye.box(el))) }; })()"""
+
+    def run(self):
+        person = Person(self.chrome, Subscribed())
+        for language in LANGUAGES:
+            person.window(*self.WINDOWS[0])
+            self.enter(person, language)
+            for wide, high in self.WINDOWS:
+                person.window(wide, high)
+                for name, card in self.CARDS.items():
+                    self.stacked(person, f"{language}, {wide} px, the panel of {name}", card, 2 if name == "the limits" else 0)
+        self.scrolls(person)
+        self.turns(person)
+        return self.problems
+
+    def choose(self, person, card):
+        """The cards of a phone's page stand aside: one is brought into sight, then pressed."""
+        person.wait(card)
+        person.read(f"{card}.scrollIntoView({{ block: 'center', inline: 'center' }})")
+        person.press(card, .3)
+        person.wait("!!document.querySelector('.pb-dock-body')")
+
+    def stacked(self, person, where, card, limits):
+        self.choose(person, card)
+        if limits:
+            person.wait("!!document.querySelector('.pb-dock .sub-usage-bar')")
+        stands = person.read(f"eye.still().then(() => {self.STANDS})")
+        self.expect(f"{where}: the details under the name, the route and the foot under them, over the whole width", stands,
+                    {"order": True, "left": [16] * 4, "wide": 32, "name": 13, "bars": [True] * limits})
+        self.shoot(person, "phone", *where.replace(",", "").split())
+        parts = [part for step in range(4) for part in self.seen(person, where, step)]
+        self.expect(f"{where}: what is cut", sorted({part["words"] for part in parts if part["cut"] and not part["hover"] and not self.YIELDS & {*part["by"].split(), *part["cut"].split()}}), [])
+        self.expect(f"{where}: scrolled to its end, the foot is whole in sight", person.read("(() => { const foot = eye.at('.pb-dock-foot'), dock = eye.at('.pb-dock'); return foot.bottom <= dock.bottom; })()"))
+        self.expect(f"{where}: the height of the panel", person.read("eye.at('.pb-dock').high"), self.PANEL)
+        person.key("Escape", 27)
+        person.aside()
+
+    def seen(self, person, where, step):
+        """What is read in the panel, scrolled `step` thirds of its way down; no words of it stand on others. The legend of the levels is one paragraph
+        of two phrases, and the second begins on the line the first one ends on: the boxes round them say nothing of the words."""
+        parts = person.read(f"(() => {{ const el = {self.INSIDE}; el.scrollTop = (el.scrollHeight - el.clientHeight) * {step} / 3; return eye.parts(el); }})()")
+        self.apart(f"{where}, scrolled {step} thirds down", [part for part in parts if part["by"] != "sub-usage-legend"])
+        return parts
+
+    def scrolls(self, person):
+        """The scroll is the card's own: a drawing of the page keeps it, and the next card does not take it."""
+        self.choose(person, self.CARDS["a model"])
+        at = f"Math.round({self.INSIDE}.scrollTop)"
+        person.read(f"{self.INSIDE}.scrollTop = 60")
+        person.read("document.querySelector('.pb-host').stood = true")
+        person.world.pools[1]["name"] += ", all of it"
+        person.wait("!document.querySelector('.pb-host').stood")
+        self.expect("the page is drawn anew: the panel stands where it was scrolled to", person.read(at), 60)
+        self.choose(person, self.LIMITS)
+        self.expect("the next card begins at its top", person.read(at), 0)
+        person.key("Escape", 27)
+
+    def turns(self, person):
+        """On which side of the turn the details stand where."""
+        beside = "eye.at('.pb-dock-body').top < eye.at('.pb-dock-name').bottom"
+        for wide, want in zip(self.TURNS, (False, True)):
+            person.window(wide, 844)
+            self.choose(person, self.LIMITS)
+            self.expect(f"{wide} px: the details stand beside the name", person.read(beside), want)
+            person.key("Escape", 27)
+
+
+class Forgetful(Caravan):
+    """Two models of the machine are deleted, and four rows of the pools remember them: over the rows of others and under one, and each alone in its pool. The
+    day of the last two is of another year, its words longer. Both models can be replaced, in every pool at once."""
+
+    LONG, SHORT = "quarry-coder-30b-a3b-instruct-ud-q4_k_xl-mtp", "meadow-35b-a3b-nvfp4.basalt"
+
+    def __init__(self):
+        super().__init__()
+        ago = {1: self.LONG, 2: self.SHORT}, {1: self.LONG}, {1: self.SHORT}, {2: self.LONG}
+        for pool, lost, days in zip(self.pools, ago, (1, 1, 400, 400)):
+            pool["steps"] = [{"id": f"r{at}", "enabled": True, "kind": "output", "output": f"mm:{name}", "outputName": name, "deletedAt": int(time.time()) - days * 86400} for at, name in lost.items()]
+        self.pools[0]["steps"].append(self.row(3, NORTH))
+        self.pools[3]["steps"].insert(0, self.row(1, SOUTH))
+
+    def replacements(self, body):
+        row = next(row for pool in self.pools if pool["id"] == body["poolId"] for row in pool["steps"] if row["id"] == body["rowId"])
+        remember = [pool["name"] for pool in self.pools if any(one.get("output") == row["output"] for one in pool["steps"])]
+        choices = [{"group": 0, "target": {"output": f"mm:{SOUTH}"}, "name": SOUTH, "place": "render-box-in-the-hall", "similar": True, "already": 0},
+                   {"group": 2, "target": {"accountId": "plan", "model": "sol"}, "name": "sol", "place": "Subscription", "similar": False, "already": 0}]
+        return 200, {"ok": True, "models": [{"output": row["output"], "name": row["outputName"], "pools": remember, "enabledPools": remember, "rows": len(remember), "empty": [], "choices": choices}]}
+
+    @property
+    def said(self):
+        return {**super().said, "POST /api/pools/replacements": self.replacements}
+
+
+class GoneCases(EyeCases):
+    """A row whose model is deleted keeps its name, its day and its replacement to be read (issue #775), in the pools' narrowest column and in their widest."""
+
+    WINDOWS = ((340, 844), (421, 900), (930, 900), (1280, 900), (1440, 900), (1877, 952))
+    #: What is seen of a name and of the list at the least, px.
+    NAME, LIST = 150, 220
+    SWAP = """document.querySelector('[data-pb-pool="p0"] .pb-swap-open')"""
+
+    def run(self):
+        person, lines = Person(self.chrome, Forgetful()), Counter()
+        for language in LANGUAGES:
+            person.window(*self.WINDOWS[0])
+            self.enter(person, language)
+            for wide, high in self.WINDOWS:
+                person.window(wide, high)
+                lines.update(self.rows(person, f"{language}, {wide} px"))
+                self.shoot(person, "gone", language, str(wide))
+                if wide == 930:
+                    self.inks(person, language)
+                person.press(self.SWAP)
+                person.wait("!document.querySelector('.pb-row-swap')")
+        # One line and two, for a row and for a replacement: each was seen in some window.
+        self.expect("what was seen on one line and on two", sorted(lines), sorted(itertools.product(("a row", "the replacement"), (False, True))))
+        return self.problems
+
+    def rows(self, person, where):
+        """The rows at rest and one's replacement opened; what shared a line."""
+        person.wait(self.SWAP)
+        person.read(f"{self.SWAP}.scrollIntoView({{ block: 'center', inline: 'center' }})")
+        person.press(self.SWAP)
+        person.wait("document.querySelector('.pb-row-swap')")
+        person.aside()
+        rows, swap = person.read("eye.still().then(() => [eye.lost(), eye.swap()])")
+        self.expect(f"{where}: the rows that remember a model", len(rows), 5)
+        for number, row in enumerate(rows, 1):
+            said = f"{where}, row {number} of a deleted model"
+            self.expect(f"{said}: {row['name']:.0f} px of its name are seen, {self.NAME} at the least", row["name"] >= self.NAME)
+            self.expect(f"{said}: the day is whole, and nothing leaves the row", [row["day"], row["inside"]], [True, True])
+            self.expect(f"{said}: the name and the day share a line where both have room", row["line"], row["fits"])
+            self.expect(f"{said}: the height of a row of one line", row["high"] if row["line"] else 26, 26)
+            self.expect(f"{said}: no cable leaves it, its dot is dashed", row["dot"], "dashed")
+        self.expect(f"{where}: {swap['list']:.0f} px of the list are seen, {self.LIST} at the least", swap["list"] >= self.LIST)
+        self.expect(f"{where}: the tick and the button share a line, with the list too where it has room, and all three stand inside their box", [swap["pair"], swap["line"], swap["inside"]], [True, swap["fits"], True])
+        for pool in range(4):
+            self.apart(f"{where}, pool {pool}", person.read(f"""eye.parts(document.querySelector('.pb-pool[data-pb-pool="p{pool}"]'))"""))
+        return [*(("a row", row["line"]) for row in rows), ("the replacement", swap["line"])]
+
+    def inks(self, person, where):
+        for theme in ("dark", "llm"):
+            person.read(f"document.documentElement.dataset.theme = {json.dumps(theme)}")
+            self.expect(f"{where}, the theme «{theme}»: what reads too weakly", person.read("eye.faint()"), [])
+            self.shoot(person, "gone", where, theme)
+
+
 def main():
     asked = argparse.ArgumentParser()
-    asked.add_argument("--only", choices=("eye", "hand", "silence"))
+    asked.add_argument("--only", choices=("eye", "hand", "silence", "phone", "gone"))
     asked.add_argument("--shots", type=Path)
     said = asked.parse_args()
     binary = Chrome.find()
@@ -821,7 +1017,7 @@ def main():
         print("SKIPPED: Chrome not found")
         return 0
     problems = []
-    for name, cases in {"eye": EyeCases, "hand": HandCases, "silence": SilentCases}.items():
+    for name, cases in {"eye": EyeCases, "hand": HandCases, "silence": SilentCases, "phone": PhoneCases, "gone": GoneCases}.items():
         if said.only in (None, name):
             chrome = Chrome(binary)
             try:

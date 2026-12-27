@@ -612,7 +612,7 @@ PINS = [
         for (const text of words) if (/[{}]|engine[A-Z]\\w+/.test(text)) bad.push([code, text]); await v.shut(); } await I.setLang("ru"); return [bad, heads]; })()""",
      said([[], {"en": ["Move the assemblies of llama.cpp", "Move 41 assemblies", "Delete old versions of Strata", "Delete 3 versions · 2.6 GiB"],
                 "zh": ["转移 llama.cpp 的组装", "转移 41 个组装", "删除 Strata 的旧版本", "删除 3 个版本 · 2.6 GiB"],
-                "es": ["Pasar las asambleas de llama.cpp", "Pasar 41 asambleas", "Eliminar versiones antiguas de Strata", "Eliminar 3 versiones · 2,6 GiB"],
+                "es": ["Pasar los ensamblajes de llama.cpp", "Pasar 41 ensamblajes", "Eliminar versiones antiguas de Strata", "Eliminar 3 versiones · 2,6 GiB"],
                 "de": ["Zusammenstellungen von llama.cpp umstellen", "41 Zusammenstellungen umstellen", "Alte Versionen von Strata löschen", "3 Versionen löschen · 2,6 GiB"],
                 "ru": ["Перевести сборки llama.cpp", "Перевести 41 сборку", "Удалить старые версии Strata", "Удалить 3 версии · 2,6 ГиБ"],
                 "ar": ["نقل تجميعات \u2068llama.cpp\u2069", "نقل 41 تجميعًا", "حذف الإصدارات القديمة من \u2068Strata\u2069", "حذف 3 إصدارات · \u20682.6 GiB\u2069"]}]), "Окна на шести языках: все слова на месте, ни одной незаполненной вставки"),

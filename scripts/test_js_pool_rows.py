@@ -247,10 +247,11 @@ PINS = [
      })()""", "[true,true]", "Короткая дата удаления, год для прошлой зимы и полная дата в подсказке."),
 
     ("what_is_gone", "",
-     '''(() => { const w = OWNER({ pools: [["pool", "lost", "@away/sol", "north"]], next: [TAKES(3, { r1: "output_missing", r2: "credential_missing" })] }); return [rows(w), [1, 2].map((at) => [line(w, "pool", at).getAttribute("data-t-state"), line(w, "pool", at).hit(".pb-mark").getAttribute("data-look")]), heard(line(w, "pool", 1))]; })()''',
+     '''(() => { const w = OWNER({ pools: [["pool", "lost", "@away/sol", "north"]], next: [TAKES(3, { r1: "output_missing", r2: "credential_missing" })] }); return [rows(w), [1, 2].map((at) => [line(w, "pool", at).getAttribute("data-t-state"), line(w, "pool", at).hit(".pb-mark").getAttribute("data-look")]), heard(line(w, "pool", 1)),
+        [1, 2, 3].map((at) => line(w, "pool", at).hit('[data-pb-out="row"]').classes.includes("open"))]; })()''',
      json.dumps([[["1", "такой больше нет", "—", "такой модели нет", ""], ["2", "такой больше нет", "sol", "аккаунта больше нет", ""], ["▶3", "живая", "north", "GPU 1", ""]], [["gone", "gone"], ["gone", "gone"]],
-                 "1 — такой модели нет"], ensure_ascii=False),
-     "Имя модели неизвестно, код не показываем. У аккаунта остаётся прежняя подпись."),
+                 "1 — такой модели нет", [True, True, False]], ensure_ascii=False),
+     "Имя модели неизвестно, код не показываем. У аккаунта остаётся прежняя подпись. Канат от такой строки не идёт: точка пунктирная (#775), у строки с моделью — целая."),
 
     ("a_row_switched_off", "",
      '''(() => { const w = OWNER({ pools: [["pool", OFF("north"), OFF("@plan/sol"), OFF(""), "south"]], next: [TAKES(4, { r1: "disabled", r2: "disabled" })] }); return rows(w).map((r, i) => [r[0], r[4], line(w, "pool", i + 1).getAttribute("data-t-state")]); })()''',

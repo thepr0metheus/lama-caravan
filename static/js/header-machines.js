@@ -1,8 +1,8 @@
 // The bar's machines, on every page: a button that opens the machines connected to the caravan, each a link to its own page (the owner,
 // 2026-10-29: "and buttons to all the connected machines, by a drop-down list is fine"), and the way to a machine's hardware map (issue #117,
 // the owner: «его надо было куда-то в этот ряд, а не второй строкой» — it stood in the head of a machine's page and pushed it onto a second
-// line). The bar is one template (scripts/gen_header.py), and a page's own script starts this class: /hf, which does not load the shared
-// dictionary, hands in its own table, which holds these keys with the same words.
+// line). The bar is one template (scripts/gen_header.py), and a page's own script starts this class: /hf, which says its words from a
+// table of its own, hands that table in: it holds these keys with the same words.
 //
 // A list is read when its button is pressed, each time: a machine connected a moment ago is in it, and a page that nobody opens the list on
 // asks nothing. What is not known is said: while it reads, when it failed and why, when there are no machines.

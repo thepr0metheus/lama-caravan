@@ -11,7 +11,7 @@ use crate::fleet::adapter_assets::AdapterAssets;
 use crate::fleet::machine_cells::SlotModel;
 use crate::fleet::on_demand::OnDemandGroups;
 use crate::fleet::reports::FleetReads;
-use crate::fleet::server_cells::{KeptCells, VariantRun};
+use crate::fleet::server_cells::{KeptCells, RunEngine, VariantRun};
 use crate::fleet::start::ScoutStart;
 use crate::models::model_tables::ModelTables;
 use crate::paths::HostIds;
@@ -52,7 +52,8 @@ pub(super) enum Launch {
 impl CellOps<'_> {
     /// Prepare the actual start before a move stops the running process.
     pub(crate) fn check_restart(&self, id: &str) -> Result<(), AppError> {
-        let (cell, host, slot) = self.slot_by_id(id.to_string())?;
+        let (cell, host, saved) = self.slot_by_id(id.to_string())?;
+        let slot = OnDemandGroups::of(self.app).placed_slot(id, &saved);
         let body = self.start_body(&host, &cell, &slot)?;
         let payload = ScoutStart::of(self.app).payload(&body)?;
         let root = self.app.models_dir();
@@ -85,7 +86,7 @@ impl CellOps<'_> {
         &self,
         (host_id, id): (&str, &str),
         (start_body, other): (&Value, Option<&OtherPasses>),
-        slot: &Value,
+        (placed, saved): (&Value, &Value),
         again: bool,
     ) -> Result<Launch, AppError> {
         let start = ScoutStart::of(self.app);
@@ -103,9 +104,13 @@ impl CellOps<'_> {
         }
         let started = match other {
             Some(other) => start.start_passes(start_body, other)?,
-            None => start.start(start_body, slot)?,
+            None => start.start(start_body, placed)?,
         };
         if Coerce::truthy(started.get("ok")) {
+            // A temporary check and the return to its resident both start from the saved build, before group placement.
+            if let Some(port) = started.get("port") {
+                RunEngine::accepted(self.app, host_id, id, saved, port);
+            }
             asked.taken(self.app.now());
             // Its next beat may be a minute away, and the card it goes on looks free until then.
             FleetReads::of(self.app).pull_after(&machine, "the start");
@@ -118,7 +123,8 @@ impl CellOps<'_> {
 
     /// Whether a start of cell `id` can say `other` passes: what its machine would be asked is made, and not sent (#778).
     pub(crate) fn takes_passes(&self, id: &str, other: &OtherPasses) -> Result<(), AppError> {
-        let (id, host_id, slot) = self.slot_by_id(id.to_string())?;
+        let (id, host_id, saved) = self.slot_by_id(id.to_string())?;
+        let slot = OnDemandGroups::of(self.app).placed_slot(&id, &saved);
         let body = self.scout_start_body(&host_id, &id, &slot, false)?;
         ScoutStart::of(self.app).payload_of_passes(&body, other).map(drop)
     }

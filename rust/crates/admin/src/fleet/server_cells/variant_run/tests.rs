@@ -583,7 +583,7 @@ fn a_start_with_a_check_s_passes_changes_nothing_of_the_build() {
     let (_scout, told) = machine(&app);
     let kept = |app: &App| {
         let mut slot = slot(app);
-        ["variantRun", "runs", "runsOn"].iter().for_each(|key| drop(Coerce::take(&mut slot, key)));
+        ["variantRun", "runs", "runsOn", "runSettings"].iter().for_each(|key| drop(Coerce::take(&mut slot, key)));
         slot
     };
     // The passes in the line of each order of `path`; the request a machine keeps for its boot is inside its order.
@@ -599,6 +599,8 @@ fn a_start_with_a_check_s_passes_changes_nothing_of_the_build() {
     assert_eq!(lines("/api/llama-node/autostart"), ["2"], "the machine keeps for its boot what it was started with last");
     assert_eq!(told.lock().unwrap().on_disk, [true], "a controller stopped as it asks leaves its word");
     assert_eq!(says(&app), (Some(3), true));
+    let fields = AssemblyFields::read(&app.runners).unwrap();
+    assert_eq!(RunEngine::restart_pending(&slot(&app), &fields), Some(false), "the check kept the saved settings");
     assert_eq!(kept(&app), before, "nothing of the build is written");
     let act = |action: &str| CellOps::of(&app).act(&json!({"cellId": CELL, "action": action}), true).unwrap();
     assert_eq!(act("restart")["ok"], true);

@@ -139,10 +139,13 @@ fn a_run_goes_over_into_the_document_of_another_day_as_it_was_heard() {
     let now = all();
     let mut brought = day.clone();
     RunEngine::stays(&mut brought, &now, "box", CELL);
+    let fields = AssemblyFields::read(&app.runners).unwrap();
+    assert_eq!(RunEngine::restart_pending(&brought["topology"]["serverSlots"][CELL], &fields), Some(true));
     assert_eq!(run(&brought), (json!("0.8.0"), json!(95), Some(json!(41)), Some(json!(9))));
     assert_eq!(brought["topology"]["serverSlots"][CELL]["engineId"], "E2", "the build itself is the file's");
     let mut stands = now.clone();
     RunEngine::stays(&mut stands, &day, "box", CELL);
+    assert_eq!(RunEngine::restart_pending(&stands["topology"]["serverSlots"][CELL], &fields), None);
     assert_eq!(run(&stands), (Value::Null, Value::Null, None, None), "one that ran on that day and stands now");
     let mut elsewhere = day.clone();
     elsewhere["topology"]["serverSlots"][CELL]["hostId"] = json!("far");
@@ -244,6 +247,8 @@ fn a_run_on_a_row_before_is_not_measured_for_the_row_its_number_went_to() {
     });
     assert_eq!(given, "E1", "the condition of this pin: the number goes to 0.12.0");
     put_on(&app, "E1");
+    let fields = AssemblyFields::read(&app.runners).unwrap();
+    assert_eq!(RunEngine::restart_pending(&slot(&app), &fields), Some(true), "another row got E1");
     assert_eq!(states(&app), (json!("stale"), json!("stale")), "0.8.0 was measured, not 0.12.0");
     assert_eq!(RunMeasure::proved(&slot(&app)), Some(("sierra", "0.8.0")), "and is what the build is known to start on");
     clock.pass(5);
@@ -299,4 +304,63 @@ fn a_run_is_asked_for_its_health_where_the_version_it_began_on_says_it() {
     assert_eq!(ready(), (true, json!(true)));
     app.admin.saving(|doc| EngineIds::remove(doc, &app.runners, &json!({"number": "E1"})).unwrap());
     assert_eq!(ready(), (false, json!(false)), "the row it began on is gone: the build's own engine ID is all there is to go by");
+}
+
+/// #772. A new tab sees whether this process still runs the saved settings, even if they changed before readiness.
+#[test]
+fn the_board_compares_the_saved_settings_with_the_start() {
+    let (_folder, app, _clock) = fleet("run-settings");
+    let differs = || {
+        app.admin.saving(|doc| Coerce::put(&mut Topology::of(doc).hosts()["box"], "ip", json!("127.0.0.1")));
+        let row = &TopologyServer::of(&app).state()["llamaServers"][0];
+        assert_eq!(row["cellId"], CELL);
+        assert!(row.get("runSettings").is_none());
+        row["restartPending"].clone()
+    };
+    let set = |size: &str| {
+        app.admin.saving(|doc| {
+            let mut topology = Topology::of(doc);
+            let slot = topology.find_slot(CELL).unwrap();
+            Coerce::put(slot, "values", json!({"window": size}));
+        })
+    };
+    // The engine ID adds its runner to the displayed config. Only the saved record belongs in the comparison.
+    app.admin.saving(|doc| {
+        let mut topology = Topology::of(doc);
+        let slot = topology.find_slot(CELL).unwrap();
+        Coerce::take(&mut slot["config"], "RUNNER");
+    });
+    set("8192");
+    heard(&app, Some(json!({"phase":"downloading"})));
+    assert_eq!(differs(), json!(false));
+    set("4096");
+    heard(&app, measured(41, 1_123));
+    assert_eq!(differs(), json!(true));
+    set("8192");
+    assert_eq!(differs(), json!(false));
+    put_on(&app, "E2");
+    assert_eq!(differs(), json!(true));
+    heard(&app, up(42));
+    assert_eq!(differs(), json!(false));
+}
+
+/// A direct start can finish reading its build before the machine first names the new run.
+#[test]
+fn a_save_before_the_first_report_does_not_change_the_settings_launched() {
+    let (_folder, app, _clock) = fleet("run-before-report");
+    let fields = AssemblyFields::read(&app.runners).unwrap();
+    let launched = slot(&app);
+    let running = || Some(json!({"running":true,"phase":"running","pid":81,"port":28908}));
+    put_on(&app, "E2");
+    let moved = slot(&app);
+    RunEngine::accepted(&app, "box", CELL, &launched, &json!(28908));
+    assert_eq!(slot(&app), moved, "the late reply left the changed build whole");
+    heard(&app, running());
+    assert_eq!(RunEngine::restart_pending(&slot(&app), &fields), Some(true));
+    put_on(&app, "E1");
+    heard(&app, running());
+    assert_eq!(RunEngine::restart_pending(&slot(&app), &fields), Some(false));
+    put_on(&app, "E2");
+    heard(&app, up(83));
+    assert_eq!(RunEngine::restart_pending(&slot(&app), &fields), Some(false));
 }

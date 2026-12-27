@@ -1808,40 +1808,7 @@ out.browPanels = rowPanelsOf(bmap("c22020"));
                 unsaid: twinMap.twinOf(twins.servers[3]), unknown: twinMap.twinOf({ cellId: "c22064" }),
                 row: twinMap.rack.configRow(twins.servers[1], new Map()).name, alone: twinMap.rack.configRow(twins.servers[2], new Map()).name,
                 question: twinMap.sameQuestion({ cellId: "new", phase: "stopped", virtual: true }, "c22060"), runs: twinMap.sameRuns("c22060") };
-  // The compact row of a saved assembly has no chip of its quant and no card of it (issue #73): the block's Quant step tells of it (issue #749,
-  // test_js_quant_step.py).
-  out.quantRowLines = setMap.rowLinesHtml(setNode.servers[0]);
   STATE.setTopology(null);
-}
-// The loaded quant's chip and card in the cell window (issue #73, the owner's choice «чип + карточка», 2026-11-14): the chip beside the
-// quant's name, the card at the end of the line, shut until its chip is pressed. Which card is open is the page's QuantCard, not a drawing's.
-{
-  const QC = await import("../static/js/quant-card.js");
-  const card = new QC.QuantCard();
-  const of = (q, id = "c1") => card.pieces(q, id);
-  const shut = of("IQ3_XXS");
-  const opened = card.toggle("c1");
-  const open = of("IQ3_XXS"), other = of("IQ3_XXS", "c2");
-  const closed = card.toggle("c1");
-  const again = of("IQ3_XXS");
-  // A press on a chip, through the one listener on the document: its card opens where it stands, and the second press shuts it.
-  const handlers = [];
-  const cardEl = { hidden: true };
-  const chipEl = { dataset: { quantCard: "c7" }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; },
-                   getAttribute(k) { return k === "aria-controls" ? "quantCard-c7" : this.attrs[k]; } };
-  const docFake = { addEventListener: (type, fn) => { if (type === "click") handlers.push(fn); },
-                    getElementById: (id) => (id === "quantCard-c7" ? cardEl : null) };
-  card.bind(docFake); card.bind(docFake);
-  const press = (hit) => handlers.forEach((fn) => fn({ target: { closest: (sel) => (sel === "[data-quant-card]" ? hit : null) }, preventDefault() {} }));
-  press(chipEl);
-  const afterOne = { hidden: cardEl.hidden, expanded: chipEl.attrs["aria-expanded"], openFor: card.openFor };
-  press(chipEl);
-  const afterTwo = { hidden: cardEl.hidden, expanded: chipEl.attrs["aria-expanded"], openFor: card.openFor };
-  press(null);
-  const elsewhere = { hidden: cardEl.hidden, openFor: card.openFor };
-  out.quantCard = { shut, opened, open, other, closed, again, listeners: handlers.length, afterOne, afterTwo, elsewhere,
-                    ud: of("UD-IQ4_XS"), q4km: of("Q4_K_M"), f16: of("F16"), top: of("Q8_K_XL"), bare: of("Q4"),
-                    unknown: of("NOT_A_QUANT"), empty: of(""), mxfp4: of("MXFP4") };
 }
 out.bsubs = Object.fromEntries(["c22017", "c22011", "c22012", "c22014", "c22009", "c22023", "c22018", "c22030", "c22005"]
   .map((p) => { const s = BN.servers.find((x) => x.cellId === p); return [p, [bm.benchSize(s), bm.benchVerdict(s).words].filter(Boolean).join(" · ")]; }));
@@ -4472,46 +4439,6 @@ def main():
           and "machine-model-set" not in dd["legend"] and 'data-t="machine-model-start"' not in dd["legend"],
           "строка открывает окно тем же нажатием (data-machine-pick), статус стоящей — её пустой точкой и подписью группы; "
           "negative: настроек и Start в списке нет")
-    print("чип и карточка кванта в окне ячейки (issue #73, выбор владельца «чип + карточка»):")
-    qc = got["quantCard"]
-    chip, card = qc["shut"]["chip"], qc["shut"]["card"]
-    check('data-t="machine-quant-chip"' in chip and 'class="machine-quant-chip is-low"' in chip and ">2.5 bits · not a first choice <" in chip
-          and 'aria-expanded="false"' in chip and 'aria-controls="quantCard-c1"' in chip and "data-machine-own" in chip,
-          "IQ3_XXS: чип у имени — средние биты и оценка в тоне полосы, свой элемент окна (data-machine-own); карточка закрыта")
-    check('id="quantCard-c1"' in card and " hidden>" in card
-          and "IQ — importance-aware quantization" in card and "XXS — the smallest grade of the IQ families." in card
-          and "3 — about 3 bits per weight by name; this quant averages 2.5, about 16% of an F16 file." in card
-          and '<p class="machine-quant-band">loses a lot — not a first choice</p>' in card
-          and "Grades from small to large: XXS &lt; XS &lt; S &lt; M &lt; L &lt; XL &lt; XXL." in card
-          and "(more bits, a bigger file): <code>IQ3_XS</code> 2.6 · <code>IQ3_S</code> 2.8 · <code>IQ3_M</code> 3</p>" in card
-          and '<a href="/quants" data-t="machine-quant-help">What do these mean? ⟦forward⟧</a>' in card,
-          "карточка IQ3_XXS: каждая часть имени (IQ, цифра со средним этого кванта, XXS), оценка, ступени, три ступени вверх, ссылка на /quants")
-    check(qc["opened"] is True and 'aria-expanded="true"' in qc["open"]["chip"] and " hidden>" not in qc["open"]["card"]
-          and " hidden>" in qc["other"]["card"] and qc["closed"] is False and " hidden>" in qc["again"]["card"],
-          "нажатие открывает карточку своей ячейки и только её; второе — закрывает (состояние у QuantCard, переживает перерисовку)")
-    check(qc["listeners"] == 1 and qc["afterOne"] == {"hidden": False, "expanded": "true", "openFor": "c7"}
-          and qc["afterTwo"] == {"hidden": True, "expanded": "false", "openFor": ""} and qc["elsewhere"] == {"hidden": True, "openFor": ""},
-          "один слушатель на документе: чип открывает и закрывает карточку на месте; negative: нажатие мимо чипа ничего не меняет")
-    ud = qc["ud"]
-    check("UD — Unsloth Dynamic" in ud["card"] and ">3.8 bits · the usual balance <" in ud["chip"] and "is-mid" in ud["chip"]
-          and "4 — about 4 bits per weight by name; this quant averages 3.8, about 24% of an F16 file." in ud["card"]
-          and "<code>Q3_K_XXL</code> 3.9 · <code>IQ4_NL</code> 4 · <code>Q4_1</code> 4.1</p>" in ud["card"],
-          "UD-IQ4_XS: префикс объяснён, биты и ступени — базовой схемы IQ4_XS; при равном среднем (IQ4_NL и Q4_0 по 4) — одна ступень")
-    check(">4.5 bits · the usual balance <" in qc["q4km"]["chip"]
-          and "<code>Q4_K_L</code> 4.8 · <code>Q4_K_XL</code> 4.9 · <code>Q4_K_XXL</code> 4.95</p>" in qc["q4km"]["card"],
-          "Q4_K_M: обычный баланс, три ступени вверх по таблице")
-    check("is-ref" in qc["f16"]["chip"] and ">16 bits · the reference <" in qc["f16"]["chip"] and "Better —" not in qc["f16"]["card"]
-          and "Grades from small" not in qc["f16"]["card"] and "is-top" in qc["top"]["chip"] and "Better —" not in qc["top"]["card"],
-          "negative: F16 — эталон, и выше по таблице полная точность «лучшим» не названа; у Q8_K_XL ступеней вверх нет")
-    bare = qc["bare"]
-    check('class="machine-quant-chip" ' in bare["chip"] and ">what it means <" in bare["chip"]
-          and "4 — about 4 bits per weight by name; the table holds no average for this quant." in bare["card"]
-          and "machine-quant-band" not in bare["card"] and "Better —" not in bare["card"],
-          "negative: Q4 читается, но таблица его не взвешивает — чип «что значит» без цифр и тона, в карточке сказано, что среднего нет")
-    check(all(qc[k] == {"chip": "", "card": ""} for k in ("unknown", "empty", "mxfp4")),
-          "negative: нечитаемое имя, пустой квант и MXFP4 (нет ни частей, ни бит) — ни чипа, ни карточки (отсутствие, не догадка)")
-    check("machine-quant-chip" not in got["quantRowLines"] and "machine-quant-card" not in got["quantRowLines"],
-          "negative: в компактной строке списка чипа и карточки кванта нет — о кванте говорит узел «Квант» блока запуска (issue #73, #749)")
     rp = got["browPanels"]
     rrun = launch_of(rp, "c22001")
     check('data-machine-bench-fit="c22001" data-t-state="running">running</span>' in rrun
@@ -4763,15 +4690,15 @@ def main():
           and at("disk") < at("activity")
           and 'data-t="machine-side-engines"' not in full and "<i>engines</i>" not in full
           and 'data-t="machine-side-incidents"' not in full and "machine-incidents" not in full
-          and '<div class="machine-side-title">Model disk<span class="machine-side-whose">gpu-box</span></div><i>disk</i>' in full
+          and '<div class="machine-side-title">Disk<span class="machine-side-whose">gpu-box</span></div><i>disk</i>' in full
           and 'data-t="machine-side-ondemand"' not in full and "<i>groups</i>" not in full
           and '<div class="machine-side-title">Activity<span class="machine-side-whose">gpu-box</span></div>' in full
-          and 'aria-label="Model disk · gpu-box"' in full
+          and 'aria-label="Disk · gpu-box"' in full
           and full.index("<i>charts</i>") < full.index("<i>stats</i>"),
           "В правой колонке предупреждения, диск моделей и активность. Статистика контроллера под графиками. "
           "Устаревшие параметры engines, incidents и onDemand не добавляют секций в колонку.")
     em = sd["empty"]
-    check('<div class="machine-side-title">Model disk</div>' in em and 'aria-label="Model disk"' in em
+    check('<div class="machine-side-title">Disk</div>' in em and 'aria-label="Disk"' in em
           and "machine-side-whose" not in em,
           "Если машина не названа, заголовки частей не содержат её имени.")
     check("The scout does not report its model cache" in em and "Nothing measured yet" in em,

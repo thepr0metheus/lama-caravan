@@ -1,7 +1,8 @@
 // «Saved, and the process still runs on what it was started with» (issues #704, #652): one memory of it for the whole page. The places that save
 // an assembly — the train under the map, the assembly's settings — forget everything with the board's next record, and the line has to outlive
-// that. The controller has no such fact: the page knows what a process runs only since it first saw that process, so a reload ends the line.
+// that. The controller compares a known start with the saved assembly. Older records rely on the observations of this page.
 import { CellMemory } from "./cell-memory.js";
+import { TOPOLOGY_READINGS } from "./state.js";
 
 // A start reads its settings before the first report reaches the page. Share a live binding with the busy button,
 // so either module can load first without reading the other one during initialization.
@@ -39,7 +40,10 @@ export class SavedRun {
   /** A launch nothing was saved over yet. Null: there is none. */
   begin(process) {
     this.process = process;
+    this.pending = null;
+    this.savedAt = null;
     this.here = true;
+    this.dismiss = null;
     this.place = "";
     this.said = new Map();
   }
@@ -50,16 +54,25 @@ export class SavedRun {
     const { pid, startedAt } = server, old = this.process, on = this.starting || SavedRun.launched(server);
     const apart = (was, is, by) => was != null && is != null && Math.abs(was - is) > by;
     const other = old && (old.pid == null ? !this.here : pid == null || apart(old.pid, pid, 0) || apart(old.startedAt, startedAt, SavedRun.LATE));
-    if (on && (!old || other)) return this.begin({ pid, startedAt });
-    this.here = on === !!old;
-    if (on) this.process = { pid, startedAt };
+    if (on && (!old || other)) this.begin({ pid, startedAt });
+    this.here = on === !!this.process;
+    if (on) {
+      this.process = { pid, startedAt };
+      if (this.savedAt === null || TOPOLOGY_READINGS.held > this.savedAt) this.compare(server.restartPending);
+    }
+  }
+
+  /** Only the controller knows what ran before a reload. A save without its comparison waits for a newer board. */
+  compare(pending) {
+    this.pending = typeof pending === "boolean" ? pending : null;
+    if (this.pending && !this.place) this.place = "settings";
   }
 
   /** What a start of the saved settings runs, in the words of `place`: only `place` compares them. Said on every record of the board: the first
    *  said of a launch is what it runs, unless something was saved over it before — then nobody here knows what it runs. */
   note(place, launch) {
     if (!this.here) return;
-    const runs = this.said.has(place) ? this.said.get(place).runs : this.place ? null : launch;
+    const runs = this.pending === false ? launch : this.said.has(place) ? this.said.get(place).runs : this.place ? null : launch;
     this.said.set(place, { runs, saved: launch });
   }
 
@@ -67,14 +80,22 @@ export class SavedRun {
   save(place) {
     if (this.starting && (!this.here || !this.process)) this.begin({ pid: null });
     if (!this.here) this.begin(null);
+    const dismiss = this.place !== place && this.dismiss;
     this.place = place;
+    this.savedAt = TOPOLOGY_READINGS.asked;
+    this.pending = null;
+    if (dismiss) {
+      this.dismiss = null;
+      dismiss();
+    }
   }
 
   /** The dictionary's key of the line at `place`, "" — none. */
-  line(place) {
+  line(place, dismiss) {
     if (!this.here || this.place !== place) return "";
+    if (dismiss) this.dismiss = dismiss;
     const said = this.said.get(place);
-    return this.process && (!said || said.runs !== said.saved) ? "savedAfterRestart" : "saved";
+    return this.process && (this.pending ?? (!said || said.runs !== said.saved)) ? "savedAfterRestart" : "saved";
   }
 
   /** The key of the line over a change at `place` before «Apply», "" — none: it would run as `launch`, null while nobody has weighed it. */

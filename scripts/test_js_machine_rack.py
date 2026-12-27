@@ -280,9 +280,14 @@ class RackTest:
         c.eval("finish()")
         self.measure("keyboard")
         c.eval("report()")
-        c.click('[data-train-action="save"]')
+        # Apply keeps keyboard focus while the new plan is pending, so the editor blocks presses with aria-disabled.
+        assert c.eval("""document.querySelector('[data-t="machine-train-apply"]').ariaDisabled === 'true' &&
+          !!document.querySelector('[data-train-action="cancel"]') && !!document.querySelector('[data-t-state="weighing"]')""")
+        c.click('[data-t="machine-train-apply"]')
         assert c.eval("writes.length") == 0
         c.eval("finish()")
+        assert c.eval("writes.length===0 && !!b.train.draft")
+        c.click('[data-train-action="save"]')
         assert c.eval("writes.length===1 && writes[0].config.card===1")
         self.measure("saved")
         c.eval("selectCell('')")
@@ -643,8 +648,8 @@ class RackReview(RackTest):
 
     def hold(self, case):
         c = self.c
-        c.eval("window.delaySave=true;report()")
-        c.click(self.save)
+        # A save already requested by the editor waits for a newer report. A new press is disabled meanwhile.
+        c.eval("window.delaySave=true;report();void b.train.save()")
         self.mouse("mousePressed", self.wagon)
         c.eval("window.oldCarry=b.train.carry('c1','wave0');finish()")
         assert c.eval("b.train.saving && writes.length===1")
@@ -669,8 +674,8 @@ class RackReview(RackTest):
     def press(self, case):
         c = self.c
         target = self.cancel if case == "cancel" else self.save
-        c.eval("report()")
         self.mouse("mousePressed", target)
+        c.eval("report()")
         assert c.eval("writes.length===0 && !!b.train.draft")
         if case in ("cancel", "changed"):
             c.eval("window.revised=true")
@@ -889,12 +894,12 @@ class RackTouch(RackReview):
           for(const type of ['pointerdown','pointercancel','pointerup','click'])
             window.addEventListener(type,e=>events.push([type,e.pointerType,e.pointerId,
               e.target.closest('[data-train-action]')?.dataset.trainAction,b.inspected,b.train.revision,writes.length]),true)""")
-        if case != "ordinary":
-            c.eval("report()")
         point = self.point(self.cancel if case == "cancel" else self.save)
         if case == "outside":
             point["x"] = c.eval("""document.querySelector('[data-train-action="save"]').getBoundingClientRect().left+3""")
         self.touch("touchStart", point)
+        if case != "ordinary":
+            c.eval("report()")
         assert c.eval("writes.length===0 && !!b.train.draft")
         if case in ("changed", "keyboard", "cancel"):
             c.eval("window.revised=true;finish()")

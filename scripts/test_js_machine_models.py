@@ -84,8 +84,7 @@ from _css_rules import CssRules  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 LANGS = sorted(p.stem for p in (ROOT / "static" / "js" / "i18n").glob("*.js"))
 KEYS = ["machineModelsTitle", "machineModelsAll", "machineModelsWithCell", "machineModelsFind", "machineModelsNone", "machineModelsEmpty",
-        "machineModelsMakers",
-        "machineModelsNotHere", "machineModelsPartsMissing", "machineModelsSizeUnknown", "machineModelsTextsUnread", "machineModelsStatedOnce", "machineModelsHint", "machineModelsHintPicked", "machineModelsJobs", "machinePickReserved",
+        "machineModelsNotHere", "machineModelsPartsMissing", "machineModelsSizeUnknown", "machineModelsHint", "machineModelsHintPicked", "machineModelsJobs", "machinePickReserved",
         "machineLegendRunning", "machineLegendComing", "machineLegendPlanned",
         "mdlWindowTip", "mdlWindowUnknown", "mdlWindowUnknownTip", "mdlWindowNoneTip", "modelEnginesTitle"]
 # The block of the model picked left the page (the owner's choice Б, 2026-11-08): its words with it.
@@ -94,7 +93,8 @@ GONE_KEYS = ["machineBenchTitle", "machineBenchHint", "machineBenchJobs", "machi
              "machineModelsDefaultCell", "cellNoFileYet", "cellDefaultNotDeleted", "cellDefaultNoAutostart",
              "machineChosenTitle", "machineChosenHint", "machineChosenNone", "machineModelsOutside", "machineModelsNoLaunch", "machineCellRowHint",
              "machineModelsNew", "machineBuildCreate", "caravanAddModel", "caravanAddTitle", "caravanAddCount", "launchAll", "launchAllHint",
-             "machineLegendItsCells", "machineLegendNoCells", "machineLegendOutside"]
+             "machineLegendItsCells", "machineLegendNoCells", "machineLegendOutside",
+             "machineModelsMakers", "machineModelsTextsUnread", "machineModelsStatedOnce"]
 
 PROBE = r'''
 import "./_js_globals.mjs";

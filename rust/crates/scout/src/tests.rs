@@ -21,6 +21,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Duration;
 
+#[path = "../../../tests/folder_names.rs"]
+mod folder_names;
+
 /// A folder of a test's own, gone when the test ends, whichever way it ends.
 pub struct TestFolder {
     /// Where it is.
@@ -28,8 +31,9 @@ pub struct TestFolder {
 }
 
 impl TestFolder {
-    /// The folder of the test named `name`: two tests of one name are one folder.
+    /// The folder of the test named `name`. Another test that gives this name is stopped: the two would have one folder.
     pub fn new(name: &str) -> Self {
+        folder_names::FolderName::take(name);
         let path = std::env::temp_dir().join(format!("caravan-scout-{name}-{}", std::process::id()));
         drop(std::fs::remove_dir_all(&path));
         std::fs::create_dir_all(&path).unwrap();
@@ -696,4 +700,20 @@ impl TestCells {
         });
         Self { state, cells: Arc::new(cells) }
     }
+}
+
+/// Issue #772: two tests that gave one name to their folders failed now and then, when they met. The second is stopped also when they do not.
+#[test]
+fn a_folder_has_one_test() {
+    let asked_by = |test: &str| {
+        let thread = std::thread::Builder::new().name(test.to_string());
+        thread.spawn(|| drop(TestFolder::new("of-one-test"))).unwrap().join()
+    };
+    assert!(asked_by("the-first").is_ok() && asked_by("the-first").is_ok(), "a test takes its own folder again");
+    let words = asked_by("another").unwrap_err().downcast::<String>().unwrap();
+    assert!(["`of-one-test`", "`the-first`", "`another`"].iter().all(|said| words.contains(said)), "{words}");
+    assert!(
+        std::thread::spawn(|| drop(TestFolder::new("of-one-test"))).join().is_ok(),
+        "negative: a thread with no name of a test"
+    );
 }

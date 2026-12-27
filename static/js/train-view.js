@@ -157,6 +157,7 @@ export class TrainView {
 
   /** The controller resolves the current engine ID. Older plans only have the local catalog. */
   takesValue(row, at) {
+    if (row.part.missingCommand) return false;
     const verdict = row.part.verdict(at);
     if (verdict?.takesValue !== undefined) return verdict.takesValue;
     const alias = this.aliases.find((one) => one.id === row.part.aliasId);

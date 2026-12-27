@@ -46,7 +46,6 @@ _CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
 # Keys that are intentionally identical / partly English in every language.
 TRANSLATION_ALLOWLIST = {
     "appAcronym",              # the LAMA CARAVAN acronym expansion — English by design
-    "topologyServerSection",   # brand string "LAMA CARAVAN Server"
     "tmPromptGenTps",          # "prompt / gen t/s" — all identifiers, identical in latin locales
     "rtTitleOutputServer",     # "Output → server" — literally the same words in it/id
     "cloudNameGlm",            # "GLM Coding Plan" — the product's own name
@@ -178,6 +177,7 @@ PLAIN_WORDS_ALLOWED = {
         "cuanto": "«en cuanto llegue»: the conjunction has no accent, «cuánto» is the question word",
         "cache": "the English word inside «KV-cache» and the spec type «ngram-cache»; Spanish is «caché»",
         "esta": "«Esta descarga» (HFS diskFitBody): the demonstrative «esta» (this), not the verb «está» (is)",
+        "fallo": "«fallo al iniciar», «ningún fallo»: the noun «fallo» (a failure), not the verb «falló» (it failed)",
     },
     "fr": {
         "change": "«il change», the present tense, beside the participle «changé»",

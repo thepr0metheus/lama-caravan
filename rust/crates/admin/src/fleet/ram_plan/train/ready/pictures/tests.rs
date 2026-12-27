@@ -134,3 +134,57 @@ fn a_fork_s_own_words_about_its_projector_lead_the_field() {
         assert_eq!(refusal["params"], json!({"field":"EXTRA_ARGS","flag":"--no-mmproj-offload"}));
     }
 }
+
+/// Compare the two saves with the same running build, as the board does after its first report.
+fn projector_restart(name: &str, extra: Option<(&str, &str)>) {
+    use crate::domain::assembly::AssemblyFields;
+    use crate::fleet::server_cells::{RunEngine, ServerCells};
+
+    let folder = TestFolder::new(name);
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+    seeing(&app);
+    let fields = AssemblyFields::read(&app.runners).unwrap();
+    let mut slot = build("999", extra.map(|_| "1"));
+    if let Some((key, value)) = extra {
+        Coerce::put(&mut slot["config"], key, json!(value));
+    }
+    let cell = "c0a1b2c3d";
+    let report = json!({"llamaNodes":[{"id":cell,"running":true,"phase":"running","pid":41}]});
+    app.admin.saving(|doc| {
+        Topology::of(doc).slots().insert(cell.into(), slot.clone());
+        RunEngine::follow(doc, &app.runners, Some(&fields), "box", (&Value::Null, &report), 1000);
+        slot = Topology::of(doc).find_slot(cell).unwrap().clone();
+    });
+    assert_eq!(RunEngine::restart_pending(&slot, &fields), Some(false));
+    let save = |slot: &mut Value, placement: Value| {
+        let mut request = slot.clone();
+        request["placement"] = placement;
+        let train = Train::prepare(&app, &request, "box").unwrap();
+        let candidate = train.candidate(&json!({}));
+        slot["config"] = ServerCells::kept_config(&app.runners, &BuildFields::of_value(&candidate["config"]), None).to_value();
+        slot["values"] = candidate["values"].clone();
+    };
+    save(&mut slot, json!({"kind":"projector","place":"ram"}));
+    assert_eq!(Field::OFFLOAD_MMPROJ.in_value(&slot["config"]), Some(&json!("0")));
+    assert_eq!(RunEngine::restart_pending(&slot, &fields), Some(true), "moving off the card");
+    if let Some((key, _)) = extra {
+        assert!(slot["config"].get(key).is_none());
+        save(&mut slot, json!({"kind":"projector","place":"card","card":1}));
+        assert_eq!(RunEngine::restart_pending(&slot, &fields), Some(false), "back on the same card without {key}");
+    }
+}
+
+#[test]
+fn projector_restart_ignores_the_controllers_folder() {
+    projector_restart("projector-folder", Some(("LLAMA_MODELS_DIR", "/models")));
+}
+
+#[test]
+fn projector_restart_ignores_the_leased_port() {
+    projector_restart("projector-port", Some(("PORT", "22003")));
+}
+
+#[test]
+fn projector_restart_keeps_an_explicit_off_when_the_default_is_on() {
+    projector_restart("projector-default", None);
+}

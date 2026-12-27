@@ -32,9 +32,9 @@
   --ui-build-engine-ink: color-mix(in srgb, var(--ui-build-engine) 55%, var(--ui-text));
   --ui-build-quant-ink: color-mix(in srgb, var(--ui-build-quant) 65%, var(--ui-text));
   --ui-build-params-ink: color-mix(in srgb, var(--ui-build-params) 55%, var(--ui-text));
-  /* A quality band of a quant (issue #210): the five bands the /quants page's scale, the step beside the launch's
-     files and a card's chip all wear the same colour — one band must not look two ways depending on the window that
-     drew it. The colours are the ones the chip had on its own since issue #73: what loses much is the colour of
+  /* A quality band of a quant (issue #210): the five bands the /quants page's scale and the step beside the launch's
+     files wear the same colour — one band must not look two ways depending on the window that
+     drew it. The colours are the ones the chip of the cell's window had since issue #73: what loses much is the colour of
      waiting, the usual balance is the quant's own colour, the two bands that keep quality are the good colour
      (alike on purpose: the page says the difference in words), the reference is the action's. */
   --ui-band-low: var(--ui-busy);

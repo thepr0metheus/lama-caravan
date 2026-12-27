@@ -35,6 +35,9 @@ column grew past its place, and the model's phrase, whole a moment ago, was cut 
 And a strip too narrow for two of its columns in which an account's limits still flow in columns (issue #772): the second limit stood past the
 window's edge, and nothing scrolled to it — on a phone, and with the limits named in Russian on a larger one too.
 
+And a window with no room for one column of details beside the name, a phone, in which they still stand beside it (issue #772): the limits of an
+account stood in 17 to 37px, their words cut. There the details stand under the name, over the whole width, and the strip scrolls.
+
 Run: python3 scripts/test_routing_dock_css.py
 """
 import re
@@ -156,7 +159,7 @@ class DockCss:
         """What stands past the window's edge where the strip has room for one of its columns alone."""
         rest, blocks = CssRules.split(css, "container")
         body = {}
-        for selector, declarations in CssRules.rules(rest):
+        for selector, declarations in CssRules.rules(CssRules.split(rest)[0]):  # what a phone's window says of it is not its place at rest
             if selector == ".pb-dock-body":
                 body.update(declarations)
         column, gap = CssRules.px(body.get("column-width", "")), CssRules.px(body.get("column-gap", ""))
@@ -175,6 +178,38 @@ class DockCss:
             bad.append("the limits of a narrow strip still flow in its columns: no column-span: all")
         if levels.get("max-height") != "100%" or "auto" not in (levels.get("overflow", ""), levels.get("overflow-y", "")):
             bad.append("the limits of a narrow strip do not scroll in it: no max-height: 100% with overflow: auto")
+        return bad
+
+    @classmethod
+    def phone_problems(cls, css):
+        """What leaves the details a strip beside the name in a window with no room there for one column of them."""
+        rest, blocks = CssRules.split(css)
+        said = {".pb-dock-id": {}, ".pb-dock-body": {}}
+        for selector, declarations in CssRules.rules(rest):
+            if selector in said:
+                said[selector].update(declarations)
+        body = said[".pb-dock-body"]
+        lengths = [CssRules.px(said[".pb-dock-id"].get("width", "")), CssRules.px(body.get("column-width", "")), CssRules.px(body.get("border-left", "").split(" ")[0])]
+        sides = CssRules.sides(body.get("padding", ""))
+        if None in lengths or sides is None:
+            return ["the name's width or the details' column, edge and padding (.pb-dock-id, .pb-dock-body) are not in px: where a column has no room beside the name cannot be measured"]
+        room, held, parts = sum(lengths) + sides[1] + sides[3], 0, {}
+        for query, text in blocks:
+            window = re.fullmatch(r"\(max-width: (\d+)px\)", query)
+            stands = {}
+            for selector, declarations in CssRules.rules(text):
+                stands.setdefault(selector, {}).update(declarations)
+            if window and stands.get(".pb-dock-in", {}).get("flex-direction") == "column":
+                held, parts = int(window.group(1)), stands
+        if held < room - 1:
+            return [f"the details stand beside the name in a window narrower than {room:g}px, where not one column of them has room"]
+        bad = []
+        if parts[".pb-dock-in"].get("overflow-y") != "auto":
+            bad.append("the details under the name are cut by the strip's foot: no overflow-y: auto on .pb-dock-in")
+        if parts.get(".pb-dock-body", {}).get("height") != "auto":
+            bad.append("the details under the name keep the strip's height: no height: auto on .pb-dock-body")
+        if parts.get(".pb-dock-id", {}).get("display") != "contents" or not all(parts.get(late, {}).get("order") == "1" for late in (".pb-route", ".pb-dock-foot")):
+            bad.append("the route and the foot stand between the name and the details: no display: contents on .pb-dock-id with order: 1 on both")
         return bad
 
 
@@ -311,6 +346,35 @@ def test_narrow():
           == ["the strip's columns (column-width, column-gap of .pb-dock-body) are not in px: where the second one has no room cannot be measured"], "ширина колонки не в px — сказано, а не угадано")
 
 
+PHONE = """.pb-dock-in { display: flex; flex: 1; min-height: 0; }
+.pb-dock-id { flex: none; display: flex; width: 290px; padding: 12px 16px; }
+.pb-dock-body { flex: 1; height: 100%; padding: 12px 16px 0; border-left: 1px solid gray; column-width: 230px; }
+@media (max-width: 552px) {
+  .pb-dock-in { flex-direction: column; padding: 12px 16px; overflow-y: auto; }
+  .pb-dock-id { display: contents; }
+  .pb-dock-body { flex: none; height: auto; }
+  .pb-route, .pb-dock-foot { order: 1; }
+}"""
+
+
+def test_phone():
+    print("подробности под именем там, где рядом с ним места нет, — на своих образцах:")
+    check(DockCss.phone_problems(PHONE) == [], "в окне уже 553px подробности стоят под именем, полоса прокручивается — без замечаний")
+    beside = ["the details stand beside the name in a window narrower than 553px, where not one column of them has room"]
+    check(DockCss.phone_problems(PHONE.split("@media")[0]) == beside, "negative: правила для узкого окна нет — лимиты в полосе 17–37px, названо")
+    check(DockCss.phone_problems(PHONE.replace("552px", "480px")) == beside, "negative: правило начинается позже, чем кончается место, — названо")
+    check(DockCss.phone_problems(PHONE.replace("flex-direction: column; ", "")) == beside, "negative: правило есть, а части всё ещё стоят рядом — названо")
+    check(DockCss.phone_problems(PHONE.replace(" overflow-y: auto;", "")) == ["the details under the name are cut by the strip's foot: no overflow-y: auto on .pb-dock-in"],
+          "negative: без прокрутки низ полосы режет подробности — названо")
+    check(DockCss.phone_problems(PHONE.replace("flex: none; height: auto;", "flex: none;")) == ["the details under the name keep the strip's height: no height: auto on .pb-dock-body"],
+          "negative: подробности высотой с полосу — названо")
+    between = ["the route and the foot stand between the name and the details: no display: contents on .pb-dock-id with order: 1 on both"]
+    for lost in (".pb-dock-id { display: contents; }", ".pb-route, ", ", .pb-dock-foot"):
+        check(DockCss.phone_problems(PHONE.replace(lost, "")) == between, f"negative: без «{lost.strip(', ')}» путь или подсказка раньше подробностей — названо")
+    check(DockCss.phone_problems(PHONE.replace("width: 290px;", "width: 20em;")) == ["the name's width or the details' column, edge and padding (.pb-dock-id, .pb-dock-body) are not in px: "
+          "where a column has no room beside the name cannot be measured"], "ширина имени не в px — сказано, а не угадано")
+
+
 def test_the_board():
     print("доска (static/css/pool-board.css):")
     css = CSS.read_text(encoding="utf-8")
@@ -326,9 +390,11 @@ def test_the_board():
     check(columns == [], "сетки полосы не шире своего места" + (f" — {'; '.join(columns)}" if columns else ""))
     narrow = DockCss.narrow_problems(css)
     check(narrow == [], "лимиты учётной записи прокручиваются там, где второй колонке нет места" + (f" — {'; '.join(narrow)}" if narrow else ""))
+    phone = DockCss.phone_problems(css)
+    check(phone == [], "подробности стоят под именем там, где рядом с ним нет места ни одной их колонке" + (f" — {'; '.join(phone)}" if phone else ""))
 
 
-for fn in (test_the_rule, test_flush, test_route, test_fit, test_columns, test_narrow, test_the_board):
+for fn in (test_the_rule, test_flush, test_route, test_fit, test_columns, test_narrow, test_phone, test_the_board):
     fn()
 
 print()

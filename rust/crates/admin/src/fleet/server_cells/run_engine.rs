@@ -35,6 +35,59 @@ pub(crate) struct RunEngine {
 impl RunEngine {
     /// The slot's field.
     const FIELD: &'static str = "runsOn";
+    /// The print stays on the controller. The board gets only the comparison, never a launch setting through this field.
+    const SETTINGS: &'static str = "runSettings";
+
+    const SENT: &'static str = "sentSettings";
+
+    /// A controller start knows the build it actually sent. Tie its print to the lease, even if the first report beat the acknowledgement.
+    pub(crate) fn accepted(app: &App, host: &str, cell: &str, read: &Value, port: &Value) {
+        let Some(port) = port.as_u64().filter(|port| *port > 0) else { return };
+        let Ok(fields) = AssemblyFields::read(&app.runners) else { return };
+        let print = Self::restart_print(&fields, read);
+        let host = HostIds::canonical(host);
+        app.admin.change(|doc| {
+            let heard =
+                Topology::hosts_in(doc).and_then(|hosts| hosts.get(&host)).and_then(|record| AssemblyRuns::node(record, cell));
+            let here = heard.is_some_and(|node| AssemblyRuns::up(node) && node.get("port").and_then(Value::as_u64) == Some(port));
+            let mut topology = Topology::of(doc);
+            let Some(slot) = topology.find_slot(cell) else { return };
+            if HostIds::canonical(&Coerce::stripped(slot.get("hostId"))) != host {
+                return;
+            }
+            if here {
+                Coerce::put(slot, Self::SETTINGS, json!(print));
+                Self::take_sent(&mut topology, cell);
+            } else {
+                // The lease belongs to the start. A late reply cannot put a port or any other field in a build edited since then.
+                let sent = topology.named(Self::SENT);
+                sent.retain(|_, item| item["host"] != host || item["port"] != port);
+                sent.insert(cell.to_owned(), json!({"host": host, "port": port, "print": print}));
+            }
+        });
+    }
+
+    fn take_sent(topology: &mut Topology<'_>, cell: &str) -> Option<Value> {
+        let waiting = topology.raw().get_mut(Self::SENT)?.as_object_mut()?;
+        let pending = waiting.remove(cell);
+        if waiting.is_empty() {
+            topology.drop_section(Self::SENT);
+        }
+        pending
+    }
+
+    /// Compare launch inputs, including the environment and the memory ceiling, separately from measurements and peaks.
+    fn restart_print(fields: &AssemblyFields, slot: &Value) -> String {
+        let settings = fields.restart_inputs(slot);
+        let said = json!([PeakKeep::engine_of(slot), settings]);
+        net::Sha256::of(said.to_string().as_bytes())
+    }
+
+    pub(crate) fn restart_pending(slot: &Value, fields: &AssemblyFields) -> Option<bool> {
+        let began = slot.get(Self::SETTINGS)?.as_str()?;
+        Some(began != Self::restart_print(fields, slot) || Self::number_of(slot) == Self::GONE)
+    }
+
     /// What stands in what is kept of a run for the number of its engine ID, once that number is another row's: no engine ID's.
     const GONE: &'static str = "gone";
 
@@ -75,6 +128,7 @@ impl RunEngine {
     pub(crate) fn follow(
         doc: &mut Document,
         runners: &RunnerRegistry,
+        fields: Option<&AssemblyFields>,
         host: &str,
         (previous, report): (&Value, &Value),
         now: i64,
@@ -92,7 +146,20 @@ impl RunEngine {
             }
             let began = Self::of_start(doc, runners, slot, now);
             let mut topology = Topology::of(doc);
+            let sent = Self::take_sent(&mut topology, &cell);
             if let Some(slot) = topology.find_slot(&cell) {
+                let print = sent
+                    .as_ref()
+                    .filter(|sent| sent["host"] == host && sent.get("port") == node.get("port"))
+                    .and_then(|sent| sent.get("print"));
+                if let Some(print) = print {
+                    Coerce::put(slot, Self::SETTINGS, print.clone());
+                } else if let Some(fields) = fields {
+                    let print = Self::restart_print(fields, slot);
+                    Coerce::put(slot, Self::SETTINGS, json!(print));
+                } else {
+                    Coerce::take(slot, Self::SETTINGS);
+                }
                 match began {
                     Some(began) => Coerce::put(slot, Self::FIELD, began.json()),
                     None => {
@@ -128,7 +195,7 @@ impl RunEngine {
         let mut topology = Topology::of(doc);
         let here = |slot: &&mut Value| HostIds::canonical(&Coerce::stripped(slot.get("hostId"))) == host;
         let Some((slot, heard)) = topology.find_slot(cell).filter(here).zip(heard) else { return };
-        for key in [Self::FIELD, VariantRun::FIELD, RunMeasure::FIELD] {
+        for key in [Self::FIELD, Self::SETTINGS, VariantRun::FIELD, RunMeasure::FIELD] {
             match heard.get(key) {
                 Some(said) => Coerce::put(slot, key, said.clone()),
                 None => drop(Coerce::take(slot, key)),

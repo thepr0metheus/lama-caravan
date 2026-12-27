@@ -56,6 +56,10 @@ export const ON_DEMAND_PACE = new PollPace(ON_DEMAND_BEAT_MS);
 // Whether the controller answers what Routing asks of it, and since when it does not (issue #772): the panel under the board says so (pool-dock.js).
 export const CONTROLLER_SILENCE = new ControllerSilence([TOPOLOGY_PACE, MONITOR_PACE, ON_DEMAND_PACE], { ask: () => liveAgain?.() });
 
+/** What a failed reading says. Where nobody of the caravan answered (`api`: `data` is null) the page says that itself: the words of the browser and of a
+ *  gateway are English, and name no caravan (issue #772). A refusal says its own. */
+const missedWords = (err) => (err.data === null ? t("caravanSilent") : err.message);
+
 /** A reading nobody pressed for failed, and the page says so in `words`, where nothing else is being said: the answer of a press stood there for a second
  *  before the words of a beat took its place (issue #772). The beat goes on, and its next failure says them. */
 export function sayMissed(words) {
@@ -74,7 +78,7 @@ export async function refreshLiveState() {
   try {
     await TOPOLOGY_PACE.poll(refreshTopology);
   } catch (err) {
-    sayMissed(err.message);
+    sayMissed(missedWords(err));
   }
 }
 
@@ -102,7 +106,7 @@ export class CheckoutChip {
       held.projectGit = await this.get("/api/project-git");
       this.draw();
     } catch (err) {
-      this.say(err.message);
+      this.say(missedWords(err));
     } finally {
       this.reading = false;
     }

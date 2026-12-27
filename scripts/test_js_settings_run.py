@@ -49,6 +49,14 @@ const load = (name) => import(pathToFileURL(`${process.env.JS_ROOT}/${name}.js`)
 const { TOPOLOGY_READINGS, setTopology } = await load("state");
 const { SavedRun } = await load("saved-run");
 const { SettingsRun } = await load("settings-run");
+// The controller cannot import the form. A change to either side's default switches must reach both.
+const { readFileSync } = await import("node:fs");
+const { toggleFields, defaultOnOptionalToggles } = await load("constants");
+const source = readFileSync(process.env.JS_ROOT+"/../../rust/crates/admin/src/domain/assembly.rs","utf8");
+const defaults = source.match(/const OFF: &\[Field\] = &\[([^\]]*)\]/);
+assert.ok(defaults, "the restart comparison names its default-off switches");
+assert.deepEqual([...defaults[1].matchAll(/Field::(\w+)/g)].map(match=>match[1]).sort(),
+  toggleFields.filter(key=>key!=="OFFLOAD_MMPROJ" && !defaultOnOptionalToggles.includes(key)).sort());
 const LATER = "savedAfterRestart", DONE = "saved", RUNS = { phase: "running", pid: 41, startedAt: 1000 }, STANDS = { phase: "stopped", pid: null, startedAt: null };
 const pass = [];
 const says = (box, line, why) => { assert.equal(box.line, line, why); pass.push(why); };
@@ -96,6 +104,18 @@ class Box {
   another(parallel) { this.record = Box.launched(parallel); return this; }
 }
 
+const reopened = new Box({...RUNS,restartPending:true},Box.launched("2"));
+says(reopened, LATER, "the saved settings differ from the launch before this tab opened");
+reopened.apply({parallel:"1"});
+reopened.run={...RUNS,restartPending:false};
+says(reopened.reads(), DONE, "the controller confirms the settings of the running process");
+reopened.run={...RUNS,restartPending:true};
+says(reopened.another("3").reads(), LATER, "a later save by another hand");
+
+const comparison = new Box({...RUNS,restartPending:false}).fill();
+const sentBeforeSave = TOPOLOGY_READINGS.setOut(), earlier = comparison.row;
+comparison.apply({parallel:"2"});comparison.land(sentBeforeSave,earlier);
+says(comparison,LATER,"a comparison read before the save cannot undo it");
 let box = new Box();
 says(box, "", "nothing was saved here");
 says(box.fill(), "", "the form filled is no save");

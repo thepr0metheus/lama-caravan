@@ -1198,7 +1198,10 @@ class Scenarios:
             assert status == 200, (status, raw)
             cell = json.loads(raw)["cell"]["id"]
             config = {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf", "CTX_SIZE": ctx, "DEVICE": device, "MODEL_NAME": model}
-            status, _, raw = self.program.ask("POST", "/api/topology/server-cell/save-config", {"hostId": host, "cellId": cell, "config": config, "values": {self.program.alias("context"): ctx}, "cacheModels": False})
+            request = {"hostId": host, "cellId": cell, "config": config, "values": {self.program.alias("context"): ctx}, "cacheModels": False}
+            if not assemblies:
+                launched = request
+            status, _, raw = self.program.ask("POST", "/api/topology/server-cell/save-config", request)
             assert status == 200, (status, raw)
             assemblies.append(cell)
         runs, fits, large, new = assemblies
@@ -1214,6 +1217,18 @@ class Scenarios:
         status, _, raw = self.ask(name, "POST", "/api/on-demand/group/switch", {"groupId": made["group"]["id"], "on": True})
         assert status == 200, (status, raw)
         self.ask(name, "GET", f"/api/on-demand/groups?hostId={host}")
+
+        # Only the ceiling changes. The command and the process stay put, and the board must say a restart is due.
+        for pending in (False, True):
+            if pending:
+                changed = {**launched, "config": {**launched["config"], "MEMORY_CEILING_GB": "16"}}
+                status, _, raw = self.program.ask("POST", "/api/topology/server-cell/save-config", changed)
+                assert status == 200, (status, raw)
+            status, _, raw = self.ask(name, "GET", "/api/topology")
+            assert status == 200, (status, raw)
+            machine = next(row for row in json.loads(raw)["nodes"] if row["id"] == host)
+            running = next(row for row in machine["servers"] if row.get("cellId") == runs)
+            assert running["restartPending"] is pending, running
 
     def model_parts(self):
         """The part sizes in the catalog and the placement rule in the plan for the same synthetic GGUF."""

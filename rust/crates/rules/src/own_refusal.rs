@@ -10,8 +10,10 @@ use serde_json::{Map, Value};
 pub struct OwnRefusal;
 
 impl OwnRefusal {
+    /// The settings do not name any more the model a request waits for: its machine was taken off the board, it was deleted or has another name (#772).
+    pub const GONE: &'static str = "model_gone";
     /// The kinds the proxy ends a request with, and those of a connection that failed: their words are the caravan's or the system's.
-    const KINDS: [&'static str; 11] = [
+    const KINDS: [&'static str; 12] = [
         "blocked",
         "client_disconnected",
         "connect",
@@ -20,6 +22,7 @@ impl OwnRefusal {
         "stopped",
         "upstream_disconnected",
         "upstream_timeout",
+        Self::GONE,
         OnDemandMark::OFF,
         OnDemandMark::SILENT,
         OnDemandMark::STOPPED,
@@ -101,6 +104,7 @@ mod tests {
             json!({"kind": "connect", "message": "Connection refused"}),
             json!({"kind": "usage_reserve", "error": "x"}),
             json!({"event": OnDemandMark::OFF, "error": "the group is off"}),
+            json!({"event": "model_gone", "errorKind": "model_gone", "error": "it is not on the board"}),
             json!({"event": "machine_entry_wait", "error": "Connection refused"}),
             json!({"event": "upstream_reconnect", "error": "x"}),
             json!({"event": "pool_retry", "reason": "connect", "upstreamErrorBody": "x"}),

@@ -1670,7 +1670,7 @@ const HFS = {
     mdlShelfWhole: "alle seine Dateien",
     mdlShelfPart: "nur einige Dateien",
     mdlShelfInUse: "eine Zusammenstellung liest sie jetzt",
-    mdlShelfCut: "Ein Rechner behält mehr Kopien, als er nennt.",
+    mdlShelfCut: "Eine Maschine behält mehr Kopien, als sie nennt.",
     libraryCount: "Dateien in einer Bibliothek: {n} · {places}",
     inLibrary: "In einer Bibliothek: {places}",
     noBenchShort: "keine Daten",

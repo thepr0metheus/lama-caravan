@@ -1,5 +1,5 @@
 // How a time left is rounded and which of three phrases it takes — apart from the words. The board's pages speak through the
-// shared dictionary (pace.js), /hf has a table of its own and loads no other (hf-text.js, HfFormat.eta): each hands in its own
+// shared dictionary (pace.js), /hf says its words from a table of its own (hf-text.js, HfFormat.eta): each hands in its own
 // `say`, and the rule stays one. Two copies of a rule drift apart, and then the same wait reads differently on two screens.
 // scripts/pace_cases.py is the table both are run against.
 export class PaceRule {

@@ -4,8 +4,9 @@
 //! engine IDs is two assemblies. Which fields are which is the table the page is held to as well (`contract/assembly.json`), so the page
 //! that starts the saved copy and the save that refuses a second one agree.
 
+use crate::config::args::ProjectorSwitch;
 use crate::domain::aliases::AliasRoles;
-use crate::domain::build_fields::BuildFields;
+use crate::domain::build_fields::{BuildFields, CompanionCards, Field};
 use crate::domain::runner::RunnerRegistry;
 use rules::{AliasRole, AppError, Coerce};
 use serde_json::Value;
@@ -200,6 +201,55 @@ impl<'runners> AssemblyFields<'runners> {
         let model = Self::said(config, |key| launched == Some(key) && self.model.iter().any(|field| field == key));
         let settings = Self::said(config, |key| self.is_setting(key));
         Assembly { engine_id: None, engine, model, settings }
+    }
+
+    /// What a save can change about a running build. Unlike a measurement this also includes the line's alias and API prefix.
+    /// The form can write its unchecked defaults as zero. Explicit zero on a default-on switch must survive (#772).
+    pub(crate) fn restart_inputs(&self, slot: &Value) -> BTreeMap<String, String> {
+        // Held to the form's switches by test_js_settings_run.py. The projector default belongs to the engine.
+        const OFF: &[Field] = &[
+            Field::CACHE_IDLE_SLOTS,
+            Field::CHECK_TENSORS,
+            Field::CONTEXT_SHIFT,
+            Field::CORS_CREDENTIALS,
+            Field::CPU_MOE,
+            Field::CPU_MOE_DRAFT,
+            Field::CPU_STRICT,
+            Field::ENABLE_AGENT,
+            Field::ENABLE_CONT_BATCHING,
+            Field::ENABLE_EMBEDDINGS,
+            Field::ENABLE_FLASH_ATTN,
+            Field::ENABLE_JINJA,
+            Field::ENABLE_MCP_PROXY,
+            Field::ENABLE_MLOCK,
+            Field::ENABLE_PROPS,
+            Field::ENABLE_RERANK,
+            Field::ENABLE_TOOLS,
+            Field::ENABLE_WEBUI,
+            Field::KV_UNIFIED,
+            Field::MMPROJ_AUTO,
+            Field::REASONING_PRESERVE,
+            Field::SKIP_CHAT_PARSING,
+            Field::SWA_FULL,
+        ];
+        let config = Self::of_slot(slot);
+        let mut words = Self::said(&config, crate::fleet::start::ScoutCellConfig::sends);
+        let off = |key: Field| words.get(key.name()).is_some_and(|word| word == "0");
+        let projector = Field::OFFLOAD_MMPROJ;
+        if off(projector)
+            && !ProjectorSwitch::of(&BuildFields::default(), &self.runners.for_config(&config).own_switches()).on_card()
+        {
+            words.remove(projector.name());
+        }
+        if config.get(CompanionCards::KEY).and_then(Value::as_object).is_some_and(|layout| layout.is_empty()) {
+            words.remove(CompanionCards::KEY.name());
+        }
+        for key in OFF {
+            if words.get(key.name()).is_some_and(|word| word == "0") {
+                words.remove(key.name());
+            }
+        }
+        words
     }
 
     /// What a run of `config` weighs by (issue #301): every field but the name a client calls it by and where it answers — its engine,

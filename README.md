@@ -14,7 +14,7 @@ and static HTML/CSS/JS.
 
 Active model requests show a compact reasoning-control badge, with requested and forwarded mode, effort or token budget in the details and request history. Parallel requests retain their own controls. Missing observations are shown as unavailable; an omitted field means the engine default, not disabled reasoning. The badge describes request parameters, not the model's current thinking phase.
 
-The machine's Model disk window lists every owned fast-disk cached quant, including incomplete split downloads. It shows measured bytes and part progress until completion. Deleting one quant requires confirmation of its exact file snapshot; live readers, active downloads and folder moves are refused. The library and foreign files remain intact.
+The Disk tab of a machine's page lists every owned fast-disk cached quant, including incomplete split downloads. It shows measured bytes and part progress until completion. Deleting one quant requires confirmation of its exact file snapshot; live readers, active downloads and folder moves are refused. The library and foreign files remain intact.
 
 ## Why LAMA CARAVAN
 
@@ -475,7 +475,7 @@ active models first. Expand a row to see its files. **Models without a breakdown
 the listed groups, including files at the root. Support files and engine data are listed separately. **Folders and
 maintenance** keeps the existing manual operations and confirmations. Older scouts keep their own controls.
 
-To check a download, select a model, engine and file in the builder. Then open **Disk** and select **Check space**
+To check a download, select a model, engine and file in the assembly. Then open **Disk** and select **Check space**
 as an administrator. The scout estimates the remaining space and lists the copies it would remove, in order and with the reason.
 If they would not suffice, the drawer shows the shortfall and nothing is removed. If file sizes, copies or the
 destination are uncertain, wait for a complete report or check again. Opening the drawer and checking space
@@ -559,12 +559,11 @@ quants yellow, settings green), a tick once done, and a frame when it is the nex
 nodes scroll in a room of their own under the state line, read from the top — another assembly or a new draft starts there, and a node
 out of sight is brought in with as many nodes before it as fit. On a phone the block is one column: the path a horizontal strip of steps on
 top, the stage the whole width under it (issue #268). The stage of a step holds its cards in a grid, with «✕ Clear the pick» over them; the
-Quant step is a carousel (issue #268, the owner's «Микс A2»): a dot-axis of quality on top — a logarithmic spread from 0.5 to 16 bits, each
-quant a dot at the average of its bit range in its band's colour, the picked one larger and named, the absent pale — under it a line of short
-equal-width cards, all the model's quants worst first (issue #263), name and chip on one line, swiped, wheeled or arrowed, the picked one
-centered with its neighbors; under the line one row of the selected — size · chip · ≈% of F16 · on-the-machine state. The ones the machine
-lacks are greyed; «Download» on the selected absent one opens /hf with that quant's files ticked, no download starts. A quant nobody weighed
-(UD-…) stands among its own by nominal bits, grey dashed with a «?» (issue #73, #210); a card is pressed,
+Quant step shows the model's files as bars (issue #749): one file is one bar, the worst quality at the left (issue #263), as high as the file is
+large, with the quant's name and the size in GiB under it. Bars of one grade share a coloured line with its words, and dashed lines over them are the
+memory of the machine's cards. A file on the machine is filled and has a «✓»; one that is not stands in a dashed frame, and a press only shows it: the
+line over the bars says what it is, and its «Download» opens /hf with that file ticked, no download starts. A quant nobody weighed
+(UD-…) stands among its own by nominal bits, grey and «not graded» (issue #73, #210); the bar of a whole file is pressed,
 or carried onto the path with the mouse, and the stage moves on. Every registered engine stays there: the ones that run the model first,
 the others folded under «Other engines · N ▸», which opens them — dim, each saying why under its name — and stays as it was left while
 the page is open; the last tile opens the shared engine catalog. An engine's ellipsis
@@ -769,7 +768,7 @@ what it showed; "not checked since" names the day of the last one.
 | vLLM | 0.30.0 and the 199 other packages of its venv at their exact versions (torch 2.13.0, PyPI's build for CUDA 13.0), the pin of `engines/vllm` | 2026-11-30: the engine started from the package's folder, but its assembly asked for a 262144-token window whose KV cache (28 GiB) the card could not hold. No answer on 0.30.0 recorded; the last answer, on 0.24.0: 2026-09-25 |
 | Ollama | 0.34.4, installed in the user's home from the official release, listening on 127.0.0.1 beside the assemblies. Its own `llama-server` (`lib/ollama/llama-server`) is never taken for an assembly | Not checked since 2026-09-25: its server started and stopped from the board, models downloaded, loaded, unloaded and deleted from it, two loaded at once, the VRAM its runner holds named |
 | LM Studio | headless `llmster` 0.0.25 (LM Studio without its window; runtime `llama.cpp-linux-x86_64-nvidia-cuda12-avx2` 2.45.0), installed in the user's home, listening on 127.0.0.1:1234 | Not checked since 2026-09-25: the board listed its models, their windows and the memory it holds, and loaded and unloaded them; a load with an idle limit went through `lms load --ttl` |
-| caravan-scout | 2.88.0 (`rust/crates/scout/src/report.rs`). On a Mac with Apple Silicon it reports the machine and runs no assemblies | 2.75.0: no run on a machine recorded. The GPU machine ran 2.73.0 on 2026-12-06: it installed an engine package and ran its trial on the processor alone |
+| caravan-scout | 2.91.0 (`rust/crates/scout/src/report.rs`). On a Mac with Apple Silicon it reports the machine and runs no assemblies | 2.75.0: no run on a machine recorded. The GPU machine ran 2.73.0 on 2026-12-06: it installed an engine package and ran its trial on the processor alone |
 | moonshine-voice | 0.1.6, the pin of `engines/moonshine`; it runs on the processor alone | 2026-12-06: installed from the package in 6 s, its trial on the processor passed, and an assembly recognized English speech |
 | Isaac-GR00T | commit `d2b7e75`, the pin of `engines/gr00t`, with torch 2.9.0+cu128, transformers 4.57.3 and flash-attn 2.8.3 from its own `uv.lock` (uv 0.13.0) | 2026-11-30: an assembly started from the package's folder, 6.7 GB on the card. The last prediction: 2026-10-13, GR00T N1.7 3B (revision `2fc962b`) with Cosmos-Reason2-2B (revision `9ce19a1`) on the RTX 5090 — 40 actions in about 61 ms, 7.0 GB of VRAM, the DROID sample answered through the assembly's HTTP API |
 | Strata | v0.2.19 (commit `c6f6427d`, engine 0.1.65), the pin of `engines/strata`. Its engine is compiled at the install from Strata's source: nvcc 13.2.78 compiles it wrong for `sm_120` (Strata issues #892, #968) and 13.2.86 does not, so the install refuses CUDA 13.2 before 13.2.2 for an RTX 50 card. DeepSeek-V4.1-Flash runs on `engines/strata-ds`, which stays on v0.2.13.1 (commit `628f7495`) with its engine strata-dsv41 0.1.59: Strata 0.2.14 and later refuse a DeepSeek model | v0.2.19: 2026-11-22 on the RTX 5090 — the engine compiled at the install in about 5 minutes; Qwen3.8-Flash-Next UD-Q4_K_XL with its MTP draft layer answered a chat request, 30–40 tokens/s on the first short requests. v0.2.13.1: 2026-11-23 on the RTX 3090 and the RTX 5090 together (`--tp 2`) — DeepSeek-V4.1-Flash at IST-DAS 2.25 bpw answered a chat request at 11.6 tokens/s |
@@ -1327,17 +1326,23 @@ controller stops it itself (issue #355, `heldBy[].stopping`). An assembly taken 
 
 ## Topology GUI
 
-The web UI is six pages, each at one canonical address (the old synonyms
+The web UI is twelve pages, each at one canonical address (the old synonyms
 redirect: `/` → `/board`, `/router` → `/routing`; `/kanban`, the page's name until 1.3.581, answers 404 and is not redirected):
 
 | page | what it is |
 |---|---|
 | `/board` | the main board in three columns: the entry's address and its clients with their recent requests, agents of the older kind; the Routing card with its counts; the machines (two wide buttons to Models and Hugging Face over the scouts' buttons) and the cloud providers at a glance — cables lit by traffic between them |
 | `/machine?host=<id>` | one machine's memory map and launch builder. Open Models, Disk or Assemblies on the right. Assemblies shows individual assemblies and on-demand groups. A green dot marks a machine with running assemblies. Select an assembly to inspect it or drag it onto a GPU or RAM lane to plan a move. Disk shows storage and activity. Engines and incidents are on `/engines`. |
-| `/routing` | Routing: clients, ID (pools) with «Direct» on their top, and models in three columns — a pool's name is the model id a client puts in `model`; the cables show for a pinned card and while requests run — and under them a strip with the details of the card under the pointer |
+| `/routing` | Routing: clients, ID (pools) with «Direct» on their top, and models in three columns — a pool's name is the model id a client puts in `model`; the cables show for a pinned card and while requests run — and under them a panel with the details of the card under the pointer |
 | `/models` | the model library on disk and in the libraries: what each model is for and the context it was trained with, sizes, which assemblies use what, moves and renames, cleanup |
 | `/system` | how the caravan itself is: the controller, scouts, disk, card drivers, people, agents, the settings file |
 | `/hf` | the HuggingFace GGUF browser |
+| `/engines` | the caravan's incidents, the engine IDs — each an engine, its version and its launch line, with the machines that hold it — and the endings of model weight files |
+| `/params` | the launch parameters under names of your own (aliases), in groups, with the command of each on every engine ID |
+| `/quants` | what a quant is, what each letter of its name means, the quants the caravan knows and the formats of model files |
+| `/benchmarks` | the models ranked by the tasks they solved, with their external scores, each with its source and date |
+| `/tokens` | how many tokens each model gave, in a day, a week, a month or since the counting began |
+| `/hardware?host=<id>` | what one machine is made of, how fast its parts are linked, and the paths a model takes through them |
 
 `/login` and `/setup` are separate pages — a fresh controller bounces to the
 first-run wizard, an enabled one to sign-in.
@@ -1406,11 +1411,12 @@ condition) does it apply the single-file workaround; on healthy stacks the
 clone stays pristine, which keeps git-based updates fast-forward clean. No
 change is ever needed in `caravan-scout` — it runs no CUDA code.
 
-**Quant caveat (still current):** `IQ4_NL` (and likely other `IQ*` quants)
-produce garbage output on the Blackwell GPU backend — the `sm_120` dequant
-kernel is broken (confirmed: works on CPU, garbles on GPU regardless of build
-flags). This is independent of the smpbo story. **Use a K-quant** (`Q4_K_M`,
-`Q5_K_XL`, `Q6_K`) on Blackwell hosts.
+**Quant caveat (June 2026, one model):** an `IQ4_NL` model gave garbage on the
+Blackwell GPU backend and right answers on the CPU, whatever the build flags.
+This is independent of the smpbo story. It is not true of the quant as such: on
+2026-12-23 an `IQ4_NL` model on llama.cpp v1.1.1 answered right on an RTX 5090.
+If a model garbles on the GPU alone, **take a K-quant** of it (`Q4_K_M`,
+`Q5_K_XL`, `Q6_K`).
 
 Full incident write-up and the retirement verification:
 [`docs/postmortem-blackwell-soft-max-crash.md`](docs/postmortem-blackwell-soft-max-crash.md).

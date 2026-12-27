@@ -11,7 +11,7 @@ a page cannot be left without them. Routing and the list of machines joined them
     owner, 2026-10-17), carries no hook for the tests or no hover;
   - a link that says it is the page it stands on anywhere but on that page — or does not say it there;
   - a page that links /models or /hf a second time, from anywhere but the bar, and a script that still draws them;
-  - /hf, which does not load the shared dictionary, calling the Models page by another word than every other page;
+  - /hf, which says its words from its own table, calling the Models page by another word than every other page;
   - a bar without the list of machines, and a page whose script does not start it: a button that does nothing.
 
 Run: python3 scripts/test_header_model_pages.py

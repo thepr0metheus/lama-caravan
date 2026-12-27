@@ -56,8 +56,7 @@ impl Shelf {
     /// What is said when the fast disk of the operator's choosing is asked for and he never chose where it lies: a start of a cell that needs
     /// it hears these words, and so does a copy the controller asked the same shelf to bring (issue #303). The model cache is never refused
     /// for its folder — it lies where it lies by itself — so this belongs to the one shelf, not to a row of both.
-    pub const UNCHOSEN_WORK: &'static str =
-        "none is chosen on this machine: open the machine's page, Model disk → SSD cache → Choose…";
+    pub const UNCHOSEN_WORK: &'static str = "none is chosen on this machine: open the machine's page, Disk → SSD cache → Choose…";
 
     /// The model cache: the copies of every other cell, none while it is off.
     pub const CACHE: Self = Self {
@@ -82,7 +81,7 @@ impl Shelf {
     pub const WORK: Self = Self {
         word: "work",
         named: "the SSD cache",
-        when_full: "Choose a bigger disk for it on the machine's page (Model disk → SSD cache), or stop a cell that uses it.",
+        when_full: "Choose a bigger disk for it on the machine's page (Disk → SSD cache), or stop a cell that uses it.",
         one_goes: "on the machine's page (Disk → Delete)",
         budget_key: "workBudgetBytes",
         budget_default: Some(300 << 30),

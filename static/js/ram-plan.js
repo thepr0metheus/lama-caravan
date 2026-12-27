@@ -109,7 +109,7 @@ export class RamPlan {
   /** The MiB a part is said in, or the word for not knowing it. `none` is for a draft of nought, which is a known nothing, not an absence. */
   static said(mib, none = null) {
     if (mib === null || mib === undefined) return t("ramPartUnknown");
-    if (mib === 0 && none !== null) return none;
+    if (mib === 0) return none ?? RamPlan.size(mib);
     return formatSizeGb(mib / 1024);
   }
 

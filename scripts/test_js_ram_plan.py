@@ -49,6 +49,9 @@ const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON
     const card = { ram: null, need: { weightsMiB: 0, cacheMiB: 8192, totalMiB: null },
       ceiling: { highMiB: 45875, maxMiB: 52428, totalMiB: 65536, measured: false, raised: false } };
     const free = RamPlan.from(card).ceilingWords();
+    pin(free.title.includes(RamPlan.size(0)) && !free.title.includes("n/a"), language + " zero weights are a known size");
+    eq(RamPlan.said(null), words.t("ramPartUnknown"), language + " absent weights stay unknown");
+    eq(RamPlan.said(0, "no draft"), "no draft", language + " zero draft retains its own words");
     pin(free.whose === "free" && free.text === free.sized && free.title.includes(free.text)
       && !JSON.stringify(free).includes("44.8") && free.text !== "ramCeilingFree", language + " #316: available RAM at launch determines the ceiling");
     if (language === "ru") pin(free.text.includes("доступной памяти при запуске"), "the scout sizes at launch");

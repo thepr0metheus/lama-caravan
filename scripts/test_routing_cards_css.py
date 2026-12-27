@@ -24,6 +24,8 @@ names a stylesheet in which
     machine's is;
   - a grip leaves a finger to the browser: with no `touch-action: none` the browser takes the touch for scrolling and ends the carry before
     the finger is lifted, so a pool's row carried by a finger was never saved (issue #764);
+  - a row whose model is deleted keeps to one line whatever the window: its name was read by 40 to 148px of 188 beside its day and its button, the list
+    of replacements by 81px; or it gives way on a phone alone, or not in a pool of one row, whose height is its own (issue #775);
   - a look of a model (static/js/model-mark.js) has no shape in static/css/pool-tiles.css: its mark would be drawn as nothing (issue #754).
 
 Run: python3 scripts/test_routing_cards_css.py
@@ -200,6 +202,19 @@ class ModelsCss:
         return [f"{whose} grip leaves a finger to the browser: {selector} has touch-action {given[selector]!r}, not none"
                 for whose, selector in grips.items() if given[selector] != "none"]
 
+    @classmethod
+    def gone_problems(cls, css):
+        """A row whose model is deleted gives way in every window: the day goes under the name, and what replaces it leaves its list 220px."""
+        rules = CssRules.rules(cls.split(css)[0])
+        rows = (".pb .pb-row:has(.pb-swap-open)", ".pb .pb-pool.single .pb-row:has(.pb-swap-open)")
+        bad = [f"a deleted model's row is one line high whatever stands in it: {row} has height {cls.declared(rules, row).get('height')!r}, not auto"
+               for row in rows if cls.declared(rules, row).get("height") != "auto"]
+        if cls.declared(rules, f"{rows[0]} .pb-target").get("flex-wrap") != "wrap":
+            bad.append("the day a model was deleted keeps beside its name where there is no room for both")
+        if cls.declared(rules, ".pb .pb-row-swap").get("flex-wrap") != "wrap" or cls.declared(rules, ".pb .pb-row-swap select").get("flex") != "1 1 220px":
+            bad.append("the list of replacements gives its 220px to what stands beside it")
+        return bad
+
     @staticmethod
     def yields(rule):
         """How readily an element gives its room to its neighbours: the shrink of its `flex`."""
@@ -208,7 +223,7 @@ class ModelsCss:
     @classmethod
     def problems(cls, css):
         return (cls.tool_problems(css) + cls.line_problems(css) + cls.head_problems(css) + cls.strip_problems(css) + cls.card_problems(css)
-                + cls.row_problems(css) + cls.touch_problems(css))
+                + cls.row_problems(css) + cls.touch_problems(css) + cls.gone_problems(css))
 
 
 GOOD_CSS = """
@@ -241,6 +256,10 @@ GOOD_CSS = """
 .pb .pb-pool.single .pb-row { height: 22px; margin-left: -5px; padding-left: 5px; }
 .pb .pb-pool.single .pb-row:not(.run) { border-color: transparent; background: none; }
 .pb .pb-pool.single .pb-row.open { margin-left: 0; padding-left: 10px; border-color: var(--line); }
+.pb .pb-row:has(.pb-swap-open), .pb .pb-pool.single .pb-row:has(.pb-swap-open) { height: auto; min-height: 26px; }
+.pb .pb-row:has(.pb-swap-open) .pb-target { flex-wrap: wrap; }
+.pb .pb-row-swap { display: flex; flex-wrap: wrap; }
+.pb .pb-row-swap select { flex: 1 1 220px; min-width: 0; }
 """
 
 
@@ -342,6 +361,18 @@ def test_rows():
           "negative: a row with no cable that is drawn as nothing — named")
 
 
+def test_gone():
+    print("a row whose model is deleted:")
+    rules = GOOD_CSS[GOOD_CSS.index(".pb .pb-row:has(.pb-swap-open), "):]
+    phone = ModelsCss.problems(swapped(GOOD_CSS, rules, "@media (max-width: 420px) {\n" + rules + "}\n"))
+    check(len(phone) == 4 and "has height None" in phone[0] and "keeps beside its name" in phone[2] and "gives its 220px" in phone[3], "negative: it gives way on a phone alone — each of its parts named")
+    single = ModelsCss.problems(without(GOOD_CSS, ", .pb .pb-pool.single .pb-row:has(.pb-swap-open)"))
+    check(single == ["a deleted model's row is one line high whatever stands in it: .pb .pb-pool.single .pb-row:has(.pb-swap-open) has height None, not auto"],
+          "negative: a pool of one row keeps the height of its line — named")
+    narrow = ModelsCss.problems(swapped(GOOD_CSS, "flex: 1 1 220px;", "flex: 1 1 0;"))
+    check(narrow == ["the list of replacements gives its 220px to what stands beside it"], "negative: the list takes what is left — named")
+
+
 def test_touch():
     print("a grip is the finger's:")
     row = swapped(GOOD_CSS, "width: 9px; touch-action: none; }", "width: 9px; }")
@@ -385,7 +416,7 @@ def test_the_board():
     check(bad == [], "the cards: quiet tools, lines of 24px, the socket on the edge, heads of one line starting at the card's edge" + (f" — {'; '.join(bad)}" if bad else ""))
 
 
-for fn in (test_the_rule, test_cards, test_rows, test_touch, test_marks, test_the_board):
+for fn in (test_the_rule, test_cards, test_rows, test_gone, test_touch, test_marks, test_the_board):
     fn()
 
 print()

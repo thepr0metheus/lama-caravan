@@ -287,7 +287,10 @@ impl<'app> SettingsBundle<'app> {
         if passphrase.is_empty() {
             return Ok(None);
         }
-        let wrong = || AppError::new("wrong passphrase for the credentials in this settings file");
+        let wrong = || {
+            AppError::new("wrong passphrase for the credentials in this settings file")
+                .said("settingsWrongPassword", [] as [(&str, &str); 0])
+        };
         let raw = UnderPassword::open(locked, passphrase).ok_or_else(wrong)?;
         serde_json::from_slice(&raw).map(Some).map_err(|_| wrong())
     }

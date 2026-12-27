@@ -804,15 +804,18 @@ for(const state of ["starting","running","leaving"]){
       if(moved) values[moved.aliasId]={...lane(moved),value:moved.value??place(values[moved.aliasId]).value};
       next.parts=Object.entries(run.parts).map(([aliasId,name])=>({kind:"part",aliasId,name,part:{unit:"ГиБ"},bytes:G,now:values[aliasId]==null?null:lane(place(values[aliasId])),
         places:[{place:"card",card:1,may:true,takesValue:false},{place:"ram",may:true,takesValue:true},{place:"ssd",may:false,error:"no reading from the disk"}]}));
+      if(run.noCommand) for(const part of next.parts) if(part.aliasId===run.noCommand)
+        part.places=part.places.map(at=>({...at,may:false,takesValue:false,key:"trainNoPlaces",params:{engine:body.engineId}}));
       Object.assign(next.train,{engineId:body.engineId,config:{trainLayout:{},...body.config},values,changedBytes:G,
         changes:moved?[{aliasId:moved.aliasId,to:values[moved.aliasId]}]:[],
         argv:commands?Object.keys(run.parts).flatMap(id=>[`--${id}`,place(values[id]).place,String(place(values[id]).value)]):null});
+      if(moved?.shares) next.train.argv.push("--shares",moved.shares.join(","));
       return next;
     };
     // The page's builder lays the train: it holds the record of its last drawing, and the board holds its own.
     const page=new MachineBuild();
     page.aliasesRead=()=>({data:{aliases:run.aliases}});
-    page.bind({addEventListener(){}},{admin:()=>true,trainNode:()=>({...node,servers:[{cellId:run.id,...server}],gpus:[{...node.gpus[0],memoryFreeMiB:run.free},node.gpus[1]]}),
+    page.bind({addEventListener(){}},{admin:()=>true,trainNode:()=>({...node,servers:[{cellId:run.id,...server},...(run.others||[])],gpus:[{...node.gpus[0],memoryFreeMiB:run.free},node.gpus[1]]}),
       saved:()=>run.board?.(),write:(path,body)=>new Promise((ok,no)=>{
       const save=path.endsWith("save-config");
       run.asked.push(body);
@@ -829,12 +832,191 @@ for(const state of ["starting","running","leaving"]){
     run.answer=async refusal=>{run.waiting.splice(0).forEach((settle,i,all)=>settle(i===all.length-1?refusal:undefined));await tick();};
     run.type=value=>panel.oninput({target:{dataset:{trainValue:"wave"},value,hasAttribute:()=>false}});
     run.enter=async()=>{panel.onchange({target:{dataset:{trainValue:"wave"},hasAttribute:()=>false}});await tick();};
+    run.key=async()=>{panel.onkeydown({key:"Enter",target:{dataset:{trainValue:"wave"}},preventDefault(){}});await tick();};
     run.change=async value=>{run.type(value);await run.enter();await run.answer();};
     run.press=async (action,value)=>{box.act(action,value);await tick();};
     run.mount();
     await tick();
     return run;
   };
+  {
+    const run=await saved({pid:4115});
+    await run.answer();await run.change("24");await run.press("save");
+    run.type("29");await run.key();await run.key();
+    assert.equal(run.waiting.length,1,"Enter waits for the save");
+    await run.answer();
+    assert.equal(run.asked.at(-1).placement?.value,"29","Enter weighed the next number after the save");
+    assert.equal(run.waiting.length,1,"one plan, however many presses");
+    await run.enter();
+    assert.equal(run.waiting.length,1,"the field's own change asks nothing twice");
+    await run.answer();
+    shows("the next number is weighed",[RESTART],READY);
+  }
+  {
+    const run=await saved({pid:4181});
+    await run.answer();run.type("27");
+    run.server.slotValues={wave:"30",keep:"9"};run.mount();
+    await run.key();
+    assert.equal(run.waiting.length,1,"the number waits for the new record's plan");
+    await run.answer();
+    assert.equal(run.asked.at(-1).placement?.value,"27","Enter during a new record checks the number");
+    assert.equal(run.asked.at(-1).values.keep,"9","the latest record is the basis");
+    await run.answer("bad number");await run.key();await run.answer();
+    shows("Enter checks even the same number after a refusal",[RESTART],READY);
+  }
+  {
+    const run=await saved({pid:4122});
+    await run.answer();await run.change("22");await run.poll();
+    shows("the poll weighs the edit",[say("trainWeighing"),RESTART],WAITS);
+    await run.answer("offline");await run.press("retry");
+    shows("retry weighs the edit",[say("trainWeighing"),RESTART],WAITS);
+    // The same touch must still be able to discard the change on this plan.
+    const listeners={}, doc={addEventListener(type,fn){listeners[type]=fn;},elementFromPoint:()=>button};
+    const button={ownerDocument:doc,dataset:{trainAction:"cancel"},closest:key=>key.includes("train-action")||key.includes("button")?button:null};
+    const touch={target:button,pointerType:"touch",pointerId:42,isPrimary:true};
+    panel.contains=target=>target===button;
+    panel.onpointerdown(touch);listeners.pointerup(touch);panel.onclick(touch);
+    delete panel.contains;
+    assert.equal(run.train.draft,null,"the release belongs to the pressed plan");
+    await run.answer();
+    shows("discarded during retry");
+  }
+  {
+    const run=await saved({pid:4192});await run.answer();await run.change("23");
+    run.server.slotValues={wave:"30",keep:"5"};run.mount();
+    shows("their record is being read",[say("trainWeighing"),RESTART],WAITS);
+    await run.press("cancel");await run.answer();
+    shows("discarded before their plan came");
+    assert.equal(run.train.mine,null);
+    assert.equal(run.train.current.train.values.keep,"5","discard reads the new record");
+    assert.equal(run.waiting.length,0,"no replay after discard");
+  }
+  {
+    const run=await saved({pid:4125});await run.answer();await run.change("23");
+    await run.press("save");await run.answer();
+    shows("the train saved last",[LATER]);
+    run.train.run.save("settings");
+    shows("the train gives the line to Settings immediately");
+  }
+  for(const state of ["typed","weighed","in flight"]){
+    const run=await saved({pid:4184});await run.answer();run.type("23");
+    if(state!=="typed") await run.key();
+    if(state==="weighed") await run.answer();
+    run.noCommand="wave";run.server.engineId="E7";run.mount();await run.answer();await run.answer();
+    await run.key();await run.answer();
+    shows("the new engine has no command: "+state,[say("trainNoPlaces",{engine:"E7"})],WAITS);
+    await run.press("save");
+    assert.equal(run.asked.some(body=>Object.hasOwn(body,"cacheModels")),false,"a number without a command is never saved");
+    await run.press("cancel");await run.answer();shows("discarded with no missing command left");
+  }
+  {
+    // The tab may go away before the preliminary board reading, or before the save itself, comes back.
+    const browser=new EventTarget();
+    const original=window.addEventListener;
+    window.addEventListener=browser.addEventListener.bind(browser);
+    const warned=()=>!browser.dispatchEvent(new Event("beforeunload",{cancelable:true}));
+    try {
+      for(const outcome of ["ok","busy","offline"]){
+        const run=await saved({pid:5119});await run.answer();await run.change("23");
+        assert.equal(warned(),false);
+        let release;
+        run.board=()=>new Promise((resolve,reject)=>{release=()=>outcome==="offline"?reject({error:outcome}):resolve();});
+        await run.press("save");
+        assert.equal(warned(),true,"ask before leaving during the board reading");
+        run.board=null;release();await tick();
+        if(outcome!=="offline"){
+          assert.equal(warned(),true,"ask before leaving during the write");
+          await run.answer(outcome==="busy"?outcome:undefined);
+        }
+        assert.equal(warned(),false,"no question after "+outcome);
+        if(outcome!=="ok") assert.ok(panel.trainParts.reason.includes(outcome));
+      }
+    } finally {window.addEventListener=original;}
+  }
+  {
+    // An earlier save lands after a second assembly already has an edit of its own.
+    const run=await saved({pid:7119,slotConfig:{source:"first"}});await run.answer();await run.change("24");
+    const first=run.id;
+    await run.press("save");
+    const landed=run.waiting.shift();
+    run.id="second";
+    run.server.slotConfig={source:"second"};run.server.slotValues={wave:"30",keep:"7"};
+    run.mount();await run.answer();await run.change("21");
+    landed();await tick();await run.press("save");
+    const writes=run.asked.filter(body=>Object.hasOwn(body,"cacheModels"));
+    assert.deepEqual(writes.map(body=>[body.cellId,body.config.source,body.values.wave.value,body.values.keep]),
+      [[first,"first","24",undefined],["second","second","21","7"]]);
+    await run.answer();
+  }
+  for(const drop of [true,false]){
+    const run=await saved({pid:4196});await run.answer();
+    const hand=run.train.carry(run.id,"wave");
+    const drag={drag:{part:hand},cancel(){this.drag=null;}};
+    hand.hold(drag);hand.hover("1");
+    run.server.slotValues={wave:"30",keep:"8"};run.mount();
+    assert.ok(hand.valid && drag.drag,"the wagon stays in hand while another record comes");
+    if(drop) hand.drop();else hand.abort();
+    drag.drag=null;run.mount();await run.answer();await run.answer();
+    assert.equal(run.train.current.train.values.keep,"8","the next draw reads the record");
+    assert.equal(run.train.draft?.train.values.wave.card,drop?1:undefined,"only a drop is kept");
+  }
+  {
+    const run=await saved({pid:5238});await run.answer();
+    const listeners={}, doc={addEventListener(type,fn){listeners[type]=fn;}};
+    const slider={ownerDocument:doc,dataset:{trainRatio:""},value:"77",nextElementSibling:{},isConnected:true,
+      hasAttribute:key=>key==="data-train-ratio",closest:()=>null};
+    run.train.cardsOpen=true;
+    panel.onpointerdown({target:slider,pointerType:"touch",pointerId:3,isPrimary:true});
+    panel.oninput({target:slider});
+    run.server.slotValues={wave:"30",keep:"9"};run.mount();
+    assert.ok(run.train.cardsOpen && run.train.holdRatio?.(),"another record must not interrupt the slider");
+    assert.equal(slider.nextElementSibling.textContent,"77 ∶ 23");
+    let release;
+    const schedule=globalThis.setTimeout;
+    try {
+      globalThis.setTimeout=callback=>{release=callback;};
+      listeners.pointerup({pointerId:3});
+    } finally {globalThis.setTimeout=schedule;}
+    panel.onchange({target:slider});
+    release();
+    assert.deepEqual(run.asked.at(-1).placement.shares,[77,23]);
+    await run.answer();
+    run.mount();await run.answer();await run.answer();
+    assert.equal(run.train.current.train.values.keep,"9");
+    assert.deepEqual(run.train.proposal.placement.shares,[77,23]);
+  }
+  for(const end of ["pointerup","pointercancel","blur"]){
+    const run=await saved({pid:4238});await run.answer();await run.poll();
+    const listeners={}, doc={addEventListener(type,fn){listeners[type]=fn;}};
+    doc.defaultView=doc;
+    const slider={ownerDocument:doc,dataset:{trainRatio:""},isConnected:true,closest:()=>null,
+      hasAttribute:key=>key==="data-train-ratio"};
+    const body=panel.trainParts.body;
+    assert.match(body,/data-train-ratio/);
+    panel.onpointerdown({target:slider,pointerType:"touch",pointerId:3,isPrimary:true});
+    run.parts.wave="A different caption";
+    await run.answer();
+    assert.equal(panel.trainParts.body===body,true,"the same slider stays under the finger until "+end);
+    let release;
+    const schedule=globalThis.setTimeout;
+    try {
+      globalThis.setTimeout=callback=>{release=callback;};
+      listeners[end]({pointerId:3});
+    } finally {globalThis.setTimeout=schedule;}
+    release();
+    assert.match(panel.trainParts.body,/A different caption/,"the answer is drawn after "+end);
+  }
+  {
+    const run=await saved({pid:4282});await run.answer();await run.change("18");
+    run.server.slotValues={wave:"30",keep:"7"};run.mount();
+    assert.ok(run.train.mine?.proposal,"the editor is carrying an edit over another record");
+    run.id="elsewhere";run.mount();
+    assert.equal(!!run.train.mine,false,"reset forgets the pending edit on another assembly");
+    await run.answer();
+    run.server.slotValues={wave:"30",keep:"8"};run.mount();await run.answer();
+    assert.equal(run.waiting.length,0,"a later reading never replays the other assembly's edit");
+    shows("the other assembly has no edits");
+  }
   for(const commands of [true,false]){
     const run=await saved({pid:4100,startedAt:1000},commands);
     shows("the first plan is counted: nothing to discard");
@@ -890,7 +1072,7 @@ for(const state of ["starting","running","leaving"]){
     await run.poll();await run.answer("no answer");
     shows("the plan went stale",[],RETRY,{note:"no answer",alert:[true,false]});
     await run.poll();
-    shows("asked again by the poll: the button stays",[],RETRY);
+    shows("the poll is retrying",[say("trainWeighing")],[["Try again",false]]);
     await run.answer();
     shows("fresh",[],[]);
     await run.change("20");await run.poll();await run.answer("no answer");
@@ -975,7 +1157,56 @@ for(const state of ["starting","running","leaving"]){
     shows("answered",[LATER]);
     assert.match(panel.innerHTML,/data-wagon="wave"/);
     await run.change("20");
+    shows("the immediate edit waits for the updated plan",[say("trainWeighing"),RESTART],WAITS);
+    await run.answer();
     shows("a change made at once is not thrown away",[RESTART],READY);
+  }
+  {
+    // A switch before the board answers must not cancel a save, redirect it, or hide a refusal.
+    for(const outcome of ["ok","busy","changed","offline"]){
+      const run=await saved({pid:6});
+      await run.answer();await run.change("24");
+      const {id}=run, warnings=[];
+      run.train.warn=words=>warnings.push(words);
+      let done;
+      run.board=()=>new Promise((yes,no)=>{done=()=>outcome==="offline"?no({error:"offline"}):yes();});
+      await run.press("save");
+      run.id="other";run.mount();await run.answer();
+      run.others=[{cellId:id,...run.server,...(outcome==="changed"?{slotValues:{keep:"9"}}:{})}];
+      done();run.board=null;await tick();
+      const writes=run.asked.filter(body=>Object.hasOwn(body,"cacheModels"));
+      assert.deepEqual(writes.map(body=>[body.cellId,body.values.wave.value]),["ok","busy"].includes(outcome)?[[id,"24"]]:[],outcome);
+      await run.answer(outcome==="busy"?"busy":undefined);
+      shows("no save on the other assembly");
+      if(outcome!=="ok"){
+        assert.deepEqual(warnings,["demo · "+(outcome==="changed"?say("rackChanged"):outcome)]);
+        run.id=id;run.mount();await run.answer();await run.answer();
+        assert.equal(run.train.draft.train.values.wave.value,"24");
+        await run.press("cancel");await run.answer();
+        run.id="other";run.mount();await run.answer();
+        run.id=id;run.mount();await run.answer();await run.answer();
+        assert.equal(run.train.draft,null,"a discarded edit does not return");
+      }
+    }
+  }
+  {
+    // The person has come back before the answer, so there is no later mount to restore the refused edit.
+    for(const reading of [true,false]){
+      const run=await saved({pid:6119});await run.answer();await run.change("24");
+      const {id}=run,warnings=[];
+      run.train.warn=words=>warnings.push(words);
+      let land;
+      if(reading) run.board=()=>new Promise(resolve=>{land=resolve;});
+      await run.press("save");
+      const reject=reading?null:run.waiting.shift();
+      run.id="other";run.mount();await run.answer();
+      run.id=id;run.mount();await run.answer();
+      if(reading){run.board=null;land();await tick();await run.answer("busy");}
+      else {reject("busy");await tick();}
+      await run.answer();await run.answer();
+      assert.deepEqual(warnings,["demo · busy"],"the refusal names the build even after a quick return");
+      assert.equal(run.train.draft?.train.values.wave.value,"24","the edit is already back on the screen");
+    }
   }
   {
     // A save answered while the person looks at another assembly.
@@ -1156,6 +1387,18 @@ for(const state of ["starting","running","leaving"]){
         shows("saved",[LATER]);
       }
       {
+        // Their record overtook the reply to a completed drop, not a hover.
+        for(const dropped of [true,false]){
+          const run=await saved({pid:24});
+          await run.answer();
+          const hand=run.train.carry(run.id,"wave");hand.hover("1");
+          if(dropped) hand.drop();
+          await theirs(run,{keep:"9"});
+          await run.answer();await run.answer();
+          assert.deepEqual(lies(run),dropped?{wave:{place:"card",card:1,value:"30"},keep:"9"}:undefined,"only a finished gesture survives");
+        }
+      }
+      {
         // A wagon moved, then a number of another part, then another wagon: all of it stays, and their number of a part this hand did not touch.
         const run=await saved({pid:24,slotConfig:{source:"synthetic",trainLayout:{projector:0}},slotValues:{wave:"30",tide:"4",reef:"5",keep:"1"}});
         run.parts={wave:"Experts",tide:"Tide",reef:"Reef"};
@@ -1301,7 +1544,7 @@ for(const state of ["starting","running","leaving"]){
         await theirs(run,{keep:"6"});
         stands("their second record");
         await run.answer("the machine is busy");
-        shows("the plan of their record is refused",[],RETRY);
+        shows("the plan of their record is refused",["the machine is busy"],[["Discard",true],["Try again",true]]);
         await run.press("retry");await run.answer();await run.answer();
         shows("asked again",[say("trainUnchecked"),RESTART],WAITS);
         assert.deepEqual([number(),lies(run)],["25",{keep:"6",wave:"30",tide:{place:"card",card:1,value:"4"}}]);
@@ -1346,13 +1589,15 @@ for(const state of ["starting","running","leaving"]){
         assert.equal(number(),"32");
         run.board=null;await run.poll();await run.answer();
         shows("read at last",[LATER]);
-        // The person turned to another assembly while the board was read: this one is not written behind their back.
+        // The previous assembly is absent from the new board. Its record cannot be checked.
         press(1);await tick();await run.answer();
         const before=run.asked.length;
+        const warnings=[];run.train.warn=words=>warnings.push(words);
         run.board=()=>new Promise(ok=>{run.read=ok;});
         await run.press("save");
         run.id="elsewhere";run.mount();await tick();
         run.read();await tick();await run.answer();
+        assert.deepEqual(warnings,["demo · "+say("rackChanged")]);
         assert.deepEqual(saves(run,before),[]);
         shows("the other assembly",[],[]);
       }

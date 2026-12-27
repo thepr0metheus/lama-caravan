@@ -60,8 +60,8 @@ export class PoolSwap {
 
   html() {
     const count = this.model.pools.length - 1;
-    return `<div class="pb-row-swap" data-pb-swap data-t="pb-swap">${PoolQuestion.select(this.model, false, this.selected)}`
+    return `<div class="pb-row-swap" data-pb-swap data-t="pb-swap">${PoolQuestion.select(this.model, false, this.selected)}<div>`
       + (count ? `<label><input type="checkbox" data-t="pb-swap-all"${this.all ? " checked" : ""}>${escapeHtml(t("poolOthers", { n: count }))}</label>` : "")
-      + `<button type="button" data-pb-swap-apply data-t="pb-swap-apply">${escapeHtml(t("poolPut"))}</button></div>`;
+      + `<button type="button" data-pb-swap-apply data-t="pb-swap-apply">${escapeHtml(t("poolPut"))}</button></div></div>`;
   }
 }

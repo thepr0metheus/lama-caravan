@@ -262,7 +262,7 @@ export class HfPage {
     // The way to Hugging Face itself (issue #265): its hover and its name for a reader, in the page's language.
     e.siteLink.title = hfT("openHfSite");
     e.siteLink.setAttribute("aria-label", hfT("openHfSite"));
-    // The bar (scripts/gen_header.py): this page does not load the shared dictionary, so its own table words the bar, by the keys the bar
+    // The bar (scripts/gen_header.py): this page says its words from its own table, so that table words the bar, by the keys the bar
     // itself names: its texts, and the hover of each page's icon, its label first and then what the page is for, by the shared dictionary's
     // one rule (TitleWords). Named one by one here, words were forgotten: five icons of eight had no hover (issue #106), and the way back and
     // the way out of the account stood in English in every language (issue #772); read off the bar, a word it gains is worded here with no
@@ -806,8 +806,8 @@ export class HfPage {
     this.renderDock();
   }
 
-  // The version, the signed-in user and the language picker. This page does
-  // not load the shared i18n module, so the picker is built here from HF_LANGS
+  // The version, the signed-in user and the language picker. This page says its
+  // words from its own table, so the picker is built here from HF_LANGS
   // against the same storage key the rest of the app reads.
   headerChrome() {
     const $ = (id) => this.doc.getElementById(id);

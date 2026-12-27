@@ -128,22 +128,22 @@ impl RequestClock {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::Mutex;
 
     /// Clocks a test moves by hand.
-    struct HandClock {
+    pub(crate) struct HandClock {
         now: Mutex<f64>,
         cpu: Mutex<Option<f64>>,
     }
 
     impl HandClock {
-        fn at(now: f64) -> Arc<Self> {
+        pub(crate) fn at(now: f64) -> Arc<Self> {
             Arc::new(Self { now: Mutex::new(now), cpu: Mutex::new(Some(1.0)) })
         }
 
-        fn step(&self, by: f64) {
+        pub(crate) fn step(&self, by: f64) {
             *self.now.lock().unwrap() += by;
         }
     }

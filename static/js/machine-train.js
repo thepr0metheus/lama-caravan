@@ -9,6 +9,8 @@ import { RackGauge, RackPosition } from "./rack-gauge.js";
 import { DraftTrain, PlacePreview } from "./place-preview.js";
 import { SavedRun } from "./saved-run.js";
 import { TrainCommit } from "./train-commit.js";
+import { TrainPress } from "./train-press.js";
+import { TrainChange } from "./train-change.js";
 import { TrainSteps } from "./train-steps.js";
 import { TrainView } from "./train-view.js";
 import { errorWords, t } from "./i18n.js";
@@ -44,13 +46,14 @@ export class MachineTrain {
     this.laneId = this.failure = "";
     // `asked`: a finished gesture whose plan is not taken yet. `own`: the board has not read my save back yet.
     this.pending = this.dropped = this.saving = this.asked = this.own = false;
+    this.checkAfter = null;
     this.inputs = {};
     // `mine`: the change made here, while it waits to be laid over a record another hand saved (TrainCommit.again).
     this.mine = this.address = this.proposal = this.hoverRequest = null;
     this.report = "";
     this.unsupported = this.stale = false;
     this.release?.();
-    this.release = null;
+    this.release = this.holding = null;
   }
 
   remember(root) {
@@ -65,6 +68,10 @@ export class MachineTrain {
   }
 
   mountBuild(builder, doc) {
+    this.readCell = ({ hostId, cellId }) => {
+      const held = builder.trainNode();
+      return held?.id === hostId && held.servers?.find(one => String(one.cellId) === cellId);
+    };
     const shown = builder.drawn.inspection;
     const admin = builder.admin();
     const node = builder.trainNode();
@@ -99,14 +106,21 @@ export class MachineTrain {
     }
     const server = inspection?.server;
     const local = inspection instanceof DraftTrain ? inspection : null;
-    const key = panel && local ? local.key : panel && server?.slotConfig && node ? JSON.stringify([node.id, inspection.id, server.engineId, server.ownLine, server.slotConfig, server.slotValues, server.cacheModels]) : "";
+    const key = panel && local ? local.key : panel && server?.slotConfig && node ? TrainChange.key(node.id, inspection.id, server) : "";
     const run = key && !local ? SavedRun.of(node.id, inspection.id) : null;
+    // The drop or cancellation draws the board again. Keep the wagon or the native slider in hand until then.
+    if (run && run === this.run && key !== this.key && (this.holding?.() || this.holdRatio?.())) return;
+    if (run !== this.run) this.visit = {};
     run?.see(server);
     Object.assign(this, { root, panel, inspection, node, aliases, run });
     if (panel) {
       // The keyboard stands here when its button is gone: the head would open its hint.
       Object.assign(panel, { tabIndex: -1, role: "group", ariaLabel: t("rackTrain") });
       panel.onkeydown = event => {
+        if (event.key === "Enter" && !event.isComposing && event.target.dataset.trainValue) {
+          event.preventDefault();
+          return this.recheck(event.target.dataset.trainValue);
+        }
         if (event.key === "Escape" && event.target.matches("[data-train-head]")) {
           event.target.blur();
           return;
@@ -124,7 +138,7 @@ export class MachineTrain {
       };
       panel.onpointerdown = event => {
         this.steps.press(event.pointerType === "touch" || event.button ? null : event.target);
-        this.rememberPress(event);
+        TrainPress.remember(this, event);
       };
       panel.onpointerup = event => this.steps.release(event.target);
       panel.onclick = (event) => {
@@ -185,8 +199,9 @@ export class MachineTrain {
       return this.refresh(!!local);
     }
     // A change not applied here outlives a record another hand saved (TrainCommit.again), and the next one, saved before the change is laid over the first.
-    const { current, proposal, inputs, asked } = this;
-    const mine = !local && this.address?.hostId === node?.id && this.address?.cellId === inspection?.id ? this.mine || { current, proposal, inputs, asked } : null;
+    const { current, inputs, asked } = this;
+    const proposal = this.pending && this.dropped && asked ? this.hoverRequest : this.proposal;
+    const mine = !local && this.address?.hostId === node?.id && this.address?.cellId === inspection?.id ? this.mine || { current, proposal, inputs, asked: asked || !!this.checkAfter } : null;
     this.key = key;
     this.reset();
     this.local = local;
@@ -196,7 +211,9 @@ export class MachineTrain {
     if (local) return this.local.open(this);
     this.address = { hostId: node.id, cellId: inspection.id, train: true };
     this.initial = this.question(server);
-    return mine ? new TrainCommit(this).again(mine) : this.preview();
+    const resume = mine || run.unwritten;
+    run.unwritten = null;
+    return resume ? new TrainCommit(this).again(resume) : this.preview();
   }
 
   /** What the board's record says is saved, as the controller is asked about it. */
@@ -248,59 +265,6 @@ export class MachineTrain {
       this.node?.gpus?.map(gpu => [gpu.index, gpu.available])]);
   }
 
-  // A redraw can lose a mouse click but Chrome retargets a tap to the new button.
-  // Validate the release at the finger and the subsequent click against the original choice.
-  rememberPress(event) {
-    if (event.button || !event.isPrimary) return;
-    const touch = event.pointerType === "touch";
-    const button = event.target.closest(touch ? "[data-train-action]" : ".train-commit button");
-    this.tap = null;
-    const wagon = this.wagonOf(event.target);
-    if (!wagon && (!button?.dataset.trainAction || (!touch && button.dataset.trainAction === "retry"))) return;
-    this.press?.abort();
-    const press = this.press = new AbortController();
-    const options = { capture: true, signal: press.signal };
-    const doc = (wagon || button).ownerDocument;
-    const { pointerId } = event;
-    const { address, revision } = this;
-    doc.addEventListener("pointercancel", cancel => {
-      if (cancel.pointerId !== pointerId) return;
-      press.abort();
-      if (wagon) this.draw();
-    }, options);
-    if (wagon) {
-      const plan = this.wagonPlan();
-      const matches = target => target === wagon && this.address === address && this.wagonPlan() === plan;
-      // A catalog may add another file wagon. Paint it after the native click, or on cancellation.
-      this.holdWagon = () => wagon.isConnected && matches(wagon);
-      press.signal.addEventListener("abort", () => { this.holdWagon = null; }, { once: true });
-      doc.addEventListener("pointerup", up => {
-        if (up.pointerId !== pointerId) return;
-        press.abort();
-        const target = doc.elementFromPoint(up.clientX, up.clientY)?.closest("[data-machine-part]");
-        if (matches(target)) {
-          this.tap = { pointerId, matches };
-          return;
-        }
-        if (target?.dataset.wagon === wagon.dataset.wagon && this.wagonPlan() !== plan) this.pickAgain = true;
-        this.draw();
-      }, options);
-      return;
-    }
-    const action = button.dataset.trainAction;
-    const value = button.value;
-    const matches = target => target?.dataset.trainAction === action && target.value === value
-      && this.address === address && (action === "cancel" || this.revision === revision) && this.panel?.contains(target);
-    doc.addEventListener("pointerup", up => {
-      if (up.pointerId !== pointerId) return;
-      press.abort();
-      const target = doc.elementFromPoint(up.clientX, up.clientY)?.closest("[data-train-action]");
-      if (!matches(target)) return;
-      if (touch) this.tap = { pointerId, matches };
-      else if (!button.isConnected) this.act(action, value);
-    }, options);
-  }
-
   interrupt() {
     this.serial++;
     if (this.refreshing) this.report = null;
@@ -314,10 +278,8 @@ export class MachineTrain {
     this.report = this.latest;
     const stamp = ++this.serial;
     this.refreshing = true;
-    if (this.local) {
-      this.local.measured(this.current?.train || null, true);
-      this.draw();
-    }
+    this.local?.measured(this.current?.train || null, true);
+    this.draw();
     try {
       // Replay the gesture as well as its input so changes and changedBytes survive the refresh.
       const response = await this.write("/api/cell-ram-plan", this.draft ? this.proposal : this.initial, this.local ? AbortSignal.timeout(15000) : undefined);
@@ -360,6 +322,7 @@ export class MachineTrain {
 
   edit(id, value) {
     this.applyAfter = false;
+    if (this.checkAfter === id) this.checkAfter = null;
     this.inputs[id] = value;
     // Do not detach the active input on a keystroke. A real change event commits the word.
     new TrainCommit(this).typed();
@@ -375,7 +338,17 @@ export class MachineTrain {
   }
 
   recheck(id) {
-    if (this.saving || (!this.dirty.has(id) && !this.failure && !this.pending)) return;
+    if (!this.dirty.has(id) && !this.failure && !this.pending) return;
+    if (this.saving) {
+      this.checkAfter = id;
+      return;
+    }
+    if (this.mine && this.pending) {
+      this.mine.asked = true;
+      return;
+    }
+    const question = this.hoverRequest?.placement;
+    if (this.pending && this.dropped && question?.aliasId === id && question.value === this.inputs[id]) return;
     const at = this.checkedIn(id);
     if (!at) return;
     const { place, card } = at;
@@ -424,6 +397,7 @@ export class MachineTrain {
     this.interrupt();
     const stamp = this.serial;
     const body = placement ? { ...over, placement } : this.initial;
+    this.hoverRequest = placement ? body : null;
     if (placement && body.evict && !this.local.keepsStops(placement, this.draft || this.current)) delete body.evict;
     this.hover = null;
     this.failure = "";
@@ -446,7 +420,7 @@ export class MachineTrain {
         this.keep(answer);
         this.local?.measured(answer.train, this.report !== this.latest);
       } else if (this.dropped) this.adopt(answer, body);
-      else { this.hover = answer; this.hoverRequest = body; }
+      else this.hover = answer;
       this.draw();
       await this.refresh();
     } catch (error) {
@@ -512,7 +486,7 @@ export class MachineTrain {
     }
     if (this.pending) return;
     if (action === "main" && (!this.local || this.view()?.layout.cards.length > 1) && this.view()?.layout.primary === Number(value)) return;
-    if (action === "save") return this.save();
+    if (action === "save") return this.refreshing ? undefined : this.save();
     try { return this.preview(this.view().modelChange(action, value)); }
     catch (error) { this.asked = true; this.reject(error); }
   }

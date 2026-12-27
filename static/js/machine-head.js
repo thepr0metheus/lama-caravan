@@ -1724,7 +1724,7 @@ export class MachineSide {
 
   html() {
     return `<aside class="machine-side" aria-label="${escapeHtml(t("machineSideLabel"))}" data-t="machine-side">${this.warnings}`
-      + MachineSide.part("disk", t("machineDiskTitle"), this.disk || MachineSide.none("machineDiskUnknown"), this.machine)
+      + MachineSide.part("disk", t("modelDiskDisk"), this.disk || MachineSide.none("machineDiskUnknown"), this.machine)
       + MachineSide.part("activity", t("machineActivityTitle"), `${this.activity || MachineSide.none("machineActivityNone")}${this.stats}`, this.machine)
       + "</aside>";
   }

@@ -1717,6 +1717,10 @@ does not say (older than 2.28), [] when it says the machine has none.
 `loading: true` beside the state `running` is kept too, of a model and of a copy: its process is up and has not answered its health
 yet (issue #751). It stands beside the state and does not change it, for `running` decides where a request goes; the pages draw such a
 model as `starting`. An older scout sends no such word, and its models are drawn as before.
+A scout looks once a second which of its cells start (`Cells::on_their_way`) and reports as soon as that changed: a start began, a model answered or
+a start came to nothing (scout 2.91.0, `Heartbeat::pace`, #772). While anything starts it reports every 5 s besides; otherwise once a minute, and at
+once when an assembly falls. A scout before it saw no start that began between two of its reports. With a page open the lamp then moved with the
+controller's own look at the machine, every 5 s, and with none open the model stood as `starting` until the next report.
 OpenAI's wrapper of each model (`object`, `created`, `owned_by`) is not kept.
 
 `MachineOutputs.outputs` makes each listed model an output, `mm:<hash>` of
@@ -3206,22 +3210,22 @@ is another card of the group than the one chosen (`opened`). What the machine sa
 
 | it says | what it is | what the requests get |
 |---|---|---|
-| `Ready` | it answered its health; a run the scout took over after its own restart is asked its health by the controller, where its start said it (`EngineIds::health_path`), and only an answer of 2xx is one: 404 and 409 the scout says itself, of a run that is no more | the card opens to them |
+| `Ready` | it answered its health; a run the scout took over after its own restart is asked its health by the controller, where its start said it (`EngineIds::health_path`), and only an answer of 2xx is one: 404 and 409 the scout says itself, of a run that is no more. A command with no address of its health is ready as soon as its port listens | the card opens to them |
 | `NotYet` | it loads, or fell once and its machine starts it again in 10 s | they wait |
 | `FellAgain` | it fell twice in a row (`ScoutHands::FALLS`) | a refusal with the reason, for 10 min |
 | `Failed` | the machine refused it, or does not start it again | a refusal with the reason, for 30 s |
 | `Stopped` | somebody stopped it: the machine names it among `stopped` | a refusal, «was stopped while it was loading», for 30 s; the card is given to the next |
 | `Lost` | neither a run nor a stop: the machine's program was started again while it copied the files | they wait, the machine is asked for a new report at once, and the rule starts it anew |
-| `Absent` | the same of a scout before 23.12.2026, which does not name who was stopped | they wait, as before |
+| `Absent` | the same of a scout before 23.12.2026, which does not name who was stopped | of a start the group asked, they wait, as before; one it did not ask is let go of, and the rule starts it anew |
 | `Silent` | no answer to this question; its reports still come | they wait; once no report comes for three minutes, a refusal (above) |
 
-`Stopped` and `Lost` are facts after 5 s and two answers in a row (`GONE_FOR`): a person who starts a model again presses «Stop» and «Start» a second or two
+`Stopped`, `Lost` and, of a start the group did not ask, `Absent` are facts after 5 s and two answers in a row (`GONE_FOR`): a person who starts a model again presses «Stop» and «Start» a second or two
 apart. Silence neither counts nor starts the count anew.
 
 **How long a refusal stands** (`failures.rs`): 30 s (`RETRY_DELAY`), then a new request is tried again. One that fell twice in a row is refused for 10 min
 (`FELL_DELAY`), as long as its machine counts the falls of a run: each try of it takes somebody off the card and loads for minutes. Readiness, other settings, a
 start somebody asks and the group switched off and on end it at once; the machine's own third try does not. `waits` says the moment it ends (`retryAt`), and the mark
-the proxy reads says it for the long one alone: a program hears `Retry-After` then (docs/backend-proxy.md).
+the proxy reads says it for the long one alone: a program hears `Retry-After` then, or in a stream already begun the words alone (docs/backend-proxy.md).
 
 **A fallen assembly coming back by itself** (`after_fall.rs`, issue #755). Its machine's watchdog asks before each try (`GET /api/fleet/cell-start?fell=1`).
 `OnDemandGroups::lets_back` goes over the pass on copies, with one request of the assembly more: where the group would start it for that request now, on a card nobody

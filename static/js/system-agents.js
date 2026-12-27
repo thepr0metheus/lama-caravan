@@ -230,7 +230,7 @@ export class SystemAgents extends SystemRow {
 
   /** A change of an account, at the revision it was `shown` with: the list is read on while a choice, a window or a question stands open, and nobody's change is written over by who
    *  did not see it. It throws what the controller refuses with, and the accounts are read again either way: what is drawn is what is. An account somebody changed meanwhile is
-   *  told apart: the press is to be made once more, over what it became. */
+   *  told apart: the press is to be made once more, over what it became. A conflict the controller gives a key says its own words: pressing again would not help. */
   async change(action, shown, more = {}) {
     const { id, revision } = shown;
     let said = null, refusal = null;
@@ -240,7 +240,7 @@ export class SystemAgents extends SystemRow {
     await this.accounts.again();
     this.busy = false;
     this.keep();
-    const moved = !!refusal && isConflict(refusal), { picker } = this;
+    const moved = !!refusal && isConflict(refusal) && !refusal.data?.key, { picker } = this;
     // The choice that stands open is of this very agent: before the answer none is opened.
     if (picker) {
       if (moved) this.choose(picker.right, picker.wanted);

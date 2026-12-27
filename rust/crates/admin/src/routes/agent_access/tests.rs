@@ -200,6 +200,20 @@ fn agent_access_rotates_revokes_and_expires_tokens_without_reusing_stale_state()
     assert_eq!(stand.call("GET", ACCOUNTS, &[("Cookie", &stand.admin)], None).1["accounts"][0]["tokenState"], "revoked");
 }
 
+/// A refusal about an account reads in the language of the page: its words stay for who asks the API, and the key is what the page says it by (#772).
+#[test]
+fn a_refusal_about_an_account_carries_the_key_a_page_says_it_by() {
+    let stand = AgentStand::new("agent-access-said");
+    let id = stand.create("agent");
+    for (id, code, words, key) in [
+        ("nobody", 404, "agent account not found", "agentAccountGone"),
+        (id.as_str(), 409, "agent account has no token", "agentAccountNoToken"),
+    ] {
+        let (status, said, _) = stand.change(json!({"action": "revoke", "id": id, "revision": 1}));
+        assert_eq!((status, said), (code, json!({"error": words, "key": key, "params": {}})));
+    }
+}
+
 #[test]
 fn agent_access_does_not_publish_a_failed_write_or_open_a_corrupt_file() {
     let folder = TestFolder::new("agent-access-write-failure");

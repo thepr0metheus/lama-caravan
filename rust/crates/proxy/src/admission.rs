@@ -6,7 +6,7 @@ use crate::proxy::Proxy;
 use crate::queue::Slot;
 use crate::record::RequestRecord;
 use crate::stop::Ending;
-use rules::{EntryRefusal, LeaveTo, MachineOutput, OnDemandMark, OnDemandState, Policy, QueueLeave};
+use rules::{EntryRefusal, LeaveTo, MachineOutput, OnDemandMark, OnDemandState, OwnRefusal, Policy, QueueLeave};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -29,6 +29,37 @@ struct Turn {
     held: bool,
     /// And that cannot change: the file its mark comes by does not read, so there is nothing to wait for (issue #769).
     stuck: bool,
+    /// The settings read well and do not name it.
+    gone: bool,
+    /// It moves to another engine: its requests wait with no limit, and it may come back by another name (#767).
+    moving: bool,
+}
+
+impl Turn {
+    fn moves(mark: Option<&OnDemandMark>) -> bool {
+        mark.is_some_and(|mark| mark.group == OnDemandMark::MOVE)
+    }
+}
+
+/// When the settings last named the model a request waits for (#772).
+struct Named {
+    at: f64,
+    /// Whether it moved then.
+    moving: bool,
+}
+
+impl Named {
+    /// How many seconds in a row they do not name it before its requests leave it. For less they may have been read between two writes.
+    const GONE_FOR: f64 = 10.0;
+
+    /// Takes in what a turn found: the refusal of a request whose model has been gone for too long.
+    fn refusal(&mut self, turn: &Turn, now: f64) -> Option<(&'static str, &'static str)> {
+        if !turn.gone {
+            *self = Self { at: now, moving: turn.moving };
+        }
+        let is_lost = turn.gone && !self.moving && now - self.at >= Self::GONE_FOR;
+        is_lost.then_some(("the model left the board while the request waited for it", OwnRefusal::GONE))
+    }
 }
 
 impl<'a> Admission<'a> {
@@ -82,13 +113,14 @@ impl<'a> Admission<'a> {
     }
 
     /// A vanished output cannot admit a request to its previous port. It also cannot renew an engine move's
-    /// unlimited hold: the ordinary queue limit and the next pool row apply, as for a missing group member.
+    /// unlimited hold: the ordinary queue limit and the next pool row apply. Without a move it is waited for `Named::GONE_FOR` seconds.
     fn on_demand_now(proxy: &Proxy, output: &MachineOutput) -> Turn {
         let settings = proxy.settings.current();
         let found = settings.models.output(&output.id).and_then(|output| output.machine.as_ref());
         let mark = found.and_then(|machine| machine.on_demand.clone());
         let held = found.is_none() || mark.as_ref().is_some_and(|mark| mark.state == OnDemandState::Held);
-        Turn { mark, held, stuck: held && settings.stale }
+        let gone = found.is_none() && !settings.stale;
+        Turn { held, stuck: held && settings.stale, gone, moving: Turn::moves(mark.as_ref()), mark }
     }
 
     /// The request's line in the journal and on the board.
@@ -142,6 +174,7 @@ impl<'a> Admission<'a> {
     ) -> Result<(Slot<'a>, i64), Ending> {
         let mut last_keepalive = started;
         let mut leave = self.leave;
+        let mut named = Named { at: started, moving: Turn::moves(self.output.on_demand.as_ref()) };
         loop {
             let now = self.proxy.clock.epoch();
             let elapsed = now - started;
@@ -155,22 +188,21 @@ impl<'a> Admission<'a> {
                 self.keep_alive(client, elapsed)?;
             }
             self.tell_board(&leave, seat.position(), started, elapsed_ms);
-            let Turn { mark: turn, held, stuck } = Self::on_demand_now(self.proxy, self.output);
-            if let Some((why, kind)) = turn.as_ref().and_then(OnDemandMark::refusal) {
+            let turn = Self::on_demand_now(self.proxy, self.output);
+            if let Some((why, kind)) = turn.mark.as_ref().and_then(OnDemandMark::refusal).or(named.refusal(&turn, now)) {
                 self.note(kind, Some(entry), json!({"queuedMs": elapsed_ms, "error": why}));
-                let left = turn.as_ref().and_then(|mark| mark.after.retry_at).map(|at| (at as f64 - now).ceil());
+                let left = turn.mark.as_ref().and_then(|mark| mark.after.retry_at).map(|at| (at as f64 - now).ceil());
                 let wait = left.filter(|left| *left > 0.0).map(|left| left as u64);
                 return Err(Ending::Blocked { status: 503, words: why.to_string(), kind, wait });
             }
             // A held request asks for no place at all: a place taken and given back would wake every other waiter, and they the next.
-            let moving = turn.as_ref().is_some_and(|mark| mark.group == OnDemandMark::MOVE);
-            let slot = if held { None } else { seat.try_take(self.places()) };
+            let slot = if turn.held { None } else { seat.try_take(self.places()) };
             if let Some(slot) = slot {
                 self.proxy.board.update_active(&self.record.route.id, &self.record.id, json!({"slotAt": Self::thousandths(now)}));
                 self.note("admitted", Some(entry), json!({"queuedMs": elapsed_ms}));
                 return Ok((slot, elapsed_ms));
             }
-            if stuck || (!moving && leave.due(elapsed)) {
+            if turn.stuck || (!turn.moving && leave.due(elapsed)) {
                 if leave.to == LeaveTo::Next && way_on() {
                     self.note("queue_yield", Some(entry), json!({"queuedMs": elapsed_ms}));
                     return Err(Ending::Yielded(elapsed_ms));
@@ -180,7 +212,7 @@ impl<'a> Admission<'a> {
                     leave = leave.without_way();
                     continue;
                 }
-                if stuck {
+                if turn.stuck {
                     return Err(Ending::Refused(EntryRefusal::settings_unreadable()));
                 }
                 self.note("queue_limit", Some(entry), json!({"queuedMs": elapsed_ms}));
@@ -235,12 +267,18 @@ impl<'a> Admission<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clock::tests::HandClock;
     use crate::clock::{Clock, SystemClock};
     use crate::config::ProxyConfig;
     use rules::LeaveTo;
 
     /// A proxy over a data folder of the test's own, whose proxies' file holds one machine's model with `mark`.
     fn proxy(name: &str, mark: &Value) -> (Proxy, std::path::PathBuf) {
+        proxy_at(name, mark, std::sync::Arc::new(SystemClock::new()))
+    }
+
+    /// The same on a clock of the test's.
+    fn proxy_at(name: &str, mark: &Value, clock: std::sync::Arc<dyn Clock>) -> (Proxy, std::path::PathBuf) {
         let folder = std::env::temp_dir().join(format!("caravan-admission-{name}-{}", std::process::id()));
         let config = ProxyConfig::from_lookup(|said| match said {
             "CARAVAN_DATA_DIR" => Some(folder.to_string_lossy().into_owned()),
@@ -248,7 +286,7 @@ mod tests {
             _ => None,
         })
         .unwrap();
-        let proxy = Proxy::new(config);
+        let proxy = Proxy::with_clock(config, clock);
         let file = proxy.config.proxies_file.clone();
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         (proxy, write(&file, mark))
@@ -313,6 +351,120 @@ mod tests {
                 assert!(matches!(result, Err(Ending::Blocked { kind: "queue_timeout", .. })), "{phase}");
             }
         }
+    }
+
+    /// What the settings say of the model a request waits for.
+    #[derive(Clone, Copy)]
+    enum Say {
+        /// Its output, as it was.
+        Named,
+        /// They read well, and there is no such output.
+        Gone,
+        /// Nothing: their file does not read.
+        Unread,
+    }
+
+    impl Say {
+        /// Puts the file that says so in the place of `file`, whole, as the controller does.
+        fn put(self, file: &std::path::Path, mark: &Value) {
+            let next = file.with_extension("next");
+            match self {
+                Self::Named => drop(write(&next, mark)),
+                Self::Gone => std::fs::write(&next, r#"{"routes": [], "routers": []}"#).unwrap(),
+                Self::Unread => std::fs::write(&next, r#"{"routes": [],}"#).unwrap(),
+            }
+            std::fs::rename(&next, file).unwrap();
+        }
+    }
+
+    /// How a request to `mark`ed `a`, whose one place is taken, fares: it comes to the queue when the settings say `at_first`. After each step — the seconds
+    /// that pass, and what the settings say meanwhile — whether it still waits; and the kind it ends with, at the latest when its limit of 3000 s is over.
+    fn fares(name: &str, mark: &Value, at_first: Say, steps: &[(f64, Say)]) -> (Vec<bool>, &'static str) {
+        let clock = HandClock::at(1_000_000.0);
+        let (proxy, file) = proxy_at(name, mark, clock.clone());
+        let output = output(&proxy);
+        at_first.put(&file, mark);
+        let (record, mut client, _near) = waiting(&proxy);
+        proxy.board.add_active("Charlie", &record.route.id, record.active_json());
+        let limit = Some(3_000.0);
+        let leave = QueueLeave { after: limit, to: LeaveTo::Refuse, limit };
+        let admission = Admission::new(&proxy, &record, &output, &Policy::read(None), leave);
+        let place = proxy.queue.enter("r0", &output.group()).try_take(1);
+        let told = std::thread::scope(|scope| {
+            let request = scope.spawn(|| admission.wait(&mut client, &|| false).map(|_| ()));
+            // As its last turn said it: a record is made with 0 ms before the first one, and only a turn says since when it waits.
+            let waited = || {
+                let item = proxy.board.active_item(&record.route.id, &record.id)?;
+                item["queue"]["since"].as_f64().and(item["queue"]["queuedMs"].as_i64())
+            };
+            // Until a turn has begun that finds it waiting for so long, or it has ended: what stood in the settings by then was read.
+            let until = |passed: i64| {
+                while !request.is_finished() && waited().is_none_or(|waited| waited < passed) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            };
+            // Its wait is counted from its first turn, so no second passes before that one.
+            until(0);
+            let pass = |seconds: f64| {
+                clock.step(seconds);
+                until(((clock.epoch() - 1_000_000.0) * 1000.0).round() as i64);
+            };
+            let waits = steps.iter().map(|&(seconds, say)| {
+                say.put(&file, mark);
+                pass(seconds.max(0.001));
+                pass(0.001);
+                !request.is_finished()
+            });
+            let waits = waits.collect();
+            clock.step(3_000.0);
+            (waits, request.join().unwrap())
+        });
+        drop(place);
+        drop(std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()));
+        match told {
+            (waits, Err(Ending::Blocked { status: 503, kind, .. })) => (waits, kind),
+            (_, other) => panic!("{name}: {other:?}"),
+        }
+    }
+
+    /// Issue #772 (Р03): a machine was taken off the board, and a request that waited for its model waited on to the limit of its queue, tens of minutes.
+    /// Ten seconds in a row with no such output are enough. A shorter time is a reading of the settings in between, and a model that moves to another
+    /// engine may come back by another name: its request keeps the limit of the queue (#767).
+    #[test]
+    fn a_request_whose_output_left_the_board_waits_for_it_ten_seconds() {
+        use Say::{Gone, Named};
+        let of_a_group = json!({"group": "g1", "state": "held"});
+        for (name, mark) in [("gone-from-a-group", &of_a_group), ("gone-from-a-machine", &Value::Null)] {
+            let told = fares(name, mark, Named, &[(0.0, Gone), (9.9, Gone), (0.2, Gone)]);
+            assert_eq!(told, (vec![true, true, false], "model_gone"), "{name}");
+        }
+        let came_back = fares("came-back", &of_a_group, Named, &[(9.9, Gone), (0.1, Named), (9.9, Gone), (0.2, Gone)]);
+        assert_eq!(came_back, (vec![true, true, true, false], "model_gone"), "negative: the ten seconds are counted anew");
+        let moving = json!({"group": OnDemandMark::MOVE, "state": "held"});
+        assert_eq!(fares("gone-as-it-moved", &moving, Named, &[(0.0, Gone), (30.0, Gone)]), (vec![true, true], "queue_timeout"));
+        // The settings changed between the choice of the model and the queue: no turn of this request has found it named.
+        let too_late = fares("gone-before-it-came", &Value::Null, Gone, &[(9.9, Gone), (0.2, Gone)]);
+        assert_eq!(too_late, (vec![true, false], "model_gone"), "the ten seconds go from its coming");
+    }
+
+    /// A file that does not read takes no model off the board, however long it does not: a request that waits for a place waits on (#772), past the ten
+    /// seconds a model that is gone is waited for.
+    #[test]
+    fn a_request_waits_on_past_ten_seconds_of_a_file_that_does_not_read() {
+        use Say::{Gone, Named, Unread};
+        let on_the_card = json!({"group": "g1", "state": "open"});
+        for (name, mark) in [("unread-of-a-machine", &Value::Null), ("unread-of-a-group", &on_the_card)] {
+            let told = fares(name, mark, Named, &[(0.0, Unread), (30.0, Unread)]);
+            assert_eq!(told, (vec![true, true], "queue_timeout"), "{name}");
+        }
+        let (proxy, file) = proxy("unread-after-it-left", &Value::Null);
+        let output = output(&proxy);
+        let gone_by = |say: Say| {
+            say.put(&file, &Value::Null);
+            Admission::on_demand_now(&proxy, &output).gone
+        };
+        assert_eq!([Gone, Unread, Gone, Named].map(gone_by), [true, false, true, false], "what stands in it now nobody knows");
+        drop(std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()));
     }
 
     /// A request of the test's own, and its client's end of the socket.

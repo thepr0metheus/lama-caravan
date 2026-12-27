@@ -239,7 +239,7 @@ PINS = [
            [[f"Wie E8 (Basalt 0.8.0): Befehle in {n}" for n in DE_IN], [f"Die Befehle von E8 gehen in {n} der neuen ID" for n in ("1 Alias", "2 Aliasse")], [f"die Befehle in {n} bleiben bei E8; die neue Engine erhält sie" for n in DE_IN], [f"Seine Befehle in {n} werden mitgelöscht." for n in DE_IN],
             ["Diese ID nutzt 1 Zusammenstellung:", "Diese ID nutzen 2 Zusammenstellungen:"], [f"Die Befehle in {n} werden mit der ID gelöscht." for n in DE_IN]],
            [[f"Como E8 (Basalt 0.8.0): comandos en {n} alias" for n in (1, 2)], [f"Los comandos de E8 pasan a {n} alias del nuevo ID" for n in (1, 2)], [f"los comandos de {n} alias siguen en E8; el nuevo motor los recibe" for n in (1, 2)], [f"Sus comandos en {n} alias se van con él." for n in (1, 2)],
-            ["Este ID lo toma 1 asamblea:", "Este ID lo toman 2 asambleas:"], [f"Los comandos en {n} alias se van con el ID." for n in (1, 2)]]]),
+            ["Este ID lo toma 1 ensamblaje:", "Este ID lo toman 2 ensamblajes:"], [f"Los comandos en {n} alias se van con el ID." for n in (1, 2)]]]),
      "Слова окон айдишника стоят при числе в своей форме: «в 1 алиас», «в 3 алиаса», «в 21 алиас», «1 assembly takes»"),
 
     ("words_beside_no_number", "", """["aliasRolesUnheld", "bvTrialLost", "bvTrialRefused", "bvApplyRefused"].map((key) => [1, 3, 21].map((n) => I.t(key, { n, id: "E8", aliases: "a", roles: "r" })))""",

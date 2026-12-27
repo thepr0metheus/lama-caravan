@@ -7,6 +7,7 @@
 use super::*;
 use crate::cells::CellsParts;
 use crate::cells::peak::PeakWatch;
+use crate::cells::table::CellTable;
 use crate::commands::{Commands, NoAnswer, Ran};
 use crate::config::ScoutConfig;
 use crate::http_client::HttpClient;
@@ -420,6 +421,37 @@ fn a_run_says_it_loads_until_its_first_healthy_answer() {
     assert_eq!(rig.view().get("loading"), None, "negative: a stopped cell loads nothing");
 }
 
+/// Issues #751, #772: a cell is on its way from the first word of its start until its server answers, and one that stands is not.
+#[test]
+fn a_cell_is_on_its_way_until_it_answers() {
+    let rig = ReadyRig::new("on-its-way");
+    let is_on_its_way = || rig.cells.on_their_way().contains(CELL);
+    rig.cells.table.at(CELL);
+    for phase in CellTable::LOADING {
+        rig.cells.table.say(CELL, &json!({"phase": phase}));
+        assert!(is_on_its_way(), "{phase}");
+    }
+    for phase in ["idle", "error", "running"] {
+        rig.cells.table.say(CELL, &json!({"phase": phase}));
+        assert!(!is_on_its_way(), "negative: it has no process, whatever it says of its start: {phase}");
+    }
+    let watch = ReadyWatch::new(Arc::clone(&rig.cells));
+    rig.started();
+    assert!(is_on_its_way(), "a process, and no answer yet");
+    rig.ready.store(true, Ordering::SeqCst);
+    watch.tick();
+    assert!(!is_on_its_way(), "negative: it answers");
+    rig.cells.table.at("c2");
+    rig.cells.table.say("c2", &json!({"phase": "downloading"}));
+    assert_eq!(
+        rig.cells.on_their_way(),
+        BTreeSet::from(["c2".to_string()]),
+        "one of the machine's cells starts, and it is named"
+    );
+    rig.stop();
+    assert!(!is_on_its_way(), "negative: it stands");
+}
+
 /// The reader's Important 1 on !1236: a server on its way out holds its port and answers nobody, so its figures are waited for a second. The run
 /// ended in that second: the view said it runs and no word of a load, which reads as ready, and a request went to it.
 #[test]
@@ -459,6 +491,7 @@ fn a_run_nobody_asks_its_health_says_no_load() {
     assert_eq!(rig.view()["healthPath"], "");
     assert_eq!(rig.view()["running"], true);
     assert_eq!(rig.view().get("loading"), None, "a command whose start named no address of its health");
+    assert!(rig.cells.on_their_way().is_empty(), "nor does the heartbeat hurry for it, hours on end");
     rig.stop();
 }
 

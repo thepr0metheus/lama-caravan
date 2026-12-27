@@ -563,7 +563,7 @@
                 <em data-i18n="cacheModelsOff">Off: download it at every start and delete it at every stop — every start writes the whole model to the disk again.</em>
               </label>
             </div>
-            <p class="ct-help" id="tr-cacheByFolder" data-t="cell-remote-cache-folder" data-i18n="cacheModelsFolder" style="display:none">The engines that need a fast disk (Strata, InferSSD, Basalt) keep their models in a folder of its own and they stay after a stop, up to that folder's limit: the machine's page, Model disk → SSD cache.</p>
+            <p class="ct-help" id="tr-cacheByFolder" data-t="cell-remote-cache-folder" data-i18n="cacheModelsFolder" style="display:none">The engines that need a fast disk (Strata, InferSSD, Basalt) keep their models in a folder of its own and they stay after a stop, up to that folder's limit: the machine's page, Disk → SSD cache.</p>
             <p class="tr-block-head" data-tr-block="build"><b data-i18n="bvBuildHead">Assembly fields</b> <span data-i18n="bvBuildNote">not aliases: access, server, process</span></p>
             <div class="field command-cell-fields" id="tr-commandFields" style="display:none">
               <div class="label-row"><label for="tr-COMMAND">COMMAND</label></div>
@@ -591,7 +591,7 @@
                 <div class="label-row" style="margin-top:8px"><label for="tr-VLLM_MODEL">VLLM_MODEL</label></div>
                 <input id="tr-VLLM_MODEL" name="VLLM_MODEL" type="text" placeholder="nvidia/Qwen3.6-27B-NVFP4 — HF repo id or local path" style="width:100%" data-t="cell-remote-vllm-model">
               </div>
-              <p class="field-note" data-i18n="vllmPanelNote">Install the engine on the Engines page before starting the build. vLLM pulls HF repos into its own cache on first start.</p>
+              <p class="field-note" data-i18n="vllmPanelNote">Install the engine on the Engines page before starting the assembly. vLLM pulls HF repos into its own cache on first start.</p>
               <div class="runner-field" data-field="MAX_MODEL_LEN">
                 <div class="label-row" style="margin-top:8px"><label for="tr-MAX_MODEL_LEN">MAX_MODEL_LEN</label></div>
                 <input id="tr-MAX_MODEL_LEN" name="MAX_MODEL_LEN" type="number" style="width:100%" data-t="cell-remote-max-model-len">
@@ -768,7 +768,7 @@
                 <option value="f5">f5 · F5-TTS · en zh · non-commercial weights</option>
               </select>
               <!-- A div, not a <p>: the editor hides every <p> inside a field (monitor.css). -->
-              <div class="field-note" data-i18n="voiceClonePanelNote" data-words-field="TTS_ENGINE">Install the engine on the Engines page before starting the build. A voice kept on this machine is spoken by every voice-clone assembly here.</div>
+              <div class="field-note" data-i18n="voiceClonePanelNote" data-words-field="TTS_ENGINE">Install the engine on the Engines page before starting the assembly. A voice kept on this machine is spoken by every voice-clone assembly here.</div>
             </div>
             <!-- The page a cell serves itself (its runner's registry row says `page`: PersonaPlex's), and where it is
                  reached over https. Shown for such a runner alone (llama-edit.js); the save checks the form. -->

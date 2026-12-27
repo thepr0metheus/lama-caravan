@@ -439,9 +439,16 @@ PINS = [
     ("the_scroll_is_kept", "",
      '''(async () => { const w = await pick(OWNER(), "pool:p2"), list = dock(w).hit(".pb-dock-steps"); list.scrollTop = 40; const kept = PoolBoard.columnScrolls(w.root); w.draw(); PoolBoard.scrollColumns(w.root, kept); return [dock(w).hit(".pb-dock-steps").scrollTop, dock(w).hit(".pb-dock-steps") === list]; })()''',
      "[40, false]", "Страница нарисована заново: список панели стоит, где его прокрутили"),
+    ("a_phone_s_panel_scrolls_as_one", "",
+     '''(async () => { const w = await pick(OWNER(), "model:out:mm:south"), time = clock(w), scroller = () => dock(w).querySelector('[data-pb-scroll="dock-card"]'), first = scroller(); if (!first) return "nothing scrolls the card"; first.scrollTop = 40;
+        const kept = PoolBoard.columnScrolls(w.root); w.draw(); PoolBoard.scrollColumns(w.root, kept); const drawn = scroller(), stood = [drawn === one(w, "pb-dock-in"), drawn.scrollTop];
+        w.requests.push(ask("p3/r1", "south", QUEUED(3000))); w.now += 2; w.beat(); const same = scroller() === drawn; await pick(w, "pool:p3"); const next = scroller() === drawn;
+        await pick(w, "pool:p3"); point(w, w.root.hit("[data-pb-cols]")); time.pass(300); return [...stood, same, next, state(w), !!scroller()]; })()''',
+     '''[true, 40, true, false, "empty", false]''', "На телефоне подробности стоят под именем, и панель прокручивается целиком (#772): новый рисунок страницы и такт места не сбивают; negative: другая карточка начинается со своего верха, "
+     "а подсказке прокрутка прежней карточки не достаётся"),
 
     ("the_panel_is_no_column", "",
-     '''(async () => { const w = await pick(OWNER(), "pool:p3"), at = { clients: [0, 300], pools: [380, 700], models: [780, 1100], dock: [300, 800], "dock-side": [820, 1100] }, over = (x) => w.board.columnAt(x)?.dataset.pbScroll ?? null;
+     '''(async () => { const w = await pick(OWNER(), "pool:p3"), at = { clients: [0, 300], pools: [380, 700], models: [780, 1100], "dock-card": [0, 1100], dock: [300, 800], "dock-side": [820, 1100] }, over = (x) => w.board.columnAt(x)?.dataset.pbScroll ?? null;
         w.root.doc.placed = (el) => { const [left, right] = at[el.dataset.pbScroll] || [0, 0]; return { left, right }; }; return [150, 340, 500, 740, 900].map(over); })()''',
      '["clients", null, "pools", null, "models"]', "Канат тянут в промежутке между колонками: список панели, который стоит под ним, колонкой не считается и не едет"),
 

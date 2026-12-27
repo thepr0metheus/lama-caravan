@@ -298,7 +298,7 @@ def check_bar_words(blocks) -> list:
     """The bar on /hf speaks as the other pages' bar does: its texts (issue #772), and every icon names its page in its hover (issue #106).
 
     The bar is one template (scripts/gen_header.py); with the bar tight its icons are all that stands of it, the label in the hover
-    (issue #76). /hf does not load the shared dictionary and words the bar by the keys the bar names, from its own table (hf-page.js):
+    (issue #76). /hf words the bar by the keys the bar names from its own table, not from the shared dictionary (hf-page.js):
     a key that table lacks shows the key itself, and an icon that names no hover shows none. The keys are read off static/hf.html, so a
     word the bar gains tomorrow is held to the same account. A bar the guard can no longer read is a failure, for then it looks at nothing."""
     page = HF_PAGE.read_text(encoding="utf-8")
