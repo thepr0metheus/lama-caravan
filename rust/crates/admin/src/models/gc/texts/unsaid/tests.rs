@@ -150,6 +150,12 @@ fn a_build_that_goes_to_a_folder_nobody_says_works_anywhere() {
         "cd  $S",
         "(cd $S&&serve)",
         "cd /m/a && cd $S",
+        "cd\t$S",
+        "pushd $S",
+        "chdir $S",
+        "cd $S/.",
+        "cd \"$S\"/./; serve",
+        "cd ../.",
     ] {
         assert!(Unsaid::goes_anywhere(anywhere) && Unsaid::goes(anywhere), "{anywhere}");
     }
@@ -157,7 +163,7 @@ fn a_build_that_goes_to_a_folder_nobody_says_works_anywhere() {
         assert!(!Unsaid::goes_anywhere(known), "negative: {known}");
         assert!(Unsaid::goes(known), "it goes to a folder all the same: {known}");
     }
-    for nowhere in ["cd", "cd ", "cd -", "abcd $S", "--cd $S", "serve cd-rom $S", "serve $S", ""] {
+    for nowhere in ["cd", "cd ", "cd -", "abcd $S", "--cd $S", "serve cd-rom $S", "serve $S", "pushd", "popd $S", "cdx $S", ""] {
         assert!(!Unsaid::goes_anywhere(nowhere) && !Unsaid::goes(nowhere), "negative: {nowhere}");
     }
 }

@@ -238,6 +238,31 @@ fn an_update_that_cannot_keep_the_old_build_does_not_start() {
     assert!(Downloads::of(&update.app).all().is_empty());
 }
 
+/// Issue #793: another file may be on its way to the place of the model, and the update is refused then. The build kept by the update before stays: it was let go
+/// first, and nothing came for it.
+#[test]
+fn an_update_refused_for_another_download_leaves_the_build_kept_before() {
+    let update = Update::new("place-taken", true);
+    let prev = update.live.with_file_name("m.gguf.prev");
+    std::fs::write(&prev, b"the build before").unwrap();
+    // It takes the question and never answers, so its download is on its way as long as the test runs.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let other = DownloadFile {
+        source_url: Some(format!("http://{}/m.gguf", silent.local_addr().unwrap())),
+        path: "m.gguf".to_string(),
+        name: "m.gguf".to_string(),
+        dest_dir: "Q/a/Q4".to_string(),
+        size: 5,
+        sum: None,
+    };
+    let (downloads, models) = (Downloads::of(&update.app), update.app.models_dir());
+    let job = downloads.start(Downloads::DIRECT_SOURCE, Landing::one(other), &models.to_string_lossy(), "").unwrap();
+    assert_eq!(update.refusal(KEY), 409);
+    assert_eq!(std::fs::read(&prev).unwrap(), b"the build before");
+    assert_eq!(std::fs::read(&update.live).unwrap(), b"the old build");
+    downloads.cancel(&job);
+}
+
 #[test]
 fn an_update_is_asked_of_the_report_and_refused_for_what_the_report_does_not_say() {
     let update = Update::new("refusals", true);

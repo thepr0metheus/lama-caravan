@@ -9,19 +9,19 @@ use crate::domain::runner::MODELS_ROOT;
 use crate::store::topology::Topology;
 
 /// A model's reader of pictures, as most makers name one.
-const SIGHT: &str = "Talk-2B-GGUF/maker/default/mmproj-F16.gguf";
+pub(super) const SIGHT: &str = "Talk-2B-GGUF/maker/default/mmproj-F16.gguf";
 /// Another model's, of the same name.
-const OTHER: &str = "Other-9B-GGUF/maker/default/mmproj-F16.gguf";
+pub(super) const OTHER: &str = "Other-9B-GGUF/maker/default/mmproj-F16.gguf";
 /// A path with spaces in it.
-const SPACED: &str = "Small Talk/maker/default/see me.gguf";
+pub(super) const SPACED: &str = "Small Talk/maker/default/see me.gguf";
 /// A model in two parts.
-const HALVES: [&str; 2] =
+pub(super) const HALVES: [&str; 2] =
     ["Talk-2B-GGUF/maker/Q4_K_M/talk-00001-of-00002.gguf", "Talk-2B-GGUF/maker/Q4_K_M/talk-00002-of-00002.gguf"];
 /// A model that is a folder.
-const FOLDER: &str = "Talk-2B/maker/default";
+pub(super) const FOLDER: &str = "Talk-2B/maker/default";
 
 /// A controller whose models folder holds them all.
-fn library(name: &str) -> (crate::tests::TestFolder, std::sync::Arc<App>) {
+pub(super) fn library(name: &str) -> (crate::tests::TestFolder, std::sync::Arc<App>) {
     let (folder, app) = controller(name);
     for rel in [SIGHT, OTHER, SPACED, HALVES[0], HALVES[1]] {
         put(&app, rel, b"weights");
@@ -46,7 +46,7 @@ fn needed(app: &App) -> Vec<String> {
 }
 
 /// What one build of `config` on a machine nobody heard of needs.
-fn needed_by(app: &App, config: Value) -> Vec<String> {
+pub(super) fn needed_by(app: &App, config: Value) -> Vec<String> {
     topology(app, &[("box", 1, config)], json!({}));
     needed(app)
 }
@@ -430,6 +430,14 @@ fn a_folder_said_from_a_working_folder_nobody_says_may_be_any_of_that_end() {
         ("cd $SHELF; serve --dir=Q4_K_M; true", ""),
         ("serve Q4_K_M", "$SHELF"),
         ("cd Q4_K_M && serve .", "$SHELF"),
+        // Any word of a shell for it, and any space behind that (#793).
+        ("cd\t$SHELF; serve Q4_K_M", ""),
+        ("pushd \"$SHELF\" && serve Q4_K_M", ""),
+        ("chdir $SHELF; serve Q4_K_M", ""),
+        ("cd $SHELF/.; serve Q4_K_M", ""),
+        ("cd \"$SHELF\"/./ && serve maker/Q4_K_M", ""),
+        ("cd ../.; serve Q4_K_M", ""),
+        ("serve Q4_K_M", "$SHELF/."),
     ] {
         assert_eq!(of(command, works_in), HALVES, "{command}, in {works_in:?}");
     }
@@ -478,6 +486,10 @@ fn a_word_of_a_build_that_goes_to_work_in_a_folder_may_be_one_at_the_library_s_t
         ("serve --dir ./Talk-2B-GGUF", "~/models"),
         ("cd Talk-2B-GGUF && serve .", "/mnt/models"),
         ("serve --dir models/Talk-2B-GGUF", "/mnt"),
+        ("cd\t/mnt/models; serve Talk-2B-GGUF", ""),
+        ("pushd /mnt/models && serve Talk-2B-GGUF", ""),
+        ("cd /mnt/models/.; serve Talk-2B-GGUF", ""),
+        ("cd /mnt/models/Talk-2B-GGUF/.; serve x", ""),
     ] {
         assert_eq!(of(command, works_in), [HALVES[0], HALVES[1], SIGHT], "{command}, in {works_in:?}");
     }
@@ -490,6 +502,8 @@ fn a_word_of_a_build_that_goes_to_work_in_a_folder_may_be_one_at_the_library_s_t
         ("serve --dir models/Talk-2B-GGUF", ""),
         ("serve --alias Loom", ""),
         ("abcd /mnt/models; serve Talk-2B-GGUF", ""),
+        ("cdx /mnt/models; serve Talk-2B-GGUF", ""),
+        ("popd; serve Talk-2B-GGUF", ""),
         ("serve --Talk-2B-GGUF", "/mnt/models"),
         ("serve Talk-2B-GGUF-old", "/mnt/models"),
         ("serve Big-Talk-2B-GGUF", "/mnt/models"),

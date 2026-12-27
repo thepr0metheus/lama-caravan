@@ -11,7 +11,6 @@
 use super::*;
 use crate::models::downloads::Downloads;
 use crate::models::model_tables::ModelTables;
-use crate::models::moves::follow::MoveFollow;
 use rules::ModelFiles;
 
 #[cfg(not(feature = "half_two"))]

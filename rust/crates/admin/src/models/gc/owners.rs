@@ -145,17 +145,20 @@ impl<'found> Owners<'found> {
                 who.push(owner.clone());
             }
         }
+        let untold: Vec<String> = self.untold().filter(|owner| !who.contains(owner)).cloned().collect();
+        who.extend(untold);
         who
+    }
+
+    /// The starts that may read any file. None of them loses its record with one: what a build reads next its settings say.
+    fn untold(&self) -> impl Iterator<Item = &'found String> {
+        self.found.untold.iter().filter(|_| !self.for_good)
     }
 
     /// Every cell that names something.
     pub fn all(&self) -> BTreeSet<String> {
-        self.found
-            .paths(self.for_good)
-            .flat_map(|(_, who)| who)
-            .chain(self.found.said.iter().map(|(owner, _)| owner))
-            .cloned()
-            .collect()
+        let named = self.found.paths(self.for_good).flat_map(|(_, who)| who);
+        named.chain(self.found.said.iter().map(|(owner, _)| owner)).chain(self.untold()).cloned().collect()
     }
 
     /// The libraries' rows (`StoreRegistry::library_files`) with `referencedBy` on each of their files and model folders, as this disk's

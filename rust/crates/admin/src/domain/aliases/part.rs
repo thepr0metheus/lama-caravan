@@ -5,10 +5,14 @@ use serde_json::{Value, json};
 
 /// A full name with zero or more '*' wildcards. No regular expressions or path semantics.
 #[derive(Clone, Debug, PartialEq)]
-struct PartMask(String);
+pub(crate) struct PartMask(String);
 
 impl PartMask {
-    fn matches(&self, name: &str) -> bool {
+    pub(crate) fn of(mask: &str) -> Self {
+        Self(mask.to_string())
+    }
+
+    pub(crate) fn matches(&self, name: &str) -> bool {
         let Some((first, rest)) = self.0.split_once('*') else { return self.0 == name };
         let mut pieces = rest.rsplitn(2, '*');
         let Some(tail) = pieces.next() else { return false };
@@ -68,7 +72,7 @@ impl AliasPart {
                     AppError::new("part.masks requires nonblank names of up to 256 characters")
                         .said("paramsPartMask", std::iter::empty::<(&str, &str)>())
                 })?;
-            masks.push(PartMask(mask.to_string()));
+            masks.push(PartMask::of(mask));
         }
         Ok(Some(Self { masks, gib }))
     }

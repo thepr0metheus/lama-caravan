@@ -150,6 +150,7 @@ class Refusals:
         "conflict": "The target changed or is in use: read it again and retry.",
         "operation_failed": "The controller could not finish it: read the error, retry later, or tell the operator.",
         "store_not_writable": "Downloads land only in store local, the controller's models folder: call model_download with storeId local.",
+        "place_taken": "A running download writes another file to that place: call model_download_status, and ask again once it ended.",
         "copy_differs": "A file of another size or content lies there, and an agent never writes over it: tell the operator, who replaces it on /models or /hf.",
         "cannot_check": "The engine package's weights table gives this file no size, checksum or dated source, so the caravan cannot check it and fetches nothing of the set: tell the operator.",
         "engine_not_added": "Nobody added this engine to the caravan, and its weights wait for that: tell the operator, who adds it on /engines and agrees to the licence of its weights there; then import again.",

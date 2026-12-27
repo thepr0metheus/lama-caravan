@@ -40,6 +40,12 @@ impl Link {
         Resolved::by_words(&self.root.join(RelPath::parent(at)).join(&self.words))
     }
 
+    /// The library its words lead into, the nearest of `roots`; none where they are another machine's, or lead out of them all.
+    pub(super) fn leads_into<'known>(&self, roots: &'known [PathBuf]) -> Option<&'known PathBuf> {
+        let led = self.led(&self.at);
+        roots.iter().filter(|root| led.starts_with(root)).max_by_key(|root| root.components().count())
+    }
+
     /// Whether it leads from one place of a library elsewhere to another place of it: what a rename on this disk changes nothing in.
     pub(super) fn is_of_libraries_alone(&self) -> bool {
         self.is_elsewhere && self.led(&self.at).starts_with(&self.root)
@@ -68,20 +74,20 @@ impl Shelf {
     /// As many links as a system follows to one file: more are a ring.
     const STEPS: usize = 40;
 
-    /// The links of the libraries elsewhere, by the folder of each (`StoreRegistry::links`, #787), but for those `is_no_matter` tells. `is_elsewhere`: it is this
-    /// disk that is asked of, and not a library.
-    pub(super) fn add_links(
-        &mut self,
-        libraries: BTreeMap<String, Vec<(String, String)>>,
-        is_elsewhere: bool,
-        is_no_matter: impl Fn(&Link) -> bool,
-    ) {
+    /// The links of the libraries elsewhere, by the folder of each (`StoreRegistry::links`, #787). `is_elsewhere`: it is this disk that is asked of, and not a
+    /// library.
+    pub(super) fn add_links(&mut self, libraries: BTreeMap<String, Vec<(String, String)>>, is_elsewhere: bool) {
         for (root, links) in libraries {
             let root = PathBuf::from(root);
-            let links = links.into_iter().map(|(at, words)| Link { is_elsewhere, ..Link::of(&root, at, words.into()) });
-            self.links.extend(links.filter(|link| !is_no_matter(link)));
+            self.links.extend(links.into_iter().map(|(at, words)| Link { is_elsewhere, ..Link::of(&root, at, words.into()) }));
             self.roots.push(root);
         }
+    }
+
+    /// Without the links `is_no_matter` tells, by the link and the folders of all the libraries.
+    pub(super) fn leave_out(&mut self, is_no_matter: impl Fn(&Link, &[PathBuf]) -> bool) {
+        let Self { links, roots, .. } = self;
+        links.retain(|link| !is_no_matter(link, roots));
     }
 
     /// With every link led to where it leads. It is asked once every library said what it has: a link may lead from one into another.

@@ -1,12 +1,12 @@
 //! An import of a set of an engine's weights as it stands: each file's place looked at once, the store's room counted, and the start through the /hf
 //! page's own download queue, signed with its author, every file held to its source's sum.
 
-use super::super::super::downloads::{DownloadFile, Downloads, Landing};
+use super::super::super::downloads::{DownloadFile, Downloads, Landing, PlaceTaken};
 use super::super::super::stores::ModelStore;
 use super::super::{ModelRefusal, ModelShelf, Room};
 use super::{SetFile, WeightsSet, WeightsTable};
 use crate::app::App;
-use rules::Coerce;
+use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
 use std::os::unix::fs::MetadataExt;
 
@@ -40,6 +40,10 @@ impl Lies {
     /// The look at `file`'s place, with the running jobs `jobs`.
     fn at(app: &App, jobs: &Map<String, Value>, file: &DownloadFile) -> Self {
         let place = file.dest_path();
+        if PlaceTaken::look(jobs, Downloads::DIRECT_SOURCE, file).is_some() {
+            // Another file is on its way there. What its partial holds is not of this one, and a start is refused with that said.
+            return Self::Missing { partial: 0 };
+        }
         if let Some((job, row)) = Downloads::holding(jobs, &place) {
             // absent-ok: a job's figures are all set when it is made.
             let figure = |key: &str| Coerce::i64_or_zero(row.get(key));
@@ -147,7 +151,7 @@ impl WeightsPlan {
     /// Starts the set's job, signed with `author`: every file no running job has goes to it, a missing one to be fetched and one that
     /// lies there to be read against its sum. The answer says each file now. Under the agents' rights, so nothing here asks for the settings
     /// (#765): the folder is the store's, read with the plan.
-    pub fn start(self, app: &App, author: Value) -> Value {
+    pub fn start(self, app: &App, author: Value) -> Result<Value, AppError> {
         let held =
             |file: &DownloadFile| self.placed.iter().any(|(set, lies)| set.file == *file && matches!(lies, Lies::Held { .. }));
         let free = self.landing.clone().only(|file| !held(file));
@@ -156,7 +160,7 @@ impl WeightsPlan {
         signed.insert("storeId".to_string(), json!(self.store.id));
         signed.insert("title".to_string(), json!(self.set.words(&self.engine)));
         signed.insert("set".to_string(), self.set.said(&self.engine));
-        let claim = Downloads::of(app).claim(Downloads::DIRECT_SOURCE, free, &self.store.path, "", signed);
+        let claim = Downloads::of(app).claim(Downloads::DIRECT_SOURCE, free, &self.store.path, "", signed)?;
         let placed: Vec<(SetFile, Lies)> = self
             .placed
             .into_iter()
@@ -172,7 +176,7 @@ impl WeightsPlan {
             })
             .collect();
         let now = Self { placed, ..self };
-        json!({"ok": true, "status": "downloading", "started": claim.started.is_some(), "jobId": claim.started,
-            "storeId": now.store.id, "set": now.set.said(&now.engine), "files": now.rows(), "room": now.room.said()})
+        Ok(json!({"ok": true, "status": "downloading", "started": claim.started.is_some(), "jobId": claim.started,
+            "storeId": now.store.id, "set": now.set.said(&now.engine), "files": now.rows(), "room": now.room.said()}))
     }
 }

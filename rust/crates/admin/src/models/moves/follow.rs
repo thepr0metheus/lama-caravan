@@ -7,9 +7,10 @@
 
 use crate::app::App;
 use crate::fleet::model_cache::ModelCache;
-use crate::models::gc::ModelGc;
+use crate::models::gc::{Left, ModelGc};
 use crate::models::stores::{StoreRefused, StoreRegistry};
 use serde_json::{Value, json};
+use std::path::Path;
 
 /// The view.
 pub struct MoveFollow<'app> {
@@ -35,6 +36,19 @@ impl<'app> MoveFollow<'app> {
             let (code, why) = left.why.said();
             StoreRefused::for_cells(why, code, left.cells)
         })
+    }
+
+    /// Why `files` of the store of this `kind` at `root` do not go to another one now, for the cells that need them: asked by the plan, and again by the mover
+    /// just before the source goes. A running cell reads one, or a stopped one finds it through a link of the store it leaves (`by-link`, #793).
+    pub fn held_here(&self, kind: &str, root: &Path, files: &[String]) -> Option<StoreRefused> {
+        let gc = ModelGc::of_store(self.app, kind);
+        let reading = gc.holders(files);
+        if !reading.is_empty() {
+            return Some(StoreRefused::for_cells("a running cell reads it", "in-use", reading));
+        }
+        let cut_off = gc.cut_off(files, root);
+        let (code, why) = Left::ByLink.said();
+        (!cut_off.is_empty()).then(|| StoreRefused::for_cells(why, code, cut_off))
     }
 
     /// Everything that follows `from` becoming `to` in the store `store` of kind `kind`, as the job keeps it: `cells`, the saved cells that

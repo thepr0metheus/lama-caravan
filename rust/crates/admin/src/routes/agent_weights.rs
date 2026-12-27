@@ -93,7 +93,7 @@ impl AgentWeightRoutes {
                 return Ok((refused.status, refused.answer()));
             }
             let author = json!({"kind": "agent", "agentId": call.identity().id, "name": call.identity().name});
-            call.perform(Self::ACTION, target, |_| Ok(plan.start(app, author)))
+            call.perform(Self::ACTION, target, |_| plan.start(app, author))
         })
     }
 }

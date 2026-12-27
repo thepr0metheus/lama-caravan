@@ -483,6 +483,25 @@ fn a_cell_that_began_to_read_during_the_move_keeps_both_copies() {
     assert_eq!(fs::read(rig.lib.join("M/m.gguf")).unwrap(), data);
 }
 
+/// Issue #793: a build saved while the model is being copied may find it through a link of the store it leaves. The mover asks once more, and the source stays.
+#[test]
+fn a_cell_that_came_to_find_it_through_a_link_during_the_move_keeps_both_copies() {
+    for (named, note) in [("pine/m.gguf", "by-link"), ("M/m.gguf", "")] {
+        let rig = Rig::new("mover-by-link");
+        let source = rig.put_local("M/m.gguf", &blob(5000, 13));
+        std::os::unix::fs::symlink("M", rig.local.join("pine")).unwrap();
+        let done = rig.run_watching(rig.job(&[&["M/m.gguf"]]), |job| {
+            if job.items[0].files[0].phase == "proven" {
+                // The wait before the source goes is over, and what the machine says is of now: its report stops the clock.
+                rig.clock.pass(200);
+                rig.a_stopped_cell_names(named);
+            }
+        });
+        assert_eq!((done.items[0].note.as_str(), source.exists()), (note, !note.is_empty()), "{named}");
+        assert!(rig.lib.join("M/m.gguf").exists(), "{named}");
+    }
+}
+
 #[test]
 fn a_cell_that_reads_another_part_of_the_group_keeps_them_all() {
     let rig = Rig::new("mover-in-use-group");

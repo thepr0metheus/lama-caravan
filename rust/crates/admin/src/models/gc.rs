@@ -22,6 +22,8 @@ use std::rc::Rc;
 /// What follows a rename inside a store: the saved cells' words for their files, who reads at a place, and whom it would leave without a file.
 mod rename;
 
+pub(crate) use rename::left::Left;
+
 /// Who names a listed model, for this disk's listing and a library's alike.
 mod owners;
 mod reported;
@@ -78,6 +80,8 @@ pub struct References {
     pub owners: BTreeMap<String, Vec<String>>,
     /// Paths held by running processes, independent of their next start. A stop releases these without losing the saved slot.
     reported: BTreeMap<String, Vec<String>>,
+    /// Those on their way up whose files nobody says (`Reported`, #793): each may read any.
+    untold: BTreeSet<String>,
     /// Who else may name a file: the cells with a text that can, and those texts (#758). What they name is asked by the file (`Owners`).
     said: Vec<(String, BuildTexts)>,
     /// How many saved cells were read for it.
@@ -160,10 +164,7 @@ impl<'app> ModelGc<'app> {
             found.said.extend(self.texts(&doc, &slot, &found.shelf).map(|texts| (Self::owner_of(id, &slot), texts)));
         }
         self.add_own_starts(self.own_starts(&doc, &models_root), &mut found);
-        let tables = ModelTables::new(&self.app.runners);
-        for run in Reported::in_doc(self.app, &doc) {
-            run.add(&mut found, &models_root, &tables);
-        }
+        Reported::add_all(self.app, &doc, &models_root, &mut found);
         References { doc, ..found }
     }
 

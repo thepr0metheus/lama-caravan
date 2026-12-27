@@ -125,7 +125,7 @@ impl Stand {
     fn import(&self, what: &WeightsSet) -> (Value, Value) {
         let plan = self.look(what).unwrap();
         plan.check().unwrap();
-        let started = plan.start(&self.app, json!({"kind": "agent", "agentId": "a1", "name": "Codex"}));
+        let started = plan.start(&self.app, json!({"kind": "agent", "agentId": "a1", "name": "Codex"})).unwrap();
         let id = started["jobId"].as_str().unwrap().to_string();
         for _ in 0..3000 {
             let job = Downloads::of(&self.app).job(&id).unwrap();

@@ -6,6 +6,8 @@ use super::*;
 use crate::store::topology::Topology;
 use rules::StorePath;
 
+/// Whom a move to another store would leave with a link that leads nowhere.
+mod cut_off;
 /// Whom a rename would leave without what they find now, and why.
 pub(super) mod left;
 

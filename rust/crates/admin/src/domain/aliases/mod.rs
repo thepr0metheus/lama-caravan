@@ -6,6 +6,7 @@ pub mod agent;
 pub mod command;
 mod part;
 pub use part::AliasPart;
+pub(crate) use part::PartMask;
 mod compare;
 mod crud;
 #[path = "migration/fields_to_values.rs"]

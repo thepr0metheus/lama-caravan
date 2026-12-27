@@ -2,8 +2,8 @@
 
 use super::job::{MoveFile, MoveItem, MoveJob, SETTLE_S};
 use crate::app::App;
-use crate::models::gc::ModelGc;
 use crate::models::headers::ModelHeader;
+use crate::models::moves::follow::MoveFollow;
 use crate::models::store_probe::{MARKER_NAME, StoreProbe};
 use net::Sha256;
 use rules::Coerce;

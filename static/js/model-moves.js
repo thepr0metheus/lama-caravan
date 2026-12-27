@@ -31,7 +31,7 @@ const FINISHED = new Set(["done", "failed", "cancelled"]);
 const ITEM_FINAL = new Set(["done", "skipped", "cancelled"]);
 // Why a file stayed here, code → key. A code the server adds tomorrow is shown
 // as it is, never dropped: "not moved" with no reason would be half an answer.
-const NOTES = { "local-gone": "moveNoteLocalGone", "local-changed": "moveNoteLocalChanged", mismatch: "moveNoteMismatch", "name-taken": "moveNoteNameTaken", "copy-missing": "moveNoteCopyMissing", "in-use": "moveNoteInUse", "unlink-failed": "moveNoteUnlinkFailed", errors: "moveNoteErrors", "link-out": "moveNoteLinkOut", "folder-odd": "moveNoteFolderOdd", "folder-changed": "moveNoteFolderChanged" };
+const NOTES = { "local-gone": "moveNoteLocalGone", "local-changed": "moveNoteLocalChanged", mismatch: "moveNoteMismatch", "name-taken": "moveNoteNameTaken", "copy-missing": "moveNoteCopyMissing", "in-use": "moveNoteInUse", "by-link": "moveNoteByLink", "unlink-failed": "moveNoteUnlinkFailed", errors: "moveNoteErrors", "link-out": "moveNoteLinkOut", "folder-odd": "moveNoteFolderOdd", "folder-changed": "moveNoteFolderChanged" };
 const POLL_MS = 1200;
 // How far one new speed reading moves the shown one: enough to follow a real
 // change within a few polls, not so far that one slow block makes the time

@@ -445,9 +445,10 @@ main.hfp {
 .hfp-job-repo { flex: 0 0 auto; min-width: 18px; height: 18px; font-size: 13px; text-decoration: none; }
 .hfp-job-label { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hfp-job.is-done .hfp-job-label { color: var(--good); }
-.hfp-job.is-error .hfp-job-label { color: var(--bad); }
-/* A refusal that asks for something (accept the terms) is not a failure, and its words do not fit one line. */
-.hfp-job.is-gated .hfp-job-label { color: var(--warn); white-space: normal; }
+/* What went wrong and what to do about it does not fit one line (#793). */
+.hfp-job.is-error .hfp-job-label { color: var(--bad); white-space: normal; }
+/* A refusal that asks for something (accept the terms) is not a failure. */
+.hfp-job.is-gated .hfp-job-label { color: var(--warn); }
 
 /* ── the frontier panel ──────────────────────────────────────────────────── */
 .hfp-frontier {

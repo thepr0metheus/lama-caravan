@@ -230,6 +230,22 @@ PINS = [
      '[1,0,1],[0,[[null,"error","no space"]],1,false],[["error","network down"]]]',
      "перезапись: сервер «exists» — вопрос со списком; «да» — повтор с replace:true; «нет» — задания нет, выбор цел; отказ и сетевая ошибка — строка ошибки, без вопроса, выбор цел"),
 
+    ("a_place_another_download_writes_to_is_said_with_both_files", "",
+     r"""await (async () => { const TAKEN = { ok: false, code: "place-taken", place: "m/a/Q8_0/a-Q8.gguf", first: "a-Q8.gguf", second: "Q8_0/a-Q8.gguf", error: "the controller's own words" };
+        const errors = async (answer) => { reset(); replies["/api/hf/download"] = answer; dl.toggle(A, [F("a-Q8.gguf", "Q8_0", GIB)], true); await dl.start(); await settle(); return [dl.jobs.map((j) => [j.jobId, j.state, j.error]), posts.length, dl.count()]; };
+        return [await errors(TAKEN), await errors({ ok: false }), await errors({ ...TAKEN, code: "brand-new-code" })]; })()""",
+     '[[[[null,"error","Not downloaded: another download is writing a different file, a-Q8.gguf, to the place where Q8_0/a-Q8.gguf would land — m/a/Q8_0/a-Q8.gguf. '
+     'Wait for it to finish or cancel it, then download again."]],1,1],[[[null,"error","unknown"]],1,1],[[[null,"error","the controller\'s own words"]],1,1]]',
+     "место пишет другая загрузка (#793): строка ошибки на языке страницы, с обоими файлами и местом; второй загрузки нет, выбор цел; отказ без слов и незнакомый код — как раньше"),
+
+    ("the_row_counts_the_files_of_its_job", "",
+     r"""await (async () => { const URL = "/api/hf/download/status?job=j2"; const S = (over) => ({ ok: true, status: "running", total_bytes: 10, total_bytes_done: 1, current_idx: 0, total_files: 1, current_file: "b.gguf", file_bytes_total: 10, file_bytes_done: 1, ...over });
+        replies["/api/hf/download"] = { ok: true, jobId: "j2" }; replies[URL] = S(); dl.toggle(A, [F("a.gguf", "Q8_0", GIB), F("b.gguf", "Q8_0", GIB)], true); await dl.start(); await settle();
+        const said = [dl.jobs[0].totalFiles, dl.jobLabel(dl.jobs[0])]; replies[URL] = S({ total_files: 0 }); await runTimers(); said.push(dl.jobs[0].totalFiles);
+        replies[URL] = S({ status: "done" }); await runTimers(); return [...said, dl.jobLabel(dl.jobs[0])]; })()""",
+     '[1,"File 1/1 — b.gguf (10%)",1,"Done — files: 1"]',
+     "один из двух файлов уже качает другое задание (#793): новое берёт остаток, и строка считает файлы своего задания, а не просьбы; ответ без числа файлов ничего не меняет"),
+
     ("checkpoint_asks_with_its_folder", "",
      r"""await (async () => { const G = "google/gemma-4-12B-it";
         const ST = new HfCheckpoint("safetensors", { format: "safetensors", totalSize: 24e9, files: [{ path: "model-00001-of-00002.safetensors", name: "model-00001-of-00002.safetensors", size: 12e9 }, { path: "config.json", name: "config.json", size: 1000 }] });

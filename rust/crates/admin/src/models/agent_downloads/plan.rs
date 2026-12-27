@@ -9,6 +9,7 @@ use super::super::verify::ModelVerify;
 use super::Room;
 use super::copy::{CopyState, Placed};
 use crate::app::App;
+use rules::AppError;
 use serde_json::{Map, Value, json};
 
 /// The store, its room, every file the agent named, placed, those files as one download, the hub's token, and the repository's files that lie in the
@@ -56,8 +57,9 @@ impl Plan {
 
     /// Starts what is needed, signed with `author`, and answers what each file is now: a missing file goes to the /hf page's download (a
     /// file a running job of any author fetches stays that job's), a file of the hub's size no check has read goes to the /hf page's
-    /// check, and a proven copy starts nothing. A repeat of the same files names the job, the check or the copy.
-    pub fn start(self, app: &App, author: Value) -> Value {
+    /// check, and a proven copy starts nothing. A repeat of the same files names the job, the check or the copy. A place where a running job writes another file
+    /// is a refusal, and nothing starts (#793).
+    pub fn start(self, app: &App, author: Value) -> Result<Value, AppError> {
         let is_missing = |placed: &Placed| matches!(placed.copy, CopyState::Missing { .. });
         let wanted = |file: &DownloadFile| self.placed.iter().any(|placed| placed.file == *file && is_missing(placed));
         let missing = self.landing.clone().only(wanted);
@@ -65,7 +67,7 @@ impl Plan {
         signed.insert("author".to_string(), author);
         signed.insert("storeId".to_string(), json!(self.store.id));
         signed.insert("verifyFiles".to_string(), json!(self.rows_in(|copy| matches!(copy, CopyState::Missing { .. }))));
-        let claim = Downloads::of(app).claim(&self.repo, missing, &self.store.path, &self.token, signed);
+        let claim = Downloads::of(app).claim(&self.repo, missing, &self.store.path, &self.token, signed)?;
         let check = self.check(app);
         let now: Vec<Placed> = self
             .placed
@@ -90,7 +92,7 @@ impl Plan {
         // absent-ok: a request names one file at least, so the least advanced of them is always there.
         let rank = now.iter().map(|placed| placed.copy.rank()).min().unwrap_or(3);
         let files: Vec<Value> = now.iter().map(Placed::said).collect();
-        json!({"ok": true, "status": CopyState::status(rank), "started": claim.started.is_some(), "jobId": claim.started,
-            "checkId": check, "repo": self.repo, "storeId": self.store.id, "files": files, "room": self.room.said()})
+        Ok(json!({"ok": true, "status": CopyState::status(rank), "started": claim.started.is_some(), "jobId": claim.started,
+            "checkId": check, "repo": self.repo, "storeId": self.store.id, "files": files, "room": self.room.said()}))
     }
 }

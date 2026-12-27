@@ -24,8 +24,8 @@ pub(super) struct Unsaid {
 impl Unsaid {
     /// What is before each of them: such a folder.
     const BEFORE: &'static str = "../";
-    /// How a shell is told the folder to work in.
-    pub(super) const GOES: &'static str = "cd ";
+    /// The words a shell is told the folder to work in by, with any space behind them (#793).
+    const GOES: [&'static str; 3] = ["cd", "chdir", "pushd"];
     /// The most letters kept of the texts with their steps taken. A path of a build that works in a folder nobody says may read on through every one behind it, so
     /// hundreds of such paths with steps up would fill the memory at every look at the library. No command says so many: its build needs every file, as one
     /// with more steps than are taken does (`BuildTexts::STEPS`).
@@ -83,12 +83,18 @@ impl Unsaid {
         places
     }
 
-    /// The folders `text` goes to work in, as a shell is told them (#768): `cd $SHELF`, `cd /mnt/models`.
+    /// How a shell is told to go to work in `folder`.
+    pub(super) fn going_to(folder: &str) -> String {
+        format!("cd {folder}")
+    }
+
+    /// The folders `text` goes to work in, as a shell is told them (#768): `cd $SHELF`, `pushd /mnt/models`.
     pub(super) fn goes_to(text: &str) -> impl Iterator<Item = &str> {
         let ends = |mark: char| mark.is_whitespace() || ";&|<>".contains(mark);
-        text.match_indices(Self::GOES).filter_map(move |(at, goes)| {
+        Self::GOES.into_iter().flat_map(move |goes| text.match_indices(goes)).filter_map(move |(at, goes)| {
             let (before, path) = (text.split_at(at).0, text.split_at(at + goes.len()).1);
-            let is_a_word = before.chars().next_back().is_none_or(|mark| Spot::parts(mark) || "\"'".contains(mark));
+            let is_a_word = path.starts_with(char::is_whitespace)
+                && before.chars().next_back().is_none_or(|mark| Spot::parts(mark) || "\"'".contains(mark));
             path.split(ends).find(|word| !word.is_empty() && !word.starts_with('-')).filter(|_| is_a_word)
         })
     }
@@ -102,7 +108,9 @@ impl Unsaid {
     /// the folder it leads to was nobody's. One whose last folder is said by its name is the build's by that name, with all in it.
     pub(super) fn goes_anywhere(text: &str) -> bool {
         Self::goes_to(text).any(|path| {
-            let folder = path.trim_matches(['"', '\'']).trim_end_matches('/').rsplit('/').next();
+            // `cd "$SHELF"/.` goes where `cd $SHELF` does.
+            let path = BuildTexts::plain_text(path);
+            let folder = path.trim_end_matches('/').rsplit('/').next();
             folder.is_some_and(|folder| folder == ".." || folder.contains(Spot::filled))
         })
     }

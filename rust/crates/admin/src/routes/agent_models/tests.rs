@@ -446,7 +446,7 @@ fn a_repeat_returns_the_running_job_and_only_the_account_that_started_a_job_canc
     let q5 = DownloadFile::of(
         &json!({"path": "m-Q5_K_M.gguf", "name": "m-Q5_K_M.gguf", "size": 4000, "destDir": "m-GGUF/acme/Q5_K_M"}),
     );
-    let unsigned = Downloads::of(&stand.app).start(REPO, Landing::one(q5), &models, "");
+    let unsigned = Downloads::of(&stand.app).start(REPO, Landing::one(q5), &models, "").unwrap();
     let (status, refused) = stand.as_agent(&codex, "POST", CANCEL, Some(json!({"jobId": unsigned})));
     assert_eq!(
         (status, refused["code"].clone()),
@@ -626,6 +626,34 @@ fn two_files_of_one_place_are_refused_to_an_agent_in_words_and_nothing_starts() 
     stand.job_until(&token, started["jobId"].as_str().unwrap(), |row| row["ready"] == true);
 }
 
+/// The second file of one place, asked for while the first is on its way there (#793): it was taken for the first, the answer was 200, and the file never came.
+#[test]
+fn a_place_another_file_is_on_its_way_to_is_refused_to_an_agent_with_a_code_of_its_own() {
+    let (first, second) = ("m-Q4_K_M.gguf", "Q4_K_M/m-Q4_K_M.gguf");
+    let hub = Hub::new(vec![(first, bytes(3000, 1), Give::Held, 3000), (second, bytes(3000, 2), Give::Whole, 3000)]);
+    let stand = Stand::new("agent-models-place-taken", hub);
+    let (id, token) = stand.agent("Codex", json!([store("local")]));
+    let (_, started) = stand.download(&token, "local", &[first]);
+    let job = started["jobId"].as_str().unwrap().to_string();
+    stand.job_until(&token, &job, |row| row["bytesDone"] == 1500);
+    let (status, refused) = stand.download(&token, "local", &[second]);
+    let said = refused["error"].as_str().unwrap();
+    assert_eq!((status, &refused["code"]), (409, &json!("place_taken")), "{refused}");
+    assert!([first, second, Q4].iter().all(|word| said.contains(word)), "the words name the place and both files: {said}");
+    let (_, files) = stand.as_agent(&token, "GET", &format!("{FILES}?storeId=local&repo={REPO}"), None);
+    let state = |path: &str| {
+        let rows = files["files"].as_array().unwrap();
+        rows.iter().find(|row| row["path"] == path).map(|row| row["copy"]["state"].clone())
+    };
+    assert_eq!((state(first), state(second)), (Some(json!("downloading")), Some(json!("missing"))), "{files}");
+    let codes: Vec<Value> = stand.audit(&id).iter().map(|event| event["code"].clone()).collect();
+    assert!(codes.contains(&json!("place_taken")), "{codes:?}");
+    let (_, again) = stand.download(&token, "local", &[first]);
+    assert_eq!(again["files"][0]["copy"]["jobId"], json!(job), "negative: a repeat of the first is told of its job: {again}");
+    stand.hub.release();
+    stand.job_until(&token, &job, |row| row["done"] == true || row["ready"] == true);
+}
+
 #[test]
 fn after_a_restart_a_lost_job_is_named_with_its_partial_and_a_repeat_goes_on_from_it() {
     let hub = Hub::new(vec![("m-Q8_0.gguf", bytes(5000, 2), Give::Held, 5000)]);
@@ -673,6 +701,7 @@ fn a_start_waits_for_nobody_who_holds_the_main_document() {
         std::thread::spawn(move || drop(said.send(plan.start(&app, json!({"kind": "agent", "agentId": "a", "name": "Codex"})))));
         heard.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| panic!("a start waited for admin.json for 10 s"))
     });
+    let started = started.unwrap();
     assert_eq!(started["started"], true, "the missing file is fetched: {started}");
     assert!(started["checkId"].is_string(), "and the one that lies there is checked: {started}");
     stand.hub.heard("/resolve/main/m-Q8_0.gguf");
@@ -711,8 +740,8 @@ fn two_requests_that_both_found_a_file_missing_start_one_download_of_it() {
     let stand = Stand::new("agent-models-two-plans", small_hub());
     let (first, second) = (stand.plan(&["m-Q8_0.gguf"]), stand.plan(&["m-Q8_0.gguf"]));
     let author = json!({"kind": "agent", "agentId": "a", "name": "Codex"});
-    let first = first.start(&stand.app, author.clone());
-    let second = second.start(&stand.app, author);
+    let first = first.start(&stand.app, author.clone()).unwrap();
+    let second = second.start(&stand.app, author).unwrap();
     assert_eq!(first["started"], true, "{first}");
     assert_eq!(
         (second["started"].clone(), second["jobId"].clone()),

@@ -82,13 +82,13 @@ impl Shelf {
 
     /// The longest relative suffix that names a file or folder here, when a machine mounts the library elsewhere.
     pub(super) fn known_end<'path>(&self, path: &'path str) -> Option<&'path str> {
-        BuildTexts::ends(path.trim_matches('/'))
-            .filter(|end| !end.is_empty())
-            .filter(|end| {
-                let plain = BuildTexts::plain(end);
-                self.places.contains_key(&plain) || self.has_a_folder(&plain)
-            })
-            .last()
+        BuildTexts::ends(path.trim_matches('/')).filter(|end| !end.is_empty() && self.knows(end)).last()
+    }
+
+    /// Whether something stands at `rel`: a file, a link, or a folder.
+    pub(super) fn knows(&self, rel: &str) -> bool {
+        let plain = BuildTexts::plain(rel);
+        self.places.contains_key(&plain) || self.has_a_folder(&plain)
     }
 
     /// Something stands at `rel`.
@@ -163,6 +163,11 @@ impl Shelf {
         self.within(folder).map(|place| RelPath::name(place)).filter(|name| is_there(name) == Some(true)).collect()
     }
 
+    /// Every name a file or a folder bears here, as a text says it.
+    pub(super) fn names(&self) -> BTreeSet<&str> {
+        self.places.keys().chain(&self.folders).flat_map(|place| place.split('/')).collect()
+    }
+
     /// The files and the links of the name `name`, as a text says it.
     pub(super) fn named(&self, name: &str) -> Vec<String> {
         let known = self.named.get(name).into_iter();
@@ -225,19 +230,27 @@ impl<'app> ModelGc<'app> {
     /// A link of a library leads whoever says it to the file at its path on this disk too (#787). Which of the two a build reads is told by the folders its
     /// machine has the libraries under, and nobody here knows them: the clean-up keeps the file.
     pub(super) fn shelf(&self) -> Shelf {
-        self.shelf_but(|_| false)
+        self.shelf_but(|_, _| false)
     }
 
     /// The same as a rename is asked of. On this disk it changes nothing where a link leads from one place of a library elsewhere to another.
     pub(super) fn shelf_of_a_rename(&self) -> Shelf {
-        self.shelf_but(Link::is_of_libraries_alone)
+        self.shelf_but(|link, _| link.is_of_libraries_alone())
     }
 
-    /// The same without the links of the libraries that `is_no_matter` tells.
-    fn shelf_but(&self, is_no_matter: impl Fn(&Link) -> bool) -> Shelf {
+    /// The same as a move out of the store at `root` is asked of (#793). It changes nothing where a link leads into another one.
+    pub(super) fn shelf_of_a_move(&self, root: &Path) -> Shelf {
+        // absent-ok: a store that is not there gives no file away.
+        let real = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        self.shelf_but(|link, roots| link.leads_into(roots).is_some_and(|into| *into != real && into != root))
+    }
+
+    /// The same without the links that `is_no_matter` tells, by each and the folders of all the libraries.
+    fn shelf_but(&self, is_no_matter: impl Fn(&Link, &[PathBuf]) -> bool) -> Shelf {
         let stores = StoreRegistry::of(self.app);
         Shelf::of(&self.app.models_dir(), |shelf| {
-            shelf.add_links(stores.links(), !self.of_library, is_no_matter);
+            shelf.add_links(stores.links(), !self.of_library);
+            shelf.leave_out(is_no_matter);
             for (rel, is_folder) in stores.listed() {
                 match (self.of_library, is_folder) {
                     (true, true) => shelf.add_folder(&rel),
@@ -252,7 +265,7 @@ impl<'app> ModelGc<'app> {
     /// The same for the `rows` of the libraries, as a page is given them.
     pub(super) fn shelf_of_rows<'rows>(&self, rows: impl Iterator<Item = &'rows Value>) -> Shelf {
         Shelf::of(&self.app.models_dir(), |shelf| {
-            shelf.add_links(StoreRegistry::of(self.app).links(), false, |_| false);
+            shelf.add_links(StoreRegistry::of(self.app).links(), false);
             for file in rows {
                 let rel = Coerce::text(file.get("path"));
                 if Coerce::truthy(file.get("kind")) { shelf.add_folder(&rel) } else { shelf.add(&rel) }

@@ -167,6 +167,70 @@ fn a_stopped_cell_holds_nothing() {
     );
 }
 
+/// Issue #793: a stopped build may find its model through a link of the store the model leaves. Every path stays in a move, and the link stayed too and led nowhere:
+/// the build would not start, and the page had said no word of it. The move is refused as a rename is, and names the build. One that says the model's own path finds
+/// it in the other store.
+#[test]
+fn a_stopped_cell_that_finds_it_through_a_link_refuses_the_move_and_is_named() {
+    let rig = rig("plan-by-link");
+    rig.put_local("M/ckpt/config.json", b"{}");
+    rig.put_local("M/ckpt/model.safetensors", &blob(12, 4));
+    let link = |root: &Path, at: &str, words: &Path| {
+        let at = root.join(at);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(words, at).unwrap();
+    };
+    for (at, words) in
+        [("pine", "A"), ("elm", "pine"), ("fir/one.gguf", "../A/a.gguf"), ("oak", "M/ckpt"), ("ash", "B"), ("kin", "K")]
+    {
+        link(&rig.local, at, Path::new(words));
+    }
+    link(&rig.local, "bay", &rig.local.join("A"));
+    link(&rig.local, "yew", &rig.lib.join("K"));
+    link(&rig.lib, "pin", Path::new("K"));
+    link(&rig.lib, "ivy", Path::new("A"));
+    let refused = |asked: &str, to: &str, from: Option<&str>| {
+        plan(&rig, &[asked], to, from, &[]).err().map(|refused| (refused.code, refused.cells))
+    };
+    let by_link = Some(("by-link".to_string(), vec!["box:c3f9a02b1".to_string()]));
+    let (file, second) = ("A/a.gguf", "B/b-00002-of-00002.gguf");
+    for (asked, from, config) in [
+        (file, None, json!({"MODEL_FILE": "pine/a.gguf"})),
+        (file, None, json!({"MODEL_FILE": "elm/a.gguf"})),
+        (file, None, json!({"MODEL_FILE": "bay/a.gguf"})),
+        (file, None, json!({"EXTRA_ARGS": "--draft /mnt/models/fir/one.gguf --top-k 40"})),
+        (file, None, json!({"EXTRA_ARGS": "--draft /mnt/models/pine/a.gguf"})),
+        (file, None, json!({"RUNNER": "vllm", "VLLM_MODEL": "fir"})),
+        // The parts of a split model go together, and a build says the first.
+        (second, None, json!({"MODEL_FILE": "ash/b-00001-of-00002.gguf"})),
+        ("M/ckpt", None, json!({"RUNNER": "vllm", "VLLM_MODEL": "oak"})),
+        ("K/k.gguf", Some(LIBRARY), json!({"MODEL_FILE": "pin/k.gguf"})),
+        ("K/k.gguf", Some(LIBRARY), json!({"MODEL_FILE": "yew/k.gguf"})),
+    ] {
+        rig.a_stopped_cell_with(config.clone());
+        let to = if from.is_some() { "local" } else { LIBRARY };
+        assert_eq!(refused(asked, to, from), by_link, "{asked}: {config}");
+    }
+    for (asked, from, config, why) in [
+        (file, None, json!({"MODEL_FILE": file}), "it says the model's own path"),
+        (file, None, json!({"MODEL_FILE": file, "EXTRA_ARGS": "--alias a.gguf"}), "a name alone says no link"),
+        (file, None, json!({"MODEL_FILE": "ash/b-00001-of-00002.gguf"}), "its link leads to another model"),
+        (
+            file,
+            None,
+            json!({"MODEL_FILE": "ivy/a.gguf"}),
+            "its link stands in the library, and leads there once the model is there",
+        ),
+        ("K/k.gguf", Some(LIBRARY), json!({"MODEL_FILE": "kin/k.gguf"}), "its link leads to where the model goes"),
+    ] {
+        rig.a_stopped_cell_with(config.clone());
+        let to = if from.is_some() { "local" } else { LIBRARY };
+        assert_eq!(refused(asked, to, from), None, "{asked}: {config}: {why}");
+    }
+    rig.a_running_cell_with(json!({"MODEL_FILE": "pine/a.gguf"}));
+    assert_eq!(refused(file, LIBRARY, None).map(|(code, _)| code).as_deref(), Some("in-use"), "a running one is said to run");
+}
+
 #[test]
 fn a_library_that_lost_its_mark_neither_takes_nor_gives() {
     let rig = rig("plan-mark");

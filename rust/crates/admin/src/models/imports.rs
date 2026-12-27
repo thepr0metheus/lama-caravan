@@ -81,7 +81,7 @@ impl<'app> ModelImport<'app> {
                 return Err(AppError::with_status(format!("file already exists: {}", file.dest_path()), 409));
             }
         }
-        let job = Downloads::of(self.app).start(Downloads::DIRECT_SOURCE, files, &root.to_string_lossy(), "");
+        let job = Downloads::of(self.app).start(Downloads::DIRECT_SOURCE, files, &root.to_string_lossy(), "")?;
         Ok(json!({"ok": true, "jobId": job, "folder": folder}))
     }
 

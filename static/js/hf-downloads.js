@@ -17,6 +17,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // back by a reload does not open it again; the row's button does, at any time.
 import { escapeHtml } from "./utils.js";
 import { HfFormat } from "./hf-format.js";
+import { DownloadRefusal } from "./download-refusal.js";
 import { hfT } from "./hf-text.js";
 //: This browser's own copy of the running jobs, for when the server list fails.
 const STORE_KEY = "hfDlJobs";
@@ -227,8 +228,7 @@ export class HfDownloads {
       return;
     }
     if (!answer.ok) {
-      job.state = "error";
-      job.error = answer.error || "unknown";
+      Object.assign(job, { error: await DownloadRefusal.words(answer), state: "error" });
       this.changed();
       return;
     }
@@ -300,7 +300,7 @@ export class HfDownloads {
         this.dropJob(job);
         return;
       }
-      job.pollError = ""; job.paths = s.filePaths || job.paths;
+      job.pollError = ""; job.paths = s.filePaths || job.paths; job.totalFiles = s.total_files || job.totalFiles;
       job.pct = s.total_bytes > 0 ? Math.round((s.total_bytes_done / s.total_bytes) * 100)
         : (s.total_files > 0 ? Math.round((s.current_idx / s.total_files) * 100) : 0);
       if (s.status === "done") {

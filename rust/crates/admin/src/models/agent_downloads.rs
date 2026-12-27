@@ -95,7 +95,7 @@ impl<'app> ModelShelf<'app> {
     }
 
     /// What a download of `ask` would do, refused with its reason where it cannot: a file the listing does not offer, two files of one place, a
-    /// copy of another size or content, or too little room for what is still missing.
+    /// place a running job writes another file to, a copy of another size or content, or too little room for what is still missing.
     pub fn plan(&self, ask: &ModelAsk) -> Result<Plan, ModelRefusal> {
         let store = self.store(&ask.store)?;
         let (rows, _) = self.weights(&ask.repo)?;
@@ -121,6 +121,9 @@ impl<'app> ModelShelf<'app> {
             .collect();
         let landing = Landing::of(placed.iter().map(|placed| placed.file.clone()).collect())
             .map_err(|words| ModelRefusal::new(400, "invalid_parameter", words))?;
+        if let Some(taken) = placed.iter().find_map(|placed| look.taken(&placed.file)) {
+            return Err(ModelRefusal::new(409, "place_taken", taken.words()));
+        }
         let differs: Vec<String> = placed
             .iter()
             .filter(|placed| matches!(placed.copy, CopyState::Differs { .. }))

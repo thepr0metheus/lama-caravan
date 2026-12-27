@@ -29,6 +29,9 @@ use spot::Spot;
 /// The steps up of a text, taken.
 mod steps;
 
+/// What a shell fills in, as far as the texts or the library say it.
+mod filled;
+
 mod unsaid;
 use unsaid::Unsaid;
 
@@ -129,7 +132,7 @@ impl<'doc> StartTexts<'doc> {
     fn of_models(self, shelf: &Shelf) -> Option<BuildTexts> {
         let is_of_it = |place: &TextPlace| matches!(place, TextPlace::Field { name, .. } if *name == Field::WORKDIR.name());
         let works_in = self.own.iter().filter(|(place, _)| is_of_it(place));
-        let goes_to: Vec<String> = works_in.map(|(_, folder)| format!("{}{folder}", Unsaid::GOES)).collect();
+        let goes_to: Vec<String> = works_in.map(|(_, folder)| Unsaid::going_to(folder)).collect();
         let (own, on_id) = (self.own.iter().map(|(_, text)| *text), self.on_id.iter().map(|(_, text)| &**text));
         let said = own.chain(on_id).chain(self.elsewhere.iter().copied()).chain(goes_to.iter().map(String::as_str));
         BuildTexts::of(said, self.formats, Some(shelf))
@@ -141,7 +144,8 @@ impl BuildTexts {
     const FIELDS: [Field; 4] = [Field::EXTRA_ARGS, Field::COMMAND, Field::ENV, Field::WORKDIR];
 
     /// Of `texts`: those that can name a file, a folder in them, a value that may be one, or a file's ending. None where no text can, as in most builds:
-    /// every file of the library is asked of each. `shelf`: the library, whose links a step up is taken by; none for whoever asks of another folder.
+    /// every file of the library is asked of each. `shelf`: the library, whose links a step up is taken by and whose names a part of one is read by; none for
+    /// whoever asks of another folder.
     fn of<'said>(texts: impl IntoIterator<Item = &'said str>, formats: WeightFormats, shelf: Option<&Shelf>) -> Option<Self> {
         let endings = formats.endings();
         let is_a_file = |word: &str| RelPath::ends_as_a_file(word) || endings.iter().any(|ending| word.contains(ending.as_str()));
@@ -149,10 +153,13 @@ impl BuildTexts {
         let texts: Vec<&str> = texts.into_iter().collect();
         let goes = texts.iter().any(|text| Unsaid::goes(text));
         let goes_anywhere = texts.iter().any(|text| Unsaid::goes_anywhere(text));
-        // From the folder a build goes to work in any word may be a path.
-        let texts: Vec<String> = texts.into_iter().filter(|text| goes || may_name(text)).map(Self::plain).collect();
-        let is_read = texts.iter().all(|text| text.matches(Self::UP).count() <= Self::STEPS);
-        let read = is_read.then(|| Some((Unsaid::of(&texts, goes_anywhere)?, Self::stepped(&texts, shelf)?))).flatten();
+        let texts: Vec<String> = texts.into_iter().map(Self::plain_text).collect();
+        let read = Self::filled(&texts, goes, shelf).and_then(|texts| {
+            // From the folder a build goes to work in any word may be a path.
+            let texts: Vec<String> = texts.into_iter().filter(|text| goes || may_name(text)).collect();
+            let is_read = texts.iter().all(|text| text.matches(Self::UP).count() <= Self::STEPS);
+            is_read.then(|| Some((Unsaid::of(&texts, goes_anywhere)?, Self::stepped(&texts, shelf)?))).flatten()
+        });
         let Some((unsaid, said)) = read else {
             return Some(Self { said: String::new(), unsaid: Unsaid::default(), goes, unread: true, formats });
         };

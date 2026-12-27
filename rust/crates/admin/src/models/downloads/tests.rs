@@ -135,7 +135,7 @@ fn finished(app: &App, id: &str) -> Value {
 
 /// The files, as a job, to its end.
 fn download(app: &App, files: Vec<DownloadFile>) -> Value {
-    let id = Downloads::of(app).start(REPO, Landing::of(files).unwrap(), &models(app), "");
+    let id = Downloads::of(app).start(REPO, Landing::of(files).unwrap(), &models(app), "").unwrap();
     finished(app, &id)
 }
 
@@ -198,7 +198,7 @@ fn pause_keeps_the_job_and_resume_asks_for_the_missing_bytes_before_the_next_fil
     let (folder, app) = controller("pause", &hub.address);
     let downloads = Downloads::of(&app);
     let next = DownloadFile { path: "next.gguf".to_string(), name: "next.gguf".to_string(), ..file() };
-    let id = downloads.start(REPO, Landing::of(vec![file(), next]).unwrap(), &models(&app), "");
+    let id = downloads.start(REPO, Landing::of(vec![file(), next]).unwrap(), &models(&app), "").unwrap();
     let part = app.models_dir().join("m/m.gguf.part");
     wait_for("first bytes", || size_of(&part) == 1000);
     assert_eq!(posted(&app, "/api/hf/download/pause", json!({"jobId": id}))["ok"], true);
@@ -241,7 +241,7 @@ fn a_pause_at_eof_keeps_the_next_file_on_disk_as_a_recovery_point_without_reques
     let (_folder, app) = controller("pause-at-eof", &hub.address);
     let downloads = Downloads::of(&app);
     let next = DownloadFile { path: "next.gguf".to_string(), name: "next.gguf".to_string(), ..file() };
-    let id = downloads.start(REPO, Landing::of(vec![file(), next]).unwrap(), &models(&app), "");
+    let id = downloads.start(REPO, Landing::of(vec![file(), next]).unwrap(), &models(&app), "").unwrap();
     let first_part = app.models_dir().join("m/m.gguf.part");
     wait_for("first file's bytes", || size_of(&first_part) == SIZE as u64);
     assert_eq!(posted(&app, "/api/hf/download/pause", json!({"jobId": id}))["ok"], true);
@@ -270,7 +270,7 @@ fn discarding_a_paused_job_removes_the_partial_and_manifest_and_wakes_the_worker
     let hub = HeldHub::new(vec![(first, the_file()[1000..].to_vec())]);
     let (_folder, app) = controller("discard-paused", &hub.address);
     let downloads = Downloads::of(&app);
-    let id = downloads.start(REPO, Landing::one(file()), &models(&app), "");
+    let id = downloads.start(REPO, Landing::one(file()), &models(&app), "").unwrap();
     let part = app.models_dir().join("m/m.gguf.part");
     wait_for("first bytes", || size_of(&part) == 1000);
     assert_eq!(posted(&app, "/api/hf/download/discard", json!({"jobId": id}))["ok"], false);
@@ -402,7 +402,7 @@ fn the_hub_s_wall_is_asked_once_a_missing_file_twice_and_only_a_gated_repository
 fn every_request_of_a_job_says_who_asks_and_carries_the_token() {
     let hub = hub_giving(the_file(), vec![usize::MAX]);
     let (_folder, app) = controller("token", hub.address());
-    let id = Downloads::of(&app).start(REPO, Landing::one(file()), &models(&app), "secret-word");
+    let id = Downloads::of(&app).start(REPO, Landing::one(file()), &models(&app), "secret-word").unwrap();
     finished(&app, &id);
     let head = &hub.asked()[0];
     assert!(head.contains("Authorization: Bearer secret-word\r\n"), "{head}");
@@ -552,7 +552,7 @@ fn a_cancel_in_the_middle_of_a_file_keeps_the_bytes_and_the_manifest_and_lists_t
     let app = TestApp::with_clock(&folder.path, &[("CARAVAN_HUB_URL", &hub.address)], HandClock::at(1000));
     let downloads = Downloads::of(&app);
     assert_eq!(downloads.scan_interrupted(&models(&app)), Vec::<Value>::new());
-    let id = downloads.start(REPO, Landing::one(DownloadFile { size: total as i64, ..file() }), &models(&app), "");
+    let id = downloads.start(REPO, Landing::one(DownloadFile { size: total as i64, ..file() }), &models(&app), "").unwrap();
     let part = app.models_dir().join("m/m.gguf.part");
     wait_for("first bytes", || size_of(&part) == first as u64);
     assert!(downloads.cancel(&id).is_some());
@@ -598,7 +598,7 @@ fn a_cancel_while_one_file_finishes_keeps_it_whole_and_the_next_is_never_asked_f
             sum: None,
         },
     );
-    let id = downloads.start(REPO, Landing::of(vec![first, next]).unwrap(), &models(&app), "");
+    let id = downloads.start(REPO, Landing::of(vec![first, next]).unwrap(), &models(&app), "").unwrap();
     let part = app.models_dir().join("m/a.gguf.part");
     wait_for("all its bytes", || size_of(&part) == 2000);
     assert!(downloads.cancel(&id).is_some());
@@ -629,7 +629,7 @@ fn a_cancel_before_a_single_byte_leaves_no_trace() {
     let hub = HeldHub::new(vec![(Vec::new(), whole)]);
     let (_folder, app) = controller("cancel-early", &hub.address);
     let downloads = Downloads::of(&app);
-    let id = downloads.start(REPO, Landing::one(file()), &models(&app), "");
+    let id = downloads.start(REPO, Landing::one(file()), &models(&app), "").unwrap();
     wait_for("the request", || !hub.targets().is_empty());
     assert!(downloads.cancel(&id).is_some());
     hub.word.send(()).unwrap();
@@ -973,14 +973,101 @@ fn a_manifest_whose_other_files_cannot_be_read_is_refused_and_not_guessed() {
 fn the_same_file_twice_is_one_job_and_the_same_name_in_another_folder_is_another() {
     let (_folder, app) = controller("twice", NO_HUB);
     let downloads = Downloads::of(&app);
-    downloads
-        .jobs()
-        .insert("already".to_string(), json!({"status": "running", "done": false, "repo": REPO, "filePaths": ["a/m.gguf"]}));
+    downloads.jobs().insert("already".to_string(), running(&[("a/m.gguf", "m.gguf")]));
     let in_folder = |dest: &str| DownloadFile { dest_dir: dest.to_string(), ..file() };
-    assert_eq!(downloads.start(REPO, Landing::one(in_folder("a")), &models(&app), ""), "already", "one partial, one writer");
-    let other = downloads.start(REPO, Landing::one(in_folder("b")), &models(&app), "");
+    let same = downloads.start(REPO, Landing::one(in_folder("a")), &models(&app), "").unwrap();
+    assert_eq!(same, "already", "one partial, one writer");
+    let other = downloads.start(REPO, Landing::one(in_folder("b")), &models(&app), "").unwrap();
     assert_ne!(other, "already");
     assert_eq!(finished(&app, &other)["filePaths"], json!(["b/m.gguf"]), "a job names where it writes");
+}
+
+/// A running job of the repository's files, each by its place and its path there.
+fn running(files: &[(&str, &str)]) -> Value {
+    let places: Vec<&str> = files.iter().map(|(place, _)| *place).collect();
+    let sources: Map<String, Value> = files.iter().map(|(place, path)| (place.to_string(), json!(path))).collect();
+    json!({"status": "running", "done": false, "repo": REPO, "filePaths": places, "sources": sources})
+}
+
+/// Issue #793: a repository may keep a file of one name in a folder called by the quant, beside the one at its root whose name says that quant. Both land at one
+/// place. The second download was told to be the first: the page showed two, both came to their end, and the second file was not there, with no refusal said.
+#[test]
+fn a_second_file_for_a_place_on_its_way_is_refused_and_says_which_file_takes_it() {
+    let mut start = length_head(SIZE);
+    start.extend_from_slice(&the_file()[..1000]);
+    let hub = HeldHub::new(vec![(start, the_file()[1000..].to_vec())]);
+    let (_folder, app) = controller("place-taken", &hub.address);
+    let ask = |path: &str| {
+        let files = json!([{"path": path, "name": "m-Q8_0.gguf", "destDir": "m/acme/Q8_0", "size": SIZE}]);
+        posted(&app, "/api/hf/download", json!({"repo": REPO, "files": files}))
+    };
+    let first = Coerce::text(ask("m-Q8_0.gguf").get("jobId"));
+    assert_eq!(ask("m-Q8_0.gguf"), json!({"ok": true, "jobId": first}), "the same file is the same download");
+    let (place, words) = (
+        "m/acme/Q8_0/m-Q8_0.gguf",
+        "another download writes m-Q8_0.gguf to m/acme/Q8_0/m-Q8_0.gguf, where Q8_0/m-Q8_0.gguf would land: wait for its end, or cancel it, and ask again",
+    );
+    assert_eq!(
+        ask("Q8_0/m-Q8_0.gguf"),
+        json!({"ok": false, "code": "place-taken", "place": place, "first": "m-Q8_0.gguf", "second": "Q8_0/m-Q8_0.gguf", "error": words})
+    );
+    assert_eq!(Downloads::of(&app).all().len(), 1, "a refusal starts nothing");
+    let told = Downloads::told(&Downloads::of(&app).job(&first).unwrap());
+    assert!(!told.contains_key("sources") && told.contains_key("filePaths"), "a page is told no field of the controller's own");
+    hub.word.send(()).unwrap();
+    assert_eq!(finished(&app, &first)["status"], json!("done"));
+    assert_eq!(std::fs::read(app.models_dir().join(place)).unwrap(), the_file());
+    // The place is free of a writer now, and a file lies there: the page asks before it writes over one.
+    assert_eq!(ask("Q8_0/m-Q8_0.gguf")["code"], json!("exists"));
+}
+
+/// The same rule for whoever starts a download, and by the file, not the place: of another repository, by a link, beside other files of the request. A file some
+/// job already fetches stays that job's, and the rest of the request is fetched without it.
+#[test]
+fn a_file_is_fetched_once_and_two_files_never_share_a_place() {
+    let (_folder, app) = controller("by-the-file", NO_HUB);
+    let downloads = Downloads::of(&app);
+    let at = |place: &str, path: &str| {
+        let (dest, name) = place.rsplit_once('/').unwrap();
+        DownloadFile { path: path.to_string(), name: name.to_string(), dest_dir: dest.to_string(), ..file() }
+    };
+    let by_link = |place: &str, url: &str| DownloadFile { source_url: Some(url.to_string()), ..at(place, "x.gguf") };
+    downloads.jobs().insert("two".to_string(), running(&[("m/a.gguf", "a.gguf"), ("m/b.gguf", "b.gguf")]));
+    let mut linked = running(&[("n/x.gguf", "https://one.example/x.gguf?key=secret")]);
+    linked["repo"] = json!(Downloads::DIRECT_SOURCE);
+    downloads.jobs().insert("link".to_string(), linked);
+    let start = |repo: &str, files: Vec<DownloadFile>| {
+        downloads.start(repo, Landing::of(files).unwrap(), &models(&app), "").map_err(|taken| AppError::from(taken).message)
+    };
+    assert_eq!(start(REPO, vec![at("m/b.gguf", "b.gguf")]).as_deref(), Ok("two"), "one file of the two a job fetches");
+    assert_eq!(
+        start(REPO, vec![at("m//b.gguf", "b.gguf"), at("m/a.gguf", "a.gguf")]).as_deref(),
+        Ok("two"),
+        "in any order and spelling"
+    );
+    let direct = Downloads::DIRECT_SOURCE;
+    assert_eq!(start(direct, vec![by_link("n/x.gguf", "https://one.example/x.gguf?key=secret")]).as_deref(), Ok("link"));
+    for (repo, files, second) in [
+        (REPO, vec![at("m/c.gguf", "c.gguf"), at("m/b.gguf", "small/b.gguf")], "small/b.gguf"),
+        ("acme/other", vec![at("m/b.gguf", "b.gguf")], "b.gguf"),
+        (direct, vec![by_link("n/x.gguf", "https://two.example/x.gguf#part")], "https://two.example/x.gguf"),
+        (REPO, vec![at("n/x.gguf", "x.gguf")], "x.gguf"),
+    ] {
+        let words = start(repo, files).unwrap_err();
+        assert!(words.contains(&format!("where {second} would land")) && !words.contains("secret"), "{words}");
+        assert_eq!(downloads.jobs().len(), 2, "nothing of a refused request starts: {words}");
+    }
+    let rest = start(REPO, vec![at("m/b.gguf", "b.gguf"), at("m/c.gguf", "c.gguf")]).unwrap();
+    assert_eq!(finished(&app, &rest)["filePaths"], json!(["m/c.gguf"]), "one partial, one writer: b.gguf is the first job's");
+    let claim = |path: &str| downloads.claim(REPO, Landing::one(at("m/b.gguf", path)), &models(&app), "", Map::new());
+    assert_eq!(
+        claim("b.gguf").map(|claim| (claim.held, claim.started)).unwrap(),
+        (vec![("m/b.gguf".into(), "two".into())], None)
+    );
+    assert!(claim("small/b.gguf").is_err(), "an agent is told so too");
+    downloads.jobs().retain(|_, job| Coerce::truthy(job.get("done")));
+    let free = start(REPO, vec![at("m/b.gguf", "small/b.gguf")]).unwrap();
+    assert_eq!(finished(&app, &free)["filePaths"], json!(["m/b.gguf"]), "negative: a job that ended holds no place");
 }
 
 #[test]
@@ -1191,7 +1278,7 @@ fn summed(source: &StandIn, body: &[u8], by_md5: bool) -> DownloadFile {
 const SUMMED: &str = "voices/acme/default/voice.bin";
 
 fn summed_job(app: &App, file: DownloadFile) -> Value {
-    let id = Downloads::of(app).start(Downloads::DIRECT_SOURCE, Landing::one(file), &models(app), "");
+    let id = Downloads::of(app).start(Downloads::DIRECT_SOURCE, Landing::one(file), &models(app), "").unwrap();
     finished(app, &id)
 }
 
@@ -1386,7 +1473,7 @@ fn a_download_that_failed_with_long_words_is_journalled_cut_short() {
     // No scheme, and long. The job says that the address does not read; the record names the hub, which is plain letters here.
     let hub = format!("not-a-hub-{}-tailword", "x".repeat(700));
     let (_folder, app) = controller("journal-long-words", &hub);
-    let job_id = Downloads::of(&app).start(REPO, Landing::one(file()), &models(&app), "");
+    let job_id = Downloads::of(&app).start(REPO, Landing::one(file()), &models(&app), "").unwrap();
     let job = finished(&app, &job_id);
     assert_eq!(job["status"], json!("error"), "{job}");
     assert_eq!(job["error"], json!("the address does not read"), "{job}");
@@ -1408,7 +1495,7 @@ fn a_finished_download_is_read_long_after_the_page_stops_showing_it() {
     let body = the_file();
     let hub = hub_saying(StandIn::answer("200 OK", "", &body));
     let (_folder, app) = controller("journal-done", hub.address());
-    let job = Downloads::of(&app).start(REPO, Landing::one(file()), &models(&app), "");
+    let job = Downloads::of(&app).start(REPO, Landing::one(file()), &models(&app), "").unwrap();
     assert_eq!(finished(&app, &job)["status"], json!("done"));
 
     let said = ended(&app, &job);
@@ -1447,6 +1534,7 @@ fn a_cancelled_download_is_read_as_cancelled_after_the_page_stops_showing_it() {
     let job = downloads.start_with(REPO, whole, &models(&app), "", |_, data| {
         data["author"] = json!({"kind": "operator", "user": "owner"});
     });
+    let job = job.unwrap();
     let part = app.models_dir().join("m/m.gguf.part");
     wait_for("first bytes", || size_of(&part) == first as u64);
     assert!(downloads.cancel(&job).is_some());

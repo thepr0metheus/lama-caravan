@@ -71,7 +71,7 @@ impl HfRoutes {
 
     fn download_status(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
         let job = Downloads::of(app).job(Coerce::strip(&h.parsed.param_or("job", "")));
-        match job.and_then(|job| job.as_object().cloned()).filter(|job| !job.is_empty()) {
+        match job.map(|job| Downloads::told(&job)).filter(|job| !job.is_empty()) {
             Some(job) => {
                 let mut out = Map::new();
                 out.insert("ok".to_string(), json!(true));
@@ -91,7 +91,7 @@ impl HfRoutes {
             if !matches!(job.get("status").and_then(Value::as_str), Some("done" | "cancelled")) {
                 let mut row = Map::new();
                 row.insert("jobId".to_string(), json!(id));
-                row.extend(Coerce::fields(&job));
+                row.extend(Downloads::told(&job));
                 jobs.push(Value::Object(row));
             }
         }
@@ -193,8 +193,10 @@ impl HfRoutes {
             }
         }
         let accepted = Self::accept(app, h)?;
-        let job = Downloads::of(app).start_with(&repo, files, &models_dir, &app.hf_token(), accepted);
-        h.ok(&json!({"ok": true, "jobId": job}));
+        match Downloads::of(app).start_with(&repo, files, &models_dir, &app.hf_token(), accepted) {
+            Ok(job) => h.ok(&json!({"ok": true, "jobId": job})),
+            Err(taken) => h.ok(&taken.answer()),
+        }
         Ok(())
     }
 

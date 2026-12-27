@@ -1707,7 +1707,8 @@ of the picked items are folders, since one row can be thousands of files on the 
 Data: `/api/model-stores/moves`, polled every 1.2 s while something moves; starting:
 `/api/model-stores/move`; stopping: `/api/model-stores/moves/cancel`. Starting and stopping ask
 first, and Stop says so when the move carries more than its own file. A move that is not begun because a running assembly reads the file (`in-use`) is said in
-the page's words too, with those assemblies as the list names them (`RenameWords.ofMove`, #787). The job runs on the server
+the page's words too, with those assemblies as the list names them (`RenameWords.ofMove`, #787). So is one refused with `by-link`: an assembly finds the model
+through a link in the library it would leave (#793). A job that kept the source for that reason says it in the row of the file (`moveNoteByLink`). The job runs on the server
 (`rust/crates/admin/src/models/moves/runner.rs`), so its progress survives a reload and shows in a second tab.
 
 - Owns: the last answer (`null` until the first one), each open job's speed, the hidden notes, and
@@ -6846,13 +6847,15 @@ repository, and the list gives way to its files down to 360 px; along the bottom
   opens it in a new window once, a job a reload brought back does not, and the row's "Open the
   page" button opens it any time — also when the browser would not open the window. A job's row carries the comment
   of the model it downloads (`commentHtml`, the page's `HfComments`), a failed one too; an interrupted partial does not.
+- **download-refusal.js** — `DownloadRefusal`: why a download did not begin, for the row of its job. A file refused with `place-taken` has another one on its way to its place
+  (#793): both are said by their names, in the language of the page. Any other refusal is in the words of the controller.
 - **hf-text.js** — the page's words: `HF_LANGS` (a mirror of `LANGS`), the six-language `HFS`
   table and `HfText` (`t`, `ago`, `tour`); the numbers are hf-format.js's (`HfFormat`: counts, sizes, `eta`), the tour hf-tour.js's
   (`HF_TOUR`, `HfTour.of`, its own module since #720), so the table's file stays under its ceiling (#677). The page says its own words from here; the shared
-  dictionary is read for a deletion alone, whose words are the same on three pages. `check_i18n_calls.py` holds the table to the shared rules (every key in every
-  language, same placeholders, actually translated); `check_tour_i18n.py` the tour and the mirror. `HfText.own(key, vars)` is the words of a key this table has, null
-  for any other: hf-page.js registers it through `sayRefusals`, so a caravan that did not answer, or an answer that broke off, is said in the reader's language before
-  the shared dictionary is there (#787); any key it has not goes to whoever spoke before it.
+  dictionary is read for a deletion, whose words are the same on three pages, and for a refused download (`DownloadRefusal`). `check_i18n_calls.py` holds the table to the
+  shared rules (every key in every language, same placeholders, actually translated); `check_tour_i18n.py` the tour and the mirror. `HfText.own(key, vars)` is the words of a
+  key this table has, null for any other: hf-page.js registers it through `sayRefusals`, so a caravan that did not answer, or an answer that broke off, is said in the
+  reader's language before the shared dictionary is there (#787); any key it has not goes to whoever spoke before it.
   `HfFormat.eta` words a time left with the rule of `pace-rule.js` — the same rule the models page uses —
   and the table holds its three phrases (`moveEtaSeconds`, `moveEtaMinutes`, `moveEtaHours`) as copies of the
   shared dictionary's, which `check_i18n_calls.py` compares language by language, so one wait does not read

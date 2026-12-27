@@ -383,7 +383,7 @@ fn a_file_the_disk_does_not_let_go_keeps_its_assembly() {
 /// What the disk refused is told by what is left (#768): files that are gone make it a part, whatever they weighed, and what was not there is no refusal.
 #[test]
 fn a_refusal_of_the_disk_is_told_by_what_is_left_of_the_folder() {
-    let held = |files: usize, size: i64| Held { files: (0..files).map(|at| format!("{at}.bin")).collect(), size };
+    let held = |files: usize, size: i64| Held { files: (0..files).map(|at| format!("{at}.bin")).collect(), size, closed: 0 };
     let denied = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
     for (before, since, went) in [
         (held(3, 900), held(3, 900), None),
@@ -404,6 +404,12 @@ fn a_refusal_of_the_disk_is_told_by_what_is_left_of_the_folder() {
     }
     let gone = Removed::refused(std::io::ErrorKind::NotFound.into(), held(1, 5), held(0, 0));
     assert!(matches!(gone, Removed::NotThere), "{gone:?}");
+    // What stopped reading is not gone (#793). What did not read before either tells no more now than it did.
+    for (before, since, in_part) in [(0, 1, false), (1, 1, true), (1, 0, true)] {
+        let of = |files, closed| Held { closed, ..held(files, 0) };
+        let said = Removed::refused(denied(), of(3, before), of(1, since));
+        assert_eq!(matches!(said, Removed::InPart { .. }), in_part, "{before} folders did not read, now {since}: {said:?}");
+    }
     let said = |cells: &str| Deletion::in_part(cells.to_string(), &denied()).answer();
     let (taken, free) = (said("day (Studio), night (gpu)"), said(""));
     let words = (&json!("gcKeptInPartOf"), &json!("day (Studio), night (gpu)"));
@@ -464,6 +470,145 @@ fn a_folder_the_disk_took_nothing_from_says_the_disk_s_words() {
     drop(shut);
     assert_eq!((said["kept"][0].get("key"), said["kept"][0].get("left"), &said["freedGb"]), (None, None, &json!(0.0)), "{said}");
     assert!(files.iter().all(|file| file.exists()), "{said}");
+}
+
+/// A folder that does not read any more is not one that went in part (#793): the page said "only a part of it was deleted" of a model that is whole.
+#[test]
+fn a_folder_that_stopped_reading_is_not_called_gone_in_part() {
+    let (_folder, app) = controller("stopped-reading");
+    let files = ["C/a/ckpt/config.json", "C/a/ckpt/model.safetensors"].map(|rel| put(&app, rel, b"{}"));
+    let model = app.models_dir().join("C/a/ckpt");
+    let shut = Shut::at(&model);
+    if !shut.holds() {
+        return;
+    }
+    let closing = model.clone();
+    let machine = machine_while(&app, move |_| Shut::put(&closing, 0));
+    let hosts = json!({"gpu": {"checksHostId": true, "agentUrl": machine.address()}});
+    topology(&app, &[("gpu", 1, json!({"RUNNER": "vllm", "VLLM_MODEL": "C/a/ckpt"}))], hosts);
+    let said = ask(&app, &["C/a/ckpt"], json!(["gpu:c1"])).unwrap();
+    drop(shut);
+    let row = &said["kept"][0];
+    assert_eq!((row.get("key"), row.get("left"), &said["freedGb"]), (None, None, &json!(0.0)), "the disk's own words: {said}");
+    assert!(row["error"].as_str().unwrap().contains("denied") && files.iter().all(|file| file.exists()), "{said}");
+    assert_eq!(saved(&app), ["c1"]);
+}
+
+/// The disk with the models leaves its place, and what is left there is `mount`: the empty folder it was mounted at, or nothing.
+fn unplug(models: &Path, away: &Path, mount: bool) {
+    if std::fs::rename(models, away).is_ok() && mount {
+        std::fs::create_dir(models).unwrap();
+    }
+}
+
+/// The disk with the models may go in the very moment an assembly is being stopped (#793). What is "not found" then is whole on its disk: the assembly was
+/// deleted, and the file stayed. The disk may be the whole models folder or one folder in it, and it leaves an empty folder in its place, or none.
+#[test]
+fn a_disk_that_went_away_meanwhile_keeps_the_file_and_its_assembly() {
+    let whole = ["M/a/x.gguf", "M/ckpt/config.json", "M/ckpt/model.safetensors"];
+    let cases = [("", true), ("", false), ("M", true), ("M/a", true), ("M/ckpt", true)];
+    for ((disk, mount), pick) in cases.into_iter().flat_map(|case| [(case, "M/a/x.gguf"), (case, "M/ckpt")]) {
+        if disk.starts_with("M/") && !pick.starts_with(disk) {
+            continue;
+        }
+        let (folder, app) = controller("disk-went");
+        whole.iter().chain(&["N/other.gguf"]).for_each(|rel| drop(put(&app, rel, b"{}")));
+        let (at, away) = (app.models_dir().join(disk), folder.path.join("away"));
+        let (from, to) = (at.clone(), away.clone());
+        let machine = machine_while(&app, move |_| unplug(&from, &to, mount));
+        let hosts = json!({"gpu": {"checksHostId": true, "agentUrl": machine.address()}});
+        topology(&app, &[("gpu", 1, json!({"RUNNER": "vllm", "VLLM_MODEL": pick}))], hosts);
+        let said = ask(&app, &[pick], json!(["gpu:c1"])).unwrap();
+        let row = &said["kept"][0];
+        assert_eq!(
+            (&said["ok"], &said["deleted"], &said["cells"]),
+            (&json!(false), &json!([]), &json!([])),
+            "{disk}, {pick}: {said}"
+        );
+        assert_eq!((&row["key"], row.get("left")), (&json!("gcKeptNoDisk"), None), "{disk}, {pick}: {said}");
+        assert_eq!(said["stopped"], json!([{"cellId": "c1", "hostId": "gpu"}]), "its server was stopped, and it stays: {said}");
+        assert_eq!(saved(&app), ["c1"], "{disk}, {pick}");
+        let held = whole.iter().filter(|rel| disk.is_empty() || rel.starts_with(&format!("{disk}/")));
+        let on_it = |rel: &&str| away.join(rel.strip_prefix(disk).unwrap().trim_start_matches('/'));
+        assert!(held.map(on_it).all(|file| file.exists()), "{disk}: the model is whole on its disk");
+    }
+}
+
+/// A disk that was away before the press (#793): its models are asked about from an old picture, and an empty folder stands in its place, or a link to nowhere,
+/// or nothing. Nobody is stopped for a file that cannot go, and what lies on another disk goes.
+#[test]
+fn a_disk_that_was_away_before_the_press_stops_nobody() {
+    let picks = ["M/a/x.gguf", "M/ckpt", "N/free.gguf"];
+    for (disk, mount, is_away) in
+        [("", true, [true; 3]), ("", false, [true; 3]), ("M", true, [true, true, false]), ("M/ckpt", true, [false, true, false])]
+    {
+        let (folder, app) = controller("disk-away");
+        ["M/a/x.gguf", "M/ckpt/model.safetensors", "N/free.gguf"].iter().for_each(|rel| drop(put(&app, rel, b"{}")));
+        unplug(&app.models_dir().join(disk), &folder.path.join("away"), mount);
+        let machine = machine(&json!({"ok": true}));
+        let hosts = json!({"gpu": {"checksHostId": true, "agentUrl": machine.address()}});
+        let names = |model: &str| json!({"RUNNER": "vllm", "VLLM_MODEL": model});
+        topology(&app, &[("gpu", 1, names("M/a/x.gguf")), ("gpu", 2, names("M/ckpt"))], hosts);
+        let said = ask(&app, &picks, json!(["gpu:c1", "gpu:c2"])).unwrap();
+        let of =
+            |away: bool| picks.iter().zip(is_away).filter(|(_, is)| *is == away).map(|(pick, _)| json!(pick)).collect::<Vec<_>>();
+        let kept: Vec<_> = said["kept"].as_array().unwrap().iter().map(|row| (row["path"].clone(), row["key"].clone())).collect();
+        let no_disk: Vec<_> = of(true).into_iter().map(|pick| (pick, json!("gcKeptNoDisk"))).collect();
+        assert_eq!((kept, &said["deleted"]), (no_disk, &json!(of(false))), "{disk}: {said}");
+        let gone = usize::from(!is_away[0]);
+        // The deletion stops it, and a record that goes asks its machine once more by itself.
+        assert_eq!((stops(&machine), saved(&app).len()), (2 * gone, 2 - gone), "{disk}: {said}");
+    }
+}
+
+/// Files that lie under a disk, at the place it is mounted at, are not those that were picked (#793): with the disk gone they stood at the same paths, and went.
+#[test]
+fn what_lies_under_a_disk_that_went_is_not_taken_for_the_picked() {
+    for pick in ["M/a/x.gguf", "M/ckpt"] {
+        let (folder, app) = controller("under-the-disk");
+        let files = ["M/a/x.gguf", "M/ckpt/config.json", "M/ckpt/model.safetensors"];
+        files.iter().for_each(|rel| drop(put(&app, rel, b"{}")));
+        let (models, away) = (app.models_dir(), folder.path.join("away"));
+        let machine = machine_while(&app, move |_| {
+            unplug(&models, &away, true);
+            for rel in files {
+                let under = models.join(rel);
+                std::fs::create_dir_all(under.parent().unwrap()).unwrap();
+                std::fs::write(under, b"{}").unwrap();
+            }
+        });
+        let hosts = json!({"gpu": {"checksHostId": true, "agentUrl": machine.address()}});
+        topology(&app, &[("gpu", 1, json!({"RUNNER": "vllm", "VLLM_MODEL": pick}))], hosts);
+        let said = ask(&app, &[pick], json!(["gpu:c1"])).unwrap();
+        assert_eq!((&said["deleted"], &said["kept"][0]["key"]), (&json!([]), &json!("gcKeptNoDisk")), "{pick}: {said}");
+        assert!(files.iter().all(|rel| app.models_dir().join(rel).exists()), "{pick}: {said}");
+        assert_eq!(saved(&app), ["c1"], "{pick}");
+    }
+}
+
+/// A file another hand took is gone, with its folders too: the disk is in its place, and its assembly goes as it was agreed (#793). So it is while the assembly
+/// is being stopped, and where the file was gone before the press and something else lies in its folder.
+#[test]
+fn a_file_another_hand_took_from_its_disk_takes_its_assembly() {
+    for (took, before) in [("M/a/x.gguf", true), ("M/a/x.gguf", false), ("M/a", false), ("M", false)] {
+        let (_folder, app) = controller("hand-took");
+        ["M/a/x.gguf", "M/a/beside.gguf", "N/other.gguf"].iter().for_each(|rel| drop(put(&app, rel, b"m")));
+        let at = app.models_dir().join(took);
+        let take = move || drop(if at.is_dir() { std::fs::remove_dir_all(&at) } else { std::fs::remove_file(&at) });
+        if before {
+            take();
+        }
+        let machine = machine_while(&app, move |_| take());
+        let hosts = json!({"gpu": {"checksHostId": true, "agentUrl": machine.address()}});
+        topology(&app, &[("gpu", 1, json!({"MODEL_FILE": "M/a/x.gguf"}))], hosts);
+        let said = ask(&app, &["M/a/x.gguf"], json!(["gpu:c1"])).unwrap();
+        assert_eq!(
+            (&said["ok"], &said["cells"]),
+            (&json!(true), &json!([{"cellId": "c1", "hostId": "gpu"}])),
+            "{took}, {before}: {said}"
+        );
+        assert_eq!(saved(&app), Vec::<String>::new(), "{took}, {before}");
+    }
 }
 
 /// A stop takes up to forty seconds, and the board goes on meanwhile: an assembly saved then with a file further down the list names it

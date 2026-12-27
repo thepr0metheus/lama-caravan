@@ -19,6 +19,7 @@ use crate::models::walk::{RelPath, Resolved};
 use looks::Looks;
 use plumbing::log::Log;
 use removed::{Held, Removed};
+use way::Way;
 
 mod looks;
 mod plan;
@@ -26,6 +27,7 @@ mod removed;
 #[cfg(not(feature = "half_two"))]
 #[cfg(test)]
 mod tests;
+mod way;
 
 /// The assemblies a request agreed to lose with its files (`withCells`).
 enum Agreed {
@@ -97,6 +99,7 @@ struct Picked {
     /// nobody was asked about.
     target: PathBuf,
     is_folder: bool,
+    way: Way,
 }
 
 impl Picked {
@@ -109,15 +112,16 @@ impl Picked {
             let rel = word.trim_start_matches('/').to_string();
             let path = rel.trim_end_matches('/');
             let is_folder = folders.contains(path);
-            // As a walk reads a name: its ending as written.
-            if !formats.walked(&rel) && !is_folder {
+            let target = Resolved::under(root, &RelPath::parent(path)).join(RelPath::name(path));
+            let way = Way::to(root, &target);
+            // As a walk reads a name: its ending as written. A folder on a disk that is away is in no list.
+            if !formats.walked(&rel) && !is_folder && !way.is_lost() {
                 return Err(AppError::new(format!("not a gguf or a known artifact folder: {rel}")));
             }
-            let target = Resolved::under(root, &RelPath::parent(path)).join(RelPath::name(path));
             let Ok(clean) = target.strip_prefix(root).map(|inner| inner.to_string_lossy().into_owned()) else {
                 return Err(AppError::new(format!("path escapes the models dir: {rel}")));
             };
-            Ok(Self { rel, clean, target, is_folder })
+            Ok(Self { rel, clean, target, is_folder, way })
         };
         said.iter().map(one).collect()
     }
@@ -125,10 +129,13 @@ impl Picked {
     /// Takes it off the disk, with the folders it leaves empty above it, up to `root` (issue #259). A folder is empty by what it holds: a file left in it,
     /// a `.part` of an interrupted download too, keeps it.
     fn remove(&self, root: &Path) -> Removed {
+        if self.way.is_lost() {
+            return Removed::Lost;
+        }
         let held = self.held();
         let gone = if self.is_folder { std::fs::remove_dir_all(&self.target) } else { std::fs::remove_file(&self.target) };
         if let Err(error) = gone {
-            return Removed::refused(error, held, self.held());
+            return if self.way.is_lost() { Removed::Lost } else { Removed::refused(error, held, self.held()) };
         }
         if let Some(parent) = self.target.parent() {
             Folders::prune_empty(parent, root);
@@ -137,14 +144,7 @@ impl Picked {
     }
 
     fn held(&self) -> Held {
-        if self.is_folder {
-            let there = Walker::files(&self.target);
-            let files = there.iter().filter_map(|(path, _)| Walker::relative(path, &self.target)).collect();
-            return Held { files, size: ModelArtifacts::folder_weight(&self.target).0 };
-        }
-        let itself = |meta: std::fs::Metadata| Held { files: vec![self.clean.clone()], size: meta.size() as i64 };
-        // absent-ok: a file that is not there weighs nothing.
-        std::fs::symlink_metadata(&self.target).map(itself).unwrap_or_default()
+        if self.is_folder { Held::in_folder(&self.target) } else { Held::file(&self.target, &self.clean) }
     }
 }
 
@@ -191,12 +191,18 @@ impl<'gc> Deletion<'gc> {
 
     /// `pick` taken off the disk with its assemblies, or kept with them.
     fn take(&mut self, pick: &Picked) {
+        // Nothing is stopped for a file that cannot go now.
+        if pick.way.is_lost() {
+            return self.keep(pick, Way::refusal());
+        }
         let who = match self.stopped_for(pick) {
             Ok(who) => who,
             Err(why) => return self.keep(pick, why),
         };
         match pick.remove(&self.root) {
             Removed::NotThere => {}
+            // It is whole on its disk, so what lies in the models folder is still what the walk told.
+            Removed::Lost => return self.keep(pick, Way::refusal()),
             Removed::Whole(size) => {
                 self.deleted.push(pick.rel.clone());
                 self.freed += size;

@@ -185,13 +185,14 @@ PINS = [
        const rows = [
          [j, { item: "pending", phase: "" }], [j, { item: "pending", phase: "copying", done: GB, size: 4 * GB }], [j, { item: "pending", phase: "checking", done: 3 * GB, size: 4 * GB }],
          [j, { item: "pending", phase: "proven" }], [j, { item: "removing", phase: "removed" }], [done, { item: "done", phase: "removed" }],
-         [done, { item: "skipped", phase: "", note: "in-use" }], [done, { item: "skipped", note: "mismatch" }], [done, { item: "skipped", note: "brand-new-code" }],
+         [done, { item: "skipped", phase: "", note: "in-use" }], [done, { item: "skipped", note: "mismatch" }], [done, { item: "skipped", note: "by-link" }], [done, { item: "skipped", note: "brand-new-code" }],
          [done, { item: "cancelled", phase: "copying", done: GB, size: 4 * GB }], [{ id: "x", status: "failed" }, { item: "pending", phase: "copying", done: GB, size: 4 * GB }],
          [wait, { item: "pending", phase: "copying", done: GB, size: 4 * GB }], [wait, { item: "pending", phase: "" }], [waitBare, { item: "pending", phase: "checking", done: 2 * GB, size: 4 * GB }]];
        return rows.map(([jj, r]) => { const v = m.MoveTracker.view(jj, r); return [v.kind, v.label, v.width, v.stalled]; }); })()""",
      json.dumps([["queued", "in line", 0, False], ["copying", "copying 25%", 25, False], ["checking", "checking the copy 75%", 75, False],
                  ["checked", "copy checked", 100, False], ["moved", "", 100, False], ["moved", "", 100, False],
                  ["skipped", en("movePhaseSkipped", why=EN["moveNoteInUse"]), 0, True], ["skipped", en("movePhaseSkipped", why=EN["moveNoteMismatch"]), 0, True],
+                 ["skipped", en("movePhaseSkipped", why=EN["moveNoteByLink"]), 0, True],
                  ["skipped", en("movePhaseSkipped", why="brand-new-code"), 0, True], ["stopped", "", 0, True], ["stopped", "", 0, True],
                  ["waiting", en("moveRowWaiting", why="OSError"), 25, True], ["queued", "in line", 0, False], ["waiting", "waiting for the library", 50, True]]),
      'у каждой судьбы строки своё слово: очередь, копия и сверка с процентом прохода, сверено, перенесён; не перенесён — с причиной, незнакомая причина как есть; остановленный — красный; проход, который держит библиотека, — красный, с причиной или без неё; ждущий очереди за ним — нет'),
@@ -371,14 +372,16 @@ PINS = [
      r"""await (async () => { const said = []; const answer = (over) => ({ ok: false, code: "in-use", error: "a running cell reads it: box:c3f9a02b1, gpu:c0aa11bb2", cells: ["box:c3f9a02b1", "gpu:c0aa11bb2"], ...over });
        const list = { assemblies: { "box:c0aa11bb2": "night (Studio)", "gpu:c0aa11bb2": "day (Lab)" } };
        for (const [opts, over] of [[{ list: () => list }, {}], [{ list: () => ({ assemblies: { ...list.assemblies, "box:c3f9a02b1": "noon (Studio)" } }) }, {}], [{ list: () => null }, {}], [{}, {}],
-         [{ list: () => list }, { code: "busy", error: "a move is on its way", key: "mdlRenameNoBusy" }], [{ list: () => list }, { code: "no-random", error: "", cells: undefined }]]) {
+         [{ list: () => list }, { code: "busy", error: "a move is on its way", key: "mdlRenameNoBusy" }], [{ list: () => list }, { code: "no-random", error: "", cells: undefined }],
+         [{ list: () => list }, { code: "by-link", error: "a cell finds it through a link of the library", cells: ["gpu:c0aa11bb2"] }]]) {
          const { button } = await mount([], { picked: () => [{ path: "a.gguf", size: GB }], ...opts }); globalThis.__fetchReply["/api/model-stores/move"] = answer(over);
          await button.listeners.click[0](); await settle(); said.push(globalThis.__fields.toast.textContent); }
        return said; })()""",
      json.dumps([*(EN["moveNoInUse"].replace("{names}", names) for names in ("box:c3f9a02b1, day (Lab)", "noon (Studio), day (Lab)", "box:c3f9a02b1, gpu:c0aa11bb2", "box:c3f9a02b1, gpu:c0aa11bb2")),
-                 EN["mdlRenameNoBusy"], "failed"], ensure_ascii=False),
+                 EN["mdlRenameNoBusy"], "failed", EN["moveNoByLink"].replace("{names}", "day (Lab)")], ensure_ascii=False),
      '#787: файл читает работающая сборка — страница говорит это своими словами и называет сборки, как их называет её список; сборки, которой список ещё не знает, и '
-     'списка, который не пришёл, нет — стоит отметка сервера, а не пусто; отказ с ключом сказан по ключу, отказ без слов — не пустой тост'),
+     'списка, который не пришёл, нет — стоит отметка сервера, а не пусто; отказ с ключом сказан по ключу, отказ без слов — не пустой тост; #793: остановленная сборка '
+     'находит модель по ссылке — отказ своими словами, и сборка названа'),
     ("two_libraries_the_select_decides", '',
      r"""await (async () => { const stores = () => [...LIBS(), { id: "lib-c", role: "library", state: "ok", name: "Spare" }]; const picked = () => [{ path: "a.gguf", size: GB }];
        const a = await mount([], { picked, stores }); a.select.value = "lib-c"; globalThis.__fetchReply["/api/model-stores/move"] = { ok: true, job: { id: "mv-2" } };

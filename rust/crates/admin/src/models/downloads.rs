@@ -30,7 +30,7 @@ mod tests;
 
 pub use file::DownloadFile;
 pub use landing::Landing;
-pub use start::Claim;
+pub use start::{Claim, PlaceTaken};
 pub use sum::{SourceCheck, SourceSum, SumFlaw};
 
 /// The jobs and the last scan for orphans.

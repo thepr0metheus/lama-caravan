@@ -172,10 +172,12 @@ export class RenameWords {
     return String((answer && answer.error) || code || "?");
   }
 
-  /** Why the server began no move between two stores, in words. A file that a running assembly reads is said with the assemblies, as `name` says their marks
-   *  (#787): «machine:cell», which the server has them by, stands on no page. The rest goes by the refusal's key, else in the server's own words. */
+  /** Why the server began no move between two stores, in words. A file that a running assembly reads, or a stopped one finds through a link (#793), is said with
+   *  the assemblies, as `name` says their marks (#787): «machine:cell», which the server has them by, stands on no page. The rest goes by the refusal's key, else
+   *  in the server's own words. */
   static ofMove(answer, name = ModelOwners.by()) {
-    if (answer.code === "in-use") return t("moveNoInUse", { names: new ModelOwners(answer.cells).line(name) });
+    const key = { "in-use": "moveNoInUse", "by-link": "moveNoByLink" }[answer.code];
+    if (key) return t(key, { names: new ModelOwners(answer.cells).line(name) });
     return refusalSaid(answer) || "failed";
   }
 

@@ -1,5 +1,6 @@
 //! Turns "move these files there" into a job, or into a refusal that says why.
 
+use super::follow::MoveFollow;
 use super::job::{MoveFile, MoveItem, MoveJob};
 use crate::app::App;
 use crate::models::gc::ModelGc;
@@ -262,9 +263,8 @@ impl<'app> MovePlanner<'app> {
         let keys = Self::keys_of(&wanted, &files, &source)?;
         let (items, total) = Self::items(&source, &root, &files, &keys, busy)?;
         let held: Vec<String> = MoveItem::source_paths(&items).collect();
-        let reading = ModelGc::of_store(self.app, source.kind).holders(&held);
-        if !reading.is_empty() {
-            return Err(StoreRefused::for_cells("a running cell reads it", "in-use", reading));
+        if let Some(refused) = MoveFollow::of(self.app).held_here(source.kind, Path::new(&root), &held) {
+            return Err(refused);
         }
         Self::check_room(&target, total)?;
         self.job(source.said(&root), target.said(&target.path), items)

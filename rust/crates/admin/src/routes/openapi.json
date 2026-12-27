@@ -1861,7 +1861,7 @@
             }
           },
           "409": {
-            "description": "`store_not_writable`: the store is not the one downloads write to; `copy_differs`: a file of another size or content lies at a place, listed in `files`.",
+            "description": "`store_not_writable`: the store is not the one downloads write to; `place_taken`: a running job writes another file to that place; `copy_differs`: a file of another size or content lies at a place, listed in `files`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1909,7 +1909,7 @@
             "agentToken": []
           }
         ],
-        "description": "Places each named file by the /hf page's rule. Two named files that would land at one place are refused before any job (400, `invalid_parameter`), in words that name the place and both. A missing file goes to the /hf page's own download, signed with the agent's account; a file of the hub's size no check has read goes to the /hf page's own check of content; a proven copy starts nothing. The same request is the same files of the same repository in the same store, told by their place `dest`: a repeat never starts a second job for a file a running job of any author fetches, and answers that job's `jobId` with its `bytesDone` and `bytesTotal`. A cut download leaves its partial, which is no copy; a repeat resumes from it. The room asked is the missing bytes less what their partials hold; it is refused before any job unless it fits in the disk's free bytes less what running downloads still write less the reserve (`reserveBytes`, CARAVAN_AGENT_DOWNLOAD_RESERVE_GIB, 20 GiB unless said). Once every byte is in, the /hf page's check compares each file's sha256 with the hub's and keeps its record; `model_download_status` reads it. Journalled as `models.download` with the store and repository; a refusal is journalled with its code.",
+        "description": "Places each named file by the /hf page's rule. Two named files that would land at one place are refused before any job (400, `invalid_parameter`), in words that name the place and both; so is a file whose place a running job writes another file to (409, `place_taken`). A missing file goes to the /hf page's own download, signed with the agent's account; a file of the hub's size no check has read goes to the /hf page's own check of content; a proven copy starts nothing. The same request is the same files of the same repository in the same store, told by their place `dest`: a repeat never starts a second job for a file a running job of any author fetches, and answers that job's `jobId` with its `bytesDone` and `bytesTotal`. A cut download leaves its partial, which is no copy; a repeat resumes from it. The room asked is the missing bytes less what their partials hold; it is refused before any job unless it fits in the disk's free bytes less what running downloads still write less the reserve (`reserveBytes`, CARAVAN_AGENT_DOWNLOAD_RESERVE_GIB, 20 GiB unless said). Once every byte is in, the /hf page's check compares each file's sha256 with the hub's and keeps its record; `model_download_status` reads it. Journalled as `models.download` with the store and repository; a refusal is journalled with its code.",
         "x-caravan-agent-tool": "model_download",
         "x-caravan-agent-actions": [
           "models.download"
@@ -8870,7 +8870,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`repo` is the Hugging Face repo id and `files` lists `{path, name, size, destDir}`\nwith `destDir` relative to the models directory. Answers `{ok, jobId}` (the running\njob's id when the same files are already downloading); without `replace: true`, a\nfile that already exists on disk starts nothing and the answer is `{ok: false, code:\nexists, files}`. Other refusals (missing `repo` or `files`, an invalid `destDir`, two files\nof the request that would land at one place) are also 200 with `ok: false` and `error`."
+        "description": "`repo` is the Hugging Face repo id and `files` lists `{path, name, size, destDir}`\nwith `destDir` relative to the models directory. Answers `{ok, jobId}` (the running job's id when it fetches all of these files; where it fetches some of them, a job of the rest starts); without `replace: true`, a\nfile that already exists on disk starts nothing and the answer is `{ok: false, code:\nexists, files}`. Other refusals (missing `repo` or `files`, an invalid `destDir`, two files\nof the request that would land at one place) are also 200 with `ok: false` and `error`. A file whose place a running job writes another file to is refused with `code: place-taken`, `place`, `first` (the file on its way there) and `second` (the one asked for)."
       }
     },
     "/api/hf/download/cancel": {
@@ -11660,7 +11660,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`files` are paths relative to the source store's root (a picked part brings its\nwhole multi-part group, a model folder moves whole), `to` is the target store id and\n`from` the source store id (default: the controller's disk). Everything is checked\nbefore a byte moves; the answer is `{ok, job}` and the job then runs in the\nbackground (follow it with `GET /api/model-stores/moves`). With `as`, `from` and `to`\nname one store and the one path of `files` — a folder or a file — is renamed to the\npath `as` names, inside its model's folder (issue #216): no copy, and what names it\nfollows — the saved cells, a library's remembered headers and every machine's copies.\nWithout `as` a move inside one store is `same-store`. A refusal is 200 with\n`ok: false`, `error` and `code` (`empty`, `same-store`, `unknown-file`, `in-use` (a running\ncell reads it),\n`busy`, `no-room`, `target-<state>`, and for a rename `one-path`, `bad-path`,\n`into-itself`, `other-model`, `hub-cache`, `split-part`, `name-taken`, `other-ending`\n(a model file keeps its ending, issue #238), `link`, `other-store`, `rename-between`,\n`own-words` (a cell names the path in a text, its own words for one, and a rename\nwrites into no text, #758), `by-link` (a cell finds it through a link of the library, and\nthe link would lead nowhere, #768), `whole-folder` (a cell takes whole the folder it lies\nin, or its program takes what lies beside its model, #768), and others); one for some\ncells' sake lists them in `cells`, as `host:cell`."
+        "description": "`files` are paths relative to the source store's root (a picked part brings its\nwhole multi-part group, a model folder moves whole), `to` is the target store id and\n`from` the source store id (default: the controller's disk). Everything is checked\nbefore a byte moves; the answer is `{ok, job}` and the job then runs in the\nbackground (follow it with `GET /api/model-stores/moves`). With `as`, `from` and `to`\nname one store and the one path of `files` — a folder or a file — is renamed to the\npath `as` names, inside its model's folder (issue #216): no copy, and what names it\nfollows — the saved cells, a library's remembered headers and every machine's copies.\nWithout `as` a move inside one store is `same-store`. A refusal is 200 with\n`ok: false`, `error` and `code` (`empty`, `same-store`, `unknown-file`, `in-use` (a running\ncell reads it),\n`busy`, `no-room`, `target-<state>`, and for a rename `one-path`, `bad-path`,\n`into-itself`, `other-model`, `hub-cache`, `split-part`, `name-taken`, `other-ending`\n(a model file keeps its ending, issue #238), `link`, `other-store`, `rename-between`,\n`own-words` (a cell names the path in a text, its own words for one, and a rename\nwrites into no text, #758), `by-link` (a cell finds it through a link of the library, and the link would lead nowhere, #768; for a move into another store too, #793), `whole-folder` (a cell takes whole the folder it lies\nin, or its program takes what lies beside its model, #768), and others); one for some\ncells' sake lists them in `cells`, as `host:cell`."
       }
     },
     "/api/model-stores/moves": {
@@ -11694,7 +11694,7 @@
           "admin",
           "viewer"
         ],
-        "description": "Read from memory, so it never waits on a store. Each job has `status` (`queued`,\n`running`, `waiting`, `done`, `failed` or `cancelled`) with `reason`, byte totals,\nand a row per file or model folder with its `phase`, `done`, `size`, `note` and\n`removeIn` (seconds until the original is deleted once its copy is proven). A move that goes on after a restart\nwaits, whole, while the controller's settings are unread: who reads its source is not known. If a running cell names\nthe source folder or any of its files at the final check, the move keeps the source\nand the folder row says `item: skipped` and `note: in-use`. A rename's row says `to`, its new path; a rename that changed its path says `followed`:\n`cells`, the saved cells that name the new path now, and `copies`, each machine's\n`{hostId, ok, renamed}` or `{hostId, ok: false, why}`."
+        "description": "Read from memory, so it never waits on a store. Each job has `status` (`queued`,\n`running`, `waiting`, `done`, `failed` or `cancelled`) with `reason`, byte totals,\nand a row per file or model folder with its `phase`, `done`, `size`, `note` and\n`removeIn` (seconds until the original is deleted once its copy is proven). A move that goes on after a restart\nwaits, whole, while the controller's settings are unread: who reads its source is not known. If a running cell names\nthe source folder or any of its files at the final check, the move keeps the source\nand the folder row says `item: skipped` and `note: in-use`. `note: by-link` says that a saved cell finds the source through a link of its store. A rename's row says `to`, its new path; a rename that changed its path says `followed`:\n`cells`, the saved cells that name the new path now, and `copies`, each machine's\n`{hostId, ok, renamed}` or `{hostId, ok: false, why}`."
       }
     },
     "/api/model-stores/moves/cancel": {
@@ -12549,7 +12549,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`file` is the file's path relative to the models directory, as named in the last\nfreshness report. The new build is written as a partial file and swapped in when\nwhole, so a running cell keeps its loaded weights until it restarts; with the\nkeep-previous setting on, the old build stays as `<file>.prev`. Answers `{ok, jobId,\nfile, path, prev}`, or 200 with `ok: false` and `error` when the file is not in the\nreport, has nothing newer, is gone, or the disk lacks room."
+        "description": "`file` is the file's path relative to the models directory, as named in the last\nfreshness report. The new build is written as a partial file and swapped in when\nwhole, so a running cell keeps its loaded weights until it restarts; with the\nkeep-previous setting on, the old build stays as `<file>.prev`. Answers `{ok, jobId,\nfile, path, prev}`, or 200 with `ok: false` and `error` when the file is not in the\nreport, has nothing newer, is gone, the disk lacks room, or another download writes to\nits place."
       }
     },
     "/api/models/staged/drop-prev": {
@@ -24268,6 +24268,7 @@
               "invalid_parameter",
               "not_found",
               "store_not_writable",
+              "place_taken",
               "copy_differs",
               "no_space",
               "space_unknown",

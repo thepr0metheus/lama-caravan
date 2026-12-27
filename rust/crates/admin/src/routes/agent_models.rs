@@ -138,7 +138,7 @@ impl AgentModelRoutes {
                 return Ok(Self::refusal(&refused));
             }
             let author = json!({"kind": "agent", "agentId": call.identity().id, "name": call.identity().name});
-            call.perform(Self::ACTION, ask.journalled(), |_| Ok(plan.start(app, author)))
+            call.perform(Self::ACTION, ask.journalled(), |_| plan.start(app, author))
         })
     }
 

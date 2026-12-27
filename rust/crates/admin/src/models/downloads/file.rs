@@ -57,6 +57,11 @@ impl DownloadFile {
         }
     }
 
+    /// What the file is, wherever it lands: its address, or its path in the repository.
+    pub fn origin(&self) -> &str {
+        self.source_url.as_deref().unwrap_or(&self.path) // absent-ok: a hub's file has no address of its own
+    }
+
     /// Where this file lands, relative to the models folder, in one spelling: `./a//b/` and `a/b` are one folder, and a running job's partial is
     /// told by this text.
     pub fn dest_path(&self) -> String {

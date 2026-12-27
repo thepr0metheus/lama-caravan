@@ -216,6 +216,6 @@ impl<'app> Downloads<'app> {
             return Err(AppError::new("this partial belongs to an active job"));
         }
         let job = InterruptedJob::read(&manifest, current, Path::new(models_dir), &live).map_err(AppError::new)?;
-        Ok(self.start_with(&repo, job.files, models_dir, token, accepted))
+        Ok(self.start_with(&repo, job.files, models_dir, token, accepted)?)
     }
 }

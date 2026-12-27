@@ -2,7 +2,7 @@
 //! file only by a record of the check of content (`CopyProofs`) that read the hub's sha256 in it as it is now; a file of the right size
 //! alone may be a download cut short and renamed, a copy written over, or one put there by hand.
 
-use super::super::downloads::{DownloadFile, Downloads};
+use super::super::downloads::{DownloadFile, Downloads, PlaceTaken};
 use super::super::hf::Namesakes;
 use super::super::verify::{CopyProofs, ModelVerify};
 use crate::app::App;
@@ -131,8 +131,17 @@ impl<'app> CopyLook<'app> {
         Some(Placed { row, file, copy })
     }
 
+    /// The other file a running job writes to the place of `file`, as a refusal.
+    pub(super) fn taken(&self, file: &DownloadFile) -> Option<PlaceTaken> {
+        PlaceTaken::look(&self.jobs, &self.repo, file)
+    }
+
     fn copy(&self, row: &Value, file: &DownloadFile) -> CopyState {
         let rel = file.dest_path();
+        if self.taken(file).is_some() {
+            // Another file is on its way there (#793). What its partial holds is not of this one, and a start is refused with that said.
+            return CopyState::Missing { partial: 0 };
+        }
         if let Some((id, job)) = Downloads::holding(&self.jobs, &rel) {
             // absent-ok: a job's figures are all set when it is made.
             let figure = |key: &str| Coerce::i64_or_zero(job.get(key));

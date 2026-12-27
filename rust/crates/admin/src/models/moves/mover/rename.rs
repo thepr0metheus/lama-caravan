@@ -3,7 +3,6 @@
 //! already changed does the following again, which finds nothing left to change where it was done.
 
 use super::*;
-use crate::models::moves::follow::MoveFollow;
 use crate::models::walk::Walker;
 use rules::StorePath;
 

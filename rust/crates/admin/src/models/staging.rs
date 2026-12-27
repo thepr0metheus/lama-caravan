@@ -1,6 +1,6 @@
 //! Updating a model file in place, and flagging that a cell is still running the old one.
 
-use super::downloads::{DownloadFile, Downloads, Landing};
+use super::downloads::{DownloadFile, Downloads, Landing, PlaceTaken};
 use super::watch::ModelWatch;
 use crate::app::App;
 use os::Disk;
@@ -150,15 +150,6 @@ impl<'app> ModelStaging<'app> {
         // absent-ok: `int(need_bytes or 0)`: a report with no size asks only for the margin.
         let size = Coerce::whole(row.get("remoteSize"));
         Self::check_room(&live, size)?;
-        let keep_prev = ModelWatch::of(self.app).settings().get("keepPrev") == Some(&json!(true));
-        let kept = if keep_prev {
-            let failed = |error: std::io::Error| {
-                AppError::with_status(format!("{key}: the old build could not be kept, nothing started: {error}"), 500)
-            };
-            Self::link_prev(&live).map_err(failed)?
-        } else {
-            String::new()
-        };
         let models_dir = self.app.models_dir();
         let Some(dest_dir) = live.parent().and_then(|parent| parent.strip_prefix(&models_dir).ok()) else {
             return Err(AppError::with_status(format!("{key}: lives outside the models directory"), 409));
@@ -172,7 +163,21 @@ impl<'app> ModelStaging<'app> {
             size,
             sum: None,
         };
-        let job = Downloads::of(self.app).start(&repo, Landing::one(file), &models_dir.to_string_lossy(), &self.app.hf_token());
+        let downloads = Downloads::of(self.app);
+        // Before the build kept by the update before is let go: refused after that, this one would leave nothing to go back to and bring nothing (#793).
+        if let Some(taken) = PlaceTaken::look(&downloads.all(), &repo, &file) {
+            return Err(taken.into());
+        }
+        let keep_prev = ModelWatch::of(self.app).settings().get("keepPrev") == Some(&json!(true));
+        let kept = if keep_prev {
+            let failed = |error: std::io::Error| {
+                AppError::with_status(format!("{key}: the old build could not be kept, nothing started: {error}"), 500)
+            };
+            Self::link_prev(&live).map_err(failed)?
+        } else {
+            String::new()
+        };
+        let job = downloads.start(&repo, Landing::one(file), &models_dir.to_string_lossy(), &self.app.hf_token())?;
         Ok(json!({"ok": true, "jobId": job, "file": key, "path": live.to_string_lossy(), "prev": kept}))
     }
 

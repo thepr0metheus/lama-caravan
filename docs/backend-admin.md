@@ -717,7 +717,7 @@ named it in its own words. No path is read out of a text: a file is looked for i
 whatever folder is said before it, because every machine reads the library under a folder of its own and may read its copy
 on its fast disk. Quotes, backslashes, doubled slashes and the number of a part make no difference, nor does a step up (`..`):
 a folder said by one is the folder it leads to (#763). A text of more than 256 steps up is not read, and its cell names every file;
-so does one whose steps behind a folder nobody says, or over links, come to more than 8 MiB of text (`Unsaid::ROOM`). Where a text leaves the
+so does one whose steps behind a folder nobody says, or over links, or whose variables filled in come to more than 8 MiB of text (`Unsaid::ROOM`). Where a text leaves the
 place open — a name without a folder, a folder a variable or a pattern stands for — it names every file it may be: a mark
 too many keeps a file, one too few deletes a live one. A folder said by the end of its path after such a place, `../Q4`,
 `$SHELF/maker/Q4` or `${SHELF}Q4`, is every folder of that end (`BuildTexts::hold`, #768). The place alone, `..` or `$SHELF`, says no name and holds nothing: one build
@@ -729,7 +729,12 @@ A build may work in such a place too, by a `cd $SHELF` or by `WORKDIR` (`Unsaid:
 `maker/Q4` and `Talk-2B` alike, and no repository's name. The folder a build goes to work in may have a name, `cd /mnt/models`, and be the library's own by the
 name its machine reads it under, or lie above it: then any word may be a folder at the library's top, `Talk-2B` or `models/Talk-2B` (`BuildTexts::goes`). The price
 is a word that means something else, `--name Talk-2B`: it keeps that folder. In a build that goes nowhere `Talk-2B` is a name and `maker/Talk-2B` a repository,
-and neither holds a folder.
+and neither holds a folder. A shell goes to a folder by `cd`, `chdir` or `pushd` with any space behind it, and `M/.` is `M` (#793).
+What a shell fills in is read as far as somebody here says it (`BuildTexts::filled`, #793). A variable the build sets itself, in `ENV`, in its command or as
+`${MODEL:-Talk-2B}`, is its value: `/mnt/models/$MODEL` says `/mnt/models/Talk-2B`. A list, `{Talk,Other}-2B`, is each of its words. A part of a name, `Talk*`,
+`Talk-?B`, `[TX]alk-2B`, or `Talk-$SIZE` where nobody sets `SIZE`, is every name of the library that fits. All that stands beside the text, and the rules above
+read it in its place. A variable nobody sets, `/mnt/models/$MODEL`, and a lone `*` say no letter of a name and hold nothing. `*.gguf` says how a file ends: it
+holds the files at the library's own top.
 A step up out of a folder said by its name is no such place: `x/../Q4` is the `Q4` beside `x`. A file said behind one is looked for in any folder all the
 same, for `x` may be a link. Where the walk knows it is one, by its path from the library's root or by one through another link (`Shelf::paths_of_links`), the
 step is taken from the place it leads to as well (`Shelf::above`): a system opens a path so, and a shell's `cd` goes by the words. The link may be said by an
@@ -763,6 +768,10 @@ and is refused with the build's name (`left_behind`).
 What a machine runs may be another model than the one saved for the next start. The files its last report names in a run are named too, until the stop
 (`models/gc/reported.rs`, #772). A deletion stops such a build and leaves its record. The run of a deleted build on a machine that is silent names
 nothing (`fleet/deleted_runs.rs`).
+While a machine puts a command up it says the first letters of that command in the place of the model, for some seconds. The settings say what the start reads
+as long as they are those it was started by (`RunEngine::restart_pending`). Once others are saved nobody says it, and any model may be the one (#793): each is
+named by that build (`References::untold`) until its machine says that the command runs. The machine names the first model file of the start then. What only the
+words of the old command say, nobody names. A start that names a model of the library holds no other one.
 A cell also names what its start reads and no word of its own says: the start line of an engine's package may hold a file or a
 folder for a field left empty (`{GR00T_BACKBONE=Cosmos-Reason2-2B/nvidia/BF16}` of `gr00t`). The clean-up asks the runner what the
 start asks it (`Runner::model_file_values`, by `ModelGc::read_by_start`); until #762 it read the filled fields alone, and offered to
@@ -797,6 +806,11 @@ after it what they find now, once the paths in their fields followed, and why (`
 A folder a cell takes whole is renamed itself, for its path is in the field, and what lies in it is not. The mover asks once more before the path changes, of what
 lies in the folder by then: a file that is no model is in no list.
 
+A move into another store is refused with `by-link` too (#793, `ModelGc::cut_off`). The model keeps its path under the models folder, so a build
+that says that path finds it in the other store. A command that says the machine's own way to it, `/mnt/models/…`, is not asked about: it looks in the store the
+model left. The link stays there too, and leads nowhere. A link that leads into another store changes nothing and refuses nothing: one that lies in a library and is
+read there, one that brings a cell from this disk to a library.
+
 ### How a model's file goes
 
 `POST /api/models/gc` is the one door that deletes a model's file (`Deletion`, `models/gc/deletion.rs`): /models, the window of /system and
@@ -820,7 +834,11 @@ a file the controller's own launch config names: each refuses all of it. Then ev
 2. Those assemblies are stopped on their machines. A stop takes up to 40 s, so who names the file is read once more after it: one saved
    meanwhile with this very file is asked about like the rest. A machine that did not answer once is not asked again in the same deletion, whatever other
    assemblies it has (#768): each took its 40 s, and the page gave up before the reason came.
-3. The file goes, with the folders it leaves empty.
+3. The file goes, with the folders it leaves empty. That its disk is there is looked at before the stops, before the file goes, and once more where nothing lies at its
+   path (`Way`, #793): a disk that went away leaves an empty folder at its place, or none, and a file on it looks like one that is gone. The assemblies lost
+   their records with a file that was whole. `Way` keeps which folders lay between the models folder and the file when the list came. The nearest that
+   is still there must be the same one, and hold something where no file was seen. A disk may take the folder it was mounted at along: none of those that are gone
+   may be of another file system. Where it is not so, the file and its assemblies stay, with `gcKeptNoDisk`.
 4. The assemblies' records go. An assembly whose words may as well mean another file that stays keeps its record (`Owners::for_good`, #768): `mmproj.gguf` with
    no folder is a name many models have. It was stopped, for nobody knows which of them it reads, and the answer says so in `stopped`.
 
@@ -831,14 +849,15 @@ assembly goes. A link goes as a link: the file it comes to is another path, whic
 
 The answer: `{ok, deleted, freedGb, kept, cells, stopped, strata}`. `ok` is true only when everything went. `kept` says each path that stayed and why
 (`{path, error, key, params}`; `gcKeptRunning`, `gcKeptSilent` where a machine gave no answer, by its name on the board (#787), `gcKeptNamed`, `gcKeptLast`,
-`diskNeededByConfig` for the controller's own launch config, or the disk's own words without a key), `error` says the first of them in one line,
+`gcKeptNoDisk`, `diskNeededByConfig` for the controller's own launch config, or the disk's own words without a key), `error` says the first of them in one line,
 `cells` the assemblies that went, `stopped` those that ran, were stopped and stay, `strata` the work copies of Strata on the machines.
 Until #762 the answer of a stop was not read, so a file went from under a server that still ran; and the first refusal ended the request with no
 word of the files that were gone already.
 
 A folder goes file by file, and the disk may refuse one in the middle. What is left is no whole model then, and `kept` says so (`Removed::InPart`, #768):
 `gcKeptInPart`, or `gcKeptInPartOf` with the assemblies that stay with it and may not start. What did go is in `freedGb`. Where nothing of the folder went,
-the disk's own words stand alone, as for a file. No list of the pages may show what is left, for it is no whole model, so the row of a folder that went in part
+the disk's own words stand alone, as for a file. A folder that cannot be read any more says nothing of what went: it is not called gone in part (`Held::closed`, #793).
+No list of the pages may show what is left, for it is no whole model, so the row of a folder that went in part
 names it: `left`, the paths in the folder of the files that are still there (#772).
 
 Owns: —.
@@ -858,7 +877,9 @@ stays inside its model's folder (the owner's notes, ratings and marks are kept b
 single part of a split model, that nothing takes the new path, and that no other move, download, running cell or other
 store has a hand in either path — a machine keeps a copy by its path alone, whichever store the controller served it
 from, so two stores at one path would make following its copies a guess. It refuses too where a saved cell would keep the
-old path in a text (`MoveFollow::held`, issue #758), and the mover asks that once more before it renames. The mover renames
+old path in a text (`MoveFollow::held`, issue #758), and the mover asks that once more before it renames. A move into another store is refused where a
+running cell reads the model, or a saved one finds it through a link of the store it leaves (`MoveFollow::held_here`, #793). The mover asks that again before it
+deletes the source: a cell that came meanwhile keeps both copies, and the row of the job says which of the two it is in `note`. The mover renames
 in one `rename(2)` on the store's own disk and then follows (`follow.rs`): the saved cells (`ModelGc::rename_references`), a library's header
 memory (`LibraryMeta::follow`) and every machine's copies (`ModelCache::rename_copies`). What followed is kept with the
 job (`followed`); a restart that finds the path already changed follows again. What a copy is keyed by is one rule,
@@ -1270,6 +1291,10 @@ folder: both went to `<model>/<author>/default/unet.gguf`, the second over the f
   none of them. Such a file lands where it did, and its copy is told by the sum and the size. The cases: `scripts/fixtures/hf-dest-dir-cases.json`.
 - *Two files at one place.* A download is started with a `Landing` and with nothing else (`Downloads::start_with`, `claim`), and `Landing::of` refuses two
   files of one place in words that name both. So the page, an agent, an import by links and the resume of a job are all refused by the one rule.
+  A second file for a place a running job writes another one to is refused as well, by the code `place-taken` (`Downloads::apart`, #793). A repeat was told by
+  the place alone, so the second file was taken for the first: the page showed two downloads, both came to their end, and the file was not on the disk. A job
+  keeps what each of its files is, by its place (`sources`), and no page is told that. A repeat is the same file of the same repository. A request
+  a running job has in part starts a job of the rest.
 - *Which file a copy is.* `Namesakes::origin` asks in this order: the sum a check read in it (`CopyProofs`), the folder a namesake has for its own, the
   size when one of them alone has it. When none of these tells, the copy is one of them or an older build of one: no file says that it is here,
   the watcher fetches nothing over it, and nothing deletes it by that file's bin. The cases: `contract/hf_namesakes.json`.
