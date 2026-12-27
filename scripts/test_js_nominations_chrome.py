@@ -42,6 +42,13 @@ class Fleet:
             for name,state in [("Green","active"),("Amber","expired"),("Grey","revoked")]])
         self.said["POST /api/nominations/brief"] = lambda body: (200,dict(text="Draft "+body["name"]))
 
+    def check(self, state="idle", **more):
+        """The check the caravan keeps, with every field it tells the page (`Checks::page`), those of `more` as they are given."""
+        left = dict(people=1, seconds=45) if state in ("running", "scheduled") else None
+        self.data["check"] = dict(state=state, enabled=False, number=1, done=0, skipped=0, total=None, waiting=False, error=None, answersReady=True,
+                                  offers={}, newCount=0, due=dict(people=0, seconds=0), left=left) | more
+        return self.data["check"]
+
 
 class Person(PageInChrome):
     def __init__(self, chrome, server):
@@ -53,6 +60,10 @@ class Person(PageInChrome):
         self.wait(f"document.querySelector('{selector}')")
         self.chrome.eval(f"document.querySelector('{selector}').scrollIntoView({{block:'center'}})")
         self.chrome.click(selector)
+
+    def turn(self, part):
+        """The opened row to one of its two parts, `results` or `tasks` (#784)."""
+        self.click(f"[data-do=part][data-value={part}]")
 
     def fit(self):
         bad = self.chrome.eval("""[...document.querySelectorAll('.nom,.nom *')].filter(e=>{
@@ -98,7 +109,10 @@ class Person(PageInChrome):
                 self.click('[data-do=open][data-value=code]')
                 self.wait('document.querySelector(".nm-detail")')
                 self.fit()
+                self.turn("tasks")
+                self.fit()
                 self.dialogs()
+                self.turn("results")
                 self.click('.nm-active button')
                 self.wait('document.querySelector(".nm-note")')
                 self.fit()
@@ -112,6 +126,7 @@ class Person(PageInChrome):
         self.window(1440,300)
         self.open("ru")
         self.click("[data-do=open][data-value=code]")
+        self.turn("tasks")
         self.dialogs()
         self.chrome.eval("""document.querySelector('[data-do=people]').click();
             document.querySelector('dialog').close();document.querySelector('[data-do=ask]').click()""")
@@ -145,6 +160,7 @@ class Person(PageInChrome):
         data["nominations"]["front"] = dict(id="front",order=2,source="arena_webdev")
         data["nominations"]["logic"] = dict(id="logic",order=3,hidden=True)
         data["scores"]["logic"] = dict(total=1,scored=["extra"],fresh=0,scores=[],pairs=[])
+        data["tasks"]["extra"] = dict(id="extra",nomination="logic",title="A riddle",text="Who is it?",answer="7",fresh=False,asked=1,solved=1,by=dict(user="Tester"),at=110000)
         data["scores"]["front"] = dict(total=0,scored=[],fresh=0,scores=[],pairs=[])
         source = dict(loading=True,at=110000,numbers={"p0":52.72},ratings={"p0":1371.9})
         data["sources"]["arena_webdev"] = source
@@ -169,6 +185,7 @@ class Person(PageInChrome):
         assert "5 из 5" in text("[data-t-id=code] .nm-lead") and "5 из 5" in text("[data-t-id=p0]")
         assert "Compact" in text("[data-t-id=p0]") and "1.3" in self.chrome.eval("document.querySelector('.nm-stale').title")
         assert "1.4" in text(".nm-detail")
+        self.turn("tasks")
         self.click('[data-do=ask]')
         assert text("#nomTitle") == "Код: попросить агента"
         assert self.chrome.eval("!!document.querySelector('[name=wish]').placeholder")
@@ -181,10 +198,13 @@ class Person(PageInChrome):
         self.wait("document.querySelector('[name=shortName]')")
         self.chrome.key("Escape",27)
         self.click('[data-do=filter][data-value=pairs]')
+        self.turn("results")
         assert "loop −1" in text(".nm-detail") and "поровну" in text(".nm-detail")
         assert "5 из 5" in text(".nm-duo") and "Общих заданий" not in text(".nm-pair")
         self.click('[data-do=open][data-value=all]')
-        assert "Код 6, Логика 1" in text(".nm-detail")
+        self.turn("tasks")
+        said = " ".join(text(".nm-detail").split())
+        assert "Код · 6 1 Output 0" in said and "Логика · 1 1 A riddle" in said, said
         assert self.chrome.eval("[...document.querySelectorAll('.nm-menu [data-do]')].map(b=>b.dataset.do)") == ["hide"]
         print("Retry, scores, versions, folder, pair, empty category, group and summary OK")
 
@@ -195,7 +215,7 @@ class Person(PageInChrome):
         offers["p3"] = dict(reason="logFile",newCount=0)
         offers["p4"] = dict(reason="quietScout",newCount=0)
         fleet.data["answers"]["lock"] = "example"
-        fleet.data["check"]=state=dict(state="idle",enabled=False,offers=offers,answersReady=True,number=0)
+        state = fleet.check(offers=offers)
         calls=[]
         def change(b):
             calls.append(b)
@@ -205,9 +225,9 @@ class Person(PageInChrome):
                 if b["revision"] == 0:
                     fleet.data["revision"] = 1
                     return 409,dict(error="changed")
-                state.update(state="running",number=1,done=1,total=6,participant="p0",nomination="code",task="t1")
+                state.update(state="running",done=1,total=6,participant="p0",nomination="code",task="t1",step=dict(at=2,of=6),left=dict(people=1,seconds=180))
             if b["action"]=="stop":
-                state["state"]="stopped"
+                state.update(state="stopped",left=None)
             return 200, dict(ok=True,number=1)
         self.controller.said.update(fleet.said)
         self.controller.said["POST /api/nominations/check"]=change
@@ -221,7 +241,6 @@ class Person(PageInChrome):
                     self.click("[data-do=check]")
                     self.wait("document.querySelector('dialog[open]')")
                     self.click("[data-do=who][data-value=p0]")
-                    self.click("[data-do=what][data-value=code]")
                     assert self.chrome.eval("document.querySelector('[data-value=p2][data-do=who]').disabled")
                     assert self.chrome.eval("document.querySelector('dialog').innerText.includes('Test GPU')"), (language,width,theme,self.chrome.eval("document.querySelector('dialog').innerText"))
                     for pid in ("p3", "p4"):
@@ -236,7 +255,6 @@ class Person(PageInChrome):
         self.wait("document.querySelector('[data-do=night]').ariaChecked==='true'")
         self.click("[data-do=check]")
         self.click("[data-do=who][data-value=p0]")
-        self.click("[data-do=what][data-value=code]")
         assert "1 участник × 6 заданий" in self.chrome.eval("document.querySelector('.nm-estimate').textContent")
         self.click("[data-do=when][data-value=now]")
         self.chrome.eval("document.querySelector('[data-do=begin]').focus()")
@@ -262,6 +280,7 @@ class Person(PageInChrome):
         self.click("[data-do=open][data-value=code]")
         note = self.chrome.eval("document.querySelector('.nm-progress').innerText")
         assert "Azure 0" in note and "больше нет места" in note, note
+        self.turn("tasks")
         self.click("[data-do=task][data-value=t2]")
         assert self.chrome.eval("!document.querySelector('[data-do=check][data-value=t2]')")
         self.click("[data-do=task][data-value=t1]")
@@ -276,7 +295,7 @@ class Person(PageInChrome):
         fleet = Fleet()
         vault = Vault(fleet)
         owner = Owner(self.chrome,self.controller,vault)
-        fleet.data["check"] = dict(state="idle", enabled=False, offers={"p0":dict(seconds=45)}, answersReady=False)
+        fleet.check(offers={"p0":dict(seconds=45)}, answersReady=False)
         fleet.data["tasks"]["t0"].pop("answer")
         fleet.data["tasks"]["t0"]["rule"] = "A poem"
         self.controller.said.update(fleet.said)
@@ -286,19 +305,19 @@ class Person(PageInChrome):
             return reply
         self.controller.said["POST /api/nominations/answers/make"] = make
         self.open("ru")
-        self.click("[data-do=check]")
+        self.click("[data-do=checkAgain]")
         self.wait("document.querySelector('#nomPassword[open],#nomWindow[open]')")
         assert self.chrome.eval("!!document.querySelector('#nomPassword[open]')"), "a check first asks to set a password"
         for field in ("one","two"):
             owner.type(field,owner.WORDS)
         self.click("#nomPassword [data-do=save]")
         self.wait("document.querySelector('#nomWindow[open] [data-do=who]')")
-        self.click("[data-do=who][data-value=p0]")
-        self.click("[data-do=what][data-value=code]")
+        chosen = self.chrome.eval("[...document.querySelectorAll('#nomWindow [aria-pressed=true]')].map(b=>b.dataset.value)")
+        assert chosen == ["p0","code","night"], f"what was chosen before the password: {chosen}"
         assert self.chrome.eval("!document.querySelector('[data-do=begin]').disabled")
         self.chrome.key("Escape",27)
         self.wait("!document.querySelector('dialog[open]')")
-        print("The first check asks for a password and enables tasks for judges OK")
+        print("The first check asks for a password, keeps what was chosen and enables tasks for judges OK")
 
     def deletion(self):
         fleet = Fleet(2)
@@ -497,6 +516,7 @@ class Owner(Person):
                 self.click(f"{self.BOX} [data-do=unlock]")
                 self.wait("document.querySelector('.nm-answer')")
                 self.fit()
+                self.turn("tasks")
                 self.click("[data-do=task][data-value=t2]")
                 self.click("[data-do=answers]")
                 self.wait("document.querySelectorAll('.nm-question .nm-answer').length===4")
@@ -553,6 +573,7 @@ class Owner(Person):
         self.click("[data-do=answer]")
         self.wait("document.querySelector('.nm-answer')")
         assert "<b>bold</b>" in self.text(".nm-answer") and not self.chrome.eval("!!document.querySelector('.nm-answer b')"), "a text is no markup"
+        self.turn("tasks")
         self.click("[data-do=task][data-value=t2]")
         shut = self.text(".nm-question .nm-note")
         assert shut.count("ответ закрыт") == 4 and shut.count("ответила неверно") == 2, shut
@@ -773,6 +794,7 @@ class Owner(Person):
         self.controller.said["/api/auth/me"]["role"] = "viewer"
         self.open("ru")
         self.mark()
+        self.turn("tasks")
         self.click("[data-do=task][data-value=t2]")
         assert self.text(".nm-question .nm-note").count("ответила неверно") == 6
         assert not self.chrome.eval("!!document.querySelector('[data-do=answer],[data-do=answers],[data-t=nom-answers-refused]')")

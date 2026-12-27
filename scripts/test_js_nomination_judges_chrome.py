@@ -288,16 +288,15 @@ class Umpire(Owner):
         for _ in range(2):
             self.key("Escape", 27)
 
-    def slow(self, op):
-        """The controller thinks over the next press of `op`: (it has the request, let it answer)."""
-        way = f"POST /api/nominations/judges/{op}"
+    def slow(self, way, silent=False):
+        """The controller thinks over its next answer at `way`, and gives none there where it is `silent`: (it has the request, let it answer)."""
         usual, came, go = self.controller.said[way], threading.Event(), threading.Event()
 
-        def thinks(body):
+        def thinks(asked):
             self.controller.said[way] = usual
             came.set()
             go.wait(20)
-            return usual(body)
+            return None if silent else usual(asked) if callable(usual) else usual
 
         self.controller.said[way] = thinks
         return came, go
@@ -441,8 +440,10 @@ class Umpire(Owner):
         court.tell()
         self.visit()
         self.click(".nm-score .nm-active button")
-        self.click(f"main [data-do=task][data-value={court.TASK}]")
         self.look("8-open")
+        self.turn("tasks")
+        self.click(f"main [data-do=task][data-value={court.TASK}]")
+        self.look("8-open-task")
         for action in ("rejudge", "addjudge"):
             self.click(f"[data-do={action}]")
             self.shown()
@@ -457,11 +458,14 @@ class Umpire(Owner):
         self.look("11-one-more")
 
     def closed(self, name, key):
-        """A mark put in the middle of a round, its task and the refusal of an undo, on one screen."""
+        """A mark put in the middle of a round, its task and the refusal of an undo."""
         self.visit()
         self.click(".nm-score .nm-active button")
-        self.click(f"main [data-do=task][data-value={self.court.TASK}]")
         self.look(name)
+        self.turn("tasks")
+        self.click(f"main [data-do=task][data-value={self.court.TASK}]")
+        self.look(f"{name}-task")
+        self.turn("results")
         self.do("undo", home="main")
         self.wait("document.querySelector('#toast.show')")
         self.look(f"{name}-undo", "#toast")
@@ -472,7 +476,7 @@ class Umpire(Owner):
     def hand(self):
         self.language_ = "ru"
         self.window(1440)
-        for walk in (self.choose, self.texts, self.seat, self.late, self.another, self.older, self.by_itself, self.both_at_work, self.in_the_middle, self.names_open, self.once_more, self.look_on):
+        for walk in (self.choose, self.texts, self.seat, self.late, self.behind, self.another, self.older, self.by_itself, self.both_at_work, self.in_the_middle, self.names_open, self.once_more, self.look_on):
             walk()
 
     def choose(self):
@@ -617,7 +621,7 @@ class Umpire(Owner):
             self.do("judge", home="main")
             self.says(agent, home=".nm-seats")
             self.do("seat", agent)
-            came, go = self.slow("give")
+            came, go = self.slow("POST /api/nominations/judges/give")
             self.do("deal")
             if asked:
                 self.window_is(True)
@@ -646,7 +650,7 @@ class Umpire(Owner):
         self.do("seat", home="main")
         self.unlock()
         self.says("Ответ 1 из 10.")
-        came, go = self.slow("score")
+        came, go = self.slow("POST /api/nominations/judges/score")
         self.do("point", 7)
         assert came.wait(20), "no score was sent"
         self.shut_by_force()
@@ -655,6 +659,40 @@ class Umpire(Owner):
         self.says("Я сам 1 из 10", "[data-t=nom-judges]")
         self.expect("a window that was shut stays shut", self.chrome.eval(f"!!document.querySelector('{self.WINDOW}[open]')"), False)
         print("the texts come though their window was shut, and a score brings none back OK")
+
+    def behind(self):
+        """The page reads itself behind the texts, however long that takes. The window takes every press meanwhile, is the same once the page has read itself, and stands where it could not."""
+        court, asks = self.court, f"document.querySelector('{self.WINDOW} [data-do=leave]')"
+        for silent in (False, True):
+            court.begin()
+            self.open("ru")
+            self.row()
+            self.do("judge", home="main")
+            self.says("Green", home=".nm-seats")
+            for name in ("Green", "Amber"):
+                self.do("seat", name)
+            came, go = self.slow("/api/nominations", silent)
+            self.do("deal")
+            self.unlock()
+            self.wait(f"document.querySelector('{self.WINDOW}[open] [name=judgeText]')")
+            assert came.wait(20), "the page does not read itself"
+            self.do("close")
+            self.wait(asks)
+            self.do("stay")
+            self.do("copyText", 1)
+            self.wait("copied.length===1")
+            stood = self.chrome.eval(f"document.querySelector('{self.WINDOW}').innerHTML")
+            go.set()
+            if silent:
+                self.wait("document.querySelector('#toast.show')")
+            else:
+                self.says("Судьи работают, закончили 0 из 2.", "[data-t=nom-judges]")
+            self.expect("the window is as it was", self.chrome.eval(f"document.querySelector('{self.WINDOW}[open]')?.innerHTML") == stood, True)
+            self.do("close")
+            self.wait(asks)
+            self.do("leave")
+            self.gone()
+        print("the window of the texts does not wait for the page OK")
 
     def older(self):
         """The page was read a while ago, and judges were done since. Nothing is taken away by what it showed then."""
@@ -731,27 +769,27 @@ class Umpire(Owner):
         print("the page reads itself while judges are at work OK")
 
     def both_at_work(self):
-        """A check of the models runs beside the judges. Each strip says its own, and no row moves when the work of either ends by itself."""
+        """A check of the models runs beside the judges. Each strip says its own, no row moves when the judges end, and the strip of the check goes with its last answer (#784)."""
         court, looked = self.court, "document.dispatchEvent(new Event('visibilitychange'))"
         court.begin()
         court.given_to("Ada", "Ben")
         court.agents(3, 0)
-        check = court.data["check"] = dict(state="running", number=1, enabled=False, offers={}, participant="amber", nomination="tale", done=1, total=6)
+        check = court.fleet.check("running", participant="amber", nomination="tale", done=1, total=6, step=dict(at=2, of=6), offers={person: dict(seconds=15) for person in PEOPLE})
         try:
             self.open("ru")
-            self.says("Идёт проверка", ".nm-progress")
+            self.says("задание 2 из 6", ".nm-progress")
             self.says("Судьи работают, закончили 0 из 2", "[data-t=nom-judges-summary]")
             top = "document.querySelector('.nm-row').getBoundingClientRect().top + scrollY"
             stood = self.chrome.eval(top)
             court.agents(10, 10)
             self.chrome.eval(looked)
             self.says("Судьи закончили", "[data-t=nom-judges-summary]")
-            self.says("Идёт проверка", ".nm-progress")
+            self.says("задание 2 из 6", ".nm-progress")
             self.expect("the judges end beside a check, and no row moves", self.chrome.eval(top), stood)
-            check.update(state="done", done=6)
+            check.update(state="done", done=6, left=None)
             self.chrome.eval(looked)
-            self.says("6 из 6", ".nm-progress")
-            self.expect("the check ends beside the judges, and no row moves", self.chrome.eval(top), stood)
+            self.wait("!document.querySelector('.nm-progress')")
+            self.says("Судьи закончили", "[data-t=nom-judges-summary]")
         finally:
             del court.data["check"]
         print("a check and the judges at one time OK")
@@ -764,18 +802,23 @@ class Umpire(Owner):
         self.open("ru")
         self.row()
         self.click(".nm-score[data-t-id=birch] .nm-active button")
+        self.turn("tasks")
         self.click(f"main [data-do=task][data-value={court.TASK}]")
         self.do("answers", home="main")
         self.unlock()
-        self.wait("document.querySelectorAll('.nm-answer').length===3")
+        self.wait("document.querySelectorAll('.nm-answer').length===2")
+        self.turn("results")
+        self.wait("document.querySelectorAll('.nm-answer').length===1")
         court.given_to("Ada", "Ben")
         court.agents(3, 0)
         self.chrome.eval("document.dispatchEvent(new Event('visibilitychange'))")
         self.says("Судьи работают, закончили 0 из 2.", "[data-t=nom-judges]")
         self.says(shut, "[data-t=nom-mark-detail]")
         asked = lambda: self.chrome.eval("[document.querySelectorAll('.nm-answer').length, document.querySelectorAll('main [data-do=answer], main [data-do=answers]').length]")
-        self.expect("no text and no button", asked(), [0, 0])
-        self.expect("the words stand once under the mark and once under the task", self.chrome.eval(f"document.querySelector('main').innerText.split({json.dumps(shut)}).length - 1"), 2)
+        for part, where in (("tasks", "the task"), ("results", "the mark")):
+            self.turn(part)
+            self.expect(f"no text and no button under {where}", asked(), [0, 0])
+            self.expect(f"the words stand once under {where}", self.chrome.eval(f"document.querySelector('main').innerText.split({json.dumps(shut)}).length - 1"), 1)
         self.do("undo", home="main")
         self.says("Номинацию «Tales» сейчас оценивают судьи, отменить нельзя. Отзовите их ключи, тогда можно.", "#toast")
         court.agents(10, 10)

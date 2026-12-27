@@ -436,8 +436,8 @@ fn checks_choose_only_matching_group_members_and_unanswered_tasks() {
     let plan = Plan::of(&book, &book, &builds, &[], None, &|_, _| true);
     assert_eq!(plan.offers["r"]["reason"], "group");
     assert_eq!(plan.offers["s"]["reason"], "variant");
-    assert_eq!(plan.offers["p"]["seconds"], 12.0);
-    assert_eq!(plan.offers["q"]["seconds"], 45.0);
+    assert_eq!(plan.offers["p"]["seconds"], 15.0, "its answer and the pause after it");
+    assert_eq!(plan.offers["q"]["seconds"], 45.0, "nobody timed it: the pause is in the number");
     assert_eq!(plan.fresh().len(), 3);
     assert_eq!(plan.fresh()[0], json!(["p", "b", "x"]));
     let start = json!({"participants":["p"],"nominations":["code"]});
@@ -841,9 +841,9 @@ fn checks_tell_no_time_of_an_answer_whose_judges_are_not_done() {
     let waits = json!({"mark":"pending","seconds":20});
     let scored = json!({"mark":"pending","seconds":20,"said":[{"agent":"Ada","model":"Star","score":9,"round":1}]});
     for (marks, seconds, estimated) in [
-        (json!({"a":{"mark":"yes","seconds":4},"b":waits}), 4.0, false),
+        (json!({"a":{"mark":"yes","seconds":4},"b":waits}), 7.0, false),
         (json!({"b":waits}), 45.0, true),
-        (json!({"a":{"mark":"yes","seconds":4},"b":scored}), 12.0, false),
+        (json!({"a":{"mark":"yes","seconds":4},"b":scored}), 15.0, false),
     ] {
         book["results"]["p"] = marks;
         let seen = Judging::of(&app).seen(book.clone(), false, 0);

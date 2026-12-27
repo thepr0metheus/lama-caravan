@@ -1,17 +1,27 @@
 // Keep server order and scores. Only the set of visible participants changes here.
 export class NominationList {
-  constructor(data, mode) {
+  /** `open` is the task that is open on the page, none where there is no such one, and `before` the list the page was drawn with last. */
+  constructor(data, mode, open, before) {
     this.data = data;
     this.mode = mode;
     this.people = Object.values(data.participants).filter(p => !p.hidden && this.includes(p));
     this.ids = new Set(this.people.map(p => p.id));
     this.checked = new Set((data.scores.all?.scores || []).filter(s => s.asked > 0).map(s => s.participant));
-    const ordered = Object.values(data.nominations).sort((a, b) => a.order - b.order);
-    this.hidden = ordered.filter(n => n.hidden);
-    const visible = ordered.filter(n => !n.hidden);
+    // Whoever of these has an answer that is checked, and of them those that gave it on another version of their engine.
+    const tried = (data.scores.all?.scores || Object.values(data.scores).flatMap(row => row.scores)).filter(s => s.asked && this.ids.has(s.participant));
+    const named = scores => [...new Set(scores.map(s => s.participant))];
+    this.tried = named(tried);
+    this.stale = named(tried.filter(s => s.stale));
+    this.ordered = Object.values(data.nominations).sort((a, b) => a.order - b.order);
+    this.hidden = this.ordered.filter(n => n.hidden);
+    const visible = this.ordered.filter(n => !n.hidden);
     this.rows = visible.map(n => this.row(n.id)).filter(r =>
       !["repeat", "pairs"].includes(mode) || r.total + r.fresh);
     this.omitted = visible.length - this.rows.length;
+    // Somebody reads the open task: the tasks stand as they did when it was opened (id → place), until it is shut or taken off.
+    const reads = open && data.tasks[open];
+    this.stood = !reads || reads.removed ? null
+      : before.stood ?? new Map(this.all().flatMap(({ tasks }) => tasks).map((task, i) => [task.id, i]));
   }
 
   includes(p) {
@@ -56,6 +66,15 @@ export class NominationList {
   tasks(id) {
     return Object.values(this.data.tasks).filter(task => task.nomination === id);
   }
+
+  /** The tasks of category `id` that stand, the new ones first. While one is open each keeps the place it `stood` at, and whatever has come since goes after them all. */
+  live(id) {
+    const { stood } = this, place = task => stood ? stood.get(task.id) ?? stood.size : Number(!task.fresh);
+    return this.tasks(id).filter(task => !task.removed).sort((a, b) => place(a) - place(b));
+  }
+
+  /** The same by category, for the overall row: of every one that has any, a hidden one too, for so the controller counts the overall scores (`Scores::page`). */
+  all() { return this.ordered.map(n => ({ n, tasks:this.live(n.id) })).filter(({ tasks }) => tasks.length); }
 
   isEasy(q) { return !q.removed && q.asked >= 5 && q.asked === q.solved; }
   easy(id) { return this.tasks(id).filter(q => this.isEasy(q)); }

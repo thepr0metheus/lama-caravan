@@ -13,6 +13,8 @@ export class NominationsPage {
     this.root = doc.getElementById("nominations");
     this.mode = "all";
     this.task = this.mark = this.open = "";
+    /** Which part of the open row is on the page: `results` or `tasks`. A press sets it, and the page that draws itself leaves it as it is. */
+    this.part = "results";
     this.engines = [];
     this.serial = 0;
     this.editor = new NominationWindow(this);
@@ -22,7 +24,8 @@ export class NominationsPage {
 
   async start() {
     this.root.addEventListener("click", e => {
-      const button = e.target.closest("[data-do]");
+      // The words of a head that have a hint lie over the button that opens the row.
+      const button = e.target.closest("[data-do]") ?? e.target.closest(".nm-head")?.querySelector("[data-do=open]");
       if (button) this.press(button.dataset.do, button.dataset.value);
     });
     this.doc.addEventListener("click", event => {
@@ -138,49 +141,111 @@ export class NominationsPage {
   async press(action,value) {
     if (["answer","answers"].includes(action)) return this.answers.show(value);
     if (action === "whichModels") return this.unidentified.toggle();
-    if (!["filter","open","task","mark","dismiss"].includes(action)) {
+    if (!["filter","open","tasks","part","task","mark","dismiss"].includes(action)) {
       const menu = this.root.querySelector(".nm-menu[open]");
       if (menu) {
         menu.open = false;
         menu.querySelector("summary").focus({preventScroll:true});
       }
       if (!this.admin) return;
-      const starts = action === "check" || (action === "night" && !this.data.check.enabled);
+      const choice = this.rows.check.choice(action,value);
+      const starts = choice || (action === "night" && !this.data.check.enabled);
       if (starts && this.data.answers && !await this.answers.password.ready()) return;
-      this.editor.open(action,value);
+      this.editor.open(action,value,choice);
       return;
     }
-    if (action === "filter") this.mode = value;
-    if (action === "open") this.open = this.open === value ? "" : value;
+    if (action === "filter") {
+      this.mode = value;
+      this.task = this.mark = "";
+    }
+    if (action === "open" || action === "tasks") this.unfold(value,action === "tasks");
+    if (action === "part") this.part = value;
     if (action === "task") this.task = this.task === value ? "" : value;
     if (action === "mark" || action === "dismiss") this.mark = this.mark === value ? "" : value;
-    if (action === "open" || action === "filter") this.task = this.mark = "";
-    this.paint();
+    this.paint({ do:action === "tasks" ? "open" : action, value });
+    if (action === "tasks") this.reveal();
   }
 
-  paint() {
+  /** Opens row `id`, or shuts it at a second press on its head. The number of its tasks (`tasks`) opens it on them and shuts nothing: in an open row it changes the part alone. */
+  unfold(id, tasks) {
+    const again = this.open === id;
+    this.part = tasks || !this.rows.list.row(id).tested.length ? "tasks" : "results";
+    this.open = again && !tasks ? "" : id;
+    if (!again || !tasks) this.task = this.mark = "";
+  }
+
+  /** The button on the page that does `do` with `value`, none where there is no such one now. */
+  control(key) { return this.root.querySelector(`[data-do="${key.do}"][data-value="${CSS.escape(key.value)}"]`); }
+
+  /** What stands on the page with that button: the task, the participant's line, or the button itself. */
+  line(key) {
+    const one = this.control(key);
+    return one?.closest(".nm-question,.nm-score,.nm-duo") ?? one;
+  }
+
+  /** How much of the top of the screen the bar of the site lies over. */
+  get covered() {
+    const bar = this.doc.querySelector(".topbar");
+    return getComputedStyle(bar).position === "sticky" ? bar.offsetHeight : 0;
+  }
+
+  /** How much is left blank over the rows, see `paint`. */
+  get blank() { return parseFloat(this.root.style.paddingTop) || 0; }
+
+  /** What keeps its place on the screen while the page draws itself: the first of these that is there afterwards. The open task, or the participant whose answer is open, while that is seen;
+   *  then the head of the open row, else of the first row that is seen where the page is scrolled or has something blank over them. */
+  held() {
+    const tasks = this.part === "tasks", read = tasks ? { do:"task", value:this.task } : { do:"mark", value:this.mark }, line = this.line(read);
+    // A task holds its text, and an answer stands under the line of its participant.
+    const box = (tasks ? line : line?.nextElementSibling)?.getBoundingClientRect();
+    const seen = !this.open && (window.scrollY || this.blank) ? [...this.root.querySelectorAll(".nm-row")].find(row => row.getBoundingClientRect().bottom > 0) : null;
+    const head = { do:"open", value:seen?.dataset.tId ?? this.open };
+    return box && box.bottom > this.covered && box.top < window.innerHeight ? [read,head] : [head];
+  }
+
+  /** Where the line of `key` is to stand on the screen, none where it is not there. A browser goes by whole points, so what was held stands a part of one beside its place. It is taken for
+   *  standing right there: ten readings would carry it off by a few points otherwise. */
+  place(key) {
+    const top = this.line(key)?.getBoundingClientRect().top, { kept } = this;
+    return kept?.do === key.do && kept.value === key.value && Math.abs(kept.at - top) < 1 ? kept.at : top;
+  }
+
+  /** The beginning of the open row is on the screen: its first task, or the first of its scores. Where that has no room under the row, the head of the row goes up to the bar of the site. */
+  reveal() {
+    const { top } = this.control({ do:"open", value:this.open }).closest(".nm-head").getBoundingClientRect(), under = this.covered;
+    const first = this.root.querySelector(".nm-question,.nm-score:not(.nm-label),.nm-site") ?? this.root.querySelector(".nm-detail");
+    if (top < under || first.getBoundingClientRect().bottom > window.innerHeight) window.scrollBy(0,top - under);
+  }
+
+  /** Draws the page anew. The button `pressed` stays where it was on the screen, whatever has shut over it. Nobody has pressed any where the page draws itself: then it is what is `held`. */
+  paint(pressed) {
     if (!this.data) return;
     const focus = this.doc.activeElement;
     const key = this.root.contains(focus) ? { ...focus.dataset } : null;
-    const top = window.scrollY;
+    const top = window.scrollY, { blank } = this;
+    const were = (pressed ? [pressed] : this.held()).map(one => ({ ...one, at:this.place(one) })).filter(one => one.at !== undefined);
     const menu = this.root.querySelector(".nm-menu[open]")?.closest(".nm-row")?.dataset.tId;
     const onMenu = focus?.matches(".nm-menu summary");
     this.rows = new NominationRows(this);
     this.observer.disconnect();
     this.root.innerHTML = this.rows.html();
+    this.root.style.paddingTop = "";
     for (const strip of this.root.querySelectorAll(".nm-compact")) this.observer.observe(strip);
     const more = this.root.querySelector(".nm-menu");
     if (more && menu === this.open) more.open = true;
     if (onMenu && more) more.querySelector("summary").focus({ preventScroll:true });
     else if (key) this.focus(key.do,key.value);
-    window.scrollTo(0,top);
+    this.kept = were.find(one => this.line(one));
+    const to = this.kept ? window.scrollY + this.line(this.kept).getBoundingClientRect().top - this.kept.at : top;
+    // Nothing can be scrolled over the top of the page: what has gone from there is left blank, until the page is scrolled. A press leaves no more of it than there was.
+    if (to < 0) this.root.style.paddingTop = `${pressed ? Math.min(blank, -to) : -to}px`;
+    window.scrollTo(0,to);
   }
 
   focus(action, value) {
-    const buttons = [...this.root.querySelectorAll("[data-do]")];
-    const one = buttons.find(b => b.dataset.do === action && b.dataset.value === value);
+    const one = this.control({ do:action, value });
     const summary = one?.closest(".nm-menu:not([open])")?.querySelector("summary");
-    (summary || one || this.root.querySelector('[aria-expanded="true"]') || buttons[0])?.focus({ preventScroll:true });
+    (summary || one || this.root.querySelector('[aria-expanded="true"]') || this.root.querySelector("[data-do]"))?.focus({ preventScroll:true });
   }
 }
 

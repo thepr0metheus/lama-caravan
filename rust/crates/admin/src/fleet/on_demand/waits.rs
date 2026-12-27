@@ -25,6 +25,14 @@ pub(super) struct Line<'a> {
     pub(super) now: f64,
 }
 
+impl CellView {
+    /// How long its last start took, from the launch to the first healthy answer; none where that run was not measured as the assembly stands.
+    pub(crate) fn start_seconds(&self) -> Option<f64> {
+        let measured = self.last_run.get("state").and_then(Value::as_str) == Some("measured");
+        self.last_run.get("healthSeconds").and_then(Value::as_f64).filter(|_| measured)
+    }
+}
+
 impl Line<'_> {
     /// Why the assembly failed to start, or why its requests wait, as a reason and its figures: `silent` (its `machine` does not report
     /// `since` a moment, issue #761: they are refused, whatever is known of it), `failed` (its words; `stopped` where a person stopped it as
@@ -57,8 +65,7 @@ impl Line<'_> {
             }
             return said;
         }
-        let measured = cell.last_run.get("state").and_then(Value::as_str) == Some("measured");
-        let took = cell.last_run.get("healthSeconds").cloned().filter(|_| measured);
+        let took = cell.start_seconds();
         for (card, lane) in &swap.lanes {
             match &lane.phase {
                 SwapPhase::Starting { to, since, .. } if to == &cell.cell => {
@@ -86,7 +93,7 @@ impl Line<'_> {
 
     /// Why an assembly off the card waits for its place. On a card with residents the oldest waiting request goes first of those that can
     /// have the card, by the same weighing as the pass (`place.rs`).
-    fn card_reason(&self, cell: &CellView, took: Option<Value>) -> Value {
+    fn card_reason(&self, cell: &CellView, took: Option<f64>) -> Value {
         let (view, swap) = (self.view, self.swap);
         let card = match Course::of(view, swap, cell) {
             Course::Refused(words) => return json!({"reason": "failed", "error": words}),

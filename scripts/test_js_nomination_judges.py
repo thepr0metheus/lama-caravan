@@ -67,6 +67,16 @@ const dealt = async (of) => { const made = page({ deals: DEALS }); let body = ""
   const part = new NominationJury({ page: made, words: made.rows.words, id: "tale", action: "judge", button: (...args) => made.rows.button(...args), field: () => ({ value: "", addEventListener() {} }),
     box: { contains: () => false, querySelector: () => ({ focus() {} }), querySelectorAll: () => [] }, show: (title, html) => { body = html; }, post: async () => ({ ok: true, of, texts: [{ name: "Ada", text: "a" }] }) });
   part.show(); part.seats.set("Ada", 1); await part.deal(); return strip(body).match(/The key .*? answers?\./)[0]; };
+/** The window right after «Make the texts» where the caravan gives `texts`: whether it takes a press, and what was done by then, while the page behind it still reads itself and once that is
+ *  over (`revision`, none where the caravan did not answer). `shut`: the window was shut by then. */
+const meanwhile = async (texts, revision, shut) => { const made = page({ deals: DEALS }), did = []; let read;
+  made.load = () => new Promise((done) => { did.push("reads"); read = done; }); made.answers.password = { ready: async () => true, open: (give) => give("made up") };
+  const box = { contains: () => false, querySelector: () => ({ focus() {} }), querySelectorAll: () => [] };
+  const editor = Object.assign(Object.create(NominationWindow.prototype), { page: made, id: "tale", action: "judge", box, field: () => ({ value: "", addEventListener() {} }),
+    post: async () => ({ ok: true, of: 4, texts }), show: () => { did.push("texts"); }, turn: (action) => { did.push(action); } });
+  const part = editor.part = new NominationJury(editor); part.show(); did.length = 0;
+  const deal = editor.attempt(() => part.press("deal")), told = () => [editor.busy ? "busy" : "free", ...did.toSorted()];
+  for (let turn = 0; turn < 50; turn++) await null; const before = told(); if (shut) editor.part = null; read(revision); await deal; return [before, told()]; };
 /** The page in the middle of a round over the task `t1`, with the texts it keeps: both of amber's and none of birch's. `marks` are put meanwhile: {participant: {task: mark}}. */
 const amid = (marks = {}) => { const made = page({ waiting: 2, round: round() }), { data } = made;
   Object.assign(data.answers, { kept: { amber: ["t1", "t2"] }, texts: 2 }); data.judging.closed = ["t1"];
@@ -175,6 +185,9 @@ PINS = [
     ("dealt", "", "[await dealt(6), await dealt(8), await dealt(1)]",
      json.dumps([f"The key in the text opens only {n}." for n in ("6 answers", "8 answers", "1 answer")]),
      "the texts name so many answers as were dealt: more of them may have come since the window was opened"),
+    ("behind", "const text = [{ name: 'Ada', text: 'a' }];", "[await meanwhile(text, 2), await meanwhile(text), await meanwhile([], 2), await meanwhile([], 2, true)]",
+     '[[["free", "reads", "texts"], ["free", "reads", "texts"]], [["free", "reads", "texts"], ["free", "reads", "texts"]], [["busy", "reads"], ["free", "reads", "seat"]], [["busy", "reads"], ["free", "reads"]]]',
+     "a window with the texts takes a press while the page behind it reads itself, and stands whatever comes of that: only the owner's own seat waits for the page, and it comes into no window that is shut"),
     ("closed_mark", """const made = amid({ amber: { t1: "timeout", t2: "timeout" }, birch: { t1: "no", t2: "no" } }), one = (person, task) => { made.mark = `${person}/${task}`;
           const said = made.rows.mark({ scored: ["t1", "t2"] }, made.data.participants[person]); return [strip(said).split(" · ").slice(1).join(" · "), presses(said)]; };""",
      "[one('amber', 't1'), one('birch', 't1'), one('amber', 't2'), one('birch', 't2')]",
@@ -228,7 +241,7 @@ PINS = [
      "the button that checks the models and the question how an answer is checked have words of their own"),
     ("never_asked", """const { rows, data } = checking({ offers: { amber: { cell: "a", seconds: 1 }, birch: { cell: "b", seconds: 1 } } });
         data.scores.all.scores = [{ participant: "amber", asked: 0, waiting: 2, state: "wait" }, { participant: "birch", asked: 0, waiting: 0, state: "none" }];
-        rows.check.show({ show() {}, box: { querySelectorAll: () => [], querySelector: () => ({}) } }, "");""",
+        rows.check.show({ show() {}, box: { querySelectorAll: () => [], querySelector: () => ({}) } }, {});""",
      "rows.check.picks.new", '["birch"]', "a participant whose answers wait for judges was asked: the check of the models does not offer it among those nobody asked"),
     ("people", """const { data, rows } = page(undefined), people = new NominationPeople({ page: { data }, rows, words: rows.words, button: (...args) => rows.button(...args) });
         data.participants.cedar = { ...data.participants.birch, id: "cedar" };

@@ -88,7 +88,8 @@ export class NominationWindow {
     }
   }
 
-  open(action,id) {
+  /** The window of the button `action` with `id`. `choice` is what is chosen in the one that starts a check (`NominationCheck.choice`), none for any other. */
+  open(action,id,choice = null) {
     if (this.busy) return;
     this.action = action;
     this.id = id;
@@ -102,9 +103,9 @@ export class NominationWindow {
       const body = action === "night" ? {action,enabled:!data.check.enabled} : {action:"stop",number:Number(id)};
       return this.attempt(() => this.checkCommand(body));
     }
-    if (action === "check") {
+    if (choice) {
       this.part = this.rows.check;
-      return this.part.show(this,id);
+      return this.part.show(this,choice);
     }
     // The participants are drawn at once, of what the page has already. The parts of the judges ask for something first.
     if (action === "people") return this.turn(action);
@@ -143,8 +144,8 @@ export class NominationWindow {
         if (body.action === "stop" && ["done","failed","stopped","restarted"].includes(state)) return;
         if (body.action === "start") {
           this.part = this.rows.check;
-          if (this.part.active || (this.id && !this.part.eligible(this.page.data.tasks[this.id]))) this.box.close();
-          else this.part.show(this,this.id,body);
+          if (this.part.active || (body.task && !this.part.eligible(this.page.data.tasks[body.task]))) this.box.close();
+          else this.part.show(this,body);
         }
       }
       throw e;
@@ -161,10 +162,21 @@ export class NominationWindow {
     if (action === "undo") await this.edit.send("undo",{change:Number(id)});
     if (action === "finish") await this.post("judges/finish",{nomination:id});
     if (action === "revoke") await this.post("judges/revoke",{nomination:id,done:this.told});
-    if (action === "show") this.page.open = id;
+    if (action === "show" && this.page.open !== id) this.page.unfold(id);
     if (["erase","hide"].includes(action) && this.page.open === id) this.page.open = "";
     await this.page.load();
+    if (action === "show") this.arrive();
     this.box.close();
+  }
+
+  /** The row that was just opened here comes on the screen and has the keyboard: at once, or as soon as the window is gone from over it. One this view leaves out, or the page could not
+   *  read, is not looked for. */
+  arrive() {
+    const row = { do:"open", value:this.page.open };
+    if (!this.page.control(row)) return;
+    [this.action,this.id] = [row.do,row.value];
+    this.page.reveal();
+    this.page.focus(this.action,this.id);
   }
 
   show(title,body) {
@@ -296,8 +308,10 @@ export class NominationWindow {
     if (this.added.length) tasks.add = this.added;
     if (this.removed.size) tasks.remove = [...this.removed];
     this.page.open = await this.edit.save(values,tasks);
-    if (this.action === "create") this.page.mode = "all";
+    // Nobody has solved a category that was just made: its row opens on the tasks.
+    if (this.action === "create") Object.assign(this.page,{mode:"all",part:"tasks"});
     await this.page.load();
+    if (this.action === "create") this.arrive();
     this.box.close();
   }
 

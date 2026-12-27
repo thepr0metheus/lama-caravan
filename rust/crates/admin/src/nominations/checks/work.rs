@@ -304,8 +304,7 @@ impl Checks {
         if matches!(answer, Err("yield")) {
             return Err("retry");
         }
-        // The switch's word of readiness lives for three seconds.
-        clock.sleep(std::time::Duration::from_secs(3));
+        clock.sleep(Self::PAUSE);
         if !ready() {
             return Err("retry");
         }

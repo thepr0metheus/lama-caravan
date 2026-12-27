@@ -1,5 +1,5 @@
 //! Only identifiers cross a scheduling boundary. Look up both the task and the build again at dispatch.
-use super::{Answers, App, Book, Builds, Change, GroupView, Variant};
+use super::{Answers, App, Book, Builds, Change, Checks, GroupView, Variant};
 use rules::AppError;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -13,6 +13,9 @@ pub(crate) struct Plan {
 }
 
 impl Plan {
+    /// Seconds for a task of a participant nobody has timed, the pause after its answer included.
+    const UNTIMED: f64 = 45.0;
+
     pub fn snapshot(app: &App) -> Result<(Value, Self), AppError> {
         let book = Book::read(&app.nominations)?;
         Ok((book["revision"].clone(), Self::page(app, &book, &book, &Builds::snapshot(app))))
@@ -63,7 +66,7 @@ impl Plan {
                     n += 1;
                 }
             }
-            offer["seconds"] = json!(if n == 0 { 45.0 } else { seconds / f64::from(n) });
+            offer["seconds"] = json!(if n == 0 { Self::UNTIMED } else { seconds / f64::from(n) + Checks::PAUSE.as_secs_f64() });
             offer["estimated"] = json!(n == 0);
             let mut left = Vec::new();
             if offer["reason"].is_null() {
@@ -92,8 +95,11 @@ impl Plan {
 
     fn details(offer: &mut Value, groups: &[GroupView], refused: &Value) {
         if let Some(cell) = offer["cell"].as_str()
-            && let Some(group) = groups.iter().find(|g| g.cell(cell).is_some())
+            && let Some((group, build)) = groups.iter().find_map(|g| Some((g, g.cell(cell)?)))
         {
+            if let Some(seconds) = build.start_seconds() {
+                offer["startSeconds"] = json!(seconds);
+            }
             offer["cards"] =
                 json!(group.rooms.iter().filter(|r| group.group.cards.contains(&r.card)).map(|r| &r.name).collect::<Vec<_>>());
             if !group.group.on {
@@ -103,6 +109,46 @@ impl Plan {
         if !refused.is_null() {
             offer["refused"] = refused.clone();
         }
+    }
+
+    /// How many participants stand in `parts` and how long they take, in whole seconds: each its tasks, and the start of its model unless it is `at_work` already.
+    /// The window of the page adds up its choice from the same numbers of the offers.
+    fn time<'a>(&self, parts: impl Iterator<Item = (&'a str, usize, bool)>) -> Value {
+        let (mut people, mut seconds) = (0, 0.0);
+        for (id, tasks, at_work) in parts {
+            // absent-ok: nobody has measured this start, or the one at work cannot be asked any more and its tasks are to be passed over.
+            let said = |key: &str| self.offers[id][key].as_f64().unwrap_or_default();
+            people += 1;
+            seconds += said("seconds") * tasks as f64 + if at_work { 0.0 } else { said("startSeconds") };
+        }
+        json!({"people": people, "seconds": seconds.round() as u64})
+    }
+
+    /// What the next nightly check has to ask.
+    pub fn due(&self) -> Value {
+        self.time(self.missing.iter().map(|(id, tasks)| (id.as_str(), tasks.len(), false)))
+    }
+
+    /// What the check `run` has still to ask; null where it asks nothing more. A task that was taken off since is to be passed over, and so is whoever was
+    /// hidden or switched off: neither is counted, as in `due`. A nightly one that broke off in the morning keeps no queue, and asks what is new by then.
+    pub fn left(&self, run: &Value) -> Value {
+        let running = run["state"] == "running";
+        if !running && run["state"] != "scheduled" {
+            return Value::Null;
+        }
+        let Some(queue) = run["queue"].as_array() else { return self.due() };
+        let at = Checks::position(run);
+        let asked = at.checked_sub(1).filter(|_| running).and_then(|before| queue.get(before)).map(|item| &item[0]);
+        let rest = queue.get(at..).unwrap_or(&[]); // absent-ok: every item of the queue is behind.
+        let people = rest.chunk_by(|a, b| a[0] == b[0]).enumerate();
+        self.time(people.filter_map(|(i, items)| {
+            let person = &items.first()?[0];
+            let (id, at_work) = (person.as_str()?, i == 0 && asked == Some(person));
+            let offer = &self.offers[id];
+            let tasks = items.iter().filter(|item| self.tasks.iter().any(|task| item[1] == *task)).count();
+            let goes = tasks > 0 && (at_work || offer["cell"].is_string() && offer["reason"].is_null());
+            goes.then_some((id, tasks, at_work))
+        }))
     }
 
     pub fn fresh(&self) -> Vec<Value> {

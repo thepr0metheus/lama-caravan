@@ -1451,6 +1451,7 @@ themselves.
 - `nom-answer-text`
 - `nom-answers-refused`
 - `nom-best`
+- `nom-check-person`
 - `nom-detail`
 - `nom-judges`
 - `nom-judges-refused`

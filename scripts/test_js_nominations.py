@@ -126,19 +126,18 @@ const {t} = await import("./static/js/i18n.js");
   assert.equal(a.opened.size,0);
 }
 {
-  const data = {participants:{p:{id:"p"}},nominations:{},check:{state:"done",done:9,total:11,skipped:2,offers:{p:{missed:{model:2}}}}};
+  // What the bar says in each state of a check: test_js_nomination_check.py.
+  const data = {participants:{p:{id:"p"}},nominations:{},check:{state:"failed",done:9,total:11,skipped:2,offers:{p:{missed:{model:2}}}}};
   const check = new NominationCheck({data,page:{admin:false},words:{person:()=>"Elm"}});
   assert.equal(check.minutes(190*60),"3 h 10 min");
+  assert.equal(check.minutes(180.0000001),"3 min","a tail of the sum is not a minute");
   assert.match(t("nomEstimate",{n:1,k:1,time:"3 min"}),/^1 participant × 1 task,/);
-  assert.match(check.bar(), /9 of 11/);
-  assert.match(check.bar(), /Elm.*2/);
   assert.match(check.reasonsFor("p").join(" "), /2 tasks/);
-  Object.assign(data.check,{state:"running",waiting:true});
-  assert.match(check.bar(), /Waiting for the card/);
-  for (const error of ["hand","changed","over","book","worker"]) {
-    Object.assign(data.check,{state:"failed",error});
-    assert.equal(check.bar().split("Check interrupted by an error").length,3);
-  }
+  const told = new Set(["hand","changed","over","book","worker"].map(error => {
+    data.check.error = error;
+    return check.bar();
+  }));
+  assert.equal(told.size,5,"each error has words of its own");
   const completed={post:async()=>{throw {status:409}},page:{data,load:async()=>{}},box:{close(){}}};
   await NominationWindow.prototype.checkCommand.call(completed,{action:"stop"});
 }

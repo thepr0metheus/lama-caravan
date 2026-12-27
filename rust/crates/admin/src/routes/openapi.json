@@ -19467,7 +19467,7 @@
                     },
                     "check": {
                       "type": "object",
-                      "description": "Check progress without answers or queue. Offers by participant give the matching build, card names, mean seconds per task, estimated (45 s fallback), number of missing marks and any refusal reason.",
+                      "description": "Check progress without answers or queue. The controller counts all the times here; the page adds nothing of its own.",
                       "properties": {
                         "state": {
                           "type": "string",
@@ -19499,16 +19499,67 @@
                           "type": "integer",
                           "description": "Tasks passed over without a new mark in this run."
                         },
+                        "step": {
+                          "type": "object",
+                          "description": "The place of the current task among those its participant gets of that nomination in this run. Absent where no task is current.",
+                          "properties": {
+                            "at": {
+                              "type": "integer"
+                            },
+                            "of": {
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "left": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "description": "What this run still has to ask, by its own queue: participants and whole seconds. Null unless the state is running or scheduled.",
+                          "properties": {
+                            "people": {
+                              "type": "integer"
+                            },
+                            "seconds": {
+                              "type": "integer"
+                            }
+                          }
+                        },
                         "newCount": {
                           "type": "integer",
                           "description": "Total remaining work for the next daily check, counted separately for each participant."
                         },
+                        "due": {
+                          "type": "object",
+                          "description": "Whom the next daily check has to ask, and for how long: participants and whole seconds.",
+                          "properties": {
+                            "people": {
+                              "type": "integer"
+                            },
+                            "seconds": {
+                              "type": "integer"
+                            }
+                          }
+                        },
                         "offers": {
                           "type": "object",
-                          "description": "Availability and expected duration by participant. A refusal to keep a text leaves its mark in place.",
+                          "description": "Availability and expected duration by participant: the matching build, card names, the times below, number of missing marks and any refusal reason. A refusal to keep a text leaves its mark in place.",
                           "additionalProperties": {
                             "type": "object",
                             "properties": {
+                              "seconds": {
+                                "type": "number",
+                                "description": "One task: the mean time of this participant's answers and the pause after an answer."
+                              },
+                              "estimated": {
+                                "type": "boolean",
+                                "description": "Nobody has timed this participant: a task is taken for 45 s, the pause included."
+                              },
+                              "startSeconds": {
+                                "type": "number",
+                                "description": "How long the last start of its build took, added once per participant. Absent where that start was not measured as the build stands."
+                              },
                               "reason": {
                                 "type": "string",
                                 "description": "Why the participant is unavailable. logFile means the engine writes a separate file. quietScout means the machine has not reported support for a quiet check.",

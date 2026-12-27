@@ -359,7 +359,7 @@ fn a_plan_tells_no_time_of_an_answer_before_the_names_are_open() {
     }
     assert_eq!(time(), unknown, "done");
     assert_eq!(names(&s).0, 200);
-    assert_eq!(time(), (json!(20.5), json!(false)));
+    assert_eq!(time(), (json!(23.5), json!(false)), "the answer and the pause of the check after it");
 }
 
 /// What a check still has to ask goes by the book of the file: an answer with scores is not asked again, though a round anew has closed them and its text is of

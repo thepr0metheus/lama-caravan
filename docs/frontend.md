@@ -6381,7 +6381,7 @@ before. Pinned by `test_js_river_frogs.py`: only what can break unseen; how they
 
 ## Model nominations on /benchmarks (#777)
 
-`nominations-page.js` reads `/api/nominations` and keeps the current filter, expanded row, scroll position and focus.
+`nominations-page.js` reads `/api/nominations` and keeps the current filter, the opened row, which of its two parts is open, the opened task and the focus.
 While any source reports `loading` or a check runs, the page retries every 2.5 seconds even after an unsuccessful request,
 every 15 seconds while judges are at work (#779), and every 30 seconds while a check is still to come (#778).
 It also reads itself once at the time the controller asks again for a model nobody knows yet (`unidentified.again`, #783).
@@ -6389,6 +6389,41 @@ While a source has the error `read_failed`, the page reads itself ten minutes an
 the controller leaves such a source alone for ten minutes. Each source has a time of its own. A reading for another reason does not put it off.
 The page has one timer, `later()`, set for whichever comes first. A hidden tab has none, and reads at once when it is looked at again.
 All but the first wait while a window stands over the page, and none of them draws where nothing has changed.
+
+**An opened row (#784).** The head of a row holds two buttons and is none itself. `data-do="open"` has the name of the category and lies over the whole head
+(its `::after`). The number of the tasks (`data-do="tasks"`) lies over that one. A press on the row opens «Results by participant», or «Tasks» where nobody was
+tested. The number opens «Tasks» in a shut row and in an open one, and shuts nothing. A row without tasks has no parts. The state is `NominationsPage.part`,
+and `unfold` sets it. The window opens a row by the same rule: a hidden category that is shown again, and one that was just made, which opens on its tasks.
+Such a row comes on the screen and gets the keyboard (`NominationWindow.arrive`).
+
+| Place in the row | What stands there |
+|---|---|
+| Over the two buttons | The meaning, the threshold, the judges' panel, and the last change when it was of the category itself |
+| «Results by participant» | The table, whom nobody has asked, the outside sites, and the last change of marks, scores or answers |
+| «Tasks» | The list, the removed ones, «Ask an agent…» and «+ Task», and the last change of the tasks |
+
+The last change is said in one line (`NominationRows.history`). An undo stands where the change it took back stood and names that change with its own numbers: «Results
+undone · {name} · tasks 4», and after «Restore» «Results restored · …». `undone` finds the change by the chain of undos. The caravan keeps the last 200 changes, so an
+older one is «Earlier change undone». A new kind of change needs its own words in `kinds`.
+
+The overall row lists every category's tasks under its name, numbered in each (`NominationList.all`): the tasks the controller counts its scores by, those of a
+hidden category and of one for judges too. Nothing is added or taken off there: a task goes in its own category, where the list of the removed is.
+
+What is pressed stays in its place on the screen, whatever shuts above it: `paint` measures the pressed line before and after and scrolls by the difference.
+After a press on the number of the tasks `reveal` brings the beginning of their list: where it has no room, the head of the row goes up to the bar of the site. The row
+the window has opened is brought in the same way, and one that is seen with its beginning stays where it is.
+
+The list of the tasks has the new ones first, and while a task is open it stands still (`stood` in `NominationList`, beside `live`): each task keeps the place and the
+number it had when that one was opened. A check would send every task to the end of the list with its first answer otherwise. One that an agent adds meanwhile is the last,
+and one that is taken off leaves the rest in their order. The usual order is back once the task is shut or taken off, the row is shut, or another row, part or view is
+opened. The overall row keeps the order within each category.
+
+A page that draws itself holds what a person has opened and sees (`held`): the open task, or the participant whose answer is open, for one participant goes over another
+while a check runs. Where nothing is open, or it is off the screen or no more on the page, the head of the opened row stands, else the first row on the screen. A browser
+scrolls by whole points, so `place` remembers where the line is to stand: without that the page would creep with each reading. Nothing can be scrolled above the top of the
+page: what has gone from there, as the strip of a check does, is left blank until the page is scrolled. A press takes nothing from the blank and adds nothing to it, or the
+pressed line would go from under the hand; while it is there the first row on the screen stands too, with nothing open.
+
 `nomination-list.js` filters the ranked participants and keeps one external score per model.
 `nomination-rows.js` shows solved tasks out of those asked. The threshold and strip cover all scored tasks.
 A narrow collapsed row shows the fraction solved. The expanded strip wraps. Each external score has its own
@@ -6402,12 +6437,37 @@ says «scores still being read» in place of «no data yet» where the site's ta
 `nomination-edit.js` remembers accepted changes so a retry sends only the unsaved part. A conflict refreshes
 the page and waits for the user to retry. `nomination-people.js` manages launch variants.
 `nomination-brief.js` asks the server for instructions and enables copying only the latest response.
-`nomination-check.js` lets administrators select builds, categories or one task, and the start time (#778).
-It estimates the duration from each participant’s past timings, with 45 seconds where there is none. The time of an answer that waits for judges is not counted.
-The switch controls daily checks. The progress strip is visible to viewers. A stop names the current run
-so a stale page cannot interrupt its successor. Refreshes preserve the dialog and its selection.
-Tests live in `scripts/test_js_nominations.py`, `scripts/test_js_nomination_unidentified.py`, `scripts/test_js_nominations_chrome.py` and
+Tests live in `scripts/test_js_nominations.py`, `scripts/test_js_nomination_parts.py`, `scripts/test_js_nomination_check.py`, `scripts/test_js_nomination_unidentified.py`,
+and in a browser in `scripts/test_js_nominations_chrome.py`, `scripts/test_js_nomination_parts_chrome.py`, `scripts/test_js_nomination_check_chrome.py` and
 `scripts/test_js_nomination_unidentified_chrome.py`.
+
+**A check of the models (#778, #784).** `nomination-check.js` has the bar of the check, the buttons that start one and the window they open. Whom a check may ask and how
+long that takes is the controller's word (`Plan::time`, [backend-admin.md](backend-admin.md)): the bar shows `check.left`, the line of the nightly switch `check.due`, and
+the window adds up `startSeconds` and `seconds` of the offers it has chosen.
+
+| State | The bar |
+|---|---|
+| `scheduled` | «Check scheduled for 02:00: 2 participants, about 50 min» and «Stop». Nobody is asked yet, so there is no task and no strip |
+| `running` | The model, the category, «task 3 of 11», «14 of 60 in all», «about 35 min left», the strip and «Stop». The last seconds are «less than a minute». While the check waits for the card no time is said |
+| `stopping` | «Stopping…» and the strip |
+| `done`, `stopped` | None. Where a task was passed over, a text was not kept or an error is told, the bar stays until the next check and names the reasons |
+| `restarted`, `failed` | It stays until the next check and says what happened |
+
+A viewer sees the bar and none of the buttons. A stop names the current run, so a page that is old cannot interrupt the next one. The switch controls the nightly checks.
+
+Each button opens the window with what it stands beside already chosen (`choice`):
+
+| Button | Where it stands | What is chosen |
+|---|---|---|
+| `check` | The toolbar | Every category with a task the caravan can give, and nobody of the models |
+| `check` with a task | An opened task | That task alone, and nobody of the models |
+| `checkCategory` | An opened row, beside «⋯» | That category. In the overall row, every one |
+| `checkPerson` | A name under «Not tested yet» | That model and the category of the row |
+| `checkAgain` | Beside the number of the outdated | The outdated, and every category |
+
+The choice is an object of ids. It is taken when the button is pressed, before the password of the answers is asked for: the page may be drawn anew by then. A refusal
+because the page is old (409) draws the window anew by the same object. While a check goes none of these buttons is on the page. A model that cannot be asked is a name with the
+reason in its hint. In the window the models nobody asked come first, then the outdated, the rest, and those that cannot be asked. The page that reads itself keeps the window and its choice.
 
 **The models' answers (#778).** `nomination-answers.js` puts «Show the answer…» under a mark and «Show the answers…» under a task, where a text is kept. An open
 text leaves the page with the password that opened it, and with any change of the book. The page is drawn by the clock before it is read again, so a text
@@ -6448,6 +6508,8 @@ The controller sends no score and no name before the round is over, so the page 
 in every window that needs it. What the windows hold leaves the page with them (`NominationWindow.part`). The four windows are parts of one dialog:
 `NominationWindow.turn` puts one in the place of another. So is the window of the check (`NominationCheck.show`). A window whose request is still on its way holds no text yet, and a second Esc shuts it. The keys of a
 round are told in that answer alone, so the texts come all the same (`NominationJury.deal`); a score is kept, and no window comes back for it (`NominationSeat.press`).
+The window takes no press while a request of its own is on its way. The texts do not wait for the page under them to read itself, so «Copy» is heard at once.
+The owner's own seat waits for it: it stands on what the page reads.
 The test in a browser is `scripts/test_js_nomination_judges_chrome.py`.
 
 ## hf-page.js / hf-dialog.js / hf-catalog.js / hf-stars.js / hf-copies.js / hf-bench.js / hf-repo-view.js / hf-rows.js / hf-standing.js / hf-deletion.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js / hf-format.js / hf-tour.js

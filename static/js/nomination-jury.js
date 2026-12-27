@@ -93,12 +93,14 @@ export class NominationJury {
     this.texts = given.texts;
     // More answers may have come since the window was opened.
     this.all = given.of;
+    // The window takes no press until this is over, so the texts do not wait for the page under them. The owner's own seat does: it stands on what the page reads now.
+    const told = this.page.load();
     if (this.texts.length) {
       this.editor.part = this;
-      this.text(0);
+      return this.text(0);
     }
-    await this.page.load();
-    if (!this.texts.length && this.editor.part === this) return this.editor.turn("seat");
+    await told;
+    if (this.editor.part === this) return this.editor.turn("seat");
   }
 
   /* ---- a text for each ---- */

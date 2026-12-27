@@ -1394,7 +1394,7 @@ After a stop, completion or controller restart, the check restores the former re
 A running or queued request or a different model starting or running prevents restoration. After a restart,
 the controller waits for each enabled group’s first report until the machine falls silent, then skips that machine.
 The page shows `check.waiting` while the card is unavailable. Only an idle group can time out after 600 seconds.
-Three seconds after an answer the worker checks the switch again before accepting the result.
+Three seconds after an answer (`Checks::PAUSE`) the worker checks the switch again before accepting the result.
 On a transport or model error it also requests a fresh machine report. A confirmed crash retries the
 same task once. Two crashes on one task count as one failure. Live requests never spend this retry. A failed book write delays the next attempt by 30 seconds.
 The 300-second timer starts after sending the question. For a task with a reference answer, the controller
@@ -1408,6 +1408,18 @@ previous text as superseded, then asks the answer store to keep the new text. A 
 and sets `check.offers[participant].refused`. The next daily run retries pending marks only when both the current text
 and judges’ scores are absent. Forgetting a password leaves the scores in place.
 The group grants a temporary run only while live requests allow it. Once released, a build starts with its saved settings.
+
+**How long a check takes (#784).** `Plan::time` counts it for the bar, the window and the nightly switch. A task takes the participant's mean time of an answer and the pause after it,
+or 45 seconds in all where nobody has timed the participant. The time of an answer that waits for judges is not counted. The start of a model is added once per participant,
+where the last start of the build was measured (`CellView::start_seconds`), and not for the participant at work. The group's least time on the card
+is not counted: a model that answered somebody a moment ago keeps the card for `sliceMinutes`, and the bar says the same figure until the check gets it.
+
+| Field of `check` | What it says |
+|---|---|
+| `left` | What is still in the queue of this run: `{people, seconds}`. Null unless the state is `running` or `scheduled`. What is to be passed over is not counted, as in `due`: the tasks that were taken off since, and those of whoever was hidden or switched off. A daily run that broke off in the morning has no queue and tells what is new by now |
+| `due` | The same of the next nightly check |
+| `step` | The place of the current task among those its participant gets of that nomination: `{at, of}` |
+| `offers[id].seconds`, `startSeconds` | One task with its pause, and the start. The window adds them up for what is chosen in it |
 
 **Engine output during checks.** The runner identifies engines that print parts of a conversation and builds
 that request verbose output, including `-lv`, `--verbosity`, `--log-verbose` and `LLAMA_ARG_LOG_VERBOSITY`.
@@ -1574,7 +1586,7 @@ lowest. The judges of the task's first round are the measure: an answer that lac
 every compared answer count. An agent sees the mark alone, a viewer the scores without the reasons.
 
 Whoever knows how long an answer took knows whose it is, so its time is told with the names. The plan of a check keeps to that too:
-`check.offers[participant].seconds` is the mean of the times the page tells (`Plan::of`). The scores are an entry of the history that nobody undoes, and an
+`check.offers[participant].seconds` is counted by the times the page tells and by no other (`Plan::of`). The scores are an entry of the history that nobody undoes, and an
 earlier entry with one of the scored answers is not undone either (409): the scores would go with the answer.
 
 **Another book.** A round names its questions and not the numbers of its tasks (`Book::asked`). A lost book is begun anew and counts from one

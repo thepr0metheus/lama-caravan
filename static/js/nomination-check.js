@@ -1,8 +1,8 @@
 import { t } from "./i18n.js";
 import { escapeHtml as esc } from "./utils.js";
 
-const states = { scheduled:"nomScheduled", running:"nomRunning", stopping:"nomStopping", stopped:"nomStopped",
-  restarted:"nomRestarted", done:"nomComplete", failed:"nomCheckFailed" };
+/** What a check says once it is over. */
+const ends = { stopped:"nomStopped", restarted:"nomRestarted", done:"nomComplete", failed:"nomCheckFailed" };
 const reasons = { group:"nomNoGroup", hidden:"nomParticipantHidden", variant:"nomNoVariant", off:"nomGroupOff", busy:"nomCardBusy",
   model:"nomModelDown", machine:"nomOffline", password:"nomNeedPassword", task:"nomTaskGone",
   full:"answersFull", write:"nomKeepFailed", unread:"nomKeepUnread", line:"nomNoVariant", passes:"nomNoVariant",
@@ -10,7 +10,7 @@ const reasons = { group:"nomNoGroup", hidden:"nomParticipantHidden", variant:"no
   logFile:"nomOwnLog", quietScout:"nomQuietScout",
   file:"nomNoVariant", load:"nomLoadFailed", gone:"nomNoGroup", left:"nomNoGroup", moved:"nomOutdated" };
 
-// The toolbar and dialog use the same eligible builds and durations supplied by the controller.
+// The bar of a check, the buttons that start one and the window they open. Whom a check may ask and how long that takes is the controller's word (`Plan::time`).
 export class NominationCheck {
   constructor(rows) {
     this.rows = rows;
@@ -21,17 +21,45 @@ export class NominationCheck {
 
   button(...args) { return this.rows.button(...args); }
   get active() { return ["running","scheduled","stopping"].includes(this.status?.state); }
+  /** Whether the person may start a check now: one goes at a time. */
+  get free() { return Boolean(this.rows.page.admin && this.status && !this.active); }
 
   eligible(q) { return q && !q.removed && (q.answer || q.rule); }
 
+  /** What a check may be about: the categories on the page that have a task the caravan can give. */
+  get categories() {
+    const own = new Set(Object.values(this.data.tasks).filter(q => this.eligible(q)).map(q => q.nomination));
+    return this.rows.list.ordered.filter(n => n.id !== "all" && !n.hidden && own.has(n.id));
+  }
+
+  /* ---- the buttons that open the window ---- */
   start(task = "") {
-    if (task && !this.eligible(this.data.tasks[task])) return "";
-    if (!this.rows.page.admin || !this.status || this.active) return "";
+    if (!this.free || (task && !this.eligible(this.data.tasks[task]))) return "";
     return this.button("check",t(task ? "nomOne" : "nomCheck"),task,task ? "" : 'class="nm-main"');
   }
 
+  /** Whether row `id` has something to ask. The overall one has every category's. */
+  asks(id) { return this.free && this.categories.some(n => id === "all" || n.id === id); }
+
+  category(id) { return this.asks(id) ? this.button("checkCategory",t("nomCheck"),id) : ""; }
+
+  /** Participant `p`, whom nobody asked in row `id`: a button that chooses it, or its name, with the reason over it where it cannot be asked. */
+  untested(p,id) {
+    const name = this.rows.words.person(p);
+    if (!this.asks(id)) return name;
+    const {reason} = this.offers[p.id];
+    if (reason) return `<span title="${esc(t(reasons[reason]))}">${name}</span>`;
+    return `<button type="button" class="nm-link" data-t="nom-check-person" data-do="checkPerson" data-value="${esc(p.id)}" title="${esc(t("nomCheckThis"))}">${name}</button>`;
+  }
+
+  /** Beside the number of the outdated, where one of them can be asked. */
+  again() {
+    return this.free && this.rows.list.stale.some(id => !this.offers[id].reason) ? this.button("checkAgain",t("nomAgain"),"",'class="nm-link"') : "";
+  }
+
+  /* ---- the bar ---- */
   minutes(seconds) {
-    const n = Math.ceil(seconds/60), h = Math.floor(n/60), m = n%60;
+    const n = Math.ceil(Math.round(seconds)/60), h = Math.floor(n/60), m = n%60;
     return h ? t(m ? "runHoursMinutes" : "runHours",{h,m}) : t("nomMinutes",{n});
   }
 
@@ -51,51 +79,76 @@ export class NominationCheck {
 
   bar() {
     if (!this.status) return "";
-    const {state,enabled,participant,nomination,done,total,error} = this.status;
-    const p = this.data.participants[participant], n = this.data.nominations[nomination];
-    const pending = Object.values(this.offers).filter(o => o.newCount && !o.reason);
-    const duration = pending.reduce((sum,o) => sum+o.newCount*o.seconds,0);
-    const count = pending.reduce((sum,o) => sum+o.newCount,0);
-    const note = count ? t("nomDue",{n:count,k:pending.length,time:this.minutes(duration)}) : t("nomNothing");
-    const admin = this.rows.page.admin;
-    const toggle = admin ? `<div class="nm-between nm-night">
-      ${this.button("night",t("nomNight"),"",`role="switch" aria-checked="${enabled}"`)}<small>${esc(note)}</small></div>` : "";
-    if (!states[state]) return toggle;
-    const caption = state === "running" && this.status.waiting ? t("nomWaitingForCard") : t(states[state]);
-    const position = done + (this.status.skipped || 0);
-    const more = this.active && p && n ? `${this.rows.words.person(p)} · ${esc(this.rows.words.title(n))} · ${t("nomStep",{n:position+1,total,left:total-position})}` : "";
-    const summary = total && !this.active ? " · "+t("nomRatio",{a:done,b:total}) : "";
-    const stop = admin && this.active && state !== "stopping" ? this.button("halt",t("nomHalt"),this.status.number) : "";
-    return `${toggle}<div class="nm-between nm-progress" role="status"><span><b>${caption}${summary}</b> ${more}
-      ${reasons[error] ? esc(t(reasons[error])) : ""}${this.missed()}</span>${stop}
-      ${total ? `<progress max="${total}" value="${position}" aria-label="${caption}"></progress>` : ""}</div>`;
+    const {state,number,done,skipped,total} = this.status, {admin} = this.rows.page;
+    const missed = this.missed(), said = this.active ? this.goes() : this.ended(missed);
+    const stop = admin && this.active && state !== "stopping" ? this.button("halt",t("nomHalt"),number) : "";
+    // A check to come has gone no way yet, and one that is over goes no further.
+    const strip = ["running","stopping"].includes(state) ? `<progress max="${total}" value="${done+skipped}" aria-label="${esc(t("nomRunning"))}"></progress>` : "";
+    return (admin ? this.night() : "")
+      + (said && `<div class="nm-between nm-progress" role="status"><span>${said}${missed}</span>${stop}${strip}</div>`);
   }
 
-  show(editor,task,previous = {}) {
+  /** The nightly switch, and what the next night has to ask. */
+  night() {
+    const {enabled,newCount,due} = this.status;
+    const note = due.people ? t("nomDue",{n:newCount,k:due.people,time:this.minutes(due.seconds)}) : t("nomNothing");
+    return `<div class="nm-between nm-night">
+      ${this.button("night",t("nomNight"),"",`role="switch" aria-checked="${enabled}"`)}<small>${esc(note)}</small></div>`;
+  }
+
+  /** A check that is to come, is at work or is stopping. While it waits for the card nobody knows how long that takes. */
+  goes() {
+    const {state,waiting,participant,nomination,step,done,skipped,total,left} = this.status;
+    if (state === "stopping") return `<b>${t("nomStopping")}</b>`;
+    const time = this.minutes(left.seconds);
+    if (state === "scheduled") return `<b>${left.people ? t("nomScheduledFor",{n:left.people,time}) : t("nomScheduled")+" · "+t("nomNothing")}</b>`;
+    const p = this.data.participants[participant], n = this.data.nominations[nomination];
+    const facts = [n && t("nomStep",{name:this.rows.words.title(n),n:step.at,total:step.of}), t("nomInAll",{n:done+skipped+(step ? 1 : 0),total}),
+      !waiting && left.people && t(left.seconds < 60 ? "nomLeftMoment" : "nomLeft",{time})];
+    return `<b>${t(waiting ? "nomWaitingForCard" : p ? "nomChecking" : "nomRunning")}</b> ${p ? this.rows.words.person(p) : ""}
+      ${facts.filter(Boolean).map(one => `<bdi>${esc(one)}</bdi>`).join(" · ")}`;
+  }
+
+  /** What is told of a check that is over. Nothing, where it asked all it was to ask or a person stopped it: what it `missed`, an error and a restart stay until the next one. */
+  ended(missed) {
+    const {state,done,skipped,total,error} = this.status;
+    if (!ends[state] || !(missed || skipped || error || ["restarted","failed"].includes(state))) return "";
+    return `<b>${t(ends[state])}${total ? " · "+t("nomRatio",{a:done,b:total}) : ""}</b> ${reasons[error] ? esc(t(reasons[error])) : ""}`;
+  }
+
+  /* ---- the window ---- */
+  /** What is chosen in the window the button `action` with `value` opens, none for a button that opens another one. Ids alone: a password may be asked for on the way, and the page be
+   *  drawn anew by then. */
+  choice(action,value) {
+    const {page,list} = this.rows, nominations = page.open === "all" ? undefined : [page.open];
+    return { check:value ? {task:value} : {}, checkCategory:{nominations}, checkPerson:{participants:[value],nominations},
+      checkAgain:{participants:list.stale} }[action] ?? null;
+  }
+
+  /** The window with that choice, or with the one of a request the caravan has refused. Where no categories are named every one is chosen. */
+  show(editor,{task,participants = [],nominations,when = "night"}) {
     this.editor = editor;
-    this.when = previous.when || "night";
+    this.when = when;
     this.task = task;
     const scores = this.data.scores.all?.scores || [];
     this.people = Object.values(this.data.participants).filter(p => !p.hidden && this.offers[p.id]);
     const free = this.people.filter(p => !this.offers[p.id].reason);
     const ids = group => group.map(p => p.id);
-    this.who = new Set(ids(free).filter(id => previous.participants?.includes(id)));
+    this.who = new Set(ids(free).filter(id => participants.includes(id)));
     this.picks = { new:ids(free.filter(p => !scores.some(s => s.participant === p.id && (s.asked || s.waiting)))),
       stale:ids(free.filter(p => scores.some(s => s.participant === p.id && s.stale))), all:ids(free) };
     const quick = [["new","nomUntested"],["stale","nomOutdated"],["all","nomEveryone"]].map(([key,label]) =>
       this.picks[key].length ? this.button("select",t(label)+" · "+this.picks[key].length,key) : "").join("");
-    const people = this.people.map(p => {
+    const rank = p => this.offers[p.id].reason ? 3 : this.picks.new.includes(p.id) ? 0 : this.picks.stale.includes(p.id) ? 1 : 2;
+    const people = this.people.sort((a,b) => rank(a)-rank(b)).map(p => {
       const reason = this.offers[p.id].reason;
       const label = [p.name,p.passes > 1 ? "loop × "+p.passes : "",this.rows.words.engine(p),reason ? t(reasons[reason]) : ""];
       return this.button("who",label.filter(Boolean).join(" · "),p.id,reason ? "disabled" : 'aria-pressed="false"');
     }).join("");
     this.tasks = Object.values(this.data.tasks).filter(q => this.eligible(q));
-    const groups = Object.values(this.data.nominations).filter(n => n.id !== "all" && !n.hidden);
-    this.what = new Set(ids(groups).filter(id => previous.nominations?.includes(id) && this.tasks.some(t => t.nomination === id)));
-    const choices = groups.map(n => {
-      const size = this.tasks.filter(q => q.nomination === n.id).length;
-      return size ? this.button("what",this.rows.words.title(n)+" · "+size,n.id,'aria-pressed="false"') : "";
-    }).join("");
+    this.what = new Set(ids(this.categories).filter(id => !nominations || nominations.includes(id)));
+    const choices = this.categories.map(n =>
+      this.button("what",this.rows.words.title(n)+" · "+this.tasks.filter(q => q.nomination === n.id).length,n.id,'aria-pressed="false"')).join("");
     const what = task ? "" : `<h3>${t("nomWhat")}</h3><div class="nm-flex">${choices || t("nomEmpty")}</div>`;
     editor.show(t(task ? "nomOne" : "nomTestModels"),`${task ? `<p>${esc(this.rows.question(this.data.tasks[task]))}</p>` : ""}
       <div class="nm-between"><h3>${t("nomWho")}</h3><div class="nm-flex">${quick}</div></div>
@@ -118,7 +171,8 @@ export class NominationCheck {
     const blocked = !this.status.answersReady && tasks.some(q => !q.answer);
     const offers = [...this.who].map(id => this.offers[id]);
     const cards = [...new Set(offers.flatMap(o => o.cards || []))].join(", ");
-    const time = this.minutes(offers.reduce((sum,o) => sum + o.seconds*tasks.length,0));
+    // A build whose start nobody measured says none, and its time is told without it: as the controller counts the bar's.
+    const time = this.minutes(offers.reduce((sum,o) => sum + (o.startSeconds ?? 0) + o.seconds*tasks.length,0));
     const ready = offers.length && tasks.length;
     const details = [t("nomEstimate",{n:offers.length,k:tasks.length,time}),cards ? t("nomBusy",{cards}) : t("nomUnknownCard"),
       offers.some(o => o.estimated) ? t("nomFallback") : ""];

@@ -49,7 +49,7 @@ const answer = (participants, { again = AGAIN, site = {}, check } = {}) => ({
 const failed = { error: "read_failed" };
 const silent = (...ids) => Object.fromEntries(ids.map(id => [id, "no_answer"]));
 /** What the caravan says of its own check of the models (#778). */
-const checking = (state, enabled = false) => ({ state, enabled, done: 1, total: 3, offers: {} });
+const checking = (state, enabled = false) => ({ state, enabled, done: 1, skipped: 0, total: 3, offers: {}, newCount: 0, due: { people: 0, seconds: 0 }, left: { people: 1, seconds: 90 } });
 
 // The page over a document of the test's own: its listeners are called by hand, and its timers are kept and not run.
 let timers, listeners, doc, root, edits;
@@ -59,7 +59,7 @@ const made = () => {
   globalThis.setTimeout = (act, after) => { const id = Symbol(); timers.set(id, { act, after }); return id; };
   globalThis.clearTimeout = id => timers.delete(id);
   Date.now = () => (AGAIN - 420) * 1000;
-  root = { innerHTML: "", addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], contains: () => false };
+  root = { innerHTML: "", style: {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], contains: () => false };
   doc = { hidden: false, activeElement: null, defaultView: { location: { reload() {} }, addEventListener() {} }, querySelector: () => null,
           getElementById: () => root, addEventListener: (name, act) => { (listeners[name] ||= []).push(act); } };
   const page = new NominationsPage(doc);

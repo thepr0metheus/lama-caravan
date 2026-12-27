@@ -89,6 +89,9 @@ pub(crate) struct Checks {
 }
 
 impl Checks {
+    /// How long the worker waits after an answer before it asks the switch again: a word of readiness lives for three seconds.
+    const PAUSE: std::time::Duration = std::time::Duration::from_secs(3);
+
     pub(super) fn current(run: &Value) -> Option<&Value> {
         run["queue"].get(Self::position(run))
     }
@@ -152,19 +155,31 @@ impl Checks {
             }
             plan.offers[id]["missed"] = counts.clone();
         }
-        let number = Self::number(run);
+        let (number, due, left) = (Self::number(run), plan.due(), plan.left(run));
         let mut out = json!({"enabled":run["enabled"]==true, "state":run["state"].as_str().unwrap_or("idle"),
             "number":number,"waiting":run["waiting"]==true,"error":run["error"],"done":done,"skipped":skipped,
             "total":run["total"],"answersReady":plan.ready,"offers":plan.offers,
-            "newCount":plan.count});
+            "newCount":plan.count,"due":due,"left":left});
         if let Some(item) = Self::current(run) {
             out["participant"] = item[0].clone();
             out["task"] = item[1].clone();
-            if let Some(id) = item[1].as_str() {
-                out["nomination"] = book["tasks"][id]["nomination"].clone();
-            }
+            out["nomination"] = Self::category(book, item).clone();
+            out["step"] = Self::step(book, item);
         }
         out
+    }
+
+    /// The nomination of the task that the `item` of a queue asks.
+    fn category<'a>(book: &'a Value, item: &Value) -> &'a Value {
+        item[1].as_str().map_or(&Value::Null, |task| &book["tasks"][task]["nomination"])
+    }
+
+    /// Which of the tasks its participant gets of one nomination the `current` item is, and of how many.
+    fn step(book: &Value, current: &Value) -> Value {
+        let run = &book["check"];
+        let mine = |item: &&Value| item[0] == current[0] && Self::category(book, item) == Self::category(book, current);
+        let count = |items: usize| run["queue"].as_array().into_iter().flatten().take(items).filter(mine).count();
+        json!({"at": count(Self::position(run) + 1), "of": count(usize::MAX)})
     }
 
     fn busy() -> AppError {

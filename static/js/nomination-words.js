@@ -60,7 +60,10 @@ export class NominationWords {
     return `<span class="nm-person"><b>${esc(p.name)}</b>${this.badge(p)}${detail ? `<small>${esc(detail)}</small>` : ""}</span>`;
   }
   date(at) { return Dating.of(lang).date(at); }
-  author(change) { return [change.by.name || change.by.user, this.date(change.at)].join(" · "); }
+  by(change) { return [change.by.name || change.by.user, this.date(change.at)]; }
+  author(change) { return this.by(change).join(" · "); }
+  /** The same as markup. Each is read its own way: the figures of an Arabic date mix with those of the numbers beside it otherwise. */
+  signed(change) { return this.by(change).map(one => `<bdi>${esc(one)}</bdi>`).join(" · "); }
   points(n) { return Counting.of(lang).figure(Math.round(n)); }
   time(seconds) {
     if (seconds == null) return "";

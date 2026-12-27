@@ -7,12 +7,24 @@ import { NominationList } from "./nomination-list.js";
 import { NominationWords } from "./nomination-words.js";
 
 const filters = { all:"nomEveryone", plain:"nomPlain", repeat:"nomRepeated", pairs:"nomPairs" };
+/** The last change of a row by its kind: the part it belongs to, none for one of the category itself, and its words as it was made, taken back, and brought back again.
+ *  What nobody can take back has the first of them alone. */
+const kinds = {
+  save:{ words:["nomSaved","nomUndoneSave","nomRedoneSave"] },
+  tasks:{ part:"tasks", words:["nomChanges","nomUndoneTasks","nomRedoneTasks"] },
+  delete:{ part:"tasks", words:["nomChanges"] },
+  results:{ part:"results", words:["nomRecorded","nomUndoneResults","nomRedoneResults"] },
+  judged:{ part:"results", words:["nomJudgedNews"] },
+  unanswered:{ part:"results", words:["nomUnansweredNews"] },
+};
+/** The change an undo speaks of is one of the last 200 no more: nobody knows what it was. */
+const forgotten = { words:["","nomUndoneEarlier","nomRedoneEarlier"] };
 
 export class NominationRows {
   constructor(page) {
     this.page = page;
     this.data = page.data;
-    this.list = new NominationList(page.data, page.mode);
+    this.list = new NominationList(page.data, page.mode, page.part === "tasks" && page.task, page.rows?.list);
     this.words = new NominationWords(page.engines);
     this.judges = new NominationJudges(this);
     this.check = new NominationCheck(this);
@@ -26,16 +38,13 @@ export class NominationRows {
     const { list, page } = this;
     const modes = Object.entries(filters).map(([mode, key]) =>
       this.button("filter", t(key), mode, `aria-pressed="${page.mode === mode}"`)).join("");
-    const scores = this.data.scores.all?.scores || Object.values(this.data.scores).flatMap(row => row.scores);
-    const tried = scores.filter(r => list.ids.has(r.participant) && r.asked);
-    const stale = [...new Set(tried.filter(s => s.stale).map(s => s.participant))];
-    const engines = [...new Set(stale.map(id => this.words.engine(this.data.participants[id])))];
-    const checked = t("nomChecked", { n:new Set(tried.map(s => s.participant)).size, total:list.people.length });
-    const old = stale.length ? " · " + t("nomOld", { n: stale.length, engines:engines.join(", ") }) : "";
+    const engines = [...new Set(list.stale.map(id => this.words.engine(this.data.participants[id])))];
+    const checked = t("nomChecked", { n:list.tried.length, total:list.people.length });
+    const old = list.stale.length ? " · " + t("nomOld", { n:list.stale.length, engines:engines.join(", ") }) : "";
     const empty = !Object.keys(this.data.tasks).length && !Object.keys(this.data.participants).length;
     return `<div class="nm-flex nm-toolbar"><div class="nm-flex">${modes}</div>${this.actions()}</div>
       ${this.check.bar()}
-      <p class="nm-muted" data-t="nom-summary">${esc(empty ? t("nomStart") : checked + old)}</p>${this.judges.summary()}${page.answers.refused()}
+      <p class="nm-muted" data-t="nom-summary">${esc(empty ? t("nomStart") : checked + old)} ${this.check.again()}</p>${this.judges.summary()}${page.answers.refused()}
       ${list.rows.map(r => this.row(r)).join("")}
       ${list.omitted ? `<p class="nm-muted">${t("nomOmitted", {n:list.omitted})}</p>` : ""}
       ${this.hidden()}`;
@@ -61,47 +70,57 @@ export class NominationRows {
   }
 
   taskTools(r,empty = false) {
-    if (!this.page.admin) return "";
+    if (!this.page.admin || r.id === "all") return "";
     return `<div class="nm-flex">${this.button("ask",t("nomAsk"),r.id,empty ? 'class="nm-main"' : "")}${this.button("addTask", t(empty ? "nomEnter" : "nomAddTask"),r.id)}</div>`;
   }
 
-  history(r) {
-    const c = r.last;
-    if (!c) return "";
-    let summary = t("nomChanges",{a:c.added,b:c.removed});
-    if (c.action === "save") summary = t("nomSaved");
-    if (c.action === "judged") summary = t("nomJudgedNews",{n:c.count});
-    if (c.action === "unanswered") summary = t("nomUnansweredNews",{n:c.count});
-    if (c.action === "results") summary = t("nomRecorded",{name:this.data.participants[c.participant]?.name || t("nomParticipant"),n:c.count});
-    let action = c, redo = false;
-    for (let i = 0; action?.action === "undo" && i < this.data.changes.length; i++) {
-      redo = !redo;
-      action = this.data.changes.find(entry => entry.id === action.undone);
+  /** The change that `c` speaks of, and how it stands: 0 as it was made, 1 taken back, 2 brought back. An undo speaks of the one it took back, and an undo of an undo of
+   *  what came back. `made` is none where it is forgotten by now. */
+  undone(c) {
+    let made = c, turn = 0;
+    for (let i = 0; made?.action === "undo" && i < this.data.changes.length; i++) {
+      turn = turn === 1 ? 2 : 1;
+      made = this.data.changes.find(entry => entry.id === made.undone);
     }
-    const undo = !["delete","judged","unanswered"].includes(c.action) && this.page.admin ? this.button("undo",t(redo ? "nomShow" : "nomUndo"),c.id) : "";
-    return `<div class="nm-note nm-between nm-history"><span>${esc(this.words.author(c))} · ${esc(summary)}</span>${undo}</div>`;
+    return { made, turn };
   }
 
+  /** The last change of the row. `place` is where on the row it is asked for: a part, or "" over the two. It stands with what it changed, and says itself anywhere in a row
+   *  that has no parts. */
+  history(r, place) {
+    const c = r.last;
+    if (!c) return "";
+    const { made, turn } = this.undone(c), { part = "", words } = kinds[made?.action] ?? forgotten;
+    if (place !== undefined && place !== part) return "";
+    // The numbers are those of the change itself: an undo has them the other way round, and tells of no marks.
+    const summary = t(words[turn],{ a:made?.added, b:made?.removed, n:made?.count, name:this.data.participants[made?.participant]?.name || t("nomParticipant") });
+    const undo = words.length > 1 && this.page.admin ? this.button("undo",t(turn === 1 ? "nomShow" : "nomUndo"),c.id) : "";
+    return `<div class="nm-note nm-between nm-history"><span>${this.words.signed(c)} · <bdi>${esc(summary)}</bdi></span>${undo}</div>`;
+  }
+
+  /** What is done with the task itself. It is taken off in its own category: the overall row has no list of the removed to bring it back from. */
   taskAction(q) {
-    if (!this.page.admin) return "";
+    if (!this.page.admin || this.page.open === "all") return "";
     if (!q.removed) return this.button("remove",t("nomRemove"),q.id);
     return `<div class="nm-flex">${this.button("restore",t("nomShow"),q.id)}${this.button("forget",t("nomConfirm"),q.id)}</div>`;
   }
 
+  /** The head is no button: the one named by the category lies over all of it, and the number of the tasks lies over that one. */
   row(r) {
     const open = this.page.open === r.id, pairs = this.page.mode === "pairs";
-    const info = r.total || r.fresh ? t("nomTaskTotal",{n:r.total}) : t("nomNoTasks");
-    const extra = r.fresh ? ` <em>${t("nomFresh",{n:r.fresh})}</em>` : "";
+    const total = [t("nomTaskTotal",{n:r.total}),r.fresh && t("nomFresh",{n:r.fresh})].filter(Boolean).join(" ");
     const wait = this.judges.line(r.id);
     const count = wait && r.best ? `<span class="nm-warn">${esc(wait)}</span>` : wait ? "" : r.tested.length ? t("nomPassed",{a:r.passed,b:r.tested.length})
-      : r.total || r.fresh ? t(r.waits ? "nomWaits" : "nomUntested") : r.external.length ? t("nomExternalRow") : "";
+      : this.hasTasks(r) ? t(r.waits ? "nomWaits" : "nomUntested") : r.external.length ? t("nomExternalRow") : "";
     return `<section class="nm-row" data-t="nom-row" data-t-id="${esc(r.id)}">
-      <button type="button" class="nm-head" data-do="open" data-value="${esc(r.id)}" aria-expanded="${open}" data-t="nom-open">
-      <span><b>${esc(this.words.title(r))}</b><small>${info}${extra}</small></span>
+      <div class="nm-head">
+      <span><button type="button" data-t="nom-open" data-do="open" data-value="${esc(r.id)}" aria-expanded="${open}">${esc(this.words.title(r))}</button><small>${this.hasTasks(r) ? this.button("tasks",total,r.id) : t("nomNoTasks")}</small></span>
       ${pairs ? this.pairSummary(r) : this.leader(r) + `<small class="nm-end" data-t="nom-passed">${count}</small>`}
-      <i class="nm-arrow" aria-hidden="true"></i></button>
+      <i class="nm-arrow" aria-hidden="true"></i></div>
       ${open ? this.detail(r) : ""}</section>`;
   }
+
+  hasTasks(r) { return r.total + r.fresh > 0; }
 
   leader(r) {
     const { words:w, data:d } = this;
@@ -143,26 +162,33 @@ export class NominationRows {
   }
 
   detail(r) {
-    const pairs = this.page.mode === "pairs";
     const threshold = [r.total && t("nomThreshold", { a:r.need,b:r.total }), r.check === "judges" && t("nomJudgesPass")].filter(Boolean).join(" ");
-    const names = r.untested.map(s => this.data.participants[s.participant]);
     return `<div class="nm-detail" data-t="nom-detail"><div class="nm-between">
-      <span>${esc(this.words.meaning(r))} <span class="nm-muted">${threshold}</span></span>${this.menu(r)}</div>${this.judges.panel(r.id)}
-      ${pairs ? this.pairs(r) : this.scores(r)}
-      ${!pairs && r.total + r.fresh && names.length ? `<p class="nm-muted">${t("nomUntested")} · ${names.map(p => this.words.person(p)).join("　")}</p>` : ""}
-      ${this.tasks(r)}${this.site(r)}</div>`;
+      <span>${esc(this.words.meaning(r))} <span class="nm-muted">${threshold}</span></span><div class="nm-flex">${this.check.category(r.id)}${this.menu(r)}</div></div>
+      ${this.hasTasks(r) ? this.history(r,"") + this.judges.panel(r.id) + this.parts(r) : this.judges.panel(r.id) + this.empty(r) + this.site(r)}</div>`;
+  }
+
+  /** The two parts of a row with tasks, one of them on the page: who solved what, and the tasks. Beside the two buttons stands what is done with the part that is open. */
+  parts(r) {
+    const { part, mode } = this.page, pairs = mode === "pairs", tasks = part === "tasks";
+    const button = (key, label, n) => this.button("part",`${t(label)} · ${n}`,key,`aria-pressed="${part === key}"`);
+    const tools = tasks ? this.taskTools(r) : pairs ? "" : this.judges.reasons(r.id);
+    return `<div class="nm-between nm-parts"><div class="nm-flex">${pairs ? button("results","nomPairs",r.pairs.length) : button("results","nomResults",r.tested.length)}
+      ${button("tasks","nomTasks",r.total + r.fresh)}</div>${tools}</div>
+      ${this.history(r,part)}${tasks ? this.tasks(r) : (pairs ? this.pairs(r) : this.scores(r)) + this.site(r)}`;
   }
 
   scores(r) {
-    if (!r.tested.length) return "";
+    const names = r.untested.map(s => this.data.participants[s.participant]);
+    const untested = names.length ? `<p class="nm-muted">${t("nomUntested")} · ${names.map(p => this.check.untested(p,r.id)).join("　")}</p>` : "";
+    if (!r.tested.length) return untested || `<p class="nm-muted">${t("nomNoMarks")}</p>`;
     const versions = new Map();
     const rows = r.tested.map(s => this.score(r,s,versions)).join("");
     const notes = [...versions.values()].map(({engine,now,old}) =>
       t("nomStaleNote",{engine,now,old:this.joinVersions(old)}));
-    return `<div class="nm-between"><h3>${t("nomResults")}</h3>${this.judges.reasons(r.id)}</div>
-      <div class="nm-score nm-label"><span>${t("nomParticipant")}</span><span>${t("nomSequence")}</span>
+    return `<div class="nm-score nm-label"><span>${t("nomParticipant")}</span><span>${t("nomSequence")}</span>
       <span>${t("nomSolved")}</span><span class="nm-end">${t("nomTime")}</span></div>
-      ${rows}<small>${esc([...notes,t("nomAverage")].join(" "))}</small>`;
+      ${rows}<small>${esc([...notes,t("nomAverage")].join(" "))}</small>${untested}`;
   }
 
   joinVersions(old) {
@@ -203,7 +229,7 @@ export class NominationRows {
   }
 
   pairs(r) {
-    return `<h3>${t("nomPairs")}</h3>${r.pairs.map(pair => {
+    return `${r.pairs.map(pair => {
       const p = this.data.participants[pair.plain];
       return `<div class="nm-pair"><div class="nm-between">${this.words.person(p,this.words.facts(p))}
         ${this.words.delta(pair)}</div>
@@ -217,21 +243,23 @@ export class NominationRows {
 
   question(q) { return q.title || [...q.text].slice(0,100).join(""); }
 
+  /** The tasks of the row. The overall one has none of its own, and lists every category's under its name. */
   tasks(r) {
-    if (r.id === "all") {
-      const others = Object.values(this.data.nominations).filter(n => n.id !== "all")
-        .sort((a,b) => a.order-b.order).map(n => ({n,score:this.data.scores[n.id]}))
-        .filter(({score}) => score.total + score.fresh)
-        .map(({n,score}) => `${this.words.title(n)} ${score.total + score.fresh}`);
-      return this.history(r) + (others.length ? `<p class="nm-muted">${esc(t("nomIncludes",{list:others.join(", ")}))}</p>` : "");
-    }
-    const all = this.list.tasks(r.id), live = all.filter(q => !q.removed), removed = all.filter(q => q.removed);
-    const heading = live.length ? `<h3>${t("nomTasks")} · ${live.length}</h3>`
-      : `<p>${t(r.site ? "nomOnlyExternal" : "nomEmpty")}</p>`;
-    return `<div class="nm-between">${heading}${this.taskTools(r,!live.length)}</div>
-      ${this.history(r)}${r.fresh ? `<p class="nm-muted">${t("nomWaiting")}</p>` : ""}
-      ${live.sort((a,b) => Number(b.fresh)-Number(a.fresh)).map((q,i) => this.task(q,i)).join("")}
-      ${removed.length ? `<h4>${t("nomRemoved")}</h4>${removed.map(q => `<div class="nm-between">${esc(this.question(q))}${this.taskAction(q)}</div>`).join("")}` : ""}`;
+    const list = tasks => tasks.map((q,i) => this.task(q,i)).join("");
+    return `${r.fresh ? `<p class="nm-muted">${t("nomWaiting")}</p>` : ""}${r.id === "all"
+      ? this.list.all().map(({n,tasks}) => `<h3>${esc(this.words.title(n))} · ${tasks.length}</h3>${list(tasks)}`).join("")
+      : list(this.list.live(r.id)) + this.removed(r)}`;
+  }
+
+  /** A category with no tasks: what makes some, and what was taken off. */
+  empty(r) {
+    if (r.id === "all") return this.history(r);
+    return `<div class="nm-between"><p>${t(r.site ? "nomOnlyExternal" : "nomEmpty")}</p>${this.taskTools(r,true)}</div>${this.history(r)}${this.removed(r)}`;
+  }
+
+  removed(r) {
+    const removed = this.list.tasks(r.id).filter(q => q.removed);
+    return removed.length ? `<h4>${t("nomRemoved")}</h4>${removed.map(q => `<div class="nm-between">${esc(this.question(q))}${this.taskAction(q)}</div>`).join("")}` : "";
   }
 
   task(q,i) {
@@ -245,7 +273,7 @@ export class NominationRows {
       <i class="nm-arrow"></i></button>${open ? `<div class="nm-note"><p>${esc(q.text)}</p>
       ${key[1] ? `<p>${t(key[0])} · ${esc(key[1])}</p>` : `<p class="nm-warn">${t("nomNoKey")}</p>`}
       ${this.unsolved(q,wrong)}
-      <div class="nm-between"><small>${esc(this.words.author(q))}</small>${this.check.start(q.id)}${this.taskAction(q)}</div></div>` : ""}</div>`;
+      <div class="nm-between"><small>${this.words.signed(q)}</small>${this.check.start(q.id)}${this.taskAction(q)}</div></div>` : ""}</div>`;
   }
 
   /** Who did not solve it. An answer that is kept is shut until the password opens it, and one button opens them all: not while a round of judging holds them closed. */

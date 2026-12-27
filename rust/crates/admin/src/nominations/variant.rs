@@ -156,6 +156,7 @@ mod tests {
     use super::*;
     use crate::domain::engine_ids::EngineIds;
     use crate::fleet::on_demand::OnDemandGroups;
+    use crate::fleet::reports::FleetReads;
     use crate::fleet::server_cells::ServerCells;
     use crate::store::topology::Topology;
     use crate::tests::{HandClock, OwnerAliases, PinsHeld, TestApp, TestFolder, gguf_of};
@@ -309,6 +310,58 @@ mod tests {
             assert_eq!(ops.action(&said(one, action)).unwrap_err().answer()["key"], "buildStartNeedsValues");
             assert_eq!(check.ready(one), Ok(false), "{action}: nothing was asked of the machine");
         }
+    }
+
+    /// The load of a model takes a part of its check, where a start of the build was measured (#784): once, and not for a model at work already.
+    #[test]
+    fn a_check_counts_a_measured_start_once() {
+        use crate::nominations::{Book, checks::Checks};
+        let fleet = Fleet::new("variant-measured");
+        let app = &fleet.app;
+        let (one, two) = ("c0a1b2c31", "c0a1b2c32");
+        fleet.build(one, &json!({"MODEL_FILE": PLAIN, "MODEL_NAME": "one"}), None);
+        fleet.build(two, &json!({"MODEL_FILE": LOOPING, "MODEL_NAME": "two"}), None);
+        fleet.group(&[one, two]);
+        let ready = json!({"at": 900, "healthSeconds": 42.6, "vramMiB": [{"card": 0, "mib": 9_000}], "ramMiB": 2_048});
+        let node = json!({"id": one, "running": true, "phase": "running", "pid": 8, "uptimeSec": 30, "ready": ready});
+        let report =
+            json!({"host": {"id": "hotel", "name": "hotel"}, "gpus": [{"index": 0, "name": "RTX"}], "llamaNodes": [node]});
+        FleetReads::of(app).record(&report, false).unwrap();
+        let builds = Builds::snapshot(app);
+        let ids = [one, two].map(|cell| builds[cell]["id"].as_str().unwrap().to_string());
+        let queue = json!([[ids[0], "a", one], [ids[0], "b", one], [ids[1], "a", two]]);
+        let of = |queue: &Value, state: &str, done: u64| {
+            let mut book = Book::initial();
+            for id in ["a", "b"] {
+                book["tasks"][id] = json!({"id": id, "nomination": "count", "text": "Solve", "answer": "1"});
+            }
+            book["check"] = json!({"state": state, "queue": queue, "total": 3, "done": done, "skipped": 0});
+            Checks::page(app, &book, &book, &builds)
+        };
+        let page = |state: &str, done: u64| of(&queue, state, done);
+        let told = page("running", 0);
+        assert_eq!(ids.each_ref().map(|id| &told["offers"][id]["startSeconds"]), [&json!(42.6), &Value::Null]);
+        assert_eq!(told["left"], json!({"people": 2, "seconds": 178}), "42.6 s, and three tasks of 45 s");
+        assert_eq!(page("running", 1)["left"], json!({"people": 2, "seconds": 90}), "its model is at work");
+        assert_eq!(
+            page("scheduled", 1)["left"],
+            json!({"people": 2, "seconds": 133}),
+            "it broke off in the morning and starts anew"
+        );
+        let turned = json!([[ids[1], "a", two], [ids[0], "a", one], [ids[0], "b", one]]);
+        assert_eq!(
+            of(&turned, "running", 1)["left"],
+            json!({"people": 1, "seconds": 133}),
+            "the next model is still to be started"
+        );
+        app.admin.saving(|doc| Topology::of(doc).find_slot(one).unwrap()["lastRun"]["of"] = json!("the settings before"));
+        let told = page("running", 0);
+        assert_eq!((&told["offers"][&ids[0]]["startSeconds"], &told["left"]["seconds"]), (&Value::Null, &json!(135)));
+        assert_eq!(page("scheduled", 0)["due"]["people"], 2);
+        let groups = OnDemandGroups::of(app);
+        groups.switch(&json!({"groupId": groups.list("").unwrap()["groups"][0]["id"], "on": false})).unwrap();
+        let (told, nobody) = (page("scheduled", 0), json!({"people": 0, "seconds": 0}));
+        assert_eq!((&told["left"], &told["due"]), (&nobody, &nobody), "their group was switched off since");
     }
 
     #[test]

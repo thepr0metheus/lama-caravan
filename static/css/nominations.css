@@ -28,9 +28,17 @@ main.nom { max-width: 1120px; margin: 18px auto; padding: 0 20px 28px; container
   min-height: 61px; grid-template-columns: 176px minmax(0,1fr) 124px 15px;
 }
 .nm-head:hover, .nm-question > button:hover { background: color-mix(in srgb,var(--ui-act) 6%,transparent); }
-.nm-head > span:first-child b { font-size: 15px; }
+/* The button named by the category lies over the whole head. What has a press or a hint of its own there lies over it. */
+.nm-head { position: relative; line-height: 1.3; cursor: pointer; }
+.nom .nm-head button { min-height: 0; padding: 0; border: 0; }
+.nom .nm-head [data-do=open] { font-size: 15px; font-weight: 630; }
+.nm-head [data-do=open]::after { content: ""; position: absolute; inset: 0; }
+.nom .nm-head [data-do=open]:focus-visible { outline: none; }
+.nm-head [data-do=open]:focus-visible::after { outline: 2px solid var(--ui-act-strong); outline-offset: 2px; }
+.nom .nm-head [data-do=tasks] { position: relative; margin: -2px -6px -4px; padding: 2px 6px 4px; outline-offset: -2px; font-weight: 400; color: var(--ui-act-strong); text-decoration: underline; text-underline-offset: 3px; }
+.nm-head [title] { position: relative; }
 .nm-arrow { display: block; width: 8px; height: 8px; border: solid var(--ui-muted); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); justify-self: center; }
-[aria-expanded="true"] > .nm-arrow { transform: translateY(2px) rotate(225deg); }
+:is([aria-expanded="true"],.nm-head:has([aria-expanded="true"])) > .nm-arrow { transform: translateY(2px) rotate(225deg); }
 .nm-lead { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 10px; }
 .nm-person, .nom .nm-person small, .nom .nm-more, .nom h3 small { display: inline; }
 .nm-person > :not(:first-child) { margin-left: 6px; }
@@ -58,6 +66,10 @@ main.nom { max-width: 1120px; margin: 18px auto; padding: 0 20px 28px; container
 .nm-deltas { grid-column: 2 / 4; gap: 4px 14px; }
 .nm-detail { padding: 0 2px 24px; }
 .nm-detail > .nm-between:first-child > span:first-child { flex: 1 1 240px; }
+/* Under the words of the row where there is no room beside them, and at the same edge: the menu opens from it into the page. */
+.nm-detail > .nm-between:first-child > .nm-flex { margin-inline-start: auto; }
+.nm-parts { margin: 14px 0 4px; }
+.nm-parts > :first-child { flex-wrap: nowrap; }
 .nm-score, .nm-site, .nm-duo {
   display: grid; align-items: center; gap: 4px 14px; padding: 7px 0; border-bottom: 1px solid var(--ui-line);
   grid-template-columns: minmax(0,1.1fr) minmax(0,1fr) 118px 56px;
@@ -147,7 +159,7 @@ main.nom { max-width: 1120px; margin: 18px auto; padding: 0 20px 28px; container
 .nom-dialog > label { display: block; }
 .nom-dialog .nm-secret { margin: 12px 0; }
 .nom-dialog .nm-secret input { flex: 1 1 220px; margin: 0; }
-.nom button.nm-link { padding: 2px 0; margin-inline-end: 12px; border: 0; font-size: 12.5px; font-weight: 400; color: var(--ui-muted); text-decoration: underline; }
+.nom button.nm-link { min-height: 0; padding: 2px 0; margin-inline-end: 12px; border: 0; font-size: 12.5px; font-weight: 400; color: var(--ui-muted); text-decoration: underline; }
 .nm-options { display: grid; grid-template-columns: 115px 1fr; gap: 8px; align-items: center; }
 .nom button:disabled { opacity: .55; cursor: default; }
 @media (max-width: 570px) {
@@ -189,7 +201,7 @@ main.nom { max-width: 1120px; margin: 18px auto; padding: 0 20px 28px; container
 .nom .nm-night [role=switch] { display: flex; align-items: center; gap: 9px; border: none; padding-left: 0; }
 .nm-night [role=switch]::before { content: ""; flex: 0 0 32px; height: 18px; border-radius: 12px; background: radial-gradient(circle at 9px center,var(--ui-surface) 6px,transparent 7px),var(--ui-muted); }
 .nm-night [aria-checked=true]::before { background: radial-gradient(circle at 23px center,var(--ui-surface) 6px,transparent 7px),var(--own); }
-/* A check ends by itself too: its button goes, and nothing under the strip moves. */
+/* The button goes while a check is stopping, and nothing under the strip moves. */
 .nm-progress > span { min-height: 34px; align-content: center; }
 .nm-progress progress { width: 100%; height: 7px; accent-color: var(--own); }
 .nm-progress b { color: var(--ui-good); }
