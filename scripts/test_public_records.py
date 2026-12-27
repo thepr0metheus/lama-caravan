@@ -32,6 +32,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = "scripts/public_records.py"
 #: What the script asks: the readers of the rules, taken as they stand in this tree.
 READERS = [f"scripts/{name}.py" for name in ("check_public_leaks", "check_public_pictures", "public_picture_text")]
+#: The check of a merge request, which asks the script's own rules of the words.
+CHECK = "scripts/check_public_words.py"
 PRIVATE_LIST = MirrorRules(SYNC.read_text(encoding="utf-8")).private_list
 WORDS = "docs/public-records/"
 #: Whose name the records carry.
@@ -39,6 +41,9 @@ PUBLISHER = "thepr0metheus <thepr0metheus@users.noreply.github.com>"
 #: The names the scans stop on, in halves: this file goes to the mirror too.
 NET, MACHINE, MADE_UP_WORD = "192." + "168.7.7", "at" + "las", "zzprobeword"
 SVG = '<svg xmlns="http://www.w3.org/2000/svg"><text>{}</text></svg>\n'
+#: A made-up key of GitLab and what it is made of, apart for the same reason. No part of the second may be printed, its first letters neither.
+RANDOM = "Zq7Rt2Lm9Xw4Vb6Nc1Kd8Pf3Hs5Jg0Tb"
+KEY = "glpat-" + RANDOM
 #: What the last release sent to GitHub, by name, and what the private tree held beside it. One of the files is no text (`Trees.BYTES`).
 OUT_THEN = {"README.md": "The front page.\n", "CHANGELOG.md": "# Changelog\n", "docs/a.md": "Zero.\n", "docs/plan-b.md": "A public plan.\n",
             "docs/t.db": "\0\udcff\n", "docs/t.md": "![Table](t.svg)\n", "docs/t.svg": SVG.format("The front page")}
@@ -47,6 +52,18 @@ PRIVATE = {"AGENTS.md": "How the agents work.\n", "docs/progress/step.md": "A st
 
 class Link(str):
     """A symbolic link: the text of the file is where it leads."""
+
+    MODE = 120000
+
+
+class Program(str):
+    """A file to run."""
+
+    MODE = 100755
+
+
+class Nested(str):
+    """A repository inside the tree: git keeps the number of its commit in place of a file, and nothing of what it holds."""
 
 
 class Trees:
@@ -69,7 +86,7 @@ class Trees:
             shutil.copytree(made.copy, self.copy)
             self.on_github = made.on_github
             return
-        scripts = {rel: (ROOT / rel).read_text(encoding="utf-8") for rel in (SELF, SCRIPT, *READERS)}
+        scripts = {rel: (ROOT / rel).read_text(encoding="utf-8") for rel in (SELF, SCRIPT, CHECK, *READERS)}
         for tree in (self.home, self.copy):
             tree.mkdir(parents=True)
             self.git(tree, "init", "-q", "-b", "main")
@@ -90,8 +107,8 @@ class Trees:
     def write(cls, tree, files):
         """The files by name; one that has no text leaves the tree."""
         for rel, body in files.items():
-            if body is None:
-                (tree / rel).unlink()
+            if body is None or isinstance(body, Nested):
+                (tree / rel).unlink(missing_ok=True)
                 continue
             (tree / rel).parent.mkdir(parents=True, exist_ok=True)
             if isinstance(body, Link):
@@ -111,8 +128,8 @@ class Trees:
         if words is not None:
             files = {**files, f"{WORDS}{self.hour}.md": f"## {branch}\n\n{words}\n"}
         self.write(self.home, files)
-        moved = "".join(f"D {rel}\n" if body is None else f"M {120000 if isinstance(body, Link) else 100644} inline {rel}\n{self.said(body)}"
-                        for rel, body in files.items())
+        moved = "".join(f"D {rel}\n" if body is None else f"M 160000 {body} {rel}\n" if isinstance(body, Nested) else
+                        f"M {getattr(body, 'MODE', 100644)} inline {rel}\n{self.said(body)}" for rel, body in files.items())
         when = f"committer A Person <person@example.org> {int((self.DAY + timedelta(hours=self.hour)).timestamp())} +0400\n"
         title = f"Merge branch '{branch}' into 'main'\n\nПравка\n\nSee merge request !7"
         return self.git(self.home, "fast-import", "--quiet", data=(
@@ -127,6 +144,11 @@ class Trees:
     def run(self, **env):
         return subprocess.run([sys.executable, str(self.home / SCRIPT), str(self.copy), str(self.out)], capture_output=True, text=True,
                               env={**self.env, **env})
+
+    def check(self, branch, base):
+        """The check of a merge request, of this branch and with this commit as its base."""
+        return subprocess.run([sys.executable, str(self.home / CHECK), "--branch", branch], capture_output=True, text=True,
+                              env={**self.env, "CI_MERGE_REQUEST_DIFF_BASE_SHA": base})
 
     def records(self):
         """The commits the script wrote on top of GitHub's newest, the oldest first: number, author, committer, dates, parent, words."""
@@ -172,7 +194,8 @@ class Questions:
 
     def each_change(self, trees):
         """Every merged change is a commit of its own, with its words, its date and its files, on top of what GitHub has."""
-        first = trees.merge("feat/one", {"docs/a.md": "One.\n"}, "Say one in the docs\n\nThe page said nothing of it.")
+        run = {"tools/run.sh": Program("#!/bin/sh\n")}
+        first = trees.merge("feat/one", {"docs/a.md": "One.\n", **run}, "Say one in the docs\n\nThe page said nothing of it.")
         trees.merge("722-two", {"docs/a.md": "Two.\n", "AGENTS.md": "More.\n"}, "Say two\n\nOne was wrong.\nIt was not enough.")
         bad = self.went(trees)
         if bad:
@@ -183,7 +206,8 @@ class Questions:
         for (number, author, committer, dates, parent, _), hour, text in zip(records, (1, 2), ("One.\n", "Two.\n")):
             when = f"2026-12-20T{hour:02}:00:00+04:00"
             for what, said, must in (("author", author, PUBLISHER), ("committer", committer, PUBLISHER), ("parent", parent, before),
-                                     ("dates", dates, f"{when} {when}"), ("files", trees.files(number), {**OUT_THEN, "docs/a.md": text})):
+                                     ("dates", dates, f"{when} {when}"), ("files", trees.files(number), {**OUT_THEN, **run, "docs/a.md": text}),
+                                     ("file to run", trees.git(trees.out, "ls-tree", "--format=%(objectmode)", number, *run), "100755")):
                 if said != must:
                     bad.append(f"the {what} of record {hour}: {said!r}, and it must be {must!r}")
             before = number
@@ -209,6 +233,38 @@ class Questions:
         trees.merge("feat/one", {"docs/a.md": "One.\n"}, "Say one\n\nIt was missing.")
         trees.merge("chore/private", {"AGENTS.md": "More of it.\n"})
         return self.without_record(trees, "chore/private")
+
+    def taken_back_at_once(self, trees):
+        """Changes right after the release that together left GitHub's files as they were: main begins anew after them, and the run still names them."""
+        trees.merge("feat/other", {"docs/a.md": "Other.\n"}, "Say another\n\nIt was asked for.")
+        trees.merge("fix/other", {"docs/a.md": OUT_THEN["docs/a.md"]}, "Take it back\n\nIt was wrong.")
+        trees.merge("feat/one", {"docs/a.md": "One.\n"}, "Say one\n\nIt was missing.")
+        return self.without_record(trees, "feat/other", "fix/other")
+
+    def for_a_day(self, trees):
+        """A file that came and left between two releases goes out in the record of its day. The release does not show it, so the run names it, and not
+        a file GitHub had before, nor one that stays, nor an entry of the changelog: a release folds them all into one file."""
+        entry = "changelog.d/2026-12-20-day.md"
+        trees.merge("feat/day", {"docs/day.md": "A day.\n", "docs/step.md": "Open.\n", "docs/b.md": "Stays.\n", entry: "- Said.\n"},
+                    "Say it for a day\n\nIt was asked for.")
+        trees.merge("fix/day", {"docs/day.md": None, "docs/step.md": None, "docs/progress/step.md": "Closed.\n", "docs/plan-b.md": None, entry: None},
+                    "Take it back\n\nIt was not for long.")
+        told = next((line for line in trees.run().stdout.splitlines() if "docs/day.md" in line), "")
+        return [] if told.endswith(": docs/day.md, docs/step.md") else [f"the run does not name the two files the release does not hold, and them alone: {told!r}"]
+
+    def nested_repository(self, trees):
+        """A repository inside the tree would go out as the number of its commit, one of this history or one of another. It waits for the change that
+        takes it away, and stops the last. A key in its name is not printed."""
+        bad = []
+        for sort, number, rel, says in (("its own", trees.git(trees.home, "rev-parse", "HEAD"), "tools/clone", "tools/clone: вложенный"),
+                                        ("another", "0f1e2d3c" * 5, f"tools/{KEY}", "не печатается: вложенный")):
+            again = Trees(trees.home.parent / sort.replace(" ", "-"), trees)
+            again.merge("feat/tool", {rel: Nested(number), "docs/a.md": "One.\n"}, "Add a tool\n\nIt was missing.")
+            found = self.refused(again, says, "feat/tool")
+            again.merge("fix/tool", {rel: None}, "Take it back\n\nIt has a home of its own.")
+            found += self.went(again) or self.told(again.records(), ["Add a tool\n\nIt was missing.\n\nAlso: Take it back\n\nIt has a home of its own."])
+            bad += [f"{sort} commit: {line}" for line in found]
+        return bad
 
     def no_merge(self, trees):
         """A commit made in main itself has no branch: the run asks for its words by the beginning of its number, and takes them so."""
@@ -288,6 +344,69 @@ class Questions:
         trees.merge("feat/name", {f"docs/{MADE_UP_WORD}.md": "Nothing.\n"}, "Add a page\n\nIt was missing.")
         return self.refused(trees, f"docs/{MADE_UP_WORD}.md")
 
+    #: A key in files of every sort: the sort, the file, its text, and what the refusal must say of it.
+    KEYS = [
+        ("a page", "docs/b.md", f"Notes.\nThe token is `{KEY}`.\n", "docs/b.md:2: ключ, GitLab"),
+        ("one long line of JSON", "docs/b.json", '{"log": "' + "a word " * 300 + f'\\nsk-{RANDOM} and more"}}\n', "docs/b.json:1: ключ, sk-"),
+        ("the words of a picture", "docs/t.svg", SVG.format(f"The token is {KEY}"), "docs/t.svg:1: ключ, GitLab"),
+        ("the sync script", SELF, SYNC.read_text(encoding="utf-8") + f"# {KEY}\n", ": ключ, GitLab"),
+        ("a line with an address too", "docs/b.md", f"{NET} {KEY}\n", "docs/b.md:1: ключ, GitLab"),
+        ("the name of a file", f"docs/{KEY}.md", "Nothing.\n", "в имени файла: ключ, GitLab"),
+        # An address in it, a byte that is no letter, and no file that shows it: each is said of the file by its name.
+        ("the name of a picture with more to say of it", f"docs/{KEY}.svg", SVG.format(f"{NET}\0"), "не печатается:1: <svg"),
+    ]
+
+    @staticmethod
+    def silent(run):
+        """What a run printed of the key: nothing, not its first letters."""
+        return ["the run prints a part of the key"] if RANDOM[:4] in run.stdout + run.stderr else []
+
+    def key_in_a_file(self, trees):
+        """A key in the files of the release stops the run. Its kind is said, its place and the merge it came with, and nothing of the key."""
+        bad = []
+        for number, (sort, rel, body, says) in enumerate(self.KEYS):
+            again = Trees(trees.home.parent / f"key-{number}", trees)
+            merge = again.merge("feat/key", {rel: body}, "Add a file\n\nIt was missing.")
+            again.merge("feat/one", {"docs/a.md": "One.\n"}, "Say one\n\nIt was missing.")
+            bad += [f"{sort}: {line}" for line in self.refused(again, says, merge[:10], "feat/key") + self.silent(again.run())]
+        return bad
+
+    def key_between(self, trees):
+        """A key that came with one change and left with another goes in no record: the two are joined. The run names it, once, for a person has to
+        change it: it lies in the private history."""
+        merge = trees.merge("feat/setup", {"docs/b.md": f"Setup.\nThe token is `{KEY}`.\n"}, "Tell the setup\n\nNobody knew.")
+        leaked = trees.git(trees.home, "rev-parse", "HEAD:docs/b.md")
+        trees.merge("feat/more", {"docs/b.md": f"Setup.\nIt is short.\nThe token is `{KEY}`.\n"}, "Say it is short\n\nIt is.")
+        trees.merge("fix/setup", {"docs/b.md": "Setup.\nPut your token here.\n"}, "Tell it better\n\nThe token is your own.")
+        trees.merge("feat/one", {"docs/a.md": "One.\n"}, "Say one\n\nIt was missing.")
+        run = trees.run()
+        if run.returncode:
+            return [f"the script stops, and it must go on: {run.stderr}"]
+        told = [line for line in run.stdout.splitlines() if "ключ, GitLab" in line]
+        bad = self.silent(run) + self.told(trees.records(), [
+            "Tell the setup\n\nNobody knew.\n\nAlso: Say it is short\n\nIt is.\n\nAlso: Tell it better\n\nThe token is your own.",
+            "Say one\n\nIt was missing."])
+        if len(told) != 1 or not all(words in told[0] for words in ("docs/b.md:2", merge[:10], "feat/setup")):
+            bad.append(f"the run must name the key once, by its file, its line and its merge, and it says {told}")
+        return bad + (["the version with the key is in the repository of the records"] if trees.holds(trees.out, leaked) else [])
+
+    def key_taken_back_at_once(self, trees):
+        """A key that came right after the release and left with the next change is in no record, for the two make none. The run names it still."""
+        merge = trees.merge("feat/other", {"docs/a.md": f"Other.\nThe token is `{KEY}`.\n"}, "Say another\n\nIt was asked for.")
+        trees.merge("fix/other", {"docs/a.md": OUT_THEN["docs/a.md"]}, "Take it back\n\nThe token is your own.")
+        trees.merge("feat/one", {"docs/a.md": "One.\n"}, "Say one\n\nIt was missing.")
+        run = trees.run()
+        told = [line for line in run.stdout.splitlines() if "ключ, GitLab" in line]
+        return self.silent(run) + ([] if len(told) == 1 and all(words in told[0] for words in ("docs/a.md:2", merge[:10], "feat/other")) else [
+            f"the run must name the key by its file, its line and its merge, and it says {told}: {run.stderr}"])
+
+    def key_nobody_sees(self, trees):
+        """What stops nothing: a key in a private file, and words that only begin like one."""
+        trees.merge("feat/one", {"docs/a.md": "One.\n", "AGENTS.md": f"The token is {KEY}.\n"}, "Say one\n\nIt was missing.")
+        trees.merge("feat/two", {"docs/a.md": f"Keys look like `sk-x`, `sk-…` or `glpat-YOUR-TOKEN`; a task is task-{RANDOM}.\n"},
+                    "Say two\n\nOne was wrong.")
+        return self.went(trees) or self.told(trees.records(), ["Say one\n\nIt was missing.", "Say two\n\nOne was wrong."])
+
     #: Files the scans of the sync read past: how the bytes hide the address, or what the file is instead of a text. What must be said of each.
     ODD = [
         ("another alphabet", "docs/n.md", f"Адрес {NET}\n".encode("cp1251"), "docs/n.md:1:"),
@@ -343,6 +462,11 @@ class Questions:
                     "Draw the cards\n\nA picture says it sooner.")
         return self.refused(trees, "docs/p.svg", "русская строка")
 
+    def unread_picture(self, trees):
+        """A picture of dots goes to the reader of pictures. Nobody can read this one, not a Mac either, so the run stops, on a machine with no reader too."""
+        trees.merge("feat/picture", {"docs/p.png": "No picture.\n", "docs/a.md": "![Cards](p.png)\n"}, "Draw the cards\n\nA picture says it sooner.")
+        return self.refused(trees, "картинк")
+
     def no_words(self, trees):
         """Every change without words is named at once, by the name its section must have."""
         trees.merge("feat/one", {"docs/a.md": "One.\n"})
@@ -359,6 +483,7 @@ class Questions:
         ("an address", f"Say one\n\nThe board is at {NET}.", "домашнее слово"),
         ("a machine", f"Say one\n\nThe scout runs on {MACHINE}.", "домашнее слово"),
         ("a private word", f"Say one\n\nReviewed by {MADE_UP_WORD}.", "домашнее слово"),
+        ("a key", f"Say one\n\nThe token was {KEY}.", "ключ, GitLab"),
         ("a model", "Say one\n\nWritten by Opus.", "Opus"),
         ("a second author", "Say one\n\nIt was missing.\n\nCo-Authored-By: A Person <person@example.org>", "Co-Authored-By"),
         ("a long subject", f"Say {'one ' * 20}\n\nIt was missing.", "72"),
@@ -391,6 +516,25 @@ class Questions:
         bad = self.told(trees.records(), ["Build the outer\n\nIt was missing.\n\nAlso: Mend the inner\n\nIt was broken."])
         return bad if "fix/inner (с feat/outer)" in run.stdout else [*bad, f"the run does not name the words that have no merge of their own: {run.stdout!r}"]
 
+    def inner_trouble(self, trees):
+        """The words of a change that came inside another are read as strictly as its own."""
+        inner = {f"{WORDS}inner.md": "## fix/inner\n\nMend the inner\n\nSeen in !45.\n"}
+        trees.merge("feat/outer", {"docs/a.md": "Outer.\n", **inner}, "Build the outer\n\nIt was missing.")
+        return self.refused(trees, "fix/inner: «!45»")
+
+    def both_names(self, trees):
+        """Words by the branch and words by the number of its merge are two sections of one change, and neither may be lost in silence."""
+        merge = trees.merge("feat/one", {"docs/a.md": "One.\n"}, "Say one\n\nIt was missing.")
+        trees.merge("feat/two", {"docs/a.md": "Two.\n", f"{WORDS}late.md": f"## {merge[:10]}\n\nSay it better\n\nIt was short.\n"},
+                    "Say two\n\nOne was wrong.")
+        return self.refused(trees, "два раздела", "## feat/one", f"## {merge[:10]}")
+
+    def early_words(self, trees):
+        """Words that came before their branch, right after the release and with private files alone, have not gone out: the branch takes them."""
+        trees.commit(trees.home, {f"{WORDS}early.md": "## feat/one\n\nSay one\n\nIt was missing.\n"})
+        trees.merge("feat/one", {"docs/a.md": "One.\n"})
+        return self.went(trees) or self.told(trees.records(), ["Say one\n\nIt was missing."])
+
     def late_words(self, trees):
         """Words written after the merge name it by its branch, or by its number: two merges of one branch cannot be told by its name."""
         first = trees.merge("fix/again", {"docs/a.md": "One.\n"})
@@ -413,13 +557,30 @@ class Questions:
         return self.refused(trees, "fix/again", "дважды")
 
     def gone_out(self, trees):
-        """Words that went out with the last release are not the words of a new change from a branch of the same name; new ones in their place are."""
-        trees.commit(trees.home, {f"{WORDS}old.md": "## fix/again\n\nSay it\n\nIt was missing.\n"})
+        """Words that went out with the last release are not the words of a new change from a branch of the same name, whatever ends the lines of
+        their file; new ones in their place are."""
+        trees.commit(trees.home, {f"{WORDS}old.md": "## fix/again\r\n\r\nSay it\r\n\r\nIt was missing.\r\n"})
+        trees.git(trees.copy, "commit", "-q", "--amend", "-m", "Say more\n\nIt was short.\n\nAlso: Say it\n\nIt was missing.")
+        trees.git(trees.copy, "update-ref", "refs/remotes/origin/main", "HEAD")
+        trees.on_github = trees.git(trees.copy, "rev-parse", "HEAD")
         trees.merge("fix/again", {"docs/a.md": "Again.\n"})
         bad = self.refused(trees, "## fix/again", "с прошлым выпуском")
         trees.merge("feat/one", {"docs/a.md": "One.\n", f"{WORDS}old.md": "## fix/again\n\nSay it again\n\nOnce was not enough.\n"},
                     "Say one\n\nIt was missing.")
         return bad or self.went(trees) or self.told(trees.records(), ["Say it again\n\nOnce was not enough.", "Say one\n\nIt was missing."])
+
+    def old_section(self, trees):
+        """A merge request from a branch whose name has words in main already, left there by another change: its own are asked for at once, and not on
+        the day of the release. Whatever ends the lines of their file, they are the same words."""
+        trees.merge("fix/again", {"docs/a.md": "One.\n", f"{WORDS}1.md": "## fix/again\r\n\r\nSay one\r\n\r\nIt was missing.\r\n"})
+        base = trees.git(trees.home, "rev-parse", "HEAD")
+        trees.commit(trees.home, {"docs/a.md": "Again.\n"})
+        old = trees.check("fix/again", base)
+        trees.commit(trees.home, {f"{WORDS}1.md": "## fix/again\n\nSay it again\n\nOnce was not enough.\n"})
+        new = trees.check("fix/again", base)
+        return ([] if old.returncode and "fix/again: " in old.stderr and "прежн" in old.stderr else [
+            f"the check takes the words of an earlier change for those of the branch: {old.stdout + old.stderr}"]) + (
+            [f"the check refuses the words the branch has brought: {new.stderr}"] if new.returncode else [])
 
     def words_twice(self, trees):
         trees.merge("feat/one", {"docs/a.md": "One.\n", f"{WORDS}more.md": "## feat/one\n\nSay more\n\nIt was missing.\n"}, "Say one\n\nIt was missing.")
@@ -464,6 +625,17 @@ class Questions:
             return ["the script writes into a folder that is not empty, or does not say so"]
         return [] if [path.name for path in trees.out.iterdir()] == ["kept.txt"] else ["the script changed a folder that is not its own"]
 
+    def no_place(self, trees):
+        """A file where the folder should be, or nothing to put it in: a refusal with its reason, as any other."""
+        trees.merge("feat/one", {"docs/a.md": "One.\n"}, "Say one\n\nIt was missing.")
+        trees.out.write_text("A file.\n", encoding="utf-8")
+        run = trees.run()
+        bad = [] if run.returncode == 1 and run.stderr.startswith("\nОТКАЗ: ") and "Traceback" not in run.stderr else [f"no refusal: {run.stderr[-400:]}"]
+        if trees.out.read_text(encoding="utf-8") != "A file.\n":
+            bad.append("the script changed a file that is not its own")
+        trees.out = trees.out.parent / "nowhere" / "out"
+        return bad + self.refused(trees, "nowhere")
+
     def leaves_alone(self, trees):
         """The run reads the private tree and the public copy, and changes nothing in either."""
         trees.merge("feat/one", {"docs/a.md": "One.\n"}, "Say one\n\nIt was missing.")
@@ -481,7 +653,7 @@ class Questions:
 
     def all(self):
         return {name.replace("_", " "): getattr(self, name) for name, _ in sorted(vars(Questions).items())
-                if name not in ("went", "refused", "told", "without_record", "everything", "repository", "all") and re.fullmatch(r"[a-z_]+", name) and not name.startswith("_")}
+                if name not in ("went", "refused", "told", "silent", "without_record", "everything", "repository", "all") and re.fullmatch(r"[a-z_]+", name) and not name.startswith("_")}
 
 
 def main():

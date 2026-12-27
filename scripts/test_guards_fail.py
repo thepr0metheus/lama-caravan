@@ -1103,8 +1103,11 @@ BREAKAGES = {
         # The guard cuts a file at "\n" alone, as grep does (issue #657): cut as str.splitlines() cuts, it passes a line that
         # ends in a form feed, which the sync stops.
         ([], "scripts/check_public_leaks.py", 'text.split("\\n")', "text.splitlines()"),
-        # A rule that forgets private keys passes the key its table must stop (issue #657).
-        ([], "scripts/sync-public.sh", "|-----BEGIN [A-Z ]*PRIVATE KEY-----'", "'"),
+        # Keys (#657, #791): a kind gone from the one list, and a sync that does not ask it, in `--scan` and before the scans of a release,
+        # which print the line they stop.
+        ([], "scripts/check_public_leaks.py", '        "PRIVATE KEY": r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----",\n', ""),
+        ([], "scripts/sync-public.sh", '    keys "$root"\n', ""),
+        ([], "scripts/sync-public.sh", '\nkeys "$PUB"\n', "\n"),
         # Issue #658: a release with no private list goes on, and carries the agents' names unchecked.
         ([], "scripts/sync-public.sh", '[[ -n "$WORDS" ]] || die', '[[ -n "$WORDS" ]] || say'),
         # The private words read case by case in either reader, or not read by the sync, or the sync script not read by them:
@@ -1208,20 +1211,28 @@ BREAKAGES = {
         (["--only", "a change with no words"], "scripts/sync-public.sh", '|| die "записи не собраны', '|| say "записи не собраны'),
         (["--only", "the checked copy does not"], "scripts/sync-public.sh", 'if ! git -C "$PUB" diff --cached --quiet FETCH_HEAD; then', "if false; then"),
         (["--only", "still going on"], "scripts/sync-public.sh", '|| die "другая выгрузка', '|| say "другая выгрузка'),
+        (["--only", "still going on"], "scripts/sync-public.sh", "fcntl.LOCK_EX | fcntl.LOCK_NB", "fcntl.LOCK_SH | fcntl.LOCK_NB"),
     ],
     # The commits themselves (issue #791), on made-up trees that need no git here and no private list: each refusal and each promise of
     # scripts/public_records.py taken out, one question of the test for each, so that it is red for its own reason and costs one run.
     "test_public_records": [
         # What the records stand on: a GitHub that holds as many files, and other ones; a folder for them that is taken; no private list.
-        (["--only", "unexpected"], "scripts/public_records.py", "if change.carried == files:", "if len(change.carried) == len(files):"),
+        (["--only", "unexpected"], "scripts/public_records.py", "if change.carried == files]", "if len(change.carried) == len(files)]"),
         (["--only", "taken folder"], "scripts/public_records.py", "if out.exists() and any(out.iterdir()):", "if False:"),
         (["--only", "no private list"], "scripts/public_records.py", "if not self.rules.words.rule:", "if False:"),
-        # What stops a file: its lines, its name, the sync script itself, the words on a picture, a picture that nothing shows.
+        # What stops a file: its lines, its name, the sync script itself, the words on a picture, a picture of dots nobody has read, a picture
+        # that nothing shows, and a repository in place of a file.
         (["--only", "never mended"], "scripts/public_records.py", "found = self.troubles(file.path, text)", "found = []"),
         (["--only", "named file"], "scripts/public_records.py", "if self.rules.hits(path, 0, path) else []", "if False else []"),
         (["--only", "private word"], "scripts/public_records.py", "        return named + [(line, f", "        return named if path == SELF else named + [(line, f"),
         (["--only", "russian picture"], "scripts/public_records.py", "found[file].append(", "str("),
+        (["--only", "unread picture"], "scripts/public_records.py", "                if PICTURE.search(file.path):\n", '                if file.path.endswith(".svg"):\n'),
         (["--only", "pictures"], "scripts/public_records.py", "and file.path not in shown]", "and False]"),
+        (["--only", "nested repository"], "scripts/public_records.py", 'MODES = ("100644", "100755", "120000")', 'MODES = ("100644", "100755", "120000", "160000")'),
+        # A key: one that left before the release goes out in the record of its day, is not named, or is printed.
+        (["--only", "key between"], "scripts/public_records.py", "            if why:\n                continue\n", ""),
+        (["--only", "key between"], "scripts/public_records.py", "        lines += self.keys\n", ""),
+        (["--only", "key in a file"], "scripts/check_public_leaks.py", "if kind else line.strip()[:110]", "if not kind else line.strip()[:110]"),
         # Which files a record may hold: those private when they were made, and those private today.
         (["--only", "opened since"], "scripts/public_records.py", "if not rule.search(file.path)]", "]"),
         (["--only", "closed since"], "scripts/public_records.py", "change.carried = self.open_today(change.carried)", "pass"),
@@ -1229,18 +1240,21 @@ BREAKAGES = {
         (["--only", "mended"], "scripts/public_records.py", "            if why:\n                continue\n", ""),
         (["--only", "undone"], "scripts/public_records.py", "if change.carried == held:", "if False:"),
         (["--only", "only private"], "scripts/public_records.py", "change.seen, held = change.carried != held, change.carried", "held = change.carried"),
-        # Whose words are whose: none, two sections of one name, two merges of one branch, a merge by its number, words of what came inside
-        # and of what never came.
+        # Whose words are whose: none, two sections of one name, two sections of one change, two merges of one branch, a merge by its number,
+        # words of what came inside and of what never came.
         (["--only", "no words"], "scripts/public_records.py", "        if silent:\n", "        if False:\n"),
         (["--only", "words twice"], "scripts/public_records.py", "if len(where) > 1]", "if len(where) > 2]"),
+        (["--only", "both names"], "scripts/public_records.py", "elif own and own[0].section and own[0].section.name != section.name:", "elif False:"),
         (["--only", "one name"], "scripts/public_records.py", "if len(own) > 1:", "if len(own) > 2:"),
         (["--only", "late words"], "scripts/public_records.py", "change.number.startswith(section.name)]", "False]"),
         (["--only", "no merge"], "scripts/public_records.py", "if merged else number[:10]", 'if merged else ""'),
         (["--only", "came inside"], "scripts/public_records.py", "came[section.name].inside.append(section)", "pass"),
         (["--only", "came inside"], "scripts/public_records.py", "        if inside:\n", "        if False:\n"),
         (["--only", "lost words"], "scripts/public_records.py", "            elif section.name in came:\n", "            elif False:\n"),
-        # What may not stand in the words: Russian, a link of GitHub's own, a model, a private word, the number of a private commit, a subject
-        # too long, a subject with nothing under it.
+        # What may not stand in the words, those of a change that came inside another too: Russian, a link of GitHub's own, a model, a private
+        # word, the number of a private commit, a subject too long, a subject with nothing under it.
+        (["--only", "inner trouble"], "scripts/public_records.py", "for section in (change.section, *change.inside) if section\n",
+         "for section in (change.section,) if section\n"),
         (["--only", "wrong words"], "scripts/public_records.py", "self.CYRILLIC.findall(self.text)[:1]", "()"),
         (["--only", "wrong words"], "scripts/public_records.py", "self.LINK.findall(self.text)", "()"),
         (["--only", "wrong words"], "scripts/public_records.py", "self.MODEL.finditer(self.text)", "()"),
@@ -1263,8 +1277,10 @@ BREAKAGES = {
         (["--only", "odd files"], "scripts/public_records.py", 'return "\\0" not in data.decode("utf-8")', 'return data.decode("utf-8") is not None'),
         (["--only", "odd files"], "scripts/public_records.py", "        except UnicodeDecodeError:\n            return False", "        except UnicodeDecodeError:\n            return True"),
         (["--only", "led astray"], "scripts/public_records.py", 'if not name.startswith("GIT_") or', "if True or"),
-        # The words the last release sent, given again to a new change from a branch of the same name.
-        (["--only", "gone out"], "scripts/public_records.py", "if self.gone.get(section.name) == section.text:", "if False:"),
+        # The words the last release sent, given again to a new change from a branch of the same name, and the words of an earlier change taken
+        # for its own in its merge request.
+        (["--only", "gone out"], "scripts/public_records.py", "if section.text and section.text in sent:", "if False:"),
+        (["--only", "old section"], "scripts/check_public_words.py", ".get(branch) == own:", ".get(branch) is own:"),
         # The commits: the publisher's name on both sides, the day of the change, one on top of another, and a folder that leads nowhere.
         (["--only", "each change"], "scripts/public_records.py", 'for role in ("AUTHOR", "COMMITTER")', 'for role in ("AUTHOR",)'),
         (["--only", "each change"], "scripts/public_records.py", '("DATE", group[-1].date)', '("DATE", "")'),

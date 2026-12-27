@@ -20,14 +20,17 @@ What it does:
 1. Finds the change the last release was made of: its files, without those its own EXCLUDE_RE kept private, are GitHub's files, all of them. No
    such change: GitHub holds what this main never made, and the run stops.
 2. Reads the words of every change after it. All that is missing or must not go out is said at once.
-3. Reads every version of every file those changes hold, once, by the rules of the sync: the texts, the names, the pictures and the words on
-   them. What is no picture and no text in UTF-8 stops too, for nobody has read it, unless GitHub has that very version. A version that was
-   private when it was made stays private, and so does one that is private today. What GitHub shows of the same file already, its name, a
-   line or the whole picture, stops the last change alone, whose files are the release: a rule made stricter since then stops it in every
-   change up to the one that takes it away, and would join them all in one record.
+3. Reads every version of every file those changes hold, once, by the rules of the sync: the keys, the texts, the names, the pictures and the
+   words on them. What is no picture and no text in UTF-8 stops too, for nobody has read it, unless GitHub has that very version, and so does a
+   repository inside the tree, for git keeps the number of its commit there. A version that was private when it was made stays private, and so
+   does one that is private today. What GitHub shows of the same file already, its name, a line or the whole picture, stops the last change
+   alone, whose files are the release: a rule made stricter since then stops it in every change up to the one that takes it away, and would
+   join them all in one record.
 4. Makes a record of each change whose files pass. A change that does not pass waits, and goes in one record with every change up to the one
-   that mends it. What the last change leaves unmended stops the run. A change makes no record when it leaves GitHub's files as they were: it
-   moved private files alone, or did not pass and was taken back whole. The run names each of these.
+   that mends it. What the last change leaves unmended stops the run. A key is named by its kind, its place and its merge, and is never printed:
+   it lies in the private history, so a person has to change it, though no record holds it. A change makes no record when it leaves GitHub's
+   files as they were: it moved private files alone, or did not pass and was taken back whole, or was taken back whole before any other change
+   came. The run names each of these, and each file that stands in a record and not in the release: it came and left between two releases.
 
 It writes one repository into the folder it is given: GitHub's main, and the records on top of it. Nothing there leads to the private
 repository. It sends nothing.
@@ -44,7 +47,7 @@ from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from check_public_leaks import ROOT, SELF, SYNC, MirrorRules  # noqa: E402  (the rules live in the sync script, once)
+from check_public_leaks import ROOT, SELF, SYNC, Keys, MirrorRules  # noqa: E402  (the rules live in the sync script, once)
 from check_public_pictures import CHANGELOG, PICTURE, Picture  # noqa: E402  (what a picture is and what shows it, once)
 from public_picture_text import PictureText, Vision  # noqa: E402  (what may stand on a picture, once)
 
@@ -143,14 +146,15 @@ class PrivateMain:
         return self.rules[blob]
 
     def since(self, github, files):
-        """The changes after the one GitHub's main was made of, the oldest first, and the files main held at that one."""
+        """The changes after the last one that left main as GitHub holds it, the oldest first; those before it, back to the release, which together
+        changed nothing there; and the files main held after it."""
         lines = self.git.line("log", "--first-parent", "--date=raw", "--format=%H %cd %s", "HEAD").split("\n")
         # That one held GitHub's changelog. Nothing older than the oldest such commit is looked into: there are thousands, and a refusal would
         # take minutes.
         changelog = next((file.blob for file in files if file.path == "CHANGELOG.md"), None)
         held = self.git("cat-file", "--batch-check", data="".join(f"{line.split(' ')[0]}:CHANGELOG.md\n" for line in lines).encode()).decode()
         oldest = max((place for place, said in enumerate(held.splitlines()) if said.split(" ")[0] == changelog), default=-1)
-        newer = []
+        changes = []
         for line in lines[:oldest + 1]:
             number, seconds, zone, subject = line.split(" ", 3)
             change = Change(number, f"{seconds} {zone}", subject, self.files(self.git, number))
@@ -158,9 +162,10 @@ class PrivateMain:
             if rule is None:
                 break
             change.carried = [file for file in change.files if not rule.search(file.path)]
-            if change.carried == files:
-                return newer[::-1], change.files
-            newer.append(change)
+            changes.append(change)
+        same = [place for place, change in enumerate(changes) if change.carried == files]
+        if same:
+            return changes[:same[0]][::-1], changes[same[0]:same[-1]][::-1], changes[same[0]].files
         raise Refused(f"на GitHub лежит не то, что ожидалось: код коммита {github[:7]} не равен ни одному состоянию домашнего main. "
                       "Поверх него ничего не собрано: сначала узнайте, откуда этот коммит")
 
@@ -186,7 +191,7 @@ class Section:
         said = [f"кириллица: «{found}»" for found in self.CYRILLIC.findall(self.text)[:1]]
         said += [f"«{found}» станет на GitHub чужой ссылкой" for found in self.LINK.findall(self.text)]
         said += [f"«{found.group()}»: имя модели или вторая подпись" for found in self.MODEL.finditer(self.text)]
-        said += [f"домашнее слово: «{line.strip()[:90]}»" for _, line in rules.found(self.where, self.text)]
+        said += [f"домашнее слово: «{rules.shown(line)}»" for _, line in rules.found(self.where, self.text)]
         said += [f"«{found}»: номер домашнего коммита" for found in known(self.NUMBER.findall(self.text))]
         if len(subject) > self.SUBJECT:
             said.append(f"в заголовке {len(subject)} знаков, а должно быть не больше {self.SUBJECT}")
@@ -203,13 +208,13 @@ class Words:
     def __init__(self):
         self.sections = [Section(name, words, f"{WORDS}{path.name}") for path in sorted((ROOT / WORDS).glob("*.md"))
                          for name, words in self.cut(path.read_text(encoding="utf-8"))]
-        #: The words the tree held at the last release, by the name of their section: they have gone out.
-        self.gone = {}
+        #: The names of the sections whose words GitHub has already.
+        self.gone = set()
 
     @classmethod
     def cut(cls, text):
-        """The sections of a file, each as its name and its words."""
-        parts = cls.HEAD.split(text)
+        """The sections of a file, each as its name and its words: the same ones whatever ends its lines."""
+        parts = cls.HEAD.split(text.replace("\r\n", "\n"))
         return [(name, words.strip()) for name, words in zip(parts[1::2], parts[2::2])]
 
     def twice(self):
@@ -219,21 +224,24 @@ class Words:
             named.setdefault(section.name, []).append(section.where)
         return [f"{name}: два раздела с этим именем, {', '.join(where)}" for name, where in named.items() if len(where) > 1]
 
-    def give(self, git, changes, before):
+    def give(self, git, changes, before, sent):
         """Gives each section to its change, and says what stands in the way. A section whose branch main never merged goes to the change that
-        brought it. One that was here at the last release has gone out already, and is nobody's words now: a branch of its name may come again."""
-        came, self.gone = {}, self.held(git, before)
+        brought it. Words GitHub's commits say already, `sent`, are nobody's now: a branch of that name may come again."""
+        came, old = {}, self.held(git, before).keys()
         for change in changes:
-            came.update(dict.fromkeys(self.held(git, change.files).keys() - self.gone.keys() - came.keys(), change))
+            came.update(dict.fromkeys(self.held(git, change.files).keys() - old - came.keys(), change))
         bad = self.twice()
         for section in self.sections:
-            if self.gone.get(section.name) == section.text:
+            if section.text and section.text in sent:
+                self.gone.add(section.name)
                 continue
             own = [change for change in changes if section.name == change.name
                    or Section.NUMBER.fullmatch(section.name) and change.number.startswith(section.name)]
             if len(own) > 1:
                 bad.append(f"{section.name}: влита дважды, и чьи это слова, не видно. Назовите разделы номерами слияний: "
                            + ", ".join(f"## {change.number[:10]}" for change in own))
+            elif own and own[0].section and own[0].section.name != section.name:  # two of one name are said already
+                bad.append(f"{own[0].name}: два раздела слов у одной правки, ## {own[0].section.name} и ## {section.name}. Оставьте один")
             elif own:
                 own[0].section = section
             elif section.name in came and came[section.name].seen:
@@ -252,23 +260,33 @@ class Words:
 class Versions:
     """Every version of a file the records could carry, read once by the rules of the sync: what stops it, and which pictures it shows."""
 
+    #: A file, a file to run and a link. What else a tree may hold is a repository inside it, and git keeps the number of its commit there.
+    MODES = ("100644", "100755", "120000")
+
     def __init__(self, git, rules, files, github):
         self.git, self.rules, self.clean = git, rules, set()
-        self.files = sorted(files, key=lambda file: file.blob)
+        self.files = sorted((file for file in files if file.mode in self.MODES), key=lambda file: file.blob)
         self.pictures = [file for file in self.files if PICTURE.search(file.path)]
         #: The files GitHub has, by path, and what those that were asked for show.
         self.github, self.shown = {file.path: file.blob for file in github}, {}
+        nested = {file: [f"{rules.shown(file.path)}: вложенный репозиторий, на GitHub ушёл бы номер его коммита"]
+                  for file in files if file.mode not in self.MODES}
         #: All that stops a version, and what is left of it without what GitHub shows of that file already.
-        self.stopped, self.news, self.shows = {}, {}, {}
+        self.stopped, self.news, self.shows = nested, dict(nested), {}
+        #: The versions with a key GitHub does not show there: the line of each and what is said of it, never the key.
+        self.keys = {}
         drawn = [Picture(path) for path in sorted({file.path for file in self.pictures})]
         with tempfile.TemporaryDirectory(prefix="caravan-public-records-") as tmp:
             for number, (file, data) in enumerate(zip(self.files, git.blobs([file.blob for file in self.files]))):
                 text = data.decode("utf-8", "replace")
                 found = self.troubles(file.path, text)
                 if not (self.is_out(file) or self.readable(file.path, data)):
-                    found.append((None, f"{file.path}: не текст в UTF-8, его некому прочитать"))
+                    found.append((None, f"{rules.shown(file.path)}: не текст в UTF-8, его некому прочитать"))
                 self.stopped[file] = [why for _, why in found]
-                self.news[file] = [why for what, why in found if what not in self.shown_of(file.path)]
+                news = [(what, why) for what, why in found if what not in self.shown_of(file.path)]
+                self.news[file] = [why for _, why in news]
+                if keys := [(what, why) for what, why in news if what and Keys.kind(what)]:
+                    self.keys[file] = keys
                 if PICTURE.search(file.path):
                     (Path(tmp) / f"{number}{Path(file.path).suffix}").write_bytes(data)
                 elif file.path != SELF and not CHANGELOG.match(file.path):
@@ -279,7 +297,7 @@ class Versions:
                     raise Refused(said)
                 file = self.files[int(number)]
                 for found in (self.stopped,) if self.is_out(file) else (self.stopped, self.news):
-                    found[file].append(f"{file.path}:{rest.partition(':')[2]}")
+                    found[file].append(f"{rules.shown(file.path)}:{rest.partition(':')[2]}")
 
     @staticmethod
     def readable(path, data):
@@ -305,20 +323,21 @@ class Versions:
 
     def troubles(self, path, text):
         """What the scans of the sync stop in one version, each line with why, and the file's own name with why, which they do not read."""
-        named = [(path, f"{path}: домашнее слово в имени файла")] if self.rules.hits(path, 0, path) else []
+        named = [(path, f"домашнее слово в имени файла: {self.rules.shown(path)}")] if self.rules.hits(path, 0, path) else []
         if path != SELF:
             # A line that holds nothing of the rules is clean in any file, and most lines of a version stand in the one before it.
             lines = set(text.split("\n"))
             self.clean |= {line for line in lines - self.clean if not self.rules.hits("", 0, line)}
             if lines <= self.clean:
                 return named
-        return named + [(line, f"{path}:{number}: {line.strip()[:110]}") for number, line in self.rules.found(path, text)]
+        return named + [(line, f"{self.rules.shown(path)}:{number}: {self.rules.shown(line)}") for number, line in self.rules.found(path, text)]
 
     def of(self, files, last):
         """Why these files, taken together, must not go out; nothing when they may. Those of the last change are the release."""
         shown = set().union(*(self.shows.get(file, ()) for file in files))
         return [why for file in files for why in (self.stopped if last else self.news)[file]] + [
-            f"{file.path}: картинку не показывает ни один файл" for file in files if PICTURE.search(file.path) and file.path not in shown]
+            f"{self.rules.shown(file.path)}: картинку не показывает ни один файл"
+            for file in files if PICTURE.search(file.path) and file.path not in shown]
 
 
 class Records:
@@ -335,8 +354,9 @@ class Records:
         there = self.main.files(self.copy, self.github)
         #: GitHub's files without those that are private today: the first record is held to them.
         self.held = self.open_today(there)
-        #: The changes that leave GitHub's files as they were: no record stands for them.
-        self.unseen = []
+        #: The changes that leave GitHub's files as they were: no record stands for them. Those of them right after the release, which came and were
+        #: taken back. And the keys all the changes brought.
+        self.unseen, self.quiet, self.keys = [], [], []
         self.changes = self.told(there)
         self.groups = self.grouped()
 
@@ -345,14 +365,14 @@ class Records:
 
     def told(self, there):
         """The changes GitHub has not seen, each with its files and its words."""
-        changes, before = self.main.since(self.github, there)
+        changes, self.quiet, before = self.main.since(self.github, there)
         held = self.held
         for change in changes:
             change.carried = self.open_today(change.carried)
             change.seen, held = change.carried != held, change.carried
         words = Words()
-        bad = words.give(self.main.git, changes, before)
-        self.unseen = [change for change in changes if not change.seen]
+        bad = words.give(self.main.git, changes, before, self.copy("log", "--format=%B", self.github).decode("utf-8", "replace"))
+        self.unseen = self.quiet + [change for change in changes if not change.seen]
         changes = [change for change in changes if change.seen]
         bad += [why for change in changes for section in (change.section, *change.inside) if section
                 for why in section.troubles(self.rules, self.main.git.known)]
@@ -367,7 +387,8 @@ class Records:
 
     def grouped(self):
         """The changes by record. The files of a record are those of its last change, the first whose files pass after the ones before it."""
-        versions = Versions(self.main.git, self.rules, {file for change in self.changes for file in change.carried}, self.held)
+        versions = Versions(self.main.git, self.rules, {file for change in self.quiet + self.changes for file in change.carried}, self.held)
+        self.keys = self.leaked(versions)
         groups, waiting, held = [], [], self.held
         for change in self.changes:
             waiting.append(change)
@@ -381,8 +402,17 @@ class Records:
             waiting, held = [], change.carried
         if waiting:
             raise Refused(f"код после правки {waiting[0].name} не проходит проверку, и ни одна следующая правка этого не чинит:\n"
-                          + "\n".join(f"  {line}" for line in why[:20]))
+                          + "\n".join(f"  {line}" for line in why[:20] + self.keys))
         return groups
+
+    def leaked(self, versions):
+        """What is said of the keys the changes brought: each once, where it came first, and the merge it came with."""
+        said = {}
+        for change in self.quiet + self.changes if versions.keys else ():
+            for file in change.carried:
+                for line, why in versions.keys.get(file, ()):
+                    said.setdefault((file.path, line), f"{why}, слияние {change.number[:10]}, {change.name}")
+        return ["ключи лежат в домашней истории, смените их (docs/operations.md, «Ключ в файле»): " + "; ".join(said.values())] if said else []
 
     def write(self, out):
         """GitHub's main and the records on top of it, in a repository of their own. It borrows the objects it needs while it is made; then it
@@ -419,6 +449,13 @@ class Records:
         inside = [f"{section.name} (с {change.name})" for group in self.groups for change in group for section in change.inside]
         if inside:
             lines.append("слияния этих веток в main нет, их слова ушли с правкой, которая их принесла: " + ", ".join(inside))
+        # The names GitHub holds today, and after each record, the release last. What is in neither end came and left on the way. The entries of
+        # the changelog do so at every release, which folds them into one file.
+        held = [{file.path for file in files if not CHANGELOG.match(file.path)} for files in (self.held, *(group[-1].carried for group in self.groups))]
+        passing = set().union(*held) - held[0] - held[-1]
+        if passing:
+            lines.append("стоят в записях, а в выпуск не входят, прочтите их: " + ", ".join(sorted(passing)))
+        lines += self.keys
         if self.unseen:
             lines.append("без записи, на GitHub от них ничего не меняется: " + ", ".join(change.name for change in self.unseen))
         return "\n".join(f"  {line}" for line in lines)
@@ -434,7 +471,7 @@ def main(argv):
             raise Refused(f"папка не пуста: {out}")
         records = Records(argv[1])
         records.write(out)
-    except Refused as no:
+    except (Refused, OSError) as no:
         print(f"\nОТКАЗ: {no}", file=sys.stderr)
         return 1
     print(records.summary())

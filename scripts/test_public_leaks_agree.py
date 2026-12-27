@@ -22,6 +22,9 @@ not carry (`PRIVATE_LIST`, issue #658). The list holds the lines its rules must 
 each, and about one of them in the sync script itself, which only those rules read. It asks too that a sync of a tree with no
 such list refuses and names it. In the public copy there is no list: its lines are not asked, and the last line says so.
 
+Keys and tokens have one reader, the guard's list of their kinds (`Keys`, issue #791), and the sync asks it before its own scans. This holds a
+made-up key of every kind against that list, and asks that neither the guard nor the sync prints a part of one.
+
 What still differs by nature, and is left alone on purpose: the sync scans the public copy by its git list of files, the
 guard scans the private tree (or every file of a copy without git). Which files each reaches is not this test's question;
 what one line does to each reader is.
@@ -41,7 +44,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from check_public_leaks import MirrorRules, SYNC  # noqa: E402  (the patterns live in the sync script, once)
+from check_public_leaks import Keys, MirrorRules, SYNC  # noqa: E402  (the patterns live in the sync script, once)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,6 +60,28 @@ DOMAIN = "caravan.lan." + "home.arpa"
 #: The first line of a private key in PEM, in halves: this file goes to the mirror, and the line whole here would stop it.
 KEY_BEGIN = "-----BEGIN " + "PRIVATE KEY-----"
 RSA_KEY_BEGIN = "-----BEGIN RSA " + "PRIVATE KEY-----"
+#: What the made-up keys are made of, and one of every form the list of kinds knows, its beginning apart from the rest for the same reason.
+WORD, HEX = "Zq7Rt2Lm9Xw4Vb6Nc1Kd8Pf3Hs5Jg0Tb" * 3, "0f1e2d3c4b5a6978" * 4
+KEYS = [
+    ("PRIVATE KEY", KEY_BEGIN), ("PRIVATE KEY", RSA_KEY_BEGIN), ("PRIVATE KEY", "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----"),
+    ("GitHub", "ghp_" + WORD[:36]), ("GitHub", "github_pat_" + WORD[:82]),
+    ("GitLab", "glpat-" + WORD[:20]), ("GitLab", "glrt-" + WORD[:20]), ("GitLab", "GR1348941" + WORD[:20]),
+    ("Anthropic", "sk-ant-" + "api03-" + WORD), ("OpenAI", "sk-proj-" + WORD),
+    ("sk-…", "sk-" + WORD[:48]), ("sk-…", "sk-" + HEX[:32]), ("sk-…", "sk-or-v1-" + HEX),
+    ("Hugging Face", "hf_" + WORD[:34]), ("Hugging Face", "api_org_" + WORD[:34]),
+    ("Google", "AIza" + WORD[:35]), ("Google", "GOCSPX-" + WORD[:28]), ("Google", "ya29." + WORD), ("Google", "AQ." + WORD[:50]),
+    ("Groq", "gsk_" + WORD[:52]), ("xAI", "xai-" + WORD[:80]), ("Perplexity", "pplx-" + WORD[:48]), ("Replicate", "r8_" + WORD[:37]),
+    ("NVIDIA", "nvapi-" + WORD[:64]), ("AWS", "AKIA" + "Q7RT2LM6XW4VB5NC"), ("Slack", "xoxb-" + "123456789012-" + WORD[:24]),
+    ("npm", "npm_" + WORD[:36]), ("PyPI", "pypi-" + "AgEIcHlwaS5vcmc" + WORD), ("Docker", "dckr_pat_" + WORD[:27]),
+    ("Telegram", "1234567890" + ":AA" + WORD[:33]), ("Ollama or GLM", HEX[:32] + "." + WORD[:24]),
+    ("JWT", ".".join(("eyJ" + WORD[:20], "eyJ" + WORD[:40], WORD[:43]))),
+    ("a client of the caravan", "lcv1_" + HEX[:48]), ("an agent of the caravan", "caravan-agent-" + WORD[:43]),
+    ("a machine of the caravan", "caravan-" + WORD[:32]), ("a judge of the caravan", "judge-" + WORD[:43]),
+]
+#: Words that only look like a key: the way a page writes one, a name that ends in `sk`, words joined by hyphens, the number of a commit.
+NO_KEYS = ["sk-x", "sk-…", "glpat-YOUR-TOKEN", "hf_xet_high_performance", "task-" + HEX[:32], "disk-" + WORD,
+           "sk-" + "loading-panel-of-the-machine-page-in-a-low-window", HEX[:40], "caravan-agent-access",
+           "caravan-" + "scout-conformance-and-its-record", "judge-" + "panel-of-the-nominations-page-in-a-low-window"]
 
 #: (a file the mirror would carry, one line of it, whether that line may go out, why)
 CASES = [
@@ -128,6 +153,7 @@ CASES = [
     ("tests/fixtures/server.key", RSA_KEY_BEGIN, False, "a private key of the RSA kind"),
     ("tests/fixtures/server.pem", "-----BEGIN " + "CERTIFICATE-----", True, "a certificate"),
     ("tests/fixtures/server.pub", "-----BEGIN " + "PUBLIC KEY-----", True, "a public key"),
+    ("docs/setup.md", f"The token is glpat-{WORD[:20]}.", False, "a token"),
     # Negative pins: an allowed word does not carry a line that also breaks another rule.
     ("docs/mixed.md", f"swe-{ATLAS} runs at {NET}.", False, "the allowed word beside a real address"),
     ("docs/mixed.md", f"The input {GPU_MACHINE}:proxy:23001 listens at {NET}.", False, "the allowed id beside a real address"),
@@ -151,24 +177,23 @@ class Agreement:
         passes = [("docs/notes.md", line, True, "a line like a private word that is not one") for line in self.words.passes]
         return CASES + stops + passes
 
-    def sync_stops(self, rel: str, line: str) -> bool:
-        """Whether the sync would refuse a file holding this one line: the script's own `--scan`, in a folder of its own."""
+    @staticmethod
+    def scanned(rel: str, line: str):
+        """The sync asked about a file holding this one line: the script's own `--scan`, in a folder of its own."""
         with tempfile.TemporaryDirectory(prefix="caravan-mirror-scan-") as tmp:
             path = Path(tmp) / rel
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes((line + "\n").encode("utf-8"))
-            said = subprocess.run(["bash", str(ROOT / "scripts" / "sync-public.sh"), "--scan", tmp],
-                                  capture_output=True, text=True)
-            return said.returncode != 0
+            return subprocess.run(["bash", str(ROOT / "scripts" / "sync-public.sh"), "--scan", tmp], capture_output=True, text=True)
 
     def problems(self):
         """Where the two readers answer apart, and where both answer wrong."""
-        bad = self.refusal()
+        bad = self.refusal() + self.keys()
         if self.words.rule and not self.words.stops:
             bad.append(f"{self.rules.private_list} holds rules and no line they must stop: nothing asks the readers of them")
         for rel, line, carried, why in self.cases():
             guard = bool(self.rules.found(rel, line + "\n"))
-            sync = self.sync_stops(rel, line)
+            sync = self.scanned(rel, line).returncode != 0
             if guard != sync:
                 bad.append(f"{rel}: «{why}» — the guard {'stops' if guard else 'passes'} it, the sync "
                            f"{'stops' if sync else 'passes'} it: {line}")
@@ -176,6 +201,20 @@ class Agreement:
                 bad.append(f"{rel}: «{why}» must {'pass' if carried else 'stop'}, and both readers "
                            f"{'stop' if guard else 'pass'} it: {line}")
         return bad
+
+    def keys(self):
+        """What is wrong with the list of key kinds, and with who asks it: every kind has its made-up key here, no word like a key is one, and the
+        sync asks before it scans, for a scan prints the line it stops."""
+        said = [(kind, Keys.kind(f'"token": "{key}",')) for kind, key in KEYS]
+        bad = [f"a made-up key of the kind «{kind}» is taken for {found or 'no key'}" for kind, found in said if found != kind]
+        bad += [f"no made-up key here is of the kind «{kind}»: nothing asks the list of it" for kind in Keys.KINDS.keys() - {kind for kind, _ in KEYS}]
+        bad += [f"«{word}» is taken for a key: {Keys.kind(word)}" for word in NO_KEYS if Keys.kind(word)]
+        line = f"The board is at {NET}, the token is glpat-{WORD[:20]}."
+        scan = self.scanned("docs/setup.md", line)
+        bad += [f"{who} prints a part of the key it stops" for who, text in (("the guard", self.rules.shown(line)), ("the sync", scan.stdout + scan.stderr))
+                if WORD[:4] in text]
+        steps = [step for step in SYNC.read_text(encoding="utf-8").splitlines() if step.startswith(('keys "$PUB"', 'scan "$PUB"'))]
+        return bad if steps and steps[0].startswith("keys") else [*bad, "a release scans the copy before it asks for keys: a scan prints the whole line"]
 
     @staticmethod
     def refusal():

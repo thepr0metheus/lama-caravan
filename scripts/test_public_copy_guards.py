@@ -219,9 +219,10 @@ def ignored(trees):
 
 
 def busy(trees):
-    """Another run of the sync over the same copy: its lock is held as long as these trees stand."""
+    """Another run of the sync over the same copy: its lock is held as long as these trees stand. Held as a shared one, for a sync that would
+    share its own must not pass either."""
     trees.other_run = open(trees.copy / ".git" / "caravan-sync.lock", "w")
-    fcntl.flock(trees.other_run, fcntl.LOCK_EX)
+    fcntl.flock(trees.other_run, fcntl.LOCK_SH)
 
 
 #: What a release must refuse: the trouble, how it comes, what its refusal must say, a regular expression, so that it stops for that and

@@ -180,6 +180,12 @@ private_scan() {   # private_scan <folder> <list of files> <rule>
         "имена агентов или их машины (список $PRIVATE_LIST): напишите роль — «the review's finding 5 on !1149», «the coordinator»" -i
 }
 
+# Keys and tokens in a folder the sync carries (issue #791). Asked before the scans: they print the line they stop, and a key is not to be
+# printed. The one list of the kinds and its one reader are in scripts/check_public_leaks.py, which says the kind, the file and the line.
+keys() {   # keys <folder>
+    python3 "$PRIV/scripts/check_public_leaks.py" --keys "$1" || die "в файлах есть ключ или токен (см. выше)"
+}
+
 # A picture goes to the copy only when a file that goes there too shows it. The scans above read text and skip a picture:
 # nineteen frames came into the tree with no file showing them, three of them photographs of the live board with a machine's
 # name and its address on them (issue #539). scripts/check_public_pictures.py is the rule's one reader: this asks it about a
@@ -210,6 +216,7 @@ scan_only() {   # scan_only <folder>
     ( cd "$root" && find . \( -name .git -o -name __pycache__ -o -name node_modules -o -name var -o -name logs \) -prune -o -type f -print ) \
         | sed 's|^\./||' | grep -vE "$EXCLUDE_RE" | grep -v '^scripts/sync-public\.sh$' > "$SCAN" || true
     say "под сканом: $(wc -l < "$SCAN" | tr -d ' ') файлов"
+    keys "$root"
     scan "$root" "$SCAN" "$LEAK_RE" "$LEAK_ALLOW" "найдены запретные строки (см. выше)"
     scan "$root" "$SCAN" "$FLEET_RE" "$FLEET_ALLOW" "имена машин флота (чинить в ПРИВАТЕ — иначе rsync вернёт)"
     local words; words="$(private_rule)"
@@ -375,6 +382,7 @@ SCAN="$(mktemp)"; trap 'rm -f "$LIST" "$SCAN"' EXIT
     | grep -v '^scripts/sync-public\.sh$' > "$SCAN"
 say "под сканом: $(wc -l < "$SCAN" | tr -d ' ') файлов (отслеживаемые + неигнорируемые)"
 
+keys "$PUB"
 # One scan, the same for the sync and for `--scan` above: the rule and its exemption through `grep -E`.
 scan "$PUB" "$SCAN" "$LEAK_RE" "$LEAK_ALLOW" "найдены запретные строки (см. выше)"
 scan "$PUB" "$SCAN" "$FLEET_RE" "$FLEET_ALLOW" "имена машин флота (чинить в ПРИВАТЕ — иначе rsync вернёт)"

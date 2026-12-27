@@ -19,8 +19,12 @@ The files are the ones the sync would carry: tracked and untracked-not-ignored
 files minus the sync's exclusions, or — in a copy of the tree without git — every
 file there. Binary files are skipped, as `grep -I` skips them.
 
-Run: python3 scripts/check_public_leaks.py
+Keys and tokens are asked here too (issue #791), by the one list of their kinds, `Keys`. The sync has no such list: it starts this file with
+`--keys` before its own scans, for they print the line they stop. Of a key nothing is printed but its kind and its place.
+
+Run: python3 scripts/check_public_leaks.py [--keys FOLDER]
 """
+import argparse
 import re
 import subprocess
 import sys
@@ -49,6 +53,53 @@ class PrivateWords:
         self.stops, self.passes = said["stops"], said["passes"]
 
 
+class Keys:
+    """The keys and tokens no file of the copy may hold, by the form their issuer gives them (issue #791). A change that brings one stops in its
+    own merge request; a key an older version held goes in no record for GitHub.
+
+    The kinds are those of GitHub's open list of secret scanning patterns that this project meets: hosts of code, the providers of models,
+    registries, messengers, and the caravan's own four. A key with no form of its own, thirty letters or forty digits in a row, looks like any
+    other word here: Mistral's, Cohere's, Forgejo's and Mattermost's are such."""
+
+    #: `sk-` ends many words, `task-` and `disk-` among them. A key begins after no letter, or after an escape inside a string: `\\n`.
+    ALONE = r"(?:(?<![A-Za-z0-9]sk-)|(?<=\\[a-z]sk-))"
+    KINDS = {
+        "PRIVATE KEY": r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----",
+        "GitHub": r"gh[opusr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{60}",
+        "GitLab": r"gl(?:pat|dt|rt|rtr|cbt|ptt|ft|soat|agent|oas|imt|ffct|wt)-[A-Za-z0-9_-]{20}|GR1348941[A-Za-z0-9_-]{20}",
+        "Anthropic": r"sk-ant-[A-Za-z0-9_-]{20}",
+        "OpenAI": r"sk-(?:proj|svcacct|admin|None)-[A-Za-z0-9_-]{20}",
+        # OpenAI's older form, OpenRouter, DeepSeek, Kimi, MiniMax, Qwen, OpenCode and whoever speaks as OpenAI does.
+        "sk-…": rf"sk-{ALONE}(?:[a-z0-9]{{1,10}}-){{0,3}}[A-Za-z0-9_]{{30}}",
+        "Hugging Face": r"hf_[A-Za-z0-9]{30}|api_org_[A-Za-z0-9]{30}",
+        "Google": r"AIza[A-Za-z0-9_-]{35}|GOCSPX-[A-Za-z0-9_-]{28}|ya29\.[A-Za-z0-9_-]{30}|AQ\.[A-Za-z0-9_-]{40}",
+        "Groq": r"gsk_[A-Za-z0-9]{40}",
+        "xAI": r"xai-[A-Za-z0-9]{60}",
+        "Perplexity": r"pplx-[A-Za-z0-9]{40}",
+        "Replicate": r"r8_[A-Za-z0-9]{37}",
+        "NVIDIA": r"nvapi-[A-Za-z0-9_-]{60}",
+        "AWS": r"A(?:KI|SI)A[A-Z2-7]{16}",
+        "Slack": r"xox[abeoprs]-[A-Za-z0-9-]{20}",
+        "npm": r"npm_[A-Za-z0-9]{36}",
+        "PyPI": r"pypi-AgE[A-Za-z0-9_-]{50}",
+        "Docker": r"dckr_[a-z]{3}_[A-Za-z0-9_-]{27}",
+        "Telegram": r"[0-9]{8,10}:AA[A-Za-z0-9_-]{33}",
+        "Ollama or GLM": r"[0-9a-f]{32}\.[A-Za-z0-9_-]{16}",
+        "JWT": r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10}",
+        "a client of the caravan": r"lcv1_[0-9a-f]{40}",
+        "an agent of the caravan": r"caravan-agent-[A-Za-z0-9_-]{40}",
+        # A capital letter tells these two from a long name of words and hyphens.
+        "a machine of the caravan": r"caravan-(?=[A-Za-z0-9_-]{0,31}[A-Z])[A-Za-z0-9_-]{32}(?![A-Za-z0-9_-])",
+        "a judge of the caravan": r"judge-(?=[A-Za-z0-9_-]{0,42}[A-Z])[A-Za-z0-9_-]{43}",
+    }
+    ANY = re.compile("|".join(KINDS.values()))
+
+    @classmethod
+    def kind(cls, line):
+        """The kind of the first key in the line that the list knows, or None."""
+        return next(kind for kind, form in cls.KINDS.items() if re.search(form, line)) if cls.ANY.search(line) else None
+
+
 class MirrorRules:
     """The sync script's patterns: what stays out of the mirror, and what may not appear in it."""
 
@@ -73,15 +124,21 @@ class MirrorRules:
         self.words = PrivateWords(ROOT / self.private_list)
 
     def hits(self, rel, number, line):
-        """Whether the line would stop the sync, read as the sync reads it: a rule finds something in the line, and still
+        """Whether the line would stop the sync: by a key in it, or by a rule read as the sync reads it, which finds something in the line, and still
         finds it once its exemption has cut the words it frees out of the line as the sync's grep prints it,
         `path:number:line`, a space in place of each. An exemption frees those words, not the line they stand in (#540).
-        The private words have no exemption, and are the only rules the sync script is read by: it holds the others."""
-        if self.words.rule and self.words.rule.search(line):
+        The keys and the private words have no exemption, and are the only rules the sync script is read by: it holds the others."""
+        if Keys.kind(line) or self.words.rule and self.words.rule.search(line):
             return True
         printed = f"{rel}:{number}:{line}"
         return rel != SELF and any(rule.search(line) and rule.search(allow.sub(" ", printed))
                                    for rule, allow in ((self.leak, self.leak_allow), (self.fleet, self.allow)))
+
+    @staticmethod
+    def shown(line):
+        """What may be printed of a line that stops: where there is a key, its kind alone, whatever else the line holds."""
+        kind = Keys.kind(line)
+        return f"ключ, {kind}: значение не печатается" if kind else line.strip()[:110]
 
     def found(self, rel, text):
         """The lines of a file's text the sync would stop, each with its number. The text is cut at "\n" alone, as the sync's
@@ -103,17 +160,25 @@ def public_files(rules, root=ROOT):
 
 
 def main():
-    rules = MirrorRules(SYNC.read_text(encoding="utf-8"))
-    # The sync script too: the private words are not in it, so it is read by them (`hits`).
-    files = public_files(rules) + [SELF]
+    parser = argparse.ArgumentParser(description="Nothing the public mirror would refuse.")
+    parser.add_argument("--keys", type=Path, metavar="FOLDER", help="look for keys alone, in the files a sync would carry from this folder")
+    folder = parser.parse_args().keys
+    rules, root = MirrorRules(SYNC.read_text(encoding="utf-8")), folder or ROOT
+    # The sync script too: no key and no private word is in it, so it is read by them (`hits`).
+    files = public_files(rules, root) + [SELF]
     found = []
     for rel in files:
         try:
             # Bytes, decoded: read_text() would turn "\r\n" into "\n", and grep keeps the "\r" in the line (issue #657).
-            text = (ROOT / rel).read_bytes().decode("utf-8")
+            text = (root / rel).read_bytes().decode("utf-8")
         except (UnicodeDecodeError, OSError):
             continue
-        found += [f"{rel}:{n}: {line.strip()[:110]}" for n, line in rules.found(rel, text)]
+        found += [f"{rel}:{n}: {rules.shown(line)}" for n, line in rules.found(rel, text) if not folder or Keys.kind(line)]
+    if found and folder:
+        print(f"check_public_leaks: FAILED — {len(found)} line(s) with a key or a token:")
+        for hit in found[:40]:
+            print("  - " + hit)
+        return 1
     if found:
         print(f"check_public_leaks: FAILED — {len(found)} line(s) the public mirror would refuse "
               f"(scripts/sync-public.sh LEAK_RE / FLEET_RE, {rules.private_list}):")
@@ -123,9 +188,14 @@ def main():
               "(10.0.x.y, example.org; in a fixture, a name with the same first letter: sierra, foxtrot, alpha; "
               "in prose, the machine's role: the GPU machine, the controller's machine; for an agent, its part: "
               "the review's finding 5 on !1149, the coordinator)")
+        print("  a key («ключ»): change it where it was issued, then take it out of the file; in a test, put a made-up one together from pieces "
+              "(docs/operations.md, «Ключ в файле»)")
         return 1
+    if folder:
+        print(f"check_public_leaks OK: {len(files)} files, no key of the {len(Keys.KINDS)} kinds it knows")
+        return 0
     unchecked = f"; private words: SKIPPED — {rules.words.absent}" if rules.words.absent else ""
-    print(f"check_public_leaks OK: {len(files)} files the mirror would carry, none with a private name{unchecked}")
+    print(f"check_public_leaks OK: {len(files)} files the mirror would carry, none with a private name or a key{unchecked}")
     return 0
 
 

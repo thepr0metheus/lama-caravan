@@ -114,7 +114,7 @@ class PictureText:
                 continue
             for number, line in enumerate(lines, 1):
                 if self.rules.hits(rel, number, line):
-                    bad.append(f"{rel}:{number}: имя или адрес — {line.strip()[:110]}")
+                    bad.append(f"{rel}:{number}: имя или адрес — {self.rules.shown(line)}")
                 elif RUSSIAN.search(line):
                     bad.append(f"{rel}:{number}: русская строка — {line.strip()[:110]}")
         return bad
