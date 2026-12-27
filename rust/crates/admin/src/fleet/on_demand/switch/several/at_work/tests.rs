@@ -51,11 +51,13 @@ impl Stand {
         FleetReads::of(&self.app).record(&said, false).unwrap();
     }
 
-    /// ON was started anew with the settings of now, and its start took 16 000 MiB of the card: it holds `most`, the most it was seen to.
+    /// ON was started anew with the settings of now, a process of its own, and its start took 16 000 MiB of the card: it holds `most`, the most it was seen to.
     fn sees_on_take(&self, most: i64) {
         self.works_but(&[(ON, most)], |said| {
             let ready = json!({"at": 980, "healthSeconds": 30.0, "vramMiB": [{"card": 0, "mib": 16_000}], "ramMiB": 2_048});
             (said["llamaNodes"][0]["ready"], said["llamaNodes"][0]["peak"]) = (ready, Self::peak(0, most));
+            (said["llamaNodes"][0]["pid"], said["llamaNodes"][0]["pids"], said["computeApps"][0]["pid"]) =
+                (json!(90), json!([90]), json!(90));
         });
     }
 

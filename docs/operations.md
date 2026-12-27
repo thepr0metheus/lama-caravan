@@ -61,9 +61,11 @@ compares the two releases by `content` in the facts of the machine's own kind of
 asks a busy scout again 2 minutes on, and says each step in its log (`[scout-release]`).
 `CARAVAN_SCOUT_FOLLOW=off` in its environment turns that off. The machine's ⋯ menu on the
 board, **Update the scout**, does the same by hand, and a busy machine is asked again in
-the same cycle. Cells outlive the restart. A copy of a
-model, a move of its model folders and a build do not, so a machine in the middle of one refuses
-and nothing changes. A
+the same cycle. Cells outlive the restart. A question the scout asked an engine or a tool of
+its machine (`--version`, `--help`, `nvidia-smi`) ends with it, however long that one hangs
+(issue #787). A copy of a
+model, a move of its model folders and a build do not outlive it either, so a machine in the
+middle of one refuses and nothing changes. A
 request through the machine's entry does not refuse it: the scout puts the release in place,
 answers what it waits for (`waitsFor`), and ends once nothing passes through it, ten minutes
 at the most, as the controller waits for its proxy (`rules::ReleasePatience`). A
@@ -465,8 +467,11 @@ hidden while there is none): see [docs/pools.md](pools.md#in-routing).
 3. Order the rows by their ⠿: the pool tries them from the top. The next row takes the
    request when a row is at its limit (its ▲ stop level, or 429/402/401 from the provider),
    unavailable (a cell that is off or missing, a busy cell while a later row is free) or
-   fails before the first byte (a connect error, a 5xx). A stream that has started is
-   never switched, and a client's own error (4xx) is not tried again elsewhere.
+   fails before the first byte (a connect error, a 5xx, a machine's engine that does not
+   know the address and says 404). After such a 404 of a model of an on-demand group the
+   request goes to no assembly of a group that is not on a card: for that request no group
+   changes its models. A cloud row is tried as ever. A stream that has started is never
+   switched, and any other error of the client's own (4xx) is not tried again elsewhere.
 
 A subscription model's ▲ stop and ▼ switch levels stand on the model — in its strip, on the account's two
 bars — and hold in every pool that names it: ▲ keeps that share of the window back, ▼ sends requests
@@ -582,8 +587,12 @@ seconds, up to ~20 s on huge prompts).
   operator between tries: while a start is owed, its card, its row and its
   power switch say "restarting… · attempt 2", and Stop is offered there —
   the same press that takes the repeated attempts away. The watchdog gives up
-  after three starts in ten minutes (or four that never got the port to
-  listen), and then the card says so and offers Start again. The whole log is on
+  after three starts in ten minutes, or four in a row that never got ready,
+  and then the card says so and offers Start again. Ready is what the server
+  answers of itself, not a port it opened (issue #787). One that never
+  answered counts as ready all the same once it ran for longer than a start
+  may take, 45 minutes. A command whose start named no address of its health
+  counts as ready once it ran for longer than ten. The whole log is on
   that machine: `<modelsBasePath>/llama-server.<port>.log`
   (`command-cell.<port>.log` for command cells), earlier runs kept aside.
 - **A model hangs** — it takes requests and answers none. The other models of its machine

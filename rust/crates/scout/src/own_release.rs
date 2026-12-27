@@ -349,24 +349,28 @@ impl OwnUpdate {
         Ending::Waits(answering)
     }
 
-    /// One look at the release in place: when the process may end, `end` is called with the words for the log, the door still held, so that
-    /// no release is put in place halfway. Nothing while no release is in place, and `running` is not even asked then.
+    /// One look at the release in place: when the process may end, its questions to the machine's tools are cut, and `end` is called with the words for
+    /// the log, the door still held, so that no release is put in place halfway. Nobody would end an engine that hangs on such a question once this
+    /// process is gone: the service leaves alone whatever it started, for its cells' sake (#787). Nothing while no release is in place, and `running` is
+    /// not even asked then.
     pub fn look(&self, running: impl FnOnce() -> Running, end: impl FnOnce(&str)) {
         let taken = self.taken();
         let Some(Taken { commit, at }) = taken.as_ref() else {
             return;
         };
-        match Self::ending(&running(), self.clock.monotonic() - at) {
-            Ending::Now => end(&format!(
-                "[release] {commit}: nothing runs that the end would cut, this process ends and the service starts it"
-            )),
-            Ending::Cutting(cut) => end(&format!(
+        let words = match Self::ending(&running(), self.clock.monotonic() - at) {
+            Ending::Now => {
+                format!("[release] {commit}: nothing runs that the end would cut, this process ends and the service starts it")
+            }
+            Ending::Cutting(cut) => format!(
                 "[release] {commit}: {} s waited, this process ends and cuts {}; the service starts it",
                 ReleasePatience::SECONDS,
                 cut.join(", ")
-            )),
-            Ending::Waits(_) => {}
-        }
+            ),
+            Ending::Waits(_) => return,
+        };
+        self.commands.end();
+        end(&words);
     }
 }
 
@@ -375,6 +379,7 @@ mod tests {
     use super::*;
     use crate::commands::SystemCommands;
     use crate::tests::{HandClock, StandIn};
+    use os::Signals;
 
     #[test]
     fn a_program_in_a_release_folder_says_its_home_and_commit() {
@@ -434,7 +439,7 @@ mod tests {
         let path = folder.join("config.json");
         fs::write(&path, json!({"controllerUrl": controller}).to_string()).unwrap();
         let config = Arc::new(ScoutConfig::load(&path).unwrap());
-        let (http, commands) = (Arc::new(HttpClient::new()), Arc::new(SystemCommands));
+        let (http, commands) = (Arc::new(HttpClient::new()), Arc::new(SystemCommands::default()));
         let platform = Some(ScoutPlatform::DARWIN_ARM64);
         (OwnUpdate { running, platform, http, commands, config, clock, taken: Mutex::new(None) }, folder)
     }
@@ -514,7 +519,7 @@ mod tests {
         let (packed, from) = (folder.join("bundle.tar.gz"), folder.to_string_lossy().into_owned());
         let argv = ["tar", "-czf", &packed.to_string_lossy(), "-C", &from, OwnRelease::PROGRAM].map(str::to_string);
         let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-        assert!(SystemCommands.run(&argv, Duration::from_secs(30)).unwrap().ok(), "the bundle was not packed");
+        assert!(SystemCommands::default().run(&argv, Duration::from_secs(30)).unwrap().ok(), "the bundle was not packed");
         let bytes = fs::read(&packed).unwrap();
         fs::remove_dir_all(&folder).unwrap();
         bytes
@@ -615,6 +620,35 @@ mod tests {
         );
         let quiet = ends(Running::default()).unwrap();
         assert!(quiet.contains("nothing runs that the end would cut"), "{quiet}");
+        fs::remove_dir_all(folder).unwrap();
+        fs::remove_dir_all(&release.home).unwrap();
+    }
+
+    /// Issue #787: an engine that hung on a question of the scout stayed in the machine's memory for good, for the scout that would have ended it had gone.
+    /// A model that runs is asked nothing, and outlives the scout as ever.
+    #[test]
+    fn the_end_of_the_scout_leaves_no_question_to_an_engine_behind_it() {
+        let release = home("asked", "aaaa");
+        let packed = bundle("asked");
+        let sum = Sha256::of(&packed);
+        let controller = StandIn::serving(move |_| StandIn::answer("200 OK", &packed));
+        let (update, folder) = door("asked", Some(release.clone()), controller.address());
+        update.take("bbbb", &sum, &Running::default()).unwrap();
+        let (commands, said) = (Arc::clone(&update.commands), folder.join("hangs"));
+        let line = format!("echo $$ > '{0}.new' && mv '{0}.new' '{0}' && exec sleep 60", said.display());
+        std::thread::spawn(move || commands.run(&["sh", "-c", &line], Duration::from_secs(60)));
+        while !said.exists() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let asked: i64 = fs::read_to_string(&said).unwrap().trim().parse().unwrap();
+        let mut model = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        update.look(|| streams(1, 0), |words| panic!("negative: ended while a request ran: {words}"));
+        assert!(Signals::alive(asked), "negative: the scout does not end yet, and its question goes on");
+        let mut left = None;
+        update.look(Running::default, |_| left = Some((Signals::alive(asked), Signals::alive(i64::from(model.id())))));
+        assert_eq!(left, Some((false, true)), "the question, and the model");
+        model.kill().unwrap();
+        model.wait().unwrap();
         fs::remove_dir_all(folder).unwrap();
         fs::remove_dir_all(&release.home).unwrap();
     }

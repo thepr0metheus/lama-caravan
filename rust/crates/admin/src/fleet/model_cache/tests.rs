@@ -1127,6 +1127,38 @@ fn a_shelf_says_where_else_a_library_file_lies() {
     );
 }
 
+/// Issue #787: the models of an on-demand group start from the SSD cache alone, and the machine names what that one keeps. A machine that names nothing lacks nothing
+/// by that, and half a copy starts no model.
+#[test]
+fn a_machine_lacks_what_its_ssd_cache_names_no_whole_copy_of() {
+    let (_folder, app, _scout) = shelf_keepers("lacks", 8_640_000);
+    let lacks = |host: &str, file: &str| MachineShelves::read(&app).lacks(host, file);
+    let work =
+        |change: &dyn Fn(&mut Value)| app.admin.saving(|doc| change(&mut doc["topology"]["hosts"]["sky"]["modelCache"]["work"]));
+    let part = "M/a/Q8/x-00001-of-00010.gguf";
+    for (file, lacked) in [(part, false), ("M/c/base/base.gguf", false), ("M/a/Q4/x.gguf", true), ("M/b/token.gguf", true)] {
+        assert_eq!(lacks("sky", file), lacked, "{file}: the model cache is another shelf");
+    }
+    for host in ["cut", "bare", "nobody"] {
+        assert!(!lacks(host, "M/a/Q4/x.gguf"), "{host} names no SSD cache");
+    }
+    app.admin.saving(|doc| {
+        let other = json!({"dir": "/mnt/shelf", "chosen": true, "inventory": [{"name": "M/a/Q4", "complete": true}]});
+        doc["topology"]["hosts"]["cut"]["modelCache"]["work"] = other;
+    });
+    for (host, lacked) in [("cut", false), ("sky", true)] {
+        assert_eq!(lacks(host, "M/a/Q4/x.gguf"), lacked, "{host}: a copy on another machine starts no model here");
+    }
+    for (said, lacked) in [(json!(false), true), (Value::Null, false)] {
+        work(&|work| work["inventory"][0]["complete"] = said.clone());
+        assert_eq!(lacks("sky", part), lacked, "whole: {said}");
+    }
+    work(&|work| work["inventory"] = json!([]));
+    assert!(lacks("sky", part), "an empty shelf is a word");
+    work(&|work| drop(Coerce::take(work, "inventory")));
+    assert!(!lacks("sky", part), "a scout from before it names nothing");
+}
+
 #[test]
 fn a_row_learns_where_else_its_file_lies_and_a_library_row_does_not_ask() {
     // Issue #252: the row of a file, and the row of a file of another library, are not the same question — a machine's shelf keeps a copy of

@@ -139,6 +139,12 @@ impl AssemblyRuns {
         node.get("crash").is_some_and(|note| Coerce::truthy(note.get("retryTry"))) || Self::just_fell(node)
     }
 
+    /// Whether a process of this node's last start ran, and is over: its machine says of such a one whether it crashed, and nothing of a start that came to no
+    /// process (issue #787).
+    pub fn ran(node: &Value) -> bool {
+        [Self::CRASHED, "crash"].iter().any(|word| node.get(*word).is_some_and(|said| !said.is_null()))
+    }
+
     /// What this node failed of, in its machine's words. Where the controller refused to let the machine bring it back, the scout writes that refusal behind
     /// the reason, in English and by the numbers of the cell and its group. The reason alone is meant then: the refusal stands in `crash.refused` with the key
     /// of its words (#772).
@@ -269,6 +275,22 @@ mod tests {
         let old = json!({"id": "c22007", "hostId": "box", "config": {"MODEL_FILE": "m.gguf"}});
         app.admin.saving(|doc| Topology::of(doc).put_slot("c22007", old));
         ("c3f9a02b1", "c22007")
+    }
+
+    /// Issue #787: a start that came to no process says no end of one.
+    #[test]
+    fn a_process_of_a_start_ran_where_its_machine_says_how_it_ended() {
+        for (node, ran) in [
+            (json!({"phase": "downloading"}), false),
+            (json!({"phase": "error", "lastError": "model file not found"}), false),
+            (json!({"exitCode": 0, "crashed": false}), true),
+            // One its scout took over and did not start itself: no exit code of it is seen.
+            (json!({"exitCode": null, "crashed": true}), true),
+            // The machine's own start after a fall came to none, and the run before it did.
+            (json!({"phase": "error", "crash": {"count": 1, "startFailed": "model file not found"}}), true),
+        ] {
+            assert_eq!(AssemblyRuns::ran(&node), ran, "{node}");
+        }
     }
 
     #[test]

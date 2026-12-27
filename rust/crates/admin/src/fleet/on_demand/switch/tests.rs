@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::domain::runner::{CheckRun, OtherPasses};
+use crate::fleet::on_demand::hands::ScoutHands;
 use crate::fleet::on_demand::stopping::StopAsked;
 use crate::fleet::on_demand::{OnDemandGroups, Readiness};
 use crate::fleet::reports::FleetReads;
@@ -18,6 +19,8 @@ const ON: &str = "c0a1b2c3d";
 const NEXT: &str = "c0a1b2c3e";
 const LONE: &str = "c0a1b2c3f";
 const LAST: &str = "c0a1b2c44";
+/// How a start is refused before its machine is asked for it.
+const NO_FILE: &str = "m.gguf: model file missing";
 
 /// What the hands were asked, and what they answer.
 #[derive(Default)]
@@ -32,6 +35,12 @@ struct Asked {
     ready: Mutex<Option<Readiness>>,
     /// The cells whose last start was refused: their machine names no run of theirs, unless the test says another word (`ready`).
     refused: Mutex<BTreeSet<String>>,
+    /// The cells whose model the controller itself sees nowhere (#787).
+    gone: Mutex<BTreeSet<String>>,
+    /// The controller that looks by itself whether a start would be refused; none where the test says it (`gone`).
+    sees: Mutex<Option<Arc<App>>>,
+    /// Each start that was looked at before anybody left for it, with the card it was looked at on.
+    looked: Mutex<Vec<(String, u32)>>,
     reports: Mutex<usize>,
     /// How many times it was asked what became of a start.
     looks: Mutex<usize>,
@@ -61,6 +70,16 @@ impl CardHands for TestHands {
         }
         let said = self.0.stops.lock().unwrap().pop_front().unwrap_or(Ok(())).map_err(rules::AppError::new);
         StopAsked::over(said.inspect(|()| self.0.runs.lock().unwrap().push((cell.to_string(), Told::Stopped))))
+    }
+
+    fn can_start(&self, cell: &str, card: u32) -> Result<(), rules::AppError> {
+        self.0.looked.lock().unwrap().push((cell.to_string(), card));
+        if let Some(app) = self.0.sees.lock().unwrap().as_ref() {
+            return ScoutHands { app }.can_start(cell, card);
+        }
+        let gone = self.0.gone.lock().unwrap().contains(cell);
+        let said = || rules::AppError::with_status(NO_FILE, 409).said("engineRestartFile", [("file", "m.gguf")]);
+        if gone { Err(said()) } else { Ok(()) }
     }
 
     fn start(&self, cell: &str) -> Result<(), rules::AppError> {
@@ -332,6 +351,16 @@ impl Stand {
     fn swap(&self) -> GroupSwap {
         let id = GroupView::all(&self.app)[0].group.id.clone();
         self.app.on_demand.swap_of(&id)
+    }
+
+    /// The controller sees that the model of `cell` is gone, or that it is there again.
+    fn loses(&self, cell: &str, gone: bool) {
+        let mut models = self.hands.0.gone.lock().unwrap();
+        if gone {
+            models.insert(cell.to_string())
+        } else {
+            models.remove(cell)
+        };
     }
 
     /// The machine's one card, GPU 0.

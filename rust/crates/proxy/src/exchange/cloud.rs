@@ -6,6 +6,7 @@ use crate::provider_call::{AnswerWindows, Miss, ProviderCall};
 use crate::provider_request::ProviderRequest;
 use crate::record::LegNow;
 use crate::stop::{Ending, UpstreamEnd};
+use crate::upstream::Answer;
 use files::Settings;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -13,6 +14,8 @@ use std::sync::Arc;
 impl Exchange<'_> {
     /// A row of a provider.
     pub(super) fn cloud_leg(&mut self, row: CloudRow, walk: &mut Walk) -> Result<Next, Ending> {
+        // One request asks a provider whose rest after a failure is over: whoever comes before its answer goes past the row.
+        self.proxy.pools.health.claim_probe(&row.place(), self.proxy.clock.epoch());
         self.update(self.record.cloud_patch(&row));
         self.leg = LegNow::Cloud(row.clone());
         let settings = Arc::clone(&self.settings);
@@ -23,18 +26,14 @@ impl Exchange<'_> {
         self.facts.reasoning_sent = rules::Reasoning::body(&request.body);
         self.note_started(request.meta(), Some(request.fields_for_journal()));
         let output = self.record.pool_output();
-        let call = ProviderCall::new(self.proxy, self.record, &request);
         let row_key = format!("row:{}", row.row_id);
-        let mut answer = match call.ask(&mut self.clock, &mut self.watch, &mut self.client) {
+        let mut answer = match self.asked_of(&row, &request) {
             Ok(answer) => answer,
             Err(Miss::Ended(ending)) => return Err(ending),
-            Err(Miss::Unreached(error)) => {
-                self.proxy.pools.unreached.note(&row.provider);
+            Err(Miss::Unreached(error) | Miss::Socket(error)) => {
                 return self.provider_failed(&error, &request, &row, row_key, walk);
             }
-            Err(Miss::Socket(error)) => return self.provider_failed(&error, &request, &row, row_key, walk),
         };
-        self.proxy.pools.unreached.clear(&row.provider);
         let now = self.proxy.clock.epoch();
         if row.provider.subscription {
             self.proxy.pools.usage.keep(&row.provider.usage_account_id, AnswerWindows::of(&answer.head.headers), now);
@@ -70,6 +69,28 @@ impl Exchange<'_> {
         self.relay_cloud(&request, &mut answer)?;
         self.keep_connection(request.target.clone(), answer);
         Ok(Next::Done)
+    }
+
+    /// What the provider of `row` answers. What that says of the provider itself is noted: whether it takes a connection, and whether it failed. The row of one that
+    /// failed rests (`PoolSteps::FAILING`).
+    fn asked_of(&mut self, row: &CloudRow, request: &ProviderRequest) -> Result<Answer, Miss> {
+        let (pools, clock) = (&self.proxy.pools, &self.proxy.clock);
+        let call = ProviderCall::new(self.proxy, self.record, request);
+        let answer = call.ask(&mut self.clock, &mut self.watch, &mut self.client);
+        match &answer {
+            Ok(answer) => {
+                pools.unreached.clear(&row.provider);
+                // What it says of one request, or of the account (`PoolSteps::failed`), is no failure of its own.
+                match answer.head.status {
+                    status @ Self::SERVER_ERROR.. => pools.health.note_error(&row.place(), Some(status), "", "", clock.epoch()),
+                    _ => pools.health.note_ok(&row.place(), clock.epoch()),
+                }
+            }
+            Err(Miss::Unreached(_)) => pools.unreached.note(&row.provider),
+            Err(Miss::Socket(_)) => pools.health.note_error(&row.place(), None, "connect", "", clock.epoch()),
+            Err(Miss::Ended(_)) => {}
+        }
+        answer
     }
 
     /// The request said in the provider's words: the request as it came, or — for a row that cannot read its pictures — with

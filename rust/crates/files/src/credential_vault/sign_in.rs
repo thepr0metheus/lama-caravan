@@ -1,5 +1,6 @@
 //! An account's sign-in, as the credential document keeps it.
 
+use super::AuthField;
 use rules::Coerce;
 use serde_json::{Map, Value, json};
 use std::fmt;
@@ -18,6 +19,9 @@ impl fmt::Debug for SignIn {
 impl SignIn {
     /// A token this near its end is renewed before it goes.
     pub(super) const RENEW_WITHIN: i64 = 60;
+    /// For how long a new one is taken to be good when its provider does not say. Nothing renews a sign-in the provider refuses (401) before its end, so it has
+    /// to have one; that of the one before is over, and by it every request asked for another (issue #787).
+    const UNSAID_LASTS: i64 = 3_600;
 
     /// The sign-in in an account's entry of the document. An account with none, or one that is not there, has nothing to go by and nothing to renew.
     pub(super) fn of(entry: Option<&Value>) -> Self {
@@ -25,9 +29,14 @@ impl SignIn {
         Self(entry.and_then(|entry| entry.get("oauth")?.as_object()).cloned().unwrap_or_default())
     }
 
-    /// What goes with a request.
-    pub(super) fn access(&self) -> String {
+    fn access(&self) -> String {
         Coerce::text(self.0.get("accessToken"))
+    }
+
+    /// The field a request goes with; none for one with no token.
+    pub(super) fn field(&self) -> Option<AuthField> {
+        let token = self.access();
+        (!token.is_empty()).then(|| ("Authorization".to_string(), format!("Bearer {token}")))
     }
 
     /// What a new one is asked for with. The provider spends it when it gives one.
@@ -60,7 +69,8 @@ impl SignIn {
         (self.access(), self.refresh()) == (other.access(), other.refresh())
     }
 
-    /// The sign-in that follows this one by its provider's answer to a renewal: what the answer does not say stays. None for an answer with no token in it.
+    /// The sign-in that follows this one by its provider's answer to a renewal: what the answer does not say stays, but for the end. None for an answer with no
+    /// token in it.
     pub(super) fn followed_by(&self, tokens: &Value, now: i64) -> Option<Self> {
         let said = |name: &str| Some(Coerce::text(tokens.get(name))).filter(|word| !word.is_empty());
         let access = said("access_token")?;
@@ -68,9 +78,9 @@ impl SignIn {
         fields.insert("accessToken".to_string(), json!(access));
         fields.insert("refreshToken".to_string(), json!(said("refresh_token").unwrap_or_else(|| self.refresh())));
         fields.insert("obtainedAt".to_string(), json!(now));
-        if let Some(lasts) = tokens.get("expires_in").filter(|lasts| Coerce::truthy(Some(*lasts))).and_then(Coerce::int) {
-            fields.insert("expiresAt".to_string(), json!(now.saturating_add(lasts)));
-        }
+        // absent-ok: a time that is over already, or is no number, says as little as none.
+        let lasts = tokens.get("expires_in").and_then(Coerce::int).filter(|lasts| *lasts > 0).unwrap_or(Self::UNSAID_LASTS);
+        fields.insert("expiresAt".to_string(), json!(now.saturating_add(lasts)));
         Some(Self(fields))
     }
 }

@@ -9,16 +9,19 @@ use crate::domain::engine_ids::{EngineIds, OwnLine};
 use crate::domain::runner::OtherPasses;
 use crate::fleet::adapter_assets::AdapterAssets;
 use crate::fleet::machine_cells::SlotModel;
+use crate::fleet::model_cache::MachineShelves;
 use crate::fleet::on_demand::OnDemandGroups;
 use crate::fleet::reports::FleetReads;
 use crate::fleet::server_cells::{KeptCells, RunEngine, VariantRun};
 use crate::fleet::start::ScoutStart;
+use crate::models::model_list::ModelList;
 use crate::models::model_tables::ModelTables;
 use crate::paths::HostIds;
 use crate::store::topology::Topology;
 use plumbing::log::Log;
 use rules::{AliasRole, AppError, Coerce};
 use serde_json::{Value, json};
+use std::path::Path;
 
 #[cfg(not(feature = "half_one"))]
 #[cfg(test)]
@@ -50,6 +53,27 @@ pub(super) enum Launch {
 }
 
 impl CellOps<'_> {
+    /// What keeps cell `id` from starting by `slot`, its own on the card it goes on, where this controller sees it without asking its machine (issue
+    /// #787): an on-demand group takes no running model off its card for such a start. All that refuses the start itself refuses it here, but for the
+    /// group, which asks, and for the free memory, which the group makes. What is not known refuses nothing: the machine says it.
+    pub(crate) fn check_start(&self, id: &str, slot: &Value) -> Result<(), AppError> {
+        let (cell, host, _) = self.slot_by_id(id.to_string())?;
+        let payload = ScoutStart::of(self.app).payload(&self.body_let_by(&host, &cell, slot, || Ok(()))?)?;
+        // The files the machine brings: of a command those it is told, of llama.cpp's own server its model.
+        let model = payload.get("modelPath").map_or(&[][..], std::slice::from_ref);
+        let files = payload.get("modelFiles").and_then(Value::as_array).map_or(model, Vec::as_slice);
+        let (root, formats) = (self.app.models_dir(), self.app.runners.weight_formats());
+        let (locations, shelves) = (ModelList::locations(self.app, true), MachineShelves::read(self.app));
+        let gone = |file: &&str| {
+            formats.walked(file) && Path::new(file).is_relative() && locations.lacks(file, &root) && shelves.lacks(&host, file)
+        };
+        files.iter().filter_map(Value::as_str).find(gone).map_or(Ok(()), |file| Err(Self::no_file(file)))
+    }
+
+    fn no_file(file: &str) -> AppError {
+        AppError::with_status(format!("{file}: model file missing"), 409).said("engineRestartFile", [("file", file)])
+    }
+
     /// Prepare the actual start before a move stops the running process.
     pub(crate) fn check_restart(&self, id: &str) -> Result<(), AppError> {
         let (cell, host, saved) = self.slot_by_id(id.to_string())?;
@@ -57,17 +81,15 @@ impl CellOps<'_> {
         let body = self.start_body(&host, &cell, &slot)?;
         let payload = ScoutStart::of(self.app).payload(&body)?;
         let root = self.app.models_dir();
-        let locations = crate::models::model_list::ModelList::locations(self.app, true);
+        let locations = ModelList::locations(self.app, true);
         for file in payload.get("modelFiles").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-            if std::path::Path::new(file).is_relative()
+            if Path::new(file).is_relative()
                 && !root.join(file).is_dir()
                 && locations
                     .locate(file, &root.to_string_lossy())
                     .is_some_and(|at| at.place == crate::models::locator::Place::Missing)
             {
-                return Err(
-                    AppError::with_status(format!("{file}: model file missing"), 409).said("engineRestartFile", [("file", file)])
-                );
+                return Err(Self::no_file(file));
             }
         }
         let record = self.app.admin.read(|doc| Topology::hosts_in(doc).and_then(|hosts| hosts.get(&host)).cloned());
@@ -224,12 +246,23 @@ impl CellOps<'_> {
     /// watchdog's restart and at its boot (`start_request`) —, so no path of a start passes by the cards of a group switched on: a
     /// new path that builds its body anywhere else is the bug of #344 again. An autostart turned on starts nothing, and is no start.
     pub(super) fn start_body(&self, host_id: &str, id: &str, slot: &Value) -> Result<Value, NoStart> {
+        self.body_let_by(host_id, id, slot, || OnDemandGroups::of(self.app).lets_start(id, slot))
+    }
+
+    /// The same, with `lets` for the word of the on-demand groups.
+    fn body_let_by(
+        &self,
+        host_id: &str,
+        id: &str,
+        slot: &Value,
+        lets: impl FnOnce() -> Result<(), AppError>,
+    ) -> Result<Value, NoStart> {
         // A cell whose record its scout keeps waits with the reason it was not taken (the reader's B on !1149): no guess starts it, and
         // its machine keeps the request it has.
         if let Some(waits) = KeptCells::refusal(slot) {
             return Err(NoStart::Refused(waits));
         }
-        OnDemandGroups::of(self.app).lets_start(id, slot).map_err(NoStart::Refused)?;
+        lets().map_err(NoStart::Refused)?;
         ScoutStart::of(self.app).check_kept_start(host_id, slot).map_err(NoStart::Refused)?;
         self.scout_start_body(host_id, id, slot, true).map_err(|error| {
             if crate::fleet::ram_plan::train::Train::checked(self.app, slot) {

@@ -1,12 +1,12 @@
-//! What this process knows about each output's health a pool's rows read.
+//! What this process knows about the health of each output, a machine's model or a provider's, that a pool's rows read.
 //!
 //! A verdict comes from traffic. A fresh "dead" passes the row over — but not for the whole quarantine: once a probe's turn comes, one
 //! request re-checks the output instead of being refused (issue #209: a restarted cell was loaded and answering minutes before its verdict
 //! expired, and the proxy kept refusing, because nothing but a successful request could revive it and no request was let through). An
 //! expired verdict is re-checked by the next request as before. A 400 is that request's problem: the output answered, and it must not
-//! divert five minutes of everyone's traffic.
+//! divert five minutes of everyone's traffic. So is the 404 of an engine that does not know the address one request asked for (issue #787).
 
-use rules::{Coerce, MachineOutput, UpstreamFailure};
+use rules::{Coerce, MachineOutput, OpenAiError, UpstreamFailure};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
@@ -87,8 +87,17 @@ impl OutputHealth {
 
     /// An answer of a machine's model as a verdict — but none for an assembly of an on-demand group (issue #302): its group's
     /// controller says whether it stands, and a 503 while another assembly of the group had the card is no verdict on it.
+    ///
+    /// A 404 is the engine's word on the address of one request, and its model answers the others. The machine's own is not: no assembly there has the
+    /// model, whoever asks for it.
     pub fn note_machine_status(&self, output: &MachineOutput, status: u16, message: &str, now: f64) {
-        if output.on_demand.is_none() {
+        if output.on_demand.is_some() {
+            return;
+        }
+        let has_no_model = || UpstreamFailure::code(message).is_some_and(|code| code == OpenAiError::NO_MODEL);
+        if status == 404 && !has_no_model() {
+            self.note_ok(&output.id, now);
+        } else {
             self.note_status(&output.id, status, message, now);
         }
     }
@@ -113,6 +122,11 @@ impl OutputHealth {
             && now - row.checked_at < Self::HOLDS_SECONDS
             && now - row.checked_at >= Self::PROBE_EVERY_SEC
             && probed.is_none_or(|at| now - at >= Self::PROBE_EVERY_SEC)
+    }
+
+    /// Whether a fresh-dead output is left alone now: its probe is not due, or is on its way.
+    pub fn rests(&self, output: &str, now: f64) -> bool {
+        self.is_dead(output, now) && !self.probe_due(output, now)
     }
 
     /// Whether a request now would be the output's probe: asked without claiming, for the row's word and the pool's dry looks.
@@ -176,13 +190,43 @@ mod tests {
         assert!(!health.is_dead("a", 400.0));
     }
 
+    /// The model `mm:a` of a machine, `mark`ed so by its on-demand group.
+    fn output(mark: Value) -> MachineOutput {
+        let said = json!({"id": "mm:a", "upstreamType": "machine", "upstreamModel": "a", "upstreamHost": "h", "upstreamPort": 8092,
+                          "onDemand": mark});
+        MachineOutput::read(&said).unwrap()
+    }
+
+    /// Issue #787: the model was refused to everybody for half a minute after one request for an address its engine does not know.
+    #[test]
+    fn a_404_is_the_engine_s_word_on_one_address_and_the_machine_s_on_the_model() {
+        let of_an_engine = [
+            r#"{"error":{"code":404,"message":"File Not Found","type":"not_found_error"}}"#,
+            r#"{"detail":"Not Found"}"#,
+            "<html>404 page not found</html>",
+            "",
+        ];
+        for words in of_an_engine {
+            let health = OutputHealth::default();
+            health.note_machine_status(&output(Value::Null), 404, words, 100.0);
+            assert!(!health.is_dead("mm:a", 100.0), "{words}");
+            // It answers, whatever was known of it: a word that comes late too.
+            health.note_machine_status(&output(Value::Null), 503, "", 101.0);
+            health.note_machine_status(&output(Value::Null), 404, words, 102.0);
+            assert!(!health.is_dead("mm:a", 102.0), "{words}");
+            assert_eq!(health.snapshot(102.0)["mm:a"]["lastOkAt"], json!(102.0), "{words}");
+        }
+        let no_model = r#"{"error":{"message":"The model `a` does not exist on this machine","type":"invalid_request_error","param":"model","code":"model_not_found"}}"#;
+        let health = OutputHealth::default();
+        health.note_machine_status(&output(Value::Null), 404, no_model, 100.0);
+        assert!(health.is_dead("mm:a", 100.0), "negative: nobody is answered by a model that is not there");
+        let health = OutputHealth::default();
+        health.note_machine_status(&output(json!({"group": "g1", "state": "open"})), 404, no_model, 100.0);
+        assert_eq!(health.snapshot(100.0), json!({}), "negative: of an assembly of a group its controller says");
+    }
+
     #[test]
     fn an_assembly_of_an_on_demand_group_gets_no_verdict_from_its_traffic() {
-        let output = |mark: Value| {
-            let said = json!({"id": "mm:a", "upstreamType": "machine", "upstreamModel": "a", "upstreamHost": "h", "upstreamPort": 8092,
-                              "onDemand": mark});
-            MachineOutput::read(&said).unwrap()
-        };
         let health = OutputHealth::default();
         let held = output(json!({"group": "g1", "state": "held"}));
         health.note_machine_status(&held, 503, "model_not_running", 100.0);

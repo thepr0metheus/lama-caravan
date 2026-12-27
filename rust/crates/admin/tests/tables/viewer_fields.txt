@@ -1362,7 +1362,6 @@ params.version
 part.masks
 part.unit
 partSizes.*
-paths.llamaHome
 paths.modelsDir
 paths.service
 paths.startScript

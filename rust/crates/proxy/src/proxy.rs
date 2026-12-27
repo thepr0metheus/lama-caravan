@@ -73,7 +73,9 @@ impl Proxy {
         let board = Arc::new(Board::default());
         let followed = |path: &PathBuf| FollowedFile::new(path.clone(), Box::new(Log::line));
         let secrets = Arc::new(followed(&config.secrets_file));
-        let access = Arc::new(ProviderAccess::new(Arc::clone(&secrets), config.cert_file.clone(), Arc::clone(&clock)));
+        let drain = Arc::new(Drain::kept_by(config.keeper));
+        let access = ProviderAccess::new(Arc::clone(&secrets), config.cert_file.clone(), Arc::clone(&clock), Arc::clone(&drain));
+        let access = Arc::new(access);
         let pools = PoolSteps::new(Arc::clone(&clock), Box::new(SharedAccess(Arc::clone(&access))));
         // The file the process before this one left. None yet, or one that does not read, leaves nothing to recall.
         if let Some(left) = std::fs::read(&config.state_file).ok().and_then(|text| serde_json::from_slice(&text).ok()) {
@@ -99,7 +101,7 @@ impl Proxy {
             kept: Arc::new(KeptConnections::default()),
             efforts: EffortFit::default(),
             captions: Captions::default(),
-            drain: Arc::new(Drain::kept_by(config.keeper)),
+            drain,
             started_at: clock.epoch(),
             requests_seen: AtomicU64::new(0),
             board,

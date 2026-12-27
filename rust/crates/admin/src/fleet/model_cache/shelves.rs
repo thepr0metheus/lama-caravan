@@ -7,6 +7,7 @@
 //! per request and answers all the paths of that request from it).
 
 use super::*;
+use std::collections::BTreeSet;
 
 /// The two shelves a machine's report speaks of, in the order the machine page lists them.
 const SHELVES: [&str; 2] = ["work", "cache"];
@@ -75,6 +76,8 @@ pub struct MachineShelves {
     held: Vec<Held>,
     /// Whether every keeper said all it holds. False when one cut its list short: another answer from "no machine holds this".
     said_all: bool,
+    /// The machines whose SSD cache names what it keeps, be it nothing: a scout from before that word does not.
+    listed: BTreeSet<String>,
 }
 
 impl MachineShelves {
@@ -93,6 +96,9 @@ impl MachineShelves {
                 Some(cache) if cache.is_object() => cache,
                 _ => continue,
             };
+            if cache.get("work").is_some_and(|work| work.get("inventory").is_some()) {
+                out.listed.insert(host_id.clone());
+            }
             let host_name = HostRecord::brief(&host);
             let name = host_name.get("name").and_then(Value::as_str).map(Coerce::strip).filter(|name| !name.is_empty());
             let name = name.map_or_else(|| host_id.clone(), |name| name.to_string());
@@ -218,6 +224,14 @@ impl MachineShelves {
     /// The block the pages draw: one row per machine that keeps a shelf, each with its shelves.
     pub fn places(&self) -> Value {
         json!(&self.places)
+    }
+
+    /// Whether the SSD cache of machine `host_id` names what it keeps, and no whole copy of `rel` is there (issue #787): the models of an on-demand group
+    /// start from that shelf alone. One that names nothing is not said to lack anything.
+    pub fn lacks(&self, host_id: &str, rel: &str) -> bool {
+        let mut whole =
+            self.held.iter().filter(|copy| copy.host_id == host_id && copy.word == "work" && copy.complete != Some(false));
+        self.listed.contains(host_id) && !whole.any(|copy| StorePath::lies_in(rel, &copy.name))
     }
 
     /// Which machines say they hold `rel`, a path inside the store, by the one rule of what a copy is a copy of (`StorePath::lies_in`): the row

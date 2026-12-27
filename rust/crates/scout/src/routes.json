@@ -175,13 +175,6 @@
  },
  {
   "method": "GET",
-  "path": "/api/llama-node/configs",
-  "summary": "Launch configs saved on this machine",
-  "description": "Stored in `llama-node-configs/`.",
-  "tag": "cells"
- },
- {
-  "method": "GET",
   "path": "/api/llama-node/update-status",
   "summary": "The llama.cpp update or restore job: running, result, last 200 lines",
   "description": "Running or done, the return code, the last 200 lines.",
@@ -483,15 +476,6 @@
   "tag": "cells",
   "body": [
    "expectBytes"
-  ]
- },
- {
-  "method": "POST",
-  "path": "/api/llama-node/configs/delete",
-  "summary": "Delete a saved launch config by its filename",
-  "tag": "cells",
-  "body": [
-   "filename"
   ]
  },
  {

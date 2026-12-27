@@ -7,7 +7,7 @@ use super::*;
 use rules::OnDemandState;
 
 /// ON and LONE on the card, as their runs were measured.
-const BOTH: [(&str, i64); 2] = [(ON, 16_000), (LONE, 8_000)];
+pub(super) const BOTH: [(&str, i64); 2] = [(ON, 16_000), (LONE, 8_000)];
 
 impl Stand {
     /// The machine reports ON and LONE on the card, changed by `but`; so much of its memory is used.
@@ -18,21 +18,21 @@ impl Stand {
     }
 
     /// A second later the machine reports these runs, each with the moment it got ready.
-    fn beats(&self, runs: &[(&str, i64, i64)]) {
+    pub(super) fn beats(&self, runs: &[(&str, i64, i64)]) {
         self.pass(1);
         FleetReads::of(&self.app).record(&self.said_of(runs, 20.0), false).unwrap();
     }
 
-    fn answers(&self, readiness: Readiness) {
+    pub(super) fn answers(&self, readiness: Readiness) {
         *self.hands.0.ready.lock().unwrap() = Some(readiness);
     }
 
-    fn count(&self, what: &str) -> usize {
+    pub(super) fn count(&self, what: &str) -> usize {
         self.hands.done().iter().filter(|said| *said == what).count()
     }
 
     /// NEXT of unknown size waited for the card, both left it, and it is asked to start.
-    fn of_unknown_size(name: &str) -> Self {
+    pub(super) fn of_unknown_size(name: &str) -> Self {
         let stand = Self::crowded(name, 30_000, 2_048);
         stand.changes(NEXT, "131072");
         stand.holds(&BOTH);
@@ -42,7 +42,7 @@ impl Stand {
     }
 
     /// ON and LONE are on the card again, for longer than their slice, and the half a minute NEXT was refused for is over.
-    fn both_are_back(&self) {
+    pub(super) fn both_are_back(&self) {
         self.pass(40);
         self.holds(&BOTH);
         self.goes_on(1, &[]);
@@ -635,22 +635,32 @@ fn one_that_did_not_start_is_tried_again_once_something_changed() {
     assert_eq!(stand.count(&format!("start {NEXT}")), 2, "kept in memory only: a cause may have been an engine updated since");
 }
 
-/// Whose fault it was: what befell the assembly itself is remembered. A machine that does not answer and a person's stop say nothing of its settings,
-/// and it is tried as any. A run of it that is there already is no failure at all (`a_refused_start_whose_run_is_there_is_waited_for`).
+/// Whose fault it was: what befell the assembly itself is remembered — for good where a process of it ran on the card emptied for it, for ten minutes where none did,
+/// for what a start is refused by passes (#787). A machine that does not answer and a person's stop say nothing of its settings, and it is tried as any. A run of it
+/// that is there already is no failure at all (`a_refused_start_whose_run_is_there_is_waited_for`).
 #[test]
 fn only_a_fault_of_its_own_is_remembered() {
     let refused = |words: &str| vec![Err(words.to_string())];
     let fell = || Readiness::Failed("the process ended with 1".to_string());
     let limit = 45 * 60 + 5;
+    let (good, a_while, not_at_all) = (Some(true), Some(false), None);
     for (name, starts, said, after, own) in [
-        ("fell", vec![], fell(), 0, true),
-        ("refused", refused("only 3.0 GiB of memory is free"), Readiness::Absent, 0, true),
-        ("refused-over-a-fall", refused("model file not found"), fell(), 0, true),
-        ("no-memory-for-a-minute", vec![Err("only 3.0 GiB VRAM is free on GPU 0".to_string()); 20], Readiness::Absent, 60, true),
-        ("hangs", vec![], Readiness::NotYet, limit, true),
-        ("silent", refused("hotel unreachable: timed out"), Readiness::Silent, 0, false),
-        ("stopped-by-hand", vec![], Readiness::Absent, limit, false),
-        ("silent-since", vec![], Readiness::Silent, limit, false),
+        ("fell", vec![], fell(), 0, good),
+        ("no-process", vec![], Readiness::Unmade("model file not found".to_string()), 0, a_while),
+        ("refused", refused("only 3.0 GiB of memory is free"), Readiness::Absent, 0, a_while),
+        ("refused-over-a-fall", refused("model file not found"), fell(), 0, a_while),
+        (
+            "no-memory-for-a-minute",
+            vec![Err("only 3.0 GiB VRAM is free on GPU 0".to_string()); 20],
+            Readiness::Absent,
+            60,
+            a_while,
+        ),
+        ("hangs", vec![], Readiness::NotYet, limit, good),
+        ("comes-too-long", vec![], Readiness::Coming, limit, a_while),
+        ("silent", refused("hotel unreachable: timed out"), Readiness::Silent, 0, not_at_all),
+        ("stopped-by-hand", vec![], Readiness::Absent, limit, not_at_all),
+        ("silent-since", vec![], Readiness::Silent, limit, not_at_all),
     ] {
         let stand = Stand::of_unknown_size(&format!("fault-{name}"));
         stand.hands.0.starts.lock().unwrap().extend(starts);
@@ -667,11 +677,21 @@ fn only_a_fault_of_its_own_is_remembered() {
         }
         stand.goes_on(1, &[WAITS]);
         assert!(matches!(stand.mark(NEXT), OnDemandState::Failed(_)), "{name}: {:?}", stand.lane());
+        let failed = stand.swap().history.back().unwrap()["failedAt"].as_f64().unwrap();
         stand.answers(Readiness::NotYet);
         stand.both_are_back();
-        stand.goes_on(1, &[WAITS]);
-        assert_eq!(stand.leavers(), if own { vec![] } else { vec![ON.to_string(), LONE.to_string()] }, "{name}");
-        assert_eq!(matches!(stand.mark(NEXT), OnDemandState::Failed(_)), own, "{name}");
+        let looks = |leave: bool, when: &str| {
+            stand.goes_on(1, &[WAITS]);
+            assert_eq!(stand.leavers(), if leave { vec![ON, LONE] } else { vec![] }, "{name}: {when}");
+            assert_eq!(matches!(stand.mark(NEXT), OnDemandState::Failed(_)), !leave, "{name}: {when}");
+        };
+        looks(own.is_none(), "a minute and a half later");
+        if own.is_some() {
+            stand.pass((failed + 598.0 - stand.app.now()) as u64);
+            stand.holds(&BOTH);
+            looks(false, "a second before the ten minutes are over");
+            looks(own == a_while, "ten minutes later");
+        }
     }
 }
 

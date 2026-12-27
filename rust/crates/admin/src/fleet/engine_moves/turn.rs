@@ -292,7 +292,9 @@ impl EngineMoves<'_> {
     fn readiness(&self, engine: &str, job: &Restart, hands: &dyn RestartHands) -> Result<(), AppError> {
         match hands.readiness(&job.host, &job.cell) {
             Readiness::Ready(_) | Readiness::Stopped => self.advance(engine, job, None),
-            Readiness::Failed(why) | Readiness::FellAgain(why) => self.refused(engine, job, AppError::new(why), false),
+            Readiness::Failed(why) | Readiness::FellAgain(why) | Readiness::Unmade(why) => {
+                self.refused(engine, job, AppError::new(why), false)
+            }
             Readiness::Silent => self.silence(engine, job),
             Readiness::Lost | Readiness::Absent => self.refused(
                 engine,
@@ -300,7 +302,7 @@ impl EngineMoves<'_> {
                 AppError::new("the start disappeared").said("engineRestartLost", std::iter::empty::<(&str, &str)>()),
                 false,
             ),
-            Readiness::NotYet => self.waiting(engine, job),
+            Readiness::NotYet | Readiness::Coming => self.waiting(engine, job),
         }
     }
 

@@ -2,7 +2,7 @@
 
 use crate::cells::Cells;
 use crate::cells::table::Cell;
-use crate::cells::watchdog::{ProcessEnd, Watchdog};
+use crate::cells::watchdog::{CrashNote, ProcessEnd, Watchdog};
 use crate::process::{HostProcesses, MappedFiles};
 use rules::Coerce;
 use serde_json::{Map, Value, json};
@@ -93,10 +93,10 @@ impl Cells {
         let mut status = cell.process.status();
         let (startup, crash) = {
             let facts = cell.facts();
-            (facts.startup.clone(), facts.crash.as_ref().and_then(|note| note.public()))
+            (facts.startup.clone(), facts.crash.clone())
         };
-        if let Some(crash) = &crash {
-            status.insert("crash".to_string(), crash.clone());
+        if let Some(said) = crash.as_ref().and_then(CrashNote::public) {
+            status.insert("crash".to_string(), said);
         }
         if status.get("running") == Some(&Value::Bool(true)) {
             return self.running_view(cell, status, &startup, look);
@@ -130,7 +130,7 @@ impl Cells {
                 status.insert("startedAt".to_string(), startup.get("startedAt").cloned().unwrap_or(Value::Null));
             }
             Some("error") => {
-                let fell = crash.as_ref().filter(|crash| crash.get("startFailed").is_some());
+                let fell = crash.as_ref().filter(|crash| !crash.start_failed.is_empty());
                 let error = if fell.is_some() {
                     Some(json!(Self::crash_reason(&status, fell)))
                 } else if Coerce::truthy(startup.get("error")) {
@@ -151,25 +151,23 @@ impl Cells {
 
     /// The card's words for a crash: what the cell died of, why the watchdog's last start of it made no process, where it made none (#772), and
     /// why the watchdog stopped trying, where it did: the controller refused it, or it fell too often.
-    fn crash_reason(status: &Map<String, Value>, crash: Option<&Value>) -> String {
+    fn crash_reason(status: &Map<String, Value>, crash: Option<&CrashNote>) -> String {
         let reason =
             if Coerce::truthy(status.get("lastError")) { Coerce::text(status.get("lastError")) } else { ProcessEnd::how(status) };
-        let failed = crash.and_then(|crash| crash.get("startFailed")).map(|said| Coerce::text(Some(said)));
         // A note that says neither of these is of the fall before, for up to two seconds: the watchdog has not counted this one yet.
-        let Some(crash) = crash.filter(|crash| Coerce::truthy(crash.get("gaveUp")) || failed.is_some()) else {
+        let Some(crash) = crash.filter(|crash| crash.gave_up || !crash.start_failed.is_empty()) else {
             return reason;
         };
-        let count = Coerce::text(crash.get("count"));
-        let why = if Coerce::truthy(crash.get("reason")) { Coerce::text(crash.get("reason")) } else { reason };
-        if let Some(refused) = crash.get("refused") {
+        let why = if crash.reason.is_empty() { &reason } else { &crash.reason };
+        if let Some(refused) = &crash.refused {
             format!("{why} — not restarting it: {}", Coerce::text(refused.get("error")))
-        } else if let Some(failed) = failed {
-            let over = if Coerce::truthy(crash.get("gaveUp")) { "not restarting it, " } else { "" };
-            format!("{why} — {over}its last start failed: {failed}")
-        } else if Coerce::truthy(crash.get("neverReady")) {
-            format!("never ready in {count} starts — not restarting it: {why}")
+        } else if !crash.start_failed.is_empty() {
+            let over = if crash.gave_up { "not restarting it, " } else { "" };
+            format!("{why} — {over}its last start failed: {}", crash.start_failed)
+        } else if crash.never_ready {
+            format!("never ready in {} starts — not restarting it: {why}", crash.unready)
         } else {
-            format!("crashed {count} times in {} minutes — not restarting it: {why}", Watchdog::WINDOW_SEC / 60)
+            format!("crashed {} times in {} minutes — not restarting it: {why}", crash.count, Watchdog::WINDOW_SEC / 60)
         }
     }
 

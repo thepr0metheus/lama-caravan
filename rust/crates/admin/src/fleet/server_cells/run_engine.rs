@@ -8,6 +8,10 @@
 //! the version of the engine ID its build is on then. Ugly as it is said: a build moved between its start and that report is taken as started
 //! on the new version. The window is short — a start asked here is read back at once (`CellOps::launch`) — and the machine itself refuses to
 //! delete the folder a running process names.
+//!
+//! The settings of a build are changed under its run just so, and what the run took is what the settings it began on take (#787): the print of those stands
+//! beside its version. A start asked here says them itself (`accepted`); a run its machine began alone — after a fall, at its boot — is taken by the settings
+//! saved at its first report.
 
 #[cfg(not(feature = "half_one"))]
 #[cfg(test)]
@@ -39,12 +43,15 @@ impl RunEngine {
     const SETTINGS: &'static str = "runSettings";
 
     const SENT: &'static str = "sentSettings";
+    /// The print of what the run weighs by (`RunMeasure::print_now`), of the settings it began on; in the record of a start on its way too. It stands inside the
+    /// record of the run: a release put back writes that anew at each run it hears of, and leaves no print of the run before.
+    const WEIGHS: &'static str = "weighs";
 
     /// A controller start knows the build it actually sent. Tie its print to the lease, even if the first report beat the acknowledgement.
     pub(crate) fn accepted(app: &App, host: &str, cell: &str, read: &Value, port: &Value) {
         let Some(port) = port.as_u64().filter(|port| *port > 0) else { return };
         let Ok(fields) = AssemblyFields::read(&app.runners) else { return };
-        let print = Self::restart_print(&fields, read);
+        let (print, weighs) = (Self::restart_print(&fields, read), RunMeasure::print_now(&fields, read));
         let host = HostIds::canonical(host);
         app.admin.change(|doc| {
             let heard =
@@ -57,12 +64,15 @@ impl RunEngine {
             }
             if here {
                 Coerce::put(slot, Self::SETTINGS, json!(print));
+                if let Some(run) = slot.get_mut(Self::FIELD) {
+                    Coerce::put(run, Self::WEIGHS, json!(weighs));
+                }
                 Self::take_sent(&mut topology, cell);
             } else {
                 // The lease belongs to the start. A late reply cannot put a port or any other field in a build edited since then.
                 let sent = topology.named(Self::SENT);
                 sent.retain(|_, item| item["host"] != host || item["port"] != port);
-                sent.insert(cell.to_owned(), json!({"host": host, "port": port, "print": print}));
+                sent.insert(cell.to_owned(), json!({"host": host, "port": port, "print": print, (Self::WEIGHS): weighs}));
             }
         });
     }
@@ -86,6 +96,23 @@ impl RunEngine {
     pub(crate) fn restart_pending(slot: &Value, fields: &AssemblyFields) -> Option<bool> {
         let began = slot.get(Self::SETTINGS)?.as_str()?;
         Some(began != Self::restart_print(fields, slot) || Self::number_of(slot) == Self::GONE)
+    }
+
+    /// The print of what the last run of build `slot` weighs by: what its measurement and its peak are kept under (#787). A run that does not say it — a release
+    /// before heard of it first, or it began on no engine — is taken by the settings of now.
+    pub(super) fn weighs(fields: &AssemblyFields, slot: &Value) -> String {
+        let kept = slot.get(Self::FIELD).and_then(|run| run.get(Self::WEIGHS)).and_then(Value::as_str);
+        kept.map_or_else(|| RunMeasure::print_now(fields, slot), str::to_string)
+    }
+
+    /// A move wrote the settings of a build in other words (`RunMeasure::carried`): a run that began on them as they stood `before` goes on them as they stand.
+    pub(super) fn carried(fields: &AssemblyFields, slot: &mut Value, before: &Value) {
+        if Self::weighs(fields, before) == RunMeasure::print_now(fields, before) {
+            let print = RunMeasure::print_now(fields, slot);
+            if let Some(run) = slot.get_mut(Self::FIELD) {
+                Coerce::put(run, Self::WEIGHS, json!(print));
+            }
+        }
     }
 
     /// What stands in what is kept of a run for the number of its engine ID, once that number is another row's: no engine ID's.
@@ -146,24 +173,26 @@ impl RunEngine {
             }
             let began = Self::of_start(doc, runners, slot, now);
             let mut topology = Topology::of(doc);
-            let sent = Self::take_sent(&mut topology, &cell);
+            let sent =
+                Self::take_sent(&mut topology, &cell).filter(|sent| sent["host"] == host && sent.get("port") == node.get("port"));
             if let Some(slot) = topology.find_slot(&cell) {
-                let print = sent
-                    .as_ref()
-                    .filter(|sent| sent["host"] == host && sent.get("port") == node.get("port"))
-                    .and_then(|sent| sent.get("print"));
-                if let Some(print) = print {
-                    Coerce::put(slot, Self::SETTINGS, print.clone());
-                } else if let Some(fields) = fields {
-                    let print = Self::restart_print(fields, slot);
-                    Coerce::put(slot, Self::SETTINGS, json!(print));
-                } else {
-                    Coerce::take(slot, Self::SETTINGS);
-                }
-                match began {
-                    Some(began) => Coerce::put(slot, Self::FIELD, began.json()),
-                    None => {
-                        Coerce::take(slot, Self::FIELD);
+                // What its start was sent with; of a start that was not asked here, or of settings nobody can read, what is saved now.
+                let print = |key: &str, now: fn(&AssemblyFields, &Value) -> String| {
+                    let sent = sent.as_ref().and_then(|sent| sent.get(key)).cloned();
+                    sent.or_else(|| fields.map(|fields| json!(now(fields, slot))))
+                };
+                let (settings, weighs) = (print("print", Self::restart_print), print(Self::WEIGHS, RunMeasure::print_now));
+                let run = began.map(|began| {
+                    let mut run = began.json();
+                    if let Some(print) = weighs {
+                        Coerce::put(&mut run, Self::WEIGHS, print);
+                    }
+                    run
+                });
+                for (key, said) in [(Self::SETTINGS, settings), (Self::FIELD, run)] {
+                    match said {
+                        Some(said) => Coerce::put(slot, key, said),
+                        None => drop(Coerce::take(slot, key)),
                     }
                 }
             }

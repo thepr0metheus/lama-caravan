@@ -66,7 +66,12 @@ fn app() -> Arc<App> {
     let paths = AdminPaths::from_env(&env, PathBuf::from(env!("CARGO_MANIFEST_DIR")), false).unwrap();
     App::new(
         paths,
-        Outside { clock: Arc::new(SystemClock::new()), commands: Arc::new(SystemCommands), env, handed: HandOver::default() },
+        Outside {
+            clock: Arc::new(SystemClock::new()),
+            commands: Arc::new(SystemCommands::default()),
+            env,
+            handed: HandOver::default(),
+        },
     )
     .unwrap()
 }

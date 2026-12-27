@@ -19,9 +19,15 @@ struct Fallen {
 
 impl Fallen {
     fn new(name: &str, answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> Self {
+        Self::that_says(name, &Value::Null, answer)
+    }
+
+    /// The same for a cell whose start names where it says that it is ready: `health`, null for none.
+    fn that_says(name: &str, health: &Value, answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> Self {
         let rig = TurnRig::with_controller(name, answer);
         let watchdog = watchdog_of(&rig.rig);
         let mut asked = rig.command();
+        asked["healthPath"] = health.clone();
         asked["shellLine"] =
             json!(format!("if [ -e '{}' ]; then {}; fi; echo 'CUDA out of memory'; exit 1", rig.file("up"), rig.line()));
         assert_eq!(rig.start(&asked).unwrap()["ok"], true);
@@ -60,6 +66,33 @@ impl Fallen {
         self.watchdog.tick();
         self.rig.settled();
     }
+
+    /// The start it owes is made. That run opens its port, answers its health where it `answers`, and falls `stood` seconds after its launch. The start that is
+    /// owed then, and the falls in a row.
+    fn stands(&self, stood: u64, answers: bool) -> (Value, Value) {
+        let falls = self.note().unwrap()["count"].as_i64().unwrap();
+        self.attempt();
+        let (pid, _) = self.cell.process.own_run().unwrap();
+        Watchdog::watch(&self.cell, Some(&BTreeSet::from([self.cell.port().unwrap()])));
+        if answers {
+            let figures = rules::RunReady { at: 1, health_seconds: 1.0, vram_mib: None, ram_mib: None };
+            self.cell.facts().ready = Some(crate::cells::ready::ReadyNote { pid, figures });
+        }
+        self.rig.clock.pass(stood);
+        Signals::kill(pid).unwrap();
+        self.falls(falls + 1);
+        (self.owed(), self.note().unwrap()["failedInRow"].clone())
+    }
+
+    /// What its card says of it.
+    fn card(&self) -> String {
+        self.rig.cells().view(&self.cell)["lastError"].as_str().unwrap().to_string()
+    }
+}
+
+/// A controller that knows nothing of the cell's start: its process is launched again as it ran.
+fn no_word(_: &str) -> Vec<u8> {
+    StandIn::answer("200 OK", br#"{"ok": false, "error": "no such address here"}"#)
 }
 
 fn is_question(head: &str) -> bool {
@@ -306,4 +339,83 @@ fn until_a_fall_is_counted_no_start_is_owed_and_nobody_gave_up() {
     assert_eq!((said("failedInRow"), said("retryTry"), said("gaveUp")), (Some(json!(1)), None, None), "{view:?}");
     fallen.falls(2);
     assert_eq!((fallen.owed(), fallen.note().unwrap()["failedInRow"].clone()), (json!(3), json!(2)), "counted");
+}
+
+/// Issue #787: llama.cpp opens its port before it reads its model. A load that fell more than three minutes after that began the count of its starts anew
+/// each time, and its machine loaded it again for ever. For as long as a start may take: the server was asked, and never said it was ready.
+#[test]
+fn a_load_that_opened_its_port_and_fell_is_a_start_that_did_not_take() {
+    for stood in [240, 2_700] {
+        let fallen = Fallen::that_says(&format!("opens-and-falls-{stood}"), &json!("/health"), no_word);
+        assert_eq!(fallen.stands(stood, false), (json!(3), json!(2)), "{stood} s");
+        assert_eq!(fallen.stands(stood, false), (json!(4), json!(3)), "{stood} s");
+        assert_eq!(fallen.stands(stood, false), (Value::Null, json!(4)), "{stood} s: the fourth in a row, and no other is owed");
+        let note = fallen.note().unwrap();
+        assert_eq!((&note["gaveUp"], &note["neverReady"], &note["count"]), (&json!(true), &json!(true), &json!(4)), "{note}");
+        assert!(fallen.card().starts_with("never ready in 4 starts — not restarting it: "), "{}", fallen.card());
+        fallen.rig.clock.pass(3_600);
+        fallen.watchdog.tick();
+        assert_eq!(fallen.owed(), Value::Null, "{stood} s: nor later");
+    }
+}
+
+/// A model that said it was ready and fell comes back as ever, after hours of work or sooner, whatever its falls before, and its next falls are counted anew.
+/// Its card counts the starts that did not take, and not the runs that worked.
+#[test]
+fn a_run_that_was_ready_ends_the_row_of_falls() {
+    let fallen = Fallen::that_says("was-ready", &json!("/health"), no_word);
+    assert_eq!(fallen.stands(700, false), (json!(3), json!(2)));
+    assert_eq!(fallen.stands(700, false), (json!(4), json!(3)));
+    assert_eq!(fallen.stands(700, true), (json!(5), json!(1)), "it had said it was ready, and stood no longer than those");
+    assert_eq!(fallen.stands(7_200, true), (json!(6), json!(1)), "and it had worked for hours");
+    let after = [(); 4].map(|()| fallen.stands(700, false));
+    assert_eq!(after.map(|(owed, _)| owed), [json!(7), json!(8), json!(9), Value::Null]);
+    assert!(fallen.card().starts_with("never ready in 4 starts — "), "{}", fallen.card());
+}
+
+/// A run that never said it was ready had come up all the same if it stood long enough. Where nobody can ask — a command whose start named no address of its
+/// health —, for longer than the falls are counted in. Where its server was asked, for longer than a start may take: it works, and its health is not where its
+/// start said.
+#[test]
+fn a_run_that_never_answered_had_come_up_if_it_stood_long_enough() {
+    for (name, health, enough) in [("nobody-asks", Value::Null, 600), ("never-answers", json!("/health"), 2_700)] {
+        let fallen = Fallen::that_says(name, &health, no_word);
+        for (stood, row) in [(enough, 2), (enough + 1, 1), (240, 2), (enough - 1, 3), (90_000, 1)] {
+            let (owed, said) = fallen.stands(stood, false);
+            assert_eq!((said, owed.is_null()), (json!(row), false), "{name}: it stood for {stood} s");
+        }
+        let last = [(); 4].map(|()| fallen.stands(enough, false).0);
+        assert_eq!(
+            last.map(|owed| owed.is_null()),
+            [false, false, false, true],
+            "{name}, negative: four that did not are the last"
+        );
+    }
+}
+
+/// A run taken over from the scout before is judged by its record: one that says no load had answered that scout, and one that loads yet had not.
+#[test]
+fn a_run_taken_over_had_come_up_where_its_record_says_no_load() {
+    const GONE: i64 = 2_000_000_000;
+    let loads = json!({"pid": GONE, "at": 100.0});
+    let rows = [
+        ("up", json!({"healthPath": "/health", "startedAt": 990}), 1),
+        ("loads", json!({"healthPath": "/health", "startedAt": 100, "unanswered": loads}), 2),
+        ("nobody asks, and it stood long", json!({"healthPath": "/health", "healthUnsaid": true, "startedAt": 399}), 1),
+        ("nobody asks, and it did not", json!({"healthPath": "/health", "healthUnsaid": true, "startedAt": 400}), 2),
+    ];
+    for (at, (name, mut record, row)) in rows.into_iter().enumerate() {
+        // The clock of the rig stands at 1000.
+        let rig = TurnRig::new(&format!("taken-over-{at}"));
+        Coerce::put(&mut record, "pid", json!(GONE));
+        Coerce::put(&mut record, "port", json!(8050));
+        rig.rig.state.change(|doc| doc.insert("cells".to_string(), json!({CELL: record})));
+        let cells = rig.cells();
+        cells.take_over(CELL, GONE, &cells.records.get(CELL));
+        let cell = cells.table.at(CELL);
+        cell.facts().crash = Some(CrashNote { count: 1, failed_in_row: 1, unready: 1, ..CrashNote::default() });
+        watchdog_of(&rig.rig).tick();
+        let note = cell.facts().crash.as_ref().and_then(CrashNote::public).unwrap();
+        assert_eq!((&note["count"], &note["failedInRow"]), (&json!(2), &json!(row)), "{name}: {note}");
+    }
 }

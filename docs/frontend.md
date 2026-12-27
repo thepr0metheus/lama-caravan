@@ -5692,9 +5692,9 @@ answers (`ModelState.serves`), as the model's tile does. While the proxy is sile
 
 `PoolPanel`: each row of the pool with its mark, its name, its card and one phrase of what the pool's next request does here (`RowPhrase`): it takes it,
 the request comes here if row N refuses, the pool passes it over and why. Beside the rows a new row to pull onto a model, the pool's settings and the
-history of its switches. The controller's words on a row — `ready`, `busy`, `switch`, `probe`, `unread`, `unreached` — let a request go there; every other
-one is why it is passed over (`PoolStep.FIT`). A row whose provider takes no connection (`unreached`, #772) says «Unavailable», and in the panel that a
-request comes to it if the row before it does not answer. Both are pinned by `test_js_pool_panel.py`.
+history of its switches. The controller's words on a row — `ready`, `busy`, `switch`, `probe`, `unread`, `unreached`, `failing` — let a request go there; every other
+one is why it is passed over (`PoolStep.FIT`). A row whose provider takes no connection (`unreached`, #772) or failed a moment ago (`failing`, #787) says
+«Unavailable», and in the panel that a request comes to it if the row before it does not answer. Both are pinned by `test_js_pool_panel.py`.
 
 - Owns: nothing.
 - Key exports: `ModelPanel`, `PoolPanel`, `RowPhrase`.
@@ -5723,7 +5723,7 @@ is held by `scripts/test_js_routing_chrome.py`, in four windows and six language
 A pool is what an agent's cable goes to (the operator, 2026-10-10): an ordered chain of steps, each
 one account with ONE model and, on a ChatGPT subscription, its own switch levels on the 5H and WEEKLY
 windows. The proxy takes the first step that fits and moves on for limits only — the step's level,
-429, 402, 401 (`rust/crates/proxy/src/pool_steps/mod.rs`), and on a failure before the first byte (a 5xx, a failed connection). Another
+429, 402, 401 (`rust/crates/proxy/src/pool_steps/mod.rs`), and on a failure before the first byte (a 5xx, a failed connection, a 404 of a machine's engine). Another
 model is another pool. `PoolCards` is what is done to a pool: saved, put in another order, deleted. Routing's board draws the pools
 (pool-board.js) and asks it. It has its name from the cards it drew on the main board until 2026-10-12.
 

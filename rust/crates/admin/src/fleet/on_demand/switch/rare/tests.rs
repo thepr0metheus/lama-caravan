@@ -132,7 +132,7 @@ fn a_start_under_way_already_is_a_key_for_a_person_and_a_start_for_the_group() {
 /// this one came after: the group waits for it.
 #[test]
 fn a_refused_start_whose_run_is_there_is_waited_for() {
-    for (name, run) in [("loads", Readiness::NotYet), ("ready", Readiness::Ready(None))] {
+    for (name, run) in [("loads", Readiness::NotYet), ("comes", Readiness::Coming), ("ready", Readiness::Ready(None))] {
         let stand = Stand::measured_pair(&format!("refused-and-there-{name}"), 1_000.0);
         stand.says(&[], 30_000, 0);
         stand.hands.0.starts.lock().unwrap().push_back(Err("startup already in progress for the cell".to_string()));
@@ -245,6 +245,9 @@ fn a_write_that_comes_right_after_the_pass_s_own_is_put_right_too() {
     impl CardHands for Overtaken<'_> {
         fn stop(&self, _: &str, _: &str) -> StopAsked {
             StopAsked::over(Ok(()))
+        }
+        fn can_start(&self, _: &str, _: u32) -> Result<(), rules::AppError> {
+            Ok(())
         }
         fn start(&self, _: &str) -> Result<(), rules::AppError> {
             Ok(())
@@ -645,10 +648,10 @@ fn a_silent_machine_says_nothing_of_a_stop() {
     assert!(stand.failed(STOPPED), "{:?}", stand.mark(NEXT));
 
     let stand = Stand::next_starts("gone-and-back");
-    for _ in 0..4 {
+    for back in [Readiness::NotYet, Readiness::Coming, Readiness::NotYet, Readiness::Coming] {
         stand.answers_of_a_start(Readiness::Stopped);
         stand.seconds(4, &WAITS);
-        stand.answers_of_a_start(Readiness::NotYet);
+        stand.answers_of_a_start(back);
         stand.seconds(1, &WAITS);
     }
     assert_eq!(stand.mark(NEXT), rules::OnDemandState::Held, "a run seen between the two begins the count anew");
@@ -1015,7 +1018,7 @@ fn former_version_keeps_the_normal_retry_deadline_with_a_resident() {
         let until = now + wait as f64;
         assert_eq!(swap.refusal(&view, cell, until - 1.).unwrap().retry_at, Some(until as i64), "{name}");
         assert!(swap.refusal(&view, cell, until).is_none());
-        assert!(!swap.failed_alone(cell));
+        assert!(swap.unfit(cell, until).is_none());
         stand.report_with_card(&[], 10., Some(30_000.));
         stand.seconds(2, &WAITS);
         assert_eq!(stand.times(&format!("start {NEXT}")), 2, "{name}");

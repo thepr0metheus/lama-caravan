@@ -16,10 +16,10 @@ use std::time::{Duration, Instant};
 fn parts_with(meminfo: &Path, proc_root: &Path) -> ProcessParts {
     ProcessParts {
         clock: Arc::new(SystemClock::new()),
-        scope: Arc::new(MemoryScope::new(Arc::new(SystemCommands), false)),
+        scope: Arc::new(MemoryScope::new(Arc::new(SystemCommands::default()), false)),
         patterns: Arc::new(LogPatterns::new().unwrap()),
         meminfo: meminfo.to_path_buf(),
-        processes: HostProcesses::new(proc_root.to_path_buf(), Arc::new(SystemCommands)),
+        processes: HostProcesses::new(proc_root.to_path_buf(), Arc::new(SystemCommands::default())),
         home: "/home/scout".to_string(),
     }
 }
@@ -101,7 +101,8 @@ fn a_cell_is_this_scout_s_when_it_says_so_or_says_nothing_of_whose() {
     write(14, "CARAVAN_SCOUT_CELL=22003 CARAVAN_SCOUT_HOME=/home/scout");
     write(15, "CARAVAN_SCOUT_CELL=c22009 CARAVAN_SCOUT_HOME=/home/scout");
     write(16, "CARAVAN_SCOUT_CELL=not-a-name CARAVAN_SCOUT_PORT=22010");
-    let processes = HostProcesses::new(folder.path.clone(), Arc::new(SystemCommands)).of_scout(Path::new("/home/scout"));
+    let processes =
+        HostProcesses::new(folder.path.clone(), Arc::new(SystemCommands::default())).of_scout(Path::new("/home/scout"));
     let cell = |pid: i64| processes.cell_of(pid);
     assert_eq!(cell(10).as_deref(), Some("c3f9a2b1"), "started by this scout, known by its name");
     assert_eq!(processes.port_said(10), Some(22007), "and the port its run was leased beside it");
@@ -141,7 +142,7 @@ fn a_cell_s_scope_is_a_scope_made_for_a_command_alone_and_holds_what_stands_in_i
     let group = groups.join(format!("{}/run-r80aee.scope", app.trim_start_matches('/')));
     std::fs::create_dir_all(&group).unwrap();
     std::fs::write(group.join("cgroup.procs"), "4094950\n4094951\n").unwrap();
-    let processes = HostProcesses::new(procs, Arc::new(SystemCommands)).groups_under(groups);
+    let processes = HostProcesses::new(procs, Arc::new(SystemCommands::default())).groups_under(groups);
     assert_eq!(
         processes.scope_of(10).unwrap().pids(),
         [4094950, 4094951],
@@ -185,7 +186,7 @@ fn what_a_scope_says_of_memory_is_its_charge_against_the_ceilings_it_was_given()
     std::fs::write(bare.join("memory.max"), "max\n").unwrap();
     // A group the system accounts no memory for at all.
     stands_in(12, "run-ramnesia.scope");
-    let processes = HostProcesses::new(procs, Arc::new(SystemCommands)).groups_under(groups);
+    let processes = HostProcesses::new(procs, Arc::new(SystemCommands::default())).groups_under(groups);
     assert_eq!(
         processes.scope_of(10).unwrap().memory().unwrap().json(ScopeCeiling::SAID_BY_OPERATOR),
         json!({ "chargeBytes": 45920743424_i64, "highBytes": 49392123904_i64, "maxBytes": 51939151872_i64,

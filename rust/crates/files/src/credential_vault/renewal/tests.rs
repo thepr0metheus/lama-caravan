@@ -421,6 +421,128 @@ fn whoever_stands_for_a_turn_takes_what_its_own_program_was_given_meanwhile() {
     assert_eq!((answers, place.tokens()), (["Bearer a1"; 2].map(String::from), ["a0", "r0"].map(Value::from)));
 }
 
+/// Issue #787: what a request goes with while somebody else asks for the new one. Nothing where no new one is due, and nothing that would be over on its way.
+#[test]
+fn a_sign_in_that_is_due_and_good_yet_goes_at_once() {
+    let place = Place::new("good-yet", NOW);
+    let entry = place.program();
+    let account = |auth: &str, address: &str| {
+        let said =
+            json!({"id": "acc", "type": "custom", "authMode": auth, "oauthConfig": {"tokenUrl": address, "clientId": "app"}});
+        CloudAccounts::read(Some(&json!([said]))).provider("acc", &Credentials::default()).unwrap()
+    };
+    let signed_in = account("oauth", "https://auth.invalid/token");
+    let good = |provider: &CloudProvider| entry.vault.good_yet(provider, NOW);
+    let old = Some(("Authorization".to_string(), "Bearer a".to_string()));
+    for (left, goes) in [(3_600, false), (60, false), (59, true), (16, true), (15, false), (1, false), (0, false), (-9, false)] {
+        place.put("a", "r", NOW + left);
+        assert_eq!(good(&signed_in), old.clone().filter(|_| goes), "{left} s left");
+    }
+    place.put("a", "r", NOW + 30);
+    assert_eq!(good(&signed_in), old);
+    assert_eq!(good(&account("apiKey", "https://auth.invalid/token")), None, "an account of a key");
+    assert_eq!(good(&account("oauth", "")), None, "nowhere to ask for a new one");
+    let nobody = CloudProvider { credential_account_id: "nobody".to_string(), ..signed_in.clone() };
+    assert_eq!(good(&nobody), None, "an account that is not there");
+    for (access, refresh, ends) in [("a", "", NOW + 30), ("", "r", NOW + 30), ("a", "r", 0)] {
+        place.put(access, refresh, ends);
+        assert_eq!(good(&signed_in), None, "{access:?} {refresh:?} {ends}: nothing to go with, or no new one due");
+    }
+    place.put("a", "r", NOW + 30);
+    assert_eq!(good(&signed_in), old);
+    fs::write(place.path(), "{").unwrap();
+    assert_eq!(good(&signed_in), old, "what a document said last goes on while it does not read");
+    assert_eq!(place.program().vault.good_yet(&signed_in, NOW), None, "one that has not read once says nothing");
+    assert_eq!(place.provider.asked(), 0, "and nobody was asked");
+}
+
+/// A failure is heard by those who stood for that very answer, and by nobody of another account.
+#[test]
+fn a_failure_is_of_those_who_stood_for_it() {
+    let memory = super::super::memory::Memory::default();
+    let before = memory.failures("one");
+    memory.fail("one", &io::Error::new(io::ErrorKind::TimedOut, "first"));
+    let between = memory.failures("one");
+    let heard = |account: &str, since: u64| memory.failed_since(account, since).map(|why| (why.kind(), why.to_string()));
+    assert_eq!(heard("one", before), Some((io::ErrorKind::TimedOut, "first".to_string())));
+    assert_eq!((heard("one", between), heard("two", before)), (None, None));
+    memory.fail("one", &io::Error::other("second"));
+    let second = Some((io::ErrorKind::Other, "second".to_string()));
+    assert_eq!(
+        [heard("one", between), heard("one", before)],
+        [second.clone(), second],
+        "the last one, whoever stood for how many"
+    );
+}
+
+/// Asks for the sign-in of a document at its end in several threads: the first of them has the turn while the others stand for it, and is answered by `renew`.
+/// What each of them heard, the first one's first, and how many questions its provider had.
+fn several_stand(place: &Place, renew: TokenRequest<'_>) -> (Vec<Result<String, VaultError>>, u32) {
+    const OTHERS: u32 = 5;
+    let mut vault = CredentialVault::over(Arc::new(FollowedFile::new(place.path(), Box::new(|_| {}))));
+    vault.patience.turn = Duration::from_millis(5);
+    let (vault, came, asked) = (&vault, &AtomicU32::new(0), &AtomicU32::new(0));
+    let bearer = |renew: TokenRequest<'_>| vault.field_for(&Program::account(), NOW, renew).map(|field| field.unwrap().1);
+    let bearer = &bearer;
+    let heard = std::thread::scope(|scope| {
+        let others = RefCell::new(Vec::new());
+        let first = bearer(&|url, form| {
+            asked.fetch_add(1, Ordering::SeqCst);
+            // The turn is taken by now.
+            others.borrow_mut().extend((0..OTHERS).map(|_| {
+                scope.spawn(move || {
+                    came.fetch_add(1, Ordering::SeqCst);
+                    bearer(&|_, _| {
+                        asked.fetch_add(1, Ordering::SeqCst);
+                        Err(io::Error::other("asked a second time"))
+                    })
+                })
+            }));
+            while came.load(Ordering::SeqCst) < OTHERS {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            std::thread::sleep(Duration::from_millis(200));
+            renew(url, form)
+        });
+        let others = others.take().into_iter().map(|other| other.join().unwrap());
+        std::iter::once(first).chain(others).collect()
+    });
+    (heard, asked.load(Ordering::SeqCst))
+}
+
+/// Issue #787: with a provider that did not answer, each of those who stood for the new sign-in asked again in its turn and waited for as long once more.
+#[test]
+fn whoever_stands_for_a_renewal_that_fails_hears_the_same_and_asks_no_second_time() {
+    let place = Place::new("fails-for-all", NOW);
+    let (heard, asked) = several_stand(&place, &|_, _| Err(io::Error::new(io::ErrorKind::TimedOut, "nobody answered")));
+    for said in &heard {
+        assert!(
+            matches!(said, Err(VaultError::Failed(why)) if why.kind() == io::ErrorKind::TimedOut && why.to_string() == "nobody answered"),
+            "{said:?}"
+        );
+    }
+    assert_eq!((heard.len(), asked), (6, 1));
+    // An answer with no token in it is no other failure.
+    let (heard, asked) = several_stand(&place, &|_, _| Ok(json!({})));
+    let words: Vec<String> = heard.into_iter().map(|said| said.unwrap_err().to_string()).collect();
+    assert_eq!((words, asked), (vec!["the renewal returned no access token".to_string(); 6], 1));
+    let (heard, asked) = several_stand(&place, &|_, form| place.provider.renew(form));
+    let tokens: Vec<String> = heard.into_iter().map(Result::unwrap).collect();
+    assert_eq!((tokens, asked), (vec!["Bearer a1".to_string(); 6], 1), "negative: a new one is of all of them as ever");
+}
+
+/// The failure is of the question alone: a person who signed in meanwhile has the last word.
+#[test]
+fn whoever_stands_goes_by_what_a_person_signed_in_with_and_not_by_the_failure() {
+    let place = Place::new("person-over-failure", NOW);
+    let (heard, asked) = several_stand(&place, &|_, _| {
+        place.put("p", "q", NOW + LASTS);
+        Err(io::Error::other("the renewal was refused: 400"))
+    });
+    let others: Vec<&str> = heard[1..].iter().map(|said| said.as_deref().unwrap()).collect();
+    assert_eq!((others, asked), (vec!["Bearer p"; 5], 1));
+}
+
 /// Both programs find the sign-in at its end, with several requests in each.
 #[test]
 fn of_two_programs_that_renew_at_once_one_asks() {

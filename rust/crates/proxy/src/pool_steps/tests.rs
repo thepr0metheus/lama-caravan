@@ -199,6 +199,11 @@ impl Stand {
         self.steps.usage.keep("sub", vec![rules::UsageWindow { seconds: 18_000, used_pct, reset_at }], self.clock.epoch());
     }
 
+    /// The provider of `account` fails a request for its `model` now.
+    pub(super) fn fails(&self, account: &str, model: &str) {
+        self.steps.health.note_error(&EntryModels::account_place(account, model), Some(500), "", "", self.clock.epoch());
+    }
+
     pub(super) fn provider(&self, id: &str) -> CloudProvider {
         self.settings.models.provider(id).unwrap()
     }
@@ -772,13 +777,63 @@ fn a_provider_nobody_could_connect_to_is_asked_last() {
 }
 
 #[test]
-fn a_busy_model_goes_before_a_provider_nobody_could_connect_to() {
-    for patience in [0, 60] {
+fn a_busy_model_goes_before_a_provider_nobody_could_connect_to_and_one_that_failed() {
+    for (patience, failed) in [(0, false), (60, false), (0, true), (60, true)] {
         let rows = json!([on_account("a", "key", "m"), on_machine("b", "full")]);
         let mut stand = Stand::with_policy(rows, json!({"queueYieldSec": patience}));
         stand.busy = vec!["full"];
-        stand.steps.unreached.note(&stand.provider("key"));
-        assert_eq!(stand.served(&[]), "b", "patience {patience}");
+        if failed {
+            stand.fails("key", "m")
+        } else {
+            stand.steps.unreached.note(&stand.provider("key"))
+        }
+        assert_eq!(stand.served(&[]), "b", "patience {patience}, it failed: {failed}");
+    }
+}
+
+/// Issue #787: a provider that failed was the first to be asked by the next request too, and by every one after it.
+#[test]
+fn a_provider_that_failed_is_asked_last_for_half_a_minute() {
+    let stand =
+        Stand::new(json!([on_account("a", "key", "m"), on_account("b", "other", "m"), on_account("c", "key", "another")]));
+    assert_eq!((stand.served(&[]).as_str(), stand.first_reason(&[]).as_str()), ("a", "ready"), "nothing is known of it");
+    stand.fails("key", "m");
+    for after in [0.0, 15.0, 29.9] {
+        stand.clock.set(NOW + after);
+        assert_eq!(stand.served(&[]), "b", "+{after}");
+        let said = stand.rows_said();
+        assert_eq!((&said[0]["reason"], &said[0]["eligible"]), (&json!("failing"), &json!(true)), "+{after}");
+        assert_eq!(said[2]["reason"], "ready", "+{after}: another model of the account is a row of its own");
+        assert_eq!(stand.served(&["row:b", "row:c"]), "a", "+{after}: with nothing else fit it is asked, as ever");
+    }
+    stand.clock.set(NOW + 30.0);
+    assert_eq!((stand.served(&[]).as_str(), stand.first_reason(&[]).as_str()), ("a", "ready"), "its rest is over");
+    // The request that goes there takes the turn, and answers for the row: whoever comes meanwhile goes past it.
+    assert!(stand.steps.health.claim_probe("acc:key/m", NOW + 30.0));
+    assert_eq!((stand.served(&[]).as_str(), stand.first_reason(&[]).as_str()), ("b", "failing"));
+    stand.steps.health.note_ok("acc:key/m", NOW + 31.0);
+    assert_eq!((stand.served(&[]).as_str(), stand.first_reason(&[]).as_str()), ("a", "ready"), "it answered");
+}
+
+#[test]
+fn providers_that_failed_are_asked_in_their_order_and_nobody_is_refused() {
+    let stand = Stand::new(json!([on_account("a", "key", "m"), on_account("b", "other", "m")]));
+    stand.fails("other", "m");
+    stand.clock.set(NOW + 1.0);
+    stand.fails("key", "m");
+    assert_eq!([stand.served(&[]), stand.served(&["row:a"])], ["a", "b"]);
+    assert!(stand.can_go_on(false) && !stand.can_go_on(true), "a way on, but nothing a request leaves a model's queue for");
+}
+
+/// A subscription is judged by its windows first: a row that gives way, or does not serve at all, is not made fit by a failure.
+#[test]
+fn a_subscription_whose_provider_failed_is_judged_by_its_windows_first() {
+    let ahead = Some(NOW as i64 + 9000);
+    for (used, reason, serves) in [(50, "failing", "b"), (80, "failing", "b"), (96, "reserve", "b")] {
+        let stand = Stand::new(json!([on_account("a", "sub", "levelled"), on_machine("b", "free")]));
+        stand.reads(used, ahead);
+        stand.fails("sub", "levelled");
+        assert_eq!((stand.first_reason(&[]).as_str(), stand.served(&[]).as_str()), (reason, serves), "{used}");
     }
 }
 

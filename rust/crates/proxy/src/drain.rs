@@ -75,13 +75,13 @@ impl Drain {
         self.draining.load(Ordering::Acquire)
     }
 
-    /// How many connections are being served.
+    /// How many connections are being served, and new sign-ins asked for beside them.
     pub fn open(&self) -> usize {
         self.open.load(Ordering::Acquire)
     }
 
     /// A connection begins. Counted before its thread starts, so that the last one cannot slip past the count; it ends when this is
-    /// dropped, on any way out of its thread.
+    /// dropped, on any way out of its thread. A new sign-in is asked for with one in hand too (`ProviderAccess`): this process is to be there for the answer.
     pub fn connection(self: &Arc<Self>) -> OpenConnection {
         self.open.fetch_add(1, Ordering::AcqRel);
         OpenConnection { drain: Arc::clone(self) }

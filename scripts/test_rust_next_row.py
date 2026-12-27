@@ -54,7 +54,7 @@ class Providers(FakeMachine):
     REFUSALS = {"picture-1": (502, b'{"error":"try another"}'), "third-1": (502, b'{"error":"try another"}'), "cloud-1": (502, b'{"error":"try another"}'),
                 "no-copy-1": (503, b'{"error":{"message":"not running","type":"server_error","code":"model_not_running"}}'),
                 "refused-429-1": (429, b'{"error":{"message":"a limit"}}'), "refused-401-1": (401, b'{"error":{"message":"who are you"}}'),
-                "refused-402-1": (402, b'{"error":{"message":"no money"}}')}
+                "refused-402-1": (402, b'{"error":{"message":"no money"}}'), "refused-500-1": (500, b'{"error":{"message":"it fell"}}')}
 
     def __init__(self):
         super().__init__(slots={"busy-1": 1, "busy-now-1": 1})
@@ -156,7 +156,7 @@ class World:
     ROWS = {"switched-off": {"output": "mm:switched-off-2", "enabled": False}, "no-cable": {}, "model-gone": {"output": "mm:nothing-here"},
             "account-gone": {"accountId": "nobody", "model": "m"}}
     #: The accounts of a key, and what a request finds there.
-    KEYS = ("key", "signed-out", "not-listed", "account-of-hours", "refused-429", "refused-401", "refused-402", "no-handshake", "provider-gone")
+    KEYS = ("key", "signed-out", "not-listed", "account-of-hours", "refused-429", "refused-401", "refused-402", "refused-500", "no-handshake", "provider-gone")
     #: The subscriptions, by what their page says is used (`Providers.USED`).
     SUBSCRIPTIONS = ("plenty", "switch", "stop", "spent", "reset")
 
@@ -456,6 +456,13 @@ class Checks:
         self.world.write_outputs()
         self.compare("its probe is due", "r1", pool="came-back")
 
+    def failed_provider_is_asked_again(self):
+        """A provider that failed (issue #787) is asked again half a minute after: its row takes the next request as before."""
+        time.sleep(max(0.0, self.failed_at + 31 - time.monotonic()))
+        self.world.providers.REFUSALS = {model: said for model, said in self.world.providers.REFUSALS.items() if model != "refused-500-1"}
+        self.compare("half a minute after its provider failed", "r1", pool="refused-500")
+        self.compare("its provider is well again", "r1", pool="refused-500")
+
     def waits(self):
         world = self.world
         opened = lambda state: (world.outputs[f"{state}-1"].update(stopped=False, copyPorts=[world.providers.port], **marked("open")), world.write_outputs())
@@ -483,8 +490,9 @@ class Checks:
             self.world.ask(state)
         for state, row in self.READ.items():
             self.compare(state, row)
-        for state in ("refused-429", "refused-401", "refused-402"):
+        for state in ("refused-429", "refused-401", "refused-402", "refused-500"):
             self.hold(f"{state}: the first request goes on", (self.world.named(state), self.world.ask(state)) == ("r1", "r2"))
+            self.failed_at = time.monotonic()
             self.compare(state, "r2", note="after the provider's refusal")
 
     def reset_by_hand(self):
@@ -564,6 +572,7 @@ class Checks:
         self.quiet()
         self.provider_is_asked_last()
         self.machine_comes_back()
+        self.failed_provider_is_asked_again()
         self.retries()
         self.new_version()
 

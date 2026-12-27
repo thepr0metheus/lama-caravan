@@ -151,10 +151,11 @@ PINS = [
      json.dumps(["возьмёт следующий запрос"], ensure_ascii=False), "Аккаунт с ключом: уровней переключения у него нет, и слов о них тоже"),
     ("an_account_at_its_switch_level", "", '''plan("switch")''', json.dumps(["лимита осталось мало, но другие строки не могут: возьмёт запрос", "лимита осталось мало: возьмёт запрос, если другие строки не могут"], ensure_ascii=False),
      "Подписка на уровне переключения"),
-    # Issue #772: nobody could connect to its provider a moment ago. The pool asks the row last, and does not pass it over for good.
-    ("an_account_whose_provider_took_no_connection", "", '''(async () => [(await plan("unreached", {}, [TAKES(2, { r1: "unreached" })]))[0], (await plan("unreached", { subscription: false, accountType: "openrouter" }, [TAKES(1, { r1: "unreached" })]))[0]])()''',
-     json.dumps(["возьмёт запрос, если строка 2 не ответит", "возьмёт следующий запрос"], ensure_ascii=False),
-     "Провайдер не принял соединение: запрос дойдёт до его строки, если другие не ответят; другой строки нет — она и возьмёт"),
+    # Issue #772: nobody could connect to its provider a moment ago; #787: its provider failed a moment ago. The pool asks the row last, and does not pass it over for good.
+    *(("an_account_whose_provider_" + name, "", '''(async () => [(await plan("%s", {}, [TAKES(2, { r1: "%s" })]))[0], (await plan("%s", { subscription: false, accountType: "openrouter" }, [TAKES(1, { r1: "%s" })]))[0]])()''' % ((word,) * 4),
+       json.dumps(["возьмёт запрос, если строка 2 не ответит", "возьмёт следующий запрос"], ensure_ascii=False),
+       said + ": запрос дойдёт до его строки, если другие не ответят; другой строки нет — она и возьмёт")
+      for name, word, said in (("took_no_connection", "unreached", "Провайдер не принял соединение"), ("failed", "failing", "Провайдер только что ответил ошибкой"))),
     ("an_account_the_pool_passes_over", "",
      '''(async () => { const out = {}; for (const reason of ["reserve", "quota", "payment", "auth_rejected", "model_unavailable", "format_unsupported", "usage_unknown", "something_new"]) out[reason] = (await plan(reason, {}, [TAKES(2, { r1: reason })]))[0];
         out.login = (await plan("credential_missing", { hasCredential: false }, [TAKES(2, { r1: "credential_missing" })]))[0];

@@ -319,6 +319,16 @@ impl CellProcess {
         inner.held.runs().map(|pid| (pid, launched))
     }
 
+    /// When its last run was launched, or taken over where nobody said when it was (`adopt`): of one that ended too, until a stop. 0 for none.
+    pub fn started_at(&self) -> i64 {
+        self.inner().started_at
+    }
+
+    /// The moment of its last run's launch, where this scout knows it (`Inner::launched_at`): of one that ended too, until a stop.
+    pub fn launched_at(&self) -> Option<f64> {
+        self.inner().launched_at
+    }
+
     /// The process of such a run (`own_run`), until it is gone: of one being stopped too (#755).
     pub fn launched_pid(&self) -> Option<i64> {
         let mut inner = self.inner();

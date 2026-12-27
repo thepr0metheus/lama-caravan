@@ -4,7 +4,7 @@
 //! it is switched off, while its account has no sign-in or its provider no longer lists the model, while one of its limit windows is down to
 //! the stop level, and for a while after its provider refused it for its limit, its money or its sign-in. Below its switch level a row is
 //! fit but gives way. A local model with every place taken gives way to a later ready row at once, or after the patience every model
-//! shares.
+//! shares. A row whose provider took no connection, or failed, a moment ago is fit and goes last.
 
 use crate::clock::Clock;
 use crate::output_health::OutputHealth;
@@ -14,7 +14,7 @@ use files::Settings;
 use limits::Limits;
 pub use order::RowsOrder;
 use rows::RowState;
-use rules::{CloudProvider, Coerce, MachineOutput, Pool, PoolRefusal, QueueLeave};
+use rules::{CloudProvider, Coerce, EntryModels, MachineOutput, Pool, PoolRefusal, QueueLeave};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -51,6 +51,13 @@ pub struct CloudRow {
     /// The row said it cannot read the pictures the request carries, and the board's reader reads them for it before it is
     /// asked (`exchange/reading.rs`). False for a row that reads them, and for a request with none.
     pub read_first: bool,
+}
+
+impl CloudRow {
+    /// Its model among the outputs whose health is known (`OutputHealth`).
+    pub fn place(&self) -> String {
+        EntryModels::account_place(&self.provider.account_id, &self.model)
+    }
 }
 
 /// What a pool says of one request.

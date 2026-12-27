@@ -5,11 +5,9 @@
 //! request wait (#302, #304) —, and so the core knows no engine: the figures are a run's, never a formula's.
 //!
 //! A run's measurement is kept with a print of what that run weighed by (`AssemblyFields::weighed`, and its machine) and with the engine
-//! ID it began on (#724, `RunEngine`): settings changed since, a move to another machine or to another engine ID make it the measurement of
-//! the assembly as it was — `stale` —, never the figure of the one that stands now. A report that says a run's measurement again leaves
-//! the one kept as it is, print and all: a run of the settings before a change does not make itself the measurement of the settings
-//! after it. Ugly as it is said: a run that got ready AFTER its settings were changed under it is kept with the print of the new ones —
-//! the window is a load's seconds, and the next start measures again.
+//! ID it began on (#724), both as its start said them (`RunEngine`): settings changed since, a move to another machine or to another engine ID
+//! make it the measurement of the assembly as it was — `stale` —, never the figure of the one that stands now. So does a change made while the
+//! run was loading (#787). A report that says a run's measurement again leaves the one kept as it is, print and all.
 
 pub(super) mod peak;
 
@@ -143,9 +141,9 @@ impl RunMeasure {
     }
 
     /// Keeps, in the slots of machine `host`, the measurement each node of its `report` says of its run: a run measured for the first
-    /// time here (`fresh`) is kept with the print of its slot as it stands; one kept already (the same moment) is left as it was, but for
-    /// the cards it named none of (`names_its_cards`). A node of a cell that is no slot of this machine keeps nothing, as a run of it is no
-    /// run of an assembly here.
+    /// time here (`fresh`) is kept with the print of the settings it began on (`RunEngine::weighs`); one kept already (the same moment) is left as
+    /// it was, but for the cards it named none of (`names_its_cards`). A node of a cell that is no slot of this machine keeps nothing, as a run of
+    /// it is no run of an assembly here.
     pub fn follow(topology: &mut Topology, fields: &AssemblyFields, host: &str, report: &Value) {
         let host = HostIds::canonical(host);
         for (cell, ready) in Self::said(topology, &host, report, Self::names_its_cards) {
@@ -158,7 +156,7 @@ impl RunMeasure {
                 continue;
             };
             let mut record = ready.json();
-            Coerce::put(&mut record, Self::PRINT, json!(Self::print_now(fields, slot)));
+            Coerce::put(&mut record, Self::PRINT, json!(RunEngine::weighs(fields, slot)));
             Coerce::put(&mut record, Self::BEGAN, RunEngine::kept(slot).map_or(Value::Null, |run| run.named()));
             let record = Self::under_engine(record, &RunEngine::number_of(slot));
             Coerce::put(slot, Self::FIELD, record);
@@ -166,9 +164,10 @@ impl RunMeasure {
     }
 
     /// A build the move put onto its values runs the line it ran (#651 step 5): a measurement that was its own by the settings it had
-    /// (`before`) stays its own, printed by its settings now; a stale one stays stale.
+    /// (`before`) stays its own, printed by its settings now; a stale one stays stale. So does what its run is yet to say.
     pub fn carried(fields: &AssemblyFields, slot: &mut Value, before: &Value) {
         PeakKeep::carried(fields, slot, before);
+        RunEngine::carried(fields, slot, before);
         if Self::of(fields, before).get("state").and_then(Value::as_str) != Some("measured") {
             return;
         }
@@ -447,7 +446,9 @@ mod tests {
         reads.record(&report("c3f9a02b1", Some(ready.clone())), false).unwrap();
         assert_eq!(said(&app, "c3f9a02b1")["state"], "stale", "negative: the run before the change says itself again");
         let next = json!({"at": 1_200, "healthSeconds": 44.0, "vramMiB": [{"card": 1, "mib": 33_000}], "ramMiB": 2_100});
-        reads.record(&report("c3f9a02b1", Some(next)), false).unwrap();
+        let mut next = report("c3f9a02b1", Some(next));
+        next["llamaNodes"][0]["pid"] = json!(4_343);
+        reads.record(&next, false).unwrap();
         assert_eq!(said(&app, "c3f9a02b1")["state"], "measured", "a new run of the new settings is their measurement");
         app.admin.saving(|doc| Coerce::put(Topology::of(doc).find_slot("c3f9a02b1").unwrap(), "hostId", json!("far")));
         assert_eq!(said(&app, "c3f9a02b1")["state"], "stale", "negative: a measurement of another machine");

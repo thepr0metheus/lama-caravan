@@ -16,6 +16,9 @@ impl CardHands for Writing<'_> {
     fn stop(&self, host: &str, cell: &str) -> StopAsked {
         self.0.hands.stop(host, cell)
     }
+    fn can_start(&self, cell: &str, card: u32) -> Result<(), rules::AppError> {
+        self.0.hands.can_start(cell, card)
+    }
     fn start(&self, cell: &str) -> Result<(), rules::AppError> {
         self.0.hands.start(cell)
     }

@@ -35,9 +35,9 @@ impl PoolSteps {
     /// A row that hears no at once, from its group or from its machine's entry: the request goes on.
     const TURNED_AWAY: &'static str = "turned_away";
     /// The words on a pool's last resorts: a row that may serve now goes first. A fresh-dead output is re-checked only when nothing else fits — no
-    /// request is spent on a doubtful cell while a sound one can answer (issue #209) —, and so is a provider no connection could be made to
-    /// asked (issue #772).
-    const LAST: [&'static str; 2] = ["probe", Self::UNREACHED];
+    /// request is spent on a doubtful cell while a sound one can answer (issue #209) —, and so are asked a provider no connection could be made to
+    /// (issue #772) and one that failed a moment ago (issue #787).
+    const LAST: [&'static str; 3] = ["probe", Self::UNREACHED, Self::FAILING];
 
     /// Which of the rows judged a request goes to, by its place among them; none when no row fits.
     pub(super) fn pick(rows: &[RowState], policy: &Policy) -> Option<usize> {

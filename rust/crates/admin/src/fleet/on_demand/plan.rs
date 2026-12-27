@@ -12,12 +12,13 @@
 
 use super::beside::MachineStarts;
 use super::demand::Demand;
+use super::failures::Ended;
 use super::place::{Place, SharedCard};
 use super::placement::Choice;
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
 use super::view::{CellView, GroupView};
-use rules::YieldWhy;
 use rules::on_demand::ShareStep;
+use rules::{AppError, YieldWhy};
 use std::collections::BTreeSet;
 
 /// Why the switch starts an assembly on its group's card: the words of the journal, whether nobody waits for it, and when its
@@ -121,7 +122,7 @@ impl OnDemandSwitch<'_> {
                     self.check_heard(view, &cell.cell);
                 }
                 Choice::Unreported(_) => {}
-                Choice::Refused(words) => self.refuse(view, swap, &cell.cell, words, now),
+                Choice::Refused(words) => self.refuse(view, swap, &cell.cell, AppError::with_status(words, 503), now),
                 Choice::On(card) => {
                     free.remove(&card);
                     if cell.mover.pair.is_some() {
@@ -173,7 +174,8 @@ impl OnDemandSwitch<'_> {
                 let line = queued.iter().filter(|(_, cards)| cards.contains(&card.card)).map(|(cell, _)| *cell);
                 line.into_iter().find(|cell| {
                     // A watchdog restart on another card also takes RAM, even though the switch made no start of its own.
-                    (!swap.failed_alone(cell) || swap.has_room(view, card.card, cell, &[], beside)) && does(&card.place(cell))
+                    (swap.unfit(cell, now).is_none() || swap.has_room(view, card.card, cell, &[], beside))
+                        && does(&card.place(cell))
                 })
             };
             shared.iter().filter_map(|card| Some((card, next(card)?))).collect()
@@ -193,6 +195,7 @@ impl OnDemandSwitch<'_> {
         match card.step(next) {
             ShareStep::Keep => return false,
             ShareStep::Join(cell) => self.start_on(view, swap, card.card, &cell, StartWhy::of(next), now),
+            ShareStep::MakeRoom { ref to, .. } if !self.may_come(view, swap, (to, Some(card.card)), now) => return false,
             ShareStep::MakeRoom { from, to, why } => {
                 let names = from.join(", ");
                 let for_what = match why {
@@ -296,11 +299,19 @@ impl OnDemandSwitch<'_> {
         };
     }
 
-    /// No card of the group takes `cell`: the requests that wait for it hear why, a while, and it is weighed again after.
-    fn refuse(&self, view: &GroupView, swap: &mut GroupSwap, cell: &str, words: String, now: f64) {
-        self.says(&format!("[on-demand] {}: {words}", view.group.id));
+    /// Whether others may leave their card for `cell`: nobody does for a start that would be refused on the card it goes `on` (#787). None: the last report
+    /// gives it no card, and the start says so. A second look of a swap may find what the first did not: what a start needs can go while the answers of
+    /// those that leave end.
+    pub(super) fn may_come(&self, view: &GroupView, swap: &mut GroupSwap, (cell, on): (&str, Option<u32>), now: f64) -> bool {
+        let looked = on.map_or(Ok(()), |card| self.hands.can_start(cell, card));
+        looked.map_err(|why| self.refuse(view, swap, cell, why, now)).is_ok()
+    }
+
+    /// Nothing starts `cell` as it stands: the requests that wait for it hear why, a while, and it is weighed again after.
+    fn refuse(&self, view: &GroupView, swap: &mut GroupSwap, cell: &str, why: AppError, now: f64) {
+        self.says(&format!("[on-demand] {}: {why}", view.group.id));
         if !self.check_heard(view, cell) {
-            swap.record_failure(cell, words, now);
+            swap.fail(view, cell, Ended::Failed, why, now);
         }
     }
 }

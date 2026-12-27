@@ -40,6 +40,8 @@ export class PoolCards {
     // Nobody could connect to the account's provider a moment ago: the row is asked when nothing else fits, and the proxy looks itself
     // whether the provider is back (issue #772).
     unreached: ["poolUnavailable", "unknown"],
+    // The provider failed a request less than half a minute ago: the row is asked when nothing else fits, and one request then asks it again (issue #787).
+    failing: ["poolUnavailable", "unknown"],
     // The board knows the cell stands still (1.3.645): the proxy passes it by without asking it.
     stopped: ["poolCellOff", "off-cell"],
     model_deleted: ["poolModelDeleted", "missing"],

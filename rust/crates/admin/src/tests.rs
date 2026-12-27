@@ -520,7 +520,7 @@ impl TestApp {
         let env = Environment::of(all, folder.join("home"));
         let paths = AdminPaths::from_env(&env, folder.to_path_buf(), true).unwrap();
         let handed = HandOver::of(&env);
-        App::new(paths, Outside { clock, commands: Arc::new(SystemCommands), env, handed }).unwrap()
+        App::new(paths, Outside { clock, commands: Arc::new(SystemCommands::default()), env, handed }).unwrap()
     }
 }
 

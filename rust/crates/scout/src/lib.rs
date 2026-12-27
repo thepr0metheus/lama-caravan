@@ -22,7 +22,6 @@ pub mod paths;
 pub mod process;
 pub mod report;
 pub mod runtimes;
-pub mod saved_configs;
 pub mod scout;
 pub mod starts;
 pub mod state;

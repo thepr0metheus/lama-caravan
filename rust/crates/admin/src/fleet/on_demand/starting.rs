@@ -72,11 +72,12 @@ impl OnDemandSwitch<'_> {
             // A machine that has a run of it already made another start of it, a moment before (#755): that one is waited for. Its words are English,
             // and one of before says nothing else.
             Err(words) => match self.hands.readiness(&view.group.host, &to) {
-                Readiness::Ready(_) | Readiness::NotYet => {}
+                Readiness::Ready(_) | Readiness::NotYet | Readiness::Coming => {}
                 said => {
                     self.failed(view, swap, card, &to, (Ended::Failed, words.message), now);
-                    // A machine that is silent refused nothing.
-                    return swap.bar(view, &to, || !next.is_some_and(CellView::for_check) && said != Readiness::Silent);
+                    // This start made no process, whatever is said of the one before it. And a machine that is silent refused nothing.
+                    let refused = said != Readiness::Silent && !next.is_some_and(CellView::for_check);
+                    return swap.bar(view, &to, refused.then_some(false), now);
                 }
             },
         }

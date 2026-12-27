@@ -30,7 +30,7 @@ pub struct Handlers;
 
 impl Handlers {
     /// The open GETs and those behind the token: which is which, the route table says.
-    pub const GETS: [(&'static str, GetHandler); 21] = [
+    pub const GETS: [(&'static str, GetHandler); 20] = [
         ("/api/pairing", |scout| Ok(scout.report.pairing())),
         ("/api/health", Self::health),
         ("/api/state", |scout| Ok(Value::Object(scout.report.public()))),
@@ -46,7 +46,6 @@ impl Handlers {
         ("/api/host/listeners", |scout| Ok(scout.machine.listeners())),
         ("/api/host/hardware", |scout| Ok(scout.machine.hardware())),
         ("/api/host/hardware/measure", |scout| Ok(scout.measure.status())),
-        ("/api/llama-node/configs", |scout| Ok(json!({"ok": true, "configs": scout.configs.listing()}))),
         ("/api/llama-node/update-status", |scout| Ok(scout.builds.status())),
         ("/api/llama-node/builds", |scout| Ok(scout.builds.archive())),
         ("/api/llama-node/list-cache", |scout| Ok(json!({"ok": true, "models": scout.cells.models.listing()}))),
@@ -78,7 +77,7 @@ impl Handlers {
     ];
 
     /// The POSTs behind the token.
-    pub const POSTS: [(&'static str, PostHandler); 34] = [
+    pub const POSTS: [(&'static str, PostHandler); 33] = [
         ("/api/heartbeat", |scout, _| Ok((scout.heartbeat.once()?, 200))),
         ("/api/unpair", |scout, _| Ok((scout.heartbeat.unpair()?, 200))),
         ("/api/scout/update", |scout, body| {
@@ -160,7 +159,6 @@ impl Handlers {
         ("/api/llama-node/cache/delete-foreign", |scout, body| {
             Ok((Self::ok_with(&scout.cells.keeper.delete_foreign(body()?.get("expectBytes"))?), 200))
         }),
-        ("/api/llama-node/configs/delete", Self::delete_config),
         ("/api/engines/unload", |scout, body| Self::engine(scout, "unload", body)),
         ("/api/engines/delete", |scout, body| Self::engine(scout, "delete", body)),
         ("/api/engines/start", |scout, body| Self::server(scout, "start", body)),
@@ -246,12 +244,6 @@ impl Handlers {
         Ok((scout.builds.restore(id)?, 200))
     }
 
-    fn delete_config(scout: &Arc<Scout>, body: BodyReader<'_>) -> Result<(Value, u16), AppError> {
-        let fields = body()?;
-        scout.configs.delete(&Coerce::text(fields.get("filename")))?;
-        Ok((json!({"ok": true}), 200))
-    }
-
     fn engine(scout: &Arc<Scout>, op: &str, body: BodyReader<'_>) -> Result<(Value, u16), AppError> {
         let fields = body()?;
         Ok((
@@ -290,7 +282,7 @@ pub struct Power;
 impl Power {
     fn issue(action: &str) -> (Value, u16) {
         crate::log::Log::line(&format!("[host] {action} requested by the controller"));
-        let commands = crate::commands::SystemCommands;
+        let commands = crate::commands::SystemCommands::default();
         let ran = crate::commands::Commands::run(&commands, &["sudo", "-n", "systemctl", action], Duration::from_secs(10));
         match ran {
             Ok(ran) if ran.ok() => (json!({"ok": true, "detail": format!("{action} issued")}), 200),

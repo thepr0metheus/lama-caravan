@@ -250,10 +250,15 @@ below its switch level still fits but gives way. A row whose provider took no co
 last resort (#772): a request goes to it only when no other row fits, and the rest go on at once instead of waiting for the connection
 in their turn. That holds for every account at the same address, and a subscription's limits are not asked of its page meanwhile: a
 reading older than five minutes counts as one that cannot be read. The proxy tries the address itself, with no request and ten seconds'
-rest between two tries, and once it takes a connection the pool goes back up to the row.
+rest between two tries, and once it takes a connection the pool goes back up to the row. A row whose provider failed a request — it
+answered 5xx, or broke the connection off before its answer — is the last resort too, for half a minute (#787): then one request asks the provider
+again, and the rest go past the row until that one is answered. With every row of a pool resting so, a request still goes through them in
+their order.
 
 A request moves on to the next row that can take it when a row fails it before the first byte: a
-limit (429, 402, 401), a connect error, a 5xx. A client's own error (4xx) is relayed as it came; a
+limit (429, 402, 401), a connect error, a 5xx, or a 404 of a machine's engine, which does not know the
+address the request asked for while the next row may (#787). After the 404 of a model of an on-demand group the rows whose models are on no card are passed by:
+for such a request no group takes a working model off its card. A client's own error (any other 4xx, and a 404 of a provider) is relayed as it came; a
 response already streaming never changes rows; with no next row able to take the request, the client
 gets the last row's own error. At most 16 rows are tried for one request. With no row fitting, the
 proxy answers itself — 429 when every row is held by a limit or switched off by the operator, 503
@@ -266,7 +271,7 @@ chosen when more than one row can serve. Empty, disabled and deleted rows do not
 
 The proxy publishes its last choice per pool, every row's reason and the last 50 switches in `pools`
 in its state file; switches also enter the proxy's event journal. A restart clears the choices and
-the rests: a provider that refused a request for its limit, its payment or its sign-in, or that took no
+the rests: a provider that refused a request for its limit, its payment or its sign-in, that failed, or that took no
 connection, is asked again by the next one. It keeps what was read of the limits (#754): a row at its stop level, or with a limit
 that is spent, is passed over as before.
 
@@ -282,7 +287,7 @@ file, docs/backend-proxy.md) and leaves nothing behind — no model wakes, no sw
 | a row that serves or that a request waits for: its model is on the card, comes onto it, stands in its group, is busy for as long as requests wait for a busy model | that row |
 | a row that turns it away at once: its start failed and its group does not try again yet, its group is switched off, its group does not hear its machine, no copy of it runs, no card of its group takes it | the next row |
 | a row that does not serve: switched off, open, its limit at the stop level or spent, no sign-in, refused by its provider a moment ago | the next row |
-| a row whose provider took no connection a moment ago | the next row; that row where no other fits |
+| a row whose provider took no connection a moment ago, or failed a request in the last half a minute | the next row; that row where no other fits |
 | a model outside every group whose machine is silent: the request tries it in vain and goes on, after 10 s at the most where nobody answers at the address and after 15 s where the machine is up and its scout does not run | the next row |
 | a subscription whose limit was never read | not known, unless a row before it serves |
 | a proxy silent for more than 15 s | not known |
@@ -303,8 +308,9 @@ was named:
   board every 1.5 s.
 - A model outside every group, on its way up, is named. llama.cpp says that it loads, and the request waits for it; an engine that opens its port only
   when the model is loaded (vLLM) refuses the request, and the request goes on at once. In a group the request waits with either.
-- A provider that answers 500 is named each time, for each request tries it first: the proxy remembers a refusal for a limit, a payment or a sign-in
-  (429, 402, 401) and a connection that could not be made (#772), and nothing else.
+- A provider that fails is named until a request has met the failure, and again half a minute after it. The proxy remembers a refusal for a limit, a
+  payment or a sign-in (429, 402, 401), a connection that could not be made (#772) and, for that half a minute, a 5xx or a connection that broke off
+  before the answer (#787), and nothing else.
 - A reading of a limit of any age counts here; a real request reads one older than five minutes anew, and may learn otherwise.
 
 ## The file

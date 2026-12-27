@@ -186,10 +186,10 @@ mod tests {
         let clock: Arc<dyn os::clock::Clock> = Arc::new(SystemClock::new());
         let parts = ProcessParts {
             clock: Arc::clone(&clock),
-            scope: Arc::new(MemoryScope::new(Arc::new(SystemCommands), false)),
+            scope: Arc::new(MemoryScope::new(Arc::new(SystemCommands::default()), false)),
             patterns: Arc::new(LogPatterns::new().unwrap()),
             meminfo: std::path::PathBuf::from("/no/such/meminfo"),
-            processes: HostProcesses::new(std::path::PathBuf::from("/no/such/proc"), Arc::new(SystemCommands)),
+            processes: HostProcesses::new(std::path::PathBuf::from("/no/such/proc"), Arc::new(SystemCommands::default())),
             home: String::new(),
         };
         CellTable::new(parts, Arc::new(SplitGguf::new().unwrap()), clock)

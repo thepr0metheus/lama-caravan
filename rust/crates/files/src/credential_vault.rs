@@ -138,14 +138,11 @@ impl CredentialVault {
         now: i64,
         renew: TokenRequest<'_>,
     ) -> Result<Option<AuthField>, VaultError> {
-        let account = provider.credential_account_id.as_str();
         if provider.oauth {
-            let (token_url, client_id) = (provider.token_url.as_str(), provider.client_id.as_str());
-            let token = self.renewed(&Asked { account, token_url, client_id, force: false, now }, renew)?.access();
-            return Ok((!token.is_empty()).then(|| ("Authorization".to_string(), format!("Bearer {token}"))));
+            return Ok(self.renewed(&Asked::by_request(provider, now), renew)?.field());
         }
         let look = self.file.look_soon();
-        let entry = look.document.as_ref().and_then(|document| document.get(account));
+        let entry = look.document.as_ref().and_then(|document| document.get(&provider.credential_account_id));
         let key = match entry {
             Some(Value::String(key)) => key.clone(),
             Some(entry @ Value::Object(_)) => Coerce::text(entry.get("apiKey")),
@@ -655,9 +652,38 @@ mod tests {
             Place::new("keep", &json!({"sub": {"oauth": {"accessToken": "old", "refreshToken": "r1", "expiresAt": NOW}}}));
         let renew = |_: &str, _: &[(&str, &str)]| Ok(json!({"access_token": "new"}));
         assert!(place.vault.field_for(&provider(signed_in()), NOW, &renew).unwrap().is_some());
-        let written = place.written();
-        assert_eq!(written["sub"]["oauth"]["refreshToken"], "r1");
-        assert_eq!(written["sub"]["oauth"]["expiresAt"], NOW);
+        assert_eq!(place.written()["sub"]["oauth"]["refreshToken"], "r1");
+    }
+
+    /// Issue #787: a new token whose provider did not say its end kept the end of the one before, and every request asked for another.
+    #[test]
+    fn a_new_token_whose_end_is_not_said_is_good_for_an_hour() {
+        for said in [
+            json!({}),
+            json!({"expires_in": null}),
+            json!({"expires_in": 0}),
+            json!({"expires_in": -5}),
+            json!({"expires_in": "soon"}),
+        ] {
+            for left in [-3_600, 0, 59] {
+                let place = with_end("no-said-end", NOW + left);
+                let asked = Cell::new(0);
+                let renew = |_: &str, _: &[(&str, &str)]| {
+                    asked.set(asked.get() + 1);
+                    let mut tokens = said.clone();
+                    Coerce::put(&mut tokens, "access_token", json!(format!("new{}", asked.get())));
+                    Ok(tokens)
+                };
+                let token = |now: i64| place.vault.field_for(&signed_in_provider(), now, &renew).unwrap().unwrap().1;
+                assert_eq!([NOW, NOW + 1, NOW + 3_540].map(token), ["Bearer new1"; 3], "{said}, {left} s left");
+                assert_eq!(place.written()["acc"]["oauth"]["expiresAt"], NOW + 3_600, "{said}, {left} s left");
+                assert_eq!(
+                    (token(NOW + 3_541).as_str(), asked.get()),
+                    ("Bearer new2", 2),
+                    "{said}: near that end it is renewed as any"
+                );
+            }
+        }
     }
 
     #[test]

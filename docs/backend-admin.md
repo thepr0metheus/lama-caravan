@@ -48,7 +48,7 @@ Below it stand the library crates, `rules`, `files`, `net`, `plumbing`, `wire` a
 | Rust home | Purpose | Key names |
 |---|---|---|
 | `rust/crates/rules/src/app_error.rs` | The one kind of refusal; carries an HTTP status (default 400). The server maps it to a JSON error response. | `AppError` |
-| `rust/crates/plumbing/src/commands.rs` | A question to the machine's tools, as a parameter. A tool that did not run is an answer (`NoAnswer`), never a crash; `ToolAnswer` (`proxies/service.rs`) says it as `{ok, code, stdout, stderr}`, with `code: -1`. | `Commands`, `SystemCommands`, `Ran`, `NoAnswer` |
+| `rust/crates/plumbing/src/commands.rs` | A question to the machine's tools, as a parameter. A tool that did not run is an answer (`NoAnswer`), never a crash; `ToolAnswer` (`proxies/service.rs`) says it as `{ok, code, stdout, stderr}`, with `code: -1`. A scout that ends for its new release cuts the questions under way (`end`, #787), so that an engine that hung on one does not stay behind; what a tool has to do whole goes by `run_through`. | `Commands`, `SystemCommands`, `Ran`, `NoAnswer` |
 | `rust/crates/files/src/atomic.rs` | A file replaced whole: a temporary file beside the target (`name.<pid>.<thread>.tmp`), then a rename, so readers never see a partial file. Optional 0600 from the first byte. | `AtomicFile` (`write`, `write_private`, `narrow`, `of_temporary`) |
 | `rust/crates/plumbing/src/http_client.rs` | A program asking over HTTP: the controller, a scout, a cell, an engine, the hub. One request on one connection. | `HttpClient`, `HttpError` |
 | `rust/crates/rules/src/python_json.rs` | A JSON value as Python's `json.dumps` writes it, to the byte: the files stay as they were, and the arguments of a tool call go inside a string a model reads. | `PythonJson` |
@@ -3216,11 +3216,29 @@ not of now. While those who leave end their answers, `draining` says by `why` wh
 under the same conditions, and it starts on the free card. Which card: the one its settings name; where the group does not hold that one, the one
 the group put it on last (`Mover::fit`, issue #760) — a new engine version makes every measurement another's, and a model that answered on the group's
 card goes on answering there. Neither — it is refused in words. Its run is measured there, and from then on it is weighed like any other. Where
-it fails on a card of its own (`GroupSwap::bar`), nobody leaves for it again with the same settings: its requests hear why at once, and it
-starts only where nobody has to leave, for the card's memory or for the machine's (`goes_beside`). The memory of it is this process's; other settings,
-the group switched off and on, or a good start end it. A person's stop, a silent machine and «already running» are no failures of its own. One whose
-settings were changed while the card was freed for it is of unknown size from that moment: before the first stop everybody else is asked to
-leave too, and a start planned beside somebody is given back to the rule (`OnDemandSwitch::outdated`, issue #755).
+its process ran on a card of its own and ended, or did not answer in `START_LIMIT`, nobody leaves for it again with the same settings (`GroupSwap::bar`):
+its requests hear why at once, and it starts only where nobody has to leave, for the card's memory or for the machine's (`goes_beside`). The memory of it
+is this process's; other settings, the group switched off and on, or a good start end it. A person's stop, a silent machine and «already running» are no
+failures of its own. One whose settings were changed while the card was freed for it is of unknown size from that moment: before the first stop everybody
+else is asked to leave too, and a start planned beside somebody is given back to the rule (`OnDemandSwitch::outdated`, issue #755).
+
+A start that came to no process says nothing of the settings (issue #787): no file of its model, no room for it on the machine's disk, a machine that would
+not take it. What refused it passes, so nobody leaves for it for 10 min (`Unfit::till`), and then it is tried as any. Until 2026-12-27 it was refused for good like
+one that fell: the file was put back, and the group freed no card for that model until a person changed its settings. A refusal of a start does not make good a fall
+of the same settings before it.
+
+**Before anybody leaves** (issue #787) the group asks whether the start would be refused by this controller itself (`CardHands::can_start`,
+`CellOps::check_start`): every half a minute a model at work left the card for one that could not start. The request of the start is made as the start makes it,
+but for the word of the group, which asks, and it is not sent. It is made for the card the start goes on: with the settings as they stand once that card is kept with
+the slot (`OnDemandGroups::slot_on`; `place`, which keeps it, counts it by the same `GroupRules::position`), and nothing is written. The card of its last start or of its
+settings may be gone from the machine, and refuses nothing. A pair goes by the first of its cards, whichever of the two is given up for it; one that comes where a pair
+leaves, by the card it will be given of both (`CellView::on_either`). Then the model is looked for. It is gone only where everybody who may have it said so: this
+controller's disk and every library, each of them read whole (`Locations::lacks`), and the SSD cache of the machine, for the models of a group start from that
+shelf alone (`MachineShelves::lacks`). A library that does not read, one that named a part of its files, a scout that does not name its copies: what is not known
+refuses nothing, the machine is asked and says it. The question is asked by the pass that would ask others to leave (`OnDemandSwitch::may_come`), once more
+when their answers have ended, right before the first stop, and before a pair of cards is given up or taken (`release_for_pair`). The requests of the refused one hear why at once,
+by the key of the words, and for 30 s; the others serve on, and the card goes to the next in line. A start on a free card is not asked about: it costs nobody
+the card, and its machine may know more.
 
 **The machine's word** (`word.rs`, `reports/cards_read.rs`). A start is weighed by a report whose cards were read after the last run on
 them got ready or left: `gpusReadAt` and `ready` are times of the machine's own clock and are compared with each other alone
@@ -3261,9 +3279,11 @@ is another card of the group than the one chosen (`opened`). What the machine sa
 | it says | what it is | what the requests get |
 |---|---|---|
 | `Ready` | it answered its health; a run the scout took over after its own restart is asked its health by the controller, where its start said it (`EngineIds::health_path`), and only an answer of 2xx is one: 404 and 409 the scout says itself, of a run that is no more. A command with no address of its health is ready as soon as its port listens | the card opens to them |
-| `NotYet` | it loads, or fell once and its machine starts it again in 10 s | they wait |
+| `Coming` | its start is on its way, and no process of it runs yet: its files are looked for, or come | they wait |
+| `NotYet` | its process runs and loads, or fell once and its machine starts it again in 10 s | they wait |
 | `FellAgain` | it fell twice in a row (`ScoutHands::FALLS`) | a refusal with the reason, for 10 min |
-| `Failed` | the machine refused it, or does not start it again | a refusal with the reason, for 30 s |
+| `Failed` | its process ran and ended (`AssemblyRuns::ran`), and the machine does not start it again | a refusal with the reason, for 30 s |
+| `Unmade` | its start came to no process: its model was not found, or there was no room for it (issue #787) | a refusal with the reason, for 30 s |
 | `Stopped` | somebody stopped it: the machine names it among `stopped` | a refusal, «was stopped while it was loading», for 30 s; the card is given to the next |
 | `Lost` | neither a run nor a stop: the machine's program was started again while it copied the files | they wait, the machine is asked for a new report at once, and the rule starts it anew |
 | `Absent` | the same of a scout before 23.12.2026, which does not name who was stopped | of a start the group asked, they wait, as before; one it did not ask is let go of, and the rule starts it anew |
@@ -3274,7 +3294,8 @@ apart. Silence neither counts nor starts the count anew.
 
 **How long a refusal stands** (`failures.rs`): 30 s (`RETRY_DELAY`), then a new request is tried again. One that fell twice in a row is refused for 10 min
 (`FELL_DELAY`), as long as its machine counts the falls of a run: each try of it takes somebody off the card and loads for minutes. Readiness, other settings, a
-start somebody asks and the group switched off and on end it at once; the machine's own third try does not. `waits` says the moment it ends (`retryAt`), and the mark
+start somebody asks and the group switched off and on end it at once; the machine's own third try does not. One of unknown size whose start came to no process
+is refused for 10 min too, while somebody would have to leave for it. `waits` says the moment it ends (`retryAt`), and the mark
 the proxy reads says it for the long one alone: a program hears `Retry-After` then, or in a stream already begun the words alone (docs/backend-proxy.md).
 
 **A fallen assembly coming back by itself** (`after_fall.rs`, issue #755). Its machine's watchdog asks before each try (`GET /api/fleet/cell-start?fell=1`).

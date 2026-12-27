@@ -6,6 +6,7 @@ use crate::pool_steps::MachineRow;
 use crate::record::LegNow;
 use crate::stop::{Ending, UpstreamEnd};
 use crate::upstream::UpstreamCall;
+use rules::RowWork;
 use serde_json::json;
 use std::sync::Arc;
 
@@ -56,7 +57,11 @@ impl Exchange<'_> {
         self.note_answer(&answer, answer.error_text(), None);
         let status = answer.head.status;
         self.proxy.pools.health.note_machine_status(&row.output, status, &self.upstream_error_text, self.proxy.clock.epoch());
-        if status >= Self::SERVER_ERROR && self.goes_on(walk, &row_key) {
+        // An engine's 404 is about the address of this one request, and the next row may know it (issue #787).
+        if status == 404 && row.output.on_demand.is_some() {
+            walk.excluded.extend(self.rows_on_no_card());
+        }
+        if (status == 404 || status >= Self::SERVER_ERROR) && self.goes_on(walk, &row_key) {
             let fields = json!({"poolId": self.record.pool_id(), "stepId": row.row_id, "output": row.output.id, "status": status, "reason": "status", "upstreamErrorBody": self.retry_words()});
             self.note("pool_retry", None, fields);
             walk.excluded.insert(row_key);
@@ -130,6 +135,17 @@ impl Exchange<'_> {
             && self.facts.chunks == 0
             && walk.legs < Self::MOST_LEGS
             && self.pool_ask().can_go_on_past(&walk.excluded, row_key, false)
+    }
+
+    /// The rows whose models are of an on-demand group and on no card, by the settings of this moment: the request may have waited since it came. None of them is
+    /// asked after the 404 of a model that is on its card: for each such request its group would take that one off the card (issue #787).
+    fn rows_on_no_card(&self) -> Vec<String> {
+        let now = self.proxy.settings.current();
+        let is_off = |id: &str| {
+            now.models.output(id).and_then(|found| found.machine.as_ref()).is_some_and(|machine| !Admission::open(machine))
+        };
+        let rows = self.pool.rows.iter().filter(|row| matches!(&row.work, RowWork::Output(id) if is_off(id)));
+        rows.map(|row| format!("row:{}", row.id)).collect()
     }
 
     pub(super) fn retry_words(&self) -> Option<String> {

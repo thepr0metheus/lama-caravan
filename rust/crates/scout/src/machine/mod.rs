@@ -323,8 +323,9 @@ impl Machine {
     /// One `btop` frame as the terminal drew it, and `top`'s table beside it: asked on a hover, not on a schedule.
     pub fn btop_snapshot(&self) -> Value {
         const DRAW: &str = "stty cols 120 rows 40; TERM=xterm-256color btop -p 0 -u 1000 --utf-force";
-        let asked =
-            self.commands.run(&["timeout", "-k", "1s", "2s", "script", "-q", "-c", DRAW, "/dev/null"], Duration::from_secs(6));
+        // `timeout` ends the two it runs, and is not cut before it has.
+        let argv = ["timeout", "-k", "1s", "2s", "script", "-q", "-c", DRAW, "/dev/null"];
+        let asked = self.commands.run_through(&argv, Duration::from_secs(6));
         let frame = asked.map_or_else(|_| String::new(), |ran| format!("{}{}", ran.stdout, ran.stderr));
         let asked = self.commands.run(&["bash", "-lc", "COLUMNS=150 top -b -n 1 -w 150 | head -45"], Self::SMI_TIMEOUT);
         let top = asked.map_or_else(

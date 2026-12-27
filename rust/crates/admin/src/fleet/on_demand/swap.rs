@@ -19,7 +19,7 @@ use super::view::{CellView, GroupView};
 use crate::fleet::scout::ScoutCall;
 use plumbing::log::Log;
 use rules::on_demand::Room;
-use rules::{AppError, Coerce, ScopeBound};
+use rules::{AppError, Coerce, RunReady, ScopeBound};
 use serde_json::{Value, json};
 
 impl OnDemandSwitch<'_> {
@@ -29,8 +29,8 @@ impl OnDemandSwitch<'_> {
     pub(crate) const RETRY_EVERY: f64 = 3.0;
     /// …this many times: a minute.
     pub(crate) const TRIES: u32 = 20;
-    /// A start that has not answered its health in this long has failed: a first start may copy its model to the shelf first.
-    pub(crate) const START_LIMIT: f64 = 45.0 * 60.0;
+    /// A start that has not answered its health in this long has failed.
+    pub(crate) const START_LIMIT: f64 = RunReady::START_LIMIT_SEC as f64;
     /// After a stop that failed no swap is decided for this long.
     pub(super) const PAUSE: f64 = 30.0;
     /// The swaps the journal of a group keeps in memory for the board.
@@ -130,6 +130,11 @@ impl OnDemandSwitch<'_> {
                 view.group.id,
                 from.join(", ")
             ));
+            swap.lanes.entry(card).or_default().settle();
+            return false;
+        }
+        let on = if pair { next.on_either(view) } else { Some(card) };
+        if !self.may_come(view, swap, (&to, on), self.app.now()) {
             swap.lanes.entry(card).or_default().settle();
             return false;
         }

@@ -593,6 +593,8 @@ class Scenario:
             return False
 
     def surface(self):
+        # Before anything is asked: the page says the mark of the first beat, and it was `pending` in one run and `ok` in another (#787).
+        self.beaten()
         for path in ("/", "/index.html", "/?x=1", "/api/health", "/api/pairing", "/openapi.json", "/nope", "/api/health?x=1", "/v1/models", "/v1/models/none", "/v1/nope"):
             self.step(f"GET {path}", "GET", path)
         self.step("no model", "POST", "/v1/chat/completions", {"messages": []})
@@ -609,11 +611,10 @@ class Scenario:
 
     def tables(self):
         for path in ("/api/llama-node/status", "/api/monitor/nvidia-smi", "/api/monitor/btop", "/api/host/processes", "/api/host/driver/install-status", "/api/host/listeners",
-                     "/api/llama-node/configs", "/api/llama-node/update-status", "/api/llama-node/builds", "/api/llama-node/list-cache", "/api/llama-node/cache", "/api/vllm",
+                     "/api/llama-node/update-status", "/api/llama-node/builds", "/api/llama-node/list-cache", "/api/llama-node/cache", "/api/vllm",
                      "/api/vllm/update-status", "/api/telemetry?since=0", "/api/llama-node/log", "/api/llama-node/log?cell=x", "/api/llama-node/log?cell=c1", "/api/telemetry?since=9999999999"):
             self.step(f"GET {path}", "GET", path)
         self.step("the driver", "GET", "/api/host/driver")
-        self.beaten()
         self.step("state", "GET", "/api/state")
 
     def refusals(self):
@@ -632,8 +633,6 @@ class Scenario:
         self.step("a card that is not here is no refusal", "POST", start, {**command, "command": "x", "vram": {"device": 7, "reserveMiB": 24000}})
         self.running()
         self.step("it stops", "POST", "/api/llama-node/stop", {"cellId": self.cell_id})
-        self.step("configs delete, a bad name", "POST", "/api/llama-node/configs/delete", {"filename": "other.json"})
-        self.step("configs delete, none", "POST", "/api/llama-node/configs/delete", {"filename": "llama-node.bak.x.json"})
         self.step("restore of no build", "POST", "/api/llama-node/restore", {})
         self.step("vllm, no venv", "POST", "/api/vllm/update", {})
         self.step("stop, no cell's name", "POST", "/api/llama-node/stop", {"cellId": "x y"}, status_only=True)

@@ -102,7 +102,8 @@ impl<'a> Admission<'a> {
         Self::open(output) && proxy.queue.taken(&output.group()) < Self::places_of(proxy.places.last(output), policy)
     }
 
-    fn open(output: &MachineOutput) -> bool {
+    /// Whether nothing stands before the model's places: it is of no on-demand group, or on a card of its group.
+    pub fn open(output: &MachineOutput) -> bool {
         output.on_demand.as_ref().is_none_or(|mark| mark.state == OnDemandState::Open)
     }
 

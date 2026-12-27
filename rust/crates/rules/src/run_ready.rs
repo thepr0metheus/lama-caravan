@@ -25,6 +25,9 @@ pub struct RunReady {
 }
 
 impl RunReady {
+    /// How long a start may take, seconds: one that has not answered its health in this long has failed, and a run that stands without an answer for longer is
+    /// no load. A first start may copy its model to the shelf first.
+    pub const START_LIMIT_SEC: i64 = 45 * 60;
     /// The most cards a measurement names: a machine has a few, and a list longer than this is no machine's.
     const MOST_CARDS: usize = 16;
 

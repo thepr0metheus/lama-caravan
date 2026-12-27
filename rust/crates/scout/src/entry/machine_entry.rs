@@ -7,7 +7,7 @@ use crate::entry::served::{CopyTurns, ServedNames};
 use crate::entry::watched::Watched;
 use crate::http_client::HttpClient;
 use net::Dial;
-use rules::CellDoor;
+use rules::{CellDoor, OpenAiError};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::{self, BufReader, Read, Write};
@@ -102,7 +102,7 @@ impl MachineEntry {
                 Self::refusal(
                     &format!("The model `{name}` does not exist on this machine"),
                     "invalid_request_error",
-                    Some("model_not_found"),
+                    Some(OpenAiError::NO_MODEL),
                     Some("model"),
                 ),
                 404,
@@ -153,7 +153,7 @@ impl MachineEntry {
                 Self::refusal(
                     &format!("The model `{name}` does not exist on this machine"),
                     "invalid_request_error",
-                    Some("model_not_found"),
+                    Some(OpenAiError::NO_MODEL),
                     Some("model"),
                 ),
                 404,

@@ -9,11 +9,11 @@
 
 use super::memory::{Obstacle, Unsaved};
 use super::sign_in::SignIn;
-use super::{CredentialVault, TokenRequest, VaultError};
+use super::{AuthField, CredentialVault, TokenRequest, VaultError};
 use crate::atomic::AtomicFile;
 use crate::reading::Unread;
 use os::FileLock;
-use rules::PythonJson;
+use rules::{CloudProvider, PythonJson};
 use serde_json::{Map, Value, json};
 use std::io;
 use std::sync::Arc;
@@ -31,7 +31,13 @@ pub(super) struct Asked<'a> {
     pub(super) now: i64,
 }
 
-impl Asked<'_> {
+impl<'a> Asked<'a> {
+    /// What a request to `provider` asks at `now`.
+    pub(super) fn by_request(provider: &'a CloudProvider, now: i64) -> Self {
+        let (token_url, client_id) = (provider.token_url.as_str(), provider.client_id.as_str());
+        Self { account: &provider.credential_account_id, token_url, client_id, force: false, now }
+    }
+
     /// Whether a new one is to follow `kept`, and there is something to ask for it with.
     fn wants_another(&self, kept: &SignIn) -> bool {
         (self.force || kept.is_due(self.now)) && !kept.refresh().is_empty() && !self.token_url.is_empty()
@@ -62,12 +68,25 @@ enum Turn {
 impl CredentialVault {
     /// How often a sign-in that could not be written is written again.
     pub const SAVE_EVERY: Duration = Duration::from_secs(10);
-    /// With more of the old one left than this, in seconds, nobody stands for a turn that another program has.
+    /// With more of the old one left than this, in seconds, nobody waits for a new one, nor stands for a turn that another program has. A request that goes
+    /// with it has the time to come to its provider: refused there for one that ended on the way, the account would rest for minutes.
     const GOOD_YET: i64 = 15;
     /// How long after one that stood in vain the next askers do not stand at all, in seconds.
     const NOT_STOOD_FOR: i64 = 30;
     /// How long a disk with no room is not tried again, in seconds: not every request writes a file to hear the same.
     const NOT_TRIED_FOR: i64 = 10;
+
+    /// The field a request to `provider` goes with at once although a new sign-in is due: whoever asks for that one may do it beside the request (issue #787).
+    /// None where no new one is due, and where the one there is has no more than `GOOD_YET` left: `field_for` has the word then.
+    pub fn good_yet(&self, provider: &CloudProvider, now: i64) -> Option<AuthField> {
+        if !provider.oauth {
+            return None;
+        }
+        let asked = Asked::by_request(provider, now);
+        // absent-ok: a document that has not read once has no sign-in to go by, and `field_for` says why.
+        let kept = self.sign_in(asked.account).ok()?;
+        (asked.wants_another(&kept) && kept.lasts(now, Self::GOOD_YET)).then(|| kept.field()).flatten()
+    }
 
     /// The account's sign-in to go by, and a new one first when that is about to end.
     pub(super) fn renewed(&self, asked: &Asked<'_>, renew: TokenRequest<'_>) -> Result<SignIn, VaultError> {
@@ -112,10 +131,16 @@ impl CredentialVault {
         self.try_room(asked, &document)?;
         let refresh = spent.refresh();
         let form = [("grant_type", "refresh_token"), ("refresh_token", refresh.as_str()), ("client_id", asked.client_id)];
-        let tokens = renew(asked.token_url, &form)?;
         let no_token = || io::Error::new(io::ErrorKind::InvalidData, "the renewal returned no access token");
-        let given = spent.followed_by(&tokens, asked.now).ok_or_else(no_token)?;
-        Ok(self.put_down(asked.account, Unsaved { given, spent }, turn))
+        let given = renew(asked.token_url, &form).and_then(|said| spent.followed_by(&said, asked.now).ok_or_else(no_token));
+        match given {
+            Ok(given) => Ok(self.put_down(asked.account, Unsaved { given, spent }, turn)),
+            Err(why) => {
+                // Before the turn is let go: whoever has it next, and stood for this answer, is not to ask again.
+                self.memory.fail(asked.account, &why);
+                Err(why.into())
+            }
+        }
     }
 
     /// The sign-in of `account` as the last look at the document says it. A document that has not read once is the error.
@@ -145,15 +170,19 @@ impl CredentialVault {
     }
 
     /// The account's turn: its lock. It is asked for again and again rather than waited for: whoever has it may have it for as long as the disk is full.
-    /// Nothing is held meanwhile.
+    /// Nothing is held meanwhile. One answer is for all of this program who stand for it, a failure too (issue #787): the next question would take as long.
     fn turn(&self, asked: &Asked<'_>, kept: &SignIn) -> Result<Turn, VaultError> {
+        let failures = self.memory.failures(asked.account);
         let stood_in_vain = self.memory.refusal(asked.account, asked.now).is_some();
         // Whoever does not stand goes by the old one to its very end.
         let good_yet = if stood_in_vain { 0 } else { Self::GOOD_YET };
         let mut left = self.patience.wait;
         loop {
             let taken = FileLock::try_exclusive(&self.lock_file(&format!(".{}", asked.account)));
-            if let Some(turn) = taken.map_err(|error| self.no_room(asked, error.into()))? {
+            let taken = taken.map_err(|error| self.no_room(asked, error.into()))?;
+            // Looked at with the turn in hand: whoever had it noted its failure before it let the turn go.
+            let failed = self.memory.failed_since(asked.account, failures);
+            if let (Some(turn), None) = (taken, &failed) {
                 return Ok(Turn::Taken(turn));
             }
             // Whoever has it may be a thread of this program, with a new sign-in that is not written; and a person may have signed in.
@@ -163,6 +192,9 @@ impl CredentialVault {
             }
             if !asked.force && kept.lasts(asked.now, good_yet) {
                 return Ok(Turn::NotNeeded(kept.clone()));
+            }
+            if let Some(why) = failed {
+                return Err(why.into());
             }
             if stood_in_vain {
                 return Err(Obstacle::Held.into());

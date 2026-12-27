@@ -142,6 +142,21 @@ fn an_unready_first_job_leaves_the_queue_and_the_next_one_gets_its_turn() {
     assert_eq!(yard.job().cell, DAY);
 }
 
+/// A start that came to no process is over as one that fell is, and one with no process yet is waited for (#787).
+#[test]
+fn a_start_with_no_process_is_waited_for_until_its_machine_says_it_is_over() {
+    let yard = Yard::to_start("turn-unmade");
+    yard.phase("loading");
+    let (mut machine, mut seen) = (Machine::new(), BTreeMap::new());
+    machine.ready = Readiness::Coming;
+    yard.step(&machine, &mut seen);
+    assert_eq!(yard.job().phase.word(), "loading");
+    machine.ready = Readiness::Unmade("model file not found".into());
+    yard.step(&machine, &mut seen);
+    let failed = yard.told()["restarts"][0].clone();
+    assert_eq!((&failed["phase"], &failed["why"]["error"]), (&json!("failed"), &json!("model file not found")), "{failed}");
+}
+
 #[test]
 fn a_refused_start_keeps_the_machine_words() {
     let yard = Yard::to_start("turn-refused");

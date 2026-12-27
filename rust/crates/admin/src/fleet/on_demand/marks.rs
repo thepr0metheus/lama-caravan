@@ -242,7 +242,9 @@ impl OnDemandSwitch<'_> {
         }
         let mut said = json!({"output": cell.output, "mark": mark.get("state"), "card": card, "goes": goes.json(), "queue": queue,
             "waits": line.wait_reason(cell, serving), "cardFit": fit});
-        if matches!(goes, Goes::Busy(_)) || (!matches!(goes, Goes::Silent) && line.swap.barred(line.view, cell)) {
+        if matches!(goes, Goes::Busy(_))
+            || (!matches!(goes, Goes::Silent) && line.swap.barred(line.view, cell, line.now).is_some())
+        {
             Coerce::put(&mut said, "place", line.place_said(cell));
         }
         // One that fell is on no card, though its machine keeps it until it is told to let go (`sweep`).

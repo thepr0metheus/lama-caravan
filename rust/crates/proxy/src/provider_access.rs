@@ -2,6 +2,7 @@
 //! an account's usage page.
 
 use crate::clock::Clock;
+use crate::drain::{Drain, OpenConnection};
 use crate::log::Log;
 use crate::pool_steps::{PageMiss, UsagePages};
 use crate::upstream::UpstreamCall;
@@ -9,18 +10,22 @@ use files::{AuthField, CredentialVault, FollowedFile, Settings, VaultError};
 use net::{Dial, Stream, Target, TlsError, TrustedRoots};
 use rules::{BaseUrl, CloudProvider, Credentials};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::io::{self, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use wire::{AnswerBody, AnswerHeadReader, Percent};
 
-/// The credential document, the trusted certificates and the clock.
+/// The credential document, the trusted certificates, the clock and this process's way out.
 pub struct ProviderAccess {
     vault: CredentialVault,
     /// The certificates, or why there are none: said at start, and said again by each provider's leg that needs them.
     roots: Result<TrustedRoots, TlsError>,
     clock: Arc<dyn Clock>,
+    drain: Arc<Drain>,
+    /// When a new sign-in was asked for beside the requests last, by its account.
+    asked_beside: Mutex<BTreeMap<String, i64>>,
 }
 
 impl ProviderAccess {
@@ -29,17 +34,20 @@ impl ProviderAccess {
     const PAGE_TIMEOUT: Duration = Duration::from_secs(10);
     /// How long a token's renewal is waited for.
     const RENEW_TIMEOUT: Duration = Duration::from_secs(15);
+    /// How long after a new sign-in was asked for beside the requests it is not asked for again, in seconds: one that does not come is not asked for by each of
+    /// them.
+    const ASKED_BESIDE_EVERY: i64 = 15;
     /// The most read of either answer.
     const ANSWER_MAX: u64 = 1 << 20;
 
-    /// The access through the document in `secrets`, trusting `cert_file` or the system's certificates.
-    pub fn new(secrets: Arc<FollowedFile>, cert_file: Option<PathBuf>, clock: Arc<dyn Clock>) -> Self {
+    /// The access through the document in `secrets`, trusting `cert_file` or the system's certificates. `drain` does not let this process end over a renewal.
+    pub fn new(secrets: Arc<FollowedFile>, cert_file: Option<PathBuf>, clock: Arc<dyn Clock>, drain: Arc<Drain>) -> Self {
         let roots = TrustedRoots::read(cert_file);
         match &roots {
             Ok(roots) => Log::line(&format!("caravan-proxy: {}", roots.said())),
             Err(error) => Log::line(&format!("caravan-proxy: no provider can be reached over TLS: {}", error.0)),
         }
-        Self { vault: CredentialVault::over(secrets), roots, clock }
+        Self { vault: CredentialVault::over(secrets), roots, clock, drain, asked_beside: Mutex::default() }
     }
 
     /// A connection to `target` for a request, over TLS where its address says so, within the time any connection of a request may take.
@@ -56,10 +64,49 @@ impl ProviderAccess {
         self.roots.as_ref().map_err(|error| io::Error::new(io::ErrorKind::NotFound, error.0.clone()))
     }
 
-    /// The field a request to `provider` goes with, a token near its end renewed first; `None`: no usable credential. The error is why a sign-in that ended
-    /// has no new one.
-    pub fn field_for(&self, provider: &CloudProvider) -> Result<Option<AuthField>, VaultError> {
-        self.vault.field_for(provider, self.clock.epoch() as i64, &|url, form| self.renew(url, form))
+    /// The field a request to `provider` goes with; `None`: no usable credential. A sign-in near its end goes at once, and the one that is to follow it is asked
+    /// for beside the request: its provider may take 15 s to answer, or never do (issue #787). One that ended, or is just about to, is waited for, and the error
+    /// is why there is no new one.
+    pub fn field_for(self: &Arc<Self>, provider: &CloudProvider) -> Result<Option<AuthField>, VaultError> {
+        let now = self.clock.epoch() as i64;
+        match self.vault.good_yet(provider, now) {
+            Some(field) if self.renews_beside(provider, now) => Ok(Some(field)),
+            _ => self.renewed(provider, now, &self.drain.connection()),
+        }
+    }
+
+    /// The field of the sign-in there is once a new one that is due has come. This process does not end meanwhile, `_held` by its way out: the provider spends
+    /// the old sign-in as it gives the new one, and one that nobody was left to write would be lost (issue #772).
+    fn renewed(&self, provider: &CloudProvider, now: i64, _held: &OpenConnection) -> Result<Option<AuthField>, VaultError> {
+        self.vault.field_for(provider, now, &|url, form| self.renew(url, form))
+    }
+
+    /// Asks for the new sign-in of `provider` in a thread of its own, unless one did a moment ago. Whether a request may go without it: one no thread could be
+    /// started for asks itself.
+    fn renews_beside(self: &Arc<Self>, provider: &CloudProvider, now: i64) -> bool {
+        let account = &provider.credential_account_id;
+        {
+            let mut asked = self.asked_beside.lock().unwrap_or_else(PoisonError::into_inner);
+            if asked.get(account).is_some_and(|at| (*at..*at + Self::ASKED_BESIDE_EVERY).contains(&now)) {
+                return true;
+            }
+            asked.insert(account.clone(), now);
+        }
+        let (access, provider, held) = (Arc::clone(self), provider.clone(), self.drain.connection());
+        let asker = std::thread::Builder::new().name("sign-in".into()).spawn(move || {
+            // The vault says the other reasons itself. Of this one the kind alone is said: its words may name the provider's address.
+            if let Err(VaultError::Failed(why)) = access.renewed(&provider, now, &held) {
+                let account = &provider.credential_account_id;
+                Log::line(&format!(
+                    "caravan-proxy: sign-in of {account}: no new one yet ({}), the one there is goes on",
+                    why.kind()
+                ));
+            }
+        });
+        if let Err(error) = &asker {
+            Log::line(&format!("caravan-proxy: no thread to ask for a new sign-in: {error}"));
+        }
+        asker.is_ok()
     }
 
     /// Writes the new sign-ins that could not be written when they were given, again and again until the process ends: a proxy on its way out finishes its
@@ -138,9 +185,13 @@ impl ProviderAccess {
     }
 }
 
-impl UsagePages for ProviderAccess {
+/// `Arc<ProviderAccess>` as the pools' way to a usage page: both the pools and the requests hold the one access.
+pub struct SharedAccess(pub Arc<ProviderAccess>);
+
+impl UsagePages for SharedAccess {
     fn page(&self, settings: &Settings, provider: &CloudProvider) -> Result<Value, PageMiss> {
-        let (_, auth) = self.field_for(provider).ok().flatten().ok_or(PageMiss::Unread)?;
+        let access = &self.0;
+        let (_, auth) = access.field_for(provider).ok().flatten().ok_or(PageMiss::Unread)?;
         let place = BaseUrl::read(&provider.base_url).ok_or(PageMiss::Unread)?;
         // absent-ok: a token that names no account goes with an empty field.
         let account = auth.strip_prefix("Bearer ").and_then(Credentials::account_claim).unwrap_or_default();
@@ -153,8 +204,9 @@ impl UsagePages for ProviderAccess {
         if let Some(name) = settings.client_name.word() {
             fields.push(("User-Agent", name.to_string()));
         }
-        let stream = self.connect(&place, Self::PAGE_TIMEOUT).map_err(|_| PageMiss::Unreached)?;
-        let (status, answer) = Self::ask(stream, &place, "GET", Self::USAGE_PATH, &fields, &[]).map_err(|_| PageMiss::Unread)?;
+        let stream = access.connect(&place, ProviderAccess::PAGE_TIMEOUT).map_err(|_| PageMiss::Unreached)?;
+        let said = ProviderAccess::ask(stream, &place, "GET", ProviderAccess::USAGE_PATH, &fields, &[]);
+        let (status, answer) = said.map_err(|_| PageMiss::Unread)?;
         if status >= 400 {
             return Err(PageMiss::Unread);
         }
@@ -162,11 +214,5 @@ impl UsagePages for ProviderAccess {
     }
 }
 
-/// `Arc<ProviderAccess>` as the pools' way to a usage page: both the pools and the requests hold the one access.
-pub struct SharedAccess(pub Arc<ProviderAccess>);
-
-impl UsagePages for SharedAccess {
-    fn page(&self, settings: &Settings, provider: &CloudProvider) -> Result<Value, PageMiss> {
-        self.0.page(settings, provider)
-    }
-}
+#[cfg(test)]
+mod tests;

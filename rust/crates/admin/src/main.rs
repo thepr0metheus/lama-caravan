@@ -90,7 +90,7 @@ impl Program {
             Some(socket) => socket,
             None => TcpListener::bind(&address).map_err(|error| format!("{address}: {error}"))?,
         };
-        let outside = Outside { clock, commands: Arc::new(SystemCommands), env, handed };
+        let outside = Outside { clock, commands: Arc::new(SystemCommands::default()), env, handed };
         let app = App::new(paths, outside).map_err(|error| error.to_string())?;
         let routes = AllRoutes::table()?;
         if held {

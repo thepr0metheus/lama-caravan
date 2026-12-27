@@ -1,6 +1,7 @@
 //! Tests of issue #772: a start runs the model its engine's own field names, the one the preview of its line and the build's form show. The
 //! model of an engine that keeps it in a field of its own was read from `MODEL_FILE` and from the record's `model`, the last `MODEL_FILE`
-//! saved: a new build was refused as one with no model, and one moved to such an engine ran the model of the engine before.
+//! saved: a new build was refused as one with no model, and one moved to such an engine ran the model of the engine before. And of issue #787: what keeps
+//! a start from its machine is seen before anybody leaves a card for it.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test may stop where it found something wrong")]
 
 use super::*;
@@ -9,7 +10,8 @@ use crate::config::shell::ShellSplit;
 use crate::domain::build_fields::BuildFields;
 use crate::domain::runner::{LINKED_FORK, hold_fork};
 use crate::fleet::machine_cells::SlotModel;
-use crate::tests::{PinsHeld, StandIn, TestApp, TestFolder};
+use crate::models::stores::StoreRegistry;
+use crate::tests::{HandClock, PinsHeld, StandIn, TestApp, TestFolder};
 use rules::ModelName;
 
 /// A line of an engine ID's own that takes the build's model.
@@ -298,4 +300,95 @@ fn a_run_is_called_by_the_model_its_engine_reads() {
     let runs_as = ModelName::of(start.get("config"), start["modelPath"].as_str().unwrap(), &cell);
     let stands_as = ModelName::of(slot.get("config"), &SlotModel::path(&app, &slot), &cell);
     assert_eq!((runs_as.as_str(), stands_as.as_str()), ("second", "second"), "the name at the machine's entry");
+}
+
+/// What would refuse a start of `cell` as it is saved.
+fn looked_at(app: &App, cell: &str) -> Result<(), AppError> {
+    let slot = app.admin.change(|doc| Topology::of(doc).slot(cell));
+    CellOps::of(app).check_start(cell, &slot)
+}
+
+/// Whatever refuses a start here refuses it ahead, in the same words, and nothing else does.
+#[test]
+fn what_refuses_a_start_here_is_seen_ahead_in_its_own_words() {
+    let folder = TestFolder::new("start-ahead-words");
+    let app = TestApp::over(&folder.path, &[]);
+    let models = |config: Value| saved(&app, None, None, &config);
+    PinsHeld::on(&app, "box");
+    let [whole, no_model] =
+        [json!({"RUNNER": "llama-server", "MODEL_FILE": LLAMA_MODEL}), json!({"RUNNER": "llama-server", "MODEL_FILE": ""})]
+            .map(models);
+    let gone = "c0000dead";
+    let ahead = |cell: &str| looked_at(&app, cell).map_err(|why| why.message);
+    let refused = |cell: &str| CellOps::of(&app).start_request("box", cell)["error"].as_str().map(str::to_string);
+    assert_eq!((ahead(&whole), refused(&whole)), (Ok(()), None));
+    assert_eq!((ahead(&no_model).err(), ahead(&no_model).is_err()), (refused(&no_model), true));
+    assert!(ahead(gone).is_err(), "there is no such build");
+    // Neither the version of its engine nor a scout that knows the names of builds: the machine is not asked for either.
+    for (key, said) in [("installedEngines", json!([])), ("scoutVersion", json!("2.40.0"))] {
+        PinsHeld::on(&app, "box");
+        app.admin.saving(|doc| doc["topology"]["hosts"]["box"][key] = said.clone());
+        assert_eq!((ahead(&whole).err(), ahead(&whole).is_err()), (refused(&whole), true), "{key}");
+        app.admin.saving(|doc| Coerce::take(&mut doc["topology"]["hosts"]["box"], key));
+    }
+}
+
+/// A file is gone where everybody who may have it said so: this controller's own disk, every library, and the SSD cache of the machine. What nobody knows
+/// refuses nothing: the machine is asked, and says it.
+#[test]
+fn a_model_is_gone_only_where_everybody_who_may_have_it_said_so() {
+    const FILE: &str = "proton/M.gguf";
+    let folder = TestFolder::new("start-ahead-file");
+    let clock = HandClock::at(8_640_000);
+    let app = TestApp::with_clock(&folder.path, &[], clock.clone());
+    PinsHeld::on(&app, "box");
+    let cell = saved(&app, None, None, &json!({"RUNNER": "llama-server", "MODEL_FILE": FILE}));
+    let ahead = |cell: &str| looked_at(&app, cell).map_err(|why| why.answer());
+    let shelf = |inventory: Value| {
+        let work = json!({"dir": "/nvme/work", "chosen": true, "inventory": inventory});
+        app.admin.saving(|doc| doc["topology"]["hosts"]["box"]["modelCache"] = json!({"keep": 1, "dir": "/cache", "work": work}));
+    };
+    let gone_file = |file: &str| json!({"error": format!("{file}: model file missing"), "key": "engineRestartFile", "params": {"file": file}});
+    let gone = gone_file(FILE);
+    assert_eq!(ahead(&cell), Ok(()), "the machine says nothing of its copies");
+    shelf(json!([]));
+    assert_eq!(ahead(&cell), Err(gone.clone()));
+    // What is no file of a library is nothing it could lack: a path of the machine's own, a model called by its name.
+    for model in [LLAMA_MODEL, "org/name"] {
+        let config = json!({"RUNNER": "llama-server", "MODEL_FILE": model});
+        assert_eq!(ahead(&saved(&app, None, None, &config)), Ok(()), "{model}");
+    }
+    shelf(json!([{"name": FILE, "bytes": 5, "files": [FILE], "complete": true}]));
+    assert_eq!(ahead(&cell), Ok(()), "the machine starts from its own copy");
+    shelf(json!([]));
+
+    let put = |root: &std::path::Path, file: &str| {
+        std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        std::fs::write(root.join(file), b"model").unwrap();
+    };
+    put(&app.models_dir(), FILE);
+    assert_eq!(ahead(&cell), Ok(()), "this controller has it");
+    std::fs::remove_file(app.models_dir().join(FILE)).unwrap();
+    assert_eq!(ahead(&cell), Err(gone.clone()));
+
+    // A file the engine reads beside its model is looked for as the model is.
+    let (pack, draft) = ("q/q-IQ2_XS.gguf", "mtp-q2_0.gguf");
+    let two = saved(&app, None, None, &json!({"RUNNER": "strata", "MODEL_FILE": pack, "SPEC_DRAFT_MODEL_FILE": draft}));
+    for (missing, here) in [(Err(gone_file(pack)), pack), (Err(gone_file(draft)), draft)] {
+        assert_eq!(ahead(&two), missing);
+        put(&app.models_dir(), here);
+    }
+    assert_eq!(ahead(&two), Ok(()));
+
+    let library = folder.path.join("library");
+    put(&library, FILE);
+    assert!(StoreRegistry::of(&app).add(&library.to_string_lossy(), "Shelf", true).is_ok());
+    clock.pass(60);
+    assert_eq!(ahead(&cell), Ok(()), "a library has it");
+    std::fs::remove_file(library.join(FILE)).unwrap();
+    clock.pass(60);
+    assert_eq!(ahead(&cell), Err(gone.clone()), "it is deleted");
+    std::fs::remove_dir_all(&library).unwrap();
+    clock.pass(60);
+    assert_eq!(ahead(&cell), Ok(()), "the library does not read: nobody knows");
 }

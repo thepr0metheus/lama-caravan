@@ -117,21 +117,8 @@ impl OnDemandGroups<'_> {
     /// gone.
     pub(super) fn place(&self, cell: &str, card: u32) -> Result<(), String> {
         let kept = self.app.admin.saving(|doc| {
-            let rules = GroupRules::of(self.app, doc);
-            let Some(group) = rules.kept.group_of(cell) else {
+            let Some(position) = GroupRules::of(self.app, doc).position(cell, card) else {
                 return false;
-            };
-            if (!group.on && group.cards().len() == 2) || !group.cards().contains(&card) {
-                return false;
-            }
-            let Some(read) = rules.kept.slot(cell) else {
-                return false;
-            };
-            let boards = rules.placed(read).on(group.cards());
-            let position = match boards.as_deref() {
-                Some([a, b]) if *a == card && group.cards().contains(a) && group.cards().contains(b) => json!([a, b]),
-                Some([_]) if group.cards().contains(&card) => json!(card),
-                _ => return false,
             };
             let mut topology = Topology::of(doc);
             let Some(slot) = topology.find_slot(cell).filter(|slot| slot.is_object()) else {
@@ -143,9 +130,37 @@ impl OnDemandGroups<'_> {
         if kept { Ok(()) } else { Err(format!("no assembly {cell} on this controller")) }
     }
 
+    /// The slot a start of assembly `cell` on card `card` would go by, looked at before anybody leaves the card for it (issue #787): as `place` would leave
+    /// it, and nothing is written. None where `place` would find no such assembly.
+    pub(super) fn slot_on(&self, cell: &str, card: u32) -> Option<Value> {
+        self.app.admin.read(|doc| {
+            let rules = GroupRules::of(self.app, doc);
+            let position = rules.position(cell, card)?;
+            let mut slot = rules.kept.slot(cell)?.clone();
+            Coerce::put(&mut slot, Self::PLACED, position);
+            Some(rules.placed_slot(cell, &slot))
+        })
+    }
+
     /// The slot of assembly `cell` a start goes by, under the document's lock for the reading (`GroupRules::placed_slot`): with its
     /// settings on the card its group put it on, while it is one of a group's and its runner moves it; as it is saved otherwise.
     pub fn placed_slot(&self, cell: &str, slot: &Value) -> Value {
         self.app.admin.read(|doc| GroupRules::of(self.app, doc).placed_slot(cell, slot))
+    }
+}
+
+impl GroupRules<'_, '_> {
+    /// Where a start of assembly `cell` on card `card` stands, as its slot keeps it (`OnDemandGroups::PLACED`): that card, or both of a pair, the first of
+    /// which is `card`. None where its group puts it on no such card.
+    fn position(&self, cell: &str, card: u32) -> Option<Value> {
+        let group = self.kept.group_of(cell)?;
+        if (!group.on && group.cards().len() == 2) || !group.cards().contains(&card) {
+            return None;
+        }
+        match self.placed(self.kept.slot(cell)?).on(group.cards()).as_deref() {
+            Some([a, b]) if *a == card && group.cards().contains(b) => Some(json!([a, b])),
+            Some([_]) => Some(json!(card)),
+            _ => None,
+        }
     }
 }

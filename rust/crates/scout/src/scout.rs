@@ -33,7 +33,6 @@ use crate::process::LogPatterns;
 use crate::report::Report;
 use crate::runtimes::homes_before::StandingHomes;
 use crate::runtimes::{BackgroundJob, builds::LlamaBuilds, installs::EngineInstalls, installs::RunningCell, vllm::VllmVenv};
-use crate::saved_configs::SavedConfigs;
 use crate::state::ScoutState;
 use crate::telemetry::Telemetry;
 use crate::ticking::Ticking;
@@ -58,8 +57,6 @@ pub struct Scout {
     pub vllm: VllmVenv,
     /// The engines installed from their packages, `~/engines/<id>/<version>`.
     pub engine_installs: Arc<EngineInstalls>,
-    /// The saved launches.
-    pub configs: SavedConfigs,
     /// What starts with the machine.
     pub autostart: Arc<Autostart>,
     /// A fresh build and crashing cells.
@@ -104,7 +101,7 @@ struct Foundations {
 impl Foundations {
     fn new(config_path: &Path, state_path: &Path) -> Result<Self, AppError> {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
-        let commands: Arc<dyn Commands> = Arc::new(SystemCommands);
+        let commands: Arc<dyn Commands> = Arc::new(SystemCommands::default());
         let config = Arc::new(ScoutConfig::load(config_path)?);
         let state = Arc::new(ScoutState::open(state_path, Arc::clone(&clock)));
         // Before anything reads `hostId`: the id that stays across renames.
@@ -202,14 +199,13 @@ impl Scout {
             clock: Arc::clone(&base.clock),
         });
         Ok(Self {
-            // The venv the controller's vLLM start line uses; the versions it had are kept next to the state, like the configs.
+            // The venv the controller's vLLM start line uses; the versions it had are kept next to the state.
             vllm: VllmVenv::new(
                 base.paths.engine_home("vllm", &base.paths.home.join("vllm-venv")),
                 base.state.folder().join("vllm-versions.json"),
                 Arc::clone(&base.clock),
                 &base.paths.home,
             ),
-            configs: SavedConfigs::new(base.state.folder().join("llama-node-configs")),
             watchdog: Arc::new(Watchdog::new(Arc::clone(&cells), Arc::clone(&suspect), Arc::clone(&base.clock))),
             driver_packages: DriverPackages::new(driver, Arc::clone(&base.commands), Arc::clone(&base.clock))
                 .map_err(Foundations::failed)?,

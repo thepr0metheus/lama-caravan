@@ -111,8 +111,8 @@ fn an_address_is_remembered_and_not_an_account() {
     assert!(!unreached.holds(&one), "either account's answer is the address's");
 }
 
-#[test]
-fn the_watch_finds_a_provider_that_is_back_and_sends_it_nothing() {
+/// What a provider got that came back to an address nobody stood at. None where somebody else took the port between the two: other tests run beside this one.
+fn sent_to_one_that_is_back() -> Option<Vec<u8>> {
     let nobody = crate::refused::Refused::new();
     let place = nobody.address();
     assert_eq!(std::net::TcpStream::connect(place).unwrap_err().kind(), ErrorKind::ConnectionRefused);
@@ -122,12 +122,21 @@ fn the_watch_finds_a_provider_that_is_back_and_sends_it_nothing() {
     UnreachedWatch::round(&over.proxy);
     assert!(over.holds(), "nobody listens there yet");
     drop(nobody);
-    let listener = TcpListener::bind(place).unwrap();
+    let listener = match TcpListener::bind(place) {
+        Err(taken) if taken.kind() == ErrorKind::AddrInUse => return None,
+        bound => bound.unwrap(),
+    };
     UnreachedWatch::round(&over.proxy);
     assert!(!over.holds(), "the address takes a connection: the next request goes there as before");
     let (mut near, _) = listener.accept().unwrap();
     let mut sent = Vec::new();
     near.read_to_end(&mut sent).unwrap();
+    Some(sent)
+}
+
+#[test]
+fn the_watch_finds_a_provider_that_is_back_and_sends_it_nothing() {
+    let sent = (0..5).find_map(|_| sent_to_one_that_is_back()).expect("its port was taken five times");
     assert!(sent.is_empty(), "no request was spent on it: {sent:?}");
 }
 

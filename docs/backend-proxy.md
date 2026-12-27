@@ -163,7 +163,8 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
    - *A provider:* `ProviderRequest::build`. A client's own headers go on, under one name if the operator set one
      (`ClientName`), and nothing of the home goes out: not nginx's headers, and no `X-Agent-Proxy` (1.3.692,
      `docs/pools.md`). The row's account gives the field a request goes with (`ProviderAccess::field_for`), an OAuth
-     access token that expires within 60 s renewed first through `CredentialVault`, the file's one writer. Three shapes
+     access token near its end renewed through `CredentialVault`, the file's one writer: beside the request while the one
+     there is lasts, and before it once that is over (below). Three shapes
      follow: a **subscription** gets the request translated by `ChatToResponses` and posted to
      `/backend-api/codex/responses` with JWT-derived `chatgpt-account-id` headers — unless the client already speaks the
      Responses API (`/v1/responses`, or a body with `input` and no `messages`, as Codex CLI sends): then
@@ -179,8 +180,12 @@ What happens to one `POST /v1/chat/completions` arriving on the entry:
      again on a fresh connection, once (`upstream_reconnect` in the journal).
    - *A row that fails.* A provider that refuses the row for its limit before any output — 429, 402, 401 — rests the
      row's account (`PoolSteps::failed`) and the request goes on to the next row. A failed connection or a 5xx before the
-     first byte goes on too, while a row could still serve (`pool_retry`). A connection that could not be made is remembered by its
-     address (`Unreached`, issue #772), and the requests after it do not wait for one there (`unreached`, below). With none left the client is told the failure it
+     first byte goes on too, while a row could still serve (`pool_retry`), and so does a 404 of a machine's engine: it does not know the address this
+     request asked for, the next row may, and the row stays in use for the others (#787). After the 404 of a model of an on-demand group the rows whose
+     models are on no card at that moment are passed by (`rows_on_no_card`): for such a request no group changes its models. The 404 of an ordinary model
+     goes on to them as well, and there the request waits for its turn. A connection that could not be made is remembered by its
+     address (`Unreached`, issue #772), and the requests after it do not wait for one there (`unreached`, below). Any other failure of a provider — a 5xx, a
+     connection that broke off before the answer — rests that row for 30 s (`failing`, issue #787). With none left the client is told the failure it
      met. Anything else is not the pool's to handle.
    - The attempt is logged as `upstream_started`, the answer as `upstream_response` (an error's body, up to 4 KB, as
      `upstreamErrorBody`), a failure a provider tells in its stream as `upstream_stream_failed` (the first such event of the stream, in the
@@ -365,7 +370,7 @@ Resolves cloud credentials for proxied requests from two files the controller ke
 `config/cloud-providers.json` (accounts + pools) and the 0600
 `secrets/provider-secrets.json`. `CloudPools` reads a pool with its rows and the window it stands for,
 `CloudAccounts` an account, which is what a row goes to. Of the credentials the settings keep only who has one
-(`Credentials`): a key is read when a request goes out. OAuth tokens that expire within 60s are refreshed in
+(`Credentials`): a key is read when a request goes out. OAuth tokens that expire within 60 s are refreshed in
 place against the account's `tokenUrl` by `CredentialVault`
 (`rust/crates/files/src/credential_vault.rs`): a lock per account serializes renewals
 across both processes, and the write re-reads the file under a document lock
@@ -373,6 +378,20 @@ and writes it atomically, 0600. The vault is the file's one writer — the
 controller's key writes and restores go through it too. A document that is there and does not read is written by neither:
 what it said last opens the providers, and no token is renewed, for the provider spends the old refresh token when it gives a
 new one (#769).
+
+Who waits for a new sign-in (#787). The provider may take 15 s to answer, or never do:
+
+- With more than 15 s left of the one there is, nobody (`CredentialVault::good_yet`). The request goes with it at once, and a thread of its own asks for the
+  new one beside it (`ProviderAccess::renews_beside`). One that does not come is asked for again 15 s later, not by every request.
+- With less left, or none, every request does, as before: one that came to its provider after the end would be refused there, and a refusal (401) rests the
+  account for 5 minutes. One question is for all of them. A failure is the answer to all who stood for it (`Memory::failed_since`), and only a request that comes
+  later asks again. Before, each of them asked in its turn and waited for as long once more.
+- The way out of a proxy counts such a question as a connection (`Drain::connection`): the provider spends the old sign-in as it gives the new one, so the
+  process stays until that is written.
+
+A new token whose provider does not say for how long it is good (`expires_in` left out, zero, no number) is taken to be good for an hour
+(`SignIn::UNSAID_LASTS`, #787). It cannot be taken for one without an end: a 401 rests the account and asks for no other token. Before, it kept the end of the token it
+followed, which was over, and every request asked for another.
 
 A renewal and a full disk (`credential_vault/renewal.rs`, #772):
 
@@ -390,7 +409,7 @@ So a program has one vault for its whole life. Each trouble is one line of its l
 its address's) and the account whose limits it shares (`usageAccountId`).
 
 - Owns: per-provider auth header and prefix (`CloudProvider::key_field`), OAuth refresh.
-- Key names: `CredentialVault` (`field_for`, `renewed`, `save_unsaved`), `Obstacle`, `ProviderAccess::field_for`, `CloudProvider`, `CloudAccounts`,
+- Key names: `CredentialVault` (`field_for`, `good_yet`, `renewed`, `save_unsaved`), `Obstacle`, `ProviderAccess::field_for`, `CloudProvider`, `CloudAccounts`,
   `CloudPools`, `Credentials`.
 
 ## `subscription_usage.rs`, `rust/crates/rules/src/usage_limits.rs`
@@ -435,7 +454,13 @@ verdict ran out, and every such request drew a red 502), while traffic found it 
 five minutes (`unavailable`), and it gives way while every slot is taken (`busy`) — at once, or, while the
 models' queue has a patience (`queueYieldSec`, `rust/crates/rules/src/model_queue.rs`), after it: the busy row is then
 chosen in its place among the ready rows, and the request carries its leave into the cell's queue (`queueLeave`:
-on after the patience while another row is ready, a 503 after the limit while none is). A reading older than five
+on after the patience while another row is ready, a 503 after the limit while none is). A row of an account whose provider
+failed a request before the first byte of its answer (a 5xx, a connection that broke off) rests for 30 s, as long as a machine's model is left
+alone between two probes (`OutputHealth::rests`, #787): it stays fit with the word `failing` and is the pool's last resort, so a pool whose every
+provider failed asks them in their order and refuses nobody. After the 30 s one request asks the provider again (`claim_probe`), and
+until it is answered the others go past the row. Any answer below 500 ends the rest: a 400 or a 404 is about one request, and a refusal
+of the account rests the account. The verdict is kept by the account and the model (`CloudRow::place`), whichever pool asked. Before #787 every request asked that provider first and
+went on only after its failure. A reading older than five
 minutes is refreshed from the usage page, at most every 30 s; a failed read is
 "limits unknown", never zero usage. The pool always takes the first fit step,
 so it goes back up the chain as soon as an earlier step fits again. A
@@ -453,7 +478,8 @@ is not read.
 - Owns: the choices, rests, tried readings and the switch journal.
 - Key names: `PoolSteps` (`resolve`, `can_go_on`, `failed`, `snapshot`), `RowChoice`, `MachineRow`, `CloudRow`, `PoolRefusal`
   (`rust/crates/rules/src/pool_refusal.rs`), `OutputHealth` (`output_health.rs`: a verdict comes from traffic, holds five minutes,
-  and a 400 is that request's problem).
+  and a 400 is that request's problem; so is an engine's 404, its word on the address one request asked for (#787) — the 404 of the machine's own
+  entry, `model_not_found`, is a verdict: no assembly there has the model. The request itself goes on to the pool's next row after either).
 
 ## `unreached.rs`
 
@@ -718,7 +744,7 @@ has to the last byte, for two hours at the most ([operations.md](operations.md#d
 keeper named, it has nobody to lose. The controller moves or closes the entry by replacing this process. The
 `portClosed` of a route means nothing here: no route has a port.
 
-- Owns: its hold of the socket, the count of open connections.
+- Owns: its hold of the socket, the count of open connections and of the new sign-ins asked for beside them.
 - Key names: `Listener` (`open`, `serve`), `Drain` (`why_leave`, `kept_by`, `leave`, `leave_when_told`, `connection`).
 
 ## `front.rs`, `connection.rs`, `rust/crates/rules/src/entry_models.rs`

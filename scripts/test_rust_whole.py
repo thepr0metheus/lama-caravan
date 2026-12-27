@@ -82,6 +82,9 @@ class Scout:
         # (`FleetReads::STATE_TIMEOUT`): what it asks a machine for after a stop does not come then, and the machine's next report is its first word.
         self.slow_version = base / "slow-version"
         server = server.replace('if "--version" in argv:', f'if "--version" in argv and os.path.exists({str(self.slow_version)!r}):\n    time.sleep(3)\nif "--version" in argv:', 1)
+        # Asked to, it hangs on the question of its help, and leaves its number in the file: an engine that never answers (#787).
+        self.hung_help = base / "hung-help"
+        server = server.replace('if "--help" in argv:', f'if "--help" in argv and os.path.exists({str(self.hung_help)!r}):\n    open({str(self.hung_help)!r}, "w").write(str(os.getpid()))\n    time.sleep(300)\nif "--help" in argv:', 1)
         # Only the named copy refuses, so the next row gets the same request and can answer it.
         server = server.replace("        seen = {", '        if body.get("failPort") == port: return self.reply(502, {"error": "unavailable"})\n        seen = {')
         # Asked to, it pauses after each piece of a stream.
@@ -99,9 +102,11 @@ class Scout:
         self.cache.mkdir(parents=True)
         (base / "home").mkdir()
         version = base / "home" / "engines" / "llama-server" / self.LLAMA_PIN
-        (version / "build" / "bin").mkdir(parents=True)
-        (version / "build" / "bin" / "llama-server").write_text(server, encoding="utf-8")
-        (version / "build" / "bin" / "llama-server").chmod(0o755)
+        #: The file its starts run, and the one it asks for its help.
+        self.engine = version / "build" / "bin" / "llama-server"
+        self.engine.parent.mkdir(parents=True)
+        self.engine.write_text(server, encoding="utf-8")
+        self.engine.chmod(0o755)
         (version / ".caravan-engine.json").write_text(json.dumps({"state": "installed", "finishedAt": 1}), encoding="utf-8")
         self.config = base / "config.json"
         named = {"hostId": host_id, "displayName": host_id} if host_id else {}
@@ -992,6 +997,7 @@ class TakingARelease:
         self.check.that((self.home / "releases" / self.OLD).is_dir(), "the release before it is gone: there is no way back by hand")
 
     def service_starts_the_new_one(self):
+        self.scout.hung_help.touch()
         self.scout.start()
         until(lambda: listening(self.scout.port), 15)
         says = lambda: self.status(self.HOST)[1].get("running")  # noqa: E731
@@ -1006,6 +1012,26 @@ class TakingARelease:
         beat = SlowClient(self.scout.port).post("/api/heartbeat", b"{}", {"X-Caravan-Token": self.scout.token()})
         self.check.that(beat == 200, f"the scout did not beat when asked: {beat}")
 
+    def asks_a_hung_engine(self):
+        """One of a moment ago is under way as the scout is told to end. The question of its start may be long over on a slow machine: one that hangs ends by its own limit too, 45 s,
+        and is asked again 300 s later, or at the scout's next look, a minute on, of an engine whose file is new (`BuildFlags`)."""
+        asked = self.scout.hung_help
+        os.utime(self.scout.engine)
+        self.check.that(until(lambda: asked.read_text() and time.time() - asked.stat().st_mtime < 15, 130), "the scout did not ask its engine's help again")
+
+    def nothing_it_asked_is_left(self):
+        """The scout asks its engine's help as it starts, and the engine hung on it. Nobody would end that one once its scout is gone: the service leaves
+        alone what a scout started, for its cells' sake."""
+        asked = self.scout.hung_help.read_text()
+        self.scout.hung_help.unlink()
+        self.check.that(asked.isdigit(), f"the engine was not asked its help: {asked!r}")
+        if asked.isdigit():
+            try:
+                os.kill(int(asked), 0)
+            except ProcessLookupError:
+                return
+            self.check.that(False, f"the scout ended and left its question to a hung engine behind it: {asked}")
+
     def follows_only_a_changed_scout(self):
         """After a delivery the controller hands its release by itself at the machine's next report, and only a scout that is another program
         than the one the machine runs (rust/crates/admin/src/fleet/scout_follow.rs)."""
@@ -1017,6 +1043,7 @@ class TakingARelease:
         time.sleep(3)
         self.check.that(self.scout.process.poll() is None, "negative: the same program was handed, and the scout restarted for nothing")
         self.check.that(self.link() == f"releases/{self.NEW}", f"negative: the same program moved the link: {self.link()}")
+        self.asks_a_hung_engine()
         self.bundles.place(self.CHANGED, Bundles.pack(self.program), content="another-program")
         status, said, _ = self.status(self.HOST)
         self.check.that(said.get("sameScout") is False, f"another program: {status} {said}")
@@ -1027,6 +1054,7 @@ class TakingARelease:
             self.check.that(False, "the controller did not hand the changed scout by itself")
             return
         self.check.that(self.link() == f"releases/{self.CHANGED}", f"the link after the controller handed it: {self.link()}")
+        self.nothing_it_asked_is_left()
         self.scout.start()
         until(lambda: listening(self.scout.port), 15)
         says = lambda: self.status(self.HOST)[1].get("running")  # noqa: E731

@@ -32,8 +32,23 @@ pub struct StartFailure {
     retry_at: i64,
     /// The settings it fell with again and again: other ones may do (#755). None of a failure of another kind.
     fell_with: Option<String>,
-    /// The settings, whose need of a card is unknown, that did not start on one given to them alone (#751).
-    unfit: Option<String>,
+    /// None of one that came to nothing on no card given to it alone.
+    unfit: Option<Unfit>,
+}
+
+/// Settings, whose need of a card is unknown, that did not start on one given to them alone (#751).
+#[derive(Debug, Clone)]
+pub(super) struct Unfit {
+    settings: String,
+    /// The second nobody leaves a card for them till; none for good, where a process of theirs ran there: it would fall again. A start refused before
+    /// one passes with what refused it (#787).
+    till: Option<i64>,
+}
+
+impl Unfit {
+    pub(super) fn for_good(&self) -> bool {
+        self.till.is_none()
+    }
 }
 
 impl StartFailure {
@@ -52,7 +67,7 @@ impl StartFailure {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Refusal {
     pub(super) words: String,
-    /// The second it ends at; none for one that does not end by itself (`GroupSwap::barred`).
+    /// The second it ends at; none for one that does not end by itself (`Unfit::for_good`).
     pub(super) retry_at: Option<i64>,
     /// What a program hears beside the words: that second too, where it is no matter of a moment.
     pub(super) after: AfterFailure,
@@ -65,6 +80,8 @@ impl GroupSwap {
     /// machine counts the falls of a run (the scout's `Watchdog::WINDOW_SEC`). No longer: what felled it may pass — somebody took the memory.
     const FELL_DELAY: f64 = 600.0;
 
+    /// A start that failed before a test begins.
+    #[cfg(test)]
     pub(crate) fn record_failure(&mut self, cell: &str, words: String, now: f64) {
         self.keep_failure(cell, (Ended::Failed, AppError::with_status(words, 503)), None, now);
     }
@@ -90,32 +107,36 @@ impl GroupSwap {
         );
     }
 
-    /// The start of `cell` just failed. Where what it takes of the card is unknown, and `own` says the failure befell the assembly itself, its
-    /// settings are remembered: everybody left the card for them, and would leave it for nothing again (#751, point 15).
-    pub(super) fn bar(&mut self, view: &GroupView, cell: &str, own: impl FnOnce() -> bool) {
+    /// The start of `cell` just failed. Where what it takes of the card is unknown, and the failure befell the assembly itself, its settings are
+    /// remembered: everybody left the card for them, and would leave it for nothing again (#751, point 15) — for good where a process of it `ran`,
+    /// for `FELL_DELAY` where none did (#787). None of `ran`: the failure says nothing of the assembly.
+    pub(super) fn bar(&mut self, view: &GroupView, cell: &str, ran: Option<bool>, now: f64) {
         let unknown = view.cell(cell).filter(|cell| {
             cell.mover.pair.is_none() && cell.start_need().card.is_none() && !cell.not_its_own() // the start of a check bars no build (#778)
         });
-        if let (Some(cell), Some(failure)) = (unknown, self.failed.get_mut(cell))
-            && own()
-        {
-            failure.unfit = Some(cell.settings.clone());
-        }
+        let (Some(ran), Some(cell), Some(failure)) = (ran, unknown, self.failed.get_mut(cell)) else {
+            return;
+        };
+        let for_good = ran || failure.unfit.as_ref().is_some_and(|unfit| unfit.for_good() && unfit.settings == cell.settings);
+        let till = (!for_good).then_some((now + Self::FELL_DELAY) as i64);
+        failure.unfit = Some(Unfit { settings: cell.settings.clone(), till });
     }
 
-    /// Whether nobody leaves a card for `cell`: with these very settings it did not start on one given to it alone, and on each card that
+    /// What nobody leaves a card for `cell` by: with these very settings it did not start on one given to it alone, and on each card that
     /// takes it somebody would have to leave. On a free one it is tried as any.
-    pub(super) fn barred(&self, view: &GroupView, cell: &CellView) -> bool {
-        self.failed_alone(cell)
-            && match cell.mover.choose(&view.rooms, view.group.cards(), &self.free_for(view, Some(&cell.cell))) {
+    pub(super) fn barred(&self, view: &GroupView, cell: &CellView, now: f64) -> Option<&Unfit> {
+        self.unfit(cell, now).filter(|_| {
+            match cell.mover.choose(&view.rooms, view.group.cards(), &self.free_for(view, Some(&cell.cell))) {
                 Choice::Busy(cards) => !cards.into_iter().any(|card| self.goes_beside(view, card, cell)),
                 Choice::Unreported(_) | Choice::On(_) | Choice::Refused(_) => false,
             }
+        })
     }
 
     /// This build already failed with the whole card to itself. A retry must cost no resident its place.
-    pub(super) fn failed_alone(&self, cell: &CellView) -> bool {
-        self.failed.get(&cell.cell).and_then(|failure| failure.unfit.as_ref()) == Some(&cell.settings)
+    pub(super) fn unfit(&self, cell: &CellView, now: f64) -> Option<&Unfit> {
+        let unfit = self.failed.get(&cell.cell)?.unfit.as_ref()?;
+        (unfit.settings == cell.settings && unfit.till.is_none_or(|till| now < till as f64)).then_some(unfit)
     }
 
     /// Whether `cell` goes on the occupied card `card` with nobody gone, by that report alone: the pass decides no start while another group of
@@ -124,15 +145,15 @@ impl GroupSwap {
         self.sharing(view, card).is_some() && self.has_room(view, card, cell, &[], &MachineStarts::default())
     }
 
-    /// What its requests hear of its last start; none once they wait in its queue again. One nobody leaves a card for says what a person can
-    /// do too, for nothing else brings it there.
+    /// What its requests hear of its last start; none once they wait in its queue again. One nobody leaves a card for any more says what a person
+    /// can do too, for nothing else brings it there.
     pub(super) fn refusal(&self, view: &GroupView, cell: &CellView, now: f64) -> Option<Refusal> {
         let failure = self.failed.get(&cell.cell)?;
-        let barred = self.barred(view, cell);
-        if !barred && now >= failure.retry_at as f64 {
+        let barred = self.barred(view, cell, now);
+        if barred.is_none() && now >= failure.retry_at as f64 {
             return None;
         }
-        let words = if barred {
+        let words = if barred.is_some_and(Unfit::for_good) {
             format!(
                 "{} — no other assembly leaves the card for it again with these settings: change them, or switch the group off and on",
                 failure.error.message
@@ -140,8 +161,8 @@ impl GroupSwap {
         } else {
             failure.error.message.clone()
         };
-        let retry_at = (!barred).then_some(failure.retry_at);
-        let said = retry_at.filter(|_| failure.ended == Ended::FellAgain);
+        let retry_at = barred.map_or(Some(failure.retry_at), |unfit| Some(unfit.till?.max(failure.retry_at)));
+        let said = retry_at.filter(|_| failure.ended == Ended::FellAgain || barred.is_some());
         Some(Refusal { words, retry_at, after: AfterFailure { stopped: failure.stopped(), retry_at: said } })
     }
 

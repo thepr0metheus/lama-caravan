@@ -203,8 +203,10 @@ impl Line<'_> {
     /// That, as the list says it; null where nothing is promised.
     pub(super) fn place_said(&self, cell: &CellView) -> Value {
         let alone = cell.sharing_need().card.is_none();
-        if self.swap.barred(self.view, cell) {
-            return self.occupied(cell).first().map_or(Value::Null, |card| Place::Failed.json(*card, alone));
+        if let Some(unfit) = self.swap.barred(self.view, cell, self.now) {
+            // Nobody leaves for a while: nothing is promised, and its requests hear till when.
+            let card = self.occupied(cell).first().copied().filter(|_| unfit.for_good());
+            return card.map_or(Value::Null, |card| Place::Failed.json(card, alone));
         }
         self.promised(cell).map_or(Value::Null, |(card, place)| place.json(card, alone))
     }

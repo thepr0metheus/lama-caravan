@@ -37,7 +37,8 @@ pub struct Asked {
 /// What this request has walked so far.
 #[derive(Debug, Default)]
 struct Walk {
-    /// What it tried: `row:<id>`, and the accounts that refused it. Shared quota owners are excluded together, so a duplicate cannot evade a limit.
+    /// What it tried: `row:<id>`, and the accounts that refused it. Shared quota owners are excluded together, so a duplicate cannot evade a limit. And the
+    /// rows whose models are on no card, where none is to be loaded for this request (`rows_on_no_card`).
     excluded: BTreeSet<String>,
     /// Legs a pool may take for one request: each failed row is excluded, so a pool of N rows takes at most N. The bound only stops a loop that
     /// a fault elsewhere would make endless.
@@ -115,7 +116,7 @@ pub struct Exchange<'a> {
 }
 
 impl<'a> Exchange<'a> {
-    /// From here a row's answer is its failure: a request-specific 4xx stays the client's.
+    /// From here a row's answer is its failure: a request-specific 4xx stays the client's, but for the 404 of a machine's engine (`machine_leg`).
     const SERVER_ERROR: u16 = 500;
     /// The bound of `Walk::legs`.
     const MOST_LEGS: u32 = 16;

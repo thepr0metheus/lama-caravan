@@ -98,6 +98,18 @@ fn a_probe_is_the_last_to_be_asked() {
     assert_eq!(stand.remembered(), before, "a look does not claim the probe");
 }
 
+#[test]
+fn a_provider_that_failed_is_named_after_every_sound_row() {
+    let stand = beside_a_live_one(on_account("r1", "key", "m"));
+    stand.fails("key", "m");
+    assert_eq!((stand.order().as_str(), stand.reason()), ("r2 r1", "failing"));
+    stand.clock.set(NOW + 30.0);
+    let before = stand.remembered();
+    assert_eq!((stand.order().as_str(), stand.reason()), ("r1 r2", "ready"), "the next request asks it again");
+    assert_eq!(stand.order(), "r1 r2");
+    assert_eq!(stand.remembered(), before, "a look does not take the turn of that request");
+}
+
 /// What the account's last reading says, how long ago it was read, and the order beside a live row.
 #[test]
 fn a_limit_is_weighed_by_its_last_reading_whatever_its_age() {

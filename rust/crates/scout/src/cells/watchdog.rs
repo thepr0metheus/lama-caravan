@@ -1,5 +1,5 @@
 //! A crashed cell comes back, as systemd brings the controller's: what `Restart=on-failure` does. A cell that died without being stopped, a non-zero exit or gone while adopted, is launched again the same
-//! way 10 s later, at most 3 times in 10 minutes; then it stays down and says why. A clean exit is not a crash.
+//! way 10 s later, at most 3 times in 10 minutes, and at most 3 times in a row that it never came up; then it stays down and says why. A clean exit is not a crash.
 
 use crate::cells::Cells;
 use crate::cells::saved_start::{SavedStart, StartRefused};
@@ -8,7 +8,7 @@ use crate::cells::table::Cell;
 use crate::log::Log;
 use os::clock::Clock;
 use os::{LocalTime, Signals};
-use rules::Coerce;
+use rules::{Coerce, RunReady};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -38,11 +38,11 @@ pub struct CrashNote {
     pub gave_up: bool,
     /// It stays down, and it never got ready.
     pub never_ready: bool,
-    /// The starts in a row that died before the port listened.
-    unready: i64,
+    /// The starts in a row that died before their run had come up (`Watchdog::came_up`).
+    pub(super) unready: i64,
     /// Nobody heard the run it fell on last on its port: what the system keeps there is not that run's own (#757).
     unheard: bool,
-    /// The starts in a row that did not take, the one it fell on last among them; a run that had been ready begins the row anew (#755). An
+    /// The starts in a row that did not take, the one it fell on last among them; a run that had come up begins the row anew (#755). An
     /// on-demand group waits for the start after the first of them and refuses after the second.
     failed_in_row: i64,
     /// Which start the watchdog owes the cell: `Some(3)` while its third start is scheduled or being made, `None` when it owes nothing —
@@ -208,13 +208,14 @@ impl Watchdog {
         }
     }
 
-    /// Notes that this run's port has listened: a run that did is a run that got ready. A machine that will not say what listens leaves it unknown, and so does a run that holds no port it was leased.
+    /// Notes that this run's port has listened: what the system keeps there is its own from then on (`port_of_another`). It says nothing of the run being ready
+    /// (`came_up`). A machine that will not say what listens leaves it unknown, and so does a run that holds no port it was leased.
     fn watch(cell: &Cell, listening: Option<&BTreeSet<i64>>) {
         if let (Some(listening), Some(port)) = (listening, cell.port()) {
             let mut facts = cell.facts();
             facts.listened = Some(facts.listened == Some(true) || listening.contains(&port));
-            // A run whose port listens is a start that took, so the watchdog owes the cell no more: without this the board would go on
-            // saying «attempt 2» of a cell that has been serving for a day (issue #162).
+            // The start that was owed is made, and its server is there: without this the board would go on saying «attempt 2» of a cell that has
+            // been serving for a day (issue #162).
             if facts.listened == Some(true)
                 && let Some(note) = facts.crash.as_mut()
             {
@@ -223,22 +224,29 @@ impl Watchdog {
         }
     }
 
+    /// Whether the run `cell` fell on had come up: it had answered its health (`ReadyWatch`). A port that listens is no such word: llama.cpp opens its own
+    /// before it reads its model, and one that fell minutes later was loaded again for ever (#787). One that never answered had come up all the same if it
+    /// stood for longer than a start may take: such a server works, and its health is not where its start said. Where nobody can ask — the start of a command
+    /// named no address of its health, or no port of the run is known — for longer than the restarts are counted in. A run taken over with no word that it
+    /// loads had answered the scout before (`CellRecords::unanswered`).
+    fn came_up(&self, cell: &Cell, now: f64) -> bool {
+        let answered = cell.facts().ready.take().is_some();
+        let nobody_asks = cell.port().is_none() || self.cells.records.health_unsaid(&cell.id);
+        let enough = if nobody_asks { Self::WINDOW_SEC } else { RunReady::START_LIMIT_SEC };
+        let stood = now - cell.process.started_at() as f64;
+        answered || stood > enough as f64 || (!nobody_asks && cell.process.launched_at().is_none())
+    }
+
     fn crashed(&self, id: &str, cell: &Cell, status: &Map<String, Value>, mut note: CrashNote, now: f64) {
         note.count += 1;
         // absent-ok: a system that cannot place the moment has no time to show.
         note.at = LocalTime::of(now as i64).map_or_else(String::new, |moment| moment.iso_with_zone());
         let how = ProcessEnd::how(status);
         (note.reason, note.start_failed) = (ProcessEnd::reason(status), String::new());
-        // A run that listened got ready, and the starts before it were not "never ready"; one that was watched and never listened was a start that did not take. A run nobody could watch changes nothing.
-        let listened = cell.facts().listened.take();
-        note.unheard = listened != Some(true);
-        match listened {
-            Some(true) => note.unready = 0,
-            Some(false) => note.unready += 1,
-            None => {}
-        }
-        let was_ready = cell.facts().ready.take().is_some();
-        note.failed_in_row = if was_ready { 1 } else { note.failed_in_row + 1 };
+        note.unheard = cell.facts().listened.take() != Some(true);
+        // A run that had come up is no start that did not take, and neither are those before it.
+        (note.unready, note.failed_in_row) =
+            if self.came_up(cell, now) { (0, 1) } else { (note.unready + 1, note.failed_in_row + 1) };
         note.tail = cell.process.log().tail();
         Self::schedule(id, &mut note, now);
         let words = format!("{}\n{how}\n{}", note.reason, note.tail);
@@ -249,7 +257,7 @@ impl Watchdog {
     }
 
     /// The start the watchdog owes the cell came to no process — a file of it did not come, say —: an attempt that did not take, like one
-    /// that died before its port listened. No fall of the cell. One still on its way has not ended.
+    /// whose run died before it had come up. No fall of the cell. One still on its way has not ended.
     fn unmade(id: &str, cell: &Cell, mut note: CrashNote, now: f64) {
         let startup = cell.facts().startup.clone();
         if startup.get("phase").and_then(Value::as_str) != Some("error") {
@@ -272,8 +280,8 @@ impl Watchdog {
         };
         note.restarts.retain(|at| now - *at < Self::WINDOW_SEC as f64);
         let recent = note.restarts.len();
-        // A start that takes minutes to die never fills the window: Strata's load ends in a kill after 4 to 8 minutes, and the cell was restarted without end (2026-10-18). Starts that all died before the
-        // port ever listened are counted on their own: after BURST restarts that did not take, the next death is the last.
+        // A start that takes minutes to die never fills the window: Strata's load ends in a kill after 4 to 8 minutes, and the cell was restarted without end (2026-10-18). Starts in a row that all died
+        // before their run had come up are counted on their own: after BURST restarts that did not take, the next death is the last.
         let never = note.unready > Self::BURST as i64;
         if recent >= Self::BURST || never {
             note.gave_up = true;
@@ -281,7 +289,7 @@ impl Watchdog {
             note.due = None;
             note.retry = None;
             if note.never_ready {
-                Log::line(&format!("[watchdog] {id} never got ready in {} starts — not restarting it: {why}", note.count));
+                Log::line(&format!("[watchdog] {id} never got ready in {} starts — not restarting it: {why}", note.unready));
             } else {
                 Log::line(&format!(
                     "[watchdog] {id} crashed {} times in {} minutes — not restarting it: {why}",

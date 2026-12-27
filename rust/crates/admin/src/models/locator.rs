@@ -191,6 +191,8 @@ pub struct Locations {
     copies: Vec<(String, LibraryStore, LibraryFile)>,
     roots: Vec<(String, Option<LibraryStore>)>,
     home: String,
+    /// Whether every library was read and named all it holds.
+    whole: bool,
 }
 
 impl Locations {
@@ -203,7 +205,7 @@ impl Locations {
 
     /// The snapshot of these libraries, each `{id, name, path, state, files}`.
     pub fn new(libraries: &[Value], home: &str) -> Self {
-        let mut this = Self { home: home.to_string(), ..Self::default() };
+        let mut this = Self { home: home.to_string(), whole: true, ..Self::default() };
         for library in libraries {
             if !Coerce::truthy(library.get("path")) {
                 continue;
@@ -212,6 +214,7 @@ impl Locations {
             let name = if Coerce::truthy(library.get("name")) { Coerce::text(library.get("name")) } else { id.clone() };
             let store = LibraryStore { id, name, root: Coerce::text(library.get("path")) };
             let usable = library.get("state").and_then(Value::as_str).is_some_and(Self::usable);
+            this.whole &= usable && !Coerce::truthy(library.get("more"));
             this.roots.push((format!("{}/", store.root.trim_end_matches('/')), usable.then(|| store.clone())));
             if !usable {
                 continue;
@@ -258,6 +261,13 @@ impl Locations {
         self.index.contains_key(place)
             || self.index.range(folder.clone()..).next().is_some_and(|(name, _)| name.starts_with(&folder))
             || root.join(place).exists()
+    }
+
+    /// Whether a file is neither in a library nor on this host's disk (issue #787). A library that does not read, or that named a part of what it holds,
+    /// leaves that unsaid; so does the folder of a model the file would lie in, for the libraries name such a folder and not its files.
+    pub(crate) fn lacks(&self, file: &str, root: &Path) -> bool {
+        let folders = Path::new(file).ancestors().skip(1).filter_map(Path::to_str);
+        self.whole && !self.holds(file, root) && !folders.into_iter().any(|folder| self.index.contains_key(folder))
     }
 
     /// (rel, store, file) for every file a usable library holds, by path.
@@ -328,6 +338,34 @@ mod tests {
         assert_eq!((gone.place, gone.path.as_str()), (Place::Missing, "/home/me/m/x.gguf"));
         assert_eq!(gone.hint(), None);
         assert!(found.locate(" ", "/m").is_none());
+    }
+
+    /// Issue #787: only what is known to be nowhere is lacked. A library that does not read, and one that named a part of what it holds, leave it unsaid.
+    #[test]
+    fn a_file_is_lacked_only_where_every_library_was_read_whole() {
+        let library = |state: &str, more: i64| {
+            json!({"id": state, "path": "/lib", "state": state, "more": more,
+                "files": [{"path": "c.gguf", "size": 3}, {"path": "M/base", "kind": "hf", "size": 9}]})
+        };
+        let whole = library("ok", 0);
+        for (libraries, file, lacked) in [
+            (vec![], "x.gguf", true),
+            (vec![whole.clone()], "x.gguf", true),
+            (vec![whole.clone()], "c.gguf", false),
+            (vec![whole.clone()], "M/base/model.gguf", false),
+            (vec![whole.clone()], "M/other/model.gguf", true),
+            (vec![library("ok", 1)], "x.gguf", false),
+            (vec![whole.clone(), library("unmounted", 0)], "x.gguf", false),
+            (vec![library("unknown", 0)], "x.gguf", false),
+        ] {
+            assert_eq!(
+                Locations::new(&libraries, "/home/me").lacks(file, Path::new("/nowhere")),
+                lacked,
+                "{file}: {libraries:?}"
+            );
+        }
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert!(!Locations::new(&[], "/home/me").lacks("Cargo.toml", here), "it is on this host's own disk");
     }
 
     #[test]

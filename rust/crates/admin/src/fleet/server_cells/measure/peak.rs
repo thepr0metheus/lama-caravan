@@ -5,11 +5,9 @@
 //! before its settings or its machine changed.
 //!
 //! The peak is the largest of the runs of the same settings, each figure by itself, the moment moving only where the figure grew; the
-//! first run under other settings starts it again. A run counts for the settings it was first heard under: a run that goes on after
-//! its settings were changed under it (the slot says which run it heard last, `run`, the pid) keeps adding to the peak of the
-//! settings it began under, and that peak is `stale` — never the peak of the new ones. Ugly as it is said: a run first heard AFTER its
-//! settings were changed is kept with the print of the new ones — the window is the seconds of a start, a report every 5 s while it
-//! loads.
+//! first run under other settings starts it again. A run counts for the settings it began on, as its measurement does (`RunEngine`): one that
+//! goes on after its settings were changed under it (the slot says which run it heard last, `run`, the pid) keeps adding to the peak of
+//! those, and that peak is `stale` — never the peak of the new ones.
 //!
 //! Absence is said: no peak of an assembly is `{state: "unmeasured"}`, never a figure of 0; a memory or a card the scout could not
 //! read stays `null`.
@@ -68,20 +66,20 @@ impl PeakKeep {
     }
 
     /// The record `slot` keeps once `said`, the peak of the run of `run`, is heard: what it kept if that is the peak of this run or of
-    /// the settings it has now, and `said` over it; else `said` alone, under the print of now.
+    /// the settings this run began on, and `said` over it; else `said` alone, under the print of those.
     fn raised(fields: &AssemblyFields, slot: &Value, said: &RunPeak, run: Option<i64>) -> Value {
         let kept = slot.get(Self::FIELD);
         let held = kept.and_then(RunPeak::read);
         let of = kept.and_then(|kept| kept.get(Self::PRINT)).and_then(Value::as_str);
-        let now = RunMeasure::print_now(fields, slot);
+        let own = RunEngine::weighs(fields, slot);
         let engine = RunEngine::number_of(slot);
         // absent-ok: a peak kept before there was a build with an engine ID, or of a build with none, names no engine.
         let measured_under = kept.and_then(|kept| kept.get(RunMeasure::ENGINE)).and_then(Value::as_str).unwrap_or_default();
         let same_run = run.is_some() && Self::run_heard(slot) == run;
         let (base, print, engine) = match held {
-            Some(held) if same_run => (held, of.map_or(now, str::to_string), measured_under.to_string()),
-            Some(held) if of == Some(now.as_str()) && measured_under == engine => (held, now, engine),
-            _ => (RunPeak::default(), now, engine),
+            Some(held) if same_run => (held, of.map_or(own, str::to_string), measured_under.to_string()),
+            Some(held) if of == Some(own.as_str()) && measured_under == engine => (held, own, engine),
+            _ => (RunPeak::default(), own, engine),
         };
         let mut record = base.raised_by(said).json();
         Coerce::put(&mut record, Self::PRINT, json!(print));

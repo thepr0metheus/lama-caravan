@@ -6,12 +6,13 @@ use crate::config::ProxyConfig;
 use crate::connection::Connection;
 use crate::listener::Listener;
 use crate::proxy::Proxy;
+use rules::Coerce;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
 /// All that a client hears that asks for model `a`, `mark`ed so by its on-demand group.
@@ -68,11 +69,20 @@ fn a_program_hears_for_how_long_it_is_refused() {
     }
 }
 
+/// What a provider answers that speaks.
+const SPOKEN: &str = r#"{"choices":[{"index":0,"message":{"role":"assistant","content":"spoken"}}]}"#;
+
 /// A provider that answers every chat with one word, and how many asked it.
 fn speaking() -> (u16, Arc<AtomicUsize>) {
+    saying(&Arc::new(Mutex::new(whole_answer("200 OK", SPOKEN))))
+}
+
+/// The same with what stands in `answer` when a chat comes; an empty one breaks the connection off without a word. Whoever asks for a page, as the proxy
+/// does of a cell, hears that there is none, and is not counted.
+fn saying(answer: &Arc<Mutex<String>>) -> (u16, Arc<AtomicUsize>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let (port, asked) = (listener.local_addr().unwrap().port(), Arc::new(AtomicUsize::new(0)));
-    let count = Arc::clone(&asked);
+    let (count, answer) = (Arc::clone(&asked), Arc::clone(answer));
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
@@ -80,43 +90,48 @@ fn speaking() -> (u16, Arc<AtomicUsize>) {
             if stream.read(&mut heard).unwrap() == 0 {
                 continue;
             }
+            if !heard.starts_with(b"POST ") {
+                stream.write_all(whole_answer("404 Not Found", "").as_bytes()).unwrap();
+                continue;
+            }
             count.fetch_add(1, Ordering::SeqCst);
-            let body = r#"{"choices":[{"index":0,"message":{"role":"assistant","content":"spoken"}}]}"#;
-            let head = format!("Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close", body.len());
-            write!(stream, "HTTP/1.1 200 OK\r\n{head}\r\n\r\n{body}").unwrap();
+            stream.write_all(answer.lock().unwrap().as_bytes()).unwrap();
         }
     });
     (port, asked)
 }
 
-/// Issue #772: a provider nobody could connect to was tried by every request, and each waited for it before it went on to the next row.
-#[test]
-fn a_provider_that_takes_no_connection_costs_one_request_its_wait_and_not_every_one() {
-    let folder = std::env::temp_dir().join(format!("caravan-exchange-unreached-{}", std::process::id()));
+/// A proxy on `clock` whose pool `words` is two accounts, one at each of `ports` in their order, and its data folder.
+fn over_two_providers(name: &str, ports: [u16; 2], clock: Arc<dyn Clock>) -> (Proxy, PathBuf) {
+    let folder = std::env::temp_dir().join(format!("caravan-exchange-{name}-{}", std::process::id()));
     let config = ProxyConfig::from_lookup(|said| match said {
         "CARAVAN_DATA_DIR" => Some(folder.to_string_lossy().into_owned()),
         "CARAVAN_RUST_ENTRY_PORT" => Some("1".to_string()),
         _ => None,
     })
     .unwrap();
-    let proxy = Proxy::new(config);
-    let nobody = crate::refused::Refused::new();
-    let (port, asked) = speaking();
+    let proxy = Proxy::with_clock(config, clock);
     let account = |id: &str, port: u16| json!({"id": id, "name": id, "type": "custom", "baseUrl": format!("http://127.0.0.1:{port}/v1"), "authMode": "apiKey"});
-    let rows = json!([{"id": "a", "accountId": "silent", "model": "m"}, {"id": "b", "accountId": "speaking", "model": "m"}]);
-    let write = |file: &std::path::Path, said: &Value| {
+    let accounts = [account("first", ports[0]), account("second", ports[1])];
+    let rows = json!([{"id": "a", "accountId": "first", "model": "m"}, {"id": "b", "accountId": "second", "model": "m"}]);
+    let client = json!({"label": "client", "id": "client-client", "kind": "consumer", "apiKey": "client-key"});
+    for (file, said) in [
+        (&proxy.config.proxies_file, json!({"routes": [client]})),
+        (&proxy.config.cloud_file, json!({"accounts": accounts, "pools": [{"id": "p", "name": "words", "steps": rows}]})),
+        (&proxy.config.secrets_file, json!({"first": {"apiKey": "k"}, "second": {"apiKey": "k"}})),
+    ] {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, said.to_string()).unwrap();
-    };
-    write(
-        &proxy.config.proxies_file,
-        &json!({"routes": [{"label": "client", "id": "client-client", "kind": "consumer", "apiKey": "client-key"}]}),
-    );
-    write(
-        &proxy.config.cloud_file,
-        &json!({"accounts": [account("silent", nobody.address().port()), account("speaking", port)], "pools": [{"id": "p", "name": "words", "steps": rows}]}),
-    );
-    write(&proxy.config.secrets_file, &json!({"silent": {"apiKey": "k"}, "speaking": {"apiKey": "k"}}));
+    }
+    (proxy, folder)
+}
+
+/// Issue #772: a provider nobody could connect to was tried by every request, and each waited for it before it went on to the next row.
+#[test]
+fn a_provider_that_takes_no_connection_costs_one_request_its_wait_and_not_every_one() {
+    let nobody = crate::refused::Refused::new();
+    let (port, asked) = speaking();
+    let (proxy, folder) = over_two_providers("unreached", [nobody.address().port(), port], Arc::new(SystemClock::new()));
     let row_of_the_first = || proxy.pools.snapshot()["pools"]["p"]["steps"][0]["reason"].clone();
     let first = client_hears(&proxy, "words", false);
     assert!(first.contains("spoken"), "{first}");
@@ -127,6 +142,105 @@ fn a_provider_that_takes_no_connection_costs_one_request_its_wait_and_not_every_
     }
     assert_eq!(asked.load(Ordering::SeqCst), 3);
     drop(std::fs::remove_dir_all(&folder));
+}
+
+/// How a provider fails a request before the first byte of its answer: by a status of its own, or by a connection that breaks off.
+fn failures() -> Vec<String> {
+    let failed = |status: &str| whole_answer(status, r#"{"error": {"message": "It failed."}}"#);
+    let statuses =
+        ["500 Internal Server Error", "502 Bad Gateway", "503 Service Unavailable", "504 Gateway Timeout", "529 Overloaded"];
+    statuses.map(failed).into_iter().chain([String::new()]).collect()
+}
+
+/// Issue #787: every request asked a provider that fails, and only its failure sent it on to the next row. One request in half a minute asks it now.
+#[test]
+fn a_provider_that_fails_is_asked_by_one_request_and_not_by_every_one() {
+    for (at, failure) in failures().into_iter().enumerate() {
+        let (clock, answer) = (HandClock::at(1_000_000.0), Arc::new(Mutex::new(failure.clone())));
+        let ((first, asked_first), (second, asked_second)) = (saying(&answer), speaking());
+        let (proxy, folder) = over_two_providers(&format!("fails-{at}"), [first, second], clock.clone());
+        // How many went to each row, once a request more was answered `after` seconds later: its client hears a word every time.
+        let asked = |after: f64| {
+            clock.step(after);
+            let told = client_hears(&proxy, "words", false);
+            assert!(told.starts_with("HTTP/1.1 200 ") && told.contains("spoken"), "{failure:?}: {told}");
+            [&asked_first, &asked_second].map(|count| count.load(Ordering::SeqCst))
+        };
+        assert_eq!(asked(0.0), [1, 1], "{failure:?}: the first request finds it out, and goes on");
+        assert_eq!([asked(0.0), asked(29.0)], [[1, 2], [1, 3]], "{failure:?}: whoever comes after it does not go there");
+        assert_eq!(asked(1.0), [2, 4], "{failure:?}: its rest is over, and the first request asks it again");
+        assert_eq!([asked(0.0), asked(29.5)], [[2, 5], [2, 6]], "{failure:?}: it failed again, and rests anew");
+        *answer.lock().unwrap() = whole_answer("200 OK", SPOKEN);
+        assert_eq!([asked(0.5), asked(0.0)], [[3, 6], [4, 6]], "{failure:?}: it answers, and is the first row as before");
+        drop(std::fs::remove_dir_all(&folder));
+    }
+}
+
+/// While one request waits to hear whether the provider is back, nobody else waits with it.
+#[test]
+fn a_provider_whose_rest_is_over_is_asked_by_one_request_at_a_time() {
+    let (clock, answer) = (HandClock::at(1_000_000.0), Arc::new(Mutex::new(failures().remove(0))));
+    let ((first, asked_first), (second, asked_second)) = (saying(&answer), speaking());
+    let (proxy, folder) = over_two_providers("one-asks", [first, second], clock.clone());
+    let asked = || [&asked_first, &asked_second].map(|count| count.load(Ordering::SeqCst));
+    assert!(client_hears(&proxy, "words", false).contains("spoken"));
+    clock.step(30.0);
+    let (said, heard) = mpsc::channel();
+    std::thread::scope(|scope| {
+        // The provider thinks over its answer for as long as the test holds it.
+        let mut held = answer.lock().unwrap();
+        let asks = scope.spawn(|| client_hears(&proxy, "words", false));
+        while asked()[0] < 2 && !asks.is_finished() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        scope.spawn(|| said.send(client_hears(&proxy, "words", false)));
+        let meanwhile = heard.recv_timeout(Duration::from_secs(10));
+        *held = whole_answer("200 OK", SPOKEN);
+        drop(held);
+        assert!(meanwhile.as_ref().is_ok_and(|told| told.contains("spoken")), "it waited with the first: {meanwhile:?}");
+        assert!(asks.join().unwrap().contains("spoken"));
+        assert_eq!(asked(), [2, 2], "the one that asked was answered there, the other went past it");
+    });
+    drop(std::fs::remove_dir_all(&folder));
+}
+
+/// A pool whose every provider failed a moment ago refuses nobody: each request goes through its rows in their order.
+#[test]
+fn a_pool_whose_every_provider_fails_asks_them_in_their_order() {
+    for (at, failure) in failures().into_iter().enumerate() {
+        let answers = [(); 2].map(|()| Arc::new(Mutex::new(failure.clone())));
+        let [(first, asked_first), (second, asked_second)] = answers.each_ref().map(saying);
+        let (proxy, folder) = over_two_providers(&format!("all-fail-{at}"), [first, second], HandClock::at(1_000_000.0));
+        let asked = || [&asked_first, &asked_second].map(|count| count.load(Ordering::SeqCst));
+        for time in 1..=3 {
+            let told = client_hears(&proxy, "words", false);
+            assert!(
+                told.starts_with("HTTP/1.1 5") && !told.contains("pool"),
+                "{failure:?}: a provider's failure, no pool's refusal: {told}"
+            );
+            assert_eq!(asked(), [time, time], "{failure:?}");
+        }
+        *answers[0].lock().unwrap() = whole_answer("200 OK", SPOKEN);
+        assert!(client_hears(&proxy, "words", false).contains("spoken"));
+        assert_eq!(asked(), [4, 3], "{failure:?}: the first of them is asked first");
+        drop(std::fs::remove_dir_all(&folder));
+    }
+}
+
+/// What a provider says of one request is no failure of it: the next request asks it first as before.
+#[test]
+fn a_provider_that_refuses_one_request_stays_the_first_row() {
+    for (at, status) in ["400 Bad Request", "404 Not Found", "422 Unprocessable Entity"].into_iter().enumerate() {
+        let answer = Arc::new(Mutex::new(whole_answer(status, r#"{"error": {"message": "It is not known here."}}"#)));
+        let ((first, asked_first), (second, asked_second)) = (saying(&answer), speaking());
+        let (proxy, folder) = over_two_providers(&format!("refuses-{at}"), [first, second], HandClock::at(1_000_000.0));
+        let told = client_hears(&proxy, "words", false);
+        assert!(told.starts_with("HTTP/1.1 4") && !told.contains("spoken"), "{status} is its client's: {told}");
+        *answer.lock().unwrap() = whole_answer("200 OK", SPOKEN);
+        assert!(client_hears(&proxy, "words", false).contains("spoken"));
+        assert_eq!([asked_first, asked_second].map(|count| count.load(Ordering::SeqCst)), [2, 0], "{status}");
+        drop(std::fs::remove_dir_all(&folder));
+    }
 }
 
 /// Issue #772 (Р03): a machine was taken off the board while a request waited for its model. Ten seconds later the request goes on to the next row of
@@ -416,6 +530,29 @@ fn a_request_says_why_its_account_s_sign_in_is_not_renewed() {
     assert_eq!(asked.load(Ordering::SeqCst), 0, "the provider was asked for nothing");
 }
 
+/// Issue #787: a request stood for its account's new sign-in, up to 15 s, while the one there was had almost a minute left.
+#[test]
+fn a_request_does_not_wait_for_a_new_sign_in_while_the_one_there_is_lasts() {
+    let (port, asked) = speaking();
+    // Takes a connection and says nothing.
+    let silent = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = format!("http://{}/token", silent.local_addr().unwrap());
+    let account = json!({"type": "custom", "authMode": "oauth", "baseUrl": format!("http://127.0.0.1:{port}/v1"),
+        "oauthConfig": {"tokenUrl": address, "clientId": "app"}});
+    let ends = SystemClock::new().epoch() as i64 + 50;
+    let secret = json!({"oauth": {"accessToken": "old", "refreshToken": "r", "expiresAt": ends}});
+    let (proxy, folder) = over_an_account("beside", account, &secret);
+    let told = [client_hears(&proxy, "words", false), client_hears(&proxy, "words", true)];
+    assert!(told.iter().all(|told| told.contains("spoken")), "{told:?}");
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+    assert_eq!(proxy.drain.open(), 1, "one asks for the new one beside them, and this process does not end without it");
+    drop(silent);
+    while proxy.drain.open() > 0 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    drop(std::fs::remove_dir_all(&folder));
+}
+
 /// A server that gives those who ask it for words these answers, one after another; whoever asks for a page hears that there is none.
 fn answering(answers: Vec<String>) -> u16 {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -465,6 +602,33 @@ fn over_a_cell(name: &str, port: u16) -> (Proxy, PathBuf) {
     )
     .unwrap();
     std::fs::write(&proxy.config.cloud_file, json!({"accounts": [], "pools": []}).to_string()).unwrap();
+    (proxy, folder)
+}
+
+/// `file` with a change, written whole beside it and renamed: a request that waits reads the settings four times a second.
+fn edit(file: &std::path::Path, change: impl FnOnce(&mut Value)) {
+    let mut said: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    change(&mut said);
+    std::fs::write(file.with_extension("next"), said.to_string()).unwrap();
+    std::fs::rename(file.with_extension("next"), file).unwrap();
+}
+
+/// A proxy whose pool `words` is a cell at each port of `cells`, with what is said of its model beside, and then a provider on `port`; and its data folder.
+fn over_cells_and_a_provider(name: &str, cells: &[(u16, Value)], port: u16) -> (Proxy, PathBuf) {
+    let (proxy, folder) = over_a_provider(name, port);
+    let (outputs, mut rows): (Vec<Value>, Vec<Value>) = cells
+        .iter()
+        .enumerate()
+        .map(|(at, (port, more))| {
+            let mut output = json!({"id": format!("mm:{at}"), "upstreamType": "machine", "upstreamModel": format!("m{at}"),
+                "upstreamHost": "127.0.0.1", "upstreamPort": port, "hostId": "box", "copyPorts": [port]});
+            Coerce::extend(&mut output, more);
+            (output, json!({"id": format!("m{at}"), "output": format!("mm:{at}")}))
+        })
+        .unzip();
+    edit(&proxy.config.proxies_file, |said| said["routers"] = json!([{"id": "r", "outputs": outputs}]));
+    rows.push(json!({"id": "a", "accountId": "one", "model": "m"}));
+    edit(&proxy.config.cloud_file, |said| said["pools"][0]["steps"] = json!(rows));
     (proxy, folder)
 }
 
@@ -806,4 +970,172 @@ fn what_a_cell_says_of_a_failure_goes_as_it_came() {
     );
     assert_eq!(told[1], ("HTTP/1.1 200 OK".to_string(), failed));
     assert_eq!(told[2], ("HTTP/1.1 200 OK".to_string(), events));
+}
+
+/// What an engine says of an address it does not know.
+const UNKNOWN: &str = r#"{"error":{"code":404,"message":"File Not Found","type":"not_found_error"}}"#;
+
+/// Its program was `told` that, in the engine's words.
+fn hears_the_engine(told: &(String, String)) -> bool {
+    let said: Value = serde_json::from_str(&told.1).unwrap();
+    told.0 == "HTTP/1.1 404 Not Found" && said["error"]["message"] == "File Not Found"
+}
+
+/// Issue #787: one program asked a model for an address its engine does not know, and whoever asked the model next was refused for half a minute.
+#[test]
+fn an_address_an_engine_does_not_know_is_no_failure_of_its_model() {
+    let port = answering(vec![whole_answer("404 Not Found", UNKNOWN), whole_answer("200 OK", SPOKEN)]);
+    let (proxy, folder) = over_a_cell("unknown-address", port);
+    let told = [
+        told_at(&proxy, "/v1/embeddings", json!({"input": "hi"})),
+        told_at(&proxy, "/v1/chat/completions", json!({"messages": [{"role": "user", "content": "hi"}]})),
+    ];
+    drop(std::fs::remove_dir_all(&folder));
+    assert!(hears_the_engine(&told[0]), "{told:?}");
+    assert_eq!(told[1], ("HTTP/1.1 200 OK".to_string(), SPOKEN.to_string()));
+}
+
+/// Issue #787: the next row of the pool may know the address. The request goes on to it by itself, as after a failure, and the model it left stays the first
+/// row for everybody. The machine's own word, that it has no such model, sends the request on as well, and the row rests.
+#[test]
+fn an_address_an_engine_does_not_know_is_asked_of_the_next_row() {
+    let no_model = json!({"error": {"code": "model_not_found", "message": "The model `m0` does not exist."}}).to_string();
+    let open = json!({"onDemand": {"group": "g1", "state": "open"}});
+    // What is said of the first row's model, what its 404 says, and which of the two rows the next request goes to.
+    let cases = [
+        (json!({}), UNKNOWN, [2, 1]),
+        (json!({}), "", [2, 1]),
+        (open.clone(), UNKNOWN, [2, 1]),
+        (json!({}), no_model.as_str(), [1, 2]),
+        (open, no_model.as_str(), [2, 1]),
+    ];
+    for (at, (said, refusal, then)) in cases.into_iter().enumerate() {
+        let case = format!("{said} {refusal:?}");
+        let answer = Arc::new(Mutex::new(whole_answer("404 Not Found", refusal)));
+        let ((first, asked_first), (second, asked_second)) = (saying(&answer), speaking());
+        let (proxy, folder) = over_cells_and_a_provider(&format!("next-knows-{at}"), &[(first, said)], second);
+        let asked = || [&asked_first, &asked_second].map(|count| count.load(Ordering::SeqCst));
+        let told = told_at(&proxy, "/v1/rerank", json!({"query": "hi", "documents": ["there"]}));
+        assert_eq!((told, asked()), (("HTTP/1.1 200 OK".to_string(), SPOKEN.to_string()), [1, 1]), "{case}");
+        let went_on: Vec<Value> = journal_of(&proxy, "pool_retry")
+            .into_iter()
+            .map(|row| json!([row["stepId"], row["status"], row["reason"]]))
+            .collect();
+        assert_eq!(went_on, [json!(["m0", 404, "status"])], "{case}");
+        *answer.lock().unwrap() = whole_answer("200 OK", SPOKEN);
+        assert!(client_hears(&proxy, "words", false).contains("spoken"), "{case}");
+        assert_eq!(asked(), then, "{case}: whoever comes next");
+        drop(std::fs::remove_dir_all(&folder));
+    }
+}
+
+/// The same past two such rows, and in a stream that was opened before the first of them was asked: its program hears the answer, and no word of a failure.
+#[test]
+fn a_stream_goes_on_past_every_engine_that_does_not_know_its_address() {
+    let unknown = Arc::new(Mutex::new(whole_answer("404 Not Found", UNKNOWN)));
+    let [(first, asked_first), (second, asked_second)] = [(); 2].map(|()| saying(&unknown));
+    let (third, asked_third) = saying(&Arc::new(Mutex::new(stream_of("data: {\"a\": \"spoken\"}\n\ndata: [DONE]\n\n"))));
+    let (proxy, folder) = over_cells_and_a_provider("stream-goes-on", &[(first, json!({})), (second, json!({}))], third);
+    let told = client_hears(&proxy, "words", true);
+    let went_on = journal_of(&proxy, "pool_retry").len();
+    drop(std::fs::remove_dir_all(&folder));
+    assert!(told.starts_with("HTTP/1.1 200 ") && told.contains("spoken") && !told.contains("error"), "{told}");
+    assert_eq!([asked_first, asked_second, asked_third].map(|count| count.load(Ordering::SeqCst)), [1, 1, 1]);
+    assert_eq!(went_on, 2);
+}
+
+/// The next row takes no request of this kind: the program hears the engine's own words, and not the pool's.
+#[test]
+fn an_address_no_other_row_may_be_asked_for_is_refused_in_the_words_of_the_engine() {
+    let (first, asked_first) = saying(&Arc::new(Mutex::new(whole_answer("404 Not Found", UNKNOWN))));
+    let (second, asked_second) = speaking();
+    let (proxy, folder) = over_cells_and_a_provider("nobody-knows", &[(first, json!({}))], second);
+    let told = told_at(&proxy, "/v1/responses", json!({"input": "hi"}));
+    let went_on = journal_of(&proxy, "pool_retry").len();
+    drop(std::fs::remove_dir_all(&folder));
+    assert!(hears_the_engine(&told), "{told:?}");
+    assert_eq!(([asked_first, asked_second].map(|count| count.load(Ordering::SeqCst)), went_on), ([1, 0], 0));
+}
+
+/// What is said of a model of an on-demand group that is in this `state`.
+fn of_a_group(state: &str) -> Value {
+    json!({"onDemand": {"group": "g1", "state": state, "why": "said"}})
+}
+
+/// What a client hears of the pool `words` whose second row's model comes into `state` once `when` holds. `held`: the first row's answer, kept back until then.
+fn told_as_the_second_comes_into(
+    proxy: &Proxy,
+    state: &str,
+    (path, body): (&str, Value),
+    when: &dyn Fn() -> bool,
+    held: Option<MutexGuard<'_, String>>,
+) -> (String, String) {
+    std::thread::scope(|scope| {
+        let request = scope.spawn(|| told_at(proxy, path, body));
+        while !when() && !request.is_finished() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        edit(&proxy.config.proxies_file, |said| said["routers"][0]["outputs"][1]["onDemand"]["state"] = json!(state));
+        drop(held);
+        request.join().unwrap()
+    })
+}
+
+/// Issue #787: the model on the card of an on-demand group does not know the address, and the next one of the group is on no card. The group would take the one off
+/// its card for the other, at each such request. So the request goes past that row to one that answers now, or its program hears the engine at once, and nobody
+/// waits for the other model. What that row is as the engine answers counts, and not what it was as the request came.
+#[test]
+fn an_address_a_model_of_a_group_does_not_know_brings_no_other_onto_a_card() {
+    let (for_any, for_cells) =
+        (("/v1/rerank", json!({"query": "hi", "documents": ["there"]})), ("/v1/responses", json!({"input": "hi"})));
+    // What the second row is as the request comes and as the first one answers, what is asked for, and which rows were asked: the third is a provider, which
+    // takes no request of the second kind.
+    let cases = [
+        (["held", "held"], &for_cells, [1, 0, 0]),
+        (["held", "held"], &for_any, [1, 0, 1]),
+        (["open", "held"], &for_cells, [1, 0, 0]),
+        (["held", "open"], &for_cells, [1, 1, 0]),
+        (["failed", "failed"], &for_cells, [1, 0, 0]),
+        (["off", "off"], &for_cells, [1, 0, 0]),
+        (["silent", "silent"], &for_any, [1, 0, 1]),
+    ];
+    for (at, ([came, answered], asked, goes)) in cases.into_iter().enumerate() {
+        let case = format!("{came} {answered} {}", asked.0);
+        let unknown = Arc::new(Mutex::new(whole_answer("404 Not Found", UNKNOWN)));
+        let ((first, asked_first), (second, asked_second), (third, asked_third)) = (saying(&unknown), speaking(), speaking());
+        let cells = [(first, of_a_group("open")), (second, of_a_group(came))];
+        let (proxy, folder) = over_cells_and_a_provider(&format!("on-no-card-{at}"), &cells, third);
+        // With a patience of its own, a pool goes to a model that is busy before a later row that is ready.
+        edit(&proxy.config.proxies_file, |said| said["policy"] = json!({"queueYieldSec": 5, "queueLimitSec": 5}));
+        let is_asked = || asked_first.load(Ordering::SeqCst) == 1;
+        let told = told_as_the_second_comes_into(&proxy, answered, asked.clone(), &is_asked, Some(unknown.lock().unwrap()));
+        let queued = journal_of(&proxy, "queued").len();
+        drop(std::fs::remove_dir_all(&folder));
+        assert_eq!([asked_first, asked_second, asked_third].map(|count| count.load(Ordering::SeqCst)), goes, "{case}: {told:?}");
+        assert_eq!(queued, goes[0] + goes[1], "{case}: nobody stands in the queue of a model that is on no card");
+        if goes == [1, 0, 0] {
+            assert!(hears_the_engine(&told), "{case}: {told:?}");
+        } else {
+            assert_eq!(told, ("HTTP/1.1 200 OK".to_string(), SPOKEN.to_string()), "{case}");
+        }
+    }
+}
+
+/// From an ordinary model such a request goes on to any row, and to a model of a group that is on no card it waits for: a pool whose first engine does not know an
+/// address, and whose second does, would answer every request for it with a 404. A failure of a group's own model sends its request on to that one too, as ever.
+#[test]
+fn a_request_an_ordinary_model_or_a_failure_sends_on_waits_for_a_model_of_a_group() {
+    for (name, said, status) in
+        [("ordinary", json!({}), "404 Not Found"), ("failed", of_a_group("open"), "500 Internal Server Error")]
+    {
+        let refused = Arc::new(Mutex::new(whole_answer(status, UNKNOWN)));
+        let ((first, asked_first), (second, asked_second), (third, asked_third)) = (saying(&refused), speaking(), speaking());
+        let cells = [(first, said), (second, of_a_group("held"))];
+        let (proxy, folder) = over_cells_and_a_provider(&format!("waits-for-a-group-{name}"), &cells, third);
+        let waits = || asked_first.load(Ordering::SeqCst) == 1 && !proxy.board.pending_items().is_empty();
+        let told = told_as_the_second_comes_into(&proxy, "open", ("/v1/responses", json!({"input": "hi"})), &waits, None);
+        drop(std::fs::remove_dir_all(&folder));
+        assert_eq!(told, ("HTTP/1.1 200 OK".to_string(), SPOKEN.to_string()), "{name}");
+        assert_eq!([asked_first, asked_second, asked_third].map(|count| count.load(Ordering::SeqCst)), [1, 1, 0], "{name}");
+    }
 }

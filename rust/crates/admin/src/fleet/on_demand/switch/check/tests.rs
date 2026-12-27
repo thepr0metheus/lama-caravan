@@ -520,13 +520,14 @@ fn a_run_of_which_nobody_can_say_the_passes_is_stopped_and_started_anew() {
     }
 }
 
-/// Issue #787: the machine booted after a check asked it for a start, and before it named that one. Whether the build stands by its saved line then or fell by it, that is
-/// no run and no fall of the check: it is asked nothing and hears of no failure, the group stops that run and starts the one asked for. Of a machine that booted
-/// before the asking the one is the check's run, and the other its fall: the check is over, and the model from before it has its card back.
+/// Issue #787: the machine booted after a check asked it for a start, and before it named that one. Whether the build stands by its saved line then, fell by it or came to
+/// no process, that is no run and no fall of the check: it is asked nothing and hears of no failure, the group stops that run and starts the one asked for. Of a
+/// machine that booted before the asking the one is the check's run, and the others its fall: the check is over, and the model from before it has its card back.
 #[test]
 fn a_boot_after_the_asking_leaves_a_check_no_run_and_no_fall() {
     let stands = json!({"id": NEXT, "running": true, "phase": "running", "pid": 977});
     let fell = json!({"id": NEXT, "running": false, "phase": "error", "crashed": true, "lastError": "no memory"});
+    let unmade = json!({"id": NEXT, "running": false, "phase": "error", "lastError": "no file"});
     let goes = |name: &str, node: &Value, word: &Readiness, up_for: i64| {
         let stand = Stand::asked_for_a_check(&format!("check-boot-{name}-{up_for}"));
         *stand.hands.0.ready.lock().unwrap() = Some(word.clone());
@@ -551,13 +552,17 @@ fn a_boot_after_the_asking_leaves_a_check_no_run_and_no_fall() {
         asked.dedup();
         (may, asked)
     };
-    let failed = Readiness::Failed("no memory".to_string());
-    let anew = vec![stops(NEXT), format!("start {NEXT} x3")];
+    let (anew, back) = (vec![stops(NEXT), format!("start {NEXT} x3")], vec![stops(NEXT), format!("start {ON}")]);
     assert_eq!(goes("stands", &stands, &Readiness::Ready(None), 1), (BTreeSet::from([Ok(false)]), anew.clone()));
-    assert_eq!(goes("fell", &fell, &failed, 1), (BTreeSet::from([Ok(false)]), anew));
     assert_eq!(goes("stands", &stands, &Readiness::Ready(None), 900), (BTreeSet::from([Ok(true)]), vec![]));
-    let back = vec![stops(NEXT), format!("start {ON}")];
-    assert_eq!(goes("fell", &fell, &failed, 900), (BTreeSet::from([Err("load")]), back));
+    let ends = [
+        ("fell", &fell, Readiness::Failed("no memory".to_string())),
+        ("unmade", &unmade, Readiness::Unmade("no file".to_string())),
+    ];
+    for (name, node, word) in ends {
+        assert_eq!(goes(name, node, &word, 1), (BTreeSet::from([Ok(false)]), anew.clone()), "{name}");
+        assert_eq!(goes(name, node, &word, 900), (BTreeSet::from([Err("load")]), back.clone()), "{name}");
+    }
 }
 
 /// Issue #787: nobody can say with how many passes such a run goes, and no page names a number: neither the one the check asked for, nor none, which is what a run by
@@ -1348,6 +1353,27 @@ fn merge_check_e_a_failed_check_start_does_not_bar_the_unmeasured_build() {
         assert_eq!(stand.may_ask(NEXT), Err("load"));
         let view = GroupView::all(&stand.app).remove(0);
         assert!(stand.swap().failed.contains_key(NEXT));
-        assert!(!stand.swap().failed_alone(view.cell(NEXT).unwrap()), "start refused immediately: {immediate}");
+        assert!(stand.swap().unfit(view.cell(NEXT).unwrap(), stand.now()).is_none(), "start refused immediately: {immediate}");
+    }
+}
+
+/// Issue #787: the check hears at once that its model cannot come, and ON keeps the card. The requests of the build hear so too where the line refused is its own, and only
+/// for half a minute.
+#[test]
+fn a_check_takes_nobody_off_the_card_for_a_start_that_would_be_refused() {
+    for passes in [SAVED, LOOPED] {
+        let stand = Stand::of_two(&format!("check-refused-ahead-{}", passes.is_some()));
+        stand.loses(NEXT, true);
+        stand.asks(NEXT, passes).unwrap();
+        stand.after(60, &[ON], &[]);
+        assert_eq!(
+            (stand.may_ask(NEXT), stand.news(), stand.lane().phase),
+            (Err("load"), vec![], SwapPhase::Steady),
+            "{passes:?}"
+        );
+        assert_eq!(stand.mark(ON), OnDemandState::Open);
+        assert_eq!(stand.swap().failed.contains_key(NEXT), passes == SAVED, "{passes:?}");
+        let view = GroupView::all(&stand.app).remove(0);
+        assert!(stand.swap().unfit(view.cell(NEXT).unwrap(), stand.now()).is_none(), "{passes:?}");
     }
 }

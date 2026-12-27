@@ -222,7 +222,6 @@ impl<'app> StatusDesk<'app> {
             "fieldFlags": Self::field_flags(),
             "favFields": favorites,
             "paths": {
-                "llamaHome": self.app.paths.llama_home.to_string_lossy(),
                 "startScript": self.app.paths.start_script.to_string_lossy(),
                 "modelsDir": self.app.models_dir_of(&config).to_string_lossy(),
                 "service": self.app.paths.service_name,

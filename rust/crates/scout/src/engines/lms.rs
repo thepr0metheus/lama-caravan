@@ -1,6 +1,6 @@
 //! LM Studio's own command line, `lms`, where every LM Studio, the app and its windowless daemon, puts it: `~/.lmstudio/bin/lms`. Its REST API unloads; the command line starts and stops its daemon and server, and says how long a loaded model is held. It talks to the LM Studio of the user it runs as, which is the scout's.
 
-use crate::commands::{Commands, NoAnswer};
+use crate::commands::{Commands, NoAnswer, Ran};
 use rules::Coerce;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -15,9 +15,9 @@ pub struct LmsCli {
 
 impl LmsCli {
     /// A question is a moment; it is asked inside a scan or a request, which must not hang on it.
-    pub const QUICK: Duration = Duration::from_secs(10);
+    const QUICK: Duration = Duration::from_secs(10);
     /// Starting or stopping its daemon and server takes longer.
-    pub const SLOW: Duration = Duration::from_secs(300);
+    const SLOW: Duration = Duration::from_secs(300);
     /// LM Studio's daemon copies `lms` over itself as it starts (seen 2026-09-25: `lms daemon up`, then `lms server start` failed with "Text file busy"). A command that meets the copy is tried again, this often and this far apart.
     const BUSY_TRIES: u32 = 20;
     const BUSY_PAUSE: Duration = Duration::from_millis(250);
@@ -71,8 +71,17 @@ impl LmsCli {
         out
     }
 
-    /// (exit code, what it printed, colours stripped); the code is `None` when it did not run or did not finish.
-    pub fn run(&self, args: &[&str], timeout: Duration) -> (Option<i32>, String) {
+    /// The answer to a question: (exit code, what it printed, colours stripped); the code is `None` when it did not run or did not finish.
+    pub fn ask(&self, args: &[&str]) -> (Option<i32>, String) {
+        self.said_to(args, Self::QUICK, |argv| self.commands.run(argv, Self::QUICK))
+    }
+
+    /// Starts or stops its daemon or its server, and says how it went as `ask` does. The scout's end does not cut it halfway.
+    pub fn act(&self, args: &[&str]) -> (Option<i32>, String) {
+        self.said_to(args, Self::SLOW, |argv| self.commands.run_through(argv, Self::SLOW))
+    }
+
+    fn said_to(&self, args: &[&str], timeout: Duration, run: impl Fn(&[&str]) -> Result<Ran, NoAnswer>) -> (Option<i32>, String) {
         let path = Self::path_in(&self.home);
         if !self.available() {
             return (None, format!("no lms at {}", path.display()));
@@ -81,7 +90,7 @@ impl LmsCli {
         let mut argv = vec![name.as_str()];
         argv.extend_from_slice(args);
         for attempt in 0..Self::BUSY_TRIES {
-            match self.commands.run(&argv, timeout) {
+            match run(&argv) {
                 Ok(ran) => return (ran.code, Self::without_codes(&format!("{}{}", ran.stdout, ran.stderr)).replace('\r', "\n")),
                 Err(NoAnswer::TimedOut) => return (None, format!("lms did not finish in {} s", timeout.as_secs())),
                 Err(NoAnswer::Failed(words)) if words.contains("Text file busy") && attempt + 1 < Self::BUSY_TRIES => {

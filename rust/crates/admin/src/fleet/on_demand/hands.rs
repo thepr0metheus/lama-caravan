@@ -2,6 +2,7 @@
 //! start one, ask whether it is ready, and write the marks to the proxy. A parameter of the switch, so that its steps are tested with
 //! hands of the test's own and no machine (`switch_tests.rs`); the switch on a running controller has the scout's (`ScoutHands`).
 
+use super::OnDemandGroups;
 use super::stopping::StopAsked;
 use crate::app::App;
 use crate::domain::runner::OtherPasses;
@@ -22,13 +23,17 @@ pub enum Readiness {
     /// It answered its health: the scout measured it ready (`ready`, issue #301), or it says so itself where the scout did not see it start. The
     /// one card it stands on, where its machine named one.
     Ready(Option<u32>),
-    /// It failed, in the machine's words, and the machine does not start it again.
+    /// Its process ran and ended, in the machine's words, and the machine does not start it again.
     Failed(String),
+    /// Its start came to no process, in the machine's words (#787): no file of its model, no room for it.
+    Unmade(String),
     /// It fell as often in a row as its requests wait for (`ScoutHands::FALLS`), for the last time of this (#755).
     FellAgain(String),
-    /// Its run is there or on its way, and did not answer its health yet: asked again at the next pass. So is one that fell once: its machine
+    /// Its run is there, and did not answer its health yet: asked again at the next pass. So is one that fell once: its machine
     /// starts it again by itself (#755).
     NotYet,
+    /// Its start is on its way, and no process of it runs yet: its files are looked for, or come.
+    Coming,
     /// Somebody stopped it since that start (#755).
     Stopped,
     /// The machine names no run of it, and nobody stopped it: its start went with the machine's program (#755).
@@ -39,10 +44,23 @@ pub enum Readiness {
     Silent,
 }
 
+impl Readiness {
+    /// Whether a process of the start ran, where the machine says so: what comes to nothing before one says nothing of the assembly's settings (#787).
+    pub(super) fn ran(&self) -> Option<bool> {
+        match self {
+            Self::Failed(_) | Self::FellAgain(_) | Self::NotYet => Some(true),
+            Self::Unmade(_) | Self::Coming => Some(false),
+            Self::Ready(_) | Self::Stopped | Self::Lost | Self::Absent | Self::Silent => None,
+        }
+    }
+}
+
 /// The switch's hands.
 pub trait CardHands: Send + Sync {
     /// Asks machine `host` to stop the assembly `cell`: what became of it is read off the answer, at this pass or at a later one.
     fn stop(&self, host: &str, cell: &str) -> StopAsked;
+    /// What keeps the assembly `cell` from starting on card `card` of its group, where that shows before its machine is asked (#787).
+    fn can_start(&self, cell: &str, card: u32) -> Result<(), AppError>;
     /// Starts the assembly `cell`; the machine's words where it refused.
     fn start(&self, cell: &str) -> Result<(), AppError>;
     /// The same with `other` passes through its model's layers than its saved line asks: the start of a check of the nominations (#778).
@@ -81,7 +99,11 @@ impl ScoutHands<'_> {
             return Some(Readiness::FellAgain(said(if fell.is_empty() { words } else { fell })));
         }
         if Coerce::text(node.get("phase")) == "error" || (!running && !words.is_empty()) {
-            return Some(if AssemblyRuns::owed(node) { Readiness::NotYet } else { Readiness::Failed(said(words)) });
+            return Some(match AssemblyRuns::owed(node) {
+                true => Readiness::NotYet,
+                false if AssemblyRuns::ran(node) => Readiness::Failed(said(words)),
+                false => Readiness::Unmade(said(words)),
+            });
         }
         if running && node.get(MachineModels::LOADING) != Some(&Value::Bool(true)) {
             // Its scout did not see it start, and says neither that it loads nor that it got ready: it took it over after its own restart.
@@ -89,7 +111,7 @@ impl ScoutHands<'_> {
             return Some(if healthy { Readiness::Ready(None) } else { Readiness::NotYet });
         }
         if AssemblyRuns::up(node) {
-            return Some(Readiness::NotYet);
+            return Some(if running { Readiness::NotYet } else { Readiness::Coming });
         }
         let ended = node.get("exitCode").is_some_and(|code| !code.is_null());
         ended.then(|| Readiness::Failed(format!("{cell} ended by itself before it was ready")))
@@ -137,6 +159,12 @@ impl CardHands for ScoutHands<'_> {
     fn stop(&self, host: &str, cell: &str) -> StopAsked {
         let (host, cell) = (host.to_string(), cell.to_string());
         StopAsked::on_its_way(self.app, move |app| ScoutHands { app }.stop_on(&host, &cell))
+    }
+
+    fn can_start(&self, cell: &str, card: u32) -> Result<(), AppError> {
+        let slot = OnDemandGroups::of(self.app).slot_on(cell, card);
+        // One its group puts on no such card is refused by its start, in the start's words.
+        slot.map_or(Ok(()), |slot| CellOps::of(self.app).check_start(cell, &slot))
     }
 
     fn start(&self, cell: &str) -> Result<(), AppError> {
@@ -248,13 +276,16 @@ mod tests {
     #[test]
     fn a_start_is_what_its_machine_says_of_it() {
         let failed = |words: &str| Readiness::Failed(words.to_string());
+        let unmade = |words: &str| Readiness::Unmade(words.to_string());
         let rows = [
             (json!({"running": true, "phase": "running", "ready": {"at": 990}}), Readiness::Ready(None)),
             (json!({"running": true, "phase": "running", "loading": true}), Readiness::NotYet),
-            (json!({"phase": "downloading"}), Readiness::NotYet),
-            (json!({"phase": "error", "lastError": "model file not found"}), failed("model file not found")),
-            (json!({"phase": "error"}), failed("c1 failed to start")),
-            (json!({"lastError": "ended with 1"}), failed("ended with 1")),
+            (json!({"phase": "downloading"}), Readiness::Coming),
+            (json!({"phase": "loading"}), Readiness::Coming),
+            (json!({"phase": "error", "lastError": "model file not found"}), unmade("model file not found")),
+            (json!({"phase": "error"}), unmade("c1 failed to start")),
+            (json!({"lastError": "no room for it"}), unmade("no room for it")),
+            (json!({"exitCode": 0, "crashed": false, "lastError": "ended with 0"}), failed("ended with 0")),
             (json!({"exitCode": 0, "crashed": false}), failed("c1 ended by itself before it was ready")),
         ];
         looked("words", &rows.map(|(fields, word)| (of_node(&fields), 503, word)));
@@ -412,7 +443,7 @@ mod tests {
                 (gone(json!(["c0"])), 503, Readiness::Lost),
                 (gone(json!([])), 503, Readiness::Lost),
                 (json!({"ok": true, "nodes": []}), 503, Readiness::Absent),
-                (up(json!(["c1"])), 503, Readiness::NotYet),
+                (up(json!(["c1"])), 503, Readiness::Coming),
             ],
         );
     }

@@ -2,11 +2,22 @@
 //! A queued request has no lane. Neither retries nor the other lane can book half a pair.
 use super::beside::MachineStarts;
 use super::demand::Demand;
+use super::placement::Choice;
 use super::switch::{GroupSwap, Lane, OnDemandSwitch, SwapPhase};
 use super::view::{CellView, GroupView};
 use rules::YieldWhy;
 
 impl CellView {
+    /// The card it goes on where a pair comes or leaves: both cards of the group are free then, and it is given one of them anew (`draining`), a pair its first.
+    /// None where the last report gives it neither.
+    pub(super) fn on_either(&self, view: &GroupView) -> Option<u32> {
+        let cards = view.group.cards();
+        match self.mover.choose(&view.rooms, cards, &cards.iter().copied().collect()) {
+            Choice::On(card) => Some(card),
+            Choice::Busy(_) | Choice::Unreported(_) | Choice::Refused(_) => None,
+        }
+    }
+
     pub(super) fn short_pair(&self, free: impl Fn(u32) -> Option<f64>) -> Option<String> {
         let pair = self.mover.pair?;
         if self.last_run.get("state")?.as_str()? != "measured" {
@@ -115,39 +126,36 @@ impl OnDemandSwitch<'_> {
         {
             return true;
         }
-        let stay = view.stay_for(demand);
-        let brought = swap.brought.clone();
-        let asked = demand.of_cell(waiting).waiting_since;
-        for lane in swap.lanes.values_mut() {
-            for (holder, since) in &lane.holders {
-                let since = if brought.contains_key(holder) { &0.0 } else { since };
-                let Some(resident) = view.cell(holder) else { continue };
-                if resident.loading || (!pair && resident.mover.pair.is_none()) {
-                    continue;
-                }
-                let said = demand.of_cell(resident);
-                // An idle resident's agent has its pause too (issue #744); one with a queue keeps its place for its slice.
-                let busy = said.waiting > 0 || said.running > 0;
-                // A request of its own queue older than the pair's is the first in line: stopped for the pair, it would load again for that one.
-                let first = pair && said.waiting_since.zip(asked).is_some_and(|(own, asked)| own < asked);
-                let keeps = if busy {
-                    // A check gives way to everybody who works with the models, however long the one that answers has had the card.
-                    first || waiting.for_check() || now - *since < stay.slice
-                } else {
-                    stay.quiet_at(said.last_done, *since) > now
-                };
-                if keeps || (!pair && said.running > 0) {
-                    continue;
-                }
-                lane.phase = SwapPhase::Draining {
-                    from: vec![holder.clone()],
-                    to: waiting.cell.clone(),
-                    why: YieldWhy::NoRoom,
-                    since: now,
-                };
-                lane.began = Some(now);
-                return true;
+        let (stay, asked) = (view.stay_for(demand), demand.of_cell(waiting).waiting_since);
+        let leaves = |holder: &str, since: f64| {
+            let since = if swap.brought.contains_key(holder) { 0.0 } else { since };
+            let Some(resident) = view.cell(holder) else { return false };
+            if resident.loading || (!pair && resident.mover.pair.is_none()) {
+                return false;
             }
+            let said = demand.of_cell(resident);
+            // An idle resident's agent has its pause too (issue #744); one with a queue keeps its place for its slice.
+            let busy = said.waiting > 0 || said.running > 0;
+            // A request of its own queue older than the pair's is the first in line: stopped for the pair, it would load again for that one.
+            let first = pair && said.waiting_since.zip(asked).is_some_and(|(own, asked)| own < asked);
+            let keeps = if busy {
+                // A check gives way to everybody who works with the models, however long the one that answers has had the card.
+                first || waiting.for_check() || now - since < stay.slice
+            } else {
+                stay.quiet_at(said.last_done, since) > now
+            };
+            !keeps && (pair || said.running == 0)
+        };
+        let next = swap.lanes.iter().find_map(|(card, lane)| {
+            let leaver = lane.holders.iter().find(|(holder, since)| leaves(holder, *since));
+            leaver.map(|(holder, _)| (*card, holder.clone()))
+        });
+        if let Some((card, holder)) = next
+            && self.may_come(view, swap, (&waiting.cell, waiting.on_either(view)), now)
+        {
+            let lane = swap.lanes.entry(card).or_default();
+            lane.phase = SwapPhase::Draining { from: vec![holder], to: waiting.cell.clone(), why: YieldWhy::NoRoom, since: now };
+            lane.began = Some(now);
         }
         true
     }

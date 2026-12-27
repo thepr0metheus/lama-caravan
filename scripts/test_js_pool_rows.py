@@ -220,13 +220,13 @@ PINS = [
      '''(() => { const at = (reason, over = {}) => { const w = ONE({ b: { word: "running", mem: { 1: 4096 } } }, [cell("b", { mark: "open", card: 1 })], {}, { pools: [["pool", "@plan/sol", "b"]], accounts: [ACCOUNT("plan", "Plan", over)], next: [TAKES(2, reason ? { r1: reason } : {})] });
           return [word(line(w, "pool", 1)), all(line(w, "pool", 1), "pb-row-word")[0]?.getAttribute("data-t-state") ?? null, line(w, "pool", 1).getAttribute("data-t-state")]; };
         const keyed = { accountType: "", subscription: false };
-        return Object.fromEntries([["", {}], ["ready", {}], ["switch", {}], ["reserve", {}], ["quota", {}], ["payment", {}], ["auth_rejected", {}], ["credential_missing", {}], ["model_unavailable", {}], ["usage_unknown", {}], ["unread", {}], ["unreached", {}], ["format_unsupported", {}],
+        return Object.fromEntries([["", {}], ["ready", {}], ["switch", {}], ["reserve", {}], ["quota", {}], ["payment", {}], ["auth_rejected", {}], ["credential_missing", {}], ["model_unavailable", {}], ["usage_unknown", {}], ["unread", {}], ["unreached", {}], ["failing", {}], ["format_unsupported", {}],
           ["some_new_word", {}], ["no sign-in", { hasCredential: false }], ["no key", { hasCredential: false, ...keyed }],
           ["keys unread", { hasCredential: false, credentialUnread: true }], ["its key unread", { hasCredential: false, credentialUnread: true, ...keyed }]].map(([reason, over]) => [reason, at(reason, over)])); })()''',
      json.dumps({"": ["", None, "ready"], "ready": ["", None, "ready"], **{reason: [said, tone, reason] for reason, said, tone in (
                      ("switch", "Уровень переключения достигнут", "warn"), ("reserve", "Порог остановки достигнут", "warn"), ("quota", "Лимит исчерпан", "warn"), ("payment", "Нужна оплата", "warn"),
                      ("auth_rejected", "Вход отклонён", "warn"), ("credential_missing", "Требуется вход", "warn"), ("model_unavailable", "Модели нет в списке", "warn"), ("usage_unknown", "Лимиты неизвестны", "mute"),
-                     ("unread", "Лимиты неизвестны", "mute"), ("unreached", "Недоступен", "mute"), ("format_unsupported", "Только чат", "mute"), ("some_new_word", "Недоступен", "mute"))},
+                     ("unread", "Лимиты неизвестны", "mute"), ("unreached", "Недоступен", "mute"), ("failing", "Недоступен", "mute"), ("format_unsupported", "Только чат", "mute"), ("some_new_word", "Недоступен", "mute"))},
                  "no sign-in": ["Требуется вход", "warn", "login"], "no key": ["Ключа пока нет", "warn", "login"],
                  "keys unread": ["Ключи не прочитаны", "warn", "login"], "its key unread": ["Ключи не прочитаны", "warn", "login"]}, ensure_ascii=False),
      "Слова отказов у подписок и ключей прежние; у готовой строки слов нет; файл ключей не прочитан (#769) — «Ключи не прочитаны», а не «Требуется вход» и не «Ключа пока нет»"),

@@ -73,7 +73,7 @@ IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 const cst = await import(pathToFileURL(process.env.JS_ROOT + "/constants.js").href);
-st.setState({ config: { KV_OFFLOAD: "0" }, paths: { modelsDir: "/srv/models/", llamaHome: "/opt/llama" }, models: [] });
+st.setState({ config: { KV_OFFLOAD: "0" }, paths: { modelsDir: "/srv/models/" }, models: [] });
 // remote-cells is a stub here; the form's state object is given before the import: the
 // cached-models set, and the machine the cell form targets — no cards, no RAM reported until a pin adds them.
 const TR_GPUS = [];

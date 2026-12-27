@@ -71,19 +71,22 @@ impl OnDemandSwitch<'_> {
         let adopted = swap.lanes.get(&card).is_some_and(super::switch::Lane::adopted);
         // Settling the lane forgets who asked, and the check may already have ended.
         let for_check = swap.lanes.get(&card).is_some_and(|lane| lane.for_check);
-        if matches!(said, Readiness::Ready(_) | Readiness::Failed(_) | Readiness::FellAgain(_) | Readiness::NotYet) {
+        let ran = said.ran().filter(|_| !for_check);
+        if said.ran().is_some() || matches!(said, Readiness::Ready(_)) {
             swap.lanes.entry(card).or_default().gone_since = None;
         }
         match said {
             Readiness::Ready(on) => self.opened(view, swap, (card, on), to, from, now),
-            Readiness::Failed(_) | Readiness::FellAgain(_) if self.is_of_a_boot(view, to) => self.lost(view, swap, card, to, now),
-            Readiness::Failed(words) => {
+            Readiness::Failed(_) | Readiness::Unmade(_) | Readiness::FellAgain(_) if self.is_of_a_boot(view, to) => {
+                self.lost(view, swap, card, to, now);
+            }
+            Readiness::Failed(words) | Readiness::Unmade(words) => {
                 self.failed(view, swap, card, to, (Ended::Failed, words), now);
-                swap.bar(view, to, || !for_check);
+                swap.bar(view, to, ran, now);
             }
             Readiness::FellAgain(words) => {
                 self.failed(view, swap, card, to, (Ended::FellAgain, words), now);
-                swap.bar(view, to, || !for_check);
+                swap.bar(view, to, ran, now);
             }
             Readiness::Stopped if self.gone(view, swap, card, to, now) => {
                 self.failed(view, swap, card, to, (Ended::Stopped, format!("{to} was stopped while it was loading")), now);
@@ -92,13 +95,18 @@ impl OnDemandSwitch<'_> {
             // A machine of before does not say who was stopped. A start the group asked is waited for as ever; one it did not is let go of, and
             // the rule gives the card anew.
             Readiness::Absent if adopted && self.gone(view, swap, card, to, now) => self.lost(view, swap, card, to, now),
-            late if now - since > Self::START_LIMIT => {
+            _ if now - since > Self::START_LIMIT => {
                 let words = format!("{to} did not answer its health in {} min", (Self::START_LIMIT / 60.0) as i64);
                 self.failed(view, swap, card, to, (Ended::Late, words), now);
                 // One that is there no more a person stopped.
-                swap.bar(view, to, || !for_check && late == Readiness::NotYet);
+                swap.bar(view, to, ran, now);
             }
-            Readiness::NotYet | Readiness::Absent | Readiness::Stopped | Readiness::Lost | Readiness::Silent => {}
+            Readiness::NotYet
+            | Readiness::Coming
+            | Readiness::Absent
+            | Readiness::Stopped
+            | Readiness::Lost
+            | Readiness::Silent => {}
         }
     }
 

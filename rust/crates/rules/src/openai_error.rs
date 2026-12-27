@@ -24,6 +24,8 @@ impl OpenAiError {
     const RETRY_WINDOW: u64 = 60;
     /// The longest code a client can branch on.
     const CODE_MAX: usize = 64;
+    /// The code of a refusal by whoever does not have the model at all: the caravan's entry, and a machine's.
+    pub const NO_MODEL: &'static str = "model_not_found";
 
     /// An error with its status and words alone.
     pub fn new(status: u16, message: impl Into<String>) -> Self {
@@ -95,7 +97,7 @@ impl OpenAiError {
     pub fn unknown_model(model: &str) -> Self {
         Self {
             param: Some("model".to_string()),
-            ..Self::coded(404, format!("The model `{model}` does not exist or you do not have access to it."), "model_not_found")
+            ..Self::coded(404, format!("The model `{model}` does not exist or you do not have access to it."), Self::NO_MODEL)
         }
     }
 
@@ -124,7 +126,7 @@ impl OpenAiError {
             ..Self::coded(
                 404,
                 "This API key has no model to call now. Ask the caravan's operator to start a model, or to open one to this client.",
-                "model_not_found",
+                Self::NO_MODEL,
             )
         }
     }

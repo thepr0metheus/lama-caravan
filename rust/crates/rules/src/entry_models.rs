@@ -89,6 +89,11 @@ impl EntryModels {
     /// A name's place when its machine does not say which: `LiveModels._known`.
     const NO_HOST: &'static str = "machine";
 
+    /// The place of a provider's `model` that `account` opens: what it is told apart by wherever the models of machines and accounts stand together.
+    pub fn account_place(account: &str, model: &str) -> String {
+        format!("acc:{account}/{model}")
+    }
+
     /// `routers` is the settings' list, `cloud` the cloud file, `None` for one that does not read.
     pub fn read(routers: Option<&Value>, cloud: Option<&Value>, credentials: &Credentials, catalogue: ModelCatalogue) -> Self {
         let empty = Value::Null;
@@ -153,7 +158,7 @@ impl EntryModels {
                     name: model.clone(),
                     place_word: account.id.clone(),
                     runs,
-                    place: format!("acc:{}/{model}", account.id),
+                    place: Self::account_place(&account.id, model),
                     account: account.id.clone(),
                     host: String::new(),
                     work: RowWork::Account { account: account.id.clone(), model: model.clone() },

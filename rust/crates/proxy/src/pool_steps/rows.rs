@@ -3,7 +3,8 @@
 use super::limits::Limits;
 use super::{Blocked, PoolQuestion, PoolSteps};
 use rules::{
-    Carried, CloudProvider, MachineOutput, PoolRow, Reader, RequestKind, ResponsesPassthrough, RowKind, RowWork, Verdict, Wired,
+    Carried, CloudProvider, EntryModels, MachineOutput, PoolRow, Reader, RequestKind, ResponsesPassthrough, RowKind, RowWork,
+    Verdict, Wired,
 };
 use serde_json::{Map, Value, json};
 
@@ -208,9 +209,12 @@ impl PoolSteps {
 
     /// Nobody could connect to the row's provider: a request that goes there waits in vain, so the row is asked last (issue #772).
     pub(super) const UNREACHED: &'static str = "unreached";
+    /// The row's provider failed a request before the first byte of an answer, less than half a minute ago or while another request asks it again: the row is
+    /// asked last, or every request would wait for the same failure (issue #787).
+    pub(super) const FAILING: &'static str = "failing";
 
     /// A row that may serve, by what its account is: a subscription by its windows, a key ready now. Either is the pool's last resort while its
-    /// provider takes no connection.
+    /// provider takes no connection, and while it rests after a failure of its own.
     fn by_account(
         &self,
         ask: &PoolQuestion<'_>,
@@ -225,7 +229,12 @@ impl PoolSteps {
         } else {
             row.fit("ready")
         };
-        let mut row = if row.eligible && self.unreached.holds(&provider) { row.fit(Self::UNREACHED) } else { row };
+        let rests = || self.health.rests(&EntryModels::account_place(&provider.account_id, model), asked.now);
+        let mut row = match row.eligible {
+            true if self.unreached.holds(&provider) => row.fit(Self::UNREACHED),
+            true if rests() => row.fit(Self::FAILING),
+            _ => row,
+        };
         row.provider = Some(provider);
         row
     }

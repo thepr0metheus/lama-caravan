@@ -38,11 +38,11 @@ impl LmStudio {
         let (code, text) = {
             let _held = self.held();
             // Whether its server runs now: the one question that does not wake LM Studio.
-            let (code, text) = self.cli.run(&["server", "status"], LmsCli::QUICK);
+            let (code, text) = self.cli.ask(&["server", "status"]);
             if code != Some(0) || !text.contains("is running") {
                 return BTreeMap::new();
             }
-            self.cli.run(&["ps", "--json"], LmsCli::QUICK)
+            self.cli.ask(&["ps", "--json"])
         };
         let rows = serde_json::from_str::<Value>(&text).ok().filter(|_| code == Some(0));
         rows.as_ref()
@@ -192,7 +192,7 @@ impl EngineKind for LmStudio {
     /// `lms daemon up`, then `lms server start` on the learned port and address. The command line returns when the server has started.
     fn start_server(&self, recipe: &Value, _procs: &EngineProcs) -> String {
         let _held = self.held();
-        let (code, text) = self.cli.run(&["daemon", "up"], LmsCli::SLOW);
+        let (code, text) = self.cli.act(&["daemon", "up"]);
         if code != Some(0) {
             let said = LmsCli::said(&text);
             return if said.is_empty() { format!("lms daemon up exited with {}", Self::code_word(code)) } else { said };
@@ -204,7 +204,7 @@ impl EngineKind for LmStudio {
             .unwrap_or(self.default_port())
             .to_string();
         let bind = if Coerce::truthy(recipe.get("bind")) { Coerce::text(recipe.get("bind")) } else { "127.0.0.1".to_string() };
-        let (code, text) = self.cli.run(&["server", "start", "-p", &port, "--bind", &bind], LmsCli::SLOW);
+        let (code, text) = self.cli.act(&["server", "start", "-p", &port, "--bind", &bind]);
         if code == Some(0) {
             return String::new();
         }
@@ -215,11 +215,11 @@ impl EngineKind for LmStudio {
     /// `lms daemon down`: the daemon holds the loaded models, and only its going frees their memory; where there is no daemon (the app runs the server), `lms server stop`.
     fn stop_server(&self, _pid: Option<i64>, _procs: &EngineProcs) -> String {
         let _held = self.held();
-        let (code, _) = self.cli.run(&["daemon", "down"], LmsCli::SLOW);
+        let (code, _) = self.cli.act(&["daemon", "down"]);
         if code == Some(0) {
             return String::new();
         }
-        let (code, text) = self.cli.run(&["server", "stop"], LmsCli::SLOW);
+        let (code, text) = self.cli.act(&["server", "stop"]);
         if code == Some(0) {
             return String::new();
         }
@@ -256,5 +256,69 @@ impl EngineKind for LmStudio {
         let models: Vec<Value> =
             rows.iter().filter(|model| !EngineWords::text(model.get("id"), 120).is_empty()).map(Self::old_row).collect();
         Some(json!({"state": "ok", "version": "", "api": "v0", "models": models}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "a test may stop where it found something wrong")]
+
+    use super::*;
+    use crate::commands::{NoAnswer, Ran};
+    use crate::tests::{HandClock, TestCells, TestFolder};
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Duration;
+
+    /// What the machine's tools were asked, each with whether the scout's end may cut it.
+    #[derive(Default)]
+    struct Ways(Mutex<Vec<(String, bool)>>);
+
+    impl Ways {
+        fn say(&self, argv: &[&str], cut: bool) -> Result<Ran, NoAnswer> {
+            let name = argv.first().map_or("", |program| program.rsplit('/').next().unwrap());
+            let rest = argv.iter().skip(1).take(3).copied();
+            self.0.lock().unwrap().push((std::iter::once(name).chain(rest).collect::<Vec<_>>().join(" "), cut));
+            Ok(Ran { code: Some(0), stdout: "The server is running".to_string(), ..Ran::default() })
+        }
+
+        /// What was asked since this was asked last.
+        fn asked(&self) -> Vec<(String, bool)> {
+            std::mem::take(&mut *self.0.lock().unwrap())
+        }
+    }
+
+    impl Commands for Ways {
+        fn run(&self, argv: &[&str], _timeout: Duration) -> Result<Ran, NoAnswer> {
+            self.say(argv, true)
+        }
+
+        fn run_through(&self, argv: &[&str], _timeout: Duration) -> Result<Ran, NoAnswer> {
+            self.say(argv, false)
+        }
+    }
+
+    /// Issue #787: the scout's end cuts its questions to the machine's tools. The start and the stop of LM Studio's server are none, and are not left halfway;
+    /// nor is `timeout`, which would leave the picture it draws running for good.
+    #[test]
+    fn the_end_of_the_scout_cuts_questions_and_nothing_that_is_to_be_done_whole() {
+        let folder = TestFolder::new("lms-ways");
+        let lms = folder.path.join(".lmstudio/bin/lms");
+        std::fs::create_dir_all(lms.parent().unwrap()).unwrap();
+        std::fs::write(&lms, "").unwrap();
+        std::fs::set_permissions(&lms, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (ways, clock, home) = (Arc::new(Ways::default()), HandClock::at(1_000), || folder.path.clone());
+        let studio = LmStudio::new(home(), ways.clone());
+        let procs = EngineProcs::new(home(), home(), home(), ways.clone(), clock.clone());
+        assert_eq!((studio.start_server(&Value::Null, &procs), studio.stop_server(None, &procs)), Default::default());
+        let whole = ["lms daemon up", "lms server start -p", "lms daemon down"].map(|said| (said.to_string(), false));
+        assert_eq!(ways.asked(), whole);
+        studio.idle_limits();
+        assert_eq!(ways.asked(), ["lms server status", "lms ps --json"].map(|said| (said.to_string(), true)));
+        let rig = TestCells::with(&folder, "http://127.0.0.1:9", ways.clone(), clock);
+        ways.asked();
+        rig.cells.machine.btop_snapshot();
+        let asked = ways.asked();
+        let named: Vec<(&str, bool)> = asked.iter().map(|(said, cut)| (said.split(' ').next().unwrap(), *cut)).collect();
+        assert_eq!(named, [("timeout", false), ("bash", true)]);
     }
 }

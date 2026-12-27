@@ -9,6 +9,8 @@ mod again;
 mod at_work;
 #[path = "changed/tests.rs"]
 mod changed;
+#[path = "refused/tests.rs"]
+mod refused;
 
 /// NEXT waits for the card since a while.
 const WAITS: (&str, Option<f64>, usize, Option<f64>) = (NEXT, Some(1_000.0), 0, None);

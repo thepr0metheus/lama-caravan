@@ -1,5 +1,5 @@
-//! What one program knows of the accounts' sign-ins and the document does not say: a new one that could not be written yet, and why an asker was refused
-//! lately. Nothing of it outlives the program, and no other program sees it. The others see that the account's lock is held.
+//! What one program knows of the accounts' sign-ins and the document does not say: a new one that could not be written yet, why an asker was refused lately,
+//! and which renewals came to nothing. Nothing of it outlives the program, and no other program sees it. The others see that the account's lock is held.
 
 use super::sign_in::SignIn;
 use os::FileLock;
@@ -7,6 +7,7 @@ use rules::Coerce;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io;
 use std::ops::Range;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -63,10 +64,20 @@ struct Refusal {
     seconds: Range<i64>,
 }
 
+/// The renewals of an account whose provider was asked and gave no new sign-in.
+#[derive(Debug)]
+struct Failures {
+    count: u64,
+    /// Why the last one came to nothing.
+    kind: io::ErrorKind,
+    words: String,
+}
+
 #[derive(Debug, Default)]
 struct Book {
     waiting: BTreeMap<String, Waiting>,
     refused: BTreeMap<String, Refusal>,
+    failed: BTreeMap<String, Failures>,
 }
 
 /// The memory of one program. Its lock is held for a look or a note, never over a file or a question.
@@ -113,6 +124,27 @@ impl Memory {
     /// Why an asker of `account` is refused at once at `now`.
     pub(super) fn refusal(&self, account: &str, now: i64) -> Option<Obstacle> {
         self.book().refused.get(account).filter(|refusal| refusal.seconds.contains(&now)).map(|refusal| refusal.why.clone())
+    }
+
+    /// Notes that the provider of `account` was asked and gave no new sign-in, and `why`.
+    pub(super) fn fail(&self, account: &str, why: &io::Error) {
+        let mut book = self.book();
+        // absent-ok: the first of an account's failures follows none.
+        let count = book.failed.get(account).map_or(0, |failed| failed.count) + 1;
+        book.failed.insert(account.to_string(), Failures { count, kind: why.kind(), words: why.to_string() });
+    }
+
+    /// How many renewals of `account` came to nothing until now: what `failed_since` is asked by.
+    pub(super) fn failures(&self, account: &str) -> u64 {
+        // absent-ok: an account nobody noted a failure of has none.
+        self.book().failed.get(account).map_or(0, |failed| failed.count)
+    }
+
+    /// Why the last renewal of `account` came to nothing, where there was one after the first `count`.
+    pub(super) fn failed_since(&self, account: &str, count: u64) -> Option<io::Error> {
+        let book = self.book();
+        let failed = book.failed.get(account).filter(|failed| failed.count > count)?;
+        Some(io::Error::new(failed.kind, failed.words.clone()))
     }
 
     /// Notes that `account` has a sign-in that needs no renewal. Whether askers of it had been refused.

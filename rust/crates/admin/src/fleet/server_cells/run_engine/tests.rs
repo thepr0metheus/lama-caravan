@@ -40,6 +40,18 @@ fn slot(app: &App) -> Value {
     app.admin.change(|doc| Topology::of(doc).slot(CELL))
 }
 
+/// What its last run began on, by its engine and version: the print of its settings beside them (`WEIGHS`) is read by what it is kept for.
+fn began(app: &App) -> Value {
+    let mut run = slot(app)["runsOn"].clone();
+    assert!(Coerce::take(&mut run, "weighs").is_some_and(|print| print.is_string()), "{run}");
+    run
+}
+
+/// The build's window from now on: with another one it takes another memory.
+fn window(app: &App, size: &str) {
+    app.admin.saving(|doc| Coerce::put(&mut Topology::of(doc).find_slot(CELL).unwrap()["config"], "CTX_SIZE", json!(size)));
+}
+
 /// A report of machine `box` that names the build as `said`, or does not name it.
 fn heard(app: &App, said: Option<Value>) {
     heard_from(app, "box", said);
@@ -99,14 +111,14 @@ fn a_run_keeps_the_engine_id_it_began_on_when_its_build_is_put_on_another() {
     heard_from(&app, "far", up(7));
     assert_eq!(slot(&app).get("runsOn"), None, "negative: it stands stopped, and another machine's run is none of it");
     heard(&app, up(41));
-    assert_eq!(slot(&app)["runsOn"], on("E1", OLD, "0.8.0", 1_000));
+    assert_eq!(began(&app), on("E1", OLD, "0.8.0", 1_000));
     put_on(&app, "E2");
     clock.pass(5);
     heard(&app, up(41));
-    assert_eq!(slot(&app)["runsOn"], on("E1", OLD, "0.8.0", 1_000), "the same process goes on from the version it began on");
+    assert_eq!(began(&app), on("E1", OLD, "0.8.0", 1_000), "the same process goes on from the version it began on");
     clock.pass(5);
     heard(&app, up(42));
-    assert_eq!(slot(&app)["runsOn"], on("E2", NEW, "0.10.0", 1_010), "another process between two reports is another start");
+    assert_eq!(began(&app), on("E2", NEW, "0.10.0", 1_010), "another process between two reports is another start");
     clock.pass(5);
     heard(&app, None);
     assert_eq!(slot(&app)["runsOn"]["number"], "E2", "a stop leaves the word on the last run");
@@ -115,7 +127,7 @@ fn a_run_keeps_the_engine_id_it_began_on_when_its_build_is_put_on_another() {
     put_on(&app, "E2");
     clock.pass(5);
     heard(&app, up(43));
-    assert_eq!(slot(&app)["runsOn"], on("E1", OLD, "0.8.0", 1_015), "a start on its way that got its process is one start");
+    assert_eq!(began(&app), on("E1", OLD, "0.8.0", 1_015), "a start on its way that got its process is one start");
 }
 
 /// A document of another day comes in the place of this one (#772): what was heard of the run goes with its build, while that is on the same machine. What that
@@ -363,4 +375,134 @@ fn a_save_before_the_first_report_does_not_change_the_settings_launched() {
     put_on(&app, "E2");
     heard(&app, up(83));
     assert_eq!(RunEngine::restart_pending(&slot(&app), &fields), Some(false));
+}
+
+/// Issue #787: the settings of a build were changed while it loaded, and what the run of the settings before took was kept as the measurement of the new
+/// ones: an on-demand group planned by it.
+#[test]
+fn a_run_is_measured_for_the_settings_it_began_on() {
+    const OTHER: &str = "c9a1b2c3d";
+    let (all, none) = ((json!("measured"), json!("measured")), (json!("stale"), json!("stale")));
+    let (_folder, app, _clock) = fleet("run-weighs");
+    window(&app, "4096");
+    app.admin.saving(|doc| {
+        let mut other = Topology::of(doc).slot(CELL);
+        Coerce::put(&mut other, "id", json!(OTHER));
+        Topology::of(doc).put_slot(OTHER, other);
+    });
+    // Two builds of one machine load at once, and one of them is changed.
+    let both = |mut first: Value, mut second: Value| {
+        Coerce::put(&mut first, "id", json!(OTHER));
+        Coerce::put(&mut second, "id", json!(CELL));
+        let report = json!({"host": {"id": "box", "name": "box"}, "llamaNodes": [first, second]});
+        FleetReads::of(&app).record(&report, false).unwrap();
+    };
+    let other = || {
+        let fields = AssemblyFields::read(&app.runners).unwrap();
+        RunMeasure::of(&fields, &app.admin.change(|doc| Topology::of(doc).slot(OTHER)))["state"].clone()
+    };
+    both(up(40).unwrap(), up(41).unwrap());
+    window(&app, "8192");
+    both(measured(40, 1_040).unwrap(), measured(41, 1_040).unwrap());
+    assert_eq!((states(&app), other()), (none.clone(), json!("measured")), "4096 was measured, not 8192");
+    window(&app, "4096");
+    assert_eq!(states(&app), all, "put back, they are the settings that were measured");
+    window(&app, "8192");
+    heard(&app, up(41));
+    assert_eq!(states(&app), none, "negative: the run that goes on says nothing of them");
+    heard(&app, up(42));
+    heard(&app, measured(42, 1_090));
+    assert_eq!(states(&app), all, "the next run began on them");
+}
+
+/// Whatever a start was sent with is what its run began on, whichever comes first: the machine's report of the run or its answer to the start.
+#[test]
+fn settings_saved_between_a_start_and_the_first_word_of_its_run_are_not_measured_by_it() {
+    for late in [false, true] {
+        let (_folder, app, _clock) = fleet(&format!("run-weighs-sent-{late}"));
+        window(&app, "4096");
+        let sent = slot(&app);
+        let leased = |mut node: Value| {
+            Coerce::put(&mut node, "port", json!(28908));
+            Some(node)
+        };
+        window(&app, "8192");
+        if late {
+            heard(&app, leased(up(41).unwrap()));
+        }
+        RunEngine::accepted(&app, "box", CELL, &sent, &json!(28908));
+        heard(&app, leased(measured(41, 1_040).unwrap()));
+        assert_eq!(states(&app), (json!("stale"), json!("stale")), "the answer after the report: {late}");
+        window(&app, "4096");
+        assert_eq!(states(&app), (json!("measured"), json!("measured")), "{late}");
+        assert_eq!(app.admin.read(|doc| doc["topology"].get("sentSettings").cloned()), None, "{late}: nothing waits any more");
+    }
+}
+
+/// A start that came to no run leaves its word behind. A run on another port, or on the machine the build was moved to since, is not the one it was sent for.
+#[test]
+fn a_run_is_not_of_a_start_that_was_sent_to_another_place() {
+    for (host, port) in [("box", 28909), ("far", 28908)] {
+        let (_folder, app, _clock) = fleet(&format!("run-weighs-elsewhere-{host}"));
+        window(&app, "4096");
+        RunEngine::accepted(&app, "box", CELL, &slot(&app), &json!(28908));
+        app.admin.saving(|doc| Coerce::put(Topology::of(doc).find_slot(CELL).unwrap(), "hostId", json!(host)));
+        window(&app, "8192");
+        let mut run = measured(41, 1_040).unwrap();
+        Coerce::put(&mut run, "port", json!(port));
+        heard_from(&app, host, Some(run));
+        assert_eq!(states(&app), (json!("measured"), json!("measured")), "{host}:{port}: for what was saved at its first report");
+        assert_eq!(app.admin.read(|doc| doc["topology"].get("sentSettings").cloned()), None, "{host}:{port}: its word is over");
+    }
+}
+
+/// A run a release before heard of first says nothing of its settings, and is measured for those of now, as it was then.
+#[test]
+fn a_run_that_does_not_say_its_settings_is_measured_for_those_of_now() {
+    let (_folder, app, _clock) = fleet("run-weighs-unsaid");
+    window(&app, "4096");
+    heard(&app, up(41));
+    app.admin.saving(|doc| Coerce::take(&mut Topology::of(doc).find_slot(CELL).unwrap()["runsOn"], "weighs"));
+    window(&app, "8192");
+    heard(&app, measured(41, 1_040));
+    assert_eq!(states(&app), (json!("measured"), json!("measured")));
+}
+
+/// The settings a run began on go with it into the document of another day, and into a build that a move of the settings only wrote in other words.
+#[test]
+fn a_run_that_loads_keeps_its_settings_through_a_document_and_a_move() {
+    let (_folder, app, _clock) = fleet("run-weighs-kept");
+    let all = || app.admin.read(Document::clone);
+    window(&app, "8192");
+    heard(&app, None);
+    let mut brought = all();
+    window(&app, "4096");
+    heard(&app, up(41));
+    RunEngine::stays(&mut brought, &all(), "box", CELL);
+    app.admin.saving(|doc| *doc = brought);
+    heard(&app, measured(41, 1_040));
+    assert_eq!(states(&app), (json!("stale"), json!("stale")), "the settings of that day are not those it runs on");
+    window(&app, "4096");
+    assert_eq!(states(&app), (json!("measured"), json!("measured")));
+
+    let fields = AssemblyFields::read(&app.runners).unwrap();
+    let in_other_words = |window: &str| {
+        app.admin.saving(|doc| {
+            let mut topology = Topology::of(doc);
+            let slot = topology.find_slot(CELL).unwrap();
+            let before = slot.clone();
+            Coerce::put(slot, "values", json!({"context": window}));
+            RunMeasure::carried(&fields, slot, &before);
+        });
+    };
+    heard(&app, up(42));
+    in_other_words("4096");
+    heard(&app, measured(42, 1_090));
+    assert_eq!(states(&app), (json!("measured"), json!("measured")), "moved while it loaded: it runs the line it ran");
+    app.admin.saving(|doc| Coerce::take(Topology::of(doc).find_slot(CELL).unwrap(), "values"));
+    heard(&app, up(43));
+    window(&app, "8192");
+    in_other_words("8192");
+    heard(&app, measured(43, 1_140));
+    assert_eq!(states(&app), (json!("stale"), json!("stale")), "negative: changed before the move, they are not what it runs on");
 }

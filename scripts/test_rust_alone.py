@@ -76,8 +76,8 @@ class Caravan:
     def __init__(self, base, program, proxy_program, more_env=None):
         self.base = base
         self.port = free_port()
-        #: The entry's port, written in the config before the start as an operator's earlier setting is: the built-in clients keep an entry
-        #: that is open, and open one on the default port (23999) only when there is none. On that one port two runs on one Mac met: on
+        #: The entry's port, written in the config before the start as an operator's earlier setting is: the built-in client (Open WebUI) leaves
+        #: an entry that is open as it is, and opens one on the default port (23999) only when there is none. On that one port two runs on one Mac met: on
         #: 2026-11-08 another session's run held it, this run's controller could not open its entry, and `listening` said yes for the
         #: other's proxy. That a fresh controller opens 23999 itself is kept in tests/frozen/admin.jsonl (scripts/test_rust_admin_conformance.py).
         self.entry = free_port()
@@ -453,7 +453,7 @@ def main():
 
 def run(caravan, check, base_url, provider):
     asked = caravan.ask
-    # The entry open from the start, on the port this run gave it: the built-in clients keep it.
+    # The entry open from the start, on the port this run gave it: the built-in client leaves it there.
     entry = asked("GET", "/api/agent-proxy-entry")[1]
     first_port = entry.get("port")
     check.that(first_port, f"no entry at the start: {entry}")
