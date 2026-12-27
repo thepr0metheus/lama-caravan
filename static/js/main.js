@@ -41,7 +41,7 @@ import { appConfirm } from "./dialogs.js";
 import { applyLanguage, applyTheme, initLanguage, onLangChange, setupLangSelect, t } from "./i18n.js";
 import { closeConfirmModal, runnerRegistry } from "./llama-edit.js";
 import { cellRunnerId } from "./model-jobs.js";
-import { fetchModelPricing, fetchProxyDailyStats } from "./model-meta.js";
+import { fetchProxyDailyStats } from "./model-meta.js";
 import { initOnboarding } from "./onboarding-tours.js";
 import { bindMonitorDrawer, CHECKOUT_CHIP, CONTROLLER_SILENCE, formatTps, LIVE_REFRESH_MS, loadState, refreshOnDemand, refreshRoutingState, scheduleLiveRefresh, startTopologyMonitor } from "./polling.js";
 import { refreshRouteErrBadges } from "./topology-activity.js";
@@ -50,7 +50,7 @@ import { RoomScroll } from "./room-scroll.js";
 import { mountScoutAdd } from "./scout-add.js";
 import { machinePageView, openIncidentsModal } from "./topology-nodes.js";
 import { state, topology, ui } from "./state.js";
-import { activeView, applyTopologyUpdate, flushPendingTopologyRender, machinePageNode, patchMachinePage, pressHeld, refreshTopology, renderAll, renderTopology, setActiveView } from "./topology-render.js";
+import { activeView, applyTopologyUpdate, flushPendingTopologyRender, machinePageNode, patchMachinePage, refreshTopology, renderAll, renderTopology, setActiveView } from "./topology-render.js";
 import { openUsageStatsModal, refreshUsageOnReturn } from "./usage-stats.js";
 import { $, api, bindTooltips, markPageState, toast, fillVersionChipFromHealth } from "./utils.js";
 
@@ -86,6 +86,7 @@ function initRouterStandalonePage() {
 // Account chip + language picker: the header trio every page carries.
 // This used to live inline in the board's boot path, which is why the
 // standalone Routing — returning before it — had neither.
+const WHO_AGAIN_MS = 5000;
 function bindUserChip() {
   const doLogout = async () => {
     try { await api("/api/auth/logout", { method: "POST", body: "{}" }); } catch { /* ignore */ }
@@ -93,14 +94,17 @@ function bindUserChip() {
   };
   new HeaderMachines({ get: api, words: t }).bind();
   new HeaderFit().start();
+  // Who looks at the page. No answer is not «a viewer»: it is asked again, or an administrator would have none of the buttons until a reload (issue #787).
+  const who = () => api("/api/auth/me").catch(() => new Promise((again) => setTimeout(again, WHO_AGAIN_MS)).then(who));
   // Header account chip: shown when sign-in is enabled; menu = Security / Log out.
-  api("/api/auth/me").then((me) => {
+  who().then((me) => {
     ui.accountRole = !me.enabled ? "admin" : me.authenticated ? me.role : "";
     MACHINE_BUILD.preferences.attach(!me.enabled ? "local-owner" : me.authenticated ? me.user : null);
     const launchHost = globalThis.location ? new URL(globalThis.location.href).searchParams.get("host") : null;
     if (launchHost && MACHINE_BUILD.resume(MACHINE_MODELS, launchHost)) renderTopology();
-    // The page may be drawn already, as a viewer's: the switches of its path are an administrator's to press (issue #753). Under a press it waits (issue #764).
-    else if (pressHeld()) applyTopologyUpdate(); else patchMachinePage();
+    // The page may stand by now, drawn for nobody known: with the answer come the buttons of an administrator (issue #787) and the switches of a machine's path (issue #753).
+    // Who looks is a part of what the board compares, so it draws itself anew; under a press it waits (issue #764).
+    else applyTopologyUpdate();
     MACHINE_BUILD.panel.paint();
     if (!me.enabled || !me.authenticated) return;
     $("userChipName").textContent = me.user + (me.role === "viewer" ? t("userViewerSuffix") : "");
@@ -169,9 +173,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     bindUserChip();
     fillVersionChipFromHealth();
     initRouterStandalonePage();
-    // The standalone boot exits before the shared boot tail below — fetch the
-    // pricing map here too, or Routing's $/1M tags stay empty forever.
-    fetchModelPricing().catch(() => {});
     return;
   }
   // The board is the one page whose translated text is mostly built inside
@@ -514,6 +515,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         pending = true;
         requestAnimationFrame(() => {
           pending = false;
+          // Under one another the columns do not scroll, and no scroll asks their titles (issue #787).
+          document.querySelectorAll(".topology-board .board-scroll").forEach((column) => COLUMN_HEADS.follow(column));
           drawTopologyCables();
         });
       });
@@ -566,8 +569,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   // same boot tick besides.
   fetchProxyDailyStats().catch(() => {});
   setInterval(() => fetchProxyDailyStats().catch(() => {}), 60_000);
-  fetchModelPricing().catch(() => {});
-  setInterval(() => fetchModelPricing().catch(() => {}), 24 * 3600 * 1000);
   refreshRouteErrBadges().catch(() => {});
   setInterval(() => refreshRouteErrBadges().catch(() => {}), 60_000);
 });

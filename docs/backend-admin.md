@@ -687,6 +687,9 @@ different facts: `holders` answers the second (only the cells that name the very
 are questioned, and a client's cell counts as reading — it cannot be asked from here), and a move
 goes by it, because a stopped cell's model may travel and its start brings it back. Deletion keeps
 going by the first. Each listed file carries both: `referencedBy` and `readBy`.
+The row of a model that is a folder says how many files its deletion erases, `files` (`Walker::count`, issue #787), here and in `GET /api/hf/local-check`: every file
+in it and in its folders, hidden ones and the rest of a broken download too, links aside. A folder that does not read to the end has no such field: what was
+counted by then is not the number, and the page asks its question without one.
 A cell is named `host:cell` — its machine and the id its slot is kept under — and `running_owners` finds it in its
 machine's report by that id (`ServerCells::node_cell`), never by a port: a slot keeps none since 2026-11-07, and the
 port a running cell holds is the one its scout leased for this run. Until issue #237 the GC named a cell by its slot's
@@ -2509,7 +2512,7 @@ Signing a cloud account in and out. A ChatGPT subscription signs in by a one-tim
 operator enters it on any computer, and the login's thread asks OpenAI every `interval` seconds
 (403 = not entered yet) until it gets the authorization code with its PKCE verifier, trades it at
 the account's token URL with the device redirect, and ends with `_finish_login` (tokens stored with
-the email from the id_token, and the account's model list fetched — the next thing "+ Add step" asks
+the email from the id_token, and the account's model list fetched — the next thing a row of a pool asks
 for is a model) — unless its account was deleted meanwhile. Nothing returns to localhost, so a controller on a NAS or in a container finishes it by
 itself. Which accounts have it is `cloud.device_login_spec` (by accountType). The device paths need
 a named User-Agent: Cloudflare in front of auth.openai.com refuses urllib's own. A failed step says
@@ -2550,8 +2553,8 @@ narrow an entry through `_catalogue_entry`: id, name, and `contextLength` only w
 a window (`declared_window`) — the subscription's `context_window`, not its `max_context_window`. A
 pool's window, when it takes the providers' figure, is the smallest one its enabled steps' models
 name, and none when one names none (`CloudPools.window`, rust/crates/rules/src/cloud_pools.rs). `fetch_account_costs` and `fetch_openrouter_limits` read spend/credit endpoints.
-`check_account_models` is "↻ Check now" in the step window: the account's list into the catalogue at
-once, with how many chat models it has (`ChatModels`, `cloud/catalog.rs`) and how many it left out —
+`check_account_models` reads the account's list into the catalogue at once (`POST /api/cloud-accounts/check-models`, which no
+page asks since #787), with how many chat models it has (`ChatModels`, `cloud/catalog.rs`) and how many it left out —
 nothing else follows from a list: no model is created, shown or removed by it.
 `annotate_cloud_topology` marks the pools' steps whose model the provider no longer lists (`unlisted`,
 only when a fetched list exists — no list, no verdict) and the accounts' `modelsCheckedAt`, and kicks
@@ -2661,7 +2664,7 @@ Key names: `PoolPortsRetired`.
 Provider model-catalog cache + upstream endpoint health, one small state file
 (`state/model-catalog.json`). Three jobs: (1) per-account
 model lists with a 10-minute TTL refreshed by a background thread whenever the board reads the
-topology (`kick_refresh` + a guarded fetcher) — what "+ Add step" offers (`GET
+topology (`kick_refresh` + a guarded fetcher) — what Routing's Models column offers (`GET
 /api/cloud-accounts/catalogue`, chat models first by `ChatModels`) and what a step's model is checked
 against: a step whose model fell out of the list paints "unlisted"; (2) a circuit breaker around
 every provider endpoint (`guarded_call(key, fn)`: 3 consecutive failures of the PROVIDER open the breaker with
@@ -3843,7 +3846,8 @@ listener's thread with no thread of its own. On 2026-12-21 the NAS's controller 
 1939 threads waited for the admin document's lock. The pages' files (`RouteTable::add_files`), health, a machine's reads, a cell's
 live talk and the operator's writes take no place. No route answers DELETE since #762 (`/api/hf/local-file` was the last one); static pages `/hf`,
 `/board` (`/` redirects here), `/machine`, `/routing` (`/router` redirects), `/models` and `/system` come from
-`static/`, and `/login` and `/setup` from the program's own files (`web/page_shell.html` and the two forms).
+`static/`, and `/login` and `/setup` from the program's own files (`web/page_shell.html` and the two forms). These two load no module of `static/`: their words, in
+the six languages, stand in the file, and what they say of a caravan that did not answer is held to the other pages' words by `scripts/test_js_i18n.py` (#787).
 `Guard` (`web/server.rs`) lets a request through by `RouteAccess`. Before the routes and the `Guard`, a request for a
 cell's own page — over https through a reverse proxy, its `Host` a page's name — is the cell's, whole (`fleet/cell_page.rs`).
 Through the NAS's reverse proxy every request of the board asks that question, before the intake; it is answered from a copy of

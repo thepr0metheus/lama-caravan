@@ -31,9 +31,10 @@ export class EngineTicksWindow {
 
   get engineName() { return this.words.engineName(this.engine); }
 
-  /** The window of `engine`. `look`: its title and the hooks of the window and its ✕, each written whole by the caller. */
+  /** The window of `engine`. `look`: its title and the hooks of the window and its ✕, each written whole by the caller. What the window before was still reading is not
+   *  this one's: its answer ends nothing here (issue #787). */
   show(engine, look) {
-    this.engine = engine; this.answer = null; this.owed = "";
+    this.engine = engine; this.answer = null; this.owed = ""; this.reading = false; this.token++;
     this.win.open({ ...look, cls: `engine-id-window engine-ticks-window ${look.cls || ""}`, body: this.bodyHtml(), foot: this.footHtml(),
       click: (target) => { if (target.closest?.('[data-engine-ticks="do"]')) this.pressed(); else this.rowPress?.(target); }, change: (target) => this.changed(target), input: (target) => this.typed(target),
       closed: () => this.closed(engine) });

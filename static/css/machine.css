@@ -869,9 +869,13 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
 .ui-lane--rack { --beside: 38%; }
 .ui-lane--short { --beside: max(100% - var(--lane-bar), 70px); }
 .ui-lane--rack:has(.rack-warning[data-forecast]) { --beside: max(100% - var(--lane-bar), min(50%, 210px)); }
+/* #787. A lane with no bar says why, and nothing else stands on its row: the words have the whole of it. */
+.ui-lane--rack:not(:has(.ui-lane-bar)):not(:has(.train-caption)) { --beside: 100%; }
 .ui-lane--rack .rack-facts .rack-warning:not(:empty) { grid-column: 3; justify-self: end; max-width: var(--beside); padding: 0 2px;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; text-wrap: balance; line-height: 1.05;
   z-index: 3; color: var(--warn); background: var(--ui-surface); border-radius: var(--ui-r1); pointer-events: none; }
+/* The tails of the last line's letters. Beside a bar the words may be cut after two lines, and there the pixel would show the top of a third. */
+.ui-lane--rack:not(:has(.ui-lane-bar)) .rack-facts .rack-warning:not(:empty) { padding-block: 1px; }
 .rack-detail { position: absolute; inset: 0; z-index: 6; background: var(--ui-surface); padding: var(--ui-s3);
   overflow: auto; overflow-wrap: anywhere; font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); }
 .rack-detail button { position: sticky; top: 0; }
@@ -1001,10 +1005,14 @@ html[data-board-view="machine"] { scrollbar-width: thin; --machine-builds-width:
   .rack-facts .rack-disk-key { grid-area: 2 / 3; display: flex; gap: var(--ui-s2); white-space: nowrap; overflow: auto; scrollbar-width: thin; font-size: var(--ui-fs-label); }
   .rack-disk-key span::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-inline-end: 3px; border-radius: var(--ui-r1); background: var(--disk-color); }
   .machine-rack-lanes [data-t="machine-map-shelf"] .ui-lane-blk > * { display: none; }
+  /* #787. A shelf nobody measured has no bar and no key. A forecast's words take the row of the first, and the warning that of the second. */
+  [data-t="machine-map-shelf"]:not(:has(.ui-lane-bar)):has(.train-caption) .rack-warning:not(:empty) { grid-area: 2 / 3; max-width: 100%; }
+  [data-t="machine-map-shelf"].ui-lane--rack:not(:has(.ui-lane-bar)) .train-caption { inset-inline-end: 0; display: block; white-space: nowrap; line-height: 25px; }
 }
 @container rack (max-width: 780px) {
   .machine-rack-lanes .ui-lane--rack[data-t="machine-map-shelf"] { height: 69px; grid-template-rows: 30px 16px 21px; }
   .rack-facts .rack-disk-key { grid-area: 3 / 1 / 4 / -1; }
+  [data-t="machine-map-shelf"]:not(:has(.ui-lane-bar)):has(.train-caption) .rack-warning:not(:empty) { grid-area: 3 / 1 / 4 / -1; }
   .machine-rack-lanes.ui-lanes { grid-template-columns: minmax(0, 1fr) 100px; padding-inline: var(--ui-s2); }
   .machine-rack-lanes .ui-lane--rack { height: 66px; grid-template-rows: 32px 27px; gap: 0; }
   .machine-rack-lanes .ui-lane-line, .machine-rack-lanes [data-train-strip], .ui-lane--rack .rack-facts .rack-warning:not(:empty) { grid-area: 2 / 1 / 3 / -1; }

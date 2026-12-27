@@ -461,6 +461,13 @@ PINS += [
      ' finally { document.querySelector = globalThis.__find; document.activeElement = globalThis.__ae; } })()',
      '{"under": false, "waits": [60], "next": false, "one": 1, "still": false, "again": 1, "after": true, "left": 0}',
      "issue #764: отчёт пришёл под нажатием — страница рисуется сразу после него, а не со следующим отчётом; ждёт один таймер, сколько бы отчётов ни пришло за это время"),
+    # Issue #787: the caravan says who looks after the page is drawn, and five seconds later once it did not answer. The buttons of an administrator come with a whole
+    # drawing, which waits for a press as every other does (the pins above) — and comes only where the role is a part of what is drawn.
+    ("who_looks_is_a_part_of_what_is_drawn", '',
+     '(() => { const who = st.ui.accountRole, print = (role) => { st.ui.accountRole = role; return m.topologyStructureFingerprint(); };'
+     ' try { return [print("admin") !== print(""), print("viewer") !== print(""), print("admin") !== print("viewer"), print("viewer") !== print("viewer")]; } finally { st.ui.accountRole = who; } })()',
+     '[true, true, true, false]',
+     "issue #787: Караван сказал, кто смотрит, — страница рисуется заново, с его кнопками; negative: тот же ответ второй раз ничего не меняет"),
 ]
 
 # The caravan's shelf lists the models the page holds; /api/state brought them
@@ -667,7 +674,7 @@ PINS += [
      ' (() => { const saved = st.topology; st.setTopology(null);'
      ' try { return [m.topologyStructureParts(), m.topologyStructureFingerprint()]; } finally { st.setTopology(saved); } })()]',
      '[["clients", "hosts", "nodeSrv", "gpus", "engines", "prox", "entry", "cloud", "levels", "providers", "decided", "llamaVer", "notes", "models",'
-     ' "loads", "falls", "view", "pendingCells", "modals", "order"], true, [{}, ""]]',
+     ' "loads", "falls", "view", "pendingCells", "modals", "who", "order"], true, [{}, ""]]',
      "defect-history: window.__fpDebug называл части своим списком, без hosts и engines, — каждая часть после "
      "clients печаталась под именем соседки; теперь имена и порядок — сами части, и отпечаток — их склейка; "
      "boundary: топологии нет — частей нет, отпечаток пустой"),
@@ -739,8 +746,8 @@ _POWER = r"""await (async () => { const said = {}, held = [globalThis.__fields, 
 PINS += [
     ("a_refused_reboot_of_the_caravans_own_machine_is_no_reboot",
      'globalThis.__stubReturns = { ...(globalThis.__stubReturns || {}), "dialogs.appConfirmTyped": async () => true };',
-     _POWER, json.dumps({"reboot": ["the caravan did not read its settings", "Reboot sent to home — it will be back in a minute or two", "the caravan did not read its settings", "Failed to fetch"],
-                         "poweroff": ["the caravan did not read its settings", "Power off sent to home — it will not come back on its own", "the caravan did not read its settings", "Failed to fetch"]}),
+     _POWER, json.dumps({"reboot": ["the caravan did not read its settings", "Reboot sent to home — it will be back in a minute or two", "the caravan did not read its settings", "The caravan did not answer"],
+                         "poweroff": ["the caravan did not read its settings", "Power off sent to home — it will not come back on its own", "the caravan did not read its settings", "The caravan did not answer"]}),
      "Караван отказал в перезагрузке и в выключении своей машины — видны слова отказа, а не «отправлено»; negative: ответа нет вовсе — его машина и вправду уходит, и «отправлено» "
      "верно; о чужой машине обрыв связи — это обрыв"),
 ]
@@ -753,7 +760,20 @@ _CLIENTS_LANE = r"""(() => { const held = [globalThis.__fields, st.topology];
   const left = (known) => ({ clients: { known, params: { file: "agent-proxies.json", why: "a comma too many" } } });
   const all = [lane(undefined), lane(left(false)), lane(left(true))]; [globalThis.__fields] = held; st.setTopology(held[1]);
   return { lanes: all.map(([list, waits]) => [list, waits]), drawings: new Set(all.map((one) => one[2])).size }; })()"""
+# #787, Б26: whose page it is, in the lane of the clients: its head's «＋», the «✎» of a client with several agents, and what an empty lane says.
+_LANE_OF = r"""(() => { const held = [globalThis.__fields, st.topology, st.ui.accountRole];
+  const box = () => ({ innerHTML: "", hidden: false, dataset: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, setAttribute() {}, querySelector: () => null, querySelectorAll: () => [] });
+  const lane = (role, clients) => { st.ui.accountRole = role; globalThis.__fields = { topologyLlamaServers: box(), topologyProxies: box(), topologyClients: box(), topologyClientAddBtn: box(), toast: box() };
+    st.setTopology({ proxies: [], clients, routers: [], assignments: {}, nodes: [], hosts: [] }); m.renderTopology(); return globalThis.__fields; };
+  const seen = (role) => { const two = lane(role, [CLIENT({ agents: [{ id: "a1" }, { id: "a2" }] })]), html = two.topologyClients.innerHTML, none = lane(role, []).topologyClients.innerHTML;
+    return [!two.topologyClientAddBtn.hidden, html.includes('data-client-rename="c1"'), html.includes("<strong>C</strong>"), (none.match(/<div class="topology-muted">([^<]*)/) || [])[1]]; };
+  const all = ["admin", "viewer", "", undefined].map(seen); [globalThis.__fields] = held; st.setTopology(held[1]); st.ui.accountRole = held[2]; return all; })()"""
 PINS += [
+    ("a_viewer_s_lane_has_no_button_the_caravan_would_refuse",
+     '', _LANE_OF,
+     json.dumps([[True, True, True, "No clients yet — add one with "], *[[False, False, True, "None yet."]] * 3], ensure_ascii=False),
+     "полоса клиентов у гостя (#787): «＋» в шапке и «✎» у имени нет, имя видно, а пустая полоса говорит «пока нет», не зовя нажать «＋»; пока не сказано, кто смотрит, — то же; "
+     "negative: у администратора обе кнопки и прежние слова"),
     ("clients_nobody_read_are_not_waited_for",
      '', _CLIENTS_LANE,
      json.dumps({"lanes": [["", True], ["clients", False], ["clients", True]], "drawings": 3}),

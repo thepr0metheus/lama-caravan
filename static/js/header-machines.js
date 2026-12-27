@@ -82,7 +82,7 @@ export class MachineList {
     const asked = ++this.asked;
     this.menu.innerHTML = this.noteHtml(this.words("headerMachinesReading"));
     const html = await this.get("/api/machines").then((answer) => this.listHtml(answer),
-      (err) => this.noteHtml(this.words("headerMachinesFailed", { error: err?.message || String(err) })));
+      (err) => this.noteHtml(this.words("headerMachinesFailed", { error: err.message })));
     if (asked === this.asked) this.menu.innerHTML = html;
   }
 

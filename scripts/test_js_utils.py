@@ -62,15 +62,34 @@ PINS = [
     ("api_error_message_from_body_or_status", '', 'await (async () => { globalThis.__fetchReply["/x"] = { __status: 500, error: "disk full" }; let a = ""; try { await m.api("/x"); } catch (e) { a = e.message; } globalThis.__fetchReply["/x"] = { __status: 503 }; let b = ""; try { await m.api("/x"); } catch (e) { b = e.message; } return [a, b]; })()', '["disk full",""]',
      "отказ: текст из тела, иначе statusText — а он пуст у Response без текста (и у браузера под HTTP/2): отказ без error в теле показывается пустой строкой (as-is)"),
     ("api_says_a_gateway_page_as_what_it_is", '',
-     'await (async () => { const real = globalThis.fetch; const page = (status, statusText) => async () => new Response("<!DOCTYPE html><html><body>504 Gateway Time-out</body></html>", { status, statusText }); const said = async () => { try { await m.api("/api/cell-talk"); return "no throw"; } catch (e) { return [e.message, e.status, e.data]; } }; globalThis.fetch = page(504, "Gateway Time-out"); const a = await said(); globalThis.fetch = page(200, ""); const b = await said(); globalThis.fetch = real; return [a, b]; })()',
-     '[["504 Gateway Time-out: not the caravan\'s answer — a gateway between this page and the controller answered instead, maybe because it stopped waiting",504,null],["200: not the caravan\'s answer — a gateway between this page and the controller answered instead, maybe because it stopped waiting",200,null]]',
-     "страница шлюза вместо ответа каравана — так и сказано, с кодом; не «Unexpected token '<'» (окно разговора с ячейкой, 2026-11-03); negative: та же страница с кодом 200 — тоже не данные"),
+     'await (async () => { const real = globalThis.fetch; const page = (status, statusText) => async () => new Response("<!DOCTYPE html><html><body>504 Gateway Time-out</body></html>", { status, statusText }); const said = async () => { try { await m.api("/api/cell-talk"); return "no throw"; } catch (e) { return [e.message, e.status, e.data, e.cause.message]; } }; globalThis.fetch = page(504, "Gateway Time-out"); const a = await said(); globalThis.fetch = page(200, ""); const b = await said(); globalThis.fetch = async () => new Response("", { status: 502 }); const c = await said(); globalThis.fetch = real; return [a, b, c]; })()',
+     json.dumps([["The caravan did not answer (504)", 504, None, "504 Gateway Time-out: not the caravan's answer — a gateway between this page and the controller answered instead, maybe because it stopped waiting"],
+                 ["The caravan did not answer", 200, None, "200: not the caravan's answer — a gateway between this page and the controller answered instead, maybe because it stopped waiting"],
+                 ["The caravan did not answer (502)", 502, None, "502: not the caravan's answer — a gateway between this page and the controller answered instead, maybe because it stopped waiting"]], ensure_ascii=False),
+     "страница шлюза вместо ответа каравана — караван не ответил, с кодом шлюза; не «Unexpected token '<'» (окно разговора с ячейкой, 2026-11-03), и пустой отказ шлюза — то же; английские слова остаются причиной ошибки (`cause`, #787); "
+     "negative: та же страница с кодом 200 — тоже не данные, и код 200 ничего не объясняет — его не говорят"),
     ("api_says_that_nobody_answered", '',
-     'await (async () => { const real = globalThis.fetch, said = async (options) => { try { await m.api("/api/x", options); return "no throw"; } catch (e) { return [e.name, e.message, e.status ?? null, e.data === null]; } };'
-     ' try { globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); }; const down = await said(); globalThis.fetch = async (path, { signal }) => { signal.throwIfAborted(); };'
-     ' const late = await said({ signal: AbortSignal.abort(new DOMException("signal timed out", "TimeoutError")) }), loop = {}; loop.loop = loop; return [down, late, await said({ method: "POST", body: loop }).then((s) => [s[0], s[3]])]; } finally { globalThis.fetch = real; } })()',
-     '[["TypeError","Failed to fetch",null,true],["TimeoutError","signal timed out",null,true],["TypeError",false]]',
-     "связи нет или чтение брошено по времени — `data` пуста (null), как у страницы шлюза: из каравана никто не ответил; negative: ошибка самой страницы `data` не несёт"),
+     '''await (async () => { const real = globalThis.fetch, said = async (options) => { try { await m.api("/api/x", options); return "no throw"; } catch (e) { return [e.message, e.cause?.message ?? null, e.status ?? null, e.data === null]; } };
+      try { globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); }; const down = await said(); globalThis.fetch = async (path, { signal }) => { signal.throwIfAborted(); };
+        const late = await said({ signal: AbortSignal.abort(new DOMException("signal timed out", "TimeoutError")) }), loop = {}; loop.loop = loop;
+        return [down, late, await said({ method: "POST", body: loop }).then(([words, , , nobody]) => [words.startsWith("Converting circular structure"), nobody])]; } finally { globalThis.fetch = real; } })()''',
+     '[["The caravan did not answer","Failed to fetch",null,true],["The caravan did not answer","signal timed out",null,true],[true,false]]',
+     "связи нет или чтение брошено по времени — караван не ответил, и `data` пуста (null), как у страницы шлюза; английские слова браузера остаются причиной ошибки (`cause`), а не её текстом (#787); "
+     "negative: ошибка самой страницы говорит своё и `data` не несёт"),
+    ("api_says_that_the_answer_broke_off", '',
+     '''await (async () => { const real = globalThis.fetch, said = async (answer, options) => { globalThis.fetch = async () => answer; try { await m.api("/api/x", options); return "no throw"; } catch (e) { return [e.message, e.cause.message.split(" ")[0], e.status, e.data]; } };
+      const cut = (status, thrown) => ({ status, ok: status < 400, statusText: "", text: async () => { throw thrown; } }), late = new DOMException("signal timed out", "TimeoutError");
+      try { return [await said(cut(200, new TypeError("network error"))), await said(new Response('{"ok": true, "groups": [{"id"')), await said(new Response("")), await said(cut(409, new TypeError("network error"))),
+        await said(cut(200, late), { signal: AbortSignal.abort(late) })]; } finally { globalThis.fetch = real; } })()''',
+     '[["The answer broke off","network",200,null],["The answer broke off","200:",200,null],["The answer broke off","200:",200,null],["The answer broke off","network",409,null],["The caravan did not answer","signal",200,null]]',
+     "ответ начался и оборвался — так и сказано (#787): тело не дочитано, JSON без конца, пустой ответ с кодом 200, оборванный отказ (его код остаётся). Раньше стояло «network error» браузера и «Unexpected end of JSON input»; "
+     "negative: страница перестала ждать посреди тела — это «не ответил»: ответ ещё шёл"),
+    ("api_leaves_the_page_its_own_reason", '',
+     '''await (async () => { const real = globalThis.fetch, own = Object.assign(new Error("too long"), { data: { key: "engineMovesLate" } }), said = async (reason) => { const signal = AbortSignal.abort(reason); try { await m.api("/api/x", { signal }); return "no throw"; } catch (e) { return [e === signal.reason, e.name, e.message, e.data]; } };
+      const body = async (path, { signal }) => ({ status: 200, ok: true, text: async () => signal.throwIfAborted() }), out = [];
+      try { for (const fetch of [async (path, { signal }) => signal.throwIfAborted(), body]) { globalThis.fetch = fetch; out.push(await said(own), (await said()).slice(0, 2)); } return [out, (await said()).at(-1)]; } finally { globalThis.fetch = real; } })()''',
+     '[[[true,"Error","too long",{"key":"engineMovesLate"}],[true,"AbortError"],[true,"Error","too long",{"key":"engineMovesLate"}],[true,"AbortError"]],null]',
+     "страница сама бросила вопрос — её причина доходит до неё целой, со своими словами: до #787 `data` у неё стирали, и «Караван не ответил за 15 с» стояло по-английски; negative: брошенный без причины вопрос — по-прежнему AbortError, и ответа у него нет"),
     ("api_error_carries_status_and_answer", 'globalThis.__fetchReply["/x"] = { __status: 409, error: "changed", stale: true, topology: { a: 1 } };',
      'await (async () => { try { await m.api("/x", { method: "POST", body: "{}" }); return "no throw"; } catch (e) { return [e.message, e.status, e.data.stale, e.data.topology.a]; } })()',
      '["changed",409,true,1]',

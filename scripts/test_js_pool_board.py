@@ -62,7 +62,6 @@ globalThis.__stubValues = { "usage-stats.subscriptionUsageCache": globalThis.__u
   "usage-stats.READING_LANDED": globalThis.__landed, "topology-activity.ACTIVITY_SEEN": globalThis.__seen };
 globalThis.__stubReturns = {
   "topology-nodes.machineAt": (address) => ({ key: address === "10.0.0.5" ? "box" : address, name: address === "10.0.0.5" ? "Box" : address, address }),
-  "cloud.cloudAccountIconHtml": (a) => `<i>${a.id}</i>`,
   // With a model's step it draws the model's levels on the bars, without one the account's limits alone.
   "usage-stats.subscriptionUsageHtml": (owner, { step } = {}) => (step
     ? `[bars ${owner} ${step.accountId}/${step.model} stop=${JSON.stringify(step.stopAt)} switch=${JSON.stringify(step.switchAt)} max=${step.switchMax}]`

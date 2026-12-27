@@ -39,7 +39,7 @@ export class EngineIdLaunchWindow {
     this.weightFormatsText = EngineIdLaunchWindow.formatText(row.weightFormats);
     this.mode = row.launch?.adapter ? "files" : "none";
     // A file's words are read when it is picked: `rev` is the revision it was listed in.
-    this.files = []; this.selected = -1; this.filesDirty = false; this.loadingFile = false;
+    this.files = []; this.selected = -1; this.filesDirty = false;
     this.writing = false; this.refusal = null; this.weightWarnings = [];
     this.adapterRev = null;
     this.hold(row);
@@ -157,7 +157,7 @@ export class EngineIdLaunchWindow {
   fileEditorHtml() {
     const file = this.files[this.selected];
     if (!file) return "";
-    if (this.loadingFile) return `<p class="eid-hint" dir="auto">${escapeHtml(t("loading"))}</p>`;
+    if (file.reading) return `<p class="eid-hint" dir="auto">${escapeHtml(t("loading"))}</p>`;
     return `<div class="eid-file-editor" data-t="engine-id-launch-file-editor">`
       + `<div class="eid-file-editor-row"><input class="eid-input" type="text" data-eid-launch-field="file-name" data-t="engine-id-launch-file-name" value="${escapeHtml(file.name)}" placeholder="run_engine.sh">`
       + `<label class="eid-check"><input type="checkbox" data-eid-launch-field="file-exec" data-t="engine-id-launch-file-exec"${file.executable ? " checked" : ""}><span dir="auto">${escapeHtml(t("engineIdsAdapterExec"))}</span></label></div>`
@@ -229,9 +229,12 @@ export class EngineIdLaunchWindow {
     if (!file) return;
     this.selected = idx; this.refusal = null;
     if (file.loaded) { this.repaint(); return; }
-    this.loadingFile = true; this.repaint();
-    this.refusal = await this.read(file);
-    this.loadingFile = false; this.repaint();
+    file.reading = true; this.repaint();
+    const refusal = await this.read(file);
+    file.reading = false;
+    // Another file is shown by now: the words of this one are read, and why they were not is said when it is picked again.
+    if (this.files[this.selected] !== file) return;
+    this.refusal = refusal; this.repaint();
   }
 
   /** The words of `file`, as the revision it was listed in has them; why they were not read, or null. */

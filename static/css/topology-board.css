@@ -1,9 +1,3 @@
-/* The width below which this board stops shrinking. Three columns with the cable
-   gutters between them is not decoration — see the note at the bottom of this
-   file. 3 × 340 minimum columns + the two 64px gutters the tight breakpoint sets.
-   One place, because the header has to stay in step with it. */
-:root { --board-min: 1148px; }
-
 /* Three columns of one width (the owner, 2026-10-12): the clients, Routing's card, the machines
    with the cloud providers — and between them gutters wide enough for the cables to run. */
 .topology-board {
@@ -816,38 +810,6 @@ details.topology-server-stats-card > .topology-processes-details {
   .topology-lanes { column-gap: 20px; }
 }
 
-/* Below this the two columns genuinely stop fitting — and stacking them, which
-   is what happened here before, throws the board away rather than adapting it.
-   The cables are drawn in the gap BETWEEN the columns: that gap is the whole
-   idea. Stacked, every cable runs from a card to a card directly below it, the
-   divider lane is hidden, and what is left is two lists that no longer show the
-   thing the page exists to show — which route reaches which cell.
-   So the layout stops shrinking instead. min-width holds the two columns, the
-   page gains a horizontal scrollbar, and a narrow window means scrolling
-   sideways through an intact board rather than reading a broken one. This is a
-   dense control panel on a desktop, not an article: sideways is the honest
-   trade. Three 340px columns + the two 64px gutters above = 1148.
-   A phone is the exception (2026-11-07): it does not scroll a page sideways, it
-   shrinks it until it fits, and three columns of 340px are three of its screens.
-   There the board folds into one column (the end of this file). */
-.topology-board,
-.topology-view {
-  min-width: var(--board-min);
-}
-
-/* The sticky header scrolls sideways with everything else, and it is only as
-   wide as the viewport was — so scrolling right leaves bare background above
-   the board, with the title and the account chip stranded over the middle of
-   it. It has to span the whole SCROLLABLE width, which is the board plus the
-   page gutters `main` adds on each side. Verified at the edge: with the two
-   numbers in step the bar still covers the viewport after scrolling.
-
-   Scoped to a page that HAS a board: .topbar is shared with /models and /system,
-   which are plain single-column pages and have no business gaining a sideways
-   scrollbar because this one needs it. */
-body:has(.topology-view) .topbar {
-  min-width: calc(var(--board-min) + 48px);   /* 48 = main's 24px padding, both sides */
-}
 /* The main board's bar keeps the grid where its three groups fit on one line WITH the brand's one line (issue #10): from 1430 px
    up, centred title and all. Below that the line no longer fits beside the actions (measured: the compact bar needs 1378 px in
    the widest language), so the bar folds like a narrower page's — the brand and the title on the first row, the actions at the
@@ -1076,9 +1038,6 @@ html[data-board-view="machine"] .lane-servers .board-col-body > :not(.machines-h
 html[data-board-view="machine"] .monitor-drawer,
 html[data-board-view="machine"] .server-order,
 html[data-board-view="machine"] .topology-cables { display: none; }
-html[data-board-view="machine"] .topology-board,
-html[data-board-view="machine"] .topology-view { min-width: 0; }
-html[data-board-view="machine"] body .topbar { min-width: 0; }
 /* The bar of a machine's window carries the way back to the main board (scripts/gen_header.py), and the long name under
    the brand goes: the window is one machine's page, not the product's front page, and with both the bar was 28 px wider
    than the window's own 1180 (the account chip, the brook, the tour and the language beside the title), so the page
@@ -1199,15 +1158,28 @@ html:not([data-board-view="machine"]) .topology-cables { overflow: hidden; clip-
 /* A machine's GPU panel keeps in view while its lane scrolls, now under the header, not under the page's. */
 html:not([data-board-view="machine"]) .lane-servers .node-gpus { top: 8px; max-height: calc(100vh - 150px); }
 
-/* ── On a phone the board folds (2026-11-07) ──
-   The board kept its width at any window (`--board-min`, above), and a phone shows a page whole: it drew the board 1196 px wide,
-   shrunk to a third, its bar among it. Below 721 px the board has no width to keep, its columns stand one under another in the
-   order they have across — the clients, Routing's card, the machines with the cloud providers — and it is a page again, not a
-   window: the page scrolls, and no column scrolls by itself (on a touch screen a finger cannot tell two scrollers apart). The
-   cables still run from card to card. The monitor's drawer goes, as in a machine's window: fixed at the screen's edge, it lay over
-   the bar's last buttons and then over the end of every card. A machine's own window is one column already (above). */
-@media (max-width: 720px) {
-  :root { --board-min: 0px; }
+/* ── Narrower yet, the columns give up their own width (#787) ──
+   They are what the window leaves them, down to the fold below. The gaps go first again — a cable needs no more than this — and what has no room on its line stands
+   under it: a name on this board is read whole, and so is a machine's speed. Until then the board kept 1148 px at any window, and its page scrolled sideways: at
+   930 px the machines stood past the edge. */
+@media (max-width: 1195px) {
+  .topology-board { column-gap: 40px; }
+  .router-card .topology-card-head { flex-wrap: wrap; row-gap: 2px; }
+  .provider-group-head strong, .provider-account .node-head strong, .machine-glance .machine-name, .machine-glance .node-gpu-name, .consumer-entry .cv-entry-url { white-space: normal; overflow-wrap: anywhere; }
+  .consumer-entry .cv-entry, .machine-glance .node-gpu-head { flex-wrap: wrap; }
+  .machine-glance .machine-name { max-width: calc(100% - 20px); }   /* a long one breaks beside its dot, not under it */
+  .machine-glance .node-telemetry .gpu-metric { display: flex; flex-wrap: wrap; }
+  .machine-glance .node-telemetry .gpu-metric .topology-card-head.compact { display: flex; flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 0 10px; }
+  .machine-glance .node-telemetry .gpu-metric :is(canvas, .gpu-metric-cards) { flex: 0 0 100%; }
+}
+
+/* ── Where three columns have no room the board folds (a phone's since 2026-11-07, up to 900 px since #787) ──
+   At 901 px a column is 257 px wide, and every name still has its line; narrower, a machine's lines break one after another. So below that its columns stand one
+   under another in the order they have across — the clients, Routing's card, the machines with the cloud providers — and it is a page again, not a window: the page
+   scrolls, and no column scrolls by itself (on a touch screen a finger cannot tell two scrollers apart). The cables still run from card to card. The monitor's
+   drawer goes, as in a machine's window: fixed at the screen's edge, it lay over the bar's last buttons and then over the end of every card. A machine's own
+   window is one column already (above). */
+@media (max-width: 900px) {
   html:not([data-board-view="machine"]):has(.topology-view) { overflow-y: visible; }
   html:not([data-board-view="machine"]) body:has(.topology-view) { display: block; height: auto; }
   html:not([data-board-view="machine"]) .topology-view > .topology-board { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }

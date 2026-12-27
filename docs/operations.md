@@ -456,8 +456,8 @@ The journal keeps the full reason of each refusal under the client's name.
 
 Routing (`/routing`) is three columns: the clients of the entry, the pools ("ID (Pools)") with
 «Напрямую» on their top — the models clients call straight now —, and the models — the subscriptions with their models and the
-machines with their cells. The cables show for a card pinned by a click, for a cable being drawn and while requests run. Under them a strip says the details of the card the pointer is on or a click pinned (and is
-hidden while there is none): see [docs/pools.md](pools.md#in-routing).
+machines with their cells. The cables show for a card pinned by a click, for a cable being drawn and while requests run. Under them a strip says the details of the card the pointer is on or a click pinned, and
+with nothing pointed at it says what to do and what the marks of the page mean: see [docs/pools.md](pools.md#in-routing).
 
 1. "＋ New pool" makes an empty pool; its name stands in the field, chosen: type the
    name the clients will see in `/v1/models`.

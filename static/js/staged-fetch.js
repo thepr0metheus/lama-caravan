@@ -6,8 +6,8 @@
 // dialog is dangerous exactly when it does not. A mis-click on "fetch new" with no previous build kept once replaced a working
 // model for good, so nothing is posted before the question is answered yes.
 //
-// Kept as functions: pure rules without state — the pages own the state (the button, the dialog, the poller), this module only
-// decides and posts what they hand it. Pinned by scripts/test_js_staged_fetch.py (check_oop_contract.py's whitelist).
+// The rules are functions: pure, without state — the pages own the dialog and the poller. What is being asked of the caravan is `StagedPosts`.
+// Pinned by scripts/test_js_staged_fetch.py (check_oop_contract.py's whitelist).
 import { agreed } from "./utils.js";
 
 /** The saved watcher report's row for a path, or null: the report keeps its files by repository, then by path. */
@@ -45,19 +45,39 @@ export function fetchQuestion(path, row, kept, t, bytes) {
   };
 }
 
-/** Post the staged download for one file, with the button saying it is busy until the server accepts or refuses.
- *  True once the job is accepted — from there the shared download poller shows it; false (and the button restored) on a refusal. */
-export async function stagedPost(api, toast, t, endpoint, path, btn, busyKey) {
-  btn.disabled = true;
-  const was = btn.textContent;
-  btn.textContent = t(busyKey);
-  try {
-    agreed(await api(endpoint, { method: "POST", body: { file: path } }));
-    return true;
-  } catch (err) {
-    toast(String(err.message || err));
-    btn.disabled = false;
-    btn.textContent = was;
-    return false;
+/** The staged buttons of one page that wait for the caravan, by the names the page gives them. The pressed button alone used to say that it was busy: any drawing put a new one in
+ *  its place, and that one looked free and asked the question again (issue #787). A page draws its buttons by `word`. */
+export class StagedPosts {
+  /** `api(url, {method, body})` and `toast` are the page's own; `drawn` draws its buttons again. */
+  constructor({ api, toast, drawn }) { Object.assign(this, { api, toast, drawn }); this.waiting = new Map(); }
+
+  /** What the button `name` says instead of its own word, shut, while the caravan is asked; "" for a free one. */
+  word(name) { return this.waiting.get(name) || ""; }
+
+  /** One press on the button that goes by `names`: `ask` says whether a person agrees, then `work` runs with the button saying `word`. A second press meanwhile does nothing. */
+  async run(names, word, ask, work) {
+    if (names.some((name) => this.waiting.has(name))) return;
+    const say = (words) => { for (const name of names) this.waiting.set(name, words); };
+    say("");
+    try {
+      if (!(await ask())) return;
+      say(word);
+      this.drawn();
+      await work();
+    } finally {
+      const told = names.some((name) => this.waiting.get(name));   // after a «no» nothing has changed on the screen, and the keys stay on the button
+      for (const name of names) this.waiting.delete(name);
+      if (told) this.drawn();
+    }
+  }
+
+  /** Posts one file to `endpoint`: the caravan's answer once it takes the job, null for a refusal, which the page's toast says. */
+  async post(endpoint, file) {
+    try {
+      return agreed(await this.api(endpoint, { method: "POST", body: { file } }));
+    } catch (err) {
+      this.toast(String(err.message || err));
+      return null;
+    }
   }
 }

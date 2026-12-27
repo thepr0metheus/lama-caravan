@@ -11,7 +11,7 @@ import { EngineIdLabel } from "./engine-id-label.js";
 import { t } from "./i18n.js";
 import { IsolatedWords } from "./isolated-words.js";
 import { Button } from "./ui-parts.js";
-import { escapeHtml, isConflict } from "./utils.js";
+import { escapeHtml, isConflict, toast } from "./utils.js";
 
 export class EngineOffersWindow {
   static PREVIEW = "/api/engine-ids/commands/preview";
@@ -77,23 +77,23 @@ export class EngineOffersWindow {
   /** The checked rows written, in the order shown, with the digest of the rows shown. */
   async take() {
     const aliases = this.rows.map((row) => row.alias).filter((alias) => this.chosen.has(alias));
-    const body = { number: this.number, rowId: this.rowId, from: EngineOffersWindow.FROM, aliases, digest: this.digest };
-    return this.after(await this.ids.write("commands/take", body));
+    return this.write("commands/take", { number: this.number, rowId: this.rowId, from: EngineOffersWindow.FROM, aliases, digest: this.digest });
   }
 
-  async decline() {
-    return this.after(await this.ids.write("offers/decline", { number: this.number, rowId: this.rowId }));
-  }
+  decline() { return this.write("offers/decline", { number: this.number, rowId: this.rowId }); }
 
-  /** A write done closes the window; a conflict reads the rows again and says the data changed; another refusal stays in the window. */
-  async after(written) {
-    if (written.done) { this.win.close(); return; }
-    if (isConflict(written.error)) {
+  /** A write the window that stands asks for. Done, it closes; a conflict reads the rows again and says the data changed; another refusal stays in the window. Once the
+   *  person shut it, a late answer touches no window opened since, and the page says the refusal (issue #787). */
+  async write(path, body) {
+    const { dialog } = this.win, { done, error } = await this.ids.write(path, body);
+    if (this.win.dialog !== dialog) { if (error) toast(new EngineIdRefusal(error).words); return; }
+    if (done) { this.win.close(); return; }
+    if (isConflict(error)) {
       this.moved = true;
       await this.read(new Map(this.rows.filter((row) => this.chosen.has(row.alias)).map((row) => [row.alias, JSON.stringify(row.source)])));
       return;
     }
-    this.error = written.error; this.repaint();
+    this.error = error; this.repaint();
   }
 
   repaint() { this.win.paint({ body: this.bodyHtml(), foot: this.footHtml() }); }

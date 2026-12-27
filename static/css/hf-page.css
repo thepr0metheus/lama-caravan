@@ -62,7 +62,9 @@ main.hfp {
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: minmax(360px, 452px) minmax(0, 1fr);
+  /* The list gives way down to its 360 px before the files beside it have too little for a row: 541 px are the 505 of that row
+     (@container hf-files, below) and the two edges of its block. */
+  grid-template-columns: minmax(360px, 452px) minmax(541px, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
   min-height: 0;
 }
@@ -324,29 +326,33 @@ main.hfp {
 .hfp-engine-row { display: flex; min-width: 0; margin: 2px 0 4px; }
 .hfp-engine-row > .fit-chips { flex: 1 1 auto; min-width: 0; }
 
-.hfp-repo-body { padding: 6px 18px 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.hfp-repo-body { container: hf-files / inline-size; padding: 6px 18px 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .hfp-checkpoint { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 6px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+/* The place of a folder has no spaces to break at. */
+.hfp-checkpoint-name { min-width: 0; overflow-wrap: anywhere; }
 /* What the row offers goes under its words whole where they leave it no room, as on a phone. */
 .hfp-checkpoint-acts { display: inline-flex; align-items: center; gap: 10px; margin-inline-start: auto; }
+/* The columns are as wide as the table's own place lets them, not the window: beside the list a window of 901 px leaves the table 505, and under
+   it one of 900 px leaves 864 (issue #787). The words of the disk and of the date take the widest of the six languages. */
 .hfp-files { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12.5px; }
 .hfp-files col.c-check { width: 28px; }
-.hfp-files col.c-quant { width: 110px; }
+.hfp-files col.c-quant { width: 118px; }
 .hfp-files col.c-size { width: 78px; }
-.hfp-files col.c-disk { width: 220px; }
-.hfp-files col.c-date { width: 88px; }
+.hfp-files col.c-disk { width: 224px; }
+.hfp-files col.c-date { width: 94px; }
 .hfp-files col.c-del { width: 32px; }
 .hfp-files th { text-align: left; padding: 6px; font-size: 10.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); }
-.hfp-files td { padding: 4px 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hfp-files td:last-child { text-overflow: clip; }
+/* Only a file's name ends in «…»: its hover has it whole. The rest goes on to a second line, and no button gives its place to the dots (issue #787). */
+.hfp-files td { padding: 4px 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; overflow-wrap: anywhere; }
 /* A file we already have cannot be ticked for download: the box is shut and says so on hover (hf-repo-view.js, HfRepoView.haveIt). */
 .hfp-files .hfp-check:disabled { cursor: not-allowed; opacity: .4; }
 .hfp-files .r { text-align: right; font-variant-numeric: tabular-nums; }
 .hfp-files td.q { font-family: var(--mono, monospace); font-weight: 700; }
-.hfp-files td.fn { font-family: var(--mono, monospace); font-size: 11.5px; color: var(--muted); }
+.hfp-files td.fn { font-family: var(--mono, monospace); font-size: 11.5px; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; }
 .hfp-parts { color: var(--muted); font-weight: 500; }
-/* What tells two files of one quant apart (hf-rows.js, issue #772): under the quant, in its own narrow column, so that it reads where a phone
-   cuts the names of the files to their first letters; the hover has it whole. */
-.hfp-twin { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 10.5px; font-weight: 500; color: var(--muted); }
+/* What tells two files of one quant apart (hf-rows.js, issue #772): under the quant, in its own narrow column, so that it reads where the
+   names of the files are cut to their first letters; the hover has it whole. */
+.hfp-twin { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; font-weight: 500; color: var(--muted); }
 .hfp-q.is-local td { background: color-mix(in srgb, #4ade80 7%, transparent); }
 .hfp-q.is-library td { background: color-mix(in srgb, var(--lib) 9%, transparent); }
 .hfp-q.is-picked td { background: color-mix(in srgb, var(--accent) 13%, transparent); }
@@ -358,7 +364,8 @@ main.hfp {
 .hfp-fold { color: var(--muted); font-weight: 600; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hfp-fold:hover { color: var(--text); }
 .hfp-fold-names { font-weight: 400; opacity: .75; font-family: var(--mono, monospace); font-size: 11px; }
-.hfp-fresh { font-weight: 600; }
+/* A mark goes on to a second line with its words, and the library's two signs go together (issue #787). */
+.hfp-fresh { display: inline-block; font-weight: 600; }
 .hfp-fresh.is-same { color: var(--good); }
 .hfp-fresh.is-differs { color: #ffb74d; }
 .hfp-fresh.is-unknown { color: #90a4ae; }
@@ -367,7 +374,34 @@ main.hfp {
 .hfp-fetch-new { margin-left: 6px; padding: 1px 7px; border: 1px solid var(--muted); border-radius: 6px; background: none; color: var(--accent); font-size: 11px; cursor: pointer; }
 .hfp-fetch-new:hover { border-color: var(--accent); }
 .hfp-fetch-new:disabled { opacity: .6; cursor: default; }
-.hfp-rec { font-size: 9.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--warn); padding: 0 4px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: 3px; }
+.hfp-rec { display: inline-block; font-size: 9.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--warn); padding: 0 4px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: 3px; }
+/* A narrow place: every column but the name keeps to its longest word, and what is over goes to the disk's words and to the name. The name has
+   its twelve letters at 505 px. */
+@container hf-files (max-width: 759px) {
+  .hfp-files col.c-quant { width: 88px; }
+  .hfp-files col.c-size { width: 68px; }
+  .hfp-files col.c-disk { width: calc(40cqw - 104px); }
+  .hfp-files col.c-del { width: 28px; }
+  .hfp-files td.fn { padding-inline-end: 2px; }
+  .hfp-files td:last-child { padding-inline: 2px; }
+  .hfp-fetch-new { margin-left: 0; }
+  /* «выбранному», the longest word of the mark in six languages, is whole on a line of the narrowest column. */
+  .hfp-rec { padding: 0 2px; letter-spacing: 0; }
+}
+/* A place with no room for a row of seven, as on a phone: the file's name has a line of its own under the rest and is whole there, for a finger
+   has no hover, and the date folds away — the repository's head still says when it was updated. */
+@container hf-files (max-width: 504px) {
+  .hfp-files td.fn { white-space: normal; }
+  .has-disk, .has-disk thead, .has-disk tbody { display: block; }
+  .has-disk colgroup, .has-disk tr > :nth-child(6) { display: none; }
+  .has-disk tr { display: grid; grid-template-columns: 28px minmax(0, 1fr) 64px minmax(0, 1.1fr) 28px; }
+  .has-disk tr > * { grid-row: 1 / span 2; }
+  .has-disk tr > :nth-child(2), .has-disk tr > :nth-child(4), .has-disk tr > :nth-child(5) { grid-row: 1; padding-inline: 4px; padding-bottom: 0; border-bottom: 0; }
+  .has-disk tr > :nth-child(3) { grid-area: 2 / 2 / auto / -2; padding: 0 4px 4px; }
+  .has-disk tr > [colspan] { grid-column: 1 / -1; }
+  /* The same word in the narrowest phone. */
+  .hfp-rec { padding: 0 1px; font-size: 9px; }
+}
 .hfp-sect { display: flex; align-items: baseline; gap: 6px; padding: 14px 0 2px; font-size: 10.5px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .hfp-sect em { font-style: normal; text-transform: none; letter-spacing: 0; font-weight: 500; }
 .hfp-note { margin: 4px 0 0; font-size: 11.5px; color: var(--muted); }
@@ -386,9 +420,10 @@ main.hfp {
 
 /* ── the dock ────────────────────────────────────────────────────────────── */
 .hfp-dock[hidden] { display: none; }
-.hfp-dock-bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; min-width: 0; }
+/* The place of the files gives its room away first; a button there is no room for goes on to a second line, not over the edge (issue #787). */
+.hfp-dock-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 14px; min-width: 0; }
 .hfp-sel { font-weight: 700; white-space: nowrap; }
-.hfp-sel-dirs { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono, monospace); font-size: 11.5px; color: var(--muted); }
+.hfp-sel-dirs { flex: 1000 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono, monospace); font-size: 11.5px; color: var(--muted); }
 .hfp-plan, .hfp-jobs { display: grid; gap: 8px; padding: 8px 14px 12px; border-top: 1px solid var(--line); }
 .hfp-plan > * { max-width: 920px; }
 .hfp-plan-repo { display: grid; gap: 2px; }
@@ -494,7 +529,7 @@ main.hfp {
   box-shadow: 0 30px 80px rgba(0, 0, 0, .55), 0 0 34px color-mix(in srgb, var(--hf-dlg-tone) 13%, transparent), inset 0 1px 0 rgba(255, 255, 255, .05);
   animation: hf-confirm-pop .18s cubic-bezier(.2, .9, .3, 1.15);
 }
-.hf-confirm-title { flex: none; margin-bottom: 8px; font-size: 15px; font-weight: 800; color: var(--text); }
+.hf-confirm-title { flex: none; margin-bottom: 8px; font-size: 15px; font-weight: 800; color: var(--text); overflow-wrap: anywhere; }
 /* A long list of assemblies or of files scrolls inside the window: its buttons stay on the screen. */
 .hf-confirm-lines, .hf-confirm-body { min-height: 3.2em; overflow-y: auto; overscroll-behavior: contain; }
 .hf-confirm-lines { margin-bottom: 14px; color: var(--text); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -554,19 +589,6 @@ main.hfp {
   .hfp-repo { grid-column: 1; grid-row: 2; overflow: visible; }
   .hfp-repo-head { position: static; }
   .hfp-dock { grid-row: 3; position: sticky; bottom: 0; }
-  .hfp-files col.c-disk { width: 110px; }
-  .hfp-files col.c-date { width: 64px; }
   .hfp-bench-row { grid-template-columns: 100px minmax(0, 1fr) 56px; }
   .hfp-bench-desc { display: none; }
-}
-@media (max-width: 520px) {
-  /* A phone keeps the file name: the fixed columns narrow and the date folds
-     away (the repository header still says when it was updated). The date
-     cell stays in place, so the delete button keeps its own column. */
-  .hfp-files col.c-quant { width: 76px; }
-  .hfp-files col.c-size { width: 68px; }
-  .hfp-files col.c-disk { width: 60px; }
-  .hfp-files col.c-date { width: 0; }
-  .hfp-files col.c-del { width: 28px; }
-  .hfp-files th:nth-child(6), .hfp-files td:nth-child(6) { padding: 0; font-size: 0; }
 }

@@ -733,7 +733,7 @@ async function postReserve(hostId, plan, { draw = renderTopology, read = refresh
   } catch (e) {
     _reservingCells.delete(hostId);
     draw();
-    toast(String(e));
+    toast(e.message);
   }
 }
 
@@ -862,7 +862,7 @@ async function saveRouteContext(body) {
   try {
     await api("/api/topology/agent-route/context", { method: "POST", body });
     refreshTopology().catch(() => {});
-  } catch (e) { toast(String(e)); }
+  } catch (e) { toast(e.message); }
 }
 
 // Rename an agent's block. Via an alias, not by editing the record: the
@@ -880,7 +880,7 @@ export async function renameTopologyAgent(clientId, agentId, current) {
       body: { hostId: clientId, agentId, name: String(answer).trim() },
     });
     refreshTopology().catch(() => {});
-  } catch (e) { toast(String(e)); }
+  } catch (e) { toast(e.message); }
 }
 
 // A model of an engine next to the cells becomes a router output, or stops
@@ -923,7 +923,7 @@ async function saveRouteModel({ hostId, agentId, role, modelName, auto }) {
       body: { hostId, agentId, role, modelName, ...(auto ? { modelNameAuto: true } : {}) },
     });
     refreshTopology().catch(() => {});
-  } catch (e) { toast(String(e)); }
+  } catch (e) { toast(e.message); }
 }
 
 // Only this machine's scout may forget the controller. With no answer or another
@@ -944,7 +944,7 @@ export async function disconnectScout(hostId) {
     if (res?.otherMachine) toast(t("scoutForgottenOther", { name, other: res.otherMachine }));
     else toast(res?.unpaired ? t("scoutDisconnected", { name }) : t("scoutForgottenSilent", { name }));
     refreshTopology().catch(() => {});
-  } catch (e) { toast(String(e)); }
+  } catch (e) { toast(e.message); }
 }
 
 // The ports an agent's saved routes go through. Its delete leaves them free,
@@ -974,7 +974,7 @@ export async function deleteTopologyClientAgent(clientId, agentId) {
     toast(freed.length ? t("agentRemovedPorts", { id: name, ports: freed.map((p) => ":" + p).join(" ") })
                        : t("agentRemoved", { id: name }));
     refreshTopology().catch(() => {});
-  } catch (e) { toast(String(e)); }
+  } catch (e) { toast(e.message); }
 }
 
 export async function deleteServerSlot(cellId, choices = {}) {
@@ -994,7 +994,7 @@ export async function deleteServerSlot(cellId, choices = {}) {
   } catch (e) {
     _deletingSlots.delete(key);
     renderTopology();
-    toast(e.status === 409 ? t("poolReplacementGone") : String(e));
+    toast(e.status === 409 ? t("poolReplacementGone") : e.message);
   }
 }
 
@@ -1105,7 +1105,7 @@ export function bindServerSlotControls(root) {
   root.querySelectorAll("[data-node-slot-del]").forEach((b) =>
     b.addEventListener("click", () => {
       const cell = new CellButton(b);
-      PoolQuestion.assembly(cell, b).then(answer => answer && deleteServerSlot(cell.cellId, answer)).catch(e => toast(String(e)));
+      PoolQuestion.assembly(cell, b).then(answer => answer && deleteServerSlot(cell.cellId, answer)).catch(e => toast(e.message));
     }));
   // Drill into the full server detail modal
   root.querySelectorAll("[data-node-detail]").forEach((b) =>
@@ -1555,8 +1555,7 @@ export async function submitRemoteLlamaStart({ confirmed = false, recovery = nul
     // Another hand saved the assembly, and the form had not read it (#787). It is read now, and what is changed in it is named by the words of this page.
     const theirs = e?.data?.key === "buildChangedMeanwhile" && mine && changed ? await refreshTopology().then(() => BuildEdit.recorded(boardCell(cellId)), () => null) : null;
     const differs = theirs && BuildEdit.any(BuildEdit.between(mine.kept, theirs));
-    // A refusal that has a key (a build that changed, values that are missing) is said in the reader's language, as every page says one.
-    toast(differs ? changed(mine.kept, theirs) : e?.data?.key ? errorWords(e) : String(e));
+    toast(differs ? changed(mine.kept, theirs) : e.message);
   }
   return saved;
 }

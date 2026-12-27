@@ -195,8 +195,8 @@ export class HfComments {
     let answer;
     try {
       answer = await this.postJson("/api/model-notes", { model, field: HfComments.FIELD, note: text });
-    } catch {
-      answer = { ok: false, error: hfT("networkError") };
+    } catch (error) {
+      answer = { ok: false, error: error.message };
     }
     this.sending.delete(model);
     if (answer && answer.ok && typeof answer.note === "string") {

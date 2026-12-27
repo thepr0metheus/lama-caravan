@@ -10,7 +10,8 @@ nothing left in it is a notice and no request. What came of it is one toast, and
 where something stayed: what went, each path that stayed with its reason under it — by its key in the page's language, by the
 controller's own words where it has none —, and the assemblies stopped for nothing. An assembly is said by the words the page's list
 has for its mark, its name and its machine (#772): the request alone says the marks. One stopped that stays with every file gone is a
-window too (#768). A folder goes with every file in it: those that have rows of their own in the page's list are named (#772). A request the
+window too (#768). A folder goes with every file in it: how many they are is said where the list knows it (#787), and those that have rows of
+their own in the page's list are named (#772). A request the
 controller refused is said by the page, and the list is read again either way; one with no answer may
 have been done, or still go on: a window says so, and the list is read once more when it is closed.
 
@@ -83,7 +84,7 @@ def told(head, lines=(), paths=()):
 GROWN = "Grown/maker/NVFP4"
 TALK, SIGHT, FREE, OWN = "Talk/maker/Q8/talk.gguf", "Talk/maker/Q8/sight.gguf", "Free/maker/Q4/free.gguf", "Old/maker/Q4/old.gguf"
 CHANGED = "The list has changed since this page read it, and nothing was deleted."
-INSIDE = "Files that lie in the folder will be deleted with it"
+INSIDE = "Model files that lie in the folder will be deleted with it"
 OWN_WORDS = "The controller's own launch config names some of these files; those cannot be deleted here."
 ONE = "Delete 1 model file from the disk? This cannot be undone. (4.00 GB)"
 NO_ANSWER = ("The caravan takes longer to delete a large folder than the connection waits. The deletion may have ended or may still be going: this page cannot see which. "
@@ -280,10 +281,40 @@ PINS = [
         {"head": "", "lines": ["Delete 2 model files from the disk? This cannot be undone. (3.00 GB)"], "paths": [GROWN, f"{GROWN}/grown-NVFP4.gguf"]},
         ["Delete 1 model file from the disk? This cannot be undone. (2.00 GB)"], ["Delete 1 model file from the disk? This cannot be undone. (3.00 GB)"],
         f"{INSIDE} (14): " + ", ".join(f"{GROWN}/part-{at}.gguf" for at in range(1, 13)) + ", and ….",
-        {"ru": f"Вместе с папкой удалятся файлы, которые лежат в ней (1): {GROWN}/grown-NVFP4.gguf.",
-         "ar": f"ستُحذف مع المجلد الملفات الموجودة داخله (1): \u2068{GROWN}/grown-NVFP4.gguf\u2069."}]),
+        {"ru": f"Вместе с папкой удалятся файлы моделей, которые лежат в ней (1): {GROWN}/grown-NVFP4.gguf.",
+         "ar": f"ستُحذف مع المجلد ملفات النماذج الموجودة داخله (1): \u2068{GROWN}/grown-NVFP4.gguf\u2069."}]),
      "папка уходит вместе с файлами, у которых в списке страницы своя строка (issue #772): вопрос их называет, путём, и сколько их; больше 12 — названы 12; размер — всей папки; "
      "файл внутри выбран сам — он уже назван, и его байты не считаются дважды; negative: соседняя папка, чьё имя начинается так же, файл без папки и непрочитанный список не добавляют ничего"),
+    ("a_folder_is_called_a_folder_and_says_how_many_files_go_with_it", "",
+     """await (async () => { const folder = (path, gb, files) => ({ ...row(path, gb), kind: "safetensors", ...(files !== undefined && { files }) }), A = "Oak/maker/BF16", B = "Elm/maker/FP8";
+          const asks = async (...picked) => { reset(); return (await deletion(picked, [gone()])).did[0][1].lines; };
+          const one = await asks(folder(A, 5, 14)), single = await asks(folder(A, 5, 1)), empty = await asks(folder(A, 0, 0)), unread = await asks(folder(A, 5)), nobody = await asks(folder(A, 5, null));
+          const two = await asks(folder(A, 5, 14), folder(B, 2, 7)), part = await asks(folder(A, 5, 14), folder(B, 2)), beside = await asks(FREE, SIGHT, folder(A, 5, 14)), silent = await asks(FREE, folder(A, 5));
+          const said = {}; for (const code of ["ru", "de", "es", "zh", "ar"]) { await setLang(code); said[code] = [await asks(folder(A, 5, 14)), await asks(folder(A, 5, 14), folder(B, 2, 7))].flat(); } await setLang("en");
+          reset(); const again = (await deletion([folder(A, 5, 14)], [STALE, gone()], [folder(A, 6, 15)])).did.filter(([what]) => what === "ask").map(([, { head, lines }]) => [head, ...lines]);
+          return { one, single, empty, unread, nobody, two, part, beside, silent, said, again }; })()""",
+     J({"one": ["Delete the folder “Oak/maker/BF16” from the disk? It holds 14 files. This cannot be undone. (5.00 GB)"],
+        "single": ["Delete the folder “Oak/maker/BF16” from the disk? It holds 1 file. This cannot be undone. (5.00 GB)"],
+        "empty": ["Delete the folder “Oak/maker/BF16” from the disk? It holds 0 files. This cannot be undone. (0.00 GB)"],
+        "unread": ["Delete the folder “Oak/maker/BF16” from the disk? This cannot be undone. (5.00 GB)"],
+        "nobody": ["Delete the folder “Oak/maker/BF16” from the disk? This cannot be undone. (5.00 GB)"],
+        "two": ["Delete 2 folders from the disk? This cannot be undone. (7.00 GB)", "The folders hold 21 files."], "part": ["Delete 2 folders from the disk? This cannot be undone. (7.00 GB)"],
+        "beside": ["Delete 2 model files and 1 folder from the disk? This cannot be undone. (10.0 GB)", "The folder holds 14 files.",
+                   "Assemblies that need these files will be deleted too: box:c1. Running ones are stopped first."],
+        "silent": ["Delete 1 model file and 1 folder from the disk? This cannot be undone. (9.00 GB)"],
+        "said": {"ru": ["Удалить папку «Oak/maker/BF16» с диска? В ней 14 файлов. Это необратимо. (5.00 GB)", "Удалить 2 папки с диска? Это необратимо. (7.00 GB)", "В папках 21 файл."],
+                 "de": ["Den Ordner „Oak/maker/BF16“ von der Festplatte löschen? Er enthält 14 Dateien. Dies kann nicht rückgängig gemacht werden. (5.00 GB)",
+                        "2 Ordner von der Festplatte löschen? Dies kann nicht rückgängig gemacht werden. (7.00 GB)", "Die Ordner enthalten 21 Dateien."],
+                 "es": ["¿Eliminar la carpeta «Oak/maker/BF16» del disco? Contiene 14 archivos. Esto no se puede deshacer. (5.00 GB)",
+                        "¿Eliminar 2 carpetas del disco? Esto no se puede deshacer. (7.00 GB)", "Las carpetas contienen 21 archivos."],
+                 "zh": ["从磁盘删除文件夹“Oak/maker/BF16”？其中有 14 个文件。此操作无法撤销。 (5.00 GB)", "从磁盘删除 2 个文件夹？此操作无法撤销。 (7.00 GB)", "这些文件夹中共有 21 个文件。"],
+                 "ar": ["هل تريد حذف المجلد «\u2068Oak/maker/BF16\u2069» من القرص؟ فيه 14 ملفًا. لا يمكن التراجع. (\u20685.00 GB\u2069)",
+                        "هل تريد حذف مجلدين من القرص؟ لا يمكن التراجع. (\u20687.00 GB\u2069)", "في المجلدات 21 ملفًا."]},
+        "again": [["", "Delete the folder “Oak/maker/BF16” from the disk? It holds 14 files. This cannot be undone. (5.00 GB)"],
+                  [CHANGED, "Delete the folder “Oak/maker/BF16” from the disk? It holds 15 files. This cannot be undone. (6.00 GB)"]]}),
+     "папку вопрос называет папкой, по имени, и говорит, сколько в ней файлов (issue #787: «Удалить 1 файл модели» про папку из десятков); файлов ноль — сказан ноль; контроллер числа не сказал — "
+     "вопрос без числа, и ноль вместо него не стоит; несколько папок и папки рядом с файлами — сколько чего и сколько файлов в папках вместе; у одной папки числа нет — нет и суммы; папка стоит не первой; "
+     "список перечитан — число уже новое"),
     ("a_list_that_lost_the_file_is_a_notice", "", "await deletion([FREE], [STALE], [])",
      J({"did": [asked([ONE], [FREE]), *WORK, told(CHANGED)], "sent": [["POST", {"files": [FREE], "withCells": []}]]}),
      "после перечитывания выбранного нет: сообщение «список изменился», второго запроса нет"),

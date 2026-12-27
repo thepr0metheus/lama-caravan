@@ -10,8 +10,7 @@ import { HfTour } from "./hf-tour.js";
 //: The language every page of the app reads and the pickers write.
 export const LANG_KEY = "llamacppAdminLang";
 
-// Mirrors LANGS in i18n-data.js (kept here so the page stays independent of the
-// big dictionary); scripts/check_tour_i18n.py enforces the mirror.
+// Mirrors LANGS in i18n-data.js, so that the page needs no big dictionary; scripts/check_tour_i18n.py enforces the mirror.
 export const HF_LANGS = [
   ["en", "English", "☕"], ["zh", "中文", "🐼"], ["es", "Español", "🥘"], ["de", "Deutsch", "🥨"], ["ru", "Русский", "🪆"], ["ar", "العربية", "🕌"],
 ];
@@ -333,7 +332,8 @@ const HFS = {
     headerMachinesFailed: "Could not read the machines: {error}",
     headerMachineOff: "not answering",
     a11yInterfaceLanguage: "Interface language",
-    networkError: "network error",
+    caravanSilent: "The caravan did not answer",
+    caravanCut: "The answer broke off",
   },
   zh: {
     a11ySearchModels: "搜索 Hugging Face",
@@ -651,7 +651,8 @@ const HFS = {
     headerMachinesFailed: "无法读取机器:{error}",
     headerMachineOff: "无响应",
     a11yInterfaceLanguage: "界面语言",
-    networkError: "网络错误",
+    caravanSilent: "Caravan 没有响应",
+    caravanCut: "响应中断了",
   },
   es: {
     a11ySearchModels: "Buscar en Hugging Face",
@@ -969,7 +970,8 @@ const HFS = {
     headerMachinesFailed: "No se pudieron leer las máquinas: {error}",
     headerMachineOff: "no responde",
     a11yInterfaceLanguage: "Idioma de la interfaz",
-    networkError: "error de red",
+    caravanSilent: "La caravana no respondió",
+    caravanCut: "La respuesta se cortó",
   },
   ar: {
     a11ySearchModels: "البحث في Hugging Face",
@@ -1287,7 +1289,8 @@ const HFS = {
     headerMachinesFailed: "تعذّرت قراءة الأجهزة: {error}",
     headerMachineOff: "لا يستجيب",
     a11yInterfaceLanguage: "لغة الواجهة",
-    networkError: "خطأ في الشبكة",
+    caravanSilent: "لم يُجب Caravan",
+    caravanCut: "انقطع الرد",
   },
   ru: {
     a11ySearchModels: "Поиск по Hugging Face",
@@ -1605,7 +1608,8 @@ const HFS = {
     headerMachinesFailed: "Не удалось прочитать машины: {error}",
     headerMachineOff: "не отвечает",
     a11yInterfaceLanguage: "Язык интерфейса",
-    networkError: "нет связи",
+    caravanSilent: "Караван не ответил",
+    caravanCut: "Ответ оборвался",
   },
   de: {
     a11ySearchModels: "Hugging Face durchsuchen",
@@ -1923,13 +1927,13 @@ const HFS = {
     headerMachinesFailed: "Maschinen konnten nicht gelesen werden: {error}",
     headerMachineOff: "antwortet nicht",
     a11yInterfaceLanguage: "Oberflächensprache",
-    networkError: "Netzwerkfehler",
+    caravanSilent: "Die Karawane hat nicht geantwortet",
+    caravanCut: "Die Antwort ist abgebrochen",
   },
 };
 
-// Reads the table in the language the app is set to. The language is read on
-// every call rather than once: a test switches it between pins, and nothing
-// here may cache a word in the wrong language.
+// Reads the table in the language the app is set to. The language is read on every call rather than once: a test switches it between pins, and nothing here
+// may cache a word in the wrong language.
 export class HfText {
   constructor(storage) {
     this.storage = storage;
@@ -1944,18 +1948,16 @@ export class HfText {
     }
   }
 
-  // A key missing from a language falls back to English, then to the key
-  // itself — the guard keeps both from happening in a shipped build.
-  t(key, vars = {}) {
-    const own = HFS[this.lang];
-    let text = Object.prototype.hasOwnProperty.call(own, key) ? own[key]
-      : (Object.prototype.hasOwnProperty.call(HFS.en, key) ? HFS.en[key] : key);
-    for (const [name, value] of Object.entries(vars)) text = text.split(`{${name}}`).join(String(value));
-    return text;
+  // The words of a key this table has, null for a key of another dictionary. Every language has the same keys: check_i18n_calls.py holds that.
+  own(key, vars = {}) {
+    const words = HFS[this.lang];
+    return Object.hasOwn(words, key) ? Object.entries(vars).reduce((text, [name, value]) => text.split(`{${name}}`).join(String(value)), words[key]) : null;
   }
 
-  // "3mo ago" and friends. A date in the future (clocks disagree) is "today",
-  // not "-2d ago".
+  // A key the table has not is said as it is, and the guard keeps that from a shipped build.
+  t(key, vars) { return this.own(key, vars) ?? key; }
+
+  // "3mo ago" and friends. A date in the future (clocks disagree) is "today", not "-2d ago".
   ago(iso, now = Date.now()) {
     if (!iso) return "";
     const at = new Date(iso).getTime();
@@ -1968,9 +1970,7 @@ export class HfText {
     return this.t("agoYears", { n: Math.floor(days / 365) });
   }
 
-  tour() {
-    return HfTour.of(this.lang);
-  }
+  tour() { return HfTour.of(this.lang); }
 }
 
 export const hfText = new HfText(globalThis.localStorage);

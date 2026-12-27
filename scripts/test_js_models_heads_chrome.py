@@ -27,6 +27,12 @@ mark, word and button stands whole inside its column, and that a row whose thing
 wider than the column goes on inside its mark: the name and the sign after it stand inside the mark's edge, its round corners too, a name that has
 the room stays on one line, and the row is no taller than the mark asks.
 
+On a phone a name has a line of its own (issue #787): beside the two sizes a file of «model / author / quant» kept two letters at 390 px and none at
+340. `PhoneNamesTest` pins, from 320 to 720 px, on the disk's own rows, a file on its way here and one that only a library holds: up to 560 px
+every name of a model, an author, a build and a file is read whole, from there on at least 12 letters of it; the sizes stand in the same columns
+in every row; no button of a row goes over the edge or over the name. The same when the libraries answer after the disk, when nothing of the disk
+is listed, and in the list of one place.
+
 Needs Google Chrome (or Chromium): without one it prints «SKIPPED: Chrome not found» and ends with 0. CI's images have none, so it is not named
 in .github/workflows/ci.yml (scripts/check_ci_coverage.py EXEMPT); AGENTS.md says when to run it.
 
@@ -202,6 +208,96 @@ class MarkedModels(DiskAndLibrary):
         return said
 
 
+class NamedModels(MarkedModels):
+    """The same, a build that is on its way here, and two that only the library holds: one nobody checked, one with a name of 71 letters and nowhere to break it."""
+
+    COMING = "Ling-3.1-flash-1019-GGUF/inclusionAI/UD-Q6_K_XL/ling-3.1-flash-1019-UD-Q6_K_XL.gguf"
+    KEPT = "old/author/Q2_K/unchecked-Q2_K.gguf"
+    LONG = "old/author/Q3_K/" + "a_name_of_one_word_that_goes_on_past_the_edge_of_any_phone_there_is.gguf"
+    #: Every row of the open list: four branches of three levels, and what lies in them.
+    ROWS = 23
+
+    @property
+    def said(self):
+        said = super().said
+        said["/api/hf/download/jobs"]["jobs"] = [{"jobId": "j1", "status": "running", "done": False, "filePaths": [self.COMING], "current_idx": 0, "file_bytes_done": 3 * GIB, "file_bytes_total": 90 * GIB}]
+        said["/api/model-stores/files"]["libraries"][0]["files"] += [{"path": self.KEPT, "size": 9 * GIB, "ageDays": 3, "unchecked": "noheader"}, {"path": self.LONG, "size": 1312 * GIB, "ageDays": 1204}]
+        return said
+
+
+class PhoneNamesTest:
+    """The names of the list and the buttons beside them, in the windows of a phone."""
+
+    WINDOWS = (320, 340, 390, 430, 560, 561, 660, 720)
+    #: Up to this width a name is read whole, and from here on so many letters of it.
+    WHOLE, LETTERS = 560, 12
+
+    NAMED = """(async () => {
+      await new Promise((painted) => requestAnimationFrame(() => setTimeout(painted)));
+      const tree = document.getElementById("mdlTree"), page = document.documentElement;
+      const read = (el, dots) => { const box = el.getBoundingClientRect(), range = document.createRange(), node = el.firstChild;
+        return [...node.data].filter((_, i) => { range.setStart(node, i); range.setEnd(node, i + 1); const at = range.getBoundingClientRect(); return at.right <= box.right - dots + .6 && at.bottom <= box.bottom + 1.5; }).length; };
+      return { over: page.scrollWidth - innerWidth, one: tree.classList.contains("one"), rows: [...tree.querySelectorAll(".mdl-row:not(.mdl-head)")].filter((row) => row.checkVisibility()).map((row) => {
+        const name = row.querySelector(".mdl-name, .mdl-c-name code"), cell = name.closest(".mdl-c-name").getBoundingClientRect(), edge = tree.getBoundingClientRect(), cut = name.scrollWidth > name.clientWidth + 1;
+        const parts = [...name.closest(".mdl-c-name").children].filter((part) => part.getBoundingClientRect().width), boxes = parts.map((part) => part.getBoundingClientRect());
+        const all = [...parts, ...row.querySelectorAll(".mdl-c-size, .mdl-c-go > *")], at = all.map((part) => part.getBoundingClientRect());
+        const says = (part) => part.dataset.t || part.className || part.tagName;
+        return { name: name.textContent, read: read(name, cut ? 12 : 0), title: name.title,
+                 out: all.filter((part, i) => at[i].left < edge.left - .6 || at[i].right > edge.right + .6 || (parts.includes(part) && (at[i].left < cell.left - .6 || at[i].right > cell.right + .6))).map(says),
+                 over: all.flatMap((part, i) => all.slice(i + 1).filter((_, k) => { const b = at[i + 1 + k]; return at[i].left < b.right - .6 && at[i].right > b.left + .6 && at[i].top < b.bottom - .6 && at[i].bottom > b.top + .6; }).map((other) => `${says(part)} and ${says(other)}`)),
+                 sizes: [...row.querySelectorAll(".mdl-c-size")].map((size) => Math.round(size.getBoundingClientRect().right - edge.left)) }; }) };
+    })()"""
+
+    def __init__(self, page):
+        self.page = page
+        self.problems = []
+
+    def run(self):
+        for language in LANGUAGES:
+            self.page.window(self.WINDOWS[0])
+            self.page.open(language)
+            for view in ("all", "local") if language == "ru" else ("all",):
+                self.page.chrome.eval(f"document.querySelector('.mdl-place[data-scope={view}]').click(); for (const branch of document.querySelectorAll('#mdlTree details')) branch.open = true")
+                self.look(f"{language}, {view}", NamedModels.ROWS if view == "all" else None)
+        self.late()
+        return self.problems
+
+    def look(self, where, rows=None):
+        for window in self.WINDOWS:
+            self.page.window(window)
+            self.weigh(f"{where}, window {window} px", window, self.page.chrome.eval(self.NAMED), rows)
+
+    def weigh(self, where, window, laid, rows):
+        assert laid["rows"] and (rows is None or len(laid["rows"]) == rows), (where, len(laid["rows"]), [row["name"] for row in laid["rows"]])
+        if laid["over"] > 0:
+            self.problems.append(f"{where}: the page is {laid['over']} px wider than its window")
+        columns = laid["rows"][0]["sizes"]
+        for row in laid["rows"]:
+            least = len(row["name"]) if window <= self.WHOLE else min(len(row["name"]), self.LETTERS)
+            if row["read"] < least:
+                self.problems.append(f"{where}: {row['read']} letters of «{row['name']}» are read, of {least}")
+            self.problems += [f"{where}: {what} of «{row['name']}» goes over the edge" for what in row["out"]]
+            self.problems += [f"{where}: {what} of «{row['name']}» stand on each other" for what in row["over"]]
+            if row["sizes"] != columns:
+                self.problems.append(f"{where}: the sizes of «{row['name']}» end at {row['sizes']}, those of the first row at {columns}")
+
+    def late(self):
+        """The libraries answer after the disk, then a disk has nothing on it: the open list is written anew, with a column of sizes that was not there."""
+        said = self.page.controller.said
+        library, disk = said["/api/model-stores/files"], said["/api/models/unused"]
+        said["/api/model-stores/files"] = {"ok": True, "libraries": [{**library["libraries"][0], "files": []}]}
+        self.page.window(390)
+        self.page.open("ru")
+        for language, answers, rows in (("ru", {}, 16), ("en", {"/api/model-stores/files": library}, NamedModels.ROWS), ("de", {"/api/models/unused": {**disk, "files": [], "unusedCount": 0, "unusedGb": 0}}, 13)):
+            said.update(answers)
+            if answers:  # a page whose language is changed asks for its list again
+                self.page.chrome.eval(f"document.getElementById('langTrigger').click(); document.querySelector('#langMenu [data-lang={language}]').click()")
+            self.page.wait(f"[...document.querySelectorAll('#mdlTree .mdl-row:not(.mdl-head)')].length === {rows}")
+            self.page.chrome.eval("for (const branch of document.querySelectorAll('#mdlTree details')) branch.open = true")
+            self.look(f"{len(answers) and next(iter(answers)) or 'no library yet'}, {language}", rows)
+        said["/api/models/unused"] = disk
+
+
 class StatusColumnTest:
     """What the column «Status» holds, whole at every width: the page is the real one, the boxes are the browser's."""
 
@@ -276,21 +372,24 @@ def main():
     if not binary:
         print("SKIPPED: Chrome not found")
         return 0
-    controller, marked = PageController("models", DiskAndLibrary().said), PageController("models", MarkedModels().said)
+    controller, marked, named = (PageController("models", world().said) for world in (DiskAndLibrary, MarkedModels, NamedModels))
     chrome = Chrome(binary)
     try:
         problems = ModelHeadsTest(PageInChrome(chrome, controller, "!!document.querySelector('#mdlTree .mdl-head') && !!document.querySelector('.mdl-place[data-scope=local]')")).run()
         problems += StatusColumnTest(PageInChrome(chrome, marked, "document.querySelectorAll('#mdlTree .fit-chip').length > 4 && !!document.querySelector('#mdlTree .mdl-mini.prev')")).run()
+        problems += PhoneNamesTest(PageInChrome(chrome, named, "document.querySelectorAll('#mdlTree .fit-chip').length > 4 && !!document.querySelector('#mdlTree .mdl-file-incoming')")).run()
     finally:
         chrome.close()
         controller.shutdown()
         marked.shutdown()
+        named.shutdown()
     if problems:
         print(f"models heads in Chrome: FAILED ({len(problems)})", *problems, sep="\n  - ")
         return 1
     windows = ModelHeadsTest.WINDOWS
     print(f"models heads in Chrome OK: every head is whole in its column in {len(LANGUAGES)} languages, with one size and with two, at {len(windows) - 1} widths of the window from {windows[1]} to {windows[-1]} px; "
-          f"under «Status» every mark, word and button is whole at {len(StatusColumnTest.WINDOWS)} widths from {StatusColumnTest.WINDOWS[0]} px")
+          f"under «Status» every mark, word and button is whole at {len(StatusColumnTest.WINDOWS)} widths from {StatusColumnTest.WINDOWS[0]} px; "
+          f"on a phone every name is read, whole up to {PhoneNamesTest.WHOLE} px")
     return 0
 
 

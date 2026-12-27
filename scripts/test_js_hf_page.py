@@ -42,7 +42,8 @@ every copy of the files it was pressed for, and sends one request to the door
 test_js_model_deletion.py): what is pinned here is what the page gives it, its
 copies and its window. "Fetch new" asks the staged question
 (size from the repository's facts), posts the staged download under the watcher
-report's key and lets the dock adopt the job (issue #266). The token: popover, change after a
+report's key (issue #266) and puts the job into the dock by the ID of the answer; the page
+holds the button busy meanwhile, whatever draws it (issue #787). The token: popover, change after a
 question, save trimmed, Escape and Enter in the field, closing from outside
 but not from inside or the dialog, clear after a question. The disk badge by
 free space, hidden when unknown. The header: version, user chip and menu,
@@ -143,6 +144,7 @@ const matches = (node, sel) => {
   if (attr) { const key = camel(attr[1]); return Object.prototype.hasOwnProperty.call(node.dataset || {}, key) && (attr[2] === undefined || node.dataset[key] === attr[2]); }
   if (sel.startsWith("#")) return node.id === sel.slice(1);
   if (sel.startsWith(".")) return String(node.className || "").split(/\s+/).includes(sel.slice(1));
+  if (sel === "dialog") return node.tagName === "DIALOG"; // question-keys.js asks which window a key went down in (#787)
   throw new Error(`selector the fake document does not know: ${sel}`);
 };
 const classes = () => { const s = new Set(); return { add: (...c) => c.forEach((x) => s.add(x)), remove: (...c) => c.forEach((x) => s.delete(x)), contains: (c) => s.has(c),
@@ -158,7 +160,8 @@ const mkEl = (id = "") => ({ id, className: "", dataset: {}, style: {}, attrs: {
   querySelector(sel) { const kid = (this.kids[sel] ||= mkEl()); kid.parent = this; return kid; },
   closest(sel) { for (let x = this; x; x = x.parent) if (matches(x, sel)) return x; return null; },
   appendChild(child) { child.parent = this; this.appended.push(child); if (child.id) doc.els[child.id] ||= child; return child; },
-  remove() { this.removed = true; } });
+  // What goes away has the keyboard no more, as in a browser.
+  remove() { this.removed = true; if (this.contains(doc.activeElement)) doc.activeElement = doc.body; } });
 const node = (parent, data = {}) => { const n = mkEl(); n.parent = parent; n.dataset = { ...data }; return n; };
 const IDS = ["hfSearchForm", "hfSearchInput", "hfLimitSelect", "hfSearchBtn", "hfFilters", "hfSizeChips", "hfCapChips", "hfMaskInput", "hfSortSelect", "hfSortDir", "hfLoad", "hfLoadText", "hfLoadFill",
   "hfToken", "hfTokenBtn", "hfTokenStatus", "hfTokenPop", "hfTokenText", "hfTokenInput", "hfTokenSaveBtn", "hfTokenEditBtn", "hfTokenClearBtn", "hfSiteLink", "hfTabs", "hfTabResults", "hfTabFavs",
@@ -196,6 +199,8 @@ const results = (html) => [...html.matchAll(/data-t="hf-result" data-t-id="([^"]
 const pressed = (html, id) => (html.match(new RegExp(`data-t-id="${id}" aria-pressed="(true|false)"`)) || [])[1];
 // The bins of the repository's rows as the markup draws them, in their order: "busy" is off and with the mark of work, "free" neither.
 const bins = (html) => [...html.matchAll(/<button type="button" class="([^"]*)" data-act="delete"[^>]*?(disabled)?>/g)].map(([, cls, off]) => (cls.includes("btn-busy") && off ? "busy" : cls.includes("btn-busy") || off ? "half" : "free"));
+// The «fetch new» buttons of the repository's rows as the markup draws them: the first path of each → its word, with «(off)» for a shut one.
+const fetchButtons = () => Object.fromEntries([...page.el.repo.innerHTML.matchAll(/<button[^>]*data-act="fetch-new"[^>]*data-t-id="([^"]*)"[^>]*?( disabled)?>([^<]*)<\/button>/g)].map((m) => [m[1], m[3] + (m[2] ? " (off)" : "")]));
 const runTimers = async () => { const due = timers.splice(0); for (const t of due) await t.fn(); await settle(); };
 globalThis.setInterval = (fn, ms) => { intervals.push([ms, fn]); return intervals.length; };
 const DEFAULTS = () => ({ "/api/hf/token": { ok: true, set: false }, "/api/hf/favorites": { ok: true, favorites: [] }, "/api/hf/download/jobs": { ok: true, jobs: [] },
@@ -224,7 +229,8 @@ const reset = () => { localStorage.clear(); globalThis.__fetchCalls.length = 0; 
   doc.els.headerPages.querySelectorAll = (sel) => (sel === ".topbar-page" ? icons : []);
   const words = BAR_WORDS.map(({ key, said }) => { const el = (doc.els[`word:${key}`] = mkEl()); el.dataset.i18n = key; el.textContent = said; return el; });
   const keyed = [...icons.map((icon) => icon.kids[".topbar-page-label"]).filter((tag) => tag.dataset.i18n), ...words];
-  doc.querySelectorAll = (sel) => { if (sel !== ".topbar [data-i18n]:not(#obBtnLabel)") throw new Error(`selector the fake document does not know: ${sel}`); return keyed; };
+  doc.querySelectorAll = (sel) => { if (sel === ".hf-confirm-overlay") return doc.body.appended.filter((el) => el.className === "hf-confirm-overlay" && !el.removed);
+    if (sel !== ".topbar [data-i18n]:not(#obBtnLabel)") throw new Error(`selector the fake document does not know: ${sel}`); return keyed; };
   page = new P.HfPage(doc, { storage: localStorage, later: (fn, ms) => timers.push({ fn, ms }), now: () => 1000, location: { search: "" } });
   page.bench.wait = async () => {};
   page.dialog = { confirm: async (...a) => { asked.push(a); return answers.length ? answers.shift() : false; } }; };
@@ -275,7 +281,7 @@ PINS = [
     ("dialog_answers_no_unless_ok", "",
      r"""await (async () => { const D = new HfDialog(doc); const last = () => doc.body.appended[doc.body.appended.length - 1];
         const answer = (p) => Promise.race([p, new Promise((r) => setImmediate(() => r("pending")))]);
-        const keyCount = () => (doc.listeners["keydown:capture"] || []).length;
+        const heard = () => doc.listeners["keydown:capture"] || [], always = heard().length, keyCount = () => heard().length - always;
         const hands = (o) => [o.kids[".hf-confirm-cancel"].focused, o.kids[".hf-confirm-ok"].focused];
         const p1 = D.confirm("Delete <b>?", "a\nb", "Delete", true); const o1 = last();
         const first = [o1.className, o1.attrs["data-t"], o1.innerHTML, hands(o1), keyCount()];
@@ -285,7 +291,7 @@ PINS = [
         o2.kids[".hf-confirm-ok"].listeners.click[0](); const ok = await answer(p2);
         const p3 = D.confirm("Sure?"); const o3 = last(); const defaults = o3.innerHTML.includes('<button type="button" class="hf-confirm-ok danger" data-t="hf-confirm-ok">Delete</button>');
         o3.listeners.click[0]({ target: o3.kids[".hf-confirm-ok"] }); const insideStays = o3.removed; o3.listeners.click[0]({ target: o3 }); const outside = [await answer(p3), o3.removed];
-        const p4 = D.confirm("Esc?"); const o4 = last(); const onKey = doc.listeners["keydown:capture"][0];
+        const p4 = D.confirm("Esc?"); const o4 = last(); const onKey = heard().at(-1);
         const enter = { key: "Enter", stopped: false, stopPropagation() { this.stopped = true; } }; onKey(enter); const enterStays = [o4.removed, enter.stopped];
         const esc = { key: "Escape", stopped: false, stopPropagation() { this.stopped = true; } }; onKey(esc);
         return [first, cancel, plain, ok, defaults, insideStays, outside, enterStays, [await answer(p4), esc.stopped, o4.removed, keyCount()]]; })()""",
@@ -453,7 +459,7 @@ PINS = [
         const submit = await fire(e.searchForm, "submit");
         return [blank, during, found, refused, bare, thrown, slashTwo, e.list.innerHTML, submit.prevented]; })()""",
      J([0, [True, "results", '<div class="hfp-empty">Searching…</div>'], [False, [Q, G, M], None], ['<div class="hfp-error">rate limited</div>', 0],
-        '<div class="hfp-error">Error</div>', ['<div class="hfp-error">offline</div>', False], [None, 2], '<div class="hfp-empty">No results</div>', True]),
+        '<div class="hfp-error">Error</div>', ['<div class="hfp-error">The caravan did not answer</div>', False], [None, 2], '<div class="hfp-empty">No results</div>', True]),
      "поиск: пустые слова — без запроса; во время — «Searching…», кнопка выключена, вкладка «результаты»; слова обрезаны, лимит из списка; результаты по загрузкам; отказ, пустой отказ и сеть — в списке; несколько по author/repo — не открывает; ничего — «No results»; отправка формы не перезагружает страницу"),
 
     ("wildcard_search_is_a_list_not_an_opened_repository", "",
@@ -613,8 +619,8 @@ PINS = [
         await fire(node(e.list, {}), "click");
         return [first, calls(), page.catalog.favoriteIds, doc.els.hfToast.textContent, doc.els.hfToast.classList.contains("show"), page.activeId]; })()""",
      J([[[["POST", "/api/hf/favorites", {"favorites": [{"id": Q, "downloads": 250000, "likes": 420, "createdAt": "2026-05-01T00:00:00.000Z", "tags": ["gguf"]}]}]], [Q], None, True, "⟦favorite⟧ Favorites <em>1</em>", True],
-        [["POST", "/api/hf/favorites", {"favorites": []}]], [Q], "network error", True, None]),
-     "звезда в строке: избранное уходит на сервер целиком (новое первым), строку не выбирает; сбой сохранения — тост «network error», звезда горит, как было до нажатия; клик по списку мимо строки — ничего"),
+        [["POST", "/api/hf/favorites", {"favorites": []}]], [Q], "The caravan did not answer", True, None]),
+     "звезда в строке: избранное уходит на сервер целиком (новое первым), строку не выбирает; сбой сохранения — тост «Караван не ответил» (#787, раньше — «нет связи» о любом сбое), звезда горит, как было до нажатия; клик по списку мимо строки — ничего"),
 
     # The page has a message of its own, and the same rule of how long it stays as every other (`heldMs`, #769).
     ("a_refusal_is_held_until_it_is_read", "",
@@ -654,7 +660,7 @@ PINS = [
         const gated = [e.repo.innerHTML.includes('<div class="hfp-error">gated</div>'), page.catalog.repo(M).tree === undefined];
         globalThis.__fetchCalls.length = 0; replies[FILES_URL(M)] = FILES(); await page.select(M); await settle();
         const retried = [calls().map(([, p]) => p).sort(), page.stateFor(M).error, e.repo.innerHTML.includes("hfp-error")];
-        throws[FILES_URL(Q)] = "offline"; await page.select(Q); await settle(); const thrown = e.repo.innerHTML.includes('<div class="hfp-error">offline</div>');
+        throws[FILES_URL(Q)] = "offline"; await page.select(Q); await settle(); const thrown = e.repo.innerHTML.includes('<div class="hfp-error">The caravan did not answer</div>');
         const keys = [];
         for (const [target, key] of [[node(e.list, { repo: G }), "Enter"], [node(node(e.list, { repo: M }), { act: "star" }), "Enter"], [node(e.list, { repo: Q }), "a"], [node(e.list, { repo: M }), " "]]) {
           const ev = await fire(target, "keydown", { key }); keys.push([page.activeId, ev.prevented]); }
@@ -853,17 +859,37 @@ PINS = [
 
     ("a_refusal_any_change_may_meet_is_said_in_the_page_s_words", "",
      r"""await (async () => { const { sayRefusals } = await import(pathToFileURL(process.env.JS_ROOT + "/utils.js").href);
-        sayRefusals((said) => (said.key === "settingsUnread" ? `words of ${said.params.file}` : ""));
+        const own = sayRefusals((said) => (said.key === "settingsUnread" ? `words of ${said.params.file}` : ""));
         await boot({}); const said = [];
         for (const reply of [{ __status: 409, ok: false, error: "the caravan did not read", key: "settingsUnread", params: { file: "admin.json" } }, { __status: 409, ok: false, error: "busy" }]) {
           replies["/api/hf/verify"] = reply; await page.verify(G); await settle(); said.push(doc.els.hfToast.textContent); }
-        sayRefusals(null); return said; })()""",
+        sayRefusals(own); return said; })()""",
      J(["words of admin.json", "busy"]),
      "Н103: страница /hf спрашивает сама, мимо api(), и отказ непрочитанных настроек говорит теми же словами языка; negative: прочий отказ — фразой контроллера"),
 
+    ("silence_and_a_broken_answer_are_said_in_the_page_s_language", "",
+     r"""await (async () => { const real = globalThis.fetch, out = {}; await boot(); const e = page.el;
+        const answer = (body) => ({ ok: true, status: 200, statusText: "", text: async () => { if (body instanceof Error) throw body; return body; } });
+        const ways = [async () => { throw new TypeError("Failed to fetch"); }, async () => ({ ...answer("<html>Bad Gateway</html>"), ok: false, status: 502 }), async () => answer(new TypeError("network error")), async () => answer('{"ok": true, "repos": [')];
+        const word = (html) => (html.match(/<div class="hfp-error">([^<]*)<\/div>/) || [])[1] ?? null, toast = async (act) => { if (doc.els.hfToast) doc.els.hfToast.textContent = ""; await act(); await settle(); return doc.els.hfToast?.textContent || ""; };
+        try {
+          for (const lang of ["ru", "en", "de", "es", "zh", "ar"]) { localStorage.setItem("llamacppAdminLang", lang); const said = [];
+            for (const way of ways) { globalThis.fetch = way; e.searchInput.value = "z"; await page.search(); await settle(); const list = word(e.list.innerHTML);
+              page.catalog.setResults(REPOS()); page.stateFor(Q).error = ""; await page.select(Q); await settle(); const repo = word(e.repo.innerHTML);
+              said.push(list === repo ? list : [list, repo]); }
+            e.tokenInput.value = "typed"; said.push(await toast(() => page.saveToken())); out[lang] = said; }
+          return out;
+        } finally { globalThis.fetch = real; } })()""",
+     J({lang: [silent, f"{silent} (502)", cut, cut, cut] for lang, silent, cut in (
+         ("ru", "Караван не ответил", "Ответ оборвался"), ("en", "The caravan did not answer", "The answer broke off"),
+         ("de", "Die Karawane hat nicht geantwortet", "Die Antwort ist abgebrochen"), ("es", "La caravana no respondió", "La respuesta se cortó"),
+         ("zh", "Caravan 没有响应", "响应中断了"), ("ar", "لم يُجب Caravan", "انقطع الرد"))}),
+     "#787: Караван не ответил, вместо него ответил шлюз или ответ оборвался — поиск, список файлов и токен говорят это на языке страницы, хотя общего словаря у /hf сначала нет; раньше там стояли «Failed to fetch», "
+     "«network error» и «Unexpected token '<'» браузера"),
+
     ("a_star_the_controller_did_not_keep_goes_back", "",
      r"""await (async () => { const { sayRefusals } = await import(pathToFileURL(process.env.JS_ROOT + "/utils.js").href);
-        sayRefusals((said) => (said.key === "settingsUnread" ? `words of ${said.params.file}` : ""));
+        const own = sayRefusals((said) => (said.key === "settingsUnread" ? `words of ${said.params.file}` : ""));
         const unread = { __status: 409, error: "the caravan did not read", key: "settingsUnread", params: { file: "admin.json" } };
         const stars = [{ id: "a/first" }, { id: G }, { id: "z/last" }], out = [];
         const star = (id) => fire(node(node(page.el.list, { repo: id }), { act: "star" }), "click");
@@ -877,7 +903,7 @@ PINS = [
         for (const [id, reply] of [[G, { ok: true }], ["a/first", unread]]) {
           const open = gate("/api/hf/favorites"); await star(id); gates.delete("/api/hf/favorites"); replies["/api/hf/favorites"] = reply; await star(Q); await settle();
           replies["/api/hf/favorites"] = unread; open(); await settle(); out.push([page.catalog.favoriteIds, lit(Q), said()]); }
-        sayRefusals(null); return out; })()""",
+        sayRefusals(own); return out; })()""",
      J([[["a/first", G, "z/last"], False, "words of admin.json"], [["a/first", G, "z/last"], True, "words of admin.json"],
         [["a/first", G, "z/last"], False, "read-only account"], [["a/first", G, "z/last"], True, "read-only account"],
         [[Q, "a/first", "z/last"], True, "words of admin.json"], [[Q, "a/first", "z/last"], True, "words of admin.json"]]),
@@ -886,7 +912,7 @@ PINS = [
 
     ("a_token_the_controller_refused_stays_where_it_was", "",
      r"""await (async () => { const { sayRefusals } = await import(pathToFileURL(process.env.JS_ROOT + "/utils.js").href);
-        sayRefusals((said) => (said.key === "settingsUnread" ? `words of ${said.params.file}` : ""));
+        const own = sayRefusals((said) => (said.key === "settingsUnread" ? `words of ${said.params.file}` : ""));
         const unread = { __status: 409, error: "the caravan did not read", key: "settingsUnread", params: { file: "admin.json" } };
         await boot({ "/api/hf/token": { ok: true, set: true, masked: "the old one" } }); const e = page.el;
         const look = () => [(e.tokenStatus.innerHTML || e.tokenStatus.textContent), e.tokenText.textContent, page.tokenEditing, e.tokenInput.value, doc.els.hfToast?.textContent || ""];
@@ -896,7 +922,7 @@ PINS = [
         // The list of the settings in memory is empty meanwhile: read again, it would say that there is no token.
         replies["/api/hf/token"] = () => (globalThis.__fetchCalls.at(-1).method === "POST" ? unread : { ok: true, set: false });
         doc.els.hfToast.textContent = ""; answers = [true]; await fire(e.tokenClear, "click"); await settle(); const refusedClear = look();
-        sayRefusals(null); return { refusedSave, saved, refusedClear }; })()""",
+        sayRefusals(own); return { refusedSave, saved, refusedClear }; })()""",
      J({"refusedSave": ["⟦active⟧ set", "Set: the old one", True, " typed ", "words of admin.json"], "saved": ["⟦active⟧ set", "Set: the new one", False, "", "words of admin.json"],
         "refusedClear": ["⟦active⟧ set", "Set: the new one", False, "", "words of admin.json"]}),
      "Н103: Караван не взял токен — введённое остаётся в поле, правка открыта, сказаны слова отказа; принял — поле чистое. Не убрал токен — слова отказа, "
@@ -917,7 +943,7 @@ PINS = [
         return [running, done, failedJob, gone, toasts]; })()""",
      J([[[["POST", "/api/hf/verify", {"repo": G}], ["GET", "/api/hf/verify?job=v1", None]], {"running": True, "pct": 25}, {"g-Q8_0.gguf": {"state": "running"}}, [10000, 700], True],
         [None, {"g-Q8_0.gguf": {"state": "ok"}}, 1, ""], "hash mismatch", None,
-        [["busy", None], ["Verification could not start", None], ["network error", None]]]),
+        [["busy", None], ["Verification could not start", None], ["The caravan did not answer", None]]]),
      "проверка sha256: запуск, опрос раз в 700 мс с долей по байтам (рядом с ним — вечный таймер сверки списка заданий с сервером, 10000 мс: он остаётся и после прохода), кнопка выключена; итог — по файлам без тоста; ошибка задания — тост; задание пропало — проверка снята; отказ запуска — тост с причиной, без причины и при сбое сети — свой"),
 
     ("verify_keeps_the_checkpoint_section", "",
@@ -974,30 +1000,39 @@ PINS = [
     ("the_bin_of_a_folder_deletes_the_folder", "",
      r"""await (async () => { const ID = "acme/tiny-build", FOLDER = "tiny-build/acme/compact", GC = "/api/models/gc";
         const table = [{ runner: "strata", word: "compact", folder: FOLDER, format: null, files: [{ path: "compact.strata", name: "compact.strata", size: 3 * GB }], totalSize: 3 * GB }];
-        const disk = (...folders) => ({ ok: true, localNames: [], localFiles: {}, checkpointFolders: [], folders, assemblies: { "box:c1": "day (Studio)" } });
-        const there = { path: FOLDER, kind: "table", sizeBytes: 3 * GB, referencedBy: ["box:c1"], readBy: [] };
-        await boot({ [FILES_URL(ID)]: { ok: true, files: [], table }, [LOCAL_URL(ID)]: () => disk(...(calls().some((c) => c[1] === GC) ? [] : [there])) }); const e = page.el;
+        const there = { path: FOLDER, kind: "table", sizeBytes: 3 * GB, files: 14, referencedBy: ["box:c1"], readBy: [] }; let folders = [there];
+        const disk = () => ({ ok: true, localNames: [], localFiles: {}, checkpointFolders: [], folders, assemblies: { "box:c1": "day (Studio)" } });
+        await boot({ [FILES_URL(ID)]: { ok: true, files: [], table }, [LOCAL_URL(ID)]: disk }); const e = page.el;
         page.catalog.setResults([{ id: ID }]); await page.select(ID); await settle();
         const drawn = () => [...e.repo.innerHTML.matchAll(/data-act="delete" data-names="([^"]*)"/g)].map((m) => JSON.parse(m[1].replaceAll("&quot;", '"')));
-        const before = drawn(); replies[GC] = { ok: true, deleted: [FOLDER], freedGb: 3, kept: [], cells: [{ hostId: "box", cellId: "c1" }], stopped: [], strata: [] };
-        asked = []; answers = [true]; globalThis.__fetchCalls.length = 0; await fire(node(e.repo, { act: "delete", names: JSON.stringify([FOLDER]) }), "click"); await settle();
-        return [before, asked.map((q) => [q[0], q[1], q[4].lines]), calls().filter((c) => c[1] === GC), drawn()]; })()""",
-     J([[["tiny-build/acme/compact"]], [["Delete 1 model file from the disk? This cannot be undone. (3.00 GB)", "tiny-build/acme/compact", [f"{NAMED} day (Studio)."]]],
-        [["POST", "/api/models/gc", {"files": ["tiny-build/acme/compact"], "withCells": ["box:c1"]}]], []]),
-     "корзина папки (issue #772): один вопрос с путём папки и сборкой, которая её читает, по имени, а не по отметке «машина:номер»; «да» — один запрос на удаление этой папки той же дверью, что и файлы; папки нет — корзины нет"),
+        const press = async (pressed, said) => { asked = []; answers = pressed; replies[GC] = said; globalThis.__fetchCalls.length = 0; await fire(node(e.repo, { act: "delete", names: JSON.stringify([FOLDER]) }), "click"); await settle();
+          return [asked.map((q) => [q[0], q[1], q[4].lines]), calls().filter((c) => c[1] === GC)]; };
+        const before = drawn(), [again] = await press([true, false], () => { folders = [{ ...there, files: 15 }]; return { __status: 409, error: "the assemblies changed", stale: true }; });
+        const went = await press([true], () => { folders = []; return { ok: true, deleted: [FOLDER], freedGb: 3, kept: [], cells: [{ hostId: "box", cellId: "c1" }], stopped: [], strata: [] }; });
+        return [before, again, went, drawn()]; })()""",
+     J([[["tiny-build/acme/compact"]],
+        [["Delete the folder “tiny-build/acme/compact” from the disk? It holds 14 files. This cannot be undone. (3.00 GB)", "", [f"{NAMED} day (Studio)."]],
+         [CHANGED, "", ["Delete the folder “tiny-build/acme/compact” from the disk? It holds 15 files. This cannot be undone. (3.00 GB)", f"{NAMED} day (Studio)."]]],
+        [[["Delete the folder “tiny-build/acme/compact” from the disk? It holds 15 files. This cannot be undone. (3.00 GB)", "", [f"{NAMED} day (Studio)."]]],
+         [["POST", "/api/models/gc", {"files": ["tiny-build/acme/compact"], "withCells": ["box:c1"]}]]], []]),
+     "корзина папки (issue #772): один вопрос с папкой и сборкой, которая её читает, по имени, а не по отметке «машина:номер»; «да» — один запрос на удаление этой папки той же дверью, что и файлы; папки нет — корзины нет; "
+     "вопрос называет папку папкой и говорит, сколько в ней файлов (#787: «Удалить 1 файл модели»), её путь в окне стоит один раз — и тогда, когда список изменился и о папке спросили снова"),
     ("the_bin_of_a_folder_names_the_files_that_lie_in_it", "",
      r"""await (async () => { const ID = "acme/birch", FOLDER = "birch/acme/BF16", GGUF = "birch-BF16.gguf";
         const listing = { ok: true, files: [{ path: GGUF, name: GGUF, kind: "model", quant: "BF16", size: 2 * GB, oid: "" }],
           safetensors: { format: "BF16", files: [{ path: "model.safetensors", name: "model.safetensors", size: 3 * GB }], totalSize: 3 * GB } };
         const copy = { path: `${FOLDER}/${GGUF}`, sizeBytes: 2 * GB, size: 2 * GB, mtime: 1, sha256: null, referencedBy: [], readBy: [] };
         const disk = { ok: true, localNames: [GGUF], localFiles: { [GGUF]: { size: 2 * GB, mtime: 1, path: `/m/${FOLDER}/${GGUF}`, copies: [copy] } }, checkpointFolders: ["BF16"],
-          folders: [{ path: FOLDER, kind: "safetensors", sizeBytes: 5 * GB, referencedBy: [], readBy: [] }], assemblies: {} };
+          folders: [{ path: FOLDER, kind: "safetensors", sizeBytes: 5 * GB, files: 3, referencedBy: [], readBy: [] }], assemblies: {} };
         await boot({ [FILES_URL(ID)]: listing, [LOCAL_URL(ID)]: disk }); const e = page.el; page.catalog.setResults([{ id: ID }]); await page.select(ID); await settle();
         const press = async (names) => { asked = []; answers = [false]; await fire(node(e.repo, { act: "delete", names: JSON.stringify(names) }), "click"); await settle(); return asked.map((q) => [q[0], q[1], q[4].lines]); };
-        return [await press([FOLDER]), await press([GGUF])]; })()""",
-     J([[["Delete 1 model file from the disk? This cannot be undone. (5.00 GB)", "birch/acme/BF16", ["Files that lie in the folder will be deleted with it (1): birch/acme/BF16/birch-BF16.gguf."]]],
-        [["Delete 1 model file from the disk? This cannot be undone. (2.00 GB)", "birch/acme/BF16/birch-BF16.gguf", []]]]),
-     "корзина папки, в которой лежит и файл со своей строкой (issue #772): вопрос называет этот файл и вес всей папки; negative: корзина самого файла спрашивает только о нём"),
+        const said = [await press([FOLDER]), await press([GGUF])]; copy.referencedBy = ["legacy"]; return [...said, await press([GGUF])]; })()""",
+     J([[["Delete the folder “birch/acme/BF16” from the disk? It holds 3 files. This cannot be undone. (5.00 GB)", "",
+          ["Model files that lie in the folder will be deleted with it (1): birch/acme/BF16/birch-BF16.gguf."]]],
+        [["Delete 1 model file from the disk? This cannot be undone. (2.00 GB)", "birch/acme/BF16/birch-BF16.gguf", []]],
+        [["The controller's own launch config names some of these files; those cannot be deleted here.", "birch/acme/BF16/birch-BF16.gguf", []]]]),
+     "корзина папки, в которой лежит и файл со своей строкой (issue #772): вопрос называет этот файл и вес всей папки; negative: корзина самого файла спрашивает только о нём; "
+     "файл собственной настройки контроллера — сообщение с его путём"),
     ("the_bin_of_a_folder_names_a_file_hugging_face_does_not_show", "",
      r"""await (async () => { const ID = "acme/cedar", FOLDER = "cedar/acme/BF16", OWN = "cedar-own-BF16.gguf";
         const listing = { ok: true, files: [], safetensors: { format: "BF16", files: [{ path: "model.safetensors", name: "model.safetensors", size: 3 * GB }], totalSize: 3 * GB } };
@@ -1007,8 +1042,10 @@ PINS = [
         await boot({ [FILES_URL(ID)]: listing, [LOCAL_URL(ID)]: disk }); const e = page.el; page.catalog.setResults([{ id: ID }]); await page.select(ID); await settle();
         asked = []; answers = [false]; await fire(node(e.repo, { act: "delete", names: JSON.stringify([FOLDER]) }), "click"); await settle();
         return [e.repo.innerHTML.includes(OWN), asked.map((q) => [q[0], q[1], q[4].lines])]; })()""",
-     J([False, [["Delete 1 model file from the disk? This cannot be undone. (5.00 GB)", "cedar/acme/BF16", ["Files that lie in the folder will be deleted with it (1): cedar/acme/BF16/cedar-own-BF16.gguf."]]]]),
-     "чекпойнт и свой GGUF в одной папке (issue #772): Hugging Face этого GGUF не показывает, строки у него на странице нет, а вопрос корзины папки его называет: заново его не скачать"),
+     J([False, [["Delete the folder “cedar/acme/BF16” from the disk? This cannot be undone. (5.00 GB)", "",
+                 ["Model files that lie in the folder will be deleted with it (1): cedar/acme/BF16/cedar-own-BF16.gguf."]]]]),
+     "чекпойнт и свой GGUF в одной папке (issue #772): Hugging Face этого GGUF не показывает, строки у него на странице нет, а вопрос корзины папки его называет: заново его не скачать; "
+     "сколько в папке файлов, контроллер не сказал — вопрос без числа (#787)"),
     ("a_folder_a_download_writes_into_is_not_deleted", "",
      r"""await (async () => { const ID = "acme/tiny-build", FOLDER = "tiny-build/acme/compact", GC = "/api/models/gc", JOBS = "/api/hf/download/jobs";
         const table = [{ runner: "strata", word: "compact", folder: FOLDER, format: null, files: [{ path: "compact.strata", name: "compact.strata", size: 3 * GB }], totalSize: 3 * GB }];
@@ -1101,10 +1138,10 @@ PINS = [
          const btn = (paths) => node(e.repo, { act: "fetch-new", paths: JSON.stringify(paths) });
          await fire(btn([]), "click"); const empty = [asked.length, calls().length];
          answers = [false]; await fire(btn(["g-Q8_0.gguf"]), "click"); const declined = [asked[0], calls().map(([m, p]) => `${m} ${p}`)];
-         asked = []; answers = [true]; globalThis.__fetchCalls.length = 0; const b1 = btn(["g-Q8_0.gguf"]); await fire(b1, "click");
-         const accepted = [calls().map(([m, p, body]) => [m, p, body]), b1.disabled, b1.textContent];
-         replies[STAGED] = { ok: false, error: "busy" }; answers = [true]; const b2 = btn(["g-Q8_0.gguf"]); await fire(b2, "click");
-         const refused = [doc.els.hfToast.textContent, b2.disabled, b2.textContent];
+         asked = []; answers = [true]; globalThis.__fetchCalls.length = 0; await fire(btn(["g-Q8_0.gguf"]), "click");
+         const accepted = calls();
+         replies[STAGED] = { ok: false, error: "busy" }; answers = [true]; await fire(btn(["g-Q8_0.gguf"]), "click");
+         const refused = [doc.els.hfToast.textContent, fetchButtons()];
          replies[FRESH] = report(false); replies[STAGED] = { ok: true, jobId: "s2" }; asked = []; answers = [true]; globalThis.__fetchCalls.length = 0;
          await fire(btn(["g-Q8_0.gguf", "g-Q4_K_M.gguf"]), "click");
          const many = [asked[0], calls().filter(([m]) => m === "POST").map(([, , body]) => body)];
@@ -1117,22 +1154,51 @@ PINS = [
      J([[0, 0],
         [["Download the new build?", "g-Q8_0.gguf will be downloaded from Hugging Face (12.0 GB) over the file on this disk.\n\nThe current build is kept as the previous one, so it can be put back.", "fetch new", False],
          ["GET /api/models/freshness"]],
-        [[["GET", "/api/models/freshness", None], ["POST", "/api/models/staged/download", {"file": "gemma-4-12B-it-GGUF/bartowski/Q8_0/g-Q8_0.gguf"}], ["GET", "/api/hf/download/jobs", None]], True, "starting…"],
-        ["busy", False, ""],
+        [["GET", "/api/models/freshness", None], ["POST", "/api/models/staged/download", {"file": "gemma-4-12B-it-GGUF/bartowski/Q8_0/g-Q8_0.gguf"}], ["GET", "/api/hf/download/status?job=s1", None], ["GET", "/api/hf/download/jobs", None]],
+        ["busy", {"g-Q8_0.gguf": "fetch new"}],
         [["Download the new build?", "g-Q8_0.gguf will be downloaded from Hugging Face (12.0 GB) over the file on this disk.\n\nThe current build is not kept: once the new one arrives, it cannot be put back.\nThis row has 2 files; all of them are fetched.", "fetch new", True],
          [{"file": "gemma-4-12B-it-GGUF/bartowski/Q8_0/g-Q8_0.gguf"}, {"file": "gemma-4-12B-it-GGUF/bartowski/Q4_K_M/g-Q4_K_M.gguf"}]],
         [True, [{"file": "g-Q8_0.gguf"}], "g-Q8_0.gguf: not in the last freshness report — run a check first"]]),
-      "«fetch new» на /hf (issue #266): пустой список — ничего; вопрос тот же, что на /models, размер — из сведений репозитория (хранит прежнюю — не опасный, не хранит — опасный), «нет» — только чтение отчёта, ни одной посылки; посылка идёт ключом отчёта сторожа (путь на диске, не путь на HF), принято — кнопка занята, задание подхватывает опрос дока; отказ — тост и кнопка возвращена; строка из двух файлов — вопрос называет оба и качает оба; отчёт файла не знает — посылка его путём, сервер отказывает своими словами, тост"),
+      "«fetch new» на /hf (issue #266): пустой список — ничего; вопрос тот же, что на /models, размер — из сведений репозитория (хранит прежнюю — не опасный, не хранит — опасный), «нет» — только чтение отчёта, ни одной посылки; посылка идёт ключом отчёта сторожа (путь на диске, не путь на HF), принято — док спрашивает о задании по номеру из ответа; отказ — тост, кнопка свободна; строка из двух файлов — вопрос называет оба и качает оба; отчёт файла не знает — посылка его путём, сервер отказывает своими словами, тост"),
+
+    # Issue #787: the pressed button alone said «starting…», and any drawing put a free one in its place while the caravan was still being asked.
+    ("fetch_new_stays_busy_whatever_draws_the_page", "",
+     r"""await (async () => { const FRESH = "/api/models/freshness", STAGED = "/api/models/staged/download", JOBS = "/api/hf/download/jobs", OTHER = "someone/other-GGUF";
+         const K8 = "gemma-4-12B-it-GGUF/bartowski/Q8_0/g-Q8_0.gguf", K4 = "gemma-4-12B-it-GGUF/bartowski/Q4_K_M/g-Q4_K_M.gguf", STATUS = (job) => `/api/hf/download/status?job=${job}`;
+         const row = (name) => ({ state: "size", remoteSize: GB, name, repo: G }), copy = (path) => ({ path, size: 5, sizeBytes: 5, mtime: 1788790379, sha256: null, referencedBy: [], readBy: [] });
+         const local = { "g-Q8_0.gguf": { size: 5, mtime: 1788790379, copies: [copy(K8)] }, "g-Q4_K_M.gguf": { size: 5, mtime: 1788790379, copies: [copy(K4)] } };
+         await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: Object.keys(local), localFiles: local }, [FRESH]: { ok: true, watch: { keepPrev: true }, repos: { [G]: { files: { [K8]: row("g-Q8_0.gguf"), [K4]: row("g-Q4_K_M.gguf") } } } },
+           [FILES_URL(OTHER)]: FILES(), [LOCAL_URL(OTHER)]: { ok: true, localNames: Object.keys(local), localFiles: local }, [STAGED]: { ok: true, jobId: "s1" },
+           [STATUS("s1")]: { ok: true, status: "running", filePaths: [K8], total_bytes: 100, total_bytes_done: 40, total_files: 1 } });
+         page.catalog.setResults(REPOS()); await page.select(G); await settle(); globalThis.__fetchCalls.length = 0;
+         const press = (...paths) => fire(node(page.el.repo, { act: "fetch-new", paths: JSON.stringify(paths) }), "click"), dock = () => page.downloads.jobs.map((job) => [job.jobId, job.title, job.state]);
+         const buttons = fetchButtons, before = buttons(); answers = [true, true]; const go = gate(STAGED); await press("g-Q8_0.gguf"); const pressed = buttons();
+         page.renderRepo(); page.downloads.changed(); const drawn = buttons(); await press("g-Q8_0.gguf"); const twice = [asked.length, calls().filter(([m]) => m === "POST").length];
+         await page.select(OTHER); await settle(); const another = buttons(); await page.select(G); await settle(); const back = buttons();
+         throws[JOBS] = "offline"; go(); await settle(); const accepted = [dock(), page.el.dock.innerHTML.includes('data-t-id="s1"'), buttons()];
+         replies[STATUS("s1")] = { ok: true, status: "error", error: "no room" }; await runTimers(); const failed = [dock(), buttons()];
+         replies[STAGED] = { ok: false, error: "busy" }; answers = [true]; await press("g-Q4_K_M.gguf"); const refused = [doc.els.hfToast.textContent, buttons()];
+         return { before, pressed, drawn, twice, another, back, accepted, failed, refused }; })()""",
+     J({"before": {"g-Q4_K_M.gguf": "fetch new", "g-Q8_0.gguf": "fetch new"}, "pressed": {"g-Q4_K_M.gguf": "fetch new", "g-Q8_0.gguf": "starting… (off)"},
+        "drawn": {"g-Q4_K_M.gguf": "fetch new", "g-Q8_0.gguf": "starting… (off)"}, "twice": [1, 1], "another": {"g-Q4_K_M.gguf": "fetch new", "g-Q8_0.gguf": "fetch new"},
+        "back": {"g-Q4_K_M.gguf": "fetch new", "g-Q8_0.gguf": "starting… (off)"},
+        "accepted": [[["s1", "bartowski/gemma-4-12B-it-GGUF", "running"]], True, {"g-Q4_K_M.gguf": "fetch new"}],
+        "failed": [[["s1", "bartowski/gemma-4-12B-it-GGUF", "error"]], {"g-Q4_K_M.gguf": "fetch new", "g-Q8_0.gguf": "fetch new"}],
+        "refused": ["busy", {"g-Q4_K_M.gguf": "fetch new", "g-Q8_0.gguf": "fetch new"}]}),
+     "Б17 (#787): «Запуск…» держит страница, а не нажатая кнопка. Её перерисовали, пока Караван отвечает, — кнопка той же строки закрыта и говорит «Запуск…», соседняя свободна; второе нажатие ничего не "
+     "спрашивает и не шлёт; ушли в другой репозиторий с файлом того же имени — там кнопка свободна, вернулись — закрыта. Караван ответил — задание стоит в доке сразу, по номеру из ответа, "
+     "хотя список заданий не прочитан, и пока оно качает, кнопки у файла нет, как на /models. Задание кончилось ошибкой или Караван отказал — кнопка снова свободна"),
 
     ("fetch_new_and_unread_settings", "",
      r"""await (async () => { const FRESH = "/api/models/freshness", STAGED = "/api/models/staged/download";
          await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: ["g-Q8_0.gguf"], localFiles: { "g-Q8_0.gguf": { size: 12 * GB - 5, mtime: 1788790379 } } },
            [FRESH]: { ok: true, watch: { keepPrev: true }, repos: {} }, [STAGED]: { error: "in English", key: "settingsUnread", params: { file: "admin.json", why: "the file is empty" } } });
          const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle(); globalThis.__fetchCalls.length = 0;
-         answers = [true]; const b = node(e.repo, { act: "fetch-new", paths: JSON.stringify(["g-Q8_0.gguf", "g-Q4_K_M.gguf"]) }); await fire(b, "click");
-         return [doc.els.hfToast?.textContent || "", b.disabled, calls().map(([m, p]) => `${m} ${p}`)]; })()""",
-     J(["in English", False, ["GET /api/models/freshness", "POST /api/models/staged/download"]]),
-      "Н103: в отказе о непрочитанных настройках нет поля `ok`. Страница не принимает его за согласие: говорит слова, отпускает кнопку и второй файл не просит"),
+         answers = [true]; await fire(node(e.repo, { act: "fetch-new", paths: JSON.stringify(["g-Q8_0.gguf", "g-Q4_K_M.gguf"]) }), "click");
+         return [doc.els.hfToast?.textContent || "", fetchButtons(), page.downloads.jobs.length, calls().map(([m, p]) => `${m} ${p}`)]; })()""",
+     J(["The caravan did not read its settings file admin.json: the file is empty. Nothing was changed. Repair the file and restart the caravan, or load the settings from a file on the System page.",
+        {"g-Q8_0.gguf": "fetch new"}, 0, ["GET /api/models/freshness", "POST /api/models/staged/download"]]),
+      "Н103: в отказе о непрочитанных настройках нет поля `ok`. Страница не принимает его за согласие: говорит слова, отпускает кнопку, задания в док не ставит и второй файл не просит"),
 
     ("token_popover", "",
      r"""await (async () => { await boot(); const e = page.el;
@@ -1160,7 +1226,7 @@ PINS = [
         "insideStays": False, "overlayStays": False, "outsideCloses": [True, False], "escCloses": True,
         "clearDeclined": [["Clear HF token?", "", "Clear", True], 0],
         "cleared": [[["POST", "/api/hf/token", {"token": ""}], ["GET", "/api/hf/token", None]], TOKEN_OFF + [True, "false", True, True, False, True]],
-        "failedSave": [True, "offline", False]}),
+        "failedSave": [True, "The caravan did not answer", False]}),
      "токен: статус и поповер; «изменить» только после вопроса, поле с фокусом; сохранение обрезает пробелы, показывает маску с сервера и чистит поле; Esc в поле отменяет правку, не закрывая поповер; Enter сохраняет; клик внутри и в окне вопроса не закрывает, снаружи и Esc — закрывают; «очистить» после опасного вопроса и перечитывает; сбой сохранения — тост, правка остаётся"),
 
     ("disk_card_by_state_and_room", "",

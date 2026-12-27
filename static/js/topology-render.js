@@ -16,7 +16,6 @@ import { ClientLlamaUpdate } from "./client-llama-update.js";
 import { drawTopologyCables, topologyAccentStyle } from "./cables.js";
 import { drawNodeTelemetry, drawTopologyGpuHistory } from "./charts.js";
 import {
-  renderPoolStepDialog,
   renderTopologyCloudAccountModal,
   renderTopologyCloudPicker,
 } from "./cloud.js";
@@ -81,11 +80,7 @@ import {
   bindTopologyDragAndDrop,
   topologyRouteDetail,
 } from "./topology-dnd.js";
-import {
-  recalcQueueThresholds,
-  renderTopologyRawConfigModal,
-  topologyQueuePriorityModalOpen,
-} from "./topology-modals.js";
+import { recalcQueueThresholds } from "./topology-modals.js";
 import {
   _collapsedNodes,
   applyNodesViewMode,
@@ -200,9 +195,9 @@ export function renderTopology() {
     const displayName = client.name || client.id;
     const caption = clientNeedsCaption((client.agents || []).length) ? `
       <div class="client-caption" data-t="board-client-caption" data-t-id="${escapeHtml(client.id || "")}">
-        <strong>${escapeHtml(displayName)}</strong>
+        <strong>${escapeHtml(displayName)}</strong>${ui.accountRole === "admin" ? `
         <button class="client-rename-btn" type="button" title="${escapeHtml(t("trTitleSetName"))}"
-          data-client-rename="${escapeHtml(client.id)}" data-client-name="${escapeHtml(displayName)}">${CaravanIcon.html("edit")}</button>
+          data-client-rename="${escapeHtml(client.id)}" data-client-name="${escapeHtml(displayName)}">${CaravanIcon.html("edit")}</button>` : ""}
       </div>` : "";
     if (caption) laneCards.push({ live: clientIsLive(client), name: displayName, html: caption });
     clientLaneAgentCards(client, assignments).forEach((card) => laneCards.push({ live: !card.idle, name: card.name, html: `
@@ -218,14 +213,12 @@ export function renderTopology() {
     const old = clients.length ? sortedLaneCards(laneCards).map((card) => card.html).join("") : "";
     const none = !old && !ConsumerCards.of(topology).length;
     clientsEl.innerHTML = new UnreadLists(topology).over("clients", CONSUMER_CARDS.laneHtml(topology, { others: Boolean(old) }) + (none
-      ? `<article class="topology-card"><div class="topology-muted">${t("topologyClientsWaiting", {}, true)}</div></article>` : "")) + old;
+      ? `<article class="topology-card"><div class="topology-muted">${ui.accountRole === "admin" ? t("topologyClientsWaiting", {}, true) : escapeHtml(t("consumerNoneYet"))}</div></article>` : "")) + old;
     CONSUMER_CARDS.bind(clientsEl);
   }
 
   $("topologyProxies").innerHTML = [
     renderUsageStatsModal(),
-    renderTopologyRawConfigModal(),
-    renderPoolStepDialog(),
     renderTopologyCloudPicker(),
     renderTopologyCloudAccountModal(),
     topologyRouteDetailHtml(),
@@ -307,8 +300,9 @@ export function renderTopology() {
                         btn.dataset.modelValue, !btn.dataset.modelAuto);
     });
   });
-  // Create a client by hand — a button in the lane's header.
+  // Create a client by hand — a button in the lane's header, for who may make one (issue #787).
   const addClientBtn = document.getElementById("topologyClientAddBtn");
+  if (addClientBtn) addClientBtn.hidden = ui.accountRole !== "admin";
   if (addClientBtn && !addClientBtn.dataset.bound) {
     addClientBtn.dataset.bound = "1";
     addClientBtn.addEventListener("click", () => CONSUMER_CARDS.create());
@@ -736,11 +730,11 @@ export function topologyStructureParts() {
   // In-flight cell actions are structural: adding/clearing one must re-render
   // the card even when the server-side topology has not moved yet.
   const pendingCells = `${[..._pendingCellActions.keys()].sort().join("+")}:${[..._stoppingCells].sort().join("+")}`;
-  const modals = `${topologyQueuePriorityModalOpen ? 1 : 0}:${topologyRouteDetail?.proxyId || ""}`;
+  const modals = topologyRouteDetail?.proxyId || "", who = ui.accountRole;   // who looks: an administrator's buttons come with the answer, after the page is drawn (issue #787)
   // The order of the cards: of the servers (server-order.js), of the clients and of the pools. The parts above are sorted, so an order stands here alone, and
   // a new one — from this page or another — rebuilds the columns. The clients' and the pools' stayed as they were until something else moved (issue #772).
   const order = [SERVER_ORDER.current(), topology.layout?.clientOrder || [], (topology.pools || []).map((p) => p.id)].map((ids) => ids.join(",")).join("|");
-  return { clients, hosts, nodeSrv, gpus, engines, prox, entry, cloud, levels, providers, decided, llamaVer, notes, models, loads, falls, view, pendingCells, modals, order };
+  return { clients, hosts, nodeSrv, gpus, engines, prox, entry, cloud, levels, providers, decided, llamaVer, notes, models, loads, falls, view, pendingCells, modals, who, order };
 }
 
 // Decide between a full structural rebuild and a cheap in-place live patch —

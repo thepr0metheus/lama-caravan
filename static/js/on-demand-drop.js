@@ -166,7 +166,7 @@ export class OnDemandDrop {
     const { view, intent } = this;
     const changed = t("onDemandTransferChanged", { cell: cellId });
     if (!await intent.ready) {
-      show(view.read()?.error ? t("onDemandNoAnswer", { error: view.read().error }) : changed);
+      show(view.read()?.error || changed);
       return null;
     }
     const move = this.read(cellId, place);

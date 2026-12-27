@@ -83,12 +83,9 @@ const docListeners = {}; document.addEventListener = (t, fn, opts) => { (docList
 const winListeners = {}; globalThis.addEventListener = (t, fn) => { (winListeners[t] ||= []).push(fn); };
 document.body = { appendChild() {}, dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
 globalThis.__plHide = () => { globalThis.__hidden += 1; }; globalThis.__hidden = 0;
-// "+ New pool" opens the step window for a pool that does not exist yet (cloud.js POOL_STEPS):
-// an object, so its stand-in is a value that writes the call down with the others.
 globalThis.__seen = new Set();   // on-demand-view.js listens on ACTIVITY_SEEN to update the group list.
 globalThis.__stubValues = { "topology-render.activeView": "topology", "polling.LIVE_REFRESH_MS": 1500,
   "topology-activity.ACTIVITY_SEEN": globalThis.__seen,
-  "cloud.POOL_STEPS": { open: (poolId) => { globalThis.__calls.push(["POOL_STEPS.open", poolId]); } },
   "polling.CHECKOUT_CHIP": { bind: (doc, win) => { globalThis.__calls.push(["CHECKOUT_CHIP.bind", doc === document, win === globalThis]); } },
   "board-heads.COLUMN_HEADS": { follow: (body) => { globalThis.__calls.push(["COLUMN_HEADS.follow", body?.id ?? null]); } } };
 globalThis.__calls = []; const rec = (name, ret) => (...a) => { globalThis.__calls.push([name, ...a.map((x) => (x && typeof x === "object" && !Array.isArray(x)) ? (x.id ?? x.routerId ?? "obj") : (typeof x === "function" ? "fn" : x))]); return ret; };
@@ -117,8 +114,8 @@ const reset = () => { st.setState({ config: {} }); st.setTopology({ proxies: [],
     // The machine as its page reads it (topology-nodes.js machinePageView, issue #124): with no stop under way, the reading itself.
     "topology-nodes.machinePageView": (n) => n,
     "polling.loadState": arec("loadState"), "polling.bindMonitorDrawer": rec("bindMonitorDrawer"), "polling.startTopologyMonitor": rec("startTopologyMonitor"), "polling.scheduleLiveRefresh": (...a) => { globalThis.__liveBeat = a; rec("scheduleLiveRefresh")(...a); }, "polling.refreshRoutingState": rec("refreshRoutingState"),
-    "topology-render.renderAll": rec("renderAll"), "topology-render.renderTopology": rec("renderTopology"), "topology-render.setActiveView": rec("setActiveView"), "topology-render.refreshTopology": arec("refreshTopology"), "topology-render.flushPendingTopologyRender": rec("flushPendingTopologyRender"),
-    "model-meta.fetchProxyDailyStats": arec("fetchProxyDailyStats"), "model-meta.fetchModelPricing": arec("fetchModelPricing"), "topology-activity.refreshRouteErrBadges": arec("refreshRouteErrBadges"),
+    "topology-render.renderAll": rec("renderAll"), "topology-render.renderTopology": rec("renderTopology"), "topology-render.applyTopologyUpdate": rec("applyTopologyUpdate"), "topology-render.setActiveView": rec("setActiveView"), "topology-render.refreshTopology": arec("refreshTopology"), "topology-render.flushPendingTopologyRender": rec("flushPendingTopologyRender"),
+    "model-meta.fetchProxyDailyStats": arec("fetchProxyDailyStats"), "topology-activity.refreshRouteErrBadges": arec("refreshRouteErrBadges"),
     "cables.drawTopologyCables": rec("drawTopologyCables"),
     "llama-edit.closeConfirmModal": rec("closeConfirmModal"),
     "llama-edit.runnerRegistry": () => [{ id: "llama-server", roleFields: { context: ["CTX_SIZE"], "primary-gpu": ["MAIN_GPU"] } }],
@@ -576,8 +573,8 @@ PINS = [
      '["[data-t=\\"launch-safety-toggle\\"][data-t-id=\\"c22001:power\\"][data-node-cell-stop], [data-t=\\"machine-model-stop\\"][data-t-id=\\"c22001\\"]","clicked"]',
      "вход доски: перетащенная вниз работающая ячейка жмёт своё «Остановить» с подтверждением: тумблер питания, где страница рисует сборку (у окна ячейки своей кнопки нет с issue #87), и «Остановить» строки, где сборки нет; negative: не имя, которого больше нигде нет (тогда ничего бы не остановилось, молча)"),
     ("board_boot_order", '', 'await (async () => { await bootBoard(); const n = names(); const pos = (x) => n.indexOf(x); return [n.slice(0, 6), document.documentElement.lang === "en", pos("bindMonitorDrawer") >= 0, pos("loadState") < pos("setActiveView"), n.filter((x) => x === "renderAll").length, calls(), timers.map((t) => t.every).filter(Boolean), n.slice(-3), n.filter((x) => x === "mountScoutAdd").length]; })()',
-     '[["initDialogLlamas","initOnboarding","CHECKOUT_CHIP.bind","mountScoutAdd","bindMonitorDrawer","loadState"],true,true,true,0,["/api/auth/me"],[60000,86400000,60000],["fetchProxyDailyStats","fetchModelPricing","refreshRouteErrBadges"],1]',
-     "доска (i18n настоящий, initLanguage не записывается): онбординг после ламы, чтение чипа ветки при возврате и поле «＋ Добавить скаута» связаны один раз и до загрузки состояния, монитор-ящик привязан, loadState → setActiveView, renderAll не зовётся сам (только хук языка), чип пользователя спрошен, три интервала: 60 с / сутки / 60 с"),
+     '[["initDialogLlamas","initOnboarding","CHECKOUT_CHIP.bind","mountScoutAdd","bindMonitorDrawer","loadState"],true,true,true,0,["/api/auth/me"],[60000,60000],["fetchProxyDailyStats","refreshRouteErrBadges","applyTopologyUpdate"],1]',
+     "доска (i18n настоящий, initLanguage не записывается): онбординг после ламы, чтение чипа ветки при возврате и поле «＋ Добавить скаута» связаны один раз и до загрузки состояния, монитор-ящик привязан, loadState → setActiveView, renderAll не зовётся сам (только хук языка), чип пользователя спрошен и с его ответом доска рисуется ещё раз (#787), два интервала по 60 с"),
     ("board_ready_hides_loader_when_filled", '', 'await (async () => { await bootBoard(); tick(500); const early = globalThis.__hidden; E("topologyClients").children = [1]; globalThis.__q["[data-node-cell-port]"] = {}; tick(200); const filled = globalThis.__hidden; document.body.dataset.tState = "ready"; tick(200); await settle(); return [early, filled, globalThis.__hidden, timers.some((t) => !t.every && t.at > now)]; })()', '[0,0,1,false]',
      "лоадер прячется, когда доска сказала «готово» (её первая отрисовка, refreshTopology); опрос прекращается. negative: "
      "лейна клиентов и порт ячейки — ещё не готовность: раньше лоадер ждал ячейку, а на главной доске ячеек нет с окон машин, "
@@ -611,15 +608,26 @@ PINS = [
     ("board_user_chip_only_when_signed_in", '', 'await (async () => { await bootBoard(); const off = E("userChip").hidden; reset(); globalThis.__fetchReply["/api/auth/me"] = { enabled: true, authenticated: true, user: "admin", role: "viewer" }; await bootBoard(); return [off, E("userChip").hidden, E("userChipName").textContent, docListeners.click.filter((l) => l.capture).length]; })()',
      '[true,false,"admin · viewer",4]', "Чип скрыт без входа и показывает имя с ролью после входа. Четыре меню закрываются в capture-фазе до остановки клика "
      "другой кнопкой в шапке. Это меню аккаунта, языка, машин и карт железа."),
+    ("the_board_is_drawn_again_when_it_is_known_who_looks", '',
+     r"""await (async () => { const seen = [], role = () => String(st.ui.accountRole), drawn = () => ["applyTopologyUpdate", "renderTopology"].map((one) => names().filter((x) => x === one).length);
+       const start = async (reply) => { reset(); st.ui.accountRole = ""; let open; const gate = new Promise((go) => { open = go; }); const real = globalThis.fetch, asked = [];
+         globalThis.fetch = async (path, ...rest) => { if (path !== "/api/auth/me") return real(path, ...rest); asked.push(path); if (asked.length === 1) { await gate; if (reply instanceof Error) throw reply; } return real(path, ...rest); };
+         try { globalThis.__fetchReply["/api/auth/me"] = reply instanceof Error ? { enabled: true, authenticated: true, user: "guest", role: "viewer" } : reply; await bootBoard();
+           const before = role(), had = drawn(), since = () => drawn().map((n, i) => n - had[i]); open(); await settle(); const heard = [role(), since(), asked.length]; tick(5000); await settle(); return [before, heard, [role(), since(), asked.length, E("userChip").hidden]]; }
+         finally { globalThis.fetch = real; } };
+       seen.push(await start({ enabled: true, authenticated: true, user: "guest", role: "viewer" }), await start({ enabled: false }), await start(new TypeError("Failed to fetch"))); return seen; })()""",
+     '[["",["viewer",[1,0],1],["viewer",[1,0],1,false]],["",["admin",[1,0],1],["admin",[1,0],1,true]],["",["",[0,0],1],["viewer",[1,0],2,false]]]',
+     "кто смотрит, Караван говорит позже первой отрисовки (#787): страница рисуется ещё раз, один, и кнопки администратора встают на место; рисует её тот, кто ждёт конца нажатия (#764); "
+     "ответа нет — роль не известна, и через 5 с страница спрашивает снова, а не остаётся без кнопок до перезагрузки; negative: известную роль второй раз не спрашивают"),
     # Issue #753: a page drawn before /api/auth/me answered is a viewer's, and the switches of its path are an administrator's to press.
-    ("board_who_looks_comes_after_the_page", '', 'await (async () => { const run = async (me, held = false) => { reset(); st.ui.accountRole = ""; const seen = [];'
+    ("board_who_looks_comes_after_the_page", '', 'await (async () => { const { BOARD_VIEW } = await import(pathToFileURL(process.env.JS_ROOT + "/board-view.js").href); const run = async (me, machine = "box") => { reset(); st.ui.accountRole = ""; const seen = [];'
      ' for (const name of ["patchMachinePage", "applyTopologyUpdate", "renderTopology"]) globalThis.__stubReturns["topology-render." + name] = () => { seen.push([name, st.ui.accountRole]); };'
-     ' globalThis.__stubReturns["topology-render.pressHeld"] = () => held; globalThis.__fetchReply["/api/auth/me"] = me; await bootBoard(); return seen; };'
+     ' globalThis.__fetchReply["/api/auth/me"] = me; BOARD_VIEW.machine = machine; try { await bootBoard(); } finally { BOARD_VIEW.machine = null; } return seen; };'
      ' const signed = (role) => ({ enabled: true, authenticated: true, user: "u", role });'
-     ' return [await run(signed("admin")), await run({ enabled: false }), await run(signed("viewer")), await run({ enabled: true, authenticated: false }), await run(signed("admin"), true), await run({ __status: 502 })]; })()',
-     '[[["patchMachinePage","admin"]],[["patchMachinePage","admin"]],[["patchMachinePage","viewer"]],[["patchMachinePage",""]],[["applyTopologyUpdate","admin"]],[]]',
-     "#753: ответ «кто вошёл» пришёл — страница машины рисуется по нему сразу, не дожидаясь следующего чтения: «Питание» администратора не говорит «только администратор»; кнопку мыши держат — страница ждёт, "
-     "как при ответе групп (#764): нажатое не подменяется под рукой; negative: контроллер на вопрос не ответил — рисовать заново нечего"),
+     ' return [await run(signed("admin")), await run({ enabled: false }), await run(signed("viewer")), await run({ enabled: true, authenticated: false }), await run(signed("admin"), null), await run({ __status: 502 })]; })()',
+     '[[["applyTopologyUpdate","admin"]],[["applyTopologyUpdate","admin"]],[["applyTopologyUpdate","viewer"]],[["applyTopologyUpdate",""]],[["applyTopologyUpdate","admin"]],[]]',
+     "#753: ответ «кто вошёл» пришёл — страница машины рисуется по нему сразу, не дожидаясь следующего чтения: «Питание» администратора не говорит «только администратор»; главная доска — так же (#787); рисует та, "
+     "что ждёт конца нажатия (#764): нажатое не подменяется под рукой; negative: контроллер на вопрос не ответил — рисовать заново нечего"),
     ("board_header_buttons", '', 'await (async () => { await bootBoard(); fire("systemInfoBtn", "click"); fire("usageStatsBtn", "click"); await settle(); return [globalThis.location.href, names().filter((x) => x === "openUsageStatsModal"), ["gemmaTextBoostBtn", "gemmaVisionBtn", "textOnlyBtn", "revertBtn"].filter((id) => Object.keys(E(id).listeners).length)]; })()',
      '["/system",["openUsageStatsModal"],[]]',
      "кнопки заголовка: System — переход, статистика; negative: кнопки классической формы (gemma text/vision, «без mmproj», откат) ничем не связаны — форма ушла с ячейками контроллера (шаг 6.9)"),
@@ -661,7 +669,10 @@ PINS = [
      '[[["COLUMN_HEADS.follow","machines-body"]],[["COLUMN_HEADS.follow","machines-body"]],1]',
      "a board column's scroll asks its title for the section the body shows at its top (board-heads.js, issue #83: «Machines» stood over the cloud "
      "providers), from the one listener the column's scroll has; negative: a list scrolling inside a card, or a scroll with no target, asks nothing"),
-    ("resize_observer_on_board", 'globalThis.__q[".topology-board"] = { id: "board" };', 'await (async () => { await bootBoard(); globalThis.__ro.cb(); return [globalThis.__ro.target.id, names().filter((x) => x === "drawTopologyCables").length]; })()', '["board",1]', "наблюдатель размера доски перерисовывает кабели"),
+    ("resize_observer_on_board", 'globalThis.__q[".topology-board"] = { id: "board" }; globalThis.__qa[".topology-board .board-scroll"] = [{ id: "machines" }, { id: "clients" }];',
+     'await (async () => { await bootBoard(); globalThis.__ro.cb(); const followed = globalThis.__calls.filter((c) => c[0] === "COLUMN_HEADS.follow").map((c) => c[1]);'
+     ' return [globalThis.__ro.target.id, names().filter((x) => x === "drawTopologyCables").length, followed]; })()', '["board",1,["machines","clients"]]',
+     "наблюдатель размера доски перерисовывает кабели и спрашивает заголовки столбцов (#787): столбец, который прокрутили до провайдеров, в узком окне не прокручивается, и над машинами стояло «Облачные провайдеры»"),
     ("classic_and_te_forms_unbound", '', 'await (async () => { await bootBoard(); return ["configForm", "MODEL_FILE", "MMPROJ_FILE", "OFFLOAD_MMPROJ", "SPEC_DRAFT_MODEL_FILE", "SPEC_ENABLED", "CHAT_TEMPLATE_FILE", "LLAMA_MODELS_DIR", "topologyLlamaEditForm", "te-MODEL_FILE", "te-MMPROJ_FILE", "te-OFFLOAD_MMPROJ", "te-SPEC_DRAFT_MODEL_FILE", "te-SPEC_ENABLED", "te-CHAT_TEMPLATE_FILE"].filter((id) => Object.keys(E(id).listeners).length); })()',
      '[]', "negative: ни поля классической формы одиночного сервера, ни поля редактора ячеек контроллера (te-) никто не слушает — обе ушли с его ячейками в шаге 6.9"),
     ("click_delegate_cloud_only", '', 'await (async () => { await bootBoard(); const n0 = names().length; const dd = { hidden: false }; globalThis.__qa[".port-dropdown:not([hidden])"] = [dd]; docFire("click", { target: { closest: (s) => s === "[data-topo-add-cloud]" ? {} : null, id: "" } }); docFire("click", { target: { closest: (s) => s === "[data-topo-edit-close]" ? {} : null, id: "" } }); docFire("click", { target: { closest: () => null, id: "topologyLlamaEditOverlay" } }); docFire("click", { target: { closest: () => null, id: "topologyLlamaEditSaveRestart" } }); await settle(); return [dd.hidden, globalThis.__calls.slice(n0)]; })()',
@@ -671,10 +682,10 @@ PINS = [
      '[[0,0],false,true]', "negative: кнопки действий одиночного сервера и вкладки вида не связаны — классический вид ушёл; focusout сбрасывает отложенный рендер через 60 мс, не сразу"),
     ("standalone_boot_draws_the_pools_board", 'globalThis.ROUTER_STANDALONE = true; globalThis.location.search = "?id=router:b";',
      'await (async () => { globalThis.__liveBeat = null; await bootBoard(); const n = names(); const beat = globalThis.__liveBeat; const before = names().filter((x) => x === "refreshRoutingState").length; beat?.[1]?.(); const read = names().filter((x) => x === "refreshRoutingState").length - before; globalThis.__beatSeen = [beat?.[0], read, n.includes("refreshRoutingState")]; return [n.includes("renderAll"), n.includes("bindMonitorDrawer"),'
-     ' n.includes("renderTopology"), n.includes("startTopologyMonitor"), globalThis.__hidden, document.body.dataset.tState, calls(), n.includes("fetchModelPricing"), globalThis.__beatSeen]; })()',
-     '[false,false,true,true,1,"ready",["/api/auth/me","/health"],true,[1500,1,false]]',
+     ' n.includes("renderTopology"), n.includes("startTopologyMonitor"), globalThis.__hidden, document.body.dataset.tState, calls(), globalThis.__beatSeen]; })()',
+     '[false,false,true,true,1,"ready",["/api/auth/me","/health"],[1500,1,false]]',
      "Маршрутизация (2026-10-12: доска пулов, pool-board.js): без доски и монитор-ящика; рендер, монитор, такт 1,5 с, читающий топологию (1.3.691: подпись «Обслуживает сейчас» стояла до перезагрузки), лоадер спрятан, ready; версия из /health; "
-     "цены подгружены; negative: ?id= роутера больше ничего не называет — ни ui-идентификаторов роутера, ни вьюпорта холста"),
+     "negative: ?id= роутера больше ничего не называет — ни ui-идентификаторов роутера, ни вьюпорта холста"),
     # Issue #754: a tile of a card on Routing switches its group on, so the page can read the groups and the machines again at once, not on their beat;
     # and a model's long name goes under the hand, as the name of the Model step does on a machine's page.
     ("standalone_reads_again_after_a_group_s_press", 'globalThis.ROUTER_STANDALONE = true;',

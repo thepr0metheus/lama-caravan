@@ -14,7 +14,7 @@ import { appConfirm, appCopies, appPrompt } from "./dialogs.js";
 import { t } from "./i18n.js";
 import { CONSUMER_ACCESS } from "./consumer-access.js";
 import { EntryClients } from "./entry-clients.js";
-import { setTopology, topology } from "./state.js";
+import { setTopology, topology, ui } from "./state.js";
 import { topologyProxyActivity, topologyStateHealthClasses } from "./topology-activity.js";
 import { renderTopology } from "./topology-render.js";
 import { UnreadLists } from "./unread-lists.js";
@@ -22,7 +22,9 @@ import { api, copyText, escapeHtml, toast } from "./utils.js";
 
 export class ConsumerCards {
   constructor({ call = api, confirm = appConfirm, ask = appPrompt, give = appCopies, notify = toast,
-    copy = copyText, access = null, apply = (top) => { setTopology(top); renderTopology(); } } = {}) {
+    copy = copyText, access = null, apply = (top) => { setTopology(top); renderTopology(); }, admin = () => ui.accountRole === "admin" } = {}) {
+    // Whether the reader may change a client: a viewer reads the column with no button in it that the controller would refuse (issue #787).
+    this.admin = admin;
     this.call = call;
     this.confirm = confirm;
     this.ask = ask;
@@ -60,6 +62,17 @@ export class ConsumerCards {
     return ConsumerCards.of(topology).find((p) => String(p.id) === String(id)) || null;
   }
 
+  // The three actions at the end of a client's line — a new key, a name, a ✕ but for the last of a built-in kind (`stays`) — for who may take them.
+  actsHtml(id, { stays = false } = {}) {
+    if (!this.admin()) return "";
+    const rename = escapeHtml(t("consumerRename")), remove = escapeHtml(t("consumerDelete"));
+    return `<span class="consumer-acts">
+          <button class="consumer-act quiet" type="button" data-consumer-key="${id}" data-t="consumer-new-key">${escapeHtml(t("consumerNewKey"))}</button>
+          <button class="consumer-act quiet" type="button" data-consumer-rename="${id}" data-t="consumer-rename" title="${rename}" aria-label="${rename}">${CaravanIcon.html("edit")}</button>
+          ${stays ? "" : `<button class="consumer-act quiet consumer-del" type="button" data-consumer-delete="${id}" data-t="consumer-delete" title="${remove}" aria-label="${remove}">${CaravanIcon.html("close")}</button>`}
+        </span>`;
+  }
+
   // The card lights while the client's request runs, as an agent's row does, and its cable leaves
   // from the handle on its right (cables.js) to Routing, where the pools and models it calls stand.
   // One line says who it is — its name, its key's last four characters,
@@ -78,13 +91,7 @@ export class ConsumerCards {
       <div class="consumer-head">
         <strong class="consumer-name">${name}</strong>
         <span class="consumer-key" data-t="consumer-key" title="${escapeHtml(t("consumerKeyTitle"))}">${CaravanIcon.html("key")} …${escapeHtml(tail)}</span>${this.access.seenHtml(p.lastRequestAt)}
-        <span class="consumer-acts">
-          <button class="consumer-act quiet" type="button" data-consumer-key="${id}" data-t="consumer-new-key">${escapeHtml(t("consumerNewKey"))}</button>
-          <button class="consumer-act quiet" type="button" data-consumer-rename="${id}" data-t="consumer-rename"
-            title="${escapeHtml(t("consumerRename"))}" aria-label="${escapeHtml(t("consumerRename"))}">${CaravanIcon.html("edit")}</button>
-          <button class="consumer-act quiet consumer-del" type="button" data-consumer-delete="${id}" data-t="consumer-delete"
-            title="${escapeHtml(t("consumerDelete"))}" aria-label="${escapeHtml(t("consumerDelete"))}">${CaravanIcon.html("close")}</button>
-        </span>
+        ${this.actsHtml(id)}
       </div>
       ${this.activityHtml(p)}
     </article>`;
@@ -107,9 +114,9 @@ export class ConsumerCards {
   laneHtml(top, { others = false } = {}) {
     const all = ConsumerCards.of(top);
     const own = all.filter((p) => EntryClients.builtin(p)), rest = all.filter((p) => !EntryClients.builtin(p));
-    const entry = `<div class="consumer-entry">${this.access.entryHtml(top?.entry, { stays: own.length > 0 })}</div>`;
+    const entry = `<div class="consumer-entry">${this.access.entryHtml(top?.entry, { stays: own.length > 0, admin: this.admin() })}</div>`;
     if (!own.length) return entry + rest.map((p) => this.cardHtml(p)).join("");
-    const empty = rest.length || others ? "" : `<p class="consumer-empty" data-t="consumer-others-none">${t("consumerOthersNone", {}, true)}</p>`;
+    const empty = rest.length || others ? "" : `<p class="consumer-empty" data-t="consumer-others-none">${this.admin() ? t("consumerOthersNone", {}, true) : escapeHtml(t("consumerNoneYet"))}</p>`;
     return entry + this.blockHtml(own, top)
       + `<div class="consumer-divider" role="separator" data-t="consumer-divider"><span>${escapeHtml(t("consumerOthers"))}</span></div>`
       + rest.map((p) => this.cardHtml(p)).join("") + empty;
@@ -135,13 +142,7 @@ export class ConsumerCards {
       <div class="consumer-head">
         <strong class="consumer-name">${escapeHtml(String(p.label || ""))}</strong>
         <span class="consumer-key" data-t="consumer-key" title="${escapeHtml(t("consumerKeyTitle"))}">${CaravanIcon.html("key")} …${escapeHtml(String(p.keyTail || ""))}</span>${this.access.seenHtml(p.lastRequestAt)}
-        <span class="consumer-acts">
-          <button class="consumer-act quiet" type="button" data-consumer-key="${id}" data-t="consumer-new-key">${escapeHtml(t("consumerNewKey"))}</button>
-          <button class="consumer-act quiet" type="button" data-consumer-rename="${id}" data-t="consumer-rename"
-            title="${escapeHtml(t("consumerRename"))}" aria-label="${escapeHtml(t("consumerRename"))}">${CaravanIcon.html("edit")}</button>${sole ? "" : `
-          <button class="consumer-act quiet consumer-del" type="button" data-consumer-delete="${id}" data-t="consumer-delete"
-            title="${escapeHtml(t("consumerDelete"))}" aria-label="${escapeHtml(t("consumerDelete"))}">${CaravanIcon.html("close")}</button>`}
-        </span>
+        ${this.actsHtml(id, { stays: sole })}
       </div>
       ${live ? `<div class="consumer-line" data-t="consumer-live" data-t-state="${sees}">${ConsumerCards.liveHtml(p, top?.entryModels)}</div>` : ""}
       ${fresh ? `<div class="consumer-line">${howto}</div>${open ? this.connectHtml(p, top?.entry) : ""}` : this.activityHtml(p)}
@@ -184,17 +185,17 @@ export class ConsumerCards {
   }
 
   // How Open WebUI is connected, until it first calls: where in Open WebUI, the entry's address with copy, and its key — given
-  // here, shown once (the key the caravan made it with was shown to nobody). An entry that is off says so: the line above opens it.
+  // here, shown once (the key the caravan made it with was shown to nobody). An entry that is off says so: the line above opens it. A viewer reads the
+  // same steps without what only an administrator does in them, and who gives the key.
   connectHtml(p, entry) {
-    const url = String(entry?.url || "");
+    const url = String(entry?.url || ""), admin = this.admin();
     const step = (n, html) => `<li><span class="consumer-step" aria-hidden="true">${n}</span><span class="consumer-step-body">${html}</span></li>`;
     const address = url
       ? `<span class="consumer-step-label">${escapeHtml(t("consumerConnectAddress"))}</span><code class="consumer-url">${escapeHtml(url)}</code>`
         + `<button class="consumer-act" type="button" data-cv-entry-copy data-t="consumer-connect-copy">${escapeHtml(t("consumerCopyEntry"))}</button>`
-      : `<span class="consumer-step-label">${escapeHtml(t("consumerConnectAddress"))}</span><span class="consumer-live none">${escapeHtml(t("consumerConnectNoEntry"))}</span>`;
-    const key = `<span class="consumer-step-label">${escapeHtml(t("consumerConnectKey"))}</span>`
-      + `<button class="consumer-act give" type="button" data-consumer-first-key="${escapeHtml(String(p.id || ""))}" data-t="consumer-give-key">${escapeHtml(t("consumerConnectGiveKey"))}</button>`
-      + `<span class="consumer-step-note">${escapeHtml(t("consumerConnectOnce"))}</span>`;
+      : `<span class="consumer-step-label">${escapeHtml(t("consumerConnectAddress"))}</span><span class="consumer-live none">${escapeHtml(t(admin ? "consumerConnectNoEntry" : "consumerEntryOff"))}</span>`;
+    const give = admin ? `<button class="consumer-act give" type="button" data-consumer-first-key="${escapeHtml(String(p.id || ""))}" data-t="consumer-give-key">${escapeHtml(t("consumerConnectGiveKey"))}</button>` : "";
+    const key = `<span class="consumer-step-label">${escapeHtml(t("consumerConnectKey"))}</span>${give}<span class="consumer-step-note">${escapeHtml(t(admin ? "consumerConnectOnce" : "consumerConnectAsk"))}</span>`;
     return `<div class="consumer-connect" data-t="consumer-connect">
       <b>${escapeHtml(t("consumerConnectTitle"))}</b>
       <ol class="consumer-steps">${step(1, t("consumerConnectWhere", {}, true))}${step(2, address)}${step(3, key)}</ol>

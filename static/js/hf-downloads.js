@@ -268,6 +268,14 @@ export class HfDownloads {
     return job;
   }
 
+  // A job the server runs and this page did not start joins the dock, polled like one it started; one it holds already is that one. The caller draws.
+  attach(fields) {
+    if (this.jobs.some((job) => job.jobId === fields.jobId)) return;
+    this.jobsOpen = true;
+    this.poll(this.addJob({ state: "resuming", ...fields }));
+    this.persist();
+  }
+
   dropJob(job) {
     this.jobs = this.jobs.filter((j) => j !== job);
     this.persist();
@@ -474,11 +482,8 @@ export class HfDownloads {
     // The partial is a live job now: not listed twice while it reports.
     this.interrupted = this.interrupted.filter((r) => r !== row);
     // The resume is the row's whole job: the partial's file and the files after it still to fetch.
-    const job = this.addJob({ jobId: answer.jobId, repoId: (row && row.repo) || "", title: (row && (row.repo || row.title)) || name, totalFiles: (row && row.total_files) || 1, state: "resuming" });
-    this.jobsOpen = true;
-    this.persist();
+    this.attach({ jobId: answer.jobId, repoId: (row && row.repo) || "", title: (row && (row.repo || row.title)) || name, totalFiles: (row && row.total_files) || 1 });
     this.changed();
-    this.poll(job);
   }
 
   // Re-attaches to what the server is still doing, and lists the partials no
@@ -537,15 +542,8 @@ export class HfDownloads {
     // it would show twice. The next look finds it with its id.
     if (this.jobs.some((j) => !j.jobId)) return;
     this.interrupted = answer.jobs.filter((j) => j.status === "interrupted");
-    let joined = 0;
     for (const j of answer.jobs) {
-      if (!LIVE_STATES.includes(j.status) || !j.jobId || this.jobs.some((x) => x.jobId === j.jobId)) continue;
-      this.poll(this.addJob({ jobId: j.jobId, title: j.title || "", repoId: j.repo || "", totalFiles: j.total_files || 1, state: "resuming", paths: j.filePaths || [] }));
-      joined += 1;
-    }
-    if (joined) {
-      this.jobsOpen = true;
-      this.persist();
+      if (LIVE_STATES.includes(j.status) && j.jobId) this.attach({ jobId: j.jobId, title: j.title || "", repoId: j.repo || "", totalFiles: j.total_files || 1, paths: j.filePaths || [] });
     }
     this.changed();
   }

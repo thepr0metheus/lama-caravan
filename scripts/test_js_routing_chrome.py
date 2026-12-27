@@ -26,6 +26,9 @@ what an eye and a hand meet, on the page itself over a made-up controller (`Cara
   * the panel keeps its height, the columns stand, and all of it is seen by scrolling; the next card begins at its top, and a drawing of the page
     leaves the panel where it was scrolled to;
   * in a window one pixel wider than the last one of these the details stand beside the name, as on a desk.
+`--only levels`: what a subscription's two levels mean, in the panel of its models, in six windows of 660 to 1877 px and in six languages (issue #787):
+  * it stands whole in one column of the details, or, where there is one column, is come to by scrolling it: no phrase of it goes on in another place;
+  * the same with the limits that came after the panel was opened, and with the second model of the account; an account with no limits read says nothing of levels.
 `--only gone`: the rows whose model is deleted, in six windows of 340 to 1877 px and in six languages (issue #775):
   * 150 px of the name are seen at the least, and 220 px of the list of its replacements; the day goes under the name, the tick and the button under the
     list, where there is no room for them, and only there; nothing leaves its row, and no words stand on others;
@@ -38,7 +41,7 @@ what an eye and a hand meet, on the page itself over a made-up controller (`Cara
 Needs Google Chrome (or Chromium): without one it prints «SKIPPED: Chrome not found» and ends with 0. CI's images have none, so it is not named
 in .github/workflows/ci.yml (scripts/check_ci_coverage.py EXEMPT); AGENTS.md says when to run it.
 
-Run: python3 scripts/test_js_routing_chrome.py [--only eye|hand|silence|phone|gone] [--shots DIR]
+Run: python3 scripts/test_js_routing_chrome.py [--only eye|hand|silence|phone|levels|gone] [--shots DIR]
 """
 import argparse
 import base64
@@ -934,6 +937,72 @@ class PhoneCases(EyeCases):
             person.key("Escape", 27)
 
 
+class Unread(Subscribed):
+    """The subscription whose limits are not said at once: with `wait` they come so many seconds late, without it never."""
+
+    def __init__(self, wait=None):
+        super().__init__()
+        self.wait = wait
+
+    @property
+    def said(self):
+        limits = super().said["/api/cloud-accounts/subscription-usage"]
+
+        def late(query):
+            time.sleep(self.wait or 0)
+            return limits(query) if self.wait else {"ok": True, "limits": []}
+        return {**super().said, "/api/cloud-accounts/subscription-usage": late}
+
+
+class LevelCases(EyeCases):
+    """What the two levels of a subscription's model mean is one piece in the panel, on a desk's every width."""
+
+    WINDOWS = ((1877, 952), (1440, 900), (1280, 900), (930, 900), (800, 900), (660, 900))
+    SOL, LUNA = ("""document.querySelector('[data-pb-node="model:acc:plan/%s"]')""" % name for name in ("sol", "luna"))
+    LEGEND = ".pb-dock-body .sub-usage-legend"
+    #: In how many pieces the words stand, and whether all of them are seen once the details are scrolled to their end.
+    PIECES = """(() => { const legend = document.querySelector("%s"), body = eye.at(".pb-dock-body"), scroller = legend.closest(".pb-dock-levels"); scroller.scrollTop = scroller.scrollHeight; const r = eye.box(legend);
+        return [legend.getClientRects().length, r.left >= body.left && r.right <= body.right + 1 && r.top >= body.top - 1 && r.bottom <= body.bottom + 1]; })()""" % LEGEND
+
+    def run(self):
+        world = Subscribed()
+        world.pools[1]["steps"].append(world.row(3, "@luna"))
+        person = Person(self.chrome, world)
+        for language in LANGUAGES:
+            person.window(*self.WINDOWS[0])
+            self.enter(person, language)
+            for name, card in (("sol", self.SOL), ("luna", self.LUNA)):
+                person.wait(card)
+                person.press(card, .3)
+                person.wait(f"document.querySelector('.pb-dock-name')?.textContent.includes('{name}') && document.querySelector({json.dumps(self.LEGEND)})")
+                self.whole(person, f"{language}, the levels of {name}")
+                person.key("Escape", 27)
+        self.unread()
+        return self.problems
+
+    def whole(self, person, where):
+        for wide, high in self.WINDOWS:
+            person.window(wide, high)
+            self.expect(f"{where}, {wide} px: in how many pieces they are said, and whether they are seen", person.read(f"eye.still().then(() => {self.PIECES})"), [1, True])
+            self.shoot(person, "levels", *where.replace(",", "").split(), str(wide))
+        person.window(*self.WINDOWS[0])
+
+    def unread(self):
+        """The limits come after the panel is open, and never."""
+        for wait, comes in ((2, True), (None, False)):
+            person = Person(self.chrome, Unread(wait))
+            person.window(*self.WINDOWS[2])
+            self.enter(person, "ru")
+            person.wait(self.SOL)
+            person.press(self.SOL, .3)
+            person.wait("!!document.querySelector('.pb-dock-body')")
+            self.expect("no limits are read yet: nothing is said of levels", person.read(f"!!document.querySelector({json.dumps(self.LEGEND)})"), False)
+            if comes:
+                person.wait(f"document.querySelector({json.dumps(self.LEGEND)})")
+                self.whole(person, "the levels that came late")
+            person.key("Escape", 27)
+
+
 class Forgetful(Caravan):
     """Two models of the machine are deleted, and four rows of the pools remember them: over the rows of others and under one, and each alone in its pool. The
     day of the last two is of another year, its words longer. Both models can be replaced, in every pool at once."""
@@ -1016,7 +1085,7 @@ class GoneCases(EyeCases):
 
 def main():
     asked = argparse.ArgumentParser()
-    asked.add_argument("--only", choices=("eye", "hand", "silence", "phone", "gone"))
+    asked.add_argument("--only", choices=("eye", "hand", "silence", "phone", "levels", "gone"))
     asked.add_argument("--shots", type=Path)
     said = asked.parse_args()
     binary = Chrome.find()
@@ -1024,7 +1093,7 @@ def main():
         print("SKIPPED: Chrome not found")
         return 0
     problems = []
-    for name, cases in {"eye": EyeCases, "hand": HandCases, "silence": SilentCases, "phone": PhoneCases, "gone": GoneCases}.items():
+    for name, cases in {"eye": EyeCases, "hand": HandCases, "silence": SilentCases, "phone": PhoneCases, "levels": LevelCases, "gone": GoneCases}.items():
         if said.only in (None, name):
             chrome = Chrome(binary)
             try:

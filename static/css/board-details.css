@@ -138,18 +138,6 @@
   min-width: 0;
 }
 
-.topology-checkbox {
-  display: flex !important;
-  grid-template-columns: none !important;
-  align-items: center;
-  gap: 7px;
-  text-transform: none !important;
-}
-
-.topology-checkbox input {
-  width: auto;
-}
-
 .topology-policy-overlay {
   position: fixed;
   inset: 0;
@@ -203,17 +191,8 @@
   color: var(--text);
 }
 
-.proxy-form-advanced > label,
-.proxy-form-advanced > .topology-checkbox {
+.proxy-form-advanced > label {
   margin-top: 8px;
-}
-
-.topology-logs-modal {
-  width: min(900px, calc(100vw - 40px));
-  max-height: min(760px, calc(100vh - 40px));
-  overflow: hidden;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
 }
 
 /* ── Usage & spend statistics modal ── */

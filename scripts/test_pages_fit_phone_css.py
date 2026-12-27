@@ -4,10 +4,10 @@
 Measured on the stand with a 390×844 phone: the layout viewport of /board was 1196 px, of a machine's page 962 and 970, of
 /models 893 and 882, of /hf 993 and 994, in English and in Arabic. A phone lays a page out as wide as its widest box and shows
 it shrunk, and the end of the bar was cut off. What forced the width was the bar on every page: a grid of three groups whose
-actions never wrap (base.css, cards.css). On the main board the board itself did too: it keeps three columns at any window
-(`--board-min`, 1148 px) and gives the bar its width. A browser is not in CI, so what the stylesheets say is read from their
-text (scripts/_css_rules.py), the rules at rest apart from the rules of each @media block. The claims, each with a positive
-and a negative pin:
+actions never wrap (base.css, cards.css). On the main board the board itself did too: it kept three columns of 340 px at any
+window and gave the bar its width, and from 721 to 1195 px it did so until #787. A browser is not in CI, so what the stylesheets
+say is read from their text (scripts/_css_rules.py), the rules at rest apart from the rules of each @media block. The claims,
+each with a positive and a negative pin:
 
   the bar (static/css/base.css, cards.css, form.css; the own style of models.html and the sheet of /system)
   - at rest it is the desktop's bar: a grid of `1fr auto 1fr`, its actions on one line;
@@ -27,13 +27,14 @@ and a negative pin:
   - no rule of the fold says left or right: a page written right to left folds the same way.
 
   the main board (static/css/topology-board.css)
-  - at rest the board keeps its width (`--board-min: 1148px`) and is a window whose page does not scroll; its bar is a grid from
-    1430 px up — the brand's one line (issue #10) fits beside the actions only from there — and folds like a narrower page's
+  - neither the board nor its bar keeps a width of its own at any window (#787: it kept 1148 px, and at 930 px the machines stood
+    past the edge): its three columns share what there is. At rest it is a window whose page does not scroll; its bar is a grid
+    from 1430 px up — the brand's one line (issue #10) fits beside the actions only from there — and folds like a narrower page's
     from 721 to 1429 px, the actions at the end of their own row;
-  - on a phone the board has no width to keep, it is one column, the page scrolls and no column scrolls by itself, and the
-    monitor's drawer goes;
-  - one phone width for the bar and the board: the bar's phone block and the board's fold (720); the board bar's own fold starts
-    at 720 + 1 and its grid at 1430, where the one-line brand fits.
+  - at 900 px and less the board is one column, the page scrolls and no column scrolls by itself, and the monitor's drawer goes.
+    That every name has its room down to there is read in a real Chrome (test_js_board_widths_chrome.py);
+  - the board folds before the phone begins, so a phone has the fold and its own bar: the bar's phone block is 720, the board
+    bar's own fold starts at 720 + 1 and its grid at 1430, where the one-line brand fits.
 
   a machine's page (static/css/machine.css, ui.css)
   - the 250 px its head keeps for the board's tools stand only where the page has two panes (`min-width: 1101px`): at rest
@@ -130,6 +131,8 @@ class PhoneFit:
     #: The Spanish machine bar with SVG reached 1197 px at a width of 1181, plus 24 px of end padding (#693).
     WIDEST_BAR = 1197 + 24
     PHONE = "(max-width: 720px)"
+    #: Where the three columns of the main board have no room beside each other (topology-board.css).
+    FOLD = "(max-width: 900px)"
     #: Where a lane of the machine page's rack is too short for one row (ui.css): its words over its bar.
     NARROW_RACK = "rack (max-width: 780px)"
     BOARD = 'html:not([data-board-view="machine"])'
@@ -276,14 +279,16 @@ class PhoneFit:
             check(elsewhere == [],
                   f"negative: {menu} ни в покое, ни на какой ширине не висит от другой стороны кнопки и не говорит left/right: "
                   f"списки машин у головы ряда висят от начала (#277), учётка и язык у хвоста — от конца (#120) (получено {elsewhere})")
-        sides =self.cards.sides(self.fold) + self.cards.sides(self.PHONE) + self.board.sides(self.PHONE)
+        sides =self.cards.sides(self.fold) + self.cards.sides(self.PHONE) + self.board.sides(self.FOLD)
         check(sides == [], f"negative: ни одно правило складывания не говорит left/right (получено {sides})")
 
     def main_board(self):
         print("главная доска:")
-        check(self.board.at_rest(":root").get("--board-min") == "1148px"
-              and all(self.board.at_rest(sel).get("min-width") == "var(--board-min)" for sel in (".topology-board", ".topology-view")),
-              "negative: в покое доска держит свою ширину: окно уже доски листается вбок, а доска цела (решение владельца)")
+        kept = [(selector, declarations["min-width"]) for rules in [self.board.rest, *(rules for _, rules in self.board.blocks)] for selector, declarations in rules
+                if declarations.get("min-width", "0") != "0" and CssRules.subject(selector) in (".topology-board", ".topology-view", ".topbar")]
+        check(kept == [], f"negative: ни доска, ни её полоса не держат своей ширины ни в каком окне: при 930 px машины стояли за краем (#787; получено {kept})")
+        columns = self.board.at_rest(".topology-board").get("grid-template-columns")
+        check(columns == "repeat(3, minmax(0, 1fr))", f"три столбца доски делят поровну то, что есть, и ни один не просит своих точек (получено {columns!r})")
         window = self.board.at_rest(f"{self.BOARD}:has(.topology-view)").get("overflow-y")
         check(window == "hidden", f"negative: в покое доска — окно: страница не листается, колонки листаются сами (получено {window!r})")
         grid = self.board.under("(min-width: 1430px)", f"{self.BOARD} body:has(.topology-view) .topbar")
@@ -295,27 +300,26 @@ class PhoneFit:
               f"ниже 1430 полоса доски складывается, как у узкой страницы: однострочный бренд не влезает рядом с действиями (получено {folded_bar})")
         check(self.board.under(board_fold, f"{self.BOARD} body:has(.topology-view) .topbar .actions").get("margin-inline-start") == "auto",
               "действия сложенной полосы доски прижаты к концу строки логическим полем")
-        check(self.board.under(self.PHONE, ":root").get("--board-min") == "0px", "на телефоне доске нечего держать: --board-min 0px")
-        folded = self.board.under(self.PHONE, f"{self.BOARD} .topology-view > .topology-board")
+        folded = self.board.under(self.FOLD, f"{self.BOARD} .topology-view > .topology-board")
         check(folded.get("grid-template-columns") == "minmax(0, 1fr)" and folded.get("grid-template-rows") == "none",
-              f"на телефоне доска — одна колонка: клиенты, Routing, машины (получено {folded})")
-        page = self.board.under(self.PHONE, f"{self.BOARD}:has(.topology-view)").get("overflow-y")
-        body = self.board.under(self.PHONE, f"{self.BOARD} body:has(.topology-view)")
+              f"сложенная доска — одна колонка: клиенты, Routing, машины (получено {folded})")
+        page = self.board.under(self.FOLD, f"{self.BOARD}:has(.topology-view)").get("overflow-y")
+        body = self.board.under(self.FOLD, f"{self.BOARD} body:has(.topology-view)")
         check(page == "visible" and body.get("display") == "block" and body.get("height") == "auto",
-              f"на телефоне доска — страница: листается вся (получено {page!r}, {body})")
-        scroll = self.board.under(self.PHONE, f"{self.BOARD} .topology-board .board-scroll").get("overflow")
-        check(scroll == "visible", f"на телефоне ни одна колонка не листается сама: два листателя пальцем не различить (получено {scroll!r})")
-        drawer = self.board.under(self.PHONE, f"{self.BOARD} .monitor-drawer").get("display")
-        check(drawer == "none", f"на телефоне выдвижной монитор уходит: у края экрана он лёг поверх кнопок полосы (получено {drawer!r})")
+              f"сложенная доска — страница: листается вся (получено {page!r}, {body})")
+        scroll = self.board.under(self.FOLD, f"{self.BOARD} .topology-board .board-scroll").get("overflow")
+        check(scroll == "visible", f"сложенной ни одна колонка не листается сама: два листателя пальцем не различить (получено {scroll!r})")
+        drawer = self.board.under(self.FOLD, f"{self.BOARD} .monitor-drawer").get("display")
+        check(drawer == "none", f"у сложенной доски выдвижной монитор уходит: у края экрана он лёг поверх кнопок полосы (получено {drawer!r})")
 
     def one_phone(self):
         print("одна ширина телефона:")
         bar = self.cards.query_where(".topbar .actions", "flex-wrap", "wrap")
-        board = self.board.query_where(":root", "--board-min", "0px")
+        board = self.board.query_where(f"{self.BOARD} .topology-view > .topology-board", "grid-template-columns", "minmax(0, 1fr)")
         grid = self.board.query_where(f"{self.BOARD} body:has(.topology-view) .topbar", "display", "grid")
         phone = Sheet.width(bar[0]) if len(bar) == 1 and bar[0].startswith("(max-width") else None
-        check(phone is not None and board == bar,
-              f"полоса и доска складываются на одной ширине телефона (получено {bar}, {board})")
+        check(phone is not None and board == [self.FOLD] and Sheet.width(self.FOLD) > phone,
+              f"доска складывается в одном месте и раньше, чем начинается телефон: на телефоне она всегда сложена (получено {bar}, {board})")
         check(phone is not None and len(grid) == 1 and grid[0] == "(min-width: 1430px)"
               and self.board.query_where(f"{self.BOARD} body:has(.topology-view) .topbar", "display", "flex") == [f"(min-width: {phone + 1}px) and (max-width: 1429px)"],
               f"полоса доски: сетка от 1430 px, складывание от телефона+1 до 1429 — ниже однострочный бренд не влезает (получено {grid})")

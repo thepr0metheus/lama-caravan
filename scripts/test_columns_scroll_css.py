@@ -48,7 +48,7 @@ below are what the layout stands on, and each is easy to bend without a word:
   - the layer of cables is cut at the board's edge and at the head's height, so a cable to a card scrolled up does not run across a title;
   - every one of these rules is for a board that is not a machine's own window (`html:not([data-board-view="machine"])`): that window
     is one column of cards and scrolls as a page, as before;
-  - they are the board's rules at rest, read outside the @media blocks: on a phone (720 px and down) the board folds into one column
+  - they are the board's rules at rest, read outside the @media blocks: at 900 px and less the board folds into one column
     and scrolls as a page too (2026-11-07; test_pages_fit_phone_css.py holds that).
 
 Each claim has a positive and a negative pin.

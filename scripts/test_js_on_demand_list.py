@@ -415,13 +415,13 @@ PINS = [
     ("items_viewer_and_reading", '',
      '''(() => { const viewer = itemsOf(listOf([group()], { admin: false }));
         const reading = itemsOf(new OnDemandList({ groups: [], said: null, node: NODE, admin: true }));
-        const silent = itemsOf(new OnDemandList({ groups: [], said: { answer: null, error: "HTTP 502" }, node: NODE, admin: true }));
+        const silent = [{ error: "The caravan did not answer (502)" }, {}].flatMap((why) => itemsOf(new OnDemandList({ groups: [], said: { answer: null, ...why }, node: NODE, admin: true })));
         const noCards = itemsOf(new OnDemandList({ groups: [], said: null, node: { id: "x", gpus: [] }, admin: true }));
         const none = itemsOf(new OnDemandList({ groups: [], said: { answer: answer([]) }, node: NODE, admin: true }));
         return { viewer: [viewer.map(keyOf), viewer.some((i) => String(i.html || "").includes("data-od-list-press"))],
           reading: reading.map((i) => [i.key, strip(i.html)]), silent: silent.map((i) => [i.key, strip(i.html)]), noCards, none: none.map((i) => i.key) }; })()''',
      '''{"viewer": [["od:g1a2b3c4d:5:10", "od:g1a2b3c4d:c1:run", "od:g1a2b3c4d:c2:stand", "od:g1a2b3c4d:c3:stand", "od-end:g1a2b3c4d:kept"], false],
-        "reading": [["od-note:reading", "Reading the groups…"]], "silent": [["od-note:silent", "The controller does not answer: HTTP 502"]],
+        "reading": [["od-note:reading", "Reading the groups…"]], "silent": [["od-note:silent", "The caravan did not answer (502)"], ["od-note:silent", "The caravan did not answer"]],
         "noCards": [], "none": ["od-add:0", "od-add:1", "od-add:0,1"]}''',
      "зритель видит тот же раздел без единого нажатия и без кнопок новой группы; пока группы не прочитаны — строка «читаю», контроллер не "
      "отвечает — его слова; negative: ни то ни другое не рисуется машиной без групп; машине без карт без чтения нечего сказать; прочитанная "
@@ -870,6 +870,24 @@ PINS = [
        return Promise.all(["role","pick","deny","error","same"].map(test));
      })()""", '[[0,[]],[0,[]],[0,[]],[0,[]],[1,["/api/on-demand/group/add"]]]',
      "wait for admission and reject stale selection, permission loss and failed or revoked preview"),
+
+    ("a_drop_says_why_the_groups_did_not_read", "",
+     """await (async()=>{
+       const run=async error=>{
+         const {view,log}=viewOf({shown:[group({admits:ADMITS})]}), read=view.read;
+         let finish;
+         view.preview=()=>new Promise(done=>{finish=done});
+         view.drop.take("c7");
+         const pending=view.drop.drop({groupId:ID,way:"in"});
+         view.drop.end();
+         view.read=()=>({...read(),error});
+         finish(false);
+         const took=await pending;
+         return [took,log.writes.length,view.drop.refusal.words];
+       };
+       return [await run("The caravan did not answer"),await run(undefined)];
+     })()""", json.dumps([[False, 0, "The caravan did not answer"], [False, 0, "The groups changed. Refresh the group list before moving assembly c7."]]),
+     "#787, В2: группы перед переносом не прочитались — окно говорит причину чтения, как она сказана, и ничего не пишет; причины нет — что группы изменились"),
 
     ("test_transfer_confirmation", '',
      r'''await (async () => {

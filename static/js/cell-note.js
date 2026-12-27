@@ -26,9 +26,9 @@ export class CellNote {
   /** The words of a note as the controller keeps them and a field holds them: no space around them, a line ended one way. */
   static plain(text) { return text.replace(/\r\n?/g, "\n").trim(); }
 
-  /** Why cell `name` did not take its note, in the reader's language. No answer of the controller's is the network's silence, or a gateway's page. */
+  /** Why cell `name` did not take its note, in the reader's language. */
   static refused(name, err) {
-    if (!err.data) return t("onDemandNoAnswer", { error: err.message });
+    if (!err.data) return err.message;
     if (err.status === 404) return t("engineMoveBuildGone", { cell: name });
     return t("hardwareNoteFailed", { error: err.status === 403 ? t("authRoleViewer") : errorWords(err) });
   }

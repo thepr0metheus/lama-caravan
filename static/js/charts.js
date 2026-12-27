@@ -5,6 +5,7 @@ import { RackFace } from "./rack-face.js";
 import { CardFigures } from "./card-figures.js";
 import { CpuLoad } from "./cpu-load.js";
 import { CellSpeed } from "./cell-speed.js";
+import { BOARD_CLOCK } from "./board-clock.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { formatTps } from "./polling.js";
@@ -1111,7 +1112,7 @@ export class IncidentRows {
 export function topologyIncidentItems(samples) {
   const persisted = Array.isArray(ui.latestSystemMonitor?.incidents) ? ui.latestSystemMonitor.incidents : [];
   if (persisted.length) {
-    const cutoff = Date.now() / 1000 - 86400;
+    const cutoff = BOARD_CLOCK.now() - 86400;
     return IncidentRows.of(persisted
       .filter((row) => row.kind !== "fallback_active" && (row.time || row.finishedAt || row.startedAt || 0) >= cutoff)
       .map((row) => ({

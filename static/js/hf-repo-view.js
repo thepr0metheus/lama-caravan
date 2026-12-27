@@ -12,11 +12,11 @@ import { CaravanIcon } from "./caravan-icons.js";
 // name, is nearest in rank. The server gives companion files no quant at all,
 // which is why reading it off the list never worked: every MTP ranked the
 // same and the first one always won.
-//
-// Rendering only: the page owns the state and the requests.
+// Rendering only: the page owns the state and the requests; what a row says of the copy here and its bin are hf-disk-cell.js.
 import { DIFFERS, compareLocalFile, freshMark } from "./model-freshness.js";
 import { escapeHtml } from "./utils.js";
 import { HfCopies } from "./hf-copies.js";
+import { HfDiskCell } from "./hf-disk-cell.js";
 import { HfFormat } from "./hf-format.js";
 import { hfT, hfText } from "./hf-text.js";
 import { HfDownloads } from "./hf-downloads.js";
@@ -307,6 +307,15 @@ export class HfRepoView {
     return row.files.filter((f) => !HfRepoView.haveIt(facts, f, verified));
   }
 
+  // The paths of `files` whose copy here is another build than Hugging Face's and which no download is bringing now: while one does, the row offers no
+  // "fetch new", as a row of /models does — the dock shows it, and the button would start what already runs (issue #787).
+  static toFetch(facts, files, state) {
+    return files.filter((f) => {
+      const here = facts.here(f);
+      return here && DIFFERS.includes(HfRepoView.fresh(facts, f, state.verified).state) && !here.copies.some((copy) => state.landing?.(copy.path));
+    }).map((f) => f.path);
+  }
+
   // A row is chosen when it has parts left to get and every one of them is ticked: a row we have whole is never chosen.
   static rowOn(facts, row, picked, verified) {
     const open = HfRepoView.rowOpen(facts, row, verified);
@@ -331,11 +340,11 @@ export class HfRepoView {
 
   // state: { picks: Set of paths, lowOpen: Set of bits, benchOpen, treeOpen,
   //          otherOpen, verify: { running, pct } | null, verified: {name: {state}},
-  //          deleting: Set of names, loading, error }
+  //          deleting: Set of names, fetching: path → the word of its busy "fetch new", landing: whether a download writes the path, loading, error }
   html(facts, state) {
     if (!facts) return `<div class="hfp-empty">${escapeHtml(hfT("selectRepo"))}</div>`;
     const head = this.headHtml(facts, state);
-    if (state.error) return `${head}<div class="hfp-error">${escapeHtml(state.error)}</div>`;
+    if (state.error) return `${head}<div class="hfp-error">${escapeHtml(state.error)}</div><div class="hfp-repo-body">${HfDiskCell.rowlessFoldersHtml(facts, state)}</div>`;
     if (!facts.files) return `${head}<div class="hfp-empty">${escapeHtml(hfT("loading"))}</div>`;
     // The full benchmark panel scrolls with the files: in the sticky header a
     // panel of five groups would cover the files it is meant to explain.
@@ -403,7 +412,7 @@ export class HfRepoView {
   // (`folder`), and says why when the repository is no whole model by the table's rule. The row and its button carry the folder.
   checkpointHtml(facts, state = {}) {
     const verified = (state.verifiedCheckpoints || []).map((copy) => this.copyCheckHtml(copy)).join("");
-    return facts.checkpoints.map((checkpoint) => this.downloadFolderHtml(checkpoint, facts, state)).join("") + verified;
+    return facts.checkpoints.map((checkpoint) => this.downloadFolderHtml(checkpoint, facts, state)).join("") + HfDiskCell.rowlessFoldersHtml(facts, state) + verified;
   }
 
   // The folder that lies on this disk has a bin, as a file has (issue #772): its row could only download it.
@@ -419,7 +428,7 @@ export class HfRepoView {
       + badge
       + `<span class="hfp-checkpoint-name">${escapeHtml(title)}</span>`
       + `<span class="hfp-num">${escapeHtml(HfFormat.bytes(checkpoint.totalSize))}</span><span class="hfp-checkpoint-acts">`
-      + this.folderBinHtml(facts.foldersOf(checkpoint).map((one) => one.path), state)
+      + HfDiskCell.folderBinHtml(facts.foldersOf(checkpoint).map((one) => one.path), state)
       + `<button type="button" class="hfp-btn" data-act="checkpoint" data-kind="${checkpoint.kind}"${folder} data-t="hf-checkpoint-download" aria-label="${escapeHtml(`${hfT("a11yDownloadCheckpoint")}: ${checkpoint.name}`)}">${CaravanIcon.html("download")} ${escapeHtml(hfT("a11yStartDownload"))}</button></span></div>`;
   }
 
@@ -478,43 +487,7 @@ export class HfRepoView {
   tableHtml(body, head = true) {
     const cols = `<colgroup><col class="c-check"><col class="c-quant"><col class="c-file"><col class="c-size"><col class="c-disk"><col class="c-date"><col class="c-del"></colgroup>`;
     const thead = head ? `<thead><tr><th></th><th>${escapeHtml(hfT("colQuant"))}</th><th>${escapeHtml(hfT("colFile"))}</th><th class="r">${escapeHtml(hfT("colSize"))}</th><th>${escapeHtml(hfT("colDisk"))}</th><th>${escapeHtml(hfT("colDate"))}</th><th></th></tr></thead>` : "";
-    return `<table class="hfp-files">${cols}${thead}<tbody>${body}</tbody></table>`;
-  }
-
-  // Where we have the file and how it stands against HF: this disk first, then
-  // 📚 for a library's copy — with the word only when this disk has none.
-  // `fetchPaths`: the paths of this row whose copy differs from HF — beside the ⇪ stands "fetch new", the same button /models
-  // has (issue #266), so the operator need not tick the row and run the general download to update one file.
-  diskCellHtml(fresh, library = null, fetchPaths = null) {
-    const cls = HfStanding.tone;
-    const parts = [];
-    if (fresh) {
-      parts.push(`<span class="hfp-fresh ${cls(fresh)}${fresh.verified ? " is-verified" : ""}" title="${escapeHtml(HfStanding.title(fresh))}">`
-        + `${HfStanding.html(fresh)}</span>`);
-      if (fetchPaths && fetchPaths.length && DIFFERS.includes(fresh.state)) {
-        parts.push(`<button type="button" class="hfp-fetch-new" data-act="fetch-new" data-paths="${escapeHtml(JSON.stringify(fetchPaths))}"`
-          + ` data-t="hf-fetch-new" data-t-id="${escapeHtml(fetchPaths[0])}" title="${escapeHtml(hfT("mdlStagedGetTip"))}">${escapeHtml(hfT("mdlStagedGet"))}</button>`);
-      }
-    }
-    if (library) {
-      const title = `${hfT("inLibrary", { places: library.places.join(", ") })}\n${HfStanding.title(library)}`;
-      parts.push(`<span class="hfp-fresh hfp-in-lib ${cls(library)}" data-t="hf-file-in-library" title="${escapeHtml(title)}">`
-        + `${CaravanIcon.html("library")} ${HfStanding.html(library, !!fresh)}</span>`);
-    }
-    return parts.join(" ");
-  }
-
-  // The bin of a row, over what of it lies on this disk, `names` as the page calls each (`copiesOf`); none for none. While one of them is being
-  // deleted (`state.deleting`) the bin is off, with the mark of work on it, whatever has the page drawn meanwhile (issue #772).
-  binHtml(names, state, says = hfT("deleteLocalTitle"), shut = "") {
-    if (!names.length) return "";
-    const busy = names.some((name) => state.deleting?.has(name)), off = busy ? " disabled" : shut && ' aria-disabled="true"';
-    return `<button type="button" class="hfp-icon-btn${busy ? " btn-busy" : ""}" data-act="delete" data-names="${escapeHtml(JSON.stringify(names))}" data-t="hf-file-delete" data-t-id="${escapeHtml(names[0])}" title="${escapeHtml(shut || says)}" aria-label="${escapeHtml(shut ? `${says}. ${shut}` : says)}"${off}>${CaravanIcon.html("delete")}</button>`;
-  }
-
-  // The bin of a folder names it. While a download writes into the folder the bin is off, and pressed all the same it says why: a phone has no hover.
-  folderBinHtml(folders, state) {
-    return this.binHtml(folders, state, `${hfT("deleteWord")}: ${folders.join(", ")}`, folders.some((path) => state.landing?.(path)) ? hfT("deleteLanding") : "");
+    return `<table class="hfp-files has-disk">${cols}${thead}<tbody>${body}</tbody></table>`;
   }
 
   quantRowHtml(facts, row, picked, state) {
@@ -524,11 +497,11 @@ export class HfRepoView {
     const note = shut ? ` title="${escapeHtml(HfRepoView.haveNote(facts, row.files, state.verified))}"` : "";
     const fresh = HfRepoView.rowFresh(facts, row, state.verified);
     const library = HfRepoView.rowLibraryFresh(facts, row);
-    const differsPaths = row.files.filter((f) => DIFFERS.includes((HfRepoView.fresh(facts, f, state.verified) || {}).state)).map((f) => f.path);
+    const differsPaths = HfRepoView.toFetch(facts, row.files, state);
     const local = row.files.filter((f) => facts.here(f)?.sure);
     const paths = JSON.stringify(open.map((f) => f.path));
     const cls = ["hfp-q", on ? "is-picked" : "", local.length ? "is-local" : library ? "is-library" : "", row.low ? "is-low" : ""].filter(Boolean).join(" ");
-    const del = this.binHtml(local.map(HfCopies.key), state);
+    const del = HfDiskCell.binHtml(local.map(HfCopies.key), state);
     const parts = row.files.length > 1 ? ` <span class="hfp-parts">×${row.files.length}</span>` : "";
     const twin = row.twin ? `<span class="hfp-twin" title="${escapeHtml(row.twin)}">${escapeHtml(row.twin)}</span>` : "";
     const called = [row.quant, row.twin].filter(Boolean).join(" · ");
@@ -537,7 +510,7 @@ export class HfRepoView {
       + `<td class="q">${escapeHtml(row.quant)}${parts}${twin}</td>`
       + `<td class="fn" title="${escapeHtml(row.files.map((f) => f.path).join("\n"))}">${escapeHtml(HfCopies.key(row.files[0]))}</td>`
       + `<td class="r">${escapeHtml(HfFormat.bytes(row.size))}</td>`
-      + `<td>${this.diskCellHtml(fresh, library, differsPaths)}</td>`
+      + `<td>${HfDiskCell.html(fresh, library, differsPaths, state)}</td>`
       + `<td class="hfp-muted" title="${escapeHtml(row.date)}">${escapeHtml(hfText.ago(row.date))}</td>`
       + `<td>${del}</td></tr>`;
   }
@@ -549,17 +522,17 @@ export class HfRepoView {
     const here = facts.here(f), local = here?.sure;
     const fresh = here ? HfRepoView.fresh(facts, f, state.verified) : null;
     const library = HfRepoView.libraryFresh(facts, f);
-    const differsPaths = fresh && DIFFERS.includes(fresh.state) ? [f.path] : [];
+    const differsPaths = HfRepoView.toFetch(facts, [f], state);
     const isRec = rec.has(f.path);
     const cls = ["hfp-q", on ? "is-picked" : "", local ? "is-local" : library ? "is-library" : "", isRec ? "is-rec" : ""].filter(Boolean).join(" ");
     const kind = f.kind === "mmproj" ? `${CaravanIcon.html("projector")} mmproj` : f.kind === "mtp" ? `${CaravanIcon.html("mtp")} mtp` : escapeHtml(f.kind);
-    const del = this.binHtml(local ? [HfCopies.key(f)] : [], state);
+    const del = HfDiskCell.binHtml(local ? [HfCopies.key(f)] : [], state);
     return `<tr class="${cls}" data-t="hf-file" data-t-id="${escapeHtml(f.path)}">`
       + `<td${note}><input type="checkbox" class="hfp-check" data-act="pick" data-paths="${escapeHtml(JSON.stringify([f.path]))}" data-t="hf-file-check" data-t-id="${escapeHtml(f.path)}"${on ? " checked" : ""}${shut ? " disabled" : ""} aria-label="${escapeHtml(`${hfT("selectForDownload")}: ${f.name}`)}"${note}></td>`
       + `<td class="q">${f.kind === "model" ? escapeHtml(f.quant || "—") : `<span class="hfp-badge is-${escapeHtml(f.kind)}">${kind}</span>`}</td>`
       + `<td class="fn" title="${escapeHtml(f.path)}">${escapeHtml(HfCopies.key(f))}</td>`
       + `<td class="r">${escapeHtml(HfFormat.bytes(f.size))}</td>`
-      + `<td>${this.diskCellHtml(fresh, library, differsPaths)}${isRec ? ` <span class="hfp-rec">${escapeHtml(hfT("recLabel"))}</span>` : ""}</td>`
+      + `<td>${HfDiskCell.html(fresh, library, differsPaths, state)}${isRec ? ` <span class="hfp-rec">${escapeHtml(hfT("recLabel"))}</span>` : ""}</td>`
       + `<td class="hfp-muted" title="${escapeHtml(f.date || "")}">${escapeHtml(hfText.ago(f.date))}</td>`
       + `<td>${del}</td></tr>`;
   }

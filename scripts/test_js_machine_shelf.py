@@ -67,6 +67,11 @@ out.withoutShelves = view(node());
 out.oldScout = view(node({ modelCache: { foreign: null } }));
 out.cacheOff = view(node({ modelCache: { ...CACHE, off: true } })).map((l) => l.label);
 out.unmeasured = view(node({ modelCache: { ...CACHE, disk: null, work: { ...CACHE.work, disk: null } } })).filter((l) => l.shelf);
+// #787. What each shelf says is free on its disk, and its warning.
+const said = (first, second = first) => { const m = new M.MachineMap(node({ modelCache: { ...CACHE, disk: first, work: { ...CACHE.work, disk: second && { ...second, device: "sda" } } } }));
+  return m.rackLanesHtml(m.lanes()).split('data-t="machine-map-shelf"').slice(1).map((lane) => [/rack-disk-key"><b>([^<]*)/.exec(lane)?.[1] ?? null, /rack-warning"[^>]*>([^<]*)/.exec(lane)[1]]); };
+out.free = { none: said(null), second: said(CACHE.disk, null), full: said({ ...CACHE.disk, freeBytes: 0 }),
+             broken: [{ totalBytes: CACHE.disk.totalBytes }, { ...CACHE.disk, freeBytes: null }, { ...CACHE.disk, freeBytes: 917 * GIB }].map((disk) => said(disk)) };
 const map = new M.MachineMap(node({ modelCache: CACHE }));
 const html = map.rackLanesHtml(map.lanes());
 out.htmlCounts = { lanes: (html.match(/data-t="machine-map-lane"/g) || []).length, shelves: (html.match(/data-t="machine-map-shelf"/g) || []).length,
@@ -176,6 +181,11 @@ def main():
     check([[lane["label"], lane["total"], lane["blocks"], lane["free"], lane["foot"]] for lane in got["unmeasured"]]
           == [["Cache", None, [], "", "The scout did not measure the disk of this shelf."], ["SSD cache", None, [], "", "The scout did not measure the disk of this shelf."]],
           "negative: диск полки не измерен — полосы нет и подпись говорит это; не пустой и не свободный диск")
+    silent = [None, "The scout did not measure the disk of this shelf."]
+    check(got["free"]["none"] == [silent, silent] and got["free"]["second"] == [["Free · 205.0 GiB", ""], silent],
+          f"#787: полка, чей диск не измерен, говорит об этом одними словами предупреждения: «Свободно · —» поверх него нет; у измеренной рядом — своё число; получено {got['free']}")
+    check(got["free"]["full"] == [["Free · 0.0 GiB", ""]] * 2 and got["free"]["broken"] == [[silent, silent]] * 3,
+          f"negative: полный диск измерен — «0.0», а не молчание; измерение без свободного места или больше самого диска — не измерение; получено {got['free']}")
     check(got["shape"][3:] == [["other"] * 4, ["other"] * 4],
           "живая правка читает блок полки как «other», как его читает страница (shapeOf): полосы не переписываются целиком каждый такт")
 

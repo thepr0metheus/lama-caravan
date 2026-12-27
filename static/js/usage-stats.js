@@ -63,7 +63,7 @@ async function readKeyReport(cache, accountId, route, force) {
     const res = await api(`/api/cloud-accounts/${route}?id=${encodeURIComponent(accountId)}`);
     cache.set(accountId, { data: res, fetchedAt: Date.now(), loading: false });
   } catch (e) {
-    cache.set(accountId, { data: null, error: String(e), fetchedAt: Date.now(), loading: false });
+    cache.set(accountId, { data: null, error: e.message, fetchedAt: Date.now(), loading: false });
   }
   readingLanded();
 }
@@ -459,8 +459,14 @@ export function apiCostsHtml(accountId) {
   const refresh = `<button class="sub-usage-refresh icon-action compact${c?.loading ? " spinning" : ""}" type="button" data-api-costs-refresh="${escapeHtml(accountId)}" title="${escapeHtml(t("usTitleRefreshSpend"))}" ${c?.loading ? "disabled" : ""}>${CaravanIcon.html("refresh")}</button>`;
   if (!c || c.loading) return `<div class="sub-usage-panel"><div class="sub-usage-head">${refresh}</div><div class="sub-usage-row"><span class="muted">${t("usLoadingSpend")}</span></div></div>`;
   const d = c.data;
-  if (!d || !d.ok) return `<div class="sub-usage-panel"><div class="sub-usage-head">${refresh}</div><div class="sub-usage-row"><span class="muted">spend: ${escapeHtml(d?.error || c.error || "unavailable")}</span></div></div>`;
-  return `<div class="sub-usage-panel"><div class="sub-usage-head">${refresh}</div><div class="sub-usage-credits"><span>Spent · last ${d.windowDays}d</span><strong>$${Number(d.total || 0).toFixed(2)}</strong></div></div>`;
+  if (!d || !d.ok) return `<div class="sub-usage-panel"><div class="sub-usage-head">${refresh}</div><div class="sub-usage-row"><span class="muted">${escapeHtml(t("usSpendUnread", { error: d?.error || c.error || t("usUnavailable") }))}</span></div></div>`;
+  return `<div class="sub-usage-panel"><div class="sub-usage-head">${refresh}</div><div class="sub-usage-credits"><span>${escapeHtml(t("usSpentOver", { n: d.windowDays }))}</span><strong>$${Number(d.total || 0).toFixed(2)}</strong></div></div>`;
+}
+
+/** What stands in the place of a key's figures when its reading brought none: that the provider refuses the key, or why it was not read. */
+function keyUnreadHtml({ data, error }) {
+  return data?.authError ? `<span class="or-key-invalid">${CaravanIcon.html("warn")} ${escapeHtml(t("usKeyInvalid"))}</span>`
+    : `<span class="muted">${escapeHtml(data?.error || error || t("usUnavailable"))}</span>`;
 }
 
 export function openRouterLimitsHtml(accountId) {
@@ -469,28 +475,22 @@ export function openRouterLimitsHtml(accountId) {
   const refreshBtn = `<button class="sub-usage-refresh icon-action compact${isLoading ? " spinning" : ""}" type="button" data-or-limits-refresh="${escapeHtml(accountId)}" title="${escapeHtml(t("usTitleRefreshLimits"))}" ${isLoading ? "disabled" : ""}>${CaravanIcon.html("refresh")}</button>`;
   if (!c || (c.loading && !c.data)) return `<div class="sub-usage-panel"><div class="sub-usage-head">${refreshBtn}</div><div class="sub-usage-row"><span class="muted">${t("usLoadingLimits")}</span></div></div>`;
   const d = c.data;
-  if (!d?.ok) {
-    const isAuth = d?.authError;
-    const errHtml = isAuth
-      ? `<span class="or-key-invalid">${CaravanIcon.html("warn")} key invalid</span>`
-      : `<span class="muted">${escapeHtml(d?.error || c.error || "unavailable")}</span>`;
-    return `<div class="sub-usage-panel"><div class="sub-usage-head">${refreshBtn}</div><div class="sub-usage-row">${errHtml}</div></div>`;
-  }
+  if (!d?.ok) return `<div class="sub-usage-panel"><div class="sub-usage-head">${refreshBtn}</div><div class="sub-usage-row">${keyUnreadHtml(c)}</div></div>`;
   let rows = "";
   if (d.limit != null) {
     const used = d.usage || 0;
     const remainPct = Math.max(0, Math.min(100, Math.round((1 - used / d.limit) * 100)));
     const color = remainPct > 50 ? "#22c55e" : remainPct > 15 ? "#f59e0b" : "#ef4444";
     rows += `<div class="sub-usage-row">
-      <div class="sub-usage-meta"><span class="sub-usage-label">Daily tokens</span><span class="sub-usage-pct" style="color:${color}">${remainPct}% left</span></div>
+      <div class="sub-usage-meta"><span class="sub-usage-label">${escapeHtml(t("usDailyTokens"))}</span><span class="sub-usage-pct" style="color:${color}">${escapeHtml(t("usLimitLeft", { pct: String(remainPct) }))}</span></div>
       <div class="sub-usage-bar"><i style="width:${remainPct}%;background:${color}"></i></div>
-      <span class="sub-usage-resets">${Counting.of(lang).figure(used || 0)} / ${Counting.of(lang).figure(d.limit)} used</span>
+      <span class="sub-usage-resets">${escapeHtml(t("usUsedOf", { used: Counting.of(lang).figure(used), limit: Counting.of(lang).figure(d.limit) }))}</span>
     </div>`;
   } else if (d.usage != null) {
-    rows += `<div class="sub-usage-row"><div class="sub-usage-meta"><span class="sub-usage-label">Used today</span><span class="sub-usage-pct">${Counting.of(lang).figure(d.usage)} tok</span></div></div>`;
+    rows += `<div class="sub-usage-row"><div class="sub-usage-meta"><span class="sub-usage-label">${escapeHtml(t("usUsedToday"))}</span><span class="sub-usage-pct">${escapeHtml(t("usTokens", { n: Counting.of(lang).figure(d.usage) }))}</span></div></div>`;
   }
   if (d.rateLimit?.requests && d.rateLimit?.interval) {
-    rows += `<div class="sub-usage-row"><span class="muted">${d.rateLimit.requests} req / ${d.rateLimit.interval}</span></div>`;
+    rows += `<div class="sub-usage-row"><span class="muted">${escapeHtml(t("usRequestsPer", { n: String(d.rateLimit.requests), interval: String(d.rateLimit.interval) }))}</span></div>`;
   }
   const tierBadge = d.isFreeTier ? `<span class="sub-usage-label" style="color:#4ade80;margin-left:4px">${t("usFreeTier")}</span>` : "";
   return `<div class="sub-usage-panel"><div class="sub-usage-head">${refreshBtn}${tierBadge}</div>${rows}</div>`;
@@ -506,9 +506,7 @@ export function deepseekBalanceHtml(accountId) {
   const row = (html) => `<div class="sub-usage-row">${html}</div>`;
   if (!c || (c.loading && !c.data)) return panel(row(`<span class="muted">${escapeHtml(t("usLoadingBalance"))}</span>`));
   const d = c.data;
-  if (!d?.ok) {
-    return panel(row(d?.authError ? `<span class="or-key-invalid">${CaravanIcon.html("warn")} key invalid</span>` : `<span class="muted">${escapeHtml(d?.error || c.error || "unavailable")}</span>`));
-  }
+  if (!d?.ok) return panel(row(keyUnreadHtml(c)));
   const balances = (d.balances || []).map((b) => row(`<div class="sub-usage-meta"><span class="sub-usage-label">${escapeHtml(t("usDeepseekBalance"))}</span>`
     + `<span class="sub-usage-pct">${escapeHtml(`${b.total} ${b.currency}`.trim())}</span></div>`
     + `<span class="sub-usage-resets">${escapeHtml(t("usDeepseekParts", { granted: b.granted, toppedUp: b.toppedUp }))}</span>`)).join("");
@@ -524,7 +522,7 @@ export async function fetchSubscriptionUsage(accountId, { force = false } = {}) 
     const res = await api(`/api/cloud-accounts/subscription-usage?id=${encodeURIComponent(accountId)}`);
     subscriptionUsageCache.set(accountId, { data: res, fetchedAt: Date.now(), loading: false });
   } catch (e) {
-    subscriptionUsageCache.set(accountId, { data: null, fetchedAt: Date.now(), loading: false, error: String(e) });
+    subscriptionUsageCache.set(accountId, { data: null, fetchedAt: Date.now(), loading: false, error: e.message });
   }
   readingLanded();
 }

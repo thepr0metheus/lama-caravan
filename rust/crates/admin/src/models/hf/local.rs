@@ -81,14 +81,19 @@ impl<'app> HubBrowser<'app> {
     }
 
     /// The models of the repository that are folders themselves — a checkpoint, a folder of a package's table — each by its path, with `sizeBytes`,
-    /// what its deletion frees. The page's row of such a model could only download it: it did not say that the model was here, and had no bin
+    /// what its deletion frees, and `files`, how many it erases (#787), where the folder reads to the end. The page's row of such a model could only download it: it did not say that the model was here, and had no bin
     /// (issue #772). They come of the walk a deletion takes its folders from (`Picked::all`), so nothing is offered that it would refuse: a folder
     /// behind a link, or one inside another model's folder.
     fn folder_copies(&self, repo_id: &str, models_dir: &Path) -> Vec<Value> {
         let own = CheckpointLayout::repo_folder(repo_id);
         let row = |(rel, kind): (String, String)| {
-            let (size, _) = ModelArtifacts::folder_weight(&models_dir.join(&rel));
-            json!({"path": rel, "kind": kind, "sizeBytes": size})
+            let folder = models_dir.join(&rel);
+            let (size, _) = ModelArtifacts::folder_weight(&folder);
+            let mut row = json!({"path": rel, "kind": kind, "sizeBytes": size});
+            if let Ok(files) = Walker::count(&folder) {
+                Coerce::put(&mut row, "files", json!(files));
+            }
+            row
         };
         let folders = ModelTables::new(&self.app.runners).dirs(models_dir).into_iter();
         folders.filter(|(rel, _)| StorePath::lies_in(rel, &own)).map(row).collect()

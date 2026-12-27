@@ -83,7 +83,7 @@ const OC = (over = {}) => ({ id: "c23003", label: "opencode", kind: "consumer", 
   models: ["Standart", "Econom", "qwen-x", "small"], ...over });
 // What the built-in card reads besides its client: the entry, and what a client blocked for nothing sees.
 const TOP = { entry: ENTRY, entryModels: ["Standart", "Econom", "qwen-x", "small"] };
-const reset = () => { st.setTopology(TOPO()); };
+const reset = () => { st.setTopology(TOPO()); st.ui.accountRole = "admin"; };
 reset();
 const out = {};
 """
@@ -273,6 +273,24 @@ PINS = [
      ' return [handlers.length, handlers[0][0], seen, log.setups, log.calls]; })()',
      '[1,"click",[["key","c23001"],["rename","c23002"],["delete","c23004"],["howto","c23003"]],1,[["copyEntry"],["turnOffEntry"]]]',
      "кнопки полосы ловит один слушатель, повторная привязка его не множит; кнопки входа (✎, ⧉, ✕) и «как подключить» — тоже здесь; negative: щелчок мимо кнопок — ничего"),
+    # #787, Б26: a viewer saw every button of the clients and was refused after the press.
+    ("a_viewer_meets_no_button_the_caravan_would_refuse",
+     'st.setTopology({ ...TOPO(), proxies: [...TOPO().proxies, B(), B({ id: "c23010", label: "Open WebUI 2" })] });',
+     '(() => { const seen = (role) => { st.ui.accountRole = role; const told = []; const d = new m.ConsumerCards({ access: { seenHtml: () => "", entryHtml: (e, o) => { told.push(o.admin); return ""; } } }); d.howto.add("c23009");'
+     ' const h = d.laneHtml(st.topology), count = (x) => h.split(x).length - 1;'
+     ' return [["key", "rename", "delete", "first-key"].map((a) => count(` data-consumer-${a}="`)), count(\'class="consumer-acts"\'), count(\'data-t="board-consumer-card"\'), count(\'data-t="consumer-key"\'),'
+     ' count(" data-consumer-howto="), count(" data-consumer-activity="), told]; }; return ["admin", "viewer", "", undefined].map(seen); })()',
+     '[[[6,6,6,1],6,6,6,2,4,[true]],[[0,0,0,0],0,6,6,2,4,[false]],[[0,0,0,0],0,6,6,2,4,[false]],[[0,0,0,0],0,6,6,2,4,[false]]]',
+     "гость с правом просмотра (#787): у каждой карточки, и у встроенной, остались имя, конец ключа, запросы и «как подключить», а ключа, ✎, ✕ и «выдать ключ» нет, "
+     "и вход рисуется для того, кто его не меняет; пока Караван не сказал, кто смотрит, — то же; negative: у администратора все на месте"),
+    ("a_viewer_is_told_of_no_button_he_has_not",
+     'st.setTopology({ ...TOPO(), proxies: [B()] });',
+     '(() => { const seen = (role) => { st.ui.accountRole = role; const [d] = desk(); const steps = (url) => { const h = d.connectHtml(B(), { url }); return [h.includes(">" + en.consumerConnectKey + "<"), h.includes("data-consumer-first-key"),'
+     ' h.includes(en.consumerConnectOnce), h.includes(">" + en.consumerConnectAsk + "<"), h.includes("data-cv-entry-copy"), h.includes(en.consumerConnectNoEntry), h.includes(en.consumerEntryOff)]; };'
+     ' const none = d.laneHtml(st.topology); return [steps(ENTRY.url), steps(""), none.includes("⟦add⟧"), none.includes(`>${en.consumerNoneYet}<`)]; }; return ["admin", "viewer"].map(seen); })()',
+     '[[[true,true,true,false,true,false,false],[true,true,true,false,false,true,false],true,false],[[true,false,false,true,true,false,false],[true,false,false,true,false,false,true],false,true]]',
+     "гостю не говорят о кнопках, которых у него нет (#787): шаг ключа — без «выдать ключ», и сказано, у кого ключ взять, закрытый вход просто закрыт, а не «откройте строкой выше», и пустой список чужих клиентов — «пока нет», а не «＋ выше»; "
+     "negative: администратору сказано как раньше"),
     # The owner, 2026-10-27: Open WebUI is the caravan's own client — first, under it a line, then the clients with sets; no set,
     # no ✕; it sees every model that runs (`catalog`, the controller's reading); until its first request its card says how to connect it.
     ("builtin_stands_first",

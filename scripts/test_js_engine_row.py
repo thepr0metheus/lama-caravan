@@ -44,6 +44,10 @@ UNADDED = 'engines: ROWS(), before: (c) => { c.engines.strata.facts.added = fals
 #: E33 has a launch line of its own as well: a second window «Запуск…» to open.
 OWN_LAUNCH = 'engines: ROWS(), before: (c) => { c.engines.basalt.versions.flatMap((each) => each.ids).find((id) => id.number === "E33").launch = { command: "{home}/other {commands}", health: "/health" }; }'
 
+#: The agents of E12 and E7 offered a command each, and it waits for the administrator.
+OFFERED = """engines: ROWS(), before: (c) => { for (const engine of ["whisper", "strata"]) c.engines[engine].versions[0].ids[0].offers = 1;
+    c.offered = [{ alias: "u-1", name: "Port", status: "ready", checked: true, source: { words: ["--port"] } }]; }"""
+
 #: Nobody marked the adapter of E28 as read yet.
 UNREVIEWED = 'engines: ROWS(), before: (c) => { const { adapter } = c.engines.poly.versions[0].ids[0].launch; adapter.ready = false; adapter.revisions[0].reviewed = false; }'
 
@@ -312,6 +316,20 @@ PINS = [
      said([["Новый айдишник", "typed since", True, "Этот айдишник берут сборки: c1 (a). Сначала выберите для них другой."], ["Новый айдишник", "typed since", False, ""]]),
      "То же у «Удалить»: поздний ответ другого окна не трогает, отказ виден"),
 
+    ("offers_answered_behind_another_window", "", visit("""const out = [], button = (number) => v.row(number).querySelector('button[data-engine-ids-act="offers"]'); for (const act of ["take", "decline"]) for (const next of ["E7", "E12"]) {
+            v.caravan.engines.whisper.versions[0].ids[0].offers = 1; await v.again(); await v.act("offers", "E12"); const rest = v.hold("engine-ids", v.page.ids); await v.pressed(`[data-t="engine-offers-${act}"]`); await v.shut();
+            const shut = button(next).disabled; await v.unfold(next); await v.act("offers", next); await v.pressed('[data-t="engine-offers-check"]'); await rest(); await v.unfold(next);
+            out.push([shut, v.title, v.win?.querySelectorAll('[data-t="engine-offers-row"]').length ?? 0, !!button("E12")]); if (v.win) await v.shut(); } return [...out, TOAST.toast.textContent]; """, OFFERED),
+     said([[True, "Принять команды · E7", 1, False], [True, "Принять команды · E12", 1, False]] * 2 + [""]),
+     "#787: «Принять» или «Отклонить все», окно закрыли, раскрыли строку и открыли окно другого айдишника, а потом и того же: поздний ответ его не закрывает. Команды при этом приняты"),
+
+    ("offers_refused_behind_a_shut_window", "", visit("""const out = [], says = (hook) => { const el = v.win?.querySelector(`[data-t="engine-offers-${hook}"]`); return el && seen(el); }, reads = () => v.calls.filter(([path]) => path === "engine-ids/commands/preview").length;
+        for (const [act, path] of [["take", "engine-ids/commands/take"], ["decline", "engine-ids/offers/decline"]]) for (const status of [409, 400]) for (const then of [() => v.shut(), async () => { await v.shut(); await v.page.idWindows.openOffers("E7"); }, () => {}]) {
+            TOAST.toast.textContent = ""; await v.act("offers", "E12"); v.caravan.refuse[`/api/${path}`] = { error: "add {commands} to the launch line first", status }; const rest = v.hold(path, v.page.ids); await v.pressed(`[data-t="engine-offers-${act}"]`); await then(); const before = reads(); await rest();
+            out.push([v.title && v.title.split(" · ")[1], says("changed") && "changed", says("refusal") && "refused", TOAST.toast.textContent && "toast", reads() - before]); if (v.win) await v.shut(); } return out; """, OFFERED),
+     said([row for _ in range(2) for changed, refused, read in (("changed", None, 1), (None, "refused", 0)) for row in ([None, None, None, "toast", 0], ["E7", None, None, "toast", 0], ["E12", changed, refused, "", read])]),
+     "#787: окно закрыли, а Караван отказал: отказ говорит страница. Окно, открытое после него, отказа не показывает и заново не читает. В том же окне всё как было: сказано, что предложения изменились, или сам отказ"),
+
     ("new_waits_for_another_write", "", visit("""const rest = v.hold("engine-ids/put", v.page.ids); await v.act("name", "E7"); await v.write("engine-id-name-field", "probe"); await v.pressed('[data-t="engine-id-name-save"]'); await v.shut(); await v.pressed('[data-t="engine-ids-new"]');
         const write = () => v.win.hit('[data-t="engine-id-write"]').disabled, cancel = v.win.hit("footer button"), out = [write()]; cancel.focus(); await rest(); out.push(write(), v.doc.activeElement === cancel);
         await v.pick("engine-id-engine", "__custom__"); await v.again(); return [...out, write()]; """), said([True, False, True, True]),
@@ -398,6 +416,14 @@ PINS = [
         v.caravan.refuse["/api/engine-ids/put"] = { error: 'engine id name "main" already belongs to E21', status: 409 }; await v.pressed('[data-t="engine-ids-new"]'); await v.write(NAME, "main"); await v.pressed(WRITE); await v.write(NAME, "main 2"); look();
         delete v.caravan.refuse["/api/engine-ids/put"]; await v.pressed(WRITE); return [...out, v.title, v.calls.at(-1)[1].name]; """),
      said([[None, False, "main 2", True, 6], None, "main 2"]), "Имя занято, человек набрал другое: отказ был о прежнем имени и уходит, кнопка открыта, клавиатура и каретка на месте"),
+
+    # Issue #787: the window draws itself anew on every letter of a launch once it can be read, and only the name had its caret back. The others' went to the start: letters typed
+    # came out backwards, and Backspace held took one of them.
+    ("new_launch_typed_keeps_its_caret", "", visit("""const fields = ["custom-engine", "custom-exact", "custom-command", "custom-health"].map((name) => `[data-t="engine-id-${name}"]`), out = [];
+        await v.pressed('[data-t="engine-ids-new"]'); await v.pick("engine-id-engine", "__custom__"); for (const hook of fields) { v.doc.type(hook, "own"); await settle(); }
+        for (const hook of fields) { const was = v.win.hit(hook); was.focus(); was.value = "owwn"; was.setSelectionRange(3, 3); v.doc.fire("input", { target: was }); await settle();
+            const now = v.win.hit(hook); out.push([now !== was, v.doc.activeElement === now, now.value, now.selectionStart, now.selectionEnd]); } return out; """),
+     said([[True, True, "owwn", 3, 3]] * 4), "Своя строка запуска, набирают в середине поля: окно рисует себя заново, буква и каретка на месте во всех четырёх полях, а не только в имени"),
 
     ("new_name_typed_under_a_refusal_that_stands", "", visit("""const NAME = "engine-id-name-field", out = [], look = () => out.push(seen(v.win.hit('[data-t="engine-id-error"]')), v.win.hit('[data-t="engine-id-write"]').disabled);
         v.caravan.refuse["/api/engine-ids/preview"] = { error: "exact version v9 of basalt names no folder", status: 400 }; await v.pressed('[data-t="engine-ids-new"]'); await v.write(NAME, "probe"); look(); await v.shut(); v.caravan.refuse = {};
@@ -505,6 +531,16 @@ PINS = [
         ids.call = async (path, o) => { if (path.includes("/adapter/file?")) await gate; return call(path, o); }; await v.pressed('[data-t="engine-id-launch-save"]'); await v.shut(); const rest = v.hold("engine-ids/order", ids); void ids.move("E7", null); go(); await settle(); await rest();
         return v.calls.map(([path]) => path); """), said(["engine-ids/put", "engine-ids/order", "engine-ids/adapter/save"]),
      "Окно закрыли, пока оно читало файлы переходника, и перетащили строку: файлы дождались её записи и сохранились"),
+
+    ("name_window_and_a_late_preview", "", visit("""const rest = v.hold("engine-ids/preview", v.page.ids); await v.act("reassign", "E7"); await v.shut(); await v.act("name", "E8"); await v.write("engine-id-name-field", "typed"); const field = () => v.win.hit('[data-t="engine-id-name-field"]'), was = field();
+        await rest(); return [v.title, field() === was, field().value]; """), said(["Имя айдишника E8", True, "typed"]), "#787: опоздавшее «Что переедет» закрытого окна «Переназначить…» не рисует заново окно «Имя…», в котором печатают"),
+
+    ("launch_two_files_at_once", "", visit("""const file = (name) => `engine-ids/adapter/file?number=E28&name=${name}&rev=3`, out = [], look = () => { const text = v.win.querySelector('[data-t="engine-id-launch-file-content"]'), no = v.win.querySelector('[data-t="engine-id-launch-error"]'); out.push([text && text.value, !!no]); };
+        v.caravan.engines.poly.versions[0].ids[0].launch.adapter.files.push({ name: "run.sh", size: 9 }); await v.again(); await v.unfold("E28"); const pick = (n) => v.pressed(`[data-t="engine-id-launch-file-pick"][data-eid-file-idx="${n}"]`);
+        for (const refused of [false, true]) { if (refused) v.caravan.refuse[`/api/${file("adapter.py")}`] = { error: "no such file", status: 404 }; await v.act("launch", "E28"); const first = v.hold(file("adapter.py"), v.page.ids); await pick(0); const second = v.hold(file("run.sh"), v.page.ids); await pick(1);
+            look(); await first(); look(); await second(); look(); await pick(0); look(); await v.shut(); } return out; """),
+     said([[None, False], [None, False], ["#!/bin/sh", False], ["#!/bin/sh", False], [None, False], [None, False], ["#!/bin/sh", False], ["", True]]),
+     "#787: выбрали один файл переходника и сразу другой: ответ о первом не открывает пустым второй, который ещё читается, и не говорит о нём отказа. Отказ стоит у своего файла"),
 
     # ── «Поставить движок»: the machines it offers are the ones the page read
     ("install_before_the_machines_are_read", "", """await (async () => { const v = new Visit(new MadeUpCaravan({ engines: ROWS() })), { installed } = v.page, { get } = installed; let go; const gate = new Promise((done) => { go = done; }); installed.get = async (path) => { await gate; return get(path); };

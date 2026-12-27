@@ -12,7 +12,8 @@ import { PoolQuestion } from "./pool-question.js";
 import { api, fmtGb, isStale, isUnanswered, toast } from "./utils.js";
 
 /** What goes with the `rows` of a page's list, each as /api/models/unused and /api/hf/local-check say a file: its path in the models folder, its
- *  size, the assemblies that name it (`referencedBy`) and those of them that run on it now (`readBy`). They are named by their marks: `name` says one in words. */
+ *  size, the assemblies that name it (`referencedBy`) and those of them that run on it now (`readBy`). They are named by their marks: `name` says one in words.
+ *  A model that is a folder is one row too: it says so by its `kind`, and how many files lie in it by `files`, where that was read. */
 class DeletionPlan {
   /** How many files a window names; it says how many there are. */
   static NAMED = 12;
@@ -34,10 +35,21 @@ class DeletionPlan {
     this.bytes = this.rows.reduce((sum, row) => sum + (inside(row.path) ? 0 : row.sizeBytes), 0);
   }
 
+  /** What goes, and how many files lie in the folders of it. A folder is called a folder, by its path where nothing else goes: the question said «1 model file» of one that holds dozens
+   *  (issue #787). The controller has not told the number of one: nothing is said of files, for the sum of the others is not the number. */
+  what() {
+    const folders = this.rows.filter((row) => row.kind), count = folders.length, files = this.rows.length - count;
+    if (!count) return [t("gcConfirm", { count: files })];
+    const told = folders.every((row) => Number.isInteger(row.files)), held = folders.reduce((sum, row) => sum + row.files, 0);
+    if (count > 1 || files) return [files ? t("gcConfirmBoth", { files, folders: count }) : t("gcConfirmFolders", { count }), ...(told ? [t("gcConfirmHeld", { folders: count, files: held })] : [])];
+    const name = folders[0].path;
+    return [told ? IsolatedWords.text("gcConfirmFolderHolds", { name }, { files: held }) : IsolatedWords.text("gcConfirmFolder", { name })];
+  }
+
   /** The question, under `head` where it is asked again. */
   question(head, preview) {
     const running = this.rows.some((row) => (row.readBy || []).length > 0);
-    const lines = [`${t("gcConfirm", { count: this.files.length })} (${IsolatedWords.mark(fmtGb(this.bytes))})`];
+    const [what, ...held] = this.what(), lines = [`${what} (${IsolatedWords.mark(fmtGb(this.bytes))})`, ...held];
     if (this.inside.length) lines.push(IsolatedWords.text("gcConfirmInside", { names: DeletionPlan.named(this.inside) }, { count: String(this.inside.length) }));
     if (this.cells.length) {
       const owners = new ModelOwners(this.cells);

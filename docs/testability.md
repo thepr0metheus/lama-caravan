@@ -1004,6 +1004,7 @@ themselves.
 - `hf-file-delete`
 - `hf-file-in-library`
 - `hf-fits`
+- `hf-folder-on-disk`
 - `hf-frontier`
 - `hf-frontier-open`
 - `hf-frontier-refresh`
@@ -1683,17 +1684,6 @@ themselves.
 - `pool-confirm`
 - `pool-levels-legend`
 - `pool-replacement`
-- `pool-step-account`
-- `pool-step-cancel`
-- `pool-step-check`
-- `pool-step-connect`
-- `pool-step-custom`
-- `pool-step-list-state`
-- `pool-step-model`
-- `pool-step-name`
-- `pool-step-query`
-- `pool-step-submit`
-- `pool-step-window`
 - `pool-stop`
 - `pool-switch`
 
@@ -2932,6 +2922,7 @@ Repeated elements carry the identity the page already works in:
 | `hf-download-interrupted`, `hf-download-resume`, `hf-download-discard` | the name of the partial file |
 | `hf-checkpoint` | the folder a row of a package's table of models downloads into, e.g. `Qwen4-35B-A3B-Strata/strata-engine/balanced` (issue #441); `safetensors` for the safetensors checkpoint |
 | `hf-checkpoint-verified` | the folder of the copy, e.g. `Cosmos-Reason2-2B/nvidia/BF16` |
+| `hf-folder-on-disk` | the folder of the repository that lies on this disk and that no row downloads, e.g. `nllb-200-1.3B/facebook/default` (issue #787) |
 | `hf-repo-comment`, `hf-repo-comment-input` | the model the repository downloads into — the folder its files land in, e.g. `Qwen3.8-Flash-Next-GGUF` for `unsloth/Qwen3.8-Flash-Next-GGUF` |
 | `hf-fits` | the model as `hf-repo-comment` names it |
 | `model-fit`, `model-fit-off`, `model-fit-pick` | the model as `hf-repo-comment` names it, with the engine ID's number after a colon, e.g. `Qwen3.8-Flash-Next-GGUF:E2` |

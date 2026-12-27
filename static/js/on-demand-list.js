@@ -435,10 +435,9 @@ export class OnDemandList {
     return { key: `od-add:${card}`, html: `<div class="on-demand-list-add">${button.html()}${words}</div>`, itemCls: "on-demand-list-item on-demand-list-item--add" };
   }
 
-  /** Where the groups stand while they are not read: that they are being read, or that the controller does not answer — never the look of a
-   *  machine with no group. */
+  /** Where the groups stand while they are not read: that they are being read, or why they were not — never the look of a machine with no group. */
   noteItem(reading) {
-    const words = reading === "reading" ? t("onDemandReading") : t("onDemandNoAnswer", { error: String(this.said?.error || "") });
+    const words = reading === "reading" ? t("onDemandReading") : this.said?.error || t("caravanSilent");
     return { key: `od-note:${reading}`, html: `<p class="ui-legend-empty on-demand-list-note" data-t="on-demand-list-note" data-t-state="${reading}">${escapeHtml(words)}</p>` };
   }
 }

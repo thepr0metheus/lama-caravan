@@ -156,7 +156,6 @@ Poll cadences:
 | `/api/on-demand/groups` | 5 s; on a machine's page beside the monitor, whose answer it does not wait for (#772); on Routing after an answer of the monitor, and beside one that is late or waits after a failure: every mark of a model there is the groups' (#754) | `polling.js` `refreshOnDemand()` |
 | `/api/monitor/nvidia-smi` | user-set 1–30 s, only while the drawer tab is hovered/focused | `polling.js` `startMonitor()` |
 | `/api/proxy-daily-stats` | once at boot, then 60 s | `main.js` / `model-meta.js` |
-| `/api/model-pricing` | 24 h | `main.js` |
 
 Every poll above that can give a reading up (`AbortSignal.timeout`) or ticks by `setInterval` goes through a `PollPace`
 (`static/js/poll-pace.js`, issue #735): one reading on its way, and after a failure — given up, refused 503 by a busy controller, cut —
@@ -177,8 +176,8 @@ would be a guess. Until #772 the marks and the seconds went on as if somebody an
 passed by. The first answer after 10 s of silence (`AWAY_MS`) wakes the other questions, whatever wait their failures brought them to
 (`heard`), or what stands beside it would be old for up to half a minute more; while something is answered all along, what is not keeps
 its wait (#735). One question left without its answer while the others have theirs gives no word of its own.
-That nobody of the caravan answered — no connection, a reading given up, a gateway's page — `api` says by `data: null` on the error; a
-refusal carries its answer, and is said in passing as before.
+That nobody of the caravan answered — no connection, a reading given up, a gateway's page, an answer that broke off — `api` says by `data: null` on the error
+and by the words in it (utils.js `NoAnswer`, #787); a refusal carries its answer, and is said in passing as before.
 
 How a config save becomes visible: POST responses may carry fresh state, and callers tolerate
 both shapes.
@@ -352,9 +351,15 @@ Other refusals keep the controller's sentence. `ApiRefusal`, `answerSaid` and `a
 Unread settings have status 409, as a conflict does. A page that answers a conflict in words of its own — another hand changed the data, a check is not over — asks
 `isConflict(err)`, never the status alone: the refusal of unread settings says nothing of the data. What `answerSaid` gives back of a refused change is an
 answer as well: `agreed(answer)` makes an error of it, so that a page does not take it for a change made.
+Where no answer of the caravan's came at all, `asked(path, options)` throws `NoAnswer`, and `api()` asks through it (#787). Its sentence is the page's own, by two
+keys: «The caravan did not answer» (`caravanSilent`: no connection, the page's time limit, a gateway's page — with the gateway's code, «(504)») and «The answer
+broke off» (`caravanCut`: the body was not read to its end, or JSON without one). The browser's words are English («Failed to fetch», «network error»), so they
+stay in the error's `cause`, for the browser's log. `data` is null, which `isUnanswered(err)` reads. A question the page itself gave up ends with the page's own
+reason, untouched: `engineMovesLate` keeps its key and its words. A module that asks past `api()` asks through `asked`, never through a bare `fetch`: /hf does.
+A page prints an error's `message`, never the error itself: `String(error)` puts the English «Error:» before the words, and `check_i18n_calls.py` refuses it.
 
 - Owns: the function that translates refusals, supplied once by i18n.js.
-- Key exports: `$`, `escapeHtml`, `api`, `ApiRefusal`, `answerSaid`, `agreed`, `refusalSaid`, `sayRefusals`, `toast`, `heldMs`, `pill`, `isAdminsOnly`, `refusedLine`, `isUnread`, `isConflict`, `isStale`, `isStaleCopy`, `formatMemoryMiB`, `formatSizeGb` (here since 1.3.634, from memory.js,
+- Key exports: `$`, `escapeHtml`, `api`, `asked`, `ApiRefusal`, `NoAnswer`, `answerSaid`, `agreed`, `refusalSaid`, `sayRefusals`, `toast`, `heldMs`, `pill`, `isAdminsOnly`, `refusedLine`, `isUnread`, `isConflict`, `isStale`, `isStaleCopy`, `formatMemoryMiB`, `formatSizeGb` (here since 1.3.634, from memory.js,
   which still re-exports it: the start rules that moved to placement.js write their bar's note with it), `bindTooltips`.
 
 ## ui-parts.js / ui.css
@@ -449,7 +454,9 @@ Only automatic advance skips Remaining without an open build. `RackFace` formats
 unambiguous relative path with a known file size. The hatched reserve is part of free space. A group size cannot stand in
 for a file size in the detail table. Match `fileFacts` to `files` inside each inventory by exact relative path (#695).
 Active files show their status. Only confirmed `lastRun` seconds yield a date. Each shelf falls back independently
-when the scout omits its inventory. Both views read the display rows from `ModelCacheLine.shelves`. A partial inventory
+when the scout omits its inventory. A lane with no bar has the whole row for the words that say why: a shelf whose disk the scout did not
+measure, a card or RAM it does not report, a machine that waits for its first report (#787). Such a shelf has no key either («Free · —» says
+nothing), and beside a forecast its warning takes the key's row. Both views read the display rows from `ModelCacheLine.shelves`. A partial inventory
 carries a warning. `DiskPlan` checks every raw row before estimating space. The drawer sorts groups by actual use.
 `DiskOutcome` (disk-outcome.js, #763) says what a check of the space found: whether the model fits, which copies go for it and in which
 order, and which copies do not match the library. The scout orders the copies, the controller says the word on each: the page decides nothing.
@@ -512,6 +519,9 @@ part. The change waits (`MachineTrain.mine`) until it is laid over their record:
 `SavedRun` (saved-run.js) remembers a save for every place that saves an assembly: which launch there was then, what it runs, what is
 saved now and which place saved it. "Saved. Takes effect after the model restarts." stands at that place until another launch.
 A launch begins with its start, before there is a process. A record without a pid after one with a pid is another launch.
+A restart reads the saved settings when it is asked for, and the process it ends runs on for a while. What is saved meanwhile waits for the launch after the
+next one, so the line outlives the old process and stays where it was saved (`SavedRun.next`, #787). Each press has its number (`pendingCellActions`), so a
+second restart is told from the first. A restart that was refused leaves the old process: two records after the mark still name it, and its own line is back.
 The line outlives the board's new record, the choice of another assembly and a redrawn page. After a reload the controller’s
 comparison restores the warning at Settings if the running build differs from the saved one (#772). `TrainView.launch` words a plan as the start would run it, by the
 controller's own command, so a number brought back to what the process runs waits for nothing.
@@ -1354,9 +1364,17 @@ caller named).
 - A key held down through the opening of a question or its answer is one press. The browser repeats a held key (`event.repeat`), so Enter held on «Start» for half a
   second opened the question and answered it. Now what a held key repeats presses nothing, in the window or on the page, till the key goes down anew. A key that
   went down in the window repeats as usual: Backspace in a prompt.
+- The same holds for every window of the page, the `<dialog>` ones too, which know nothing of this object (`QuestionKeys.stays`, #787): a held key goes on only where it went
+  down, in the same `<dialog>` or in none, and Enter only on the control it went down on; drawn anew, that is the one of the same `data-t` and `data-t-id`. A browser
+  gives a `<dialog>` that opens to its first control, the ✕: Enter held on a button of `/engines` opened its window, shut it, and so four times in half a second. A window
+  that goes on from step to step inside itself is led one step by one press. A held Tab and a held arrow go on from control to control, as they did. The `<dialog>` is noted
+  at the first press and not looked for at the next one: «Install an engine» and «＋ Engine ID» draw their body anew on every letter, so by then the field the key went down on is
+  off the page and stands in no window. Held Backspace erases there as anywhere.
+- `/hf` writes a window of its own (hf-dialog.js). `HfDialogKeys` is this class over that window: another `window`, other `STOPS`, the same keys (#787: Tab left it for the page under it).
 
 The openers that write the window's fields by themselves (restore-build-window.js, topology-dnd.js, canvas.js) do not move the keyboard into the window: Tab brings it there,
-and the answer gives it back. Pinned by `scripts/test_js_question_keys.py`; with the keys of a real browser, by `scripts/test_js_engine_rows_chrome.py`.
+and the answer gives it back. Pinned by `scripts/test_js_question_keys.py`; with the keys of a real browser, by `scripts/test_js_engine_rows_chrome.py` and, for `/hf`,
+`scripts/test_js_hf_page_chrome.py`.
 
 ## dialog-llamas.js
 
@@ -1405,6 +1423,11 @@ nothing. A page that was only slow takes the banner away when it says `ready` (d
 The board draws nothing before `/api/state` returns: that request runs several local commands, so on a busy machine it
 is the one that keeps the board empty; the banner names it.
 
+Who looks is one more question (`/api/auth/me`, `bindUserChip`), and its answer may come after the board is drawn. `ui.accountRole` is empty until then,
+and nobody known has none of an administrator's buttons. So the page is drawn once more with the answer, and where there was none the question is asked
+again in 5 s (`WHO_AGAIN_MS`): an administrator used to stay without them until a reload (issue #787). The role is a part of the page's structure (`who` in
+`topologyStructureParts`), and `applyTopologyUpdate` draws it: not under a press, nor under the caret of a field (issue #764).
+
 - Owns: the DOMContentLoaded wiring only.
 - Key exports: none (side-effect module; both pages load it as the module entry).
 
@@ -1427,8 +1450,9 @@ the body's top (within `REACHED_PX`, 1 px), then the last one reached; `follow(b
 section's word in the title, hiding the others. The markup carries everything: the title `data-board-col-heads` (its first
 section) and a word per section `data-board-head-of` (the machines' tip with their word), a head inside the body
 `data-board-section-head`. `main.js` calls `COLUMN_HEADS.follow` from the one listener a column's scroll has; scroll
-anchoring keeps the answer when the cards above change height. Pinned by `test_js_board_heads.py`, the markup and the
-hiding rule by `test_columns_scroll_css.py`.
+anchoring keeps the answer when the cards above change height. It calls it for every column when the board changes its size
+too: under one another the columns do not scroll, and a title went on naming the section its body had been scrolled to
+(issue #787). Pinned by `test_js_board_heads.py`, the markup and the hiding rule by `test_columns_scroll_css.py`.
 
 - Key exports: `ColumnHeads` (`current`, `follow`), `COLUMN_HEADS`.
 
@@ -1508,6 +1532,8 @@ From 901 to 1120 px, where the places and the filters stand beside the list, the
 or two of its own; where a scrollbar takes room, the head stood on two lines as well. Its room is the name's (the owner, 2026-12-25, issue #772); the filter of
 jobs beside the list stays.
 A job longer than its column ends in «…».
+Up to 560 px a name has the first line of its row to itself and goes on under it, and the sizes stand below in their columns (issue #787): beside them a file of
+«model / author / quant» kept two letters at 390 px and none at 340, and on a phone there is no mouse to ask for the rest.
 
 What does not fit in «Status» goes under and stays whole (issue #772): the marks of the engine IDs (`.model-fits`) and what stands beside them, the button for a
 newer build and the one for the kept one. Only such a row grows, and only as the window asks; a row of a move, and one with what a move or a rename says of
@@ -1518,7 +1544,8 @@ showed 39 of its 66 px and «Откатить · 13.0 GB» 43 of 108.
 - Owns: the one observer of the page's list.
 - Key exports: `ModelHeads` (`html({two, library})`, `watch(tree)`).
 - Measured in a real Chrome by `scripts/test_js_models_heads_chrome.py`: six languages, one size column and two, both
-  sides of every width the page changes at; and every mark, word and button of «Status», in eleven windows from 320 to 1880 px.
+  sides of every width the page changes at; every mark, word and button of «Status», in eleven windows from 320 to 1880 px; and every name
+  of the list with the buttons beside it, in eight windows from 320 to 720 px.
 
 ## model-owners.js
 
@@ -1583,7 +1610,9 @@ The selection bar floats over the list only while something is picked.
   (the button, ⇢ on a file, a branch or a library row, the list of libraries, Stop), a rename (✎ on
   a file, a library row or a branch: the window that asks is the one that sends it, model-rename.js),
   "fetch new" (it says whether the current build is kept) and "revert" (the newer file is deleted).
-  A declined question sends nothing.
+  A declined question sends nothing and draws nothing: the keyboard stays on the button. The last two are the buttons of `ModelsStaged` (models-staged.js). While
+  the caravan is asked they are drawn from its `StagedPosts` (staged-fetch.js), shut and saying so: the mark used to stand on the pressed button, and a
+  name typed into the filter meanwhile put a free one in its place (#787).
 - Hands the panel what this disk holds and the model families of every place (`holds`): the tree
   already counted them, and a second measurement would be a second number that can disagree.
 - Carries three texts on each model and a mark, one of each for all its quants (the owner, 2026-10-19: "a comment on every model of the list,
@@ -1749,6 +1778,10 @@ assemblies by the names the question said, for by then the list is read again.
 
 - The question says how many files and how much, every assembly that names one, once each, whether a running one will be stopped, and the files
   the controller's own launch config names: those stay, and are left out of the request. Where nothing of what was picked can go, it is a notice.
+- A folder is called a folder, by its path where nothing else goes, and the question says how many files lie in it: it said «1 model file» of one that holds
+  dozens (`DeletionPlan.what`, issue #787). A row with a `kind` is a folder; its `files` is the number, and a row without it leaves the question without one, for
+  what is not known is not nought. Several folders are counted, and folders beside files, with the number of all the files in a line of its own; one folder whose
+  number is not known leaves out the sum.
 - A folder takes along every file that lies in it, and one of them may be a model of its own: a checkpoint and a GGUF of one precision land in one folder.
   The question names those files, 12 of them at most and their number (`gcConfirmInside`, issue #772). They come of `list().files`: `/hf` gives every copy on the disk
   (`HfRepoFacts.onDisk`), one that Hugging Face does not show too, for that one cannot be downloaded again. The size is the folder's whole, and a file picked beside its
@@ -3958,11 +3991,15 @@ stands at the body's top, `main.js` asking on every scroll of a column. The laye
 under the titles, not across them; an element's scroll does not bubble, so `main.js` hears the bodies' scrolling on the way
 down (a capture listener on the document, only for `board-scroll`) and draws the cables again once a frame. A machine's own
 window (`data-board-view="machine"`) keeps scrolling as a page, its title and the providers hidden: every rule of this is
-for `html:not([data-board-view="machine"])`. A phone is the other exception (2026-11-07): at 720 px and down the board keeps no
-width (`--board-min: 0px`), its columns stand one under another — the clients, Routing's card, the machines with the providers —
-and the page scrolls as one, no column by itself; the monitor's drawer goes there. A desktop window narrower than the board
-still scrolls the whole board sideways, and its bar keeps the board's width and one line. Pinned by
-`test_columns_scroll_css.py` (the rules and the markup), `test_pages_fit_phone_css.py` (the phone) and `test_js_main.py` (the listener).
+for `html:not([data-board-view="machine"])`. A narrow window is the other exception. The board keeps no width of its own (issue #787:
+it kept 1148 px at any window of a desk, and from 721 to 1195 px its page scrolled sideways, the machines past the edge): its three
+columns share what the window has. From 1195 px down the gaps between them close to 40 px and what has no room on its line stands
+under it — a long name of a machine or an account, a card's figures, a speed with its little chart, the entry's buttons — so every
+name is read whole at 901 px, where a column is 257 px wide. At 900 px and down (a phone's since 2026-11-07, 720 px until #787) the
+columns stand one under another — the clients, Routing's card, the machines with the providers — and the page scrolls as one, no
+column by itself; the monitor's drawer goes there. The bar folds by its own widths. Pinned by `test_columns_scroll_css.py` (the rules
+and the markup), `test_pages_fit_phone_css.py` (the fold), `test_js_main.py` (the listener) and, for what fits, by
+`test_js_board_widths_chrome.py` in a real Chrome.
 
 The cell editor is not part of the lanes: one node that stands in a cell window's Settings tab, so neither the full drawing nor the live
 patch reaches it. `refreshTopology` therefore ends by telling the editor's form that the board was read again (`CELL_FORM.followBoard`, issue
@@ -3989,7 +4026,11 @@ by `order.cells` (a changed row replaces the held one; a machine whose cells cam
 page does not hold, put nothing together (null): the copy stays, unconfirmed, without its version, and the next
 read is a whole one. `BOARD_CLOCK` (`BoardClock`, board-clock.js) is the controller's clock as the page heard it
 with the last picture: the ages the page draws count from it, so a 304 needs no moment of its own. Pinned by
-`test_js_topology_merge.py`, `test_js_board_clock.py` and `test_js_topology_render.py`.
+`test_js_topology_merge.py`, `test_js_board_clock.py` and `test_js_topology_render.py`. Every moment the caravan says is
+measured by this clock and never by the browser's (issue #787): the 8 s a finished request lights its cable, the ten minutes of an alarm and how
+long a request lasts (topology-activity.js), the 12 hours of a quiet client (topology-proxies.js), the day of the incidents (charts.js), the ages in
+the history of requests (history.js), the «today» of a client's last call (consumer-access.js, card-rows.js) and the end of a cabinet's code (cloud.js).
+`Date.now()` is for what the page itself began: a read of its own, an animation, a press.
 
 ## suspect-banner.js
 
@@ -4080,6 +4121,8 @@ including traffic from ports that no card claims. Clients of the entry call pool
 - An agent card makes no claim about whether the agent runs: no report says so any more (the
   scout knows hardware only). Every agent carries its ✕ (`agent-remove`); the dialog names the
   ports it leaves free (`savedAgentPorts` in remote-cells.js).
+- A viewer's card has neither ✕ nor ✎, and what stands there for reading too — the name of a route's model, its lock, its limit, the tick «from the
+  model» — is shown shut (`shut`, topology-activity.js; issue #787). The model's own card opens for everybody.
 - The clients lane holds clients only — the operator's records. Since 1.3.466 the lane's ＋ makes
   a client of the entry (consumers.js), whose card stands first, under the entry's address. An
   agent of the older kind is one card too, its own agent's under the same name; no ＋ adds a second
@@ -4705,7 +4748,7 @@ that says nothing is «its queue not counted», a slice with no clock is «on th
 assemblies standing with no start promised. `OnDemandList.paint` writes a line in place; `ON_DEMAND.paintList` calls it on the monitor's beat,
 so the slice counts down and the wait counts up between two readings.
 
-While the groups are not read the list says so where they stand (`onDemandReading`, or the controller's words where it does not answer) on a
+While the groups are not read the list says so where they stand (`onDemandReading`, or why they were not read, in the words `api` gave the failed reading) on a
 machine with cards: a machine with no group would be a guess. A viewer reads the sections with no press in them. The presses
 (`OnDemandView.LIST_PRESSES`: `figures`, `cancel`, `delete`, `add`, by `data-od-list-press`; the panel's form by its submit) go to the
 controller one at a time (`listWrite`), their refusals — the switch's apart — stand under the head or the press in the controller's words — the page's own where it
@@ -4889,7 +4932,7 @@ The board redraws the columns when the order of machines, clients or pools chang
 
 `bindTopologyDragAndDrop()` binds the board's controls after each render. A click or Enter on the
 Routing card opens `/routing` in this tab. The buttons and help inside a card have their own actions.
-The same module binds the account windows, request details, priority controls and cable highlighting.
+The same module binds the account windows, request details and cable highlighting.
 
 ## output-cells.js
 
@@ -4921,12 +4964,14 @@ in remote-cells.js handles the model switch shared by the board and the Engines 
 
 ## topology-modals.js
 
-The detail/config modal renderers: the client detail, the raw-config viewer, the priority and
-queue-priority modals (threshold timelines, per-proxy edits). `renderTopology()` inserts their HTML and
-topology-dnd wires their buttons.
+A row of the request log in words (`topologyLogSummary` in one line, `renderTopologyLogDetail` opened — history.js draws both), the thresholds of the
+queue as `POST /api/queue-thresholds/recalc` last answered (topology-activity.js draws them over a waiting request) and a client's own name
+(`editTopologyClientAlias`). The windows that gave the file its name are gone: the controller's own server's detail and GPU logs with its cells in
+step 6.9; the queue and priority window, the priority window, the proxy logs and the raw `agent-proxies.json` with #787 — the last button that opened
+them had left the board long before. `check_page_leftovers.py` holds the pages to it: a window has a way in, a hand has its button, a word is said.
 
-- Owns: the modal flags and edit buffers: `topologyPriorityModalOpen`, `topologyQueuePriorityEdits`, `topologyRawConfig*`, `topologyAgentConfig*`, `queueThresholds`, `topologyClientDetailFor`.
-- Key exports: `renderTopologyClientDetail`, `openClientDetail`, `openQueuePriorityModal`, `openRawConfigViewer`. (The controller's own server's detail and GPU logs/raw-API modals went with its cells in step 6.9.)
+- Owns: `queueThresholds`.
+- Key exports: `topologyLogSummary`, `renderTopologyLogDetail`, `recalcQueueThresholds`, `editTopologyClientAlias`.
 
 ## llama-edit.js
 
@@ -5138,12 +5183,12 @@ head through `machinePageView` with the board's owners) and `scripts/test_js_rem
 
 ## cloud.js
 
-The cloud accounts the pools' rows stand on — the provider picker, the account window and the sign-in by a
-one-time code — and the window that adds a step or a pool (`PoolStepDialog`, pool-step-dialog.js), which no page
-opens since 2026-10-12. That day the pools left the main board for Routing; the lane they stood in there, a card
-for each pool, was drawn into a place no page had until #772 took its code away. The provider picker and the account window serve the main board's providers
+The cloud accounts the pools' rows stand on: the provider picker, the account window and the sign-in by a
+one-time code. The pools left the main board for Routing on 2026-10-12; the lane they stood in there, a card
+for each pool, was drawn into a place no page had until #772 took its code away, and the window that added a step or a pool
+stood with no way in until #787 (a row is added by hand in Routing, pool-board.js). The provider picker and the account window serve the main board's providers
 (provider-glances.js): "＋ Add cloud provider" opens the picker, whose tile puts a provider on the board
-as an empty block (`pickCloudProvider` → `addBoardProvider`, `POST /api/board-providers/add`); the
+as an empty block (`addBoardProvider`, `POST /api/board-providers/add`); the
 "＋" in a block connects an account of it (`connectAccount`: a subscription goes straight to its
 sign-in code — the account is saved and the code asked for at once, named "ChatGPT subscription N"
 until renamed — a key provider opens the new key's window); an empty block's ✕ takes it off
@@ -5157,23 +5202,16 @@ waits for the field in the hand; until #772 the window said "loading limits…" 
 were heard by the pools' lane alone. The breaker's tripped endpoints (`cloudApiIssuesHtml`) stand on the account's row and
 on its card in Routing; "retry" on the row is `retryCloudApi`, and on the card the Routing page's own save.
 
-"+ New pool" in the head of Pools opened the step window for a pool that did not exist yet, and
-"+ Add step" on a card for that pool; both went with the lane (2026-10-12). Connecting a new
-account from that window opens the picker (`openCloudPicker(after)`); `ACCOUNT_RETURN`
-(`AccountWindowReturn`) holds who waits for the account window to close and is emptied on every
-exit: "Done" after a sign-in and Save of a new account give the account back
-(`finishCloudAccountWindow`), × / Cancel / the backdrop / deletion give back nothing
-(`closeCloudProviderModal`). "Done" is bound so that the click event is never taken for an account
-id. A new account is saved before its key, and from then on the window edits it: a key the provider
+"Done" after a sign-in, ×, Cancel and the backdrop close the account window (`closeCloudProviderModal`).
+A new account is saved before its key, and from then on the window edits it: a key the provider
 refuses no longer makes a second account on the next Save. A new account stands in no pool by itself
-— a step names it.
+— a row of a pool names it.
 The picker stands in two groups — a subscription that signs in, then the providers that take a key —
 and every tile's name and line come from the language tables (`CLOUD_PICKER_META`,
 `cloudProviderName`; the lines used to be English in every language). Its tiles are one height, the
 provider's colour on its sign alone and its line on one line — the group says "API key" once for all
 (the owner, 2026-10-12: "the windows are not pretty"). From the main board a provider already on the
-board is a pale tile not to press, "already on the board"; a window waiting for an account (the step
-window) marks nothing and opens the new account's window, as before. The windows' × is a quiet icon:
+board is a pale tile not to press, "already on the board". The windows' × is a quiet icon:
 the window's rule for buttons had made it a framed 32px box. A subscription's window names the plan
 its limits' last reading named (Plus, Pro; none read — no word), and a key's window carries its
 provider's word — OpenRouter its key's limits, the OpenAI API its costs, DeepSeek its balance — which stood under the
@@ -5185,8 +5223,7 @@ and on Enter or Space; one **Copy code and open OpenAI ↗** link that copies it
 when it works, **Get a new code**; a refused clipboard says the code is not copied, rather than leave the
 operator to paste what the clipboard held before), `ended` (why the sign-in ended
 without a login — a newer code, an expired one, a controller that forgot it, a deleted account — and
-the one way on, `CLOUD_ENDINGS`), `connected` (who, and what comes next: from the step window "choose
-its model for the step", from anywhere else "add it to a pool with + Add step"; one **Done**),
+the one way on, `CLOUD_ENDINGS`), `connected` (who, and what comes next — "add one of its models to a pool on the Routing page"; one **Done**),
 `subscription` (signed in or not, **Sign in again**), `newKey` / `newNoKey`, `keyAccount` (the key's
 last four, a field for a new one) and `noKey`. An address field shows only for a provider whose
 address is the operator's (`custom`, `ollama`). A new subscription is named as its block and its tile
@@ -5209,10 +5246,8 @@ The codex `client_version` the caravan sends to chatgpt.com (and where it came f
 ⚙ — in a subscription account's window (`codexVersionHtml`), not on the card (variant A); no line
 when it is unknown. `isSubscriptionAccount` is the one test for a ChatGPT subscription account.
 
-- Owns: `topologyCloudBusy`, `ACCOUNT_RETURN`. The step window's singleton stands with its class (issue #208):
-  `POOL_STEPS` in pool-step-dialog.js — cloud.js imports it and re-exports it under the
-  same name, so the page calls it where it always did.
-- Key exports: `renderPoolStepDialog`, `POOL_STEPS` (re-export), `ACCOUNT_RETURN`, `AccountWindowReturn`, `openCloudPicker`, `openCloudAccountModal`, `finishCloudAccountWindow`, `closeCloudProviderModal`, `cloudAccountWindowState`, `cloudProviderName`, `cloudAccountIconHtml`, `cloudApiIssuesHtml`, `retryCloudApi`, `cloudDeleteWords`, `cloudPrice`, `saveCloudAccount`, `startCloudOauthLogin`, `pollCloudOauth`, `cancelCloudAccountWindow`, `deleteCloudAccount`, `isSubscriptionAccount`, `codexVersionHtml`, `drawBoard`.
+- Owns: `topologyCloudBusy`.
+- Key exports: `openCloudPicker`, `openCloudAccountModal`, `closeCloudProviderModal`, `cloudAccountWindowState`, `cloudProviderName`, `cloudApiIssuesHtml`, `retryCloudApi`, `cloudDeleteWords`, `saveCloudAccount`, `startCloudOauthLogin`, `pollCloudOauth`, `cancelCloudAccountWindow`, `deleteCloudAccount`, `isSubscriptionAccount`, `codexVersionHtml`.
 
 ## unread-lists.js
 
@@ -5869,27 +5904,6 @@ waits: there the caller draws what it held back. The module imports nothing, and
 - Tests: `test_js_step_carry.py`; in a real Chrome, over Routing's own page, `test_js_step_carry_chrome.py` (by hand, it needs
   Chrome).
 
-## pool-step-dialog.js
-
-"+ Add step" and "+ New pool": one window, two errands (`PoolStepDialog`). First the account — one
-already connected (each says how it signs in, that it does not, or that the keys are not read), or "+ Connect a new account",
-which steps the window aside (`away`) while the account window is open and brings it back with the
-new account chosen (`connectNew` / `back`). Then ONE model, from the list the controller last fetched
-(`GET /api/cloud-accounts/catalogue`): chat models first, the rest under their own line, a window
-size and a price where known, a search that redraws only the rows (the field keeps its caret), at
-most `ROWS` (120) rows with "N more — narrow the search". A list never fetched is fetched first
-(`POST /api/cloud-accounts/check-models`) when the account was never checked; the window says what it
-knows about the list — read when, never read, being read, or the provider's refusal — and never
-draws an unread list as "no models". An account without a sign-in shows no search: only why it
-waits and the field for a typed model id. A typed id is the operator's last word over a picked row.
-A new pool also takes its name (the model's by default). `submit()` sends `POST /api/pools/add-step`
-or `/api/pools/create`; a refusal keeps the window and what was chosen. It listens on the board's
-permanent container (`bind`, once) — the window inside is drawn over with every render.
-
-- Owns: `form`, the lists read in this window (`catalogues`); the lane's one `POOL_STEPS` singleton,
-  built here after the class (issue #208) and re-exported by cloud.js.
-- Key exports: `PoolStepDialog`, `POOL_STEPS`.
-
 ## cloud-ref-words.js
 
 `CloudRefWords` says what still points at a pool, in the words its deletion lists it, from
@@ -5923,6 +5937,8 @@ refuses while a client of the entry exists and names it; the board does not coun
 name (`data-t-state="nameless"`). "no key" is red only where the ports have no door
 (`topology.portsReachable === false`): elsewhere an open port without a key is how consumers have
 always called.
+A viewer reads the line and copies the address, and has no «Set up», ✎ or ✕ there (`entryHtml(entry, { admin })`, issue #787); a caller that does not say who
+looks gets a viewer's line.
 
 - Owns: nothing (the instance `CONSUMER_ACCESS` holds only its collaborators).
 - Key exports: `ConsumerAccess`, `CONSUMER_ACCESS`.
@@ -5963,6 +5979,12 @@ slash whatever the address has: for a path that starts with two OpenCode drops t
 `route-delete`). `bind(lane)` catches the column's buttons — the entry's copy and setup among them —
 with one listener, bound once: the cards are drawn anew on every render.
 
+Who may only look has none of these buttons (issue #787): the controller answers a viewer's press with a refusal, and the page offered it. `admin()`
+(`ui.accountRole === "admin"`; not known yet is no administrator) decides it for the whole column: the three actions of a card (`actsHtml`), the first key
+of Open WebUI, the entry's line, and in topology-render.js the ＋ over the column and the ✎ of a client of the old kind. What a viewer reads stays: the
+names, the ends of the keys, the requests, the steps of connecting, the entry's address with its copy. An empty column says «None yet.»
+(`consumerNoneYet`) to a viewer, and to an administrator that ＋ makes a client.
+
 A card lights while its client's request runs, as an agent's route row does: it carries
 `data-topology-proxy` and the client's proxy id, so the activity walk (topology-activity.js) sets its
 classes and a hover lights its cable. Its handle on the right is where its cable leaves from, to Routing
@@ -5986,7 +6008,7 @@ below (`laneHtml(top, { others })`), the line says what the place is for. Its ca
 and how many models it sees, in Routing's words (`liveHtml`, `seesText`: "Sees all 20", "Sees 17 of 20", "Sees 0 of
 20"; "not known" when it was not read, never "none"). Until its first request it says how Open WebUI is connected
 (`connectHtml`): where in Open WebUI, the entry's address with copy, and "Give a key" (`firstKey`, no
-question first: the key it was made with was shown to nobody). The built-in clients are a table,
+question first: the key it was made with was shown to nobody; a viewer reads there that an administrator gives it). The built-in clients are a table,
 `EntryClients.KINDS` (the twin of the controller's `BuiltinClient.KINDS`), of one row since #786: the mark
 `builtin: "opencode"`, which a record made before still has, is no kind.
 
@@ -6073,6 +6095,9 @@ subscription that the subscription covers it. A model the price table does not k
 (`SpendCost`, issue #79): "API price unknown: <models>" when no request had a price, "≈ $12 at API prices, without
 <models>: price unknown" when some had — the controller counts each model's requests with no price (`byModel[].unpriced`).
 A limit bar's number says it is what is left, "49% left" (issue #81).
+What a provider says of a key by itself — OpenAI's spend, OpenRouter's limits, DeepSeek's balance — is labelled in the reader's language (`usSpentOver`,
+`usDailyTokens`, `usUsedOf`…, #787). Where no figures came, one line stands in their place (`keyUnreadHtml`): that the key is refused, or the provider's or the
+reading's own words, or «unavailable» when neither gave any.
 A window is named by the page, in its language (`LimitWindow`, limit-window.js, #772): in full where there is room — "Weekly limit",
 "5h limit", "resets Jan 29 10:00 AM" on a model's bars, in the hovers and in the banners — and by its length alone on a small meter and in
 the levels' words, "5h", "7d", in the language's own short units (`Counting.span`). The controller's answer carries the same name as one
@@ -6250,11 +6275,12 @@ window's tooltip named another chart's rows.
 ## model-meta.js
 
 Model-name parsing (`parseModelName`), model/projector icons, per-server bench fetches, and the
-Artificial-Analysis score queue (batched, self-pumping). Fetches `/api/proxy-daily-stats` and
-`/api/model-pricing` into module caches that renderers read synchronously.
+Artificial-Analysis score queue (batched, self-pumping). Fetches `/api/proxy-daily-stats` into a module
+cache that renderers read synchronously. `/api/model-pricing` is asked by no page since #787: the prices stood in the
+window that added a step.
 
-- Owns: `proxyDailyStats`, `modelPricing`, `aaScores`, `serverBenchCache`, the AA queue internals.
-- Key exports: `parseModelName`, `repoOnlyWords`, `topologyModelIcon`, `fetchProxyDailyStats`, `fetchModelPricing`, `fetchServerBenchIfNeeded`, `aaBadgeHtml`.
+- Owns: `proxyDailyStats`, `aaScores`, `serverBenchCache`, the AA queue internals.
+- Key exports: `parseModelName`, `repoOnlyWords`, `topologyModelIcon`, `fetchProxyDailyStats`, `fetchServerBenchIfNeeded`, `aaBadgeHtml`.
 
 **HF page**
 
@@ -6586,11 +6612,11 @@ The window takes no press while a request of its own is on its way. The texts do
 The owner's own seat waits for it: it stands on what the page reads.
 The test in a browser is `scripts/test_js_nomination_judges_chrome.py`.
 
-## hf-page.js / hf-dialog.js / hf-catalog.js / hf-stars.js / hf-copies.js / hf-bench.js / hf-repo-view.js / hf-rows.js / hf-standing.js / hf-deletion.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js / hf-format.js / hf-tour.js
+## hf-page.js / hf-dialog.js / hf-catalog.js / hf-stars.js / hf-copies.js / hf-bench.js / hf-repo-view.js / hf-disk-cell.js / hf-rows.js / hf-standing.js / hf-deletion.js / hf-fetch-new.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js / hf-format.js / hf-tour.js
 
 The HuggingFace browser at `/hf`, as classes. Two columns and a dock: on the left the search, its
 filters, the HF token and the list with two tabs (results, ★ favorites); on the right the
-repository; along the bottom the selection plan and the downloads. The header is the shared one.
+repository, and the list gives way to its files down to 360 px; along the bottom the selection plan and the downloads. The header is the shared one.
 
 - **hf-page.js** — the entry (`HfPage.boot` on `DOMContentLoaded`). Clicks are delegated to containers that never change; `paint()` rewrites a container
   only when its markup changed and puts focus back; the list is not redrawn while a pointer is
@@ -6617,6 +6643,7 @@ repository; along the bottom the selection plan and the downloads. The header is
   `check_i18n_calls.py` holds each of them to the shared dictionary, so a word the bar gains cannot stay in English here.
 - **hf-dialog.js** — `HfDialog`, the page's own question: a title, the sentences under it (`lines`), and paths, which scroll where they are many, so
   the buttons stay on the screen. A dangerous one opens with the keyboard on «Cancel»: Enter pressed by habit deletes nothing. A `notice` has one button.
+  Tab goes round in it, a held key answers it once, and the answer gives the keyboard back: `HfDialogKeys`, the shared keyboard of question-keys.js (#787).
 - **hf-catalog.js** — `HfCheckpoint` (one folder a repository downloads whole, issue #441: a row of the answer's
   `table` — a package's table of models that lists the repository, #437, the folder its runner reads — or the safetensors
   checkpoint; what the row and the question before its download call it, its format or the word of its runner's field, and
@@ -6694,11 +6721,23 @@ repository; along the bottom the selection plan and the downloads. The header is
 - **hf-deletion.js** — `HfDeletion`: the bin of a row, through the one question and the one door of /models (`ModelDeletion`). The names being deleted
   are kept here and the bins are drawn from them, off and with the mark of work, so a redraw in the middle does not free them (issue #772:
   the mark stood on the pressed button, and the button a redraw put in its place asked the question again). The row of a model that is a folder has a bin
-  while the folder is on this disk (`HfRepoFacts.foldersOf`), and none where another path of the library leads to the folder by a link. While a download
+  while the folder is on this disk (`HfRepoFacts.foldersOf`), and none where another path of the library leads to the folder by a link. A folder that no row
+  downloads has a row of its own, with its place, its size and the bin (`rowlessFolders`, #787): the repository is no whole model by its table's rule, or
+  its file list was not read, and the page had only the reason to show. While a download
   under way writes into the folder, a paused one too, the bin is off and says why (`landing`); the page reads the list of downloads once more right
   before the question, since one may have been started from another window. The bin stays pressable then (`aria-disabled`), and says the reason in a
   toast: a phone has no hover. `keyboard` gives the focus back to the bin once a window or a drawing took it, and with the bin gone to what else its row
   offers.
+- **hf-disk-cell.js** — `HfDiskCell`: what a row says of the copy on this disk, "fetch new" beside one that differs, the copy in a library, and the bins.
+  The columns of the table of files follow the table's own place (`@container hf-files`, hf-page.css), not the window: beside the list, 360 to 452 px wide,
+  a window of 901 px leaves the files 505 px, and one of 900 px has one column and leaves them 864 (issue #787). From 760 px of place every row but the one of two
+  files of one quant stands on one line; down to 505 the columns keep to their longest words, and a file's name to twelve letters at least; under that, as on a phone, the
+  name has a line of its own, whole, and the date folds away. Only a name ends in «…», with the whole path on hover: any other cell goes on to a second line, for a cell that
+  ends in dots drops a button whole («fetch new» was never seen in Russian). `scripts/test_js_hf_page_chrome.py` measures it in 18 windows and six languages.
+- **hf-fetch-new.js** — `HfFetchNew`: "fetch new" of a row asks and posts by the one rule of /models (staged-fetch.js). What is asked is held (`StagedPosts`) by
+  repository and path, so a redraw leaves the button shut with «starting…» until the caravan answers (#787). The answer's job joins the dock by its ID at
+  once (`HfDownloads.attach`), whether the list of downloads can be read or not; while it brings the file, the row has no button, as on /models
+  (`HfRepoView.toFetch`, `HfDeletion.landing`), and one that failed gives it back.
 - **hf-stars.js** — `HfStars`: a star pressed is drawn at once and the whole list goes to the controller. What the controller did not take is drawn as it
   has it (`keptFavoriteIds`, hf-catalog.js), and the page says why; a star pressed since then decides for both.
 - **hf-comments.js** — `HfComments`: the owner's own comment on a model, written where the model is looked at
@@ -6754,7 +6793,9 @@ repository; along the bottom the selection plan and the downloads. The header is
   table and `HfText` (`t`, `ago`, `tour`); the numbers are hf-format.js's (`HfFormat`: counts, sizes, `eta`), the tour hf-tour.js's
   (`HF_TOUR`, `HfTour.of`, its own module since #720), so the table's file stays under its ceiling (#677). The page says its own words from here; the shared
   dictionary is read for a deletion alone, whose words are the same on three pages. `check_i18n_calls.py` holds the table to the shared rules (every key in every
-  language, same placeholders, actually translated); `check_tour_i18n.py` the tour and the mirror.
+  language, same placeholders, actually translated); `check_tour_i18n.py` the tour and the mirror. `HfText.own(key, vars)` is the words of a key this table has, null
+  for any other: hf-page.js registers it through `sayRefusals`, so a caravan that did not answer, or an answer that broke off, is said in the reader's language before
+  the shared dictionary is there (#787); any key it has not goes to whoever spoke before it.
   `HfFormat.eta` words a time left with the rule of `pace-rule.js` — the same rule the models page uses —
   and the table holds its three phrases (`moveEtaSeconds`, `moveEtaMinutes`, `moveEtaHours`) as copies of the
   shared dictionary's, which `check_i18n_calls.py` compares language by language, so one wait does not read
@@ -6896,6 +6937,10 @@ writes of #648 (`preview`, `put`, `remove`, `order`); the page makes no other ro
 - «Launch…» (`EngineIdLaunchWindow`, engine-id-launch-window.js) is one object for one opening (#772): an answer that comes after the window was shut touches no other window,
   writes the adapter's files all the same, and what it refused the page says. «Mark as reviewed» and «Restore this revision» write their own and leave what is typed: the line,
   the health path, the weight formats, the files a person changed. Files nobody changed are those of the revision in force; each is read from the revision it was listed in.
+  Two files picked one after the other are read each for itself: the answer about the first does not open the second one empty (#787).
+- A late answer touches the window that asked, and no other (#787). «Accept the commands» (`EngineOffersWindow.write`) compares its `<dialog>` with the one that stands, as «Name…»,
+  «Delete» and «＋ Engine ID» do; shut meanwhile, the page says the refusal. A list a shut window was still reading does not come into the window of another engine
+  (`EngineTicksWindow.show` ends that reading), and the preview of a shut «Reassign…» does not draw the field of «Name…» anew under the typing.
 - `EngineIdChoices` / `EngineIdForm` — which engines (the ones added to the caravan; for a new ID, after them, those only an ID of the table names and those it can still add) and versions (the pin,
   what a machine holds whole, what the package names) can be chosen, and the body a preview or a write takes; an engine with no package versions has the version «none». An engine the catalogue
   does not have starts by a launch line of its own: choosing one opens the fields of that line, its folder's name filled in. The write of a new ID carries the key of its row (`rowId`),

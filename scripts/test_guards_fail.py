@@ -1568,7 +1568,9 @@ BREAKAGES = {
         ([], "static/js/hf-text.js", '    authLogout: "Выйти",', '    authLogout: "Выход",'),
         # The /hf modules ask their own table, not the shared one.
         ([], "static/js/hf-page.js",
-         'error.message) || hfT("networkError"));', 'error.message) || hfT("networkErrorNeverDefined"));'),
+         'this.toast(error.message || hfT("errorWord"));', 'this.toast(error.message || hfT("errorWordNeverDefined"));'),
+        # An error printed whole, with its English «Error:» before the words (issue #787).
+        ([], "static/js/pool-swap.js", 't("poolReplacementGone") : error.message);', 't("poolReplacementGone") : String(error));'),
         # A language of the /hf table left in English: the key is there, so only
         # the translation rule can see it.
         ([], "static/js/hf-text.js",
@@ -1671,6 +1673,18 @@ BREAKAGES = {
          '<div style="font-size:10px;opacity:.6;margin-bottom:4px" data-i18n="remoteCmdPathsHint">Binary and model paths resolved on remote host</div>',
          '<p style="font-size:10px;opacity:.6;margin-bottom:4px">Binary and model paths resolved on remote host</p>'),
     ],
+    # What a page lost its way to (issue #787): a window whose call went with a redrawing, one that a class draws and nobody opens or builds, the hand of
+    # a button that is drawn under another name by now, a word nobody says — and the guard itself, with a list that forgives too much or nothing to look at.
+    "check_page_leftovers": [
+        ([], "static/js/topology-render.js", "    renderTopologyCloudPicker(),\n", ""),
+        ([], "static/js/hf-dialog.js", "export class HfDialog {",
+         "class ForgottenDialog {\n  open() {}\n  html() { return `<div role=\"dialog\"></div>`; }\n}\nexport const FORGOTTEN = new ForgottenDialog();\nexport class HfDialog {"),
+        ([], "static/js/hf-dialog.js", "export class HfDialog {", "export class ForgottenDialog {\n  html() { return `<div role=\"dialog\"></div>`; }\n}\nexport class HfDialog {"),
+        ([], "static/js/cloud.js", 'type="button" data-cloud-picker-change>', 'type="button" data-cloud-picker-other>'),
+        ([], "static/js/i18n/en.js", '  cancel: "Cancel",', '  cancel: "Cancel",\n  saidByNobody: "Nobody says me",'),
+        ([], "scripts/check_page_leftovers.py", '    KNOWN = {"data-help", ', '    KNOWN = {"data-node-id", "data-help", '),
+        ([], "scripts/check_page_leftovers.py", "    WINDOW = 'role=\"dialog\"'", "    WINDOW = 'role=\"window\"'"),
+    ],
     "check_ui_words": [
         # The old word back on screen, in each place the screen's words live (issue #110): a language's table, the tour, the /hf page.
         ([], "static/js/i18n/ru.js", '  a11yCell: "Сборка",', '  a11yCell: "Ячейка",'),
@@ -1765,13 +1779,12 @@ BREAKAGES = {
         # A row of the ring list kept after the ring closed: a module that loads whole may not be forgiven by an old line.
         ([], "scripts/test_js_boot.py", 'RING = {}',
          'RING = {\n    "static/js/main.js": "a ring that closed",\n}'),
-        # The ring of issue #208 put back: cloud.js builds POOL_STEPS as it itself evaluates, reading pool-step-dialog.js's
-        # class before that module ran. With RING empty nothing forgives it, and the guard is red on that entry.
-        ([], "static/js/cloud.js", 'import { POOL_STEPS } from "./pool-step-dialog.js";',
-         'import { PoolStepDialog } from "./pool-step-dialog.js";\nconst POOL_STEPS = new PoolStepDialog();'),
-        # A page-visible name broken by the move: cloud.js stops re-exporting POOL_STEPS, and the page's own import of it
-        # (topology-dnd.js) no longer links. The singleton still lives in its owner; only the name the page calls is gone.
-        ([], "static/js/cloud.js", 'export { POOL_STEPS };\n', ''),
+        # The ring of issue #208 put back: cloud.js builds a singleton as it itself evaluates, reading a neighbour's class before
+        # that module ran. With RING empty nothing forgives it, and the guard is red on that entry.
+        ([], "static/js/cloud.js", 'import { PoolCards } from "./pools.js";',
+         'import { PoolCards } from "./pools.js";\nconst POOL_CARDS = new PoolCards();'),
+        # A page-visible name broken by a move: cloud.js stops exporting what topology-dnd.js imports, and the page no longer links.
+        ([], "static/js/cloud.js", 'export function closeCloudProviderModal() {', 'function closeCloudProviderModal() {'),
     ],
     # The bar of every page is the template's, and the way back to the main board is in it (1.3.552): a page edited by hand, the
     # machine's window without its link (the defect that started this), a second bar, a stylesheet that takes the link away
@@ -1784,8 +1797,8 @@ BREAKAGES = {
               if 'data-t="header-back" data-view-only="machine"' in line),
          ''),
         ([], "static/models.html", '<!-- header:end -->\n', '<!-- header:end -->\n  <header class="topbar" data-t="header"></header>\n'),
-        ([], "static/css/topology-board.css", 'html[data-board-view="machine"] body .topbar { min-width: 0; }\n',
-         'html[data-board-view="machine"] body .topbar { min-width: 0; }\nhtml[data-board-view="machine"] .topbar-back { display: none; }\n'),
+        ([], "static/css/topology-board.css", 'html[data-board-view="machine"] .topology-cables { display: none; }\n',
+         'html[data-board-view="machine"] .topology-cables { display: none; }\nhtml[data-board-view="machine"] .topbar-back { display: none; }\n'),
         ([], "static/css/base.css", 'html:not([data-board-view="machine"]) .topbar-back[data-view-only="machine"] { display: none; }',
          'html[data-board-view="main"] .topbar-back { display: none; }'),
         ([], "scripts/gen_header.py",
@@ -2811,11 +2824,18 @@ BREAKAGES = {
         ([], "static/js/dialogs.js", "    KEYS.spend();\n    KEYS.take();\n", "    KEYS.spend();\n"),
         ([], "static/js/dialogs.js", "export function settleAppConfirm(ok) {\n  KEYS.spend();\n", "export function settleAppConfirm(ok) {\n"),
         ([], "static/js/dialogs.js", "  KEYS.give();\n", ""),
-        ([], "static/js/question-keys.js", "if (!this.spent.has(event.code)) return;", "if (!this.spent.size) return;"),
-        ([], "static/js/question-keys.js", "this.spent.delete(event.code); return; }", "this.spent.clear(); return; }"),
+        ([], "static/js/question-keys.js", "if (!this.spent.has(event.code) && ", "if (!this.spent.size && "),
+        ([], "static/js/question-keys.js", "this.spent.delete(event.code); this.under", "this.spent.clear(); this.under"),
+        # The same of every window of a page (#787): a held key stays in its window, and Enter with the control it went down on.
+        ([], "static/js/question-keys.js", " && QuestionKeys.stays(this.under.get(event.code), event)) return;", ") return;"),
+        ([], "static/js/question-keys.js", "if (!from || from.over !== QuestionKeys.over(target)) return false;", "if (!from) return false;"),
+        ([], "static/js/question-keys.js", "if (!from || from.over !== QuestionKeys.over(target)) return false;", "if (from && from.over !== QuestionKeys.over(target)) return false;"),
+        ([], "static/js/question-keys.js", 'return key !== "Enter" || from.at === target || ', "return from.at === target || "),
+        ([], "static/js/question-keys.js", " || (!!named(from.at) && named(from.at) === named(target));", ";"),
+        ([], "static/js/question-keys.js", "(!!named(from.at) && named(from.at) === named(target))", "named(from.at) === named(target)"),
         ([], "static/js/question-keys.js", "    event.stopImmediatePropagation();\n", ""),
-        ([], "static/js/question-keys.js", " || event.defaultPrevented || !overlay) return;", " || !overlay) return;"),
-        ([], "static/js/question-keys.js", " || event.defaultPrevented || !overlay) return;", " || event.defaultPrevented) return;"),
+        ([], "static/js/question-keys.js", " || event.defaultPrevented || !this.window) return;", " || !this.window) return;"),
+        ([], "static/js/question-keys.js", " || event.defaultPrevented || !this.window) return;", " || event.defaultPrevented) return;"),
         ([], "static/js/question-keys.js", "    event.preventDefault();\n    this.take();\n", "    event.preventDefault();\n"),
         ([], "static/js/question-keys.js", ", #confirmText, #confirmPath", ""),
         ([], "static/js/question-keys.js", ".find((el) => { el.focus(); return this.doc().activeElement === el; });", "[0]?.focus();"),
@@ -2823,6 +2843,13 @@ BREAKAGES = {
         ([], "static/js/question-keys.js", "?.focus({ preventScroll: true });", "?.focus();"),
         ([], "static/js/question-keys.js", ".find((el) => el.dataset.tId === tId) || null;", "[0] || null;"),
         ([], "static/js/question-keys.js", "(UiMenus.buttonOver(at) || at)", "at"),
+        # The window of /hf is a page's own and has the same keyboard (#787).
+        ([], "static/js/hf-dialog.js", "new HfDialogKeys(() => doc).bind()", "new HfDialogKeys(() => doc)"),
+        ([], "static/js/hf-dialog.js", "      this.keys.spend();\n      this.keys.take();\n", "      this.keys.take();\n"),
+        ([], "static/js/hf-dialog.js", "      this.keys.spend();\n      this.keys.take();\n", "      this.keys.spend();\n"),
+        ([], "static/js/hf-dialog.js", "        this.keys.spend();\n        this.keys.give();\n", "        this.keys.give();\n"),
+        ([], "static/js/hf-dialog.js", "        this.keys.give();\n", ""),
+        ([], "static/js/hf-dialog.js", ".at(-1) || null;", "[0] || null;"),
     ],
     "test_js_launch_path": [
         ([], "static/js/launch-path.js", "    if (el?.matches?.(LaunchKeys.TOGGLE)) return { toggle: el.dataset.tId };\n", ""),
@@ -2846,7 +2873,7 @@ BREAKAGES = {
     "test_js_main": [
         ([], "static/js/main.js", "opened: () => MACHINE_BUILD.bringPath() });", "});"),
         # A machine's page drawn before the caravan said who looks is drawn again with the answer (#753).
-        ([], "static/js/main.js", "    else if (pressHeld()) applyTopologyUpdate(); else patchMachinePage();\n", ""),
+        ([], "static/js/main.js", "    else applyTopologyUpdate();\n", ""),
     ],
     # A build with no memory limit of its own: its tile's hover does not say it runs under one (issue #676).
     "test_js_cell_memory": [

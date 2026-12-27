@@ -37,24 +37,12 @@ import { IconSnapshot } from "./_icon_snapshot.mjs";
 IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/model-meta.js").href);
-const tx = (k) => "<" + k + ">";
 const out = {
   parse: Object.fromEntries(JSON.parse(process.env.NAMES).map((n) => [n, m.parseModelName(n)])),
   repo: Object.fromEntries(JSON.parse(process.env.REPOS).map((n) => [n, m.repoOnlyWords(n)])),
   repoOdd: [m.repoOnlyWords(""), m.repoOnlyWords(null), m.repoOnlyWords(undefined), m.repoOnlyWords("Coder-Q4.gguf"), m.repoOnlyWords(42)],
   parseEmpty: m.parseModelName(""),
   parseNull: m.parseModelName(null),
-  price: Object.fromEntries([0, 0.4567, 0.05, 1.5, 2.10, 12.34, 150, 99.999].map((v) => [String(v), m.formatPricePer1M(v)])),
-  priceNull: m.formatPricePer1M(null), priceUndef: m.formatPricePer1M(undefined), priceNaN: m.formatPricePer1M(NaN),
-  mods: {
-    va: m.modalitiesText({ modalities: { vision: true, audio: true } }),
-    none: m.modalitiesText({ modalities: {} }),
-    noneTx: m.modalitiesText({ modalities: {} }, tx),
-    mmproj: m.modalitiesText({ mmproj: "x.gguf" }),
-    bare: m.modalitiesText({}),
-    bareTx: m.modalitiesText({}, tx),
-    nullish: m.modalitiesText(null),
-  },
   // The controller's own server's context window (read from its monitor) went
   // with its cells in step 6.9, together with the detail modal that showed it.
   ctxGone: "topologyCtxInfo" in m,
@@ -231,24 +219,6 @@ for path, want in REPOS.items():
     check(have == want, f"{path.split('/')[0][:48]}…/{path.split('/')[-1][:44]}: {have}")
 check(got["repoOdd"] == [[], [], [], [], []],
       f"negative: пустой путь, null, undefined, имя файла без папки («Coder-Q4.gguf» — слово в имени файла, а не репозитория) и число → слов нет, не исключение (получено {got['repoOdd']})")
-
-print("formatPricePer1M:")
-want_price = {"0": "$0", "0.4567": "$0.457", "0.05": "$0.05", "1.5": "$1.5", "2.1": "$2.1",
-              "12.34": "$12.3", "150": "$150", "99.999": "$100"}
-for k, v in want_price.items():
-    check(got["price"].get(k) == v, f"{k} → {got['price'].get(k)!r} (ожидалось {v!r})")
-check(got["priceNull"] == "" and got["priceUndef"] == "" and got["priceNaN"] == "",
-      f"null/undefined/NaN → пустая строка, не «$NaN» (получено {got['priceNull']!r},{got['priceUndef']!r},{got['priceNaN']!r})")
-
-print("modalitiesText:")
-mods = got["mods"]
-check(mods["va"] == "⟦vision⟧ vision · ⟦audio⟧ audio", f"vision+audio → {mods['va']!r}")
-check(mods["none"] == "text only", f"пустой словарь → {mods['none']!r}")
-check(mods["noneTx"] == "<topologyTextOnly>", f"…и через переводчик → {mods['noneTx']!r}")
-check(mods["mmproj"] == "on", f"без словаря, но с mmproj → {mods['mmproj']!r} (эвристика)")
-check(mods["bare"] == "off", f"без словаря и без mmproj → {mods['bare']!r}")
-check(mods["bareTx"] == "<topologyOff>", f"…и через переводчик → {mods['bareTx']!r}")
-check(mods["nullish"] == "off", f"null-ячейка → {mods['nullish']!r}, не исключение")
 
 print("окно одиночного сервера контроллера:")
 check(got["ctxGone"] is False, "negative: topologyCtxInfo больше нет — окно одиночного сервера контроллера ушло с его ячейками (шаг 6.9)")

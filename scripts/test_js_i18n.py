@@ -127,7 +127,7 @@ PINS = [
            const answer = {error:"wire", key, params};
            globalThis.__fetchReply["/api/start"] = {__status: status, ...answer};
            const words = u.refusalSaid(answer);
-           const direct = await u.answerSaid({ok:false, json:async () => answer});
+           const direct = u.answerSaid({ response: { ok: false }, data: answer });
            let thrown, refused;
            try { await u.api("/api/start"); } catch (e) { thrown = e; }
            try { u.agreed(answer); } catch (e) { refused = e; }
@@ -303,6 +303,27 @@ PINS = [
     ("setup_lang_select_missing_elements", '', '(() => { const before = (docListeners.click || []).length; globalThis.__fields = { langSelect: mkEl() }; m.setupLangSelect(); return (docListeners.click || []).length - before; })()', '0', "negative: без триггера/меню слушатели не вешаются"),
     ("menu_click_outside_option", '', '(() => { const root = mkEl(); const trigger = mkEl(); const menu = mkEl(); globalThis.__fields = { langSelect: root, langTrigger: trigger, langMenu: menu }; m.setupLangSelect(); trigger.listeners.click[0]({ stopPropagation() {} }); menu.listeners.click[0]({ target: { closest: () => null } }); return [menu.hidden, m.lang]; })()', '[false,"en"]', "negative: клик по меню мимо опции ничего не меняет"),
     ("theme_default_from_storage", '', '[m.theme, m.lang]', '["dark","en"]', "умолчания при пустом хранилище: тёмная тема, английский"),
+    ("sign_in_page_says_a_missing_answer_as_every_page_does", "",
+     r"""await (async () => { const { readFileSync } = await import("node:fs");
+        const script = readFileSync(process.env.JS_ROOT + "/../../rust/crates/admin/src/web/page_shell.html", "utf8").match(/<script>([^]*)<\/script>/)[1];
+        const run = async (lang, form, fetch) => {
+          const els = {}, el = (id) => (els[id] ??= { value: "some-words", heard: {}, addEventListener(type, f) { this.heard[type] = f; }, appendChild() {} });
+          const doc = { documentElement: {}, createElement: () => ({}), querySelectorAll: () => [], getElementById: (id) => (/Form$/.test(id) && id !== form ? null : el(id)) };
+          const page = {}, log = [];
+          new Function("document", "localStorage", "fetch", "window", "console", script)(doc, { getItem: () => lang }, fetch, page, { error: (e) => log.push(e.message) });
+          els[form].heard.submit({ preventDefault() {} });
+          for (let i = 0; i < 5; i++) await new Promise((done) => setImmediate(done));
+          return [els[form === "loginForm" ? "e" : "se"].textContent, page.location ?? "", log.length]; };
+        const says = (text, init) => async () => new Response(text, init);
+        const ways = [async () => { throw new TypeError("Failed to fetch"); }, says("<html>Bad Gateway</html>", { status: 502 }), says("", { status: 504 }), says('{"ok": tr'), says(""),
+          async () => ({ ok: true, status: 200, text: async () => { throw new TypeError("network error"); } }), says('{"ok": true}'), says('{"ok": false, "error": "own words"}', { status: 400 })];
+        const out = {};
+        for (const lang of ["en", "ru", "de", "es", "zh", "ar"]) out[lang] = await Promise.all(["loginForm", "setupForm"].map((form) => Promise.all(ways.map((way) => run(lang, form, way)))));
+        return out; })()""",
+     json.dumps({lang: [[[_table(lang)["caravanSilent"], "", 1], [_table(lang)["caravanSilent"] + " (502)", "", 1], [_table(lang)["caravanSilent"] + " (504)", "", 1]]
+                        + [[_table(lang)["caravanCut"], "", 1]] * 3 + [["", "/board", 0], ["own words", "", 0]]] * 2 for lang in ("en", "ru", "de", "es", "zh", "ar")}),
+     "#787, В2 и В3: страница входа и страница первой учётной записи говорят «Караван не ответил» и «Ответ оборвался» на шести языках теми же словами, что и остальные; "
+     "раньше там стояло «TypeError: Failed to fetch». Слова браузера уходят в его журнал. negative: вход принят — на доску, отказ говорит своё"),
 ]
 
 

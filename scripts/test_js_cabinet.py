@@ -300,7 +300,7 @@ check(w["n1"] == 1 and w["n2"] == 1 and w["n3"] == 2 and w["data"] == READING an
     f"первое чтение спрашивает, хорошее держится, force перечитывает; ответ лёг в кэш как есть (получено {w['n1']},{w['n2']},{w['n3']})")
 check(got["wireEncoded"] == 1, "id с пробелом и & уходит на провод закодированным")
 wf = got["wireFail"]
-check(wf["error"] == "Error: gateway gave up" and wf["data"] is None and wf["c1"] == 1 and wf["c2"] == 1 and wf["c3"] == 2,
+check(wf["error"] == "gateway gave up" and wf["data"] is None and wf["c1"] == 1 and wf["c2"] == 1 and wf["c3"] == 2,
     f"negative: отказ — ошибка в кэше, повторная попытка только через минуту (получено {wf['c1']},{wf['c2']},{wf['c3']})")
 check("subscription usage unavailable" in wf["html"], "отказ рисуется словами «недоступно», не пустотой")
 r = got["refresh"]

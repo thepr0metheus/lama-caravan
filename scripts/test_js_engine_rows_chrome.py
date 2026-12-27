@@ -14,6 +14,8 @@ itself over the made-up caravan of those tests (_js_engine_moves.mjs), with note
 `--only hand`: one person's way, by the keys, by the mouse and with a finger:
   * Tab comes to a row's arrow, and the note stands beside it; Esc puts the note away, Enter opens the row, and the rows over it stand;
   * a question asked before a write is not answered by the key that asked it, and keeps the keyboard till it is answered;
+  * a key held down opens a row's window once and shuts it once (#787: a browser gives the keyboard to the window's ✕, and Enter held shut it and opened it again), and goes on
+    erasing in a window that draws its field anew on every letter;
   * a window gives the keyboard back to the button that opened it; a button drawn shut gets it back once it is open again; the button of a version that went
     leaves it to the arrow of its row;
   * the page is drawn anew under the hand — the words in the search, the caret, the opened row and a press half done on Ollama's switch outlive it;
@@ -24,6 +26,7 @@ in .github/workflows/ci.yml (scripts/check_ci_coverage.py EXEMPT); AGENTS.md say
 
 Run: python3 scripts/test_js_engine_rows_chrome.py [--only eye|hand] [--shots DIR]
 """
+import contextlib
 import json
 import sys
 import time
@@ -266,6 +269,8 @@ class Hand(Rows):
     def run(self):
         self.keys()
         self.question()
+        self.held()
+        self.erased()
         self.shut()
         self.deletion()
         self.beat()
@@ -305,18 +310,68 @@ class Hand(Rows):
     def question(self):
         """The question a row asks before it writes, and the keys of a real browser (question-keys.js, #772)."""
         person = self.visit("ru", opened=("E25",))
-        add, enter = "engine-ids-add:E25", {"key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13}
+        add = "engine-ids-add:E25"
         asked, sent = "!document.getElementById('confirmOverlay').hidden", "__caravan.calls.filter(([method]) => method === 'POST').map(([, path]) => path)"
         at = "document.activeElement.id || eye.at()"
         person.read("eye.row('E25').querySelector('[data-engine-ids-act=add]').focus()")
-        for repeat in (False, *[True] * 6):
-            self.chrome.call("Input.dispatchKeyEvent", {"type": "keyDown", "text": "\r", "autoRepeat": repeat, **enter})
-        self.expect("Enter held on the button asks once and answers nothing", person.read(f"[{asked}, {sent}, {at}]"), [True, [], "confirmDelete"])
-        self.chrome.call("Input.dispatchKeyEvent", {"type": "keyUp", **enter})
+        with self.holding("Enter", 13, "\r"):
+            self.expect("Enter held on the button asks once and answers nothing", person.read(f"[{asked}, {sent}, {at}]"), [True, [], "confirmDelete"])
         self.shoot(person, "question")
         self.expect("Tab goes round inside the question", [(person.tab(), person.read(at))[1] for _ in range(3)], ["confirmCancel", "confirmDelete", "confirmCancel"])
         person.key("Escape", 27)
         self.expect("Esc: nothing is written, the keyboard is on the button that asked", person.read(f"[{asked}, {sent}, {at}]"), [False, [], add])
+        person.leave()
+
+    @contextlib.contextmanager
+    def holding(self, key, code, text=""):
+        """A key held down as the browser tells of it: pressed, repeated six times, let go once the caller has looked. The caller looks two frames later: a question gives itself
+        the keyboard in the next one."""
+        said = {"key": key, "code": key, "windowsVirtualKeyCode": code}
+        for repeat in (False, *[True] * 6):
+            self.chrome.call("Input.dispatchKeyEvent", {"type": "keyDown", "autoRepeat": repeat, **said, **({"text": text} if text else {})})
+        self.chrome.eval("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))")
+        yield
+        self.chrome.call("Input.dispatchKeyEvent", {"type": "keyUp", **said})
+
+    def held(self):
+        """A key held down over a window: the row's own, a `<dialog>`, whose ✕ the browser gives the keyboard to (#787)."""
+        person = self.visit("ru", opened=("E21",))
+        edit, stands = "engine-ids-edit:E21", "[!!document.querySelector('dialog'), windows, escapes, eye.at()]"
+        person.read("""(() => { const { showModal } = HTMLDialogElement.prototype; Object.assign(window, { windows: 0, escapes: 0 });
+            HTMLDialogElement.prototype.showModal = function () { window.windows++; return showModal.call(this); };
+            document.addEventListener("keydown", ({ key }) => { if (key === "Escape") window.escapes++; }); document.querySelector('[data-t="engine-row-edit"][data-t-id="E21"]').focus(); })()""")
+        with self.holding("Enter", 13, "\r"):
+            self.expect("Enter held on «✎» opens the window once", person.read(stands), [True, 1, 0, "close"])
+        with self.holding("Enter", 13, "\r"):
+            self.expect("Enter held on the ✕ shuts it, and the button under it is not pressed", person.read(stands), [False, 1, 0, edit])
+        person.key("Enter", 13)
+        with self.holding("Escape", 27):
+            self.expect("Esc held shuts the window, and the page hears it once", person.read(stands), [False, 2, 1, edit])
+        person.leave()
+
+    #: The windows that draw their body anew on every letter: what the engine's list is set to there, and the fields a person erases.
+    DRAWN_ANEW = {"install": ("", ("engine-install-link",)),
+                  "new": ("__custom__", ("engine-id-custom-engine", "engine-id-custom-exact", "engine-id-custom-command", "engine-id-custom-health"))}
+
+    def erased(self):
+        """Backspace held in a field that its window draws anew on every letter: it goes on erasing, as in any other field (#787)."""
+        person, words = self.visit("ru"), "https://twelve"
+        for window, (engine, fields) in self.DRAWN_ANEW.items():
+            person.press(Eye.OPEN[window])
+            person.wait("document.querySelector('dialog')")
+            if engine:
+                person.read(f"(() => {{ const list = document.querySelector('[data-t=\"engine-id-engine\"]'); list.value = '{engine}'; list.dispatchEvent(new Event('change', {{ bubbles: true }})); }})()")
+            at = {hook: f"document.querySelector('[data-t=\"{hook}\"]')" for hook in fields}
+            for field in at.values():
+                person.read(f"({field}.focus(), {field}.select())")
+                person.type(words)
+            for hook, field in at.items():
+                person.read(f"(window.first = {field}, {field}.focus(), {field}.setSelectionRange({len(words)}, {len(words)}))")
+                with self.holding("Backspace", 8):
+                    self.expect(f"the window «{window}», Backspace held in «{hook}»: a letter goes with every repeat", person.read(f"[{field}.value, document.activeElement === {field}]"), [words[:-7], True])
+                self.expect(f"the window «{window}»: the field «{hook}» was drawn anew under the key, so this says something", person.read("first.isConnected"), False)
+            person.key("Escape", 27)
+            person.wait("!document.querySelector('dialog')")
         person.leave()
 
     def shut(self):

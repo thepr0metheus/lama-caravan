@@ -53,6 +53,10 @@ keys are read off static/hf.html, the bar as scripts/gen_header.py made it: ever
 must name a hover, and every key a text of the bar or a hover names must be in the /hf table
 and read what the shared dictionary says, language by language.
 
+An error is said by its `message`, which is made in the reader's language where it is made (static/js/utils.js,
+`ApiRefusal`, `NoAnswer`). `String(error)` puts the English word «Error:» before those words: a dozen presses did so in
+every language (issue #787), so the guard refuses it in the pages' modules.
+
 Dynamic keys (t(someVar), t(`x${y}`)) cannot be checked and are skipped: this
 looks only at plain string literals.
 """
@@ -127,6 +131,19 @@ I18N_ATTRS = ("data-i18n", "data-i18n-placeholder", "data-title-i18n",
 # then what the page is for): every one of them is looked up. Read as one word, such a value matched nothing, and its keys went
 # unchecked.
 ATTR = re.compile(r'\b(' + "|".join(I18N_ATTRS) + r')="([A-Za-z][\w.]*(?: [A-Za-z][\w.]*)*)"')
+
+
+ERROR_AS_TEXT = re.compile(r'\bString\(\s*(?:e|err|error|reason)\s*\)')
+
+
+def check_error_words() -> list:
+    """The places that print an error whole, with its English «Error:», instead of its `message`."""
+    said = []
+    for path in sorted((ROOT / "static" / "js").glob("*.js")):
+        text = path.read_text(encoding="utf-8")
+        said += [f"{path.relative_to(ROOT)}:{text.count(chr(10), 0, m.start()) + 1} says {m.group(0)}: an error is said by its `message`"
+                 for m in ERROR_AS_TEXT.finditer(text)]
+    return said
 
 
 def check_lang_wiring() -> list:
@@ -383,7 +400,7 @@ def main() -> int:
                      f"{rel}:{text.count(chr(10), 0, m.start()) + 1} ({m.group(1)})",
                      known)
 
-    wiring = check_lang_wiring()
+    wiring = check_lang_wiring() + check_error_words()
     table = check_hf_table(blocks)
     pace = check_pace_words(blocks) + check_models_words(blocks) + check_engine_names(blocks) + check_bar_words(blocks)
 

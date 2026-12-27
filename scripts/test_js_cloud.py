@@ -5,14 +5,11 @@ The accounts behind the rows: the provider picker, the account
 window and the sign-in by a one-time code. What's worth pinning by VALUE here: an account's id is
 derived from its name as a slug with a counted suffix; a new account is saved before its key, and
 a key the provider refuses stops the chain without a second account on the next Save; the
-account window gives a new account back to the step window that sent the operator there — on
-every exit, and only once — and says what the key's provider says of it.
+account window says what the key's provider says of it.
 
-The module is loaded FOR REAL (scripts/_js_harness.mjs). `usage-stats`, `pools`,
-`pool-step-dialog` and `subscription-resets` are real too: they export Map caches and classes, and
-the harness's stub turns any export into a function. Since issue #208 the step window's singleton
-(POOL_STEPS) is built in its owner module, not here; cloud.js imports
-it and re-exports it under the same name. DOM-heavy neighbours are stubbed:
+The module is loaded FOR REAL (scripts/_js_harness.mjs). `usage-stats`, `pools`
+and `subscription-resets` are real too: they export Map caches and classes, and
+the harness's stub turns any export into a function. DOM-heavy neighbours are stubbed:
 polling, remote-cells, topology-render, dialogs (`appConfirm`), and others.
 
 Run: python3 scripts/test_js_cloud.py
@@ -40,9 +37,9 @@ import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 st.setState({ config: {} });
 st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} });
-const mm = await import(pathToFileURL(process.env.JS_ROOT + "/model-meta.js").href);
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/cloud.js").href);
 const us = await import(pathToFileURL(process.env.JS_ROOT + "/usage-stats.js").href);
+const { BOARD_CLOCK } = await import(pathToFileURL(process.env.JS_ROOT + "/board-clock.js").href);
 globalThis.location.hostname = "ctl";
 // Форма модала читается через document.querySelector(selector): словарь по селектору,
 // чего нет — null, как в браузере.
@@ -82,9 +79,7 @@ const TOPO = (extra = {}) => ({ proxies: [], clients: [], routers: [], assignmen
   poolsRuntime: { available: true, pools: {}, events: [] }, ...extra });
 const reset = () => {
   st.setState({ config: {} }); st.setTopology(TOPO());
-  Object.keys(mm.modelPricing).forEach((k) => delete mm.modelPricing[k]);
-  mm.modelPricing["gpt-5.6-terra"] = { inputPer1M: 10, outputPer1M: 30 };
-  m.closeCloudProviderModal(); m.ACCOUNT_RETURN.after = null; m.POOL_STEPS.form = null;
+  m.closeCloudProviderModal();
   us.subscriptionUsageCache.clear(); us.apiCostsCache.clear(); us.openrouterLimitsCache.clear(); us.deepseekBalanceCache.clear(); us.cabinetCreditsCache.clear();
   globalThis.__fields = { toast: toastEl() }; globalThis.__q = {};
   globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {}; globalThis.__opened.length = 0; globalThis.__timers.length = 0;
@@ -147,18 +142,11 @@ PINS = [
      '[false,"ollama","ollama","Ollama cloud","apiKey",""]',
      "редактирование: форма из аккаунта, ключ никогда не подставляется"),
     ("close_provider_modal_resets", '',
-     '(() => { const back = []; m.openCloudPicker((id) => back.push(id)); m.openCloudAccountModal("ollama"); m.closeCloudProviderModal(); m.closeCloudProviderModal(); return [st.ui.topologyCloudModalOpen, st.ui.topologyCloudPickerOpen, st.ui.topologyCloudForm, m.topologyCloudBusy, back]; })()',
-     '[false,false,null,false,[null]]', "закрытие снимает всё, включая busy; окно шага, ждавшее учётку, получает «ничего» — один раз, второе закрытие его уже не зовёт"),
-    # ── the account window returns its account to the step window ──
-    ("account_return_once_on_every_exit", '',
-     '(() => { const r = new m.AccountWindowReturn(); const got = []; r.wait((id) => got.push(id)); const waiting = r.waiting(); r.done("acc"); r.done("again"); r.wait("not a function"); const none = r.waiting(); r.wait((id) => got.push(id)); r.done(""); return [waiting, none, got]; })()',
-     '[true,false,["acc",null]]', "ждущий получает учётку один раз; повтор — никому; не функция — не ждут; пустой id — это «ничего», а не пустая строка"),
-    ("finish_gives_the_account_back", '',
-     '(() => { const back = []; m.openCloudPicker((id) => back.push(id)); m.selectCloudProviderType("openai"); st.ui.topologyCloudForm.accountId = "fresh"; m.finishCloudAccountWindow(); return [back, st.ui.topologyCloudModalOpen, st.ui.topologyCloudForm]; })()',
-     '[["fresh"],false,null]', "«Готово» и сохранение новой учётки отдают её окну шага и закрывают окно"),
-    ("picker_opens_from_the_step_window", '',
-     '(() => { m.openCloudPicker(() => {}); return [st.ui.topologyCloudPickerOpen, st.ui.topologyCloudModalOpen, m.ACCOUNT_RETURN.waiting()]; })()',
-     '[true,false,true]', "«Подключить новую учётку» открывает выбор провайдера и запоминает, кому вернуть учётку"),
+     '(() => { m.openCloudAccountModal("ollama"); m.closeCloudProviderModal(); return [st.ui.topologyCloudModalOpen, st.ui.topologyCloudPickerOpen, st.ui.topologyCloudForm, m.topologyCloudBusy]; })()',
+     '[false,false,null,false]', "закрытие снимает всё, включая busy"),
+    ("picker_opens_in_place_of_the_account_window", '',
+     '(() => { m.openCloudAccountModal("ollama"); m.openCloudPicker(); return [st.ui.topologyCloudPickerOpen, st.ui.topologyCloudModalOpen, st.ui.topologyCloudForm]; })()',
+     '[true,false,null]', "выбор провайдера открывается вместо окна учётки и её форму не держит"),
     # ── picker and modals: HTML ──
     ("picker_closed_is_empty", '', 'm.renderTopologyCloudPicker()', '""', "negative: закрытый пикер — пустая строка"),
     ("picker_two_groups",
@@ -209,26 +197,19 @@ PINS = [
      'st.setTopology(TOPO({ boardProviders: [{ kind: "openai-subscription", accounts: ["openai-subscription"] }] })); st.ui.topologyCloudPickerOpen = true;',
      '''(() => { const tile = (h, type) => { const at = h.indexOf(`data-pick-type="${type}"`); return h.slice(h.lastIndexOf("<button", at), h.indexOf("</button>", at)); };
        const board = m.renderTopologyCloudPicker(); const sub = tile(board, "openai-subscription"), key = tile(board, "openai");
-       m.ACCOUNT_RETURN.wait(() => {}); const choosing = m.renderTopologyCloudPicker(); m.ACCOUNT_RETURN.after = null;
        return [sub.includes("on-board") && sub.includes(" disabled") && sub.includes(">" + esc(en.cloudPickerOnBoard) + "<"), key.includes("disabled"),
-         key.includes(">" + esc(en.cloudDescOpenai) + "<"), board.includes(">" + esc(en.cloudPickerTitle) + "<"),
-         choosing.includes("disabled"), choosing.includes(">" + esc(en.topologyCloudAccountModalTitleNew) + "<")]; })()''',
-     '[true,false,true,true,false,true]',
-     "с главной доски провайдер, который уже на доске, — бледная плитка, её не нажать: «уже на доске»; остальные говорят, что дают; "
-     "заголовок — «добавить провайдера»; negative: окно, ждущее учётку (окно шага), ничего не отмечает и держит свой заголовок"),
+         key.includes(">" + esc(en.cloudDescOpenai) + "<"), board.includes(">" + esc(en.cloudPickerTitle) + "<")]; })()''',
+     '[true,false,true,true]',
+     "провайдер, который уже на доске, — бледная плитка, её не нажать: «уже на доске»; остальные говорят, что дают; заголовок — «добавить провайдера»"),
     ("pick_puts_a_provider_on_the_board",
      '',
      '''await (async () => { st.ui.topologyCloudPickerOpen = true;
        globalThis.__fetchReply["/api/board-providers/add"] = { ok: true, providers: [], topology: TOPO({ boardProviders: [{ kind: "openai", accounts: [] }] }) };
-       await m.pickCloudProvider("openai");
+       await m.addBoardProvider("openai");
        const mine = () => calls().filter((c) => c.path.startsWith("/api/board-providers"));
-       const made = [mine(), st.ui.topologyCloudPickerOpen, st.ui.topologyCloudModalOpen, (st.topology.boardProviders || []).map((p) => p.kind)];
-       globalThis.__fetchCalls.length = 0; m.ACCOUNT_RETURN.wait(() => {}); m.pickCloudProvider("custom");
-       const chose = [mine().length, st.ui.topologyCloudModalOpen, st.ui.topologyCloudForm?.type]; m.ACCOUNT_RETURN.after = null;
-       return [made, chose]; })()''',
-     '[[[{"path":"/api/board-providers/add","method":"POST","body":{"kind":"openai"}}],false,false,["openai"]],[0,true,"custom"]]',
-     "плитка с главной доски ставит провайдера на доску — пустым блоком; окно выбора закрыто, доска нарисована по ответу; "
-     "negative: окно, ждущее учётку, по-прежнему открывает окно новой учётки и ничего не ставит на доску"),
+       return [mine(), st.ui.topologyCloudPickerOpen, st.ui.topologyCloudModalOpen, (st.topology.boardProviders || []).map((p) => p.kind)]; })()''',
+     '[[{"path":"/api/board-providers/add","method":"POST","body":{"kind":"openai"}}],false,false,["openai"]]',
+     "плитка ставит провайдера на доску — пустым блоком; окно выбора закрыто, доска нарисована по ответу"),
     ("remove_provider_and_its_refusal",
      '',
      '''await (async () => { globalThis.__fetchReply["/api/board-providers/remove"] = { ok: true, providers: [], topology: TOPO({ boardProviders: [] }) };
@@ -304,7 +285,7 @@ PINS = [
      "«Повторить» просит Караван снова звать адрес, и доска рисуется по ответу; negative: отказ сказан, доска прежняя"),
     ("deepseek_new_key_forgets_the_balance",
      'const T = TOPO(); st.setTopology({ ...T, cloudProviderPresets: [...(T.cloudProviderPresets || []), { type: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com", model: "deepseek-flash", authModes: ["apiKey"] }] });'
-     ' m.openCloudPicker(() => {}); m.selectCloudProviderType("deepseek"); st.ui.topologyCloudForm.name = "DS"; st.ui.topologyCloudForm.apiKey = "sk-x"; globalThis.__fetchReply["/api/cloud-accounts/key"] = { ok: true };',
+     ' m.openCloudPicker(); m.selectCloudProviderType("deepseek"); st.ui.topologyCloudForm.name = "DS"; st.ui.topologyCloudForm.apiKey = "sk-x"; globalThis.__fetchReply["/api/cloud-accounts/key"] = { ok: true };',
      'await (async () => { us.deepseekBalanceCache.set("ds", { data: { ok: false, authError: true }, fetchedAt: 123 }); await m.saveCloudAccount(); const c = calls(); return [c[0].body.account.type, c[0].body.account.baseUrl, c[0].body.account.authMode, us.deepseekBalanceCache.has("ds")]; })()',
      '["deepseek","https://api.deepseek.com","apiKey",false]',
      "учётка DeepSeek: адрес из пресета, вход по ключу; новый ключ забывает прочитанный баланс: «ключ отвергнут» старого ключа не остаётся на экране"),
@@ -319,7 +300,7 @@ PINS = [
      "окно выбора: вход в аккаунт, подписки с ключом, оплата за токены — три группы; negative: подписка с ключом не под заголовком «войти, без ключа»"),
     ("a_plans_terms_come_before_its_key",
      'const T = TOPO(); st.setTopology({ ...T, cloudProviderPresets: [{ type: "glm-coding", name: "GLM", baseUrl: "https://api.z.ai/api/coding/paas/v4", authModes: ["apiKey"] }, { type: "qwen-token", name: "Qwen", baseUrl: "https://token-plan.example/v1", authModes: ["apiKey"] }, { type: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", authModes: ["apiKey"] }] });',
-     '(() => { const window = (type) => { m.openCloudPicker(() => {}); m.selectCloudProviderType(type); const h = m.renderTopologyCloudAccountModal(); m.closeCloudProviderModal(); return h; };'
+     '(() => { const window = (type) => { m.openCloudPicker(); m.selectCloudProviderType(type); const h = m.renderTopologyCloudAccountModal(); m.closeCloudProviderModal(); return h; };'
      ' const glm = window("glm-coding"), qwen = window("qwen-token"), key = window("openai"); const note = \'data-t="cloud-provider-note"\';'
      ' return [glm.includes(note) && glm.includes(esc(en.cloudNoteGlm)), glm.indexOf(note) < glm.indexOf(\'data-cloud-field="apiKey"\'), glm.includes(\'href="https://z.ai/manage-apikey/subscription">\'), glm.includes(\'data-cloud-field="baseUrl"\'),'
      ' qwen.includes(note), qwen.includes(\'data-cloud-field="baseUrl"\'), key.includes(note)]; })()',
@@ -339,11 +320,6 @@ PINS = [
      ' return [words, at > 0, h.includes(en.cloudDescDeepseek)]; })()',
      '[["key","DeepSeek"],true,true]',
      "DeepSeek — плитка окна выбора, с именем и строкой о том, что это; negative: среди провайдеров по ключу: подписки у него нет"),
-    ("price_of_a_model",
-     'mm.modelPricing["x"] = { inputPer1M: 0, outputPer1M: 0 };',
-     '[m.cloudPrice("gpt-5.6-terra"), m.cloudPrice("a:free"), m.cloudPrice("x"), m.cloudPrice("")]',
-     '["$10 · $30","FREE","",""]',
-     "цена модели за 1M — вход · выход; :free — FREE; цена из нулей и неизвестная — пусто, а не «$0»"),
     ("codex_version_under_the_gear",
      'st.setTopology(TOPO({ cloudApiHealth: { codexClientVersion: { value: "0.160.0", source: "floor" } } }));',
      '(() => { const line = (h) => (h.match(/cloud-api-version"[^>]*>([^<]*)</) || [])[1] || null;'
@@ -364,11 +340,11 @@ PINS = [
      'await (async () => { await m.saveCloudAccount(); return [calls().length, toastText(), m.topologyCloudBusy, st.ui.topologyCloudModalOpen]; })()',
      '[0,"base URL must be http(s)",false,true]', "negative: URL без схемы — ни одного запроса, модал остаётся открытым"),
     ("save_account_new_chain",
-     'const back = []; m.openCloudPicker((id) => back.push(id)); globalThis.__back = back; m.selectCloudProviderType("openai"); st.ui.topologyCloudForm.name = "OpenAI (ChatGPT Plus)"; st.ui.topologyCloudForm.apiKey = " sk-x ";'
+     'm.selectCloudProviderType("openai"); st.ui.topologyCloudForm.name = "OpenAI (ChatGPT Plus)"; st.ui.topologyCloudForm.apiKey = " sk-x ";'
      ' globalThis.__fetchReply["/api/cloud-accounts/key"] = { ok: true };',
-     'await (async () => { await m.saveCloudAccount(); const c = calls(); return [c.map((x) => x.path), c[0].body.account.id, c[0].body.account.baseUrl, c[0].body.account.authMode, c[1].body.apiKey, toastText() === en.cloudAccountSaved, st.ui.topologyCloudModalOpen, globalThis.__back]; })()',
-     '[["/api/cloud-accounts/save","/api/cloud-accounts/key"],"openai-chatgpt-plus","https://api.openai.com/v1","apiKey","sk-x",true,false,["openai-chatgpt-plus"]]',
-     "новая учётка: save → key (обрезан); id — слаг имени; baseUrl из пресета, когда поле пустое; учётка возвращается окну шага; negative: моделей сама не создаёт — модель выбирает шаг"),
+     'await (async () => { await m.saveCloudAccount(); const c = calls(); return [c.map((x) => x.path), c[0].body.account.id, c[0].body.account.baseUrl, c[0].body.account.authMode, c[1].body.apiKey, toastText() === en.cloudAccountSaved, st.ui.topologyCloudModalOpen]; })()',
+     '[["/api/cloud-accounts/save","/api/cloud-accounts/key"],"openai-chatgpt-plus","https://api.openai.com/v1","apiKey","sk-x",true,false]',
+     "новая учётка: save → key (обрезан); id — слаг имени; baseUrl из пресета, когда поле пустое; окно закрыто; negative: моделей сама не создаёт — модель выбирает шаг"),
     ("save_account_key_rejected_stops_chain",
      'm.selectCloudProviderType("openai"); st.ui.topologyCloudForm.name = "Fresh"; st.ui.topologyCloudForm.apiKey = "bad";'
      ' globalThis.__fetchReply["/api/cloud-accounts/key"] = { ok: false, test: { error: "401" } };'
@@ -499,11 +475,17 @@ PINS = [
      '[["ended",true,true],["ended",true,true],["ended",true,true],["ended",true,false],["ended",true,true],true]', "вход кончился без входа — сказано почему; новый код, где старый просто пропал; negative: учётку удалили — кнопки нет"),
     ("window_connected_then_done",
      'm.openCloudAccountModal("openai-subscription"); Object.assign(st.ui.topologyCloudForm, { connecting: true, connected: { email: "me@x" } });',
-     '(() => { const words = () => { const h = m.renderTopologyCloudAccountModal(); return [h.includes(fill(en.cloudConnectedAs, { email: "me@x" })), h.includes(en.cloudConnectedNext), h.includes(en.cloudConnectedAddStep)]; };'
-     ' const alone = words(); m.ACCOUNT_RETURN.wait(() => {}); const fromStep = words(); const h = m.renderTopologyCloudAccountModal();'
-     ' return [m.cloudAccountWindowState(st.ui.topologyCloudForm, null), alone, fromStep, h.includes("data-cloud-done"), h.includes("data-cloud-cancel"), h.includes("data-cloud-save")]; })()',
-     '["connected",[true,false,true],[true,true,false],true,false,false]',
-     "вошли: «Подключено: почта» и что дальше — из окна шага «выберите модель для шага», а без него «добавьте её шагом в пул»; одна кнопка «Готово»; negative: ни Cancel, ни Save"),
+     '(() => { const words = () => { const h = m.renderTopologyCloudAccountModal(); return [h.includes(fill(en.cloudConnectedAs, { email: "me@x" })), h.includes(en.cloudConnectedAddStep)]; };'
+     ' const h = m.renderTopologyCloudAccountModal();'
+     ' return [m.cloudAccountWindowState(st.ui.topologyCloudForm, null), words(), h.includes("data-cloud-done"), h.includes("data-cloud-cancel"), h.includes("data-cloud-save")]; })()',
+     '["connected",[true,true],true,false,false]',
+     "вошли: «Подключено: почта» и что дальше — «добавьте его модель в пул»; одна кнопка «Готово»; negative: ни Cancel, ни Save"),
+    ("what_comes_after_a_sign_in_names_the_page_by_its_head",
+     '',
+     'await Promise.all(["ru", "en", "de", "es", "zh", "ar"].map(async (l) => { const d = (await import(pathToFileURL(process.env.JS_ROOT + `/i18n/${l}.js`).href)).default;'
+     ' return [d.cloudConnectedAddStep.includes(d.topologyRouterTitle), /[+＋]/.test(d.cloudConnectedAddStep)]; }))',
+     '[[true,false],[true,false],[true,false],[true,false],[true,false],[true,false]]',
+     "что дальше: названа страница, где модель ставят в пул, её же заголовком, на шести языках (#787); negative: кнопки «+ Добавить шаг», которой нет с октября, в словах нет"),
     ("delete_words_say_what_the_delete_does",
      '',
      '(() => { const a = { id: "a", name: "Plus", signOutOnDelete: true, usedIn: [{ poolId: "w", poolName: "Work" }, { poolId: "w", poolName: "Work" }, { poolId: "n", poolName: "Night" }] };'
@@ -547,9 +529,6 @@ PINS = [
      'm.openCloudAccountModal("openai-subscription"); st.ui.topologyCloudForm.createdForSignIn = true;',
      'await (async () => { await m.cancelCloudAccountWindow(); const signedIn = calls().length; m.openCloudAccountModal("bare"); await m.cancelCloudAccountWindow(); return [signedIn, calls().length, st.ui.topologyCloudModalOpen]; })()',
      '[0,0,false]', "negative: учётка уже вошла — не удаляется; учётку открыли, а не сделали в этом окне — тоже; окно закрыто"),
-    ("cancel_tells_the_step_window_nothing_came", '',
-     'await (async () => { const back = []; m.openCloudPicker((id) => back.push(id)); m.selectCloudProviderType("openai-subscription"); await m.cancelCloudAccountWindow(); return back; })()',
-     '[null]', "Cancel в окне учётки возвращает окну шага «ничего»: оно встаёт на место таким, каким было"),
     ("delete_says_how_the_sign_out_went",
      'm.openCloudAccountModal("openai-subscription");',
      'await (async () => { const said = []; for (const signOut of [{ ok: true, error: "" }, { ok: false, error: "HTTP 400 invalid_request" }, undefined]) { m.openCloudAccountModal("openai-subscription"); globalThis.__fields.toast.textContent = ""; globalThis.__fetchReply["/api/cloud-accounts/delete"] = { ok: true, ...(signOut ? { signOut } : {}) }; await m.deleteCloudAccount(); said.push(toastText()); } return [said[0] === en.cloudSignedOut, said[1] === fill(en.cloudSignOutFailed, { error: "HTTP 400 invalid_request" }), said[2], st.ui.topologyCloudModalOpen]; })()',
@@ -631,6 +610,13 @@ PINS = [
      'h.includes(\'data-t="cabinet-pair-ended" data-t-state="unknown"\'), h.includes(esc(en.cabinetPairUnknown)), h.includes(">" + esc(en.cabinetNewCode) + "<")]; })()',
      '[null,{"reason":"unknown"},0,true,true,true]',
      "срок кода ещё не вышел, а контроллер его не знает — он перезапустился; слова другие, чем у истёкшего"),
+    ("cabinet_pair_end_by_the_caravans_clock",
+     'const ended = async (left, heard) => { st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN()] })); m.openCloudAccountModal("qwen"); BOARD_CLOCK.hear(heard);'
+     ' st.ui.topologyCloudForm.cabinetPair = { state: "C-1", ...(left === null ? {} : { expiresAt: heard + left }) }; globalThis.__fetchReply["/api/cloud-accounts/cabinet-pair-status?state=C-1"] = { state: "unknown" };'
+     ' m.pollCloudCabinetPair("C-1"); await settle(); return st.ui.topologyCloudForm.cabinetEnded.reason; };',
+     'await (async () => { const said = []; try { for (const heard of [1500000000, 2500000000]) for (const left of [300, 0, -300, null]) said.push(await ended(left, heard)); } finally { BOARD_CLOCK.offset = 0; } return said; })()',
+     json.dumps(["unknown", "expired", "expired", "expired"] * 2, separators=(",", ":")),
+     "the end of a code is the caravan's moment (#787): with five minutes left the caravan forgot it, whatever the page's own calendar says; negative: at its end, after it and with no end known it expired"),
     ("cabinet_pair_poll_stale_stops",
      'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN()] })); m.openCloudAccountModal("qwen"); st.ui.topologyCloudForm.cabinetPair = { state: "C-2", expiresAt: 1800000600 }; globalThis.__fetchReply["/api/cloud-accounts/cabinet-pair-status?state=C-1"] = { state: "done", email: "x@y", topology: TOPO() };',
      'await (async () => { m.pollCloudCabinetPair("C-1"); await settle(); return [calls().length, cpolls().length, st.ui.topologyCloudForm.cabinetPair.state]; })()',

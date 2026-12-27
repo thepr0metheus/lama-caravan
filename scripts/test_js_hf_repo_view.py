@@ -91,6 +91,8 @@ const fileRowOf = (h, path) => rowAt(h, `data-t="hf-file" data-t-id="${path}"`);
 #: The first line of the hover on a copy that may be either of two files.
 NAMESAKE = "The repository has several files of this name, and nothing tells which of them this copy is: «Verify» reads the copy and tells"
 
+WHY_FILES = "Not the files Strata lists for its folder: missing x.strata"
+
 PINS = [
     ("quant_ranks_low_and_bits", "",
      r"""[["Q8_0", "Q4_K_M", "IQ4_XS", "Q5_K_XL", "IQ3_WEIRD", "Q3_NEW", "IQ4_NEW", "", "TQ1_0", "UD-Q4_K_XL", "UD-IQ4_XS", "UD-Q2_K_XL"].map((q) => V.HfQuant.rank(q)),
@@ -515,6 +517,30 @@ PINS = [
                  "st": [["safetensors", ["tiny/acme/BF16", "tiny/acme/F32"], False]], "none": [["safetensors", None, False]]}, ensure_ascii=False),
      "модель, которая лежит папкой (issue #772): корзина стоит в строке той папки, что есть на диске, и называет её путь; у соседней сборки, которой нет, — нет; пока папку удаляют, корзина закрыта; "
      "у чекпойнта safetensors корзина называет каждую его папку и не берёт чужую; папок нет или контроллер их не назвал — корзин нет"),
+    # Issue #787: a folder on the disk had a bin only in the row that downloads it. No such row, no bin: the repository no whole model by its table's rule, or its list unread.
+    ("a_folder_on_the_disk_has_a_bin_where_no_row_downloads_it", "",
+     r"""(() => { const at = (word) => `tiny-build/acme/${word}`, WHY = "Not the files Strata lists for its folder: missing x.strata", WAIT = "A download is writing into this folder: wait for it to end or cancel it";
+        const whole = (word) => ({ runner: "strata", word, folder: at(word), format: null, files: [{ path: "a", name: "a", size: 10 }], totalSize: 10 }), broken = (word) => ({ runner: "strata", word, folder: at(word), error: WHY });
+        const there = (word, more = {}) => ({ path: at(word), kind: "table", sizeBytes: 3 * GB, referencedBy: [], readBy: [], ...more }), disk = (...folders) => ({ localNames: [], localFiles: {}, folders });
+        const text = (html) => html.replace(/<button[^>]*data-act="delete"[^>]*data-names="([^"]*)"[^>]*title="([^"]*)"[^>]*?( disabled)?>[^<]*<\/button>/g, (_, names, title, off) => `[bin ${JSON.parse(names.replaceAll("&quot;", '"'))}${off ? " off" : ""}${title === WAIT ? " waits" : ""}]`)
+          .replace(/<[^>]*>/g, "|").split("|").map((word) => word.trim()).filter(Boolean);
+        const body = (local, table, over) => { const html = view.html(repo({ id: "acme/tiny-build", files: [], answer: { table }, local }), state(over)); return text(html.slice(html.indexOf('<div class="hfp-repo-body">'))); };
+        const unread = (local) => { const facts = repo({ id: "acme/tiny-build", files: [], local }); facts.files = facts.meta = null; const html = view.html(facts, state({ error: "HTTP Error 503" })); return text(html.slice(html.indexOf('<div class="hfp-error">'))); };
+        return { broken: body(disk(there("compact")), [broken("compact")]), second: body(disk(there("balanced")), [whole("compact"), broken("balanced")]), away: body(disk(), [broken("compact")]),
+          linked: body(disk(there("compact", { linkedFrom: ["other/acme/x"] })), [broken("compact")]), before: body({ localNames: [], localFiles: {} }, [broken("compact")]),
+          going: body(disk(there("compact")), [broken("compact")], { deleting: new Set([at("compact")]) }), landing: body(disk(there("compact")), [broken("compact")], { landing: (path) => path === at("compact") }),
+          whole: body(disk(there("compact")), [whole("compact")]), unread: unread(disk(there("compact"), there("balanced"))), unreadAway: unread(disk()) }; })()""",
+     json.dumps({"broken": [WHY_FILES, "On disk: tiny-build/acme/compact", "3.0 GB", "[bin tiny-build/acme/compact]"],
+                 "second": ["compact · 1 files", "1 MB", "⟦download⟧ Download", WHY_FILES, "On disk: tiny-build/acme/balanced", "3.0 GB", "[bin tiny-build/acme/balanced]"],
+                 "away": [WHY_FILES], "linked": [WHY_FILES], "before": [WHY_FILES],
+                 "going": [WHY_FILES, "On disk: tiny-build/acme/compact", "3.0 GB", "[bin tiny-build/acme/compact off]"],
+                 "landing": [WHY_FILES, "On disk: tiny-build/acme/compact", "3.0 GB", "[bin tiny-build/acme/compact waits]"],
+                 "whole": ["compact · 1 files", "1 MB", "[bin tiny-build/acme/compact]", "⟦download⟧ Download"],
+                 "unread": ["HTTP Error 503", "On disk: tiny-build/acme/compact", "3.0 GB", "[bin tiny-build/acme/compact]", "On disk: tiny-build/acme/balanced", "3.0 GB", "[bin tiny-build/acme/balanced]"],
+                 "unreadAway": ["HTTP Error 503"]}, ensure_ascii=False),
+     "Б18 (#787): папка модели лежит на диске, а строки, которая её качает, нет — у папки своя строка с путём, размером и корзиной. Репозиторий не цел по правилу таблицы — под словами отказа; цел один ряд из двух — "
+     "у второй папки; список файлов не прочитан вовсе — под ошибкой, у каждой папки. Negative: папки на диске нет, в неё ведёт ссылка другой модели или контроллер папок не назвал — строки нет; строка, которая качает папку, "
+     "держит корзину сама, и второй строки у папки нет; идёт удаление или загрузка в папку — корзина закрыта, как у остальных"),
     ("the_bin_of_a_folder_a_download_writes_into_is_off_and_says_why", "",
      r"""(() => { const at = (word) => `tiny/acme/${word}`, there = (word) => ({ path: at(word), kind: "safetensors", sizeBytes: 10, referencedBy: [], readBy: [] });
         const st = { format: "BF16", totalSize: 10, files: [{ path: "model.safetensors", name: "model.safetensors", size: 10 }] };

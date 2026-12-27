@@ -1,5 +1,6 @@
 import { CaravanIcon } from "./caravan-icons.js";
 // Request history modal: tables, filters, detail popup.
+import { BOARD_CLOCK } from "./board-clock.js";
 import { option } from "./form.js";
 import { topology } from "./state.js";
 import { renderTopologyLogDetail, topologyLogSummary } from "./topology-modals.js";
@@ -174,7 +175,7 @@ export function renderHistoryTable() {
   }
 
   _historyFilteredRows = rows;
-  const now = Date.now() / 1000;
+  const now = BOARD_CLOCK.now();
 
   const tableRows = rows.map((r, idx) => {
     const item = r.item || {};

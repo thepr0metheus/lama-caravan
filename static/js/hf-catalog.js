@@ -193,6 +193,12 @@ export class HfRepoFacts {
     return this.folders.filter((one) => its(one) && !one.linkedFrom?.length);
   }
 
+  /** The folders on this disk that no row of the card downloads, for a row of their own (issue #787): the repository is no whole model by its table's rule, or its file list was not read. */
+  get rowlessFolders() {
+    const rowed = this.checkpoints.filter((row) => row.whole).flatMap((row) => this.foldersOf(row));
+    return this.folders.filter((one) => !one.linkedFrom?.length && !rowed.includes(one));
+  }
+
   /** What goes from this disk with what the page calls `key`: a folder by its path, or a file (`HfCopies.key`) with every copy that is surely it. */
   copiesOf(key) {
     const folders = this.folders.filter((one) => one.path === key);

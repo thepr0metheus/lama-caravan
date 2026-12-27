@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
-"""Actual pools.js and pool-step-dialog.js: what is done to a pool, the step window.
+"""Actual pools.js: what is done to a pool.
 
 A pool is what an agent's cable goes to (the operator, 2026-10-10): an ordered chain of rows,
 each one account with ONE model, or a model of a machine. Routing's board draws the pools (test_js_pool_rows.py,
 test_js_pool_board.py) and asks pools.js for an edit: the pool goes whole (POST /api/pools/save) with only what the pool
 keeps, the order a carry left behind goes the same way, and deleting a pool names the clients that lose it. The words of the
-proxy's reasons are pinned here against the proxy's own source. The step window
-chooses an account — or connects a new one and comes back with it — and ONE of its models, from
-a list that is said to be unread rather than drawn as empty.
+proxy's reasons are pinned here against the proxy's own source.
 
-The modules are loaded FOR REAL; i18n, utils, dialogs, cloud and topology-render are stubbed: a key
-stands for its words, and every write is recorded. pool-step-dialog.js builds its own singleton (POOL_STEPS)
-at its foot; the pins test the classes on their own instances.
+The modules are loaded FOR REAL; i18n, utils and dialogs are stubbed: a key stands for its words, and every
+write is recorded.
 
 Run: python3 scripts/test_js_pools.py
 """
@@ -41,7 +38,6 @@ import { IconSnapshot } from "./_icon_snapshot.mjs";
 IconSnapshot.useNames();
 const { PoolCards } = await import("../static/js/pools.js");
 const { PoolEdits } = await import("../static/js/pool-edits.js");
-const { PoolStepDialog } = await import("../static/js/pool-step-dialog.js");
 
 const sub = { id: "sub", name: "Sub <A>", accountType: "openai-subscription", subscription: true, hasCredential: true, oauthEmail: "a@example.test" };
 const key = { id: "or", name: "Router", type: "openrouter", hasCredential: true, keyLast4: "ab12" };
@@ -232,174 +228,7 @@ assert.deepEqual([PoolCards.subscription(sub), PoolCards.subscription(key), Pool
   st.setTopology(null);
 }
 
-// ── the step window ──
-const catalogue = { models: [{ id: "gpt-6", chat: true, contextLength: 400000 }, { id: "gpt-6-mini", chat: true }, { id: "tts-2", chat: false }], fetchedAt: 100 };
-const dialog = (over = {}) => {
-  const renders = [];
-  const d = new PoolStepDialog({ apply: (top) => applied.push(top), render: () => renders.push(1), price: (m) => (m === "gpt-6" ? "$1 · $3" : ""), ...over });
-  d.set({ accounts: [{ ...sub, modelsCheckedAt: 50 }, { ...key }, bare, alias], pools: [POOL()] });
-  return [d, renders];
-};
-{
-  const [d] = dialog();
-  assert.equal(d.html(), "", "closed: nothing drawn");
-  d.open("work");
-  let html = d.html();
-  assert.ok(html.includes('poolStepTitle(pool=Work)') && html.includes('data-t-state="account"'));
-  assert.equal(count(html, /data-pool-step-account="/g), 3, "every account but a legacy alias");
-  assert.ok(html.includes('data-pool-step-connect') && html.includes(" disabled>poolAddStep<"), "nothing chosen: the step cannot be added");
-  assert.ok(html.includes("a@example.test") && html.includes('cloudKeyShort(last4=ab12)') && html.includes("cloudNoKeyYet"),
-    "each account says how it signs in, or that it does not");
-  d.open("");
-  assert.ok(d.html().includes("poolNewTitle") && d.html().includes(" disabled>poolCreate<"));
-}
-// the keys' file does not read: whether an account has a key nobody knows, and the window does not send the person to enter it again (#769, #772)
-{
-  const [d] = dialog(), unread = (one) => ({ ...one, hasCredential: false, oauthEmail: undefined, credentialUnread: true });
-  d.set({ accounts: [unread(sub), unread(bare)], pools: [POOL()] });
-  d.open("work");
-  calls.length = 0;
-  for (const id of ["sub", "bare"]) {
-    d.pick(id);
-    assert.deepEqual([...d.html().matchAll(/pool-step-(?:account-sign|note)"[^>]*>([^<]*)</g)].map((x) => x[1]), ["cloudKeysUnread", "cloudKeysUnread", "cloudKeysUnread"],
-      "both accounts and the list of the chosen one say that the keys are not read, and none that it has no key");
-  }
-  assert.equal(calls.length, 0, "negative: no list is asked for");
-}
-// choosing an account reads its list — fetched from the provider first when never read
-{
-  const [d] = dialog();
-  reply = async (path) => (path.startsWith("/api/cloud-accounts/catalogue") ? catalogue : { total: 3 });
-  calls.length = 0;
-  d.open("work");
-  d.pick("or");
-  await new Promise((r) => setImmediate(r));
-  assert.deepEqual(calls.map((c) => c[0]), ["/api/cloud-accounts/check-models", "/api/cloud-accounts/catalogue?id=or"],
-    "a list the controller never fetched is fetched, then read");
-  calls.length = 0;
-  d.pick("sub");
-  await new Promise((r) => setImmediate(r));
-  assert.deepEqual(calls.map((c) => c[0]), ["/api/cloud-accounts/catalogue?id=sub"], "a list checked before is only read");
-  const html = d.html();
-  assert.ok(html.includes('data-t-state="model"') && html.includes('data-pool-step-model="gpt-6"') && html.includes("⟦context-window⟧ 400K"));
-  assert.ok(html.indexOf("gpt-6-mini") < html.indexOf("poolStepNotChat") && html.indexOf("poolStepNotChat") < html.indexOf("tts-2"),
-    "chat models first, the rest under their own line");
-  assert.ok(html.includes("$1 · $3") && html.includes("poolStepChecked"));
-  calls.length = 0;
-  d.pick("bare");
-  assert.equal(calls.length, 0, "an account without a sign-in is not asked for a list");
-  assert.ok(d.html().includes("poolStepUnsigned") && d.html().includes("data-pool-step-custom"), "it says why, and a model can still be typed");
-  assert.ok(!d.html().includes("data-pool-step-query") && !d.html().includes("data-pool-step-check"), "negative: no list to search or check — neither is drawn");
-  reply = async () => { throw new Error("provider down"); };
-  d.pick("or");
-  await new Promise((r) => setImmediate(r));
-  assert.ok(d.html().includes('poolStepListFailed(error=provider down)'), "a refused read is said, not drawn as 'no models'");
-  reply = async (path) => ({ topology: { saved: path } });
-}
-// the list: search, the limit on rows, nothing found
-{
-  const [d] = dialog();
-  d.open("work");
-  d.form.accountId = "or";
-  d.catalogues.set("or", { models: Array.from({ length: PoolStepDialog.ROWS + 5 }, (_, i) => ({ id: `m-${i}`, chat: true })), fetchedAt: 1 });
-  const account = d.account("or");
-  assert.equal(count(d.rowsHtml(account), /data-pool-step-model=/g), PoolStepDialog.ROWS);
-  assert.ok(d.rowsHtml(account).includes('poolStepMore(n=5)'));
-  d.form.query = "M-12";
-  assert.deepEqual([...d.rowsHtml(account).matchAll(/data-pool-step-model="([^"]+)"/g)].map((x) => x[1]), ["m-12", "m-120", "m-121", "m-122", "m-123", "m-124"],
-    "the search ignores case");
-  d.form.query = "zzz";
-  assert.ok(d.rowsHtml(account).includes("poolStepNoMatch"));
-  d.catalogues.set("or", { models: [], fetchedAt: null });
-  d.form.query = "";
-  assert.equal(d.rowsHtml(account), "", "an unread list draws no rows; the line above it says why");
-  assert.ok(d.html().includes("poolStepNeverChecked"));
-}
-// adding the step, making the pool
-{
-  const [d] = dialog();
-  d.open("work");
-  calls.length = 0;
-  assert.equal(await d.submit(), null);
-  assert.equal(notices.at(-1), "poolStepNeedsAccount");
-  d.form.accountId = "or";
-  assert.equal(await d.submit(), null);
-  assert.equal(notices.at(-1), "poolStepNeedsModel");
-  assert.equal(calls.length, 0, "negative: nothing is sent without an account and a model");
-  d.form.model = "deepseek-v4";
-  d.form.custom = "  my-model  ";
-  assert.equal(d.chosenModel(), "my-model", "a typed id is the operator's last word");
-  reply = async () => ({ pool: { id: "work" }, topology: { t: 5 } });
-  await d.submit();
-  assert.deepEqual(calls.at(-1), ["/api/pools/add-step", { poolId: "work", accountId: "or", model: "my-model" }]);
-  assert.equal(notices.at(-1), 'poolStepAdded(step=Router · my-model,pool=Work)');
-  assert.equal(d.form, null, "the window closes on success");
-  assert.deepEqual(applied.at(-1), { t: 5 });
-  d.open("");
-  d.form.accountId = "sub";
-  d.form.model = "gpt-6";
-  d.form.name = " Fast ";
-  reply = async () => ({ pool: { id: "Fast", name: "Fast" }, topology: { t: 6 } });
-  await d.submit();
-  assert.deepEqual(calls.at(-1), ["/api/pools/create", { name: "Fast", accountId: "sub", model: "gpt-6" }]);
-  assert.equal(notices.at(-1), 'poolCreated(name=Fast)');
-  d.open("work");
-  d.form.accountId = "sub";
-  d.form.model = "gpt-6";
-  reply = async () => { throw new Error("unknown account"); };
-  await d.submit();
-  assert.deepEqual([notices.at(-1), d.form.busy, d.form.accountId], ["unknown account", false, "sub"], "a refusal keeps the window and what was chosen");
-  reply = async (path) => ({ topology: { saved: path } });
-}
-// connecting a new account from the window: it steps aside, and comes back with the account
-{
-  let after = null;
-  const [d] = dialog({ connect: (fn) => { after = fn; } });
-  d.open("work");
-  d.connectNew();
-  assert.equal(d.html(), "", "the window steps aside while the account window is open");
-  d.set({ accounts: [...d.accounts, { id: "new", name: "New", hasCredential: false }], pools: d.pools });
-  after("new");
-  assert.deepEqual([d.form.away, d.form.accountId], [false, "new"], "back with the new account chosen");
-  d.connectNew();
-  after(null);
-  assert.deepEqual([d.form.away, d.form.accountId], [false, "new"], "no account made: back as it was");
-  d.connectNew();
-  after("ghost");
-  assert.equal(d.form.accountId, "new", "an id the board does not know chooses nothing");
-}
-// the window's clicks and typing
-{
-  const [d] = dialog();
-  const node = (attrs, extra = {}) => ({ dataset: {}, closest: (sel) => (sel.split(", ").some((s) => attrs[s]) ? attrs[sel.split(", ").find((s) => attrs[s])] : null), matches: (sel) => !!attrs[sel], ...extra });
-  d.open("work");
-  d.form.accountId = "sub";
-  d.catalogues.set("sub", catalogue);
-  d.click({ target: node({ "[data-pool-step-model]": { dataset: { poolStepModel: "gpt-6-mini" } } }) });
-  assert.deepEqual([d.form.model, d.form.custom], ["gpt-6-mini", ""]);
-  const box = { innerHTML: "" };
-  const submit = { disabled: false };
-  const root = { querySelector: (sel) => (sel === "[data-pool-step-models]" ? box : sel === "[data-pool-step-submit]" ? submit : null) };
-  d.typed({ target: node({ "[data-pool-step-query]": true }, { value: "mini" }) }, root);
-  assert.ok(box.innerHTML.includes("gpt-6-mini") && !box.innerHTML.includes('"gpt-6"'), "the search redraws the rows in place");
-  d.typed({ target: node({ "[data-pool-step-custom]": true }, { value: "x" }) }, root);
-  assert.equal(submit.disabled, false);
-  d.form.model = "";
-  d.typed({ target: node({ "[data-pool-step-custom]": true }, { value: "" }) }, root);
-  assert.equal(submit.disabled, true, "nothing chosen and nothing typed: the step cannot be added");
-  d.click({ target: node({ "[data-pool-step-close]": true }) });
-  assert.equal(d.form, null, "× closes");
-  d.open("");
-  const overlay = { dataset: { poolStepOverlay: "" } };
-  overlay.closest = (sel) => (sel === "[data-pool-step-overlay]" ? overlay : null);
-  d.click({ target: overlay });
-  assert.equal(d.form, null, "a click on the backdrop closes");
-  d.open("");
-  const inside = { dataset: {}, closest: (sel) => (sel === "[data-pool-step-overlay]" ? overlay : null) };
-  d.click({ target: inside });
-  assert.notEqual(d.form, null, "negative: a click inside the window does not close it");
-}
-console.log("pools UI OK: the words of the proxy's reasons, writes of what the pool keeps, a field saved or left as it is, deletion with affected clients, the order a carried step leaves, an edit beside another window's; the step window: accounts, lists read or said unread, search, add and create, connecting a new account");
+console.log("pools UI OK: the words of the proxy's reasons, writes of what the pool keeps, a field saved or left as it is, deletion with affected clients, the order a carried step leaves, an edit beside another window's");
 '''
 
 
@@ -437,7 +266,7 @@ def main():
     try:
         harness = ROOT / "scripts" / "_js_harness.mjs"
         result = subprocess.run(probe_args(node, harness, probe), cwd=ROOT,
-                                env={**os.environ, "JS_ROOT": str(ROOT / "static/js"), "JS_STUBS": "i18n,utils,dialogs,cloud,topology-render"}, capture_output=True, text=True, timeout=30)
+                                env={**os.environ, "JS_ROOT": str(ROOT / "static/js"), "JS_STUBS": "i18n,utils,dialogs"}, capture_output=True, text=True, timeout=30)
         print(result.stdout, end="")
         print(result.stderr, end="", file=sys.stderr)
     finally:

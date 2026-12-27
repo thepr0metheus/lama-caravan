@@ -70,6 +70,22 @@ impl Walker {
         }
     }
 
+    /// How many files lie under `folder`, in its folders too, hidden ones and the rest of a broken download among them: what a deletion of it erases (#787). A
+    /// link is no file. An error where one of the folders does not read: what was counted by then is not the number.
+    pub fn count(folder: &Path) -> std::io::Result<usize> {
+        let mut files = 0;
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                files += Self::count(&entry.path())?;
+            } else if kind.is_file() {
+                files += 1;
+            }
+        }
+        Ok(files)
+    }
+
     /// `rel` of a path under `root`, in the one spelling every store speaks.
     pub fn relative(path: &Path, root: &Path) -> Option<String> {
         path.strip_prefix(root).ok().map(|rel| rel.to_string_lossy().into_owned())
@@ -200,6 +216,33 @@ mod tests {
         let links: Vec<&str> = files.iter().filter(|(_, met)| *met == Met::Link).map(|(path, _)| path.as_str()).collect();
         assert_eq!(links, ["dead.gguf", "file-link.gguf", "linked"], "every link, and none is gone through");
         assert_eq!(files.len(), 3 + 7, "and every file of any ending: no folder, though its name ends as a file's");
+    }
+
+    #[test]
+    fn the_files_of_a_folder_are_counted_to_the_last_or_not_at_all() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = crate::tests::TestFolder::new("walk-count");
+        let root = &folder.path;
+        for file in ["model/config.json", "model/.marks", "model/a/b/x.bin", "model/a/y.gguf.part", "model/.cut/z", "beside.gguf"]
+        {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            std::fs::write(root.join(file), b"x").unwrap();
+        }
+        std::fs::create_dir_all(root.join("model/a/empty")).unwrap();
+        std::os::unix::fs::symlink("config.json", root.join("model/file-link.json")).unwrap();
+        std::os::unix::fs::symlink("..", root.join("model/up")).unwrap();
+        std::os::unix::fs::symlink("nowhere", root.join("model/dead")).unwrap();
+        let count = |rel: &str| Walker::count(&root.join(rel)).ok();
+        assert_eq!(count("model"), Some(5), "in its folders, hidden and broken off too; no link, and nothing beside the folder");
+        assert_eq!(count("model/a/empty"), Some(0), "nothing lies in it, and that is known");
+        assert_eq!(count("gone"), None, "not there");
+        assert_eq!(count("beside.gguf"), None, "a file is no folder");
+        let may = |mode: u32| std::fs::set_permissions(root.join("model/a/b"), std::fs::Permissions::from_mode(mode)).unwrap();
+        may(0o000);
+        // The system's own account reads a closed folder too.
+        let (is_closed, said) = (std::fs::read_dir(root.join("model/a/b")).is_err(), count("model"));
+        may(0o755);
+        assert!(!is_closed || said.is_none(), "a folder in it does not read: {said:?} is what was counted, and not the number");
     }
 
     #[test]

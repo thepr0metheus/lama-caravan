@@ -8,6 +8,8 @@ Pinned by value, each claim with its negative:
   * nothing saved here says nothing; a save says its line at the place it was made, and only there; the last save has the line;
   * a launch begins with its start, in whatever phase it is first seen, with a process and without one: the settings were read before that, so a
     save made while the model is copied or read waits for a restart, and its process joins the same launch, however long after;
+  * a restart reads the saved settings when it is asked for: what is saved while the process before still runs waits for the restart after it, at its place,
+    through a late report too; saved before it was asked, the line ends with that process; refused, it is the old process's line again (issue #787);
   * the line lives as long as the launch: another pid ends it, and so does the same pid started a minute apart, a start seen after a process, and a
     start after one that failed; the seconds a late report moves the start by do not, nor does a record that does not say the time;
   * settings brought back to what the process runs wait for nothing: «Saved.», without the restart, and no word before «Apply»; what it runs is only
@@ -33,6 +35,9 @@ ROOT = Path(__file__).resolve().parent.parent
 PROBE = r'''
 import assert from "node:assert/strict";
 const { SavedRun, pendingCellActions } = await import("../static/js/saved-run.js");
+const { TOPOLOGY_READINGS } = await import("../static/js/state.js");
+/** A reading of the board that set out now: only such a one may overrule a save with the controller's word. */
+const reading = (run, row) => { TOPOLOGY_READINGS.land(TOPOLOGY_READINGS.setOut(), {}); run.see(row); };
 const pass = [];
 const says = (run, train, settings, why) => {
   assert.deepEqual([run.line("train"), run.line("settings")], [train, settings], why);
@@ -141,6 +146,115 @@ for (const [now, why] of [[{}, "restarted: no process is seen between the two"],
   pendingCellActions.delete(run.cell);
   says(run, LATER, "", `${why}: the new process read its settings before the save`);
 }
+// A restart reads the saved settings when it is asked for, and the process it ends runs on for a while (issue #787). What is saved meanwhile is not what the next one runs.
+const restarting = (said = "thirty") => {
+  const run = running();
+  if (said !== "thirty") {
+    run.save("train");
+    run.note("train", said);
+  }
+  pendingCellActions.set(run.cell, "restart");
+  return run;
+};
+const OLD = { pid: 41, startedAt: 1000 }, NEW = { pid: 42, startedAt: 2000 }, NONE = { phase: "stopped", pid: null };
+const records = (run, rows, train, settings, why) => {
+  for (const row of rows) {
+    if (row === "answered") pendingCellActions.delete(run.cell);
+    else run.see(row);
+    says(run, train, settings, `${why} (${JSON.stringify(row)})`);
+  }
+};
+for (const [seen, why] of [[[OLD, { ...OLD, phase: "stopping" }, NONE, { phase: "loading", pid: null }, "answered", NEW, NEW], "the old process ends, and the next one starts"],
+                           [[OLD, NEW, "answered", NEW], "the next process is there at the next record"],
+                           [[{ ...OLD, phase: "stopping" }, "answered", OLD, { phase: "starting", pid: null }, NEW], "the machine's report is late, and the old process is seen after the answer"],
+                           [["answered", OLD, NEW], "answered before any record of the board"]]) {
+  run = restarting();
+  run.save("train");
+  run.note("train", "twenty");
+  says(run, LATER, "", `saved while a restart ends the old process: ${why}`);
+  records(run, seen, LATER, "", `saved while a restart ends the old process: ${why}`);
+  pendingCellActions.delete(run.cell);
+  run.see({ pid: 43, startedAt: 3000 });
+  says(run, "", "", `${why}, and the launch after runs what was saved`);
+}
+run = restarting();
+run.see(OLD);
+pendingCellActions.delete(run.cell);
+run.save("settings");
+run.note("settings", "20");
+records(run, [OLD, NEW], "", LATER, "saved right after the answer, under a report that still names the old process");
+run = restarting("twenty");
+records(run, [OLD, { ...OLD, phase: "stopping" }], LATER, "", "saved before the restart was asked: the line stands while the old process does");
+records(run, [NONE, "answered", NEW], "", "", "and is over with it: the restart took what was saved");
+run = restarting("twenty");
+assert.deepEqual([run.see(OLD), run.ahead("train", "twenty"), run.ahead("train", "thirty"), run.ahead("train", "ten"), run.ahead("train")], [undefined, "", WAITS, WAITS, WAITS],
+  "a change before «Apply» is weighed against what the restart took, not against what the old process runs");
+run.save("train");
+run.note("train", "thirty");
+records(run, [OLD, NONE, NEW], LATER, "", "back to what the old process runs, which is not what the restart took");
+run.save("train");
+run.note("train", "twenty");
+records(run, [NEW, "answered", NEW], SAVED, "", "back to what the restart took: there is nothing to wait for");
+run = restarting("twenty");
+run.save("train");
+run.note("train", "twenty");
+records(run, [OLD, NONE, NEW, "answered"], SAVED, "", "what the restart took, saved once more while the old process ends");
+run = restarting();
+run.said.clear();
+run.save("train");
+run.note("train", "twenty");
+records(run, [OLD, NONE, "answered", NEW], LATER, "", "what the restart took was never said here: the restart is not kept silent");
+// Refused, or failed on the way: the old process goes on, and what it runs counts again.
+run = restarting("twenty");
+run.see(OLD);
+run.save("train");
+run.note("train", "thirty");
+records(run, ["answered", OLD], LATER, "", "refused, and the page cannot tell that from a late report yet");
+records(run, [OLD, OLD], SAVED, "", "refused: the old process runs these very settings");
+run.save("train");
+run.note("train", "ten");
+pendingCellActions.set(run.cell, "restart");
+records(run, [OLD], LATER, "", "saved after the refusal, and restarted once more");
+records(run, [NONE, NEW, "answered"], "", "", "the second restart took what was saved before it");
+run = restarting();
+run.save("train");
+run.note("train", "twenty");
+records(run, [OLD, NEW], LATER, "", "saved while the first restart ends the old process");
+pendingCellActions.delete(run.cell);
+pendingCellActions.set(run.cell, "restart");
+records(run, [NEW], LATER, "", "restarted once more before the next record: the line stands with its process");
+records(run, [{ pid: 43, startedAt: 3000 }, "answered"], "", "", "the second restart took what was saved over the first");
+run = restarting();
+run.save("train");
+run.note("train", "twenty");
+says(run, LATER, "", "saved under a restart that is refused");
+pendingCellActions.delete(run.cell);
+pendingCellActions.set(run.cell, "restart");
+records(run, [OLD], LATER, "", "asked for again before the next record: the old process is still there");
+records(run, [NONE, NEW, "answered"], "", "", "and the second restart took what was saved under the refused one");
+// The controller's word is of the process seen, and the place is where «Apply» was pressed.
+run = restarting();
+run.save("train");
+run.note("train", "twenty");
+reading(run, { ...OLD, restartPending: false });
+says(run, LATER, "", "the controller's word is of the old process, which runs these settings, and not of the next one");
+reading(run, { ...NEW, restartPending: true });
+says(run, LATER, "", "the controller says the same of the next process: the line stays at its place");
+reading(run, { ...NEW, restartPending: false });
+says(run, SAVED, "", "the controller says that the next process runs these settings");
+pendingCellActions.delete(run.cell);
+run = running();
+pendingCellActions.set("another", "restart");
+run.save("train");
+run.note("train", "twenty");
+run.see(NEW);
+says(run, "", "", "a restart of another assembly is not this one's: its new process runs what was saved");
+pendingCellActions.delete("another");
+run = SavedRun.of("box", "never seen");
+pendingCellActions.set(run.cell, "restart");
+run.save("settings");
+run.note("settings", "20");
+records(run, [NONE, NEW, "answered", NEW], "", LATER, "restarted before the page saw any process of it");
 run = SavedRun.of("box", "unworded");
 run.see({ pid: 8 });
 run.save("train");

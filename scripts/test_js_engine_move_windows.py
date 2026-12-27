@@ -304,6 +304,12 @@ PINS = [
      said(["Перевести 3 сборки (выкл)", 3, 0, "> 0.10.0 · E21 · новая", BASALT_ROWS, "Перевести 3 сборки", "> 0.10.0 · E21 · новая", BASALT_ROWS, "Перевести 3 сборки"]),
      "Пока читается другая версия, кнопка выключена; ответ, который пришёл позже следующего, список не меняет"),
 
+    ("move_a_late_list_of_another_engine", "", """await (async () => { const v = await Visit.open(), out = [], look = () => [v.title, v.rows, v.notes, v.deed, v.refusal, v.win.querySelectorAll('[data-t-state="reading"]').length];
+        await v.moved("basalt", null, ["north-7b"]); v.caravan.engines.basalt.versions[0].ids[0].offers = 2; await v.again(); for (const refused of [false, true]) { if (refused) v.caravan.refuse["/api/engine-moves/preview"] = { error: "Failed to fetch", status: 0 };
+            const rest = v.hold("engine-moves/preview"); await v.press("open", "ik-llama-cpp"); await v.shut(); await v.press("rest", "basalt"); out.push(look()); await rest(); out.push(look()); await v.shut(); } return out; })()""",
+     said([["Перевести сборки Basalt", [], [], "Отметьте сборки (выкл)", None, 0]] * 4),
+     "#787: окно ik_llama.cpp закрыли, не дождавшись списка, и открыли «Перевести остальные…» Basalt, где ждут команды агента: чужие сборки, чужой отказ и чужое ожидание в нём не появляются"),
+
     ("move_first_reading", "", """await (async () => { const v = await Visit.open(), answers = v.hold("engine-moves/preview"); await v.press("open", "basalt"); const out = [seen(v.win.hit('[data-t="engine-move-says"]')), v.deed]; await answers(); return [...out, v.rows.length]; })()""",
      said(["Читаю, что переедет…", "Отметьте сборки (выкл)", 3]), "Окно открыто сразу, список приходит после"),
 

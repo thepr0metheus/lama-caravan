@@ -211,6 +211,11 @@ export class MadeUpCaravan {
     Object.assign(adapter, { current: rev, ready: one.reviewed, files: one.files });
     return { ...this.ids(), engineId: id };
   }
+  /** The commands an agent offered for engine ID `number`, taken or declined: none waits any more. */
+  settled({ number }) {
+    Object.values(this.engines).map((one) => this.id(one, number)).find(Boolean).offers = 0;
+    return this.ids();
+  }
   gone({ number }) {
     for (const one of Object.values(this.engines)) {
       for (const each of one.versions) each.ids = each.ids.filter((id) => id.number !== number);
@@ -299,6 +304,7 @@ export class MadeUpCaravan {
       "/api/engine-moves/preview": () => this.preview(body), "/api/engine-moves/move": () => this.move(body), "/api/engine-moves/back": () => this.back(body),
       "/api/engine-moves/strip": () => this.strip(body), "/api/engine-moves/remove": () => this.remove(body),
       "/api/engine-ids/commands/preview": () => ({ ok: true, digest: "d", rows: this.offered }), "/api/engine-ids/adapter/revert": () => this.adapt(body),
+      "/api/engine-ids/commands/take": () => this.settled(body), "/api/engine-ids/offers/decline": () => this.settled(body),
       "/api/engine-ids/adapter/save": () => this.adapt(body), "/api/engine-ids/adapter/review": () => this.adapt(body, true),
       "/api/topology": () => this.picture(), "/api/engines/stop": () => this.serve(body, "stopped"), "/api/engines/start": () => this.serve(body, "ok"),
       "/api/engines/unload": () => this.let_go(body), "/api/engines/delete": () => this.let_go(body, true),

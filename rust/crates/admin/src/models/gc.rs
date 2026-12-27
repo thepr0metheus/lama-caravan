@@ -281,6 +281,8 @@ impl<'app> ModelGc<'app> {
             row.extend(ModelCheckpoints::of(self.app).facts(&models_dir.join(rel)));
         }
         row.insert("sizeBytes".to_string(), json!(size));
+        // What the question before its deletion says (#787). No number where the folder does not read to the end: that is not nought.
+        row.extend(Walker::count(&models_dir.join(rel)).ok().map(|files| ("files".to_string(), json!(files))));
         row.insert("sizeGb".to_string(), json!(Coerce::rounded(size as f64 / 1_073_741_824.0, 2)));
         let now = self.app.now();
         row.insert("ageDays".to_string(), json!(if mtime != 0 { ((now - mtime as f64) / 86400.0).floor() as i64 } else { 0 }));

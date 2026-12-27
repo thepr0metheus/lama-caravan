@@ -273,7 +273,7 @@ PINS = [
     ('route_ctx_prefer_server_refuses',
      'globalThis.__fetchReply["/api/topology/agent-route/context"] = { __status: 500, error: "nope" };',
      'await (async () => { await rc.setRouteContextPrefer("h","a","primary","8192",true); return toastText(); })()',
-     '"Error: nope"',
+     '"nope"',
      'negative: отказ сервера доходит до оператора тостом'),
     ('port_helpers_are_gone',
      '',
@@ -812,8 +812,8 @@ PINS = [
     ('dss_error_500',
      'globalThis.__fetchReply["/api/topology/server-slot/delete"] = { __status: 500, error: "nope" };',
      'await (async () => { await rc.deleteServerSlot("c22001"); return { calls: calls(), toast: toastText(), deleting: [...rc._deletingSlots] }; })()',
-     '{"calls": [{"path": "/api/topology/server-slot/delete", "method": "POST", "body": "{\\"cellId\\":\\"c22001\\"}"}], "toast": "Error: nope", "deleting": []}',
-     'as-is: КАК ЕСТЬ: при 500 метка снята, а тост показывает сырой String(Error) — «Error: nope»'),
+     '{"calls": [{"path": "/api/topology/server-slot/delete", "method": "POST", "body": "{\\"cellId\\":\\"c22001\\"}"}], "toast": "nope", "deleting": []}',
+     'при 500 метка снята, а тост говорит слова отказа — «nope», без английского «Error:» перед ними (#787)'),
     ('dss_no_cell_sends_nothing',
      '',
      'await (async () => { await rc.deleteServerSlot(""); return { calls: calls(), deleting: [...rc._deletingSlots] }; })()',
@@ -917,8 +917,8 @@ PINS = [
     ('dtca_500',
      'globalThis.__fetchReply["/api/topology/client/agent/delete"] = { __status: 500, error: "nope" };',
      'await (async () => { await rc.deleteTopologyClientAgent("c1", "a1"); return { calls: calls(), toast: toastText() }; })()',
-     '{"calls": [{"path": "/api/topology/client/agent/delete", "method": "POST", "body": "{\\"clientId\\":\\"c1\\",\\"agentId\\":\\"a1\\"}"}], "toast": "Error: nope"}',
-     'negative: deleteTopologyClientAgent: 500 → тост «Error: nope»'),
+     '{"calls": [{"path": "/api/topology/client/agent/delete", "method": "POST", "body": "{\\"clientId\\":\\"c1\\",\\"agentId\\":\\"a1\\"}"}], "toast": "nope"}',
+     'negative: deleteTopologyClientAgent: 500 → тост словами отказа — «nope»'),
     ('rsif_empty_false',
      '',
      'rc.remoteStartupInFlight()',
@@ -1046,7 +1046,7 @@ PINS = [
      'st.topology.hosts = [{ id: "h2", name: "Box B", state: "online" }];'
      ' globalThis.__fetchReply["/api/topology/scout/disconnect"] = { __status: 502, error: "the scout of h2 refused to let go: fleet token required" };',
      'await (async () => { await rc.disconnectScout("h2"); return toastText(); })()',
-     '"Error: the scout of h2 refused to let go: fleet token required"',
+     '"the scout of h2 refused to let go: fleet token required"',
      'negative: скаут отказал — отказ доходит до оператора, тоста «отключён» нет'),
     ('disconnect_unknown_host_names_its_id',
      'globalThis.__msg = null; globalThis.__stubReturns["dialogs.appConfirmTyped"] = async (msg, phrase) => { globalThis.__msg = [msg, phrase]; return false; };',
@@ -1204,7 +1204,7 @@ PINS = [
      ERC_SETUP + ' globalThis.__fetchReply["/api/topology/server-slot/add"] = { __status: 409, error: "Ollama has no model qwen9 on this machine" };',
      'await (async () => { await rc.reserveEngineCell("h1", "ollama", "qwen9"); return ' + ERC_RESULT + '; })()',
      json.dumps({"calls": rsc_add({"hostId": "h1", "engine": "ollama", "model": "qwen9"}),
-                 "toast": "Error: Ollama has no model qwen9 on this machine", "asked": [], "reserving": [], "fresh": [],
+                 "toast": "Ollama has no model qwen9 on this machine", "asked": [], "reserving": [], "fresh": [],
                  "snap": [["h1", {"startedAt": 1700000100000}]]}),
      'negative: отказ контроллера (engine_cells.py) — его словами; спиннер снят, вспышки нет'),
     # What a reserve does with the controller's answer (postReserve — the one way
@@ -1325,6 +1325,14 @@ PINS = [
      ' slot.pid=18;SettingsRun.follow();read();return result; }finally{rc._pendingCellActions.delete("c22013")} })()',
      json.dumps(["savedAfterRestart"]*4+[""]),
      "#772: a save after Start but before the first report waits for the next launch"),
+    ('apply_while_a_restart_ends_the_old_process',
+     KEPT_CELLS + ' rc.CELL_FORM.fill("c22013"); F({ "tr-MODEL_FILE": {value:"Iris.gguf"} });'
+     ' const slot=rc.boardCell("c22013"),OLD={phase:"running",pid:11},read=(row)=>{Object.assign(slot,row);SettingsRun.follow();return SettingsRun.line("c22013")};read(OLD);',
+     'await (async()=>{ const result=[];try {rc._pendingCellActions.set("c22013","restart");result.push(read(OLD));await rc.submitRemoteLlamaStart();'
+     ' for (const row of [OLD,{phase:"stopping"},{phase:"stopped",pid:null},{phase:"loading"}]) result.push(read(row));rc._pendingCellActions.delete("c22013");'
+     ' for (const pid of [12,12,13]) result.push(read({phase:"running",pid}));return result; }finally{rc._pendingCellActions.delete("c22013")} })()',
+     json.dumps([""] + ["savedAfterRestart"] * 6 + [""]),
+     "#787: a save made while a restart ends the old process waits for the launch after the next one: the line outlives that process, and goes with the one after it; negative: no line before the save"),
     ('apply_of_a_stopped_cell_says_saved',
      'st.setTopology({ ...st.topology, hosts: [{ id: "h1", name: "box-a", ip: "192.0.2.21", gpus: [] }],'
      ' nodes: [{ id: "h1", role: "host", servers: [{ isSlot: true, clientId: "h1", cellId: "c22013", port: null, phase: "stopped" }] }] });'
@@ -1515,7 +1523,7 @@ PINS = [
      ' F({ "tr-MODEL_FILE": { value: "m/model.gguf" } }); globalThis.__fetchCalls.length = 0;'
      ' globalThis.__fetchReply["/api/topology/server-cell/save-config"] = { __status: 500, error: "disk full" };',
      'await (async () => { const f = rc.CELL_FORM; const said = await f.save({ confirmed: true }); return [said, f.cellId(), f.holds(rc.CellForm.newKey("h1")), [...rc._newReservedCells], toastText()]; })()',
-     json.dumps([False, "", True, [], "Error: disk full"]),
+     json.dumps([False, "", True, [], "disk full"]),
      'negative: отказ контроллера — ячейка не сделана: форма держит её как новую, id не выдуман, вспышки нет, отказ сказан'),
     ('save_kept_but_not_on_the_machine',
      KEPT_CELLS + ' rc.CELL_FORM.fill("c22013"); F({ "tr-MODEL_FILE": { value: "m/model.gguf" } });'

@@ -1,12 +1,11 @@
 import { CaravanIcon } from "./caravan-icons.js";
 // The cloud accounts the pools' rows stand on: the provider picker, the account window and the
-// sign-in by a one-time code; and the window that adds a row or a pool (pool-step-dialog.js).
+// sign-in by a one-time code.
+import { BOARD_CLOCK } from "./board-clock.js";
 import { CreditLeft } from "./credit-left.js";
-import { POOL_STEPS } from "./pool-step-dialog.js";
 import { PoolCards } from "./pools.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
-import { formatPricePer1M, modelPricing } from "./model-meta.js";
 import { setTopology, topology, ui } from "./state.js";
 import { markTopologyRenderPending, renderTopology, topologyInteractionActive } from "./topology-render.js";
 import {
@@ -33,30 +32,8 @@ import {
 import { $, api, copyText, escapeHtml, toast } from "./utils.js";
 export let topologyCloudBusy = false;
 
-// Who waits for the account window to close: the step window that sent the operator to connect
-// an account gets that account back (pool-step-dialog.js). One owner, emptied on the way out of
-// every exit, the cancelled ones included — a hook left behind would hand the next window's
-// account to a step window long closed.
-export class AccountWindowReturn {
-  constructor() { this.after = null; }
-  wait(after) { this.after = typeof after === "function" ? after : null; }
-  waiting() { return !!this.after; }
-  done(accountId = null) {
-    const after = this.after;
-    this.after = null;
-    if (after) after(accountId || null);
-  }
-}
-export const ACCOUNT_RETURN = new AccountWindowReturn();
-
 // The controller's answer → the board, drawn anew.
-export const drawBoard = (top) => { if (top) setTopology(top); renderTopology(); };
-
-// The step window lives where its class lives (issue #208): pool-step-dialog.js builds POOL_STEPS after the class is declared. This module
-// used to build it while it itself evaluated, and that read the class binding of a module which had been entered but not finished: the graph
-// died when it was entered from its side — the same defect as the board's outage of 2026-11-20. The name stays exported here, so the page
-// calls it where it always did.
-export { POOL_STEPS };
+const drawBoard = (top) => { if (top) setTopology(top); renderTopology(); };
 
 // What a key's provider says about it: OpenRouter its key's limits, the OpenAI API its spend (only api.openai.com has the Costs
 // API; elsewhere it 404s), DeepSeek its balance. One table: an account's row and its window (the owner, 2026-10-12: the window
@@ -79,30 +56,10 @@ function keyReportHtml(account) {
   return report.html(account.id);
 }
 
-// A model's price per 1M tokens as the step window says it, or "".
-export function cloudPrice(model) {
-  if (String(model || "").endsWith(":free")) return "FREE";
-  const p = modelPricing[model || ""];
-  return p && (p.inputPer1M || p.outputPer1M) ? `${formatPricePer1M(p.inputPer1M)} · ${formatPricePer1M(p.outputPer1M)}` : "";
-}
-
-// The step window among the board's windows: it reads the accounts and pools of this render.
-export function renderPoolStepDialog() {
-  POOL_STEPS.set({ accounts: topology?.cloudAccounts || [], pools: topology?.pools || [] });
-  return POOL_STEPS.html();
-}
-
 // A ChatGPT subscription account: its models answer through chatgpt.com, which gates them by
 // the codex client_version the caravan sends.
 export function isSubscriptionAccount(acct) {
   return acct?.accountType === "openai-subscription" || String(acct?.baseUrl || "").includes("chatgpt.com");
-}
-
-// An account's provider icon, in its colour: a subscription has its own mark whatever its type.
-export function cloudAccountIconHtml(account) {
-  const type = isSubscriptionAccount(account) ? "openai-subscription" : (account?.type || "");
-  const meta = CLOUD_PICKER_META[type] || {};
-  return `<span class="cloud-account-icon" style="color:${escapeHtml(meta.color || "#94a3b8")}" aria-hidden="true">${cloudPickerTileIcon(type)}</span>`;
 }
 
 // The codex client_version the caravan sends to chatgpt.com and where it came from (env
@@ -158,10 +115,8 @@ export function topologyCloudUniqueId(base, taken) {
   return id;
 }
 
-// The provider picker, the first page of connecting an account. `after` gets the new account's
-// id when the account window closes with one, or null.
-export function openCloudPicker(after = null) {
-  ACCOUNT_RETURN.wait(after);
+// The provider picker, the first page of connecting an account.
+export function openCloudPicker() {
   ui.topologyCloudPickerOpen = true;
   ui.topologyCloudModalOpen = false;
   ui.topologyCloudForm = null;
@@ -216,13 +171,6 @@ export async function removeBoardProvider(kind) {
   }
 }
 
-// A tile of the picker: from the main board it puts the provider on the board; from a window waiting
-// for an account (pool-step-dialog.js) it opens the new account's window, as it did before providers.
-export function pickCloudProvider(type) {
-  if (ACCOUNT_RETURN.waiting()) return selectCloudProviderType(type);
-  return addBoardProvider(type);
-}
-
 // "＋" in a provider's block: a subscription goes straight to its sign-in code — the window opens on
 // the code, the account named "ChatGPT subscription N" until it is renamed in ⚙ — and a provider with a
 // key opens the window that asks for it. The same sign-in may be added again: nothing refuses it.
@@ -251,24 +199,13 @@ export function openCloudAccountModal(accountId) {
   renderTopology();
 }
 
-// Every way out of the picker and the account window but one: nothing new comes back from them.
+// The one way out of the picker and of the account window, whatever was done in them.
 export function closeCloudProviderModal() {
   ui.topologyCloudModalOpen = false;
   ui.topologyCloudPickerOpen = false;
   ui.topologyCloudForm = null;
   topologyCloudBusy = false;
   renderTopology();
-  ACCOUNT_RETURN.done(null);
-}
-
-// The one way out that brings an account back: "Done" after a sign-in, Save of a new account.
-export function finishCloudAccountWindow(accountId = ui.topologyCloudForm?.accountId) {
-  ui.topologyCloudModalOpen = false;
-  ui.topologyCloudPickerOpen = false;
-  ui.topologyCloudForm = null;
-  topologyCloudBusy = false;
-  renderTopology();
-  ACCOUNT_RETURN.done(accountId || null);
 }
 
 // What the window says about each provider: its name and one line, both from the language
@@ -336,11 +273,8 @@ export function cloudPickerTileIcon(type) {
 export function renderTopologyCloudPicker() {
   if (!ui.topologyCloudPickerOpen) return "";
   const presets = topology?.cloudProviderPresets || [];
-  // From the main board a provider already there is no tile to press: the "＋" in its block adds to
-  // it. A window waiting for an account (pool-step-dialog.js) picks the account's provider, on the
-  // board or not.
-  const choosing = ACCOUNT_RETURN.waiting();
-  const onBoard = choosing ? new Set() : new Set((topology?.boardProviders || []).map((p) => String(p.kind)));
+  // A provider already on the board is no tile to press: the "＋" in its block adds to it.
+  const onBoard = new Set((topology?.boardProviders || []).map((p) => String(p.kind)));
   const tile = (p) => {
     const meta = CLOUD_PICKER_META[p.type] || { color: "#94a3b8" };
     const there = onBoard.has(p.type);
@@ -361,7 +295,7 @@ export function renderTopologyCloudPicker() {
   const group = (label, list, wide) => list.length ? `
         <p class="cloud-picker-group">${escapeHtml(t(label))}</p>
         <div class="cloud-picker-grid${wide ? " wide" : ""}">${list.map(tile).join("")}</div>` : "";
-  const title = t(choosing ? "topologyCloudAccountModalTitleNew" : "cloudPickerTitle");
+  const title = t("cloudPickerTitle");
   return `
     <div class="topology-policy-overlay" data-cloud-picker-overlay>
       <div class="topology-policy-modal cloud-window cloud-picker-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}" data-t="cloud-picker">
@@ -514,12 +448,10 @@ function cloudEndedHtml(f) {
     ${again ? `<div class="cloud-btn-row"><button class="primary-mini-action" type="button" data-cloud-oauth-login>${escapeHtml(t(again))}</button></div>` : ""}`;
 }
 
-// Connected: what comes next is said by where the operator came from — the step window waits to
-// take the account's model; from anywhere else the account stands in no pool until a step names it.
+// Connected, and what comes next: the account stands in no pool until a step names it.
 function cloudConnectedHtml(f) {
   const who = f.connected.email ? t("cloudConnectedAs", { email: f.connected.email }) : t("cloudConnected");
-  const next = ACCOUNT_RETURN.waiting() ? t("cloudConnectedNext") : t("cloudConnectedAddStep");
-  return `<div class="cloud-note good" role="status" data-t="cloud-connected"><strong>${CaravanIcon.html("done")} ${escapeHtml(who)}</strong><span>${escapeHtml(next)}</span></div>`;
+  return `<div class="cloud-note good" role="status" data-t="cloud-connected"><strong>${CaravanIcon.html("done")} ${escapeHtml(who)}</strong><span>${escapeHtml(t("cloudConnectedAddStep"))}</span></div>`;
 }
 
 function cloudStatusHtml(state, acct) {
@@ -699,7 +631,7 @@ export async function saveCloudAccount() {
       }
     }
     toast(t("cloudAccountSaved"));
-    finishCloudAccountWindow(accountId);
+    closeCloudProviderModal();
   } catch (err) {
     toast(err.message);
     topologyCloudBusy = false;
@@ -834,10 +766,10 @@ export function pollCloudCabinetPair(state, attempt = 0, limit = CABINET_PAIR_PO
       fetchCabinetCredits(f.accountId, { force: true });
       return;
     }
-    // "unknown": the code expired, or the controller restarted and forgot it. The clock tells which —
+    // "unknown": the code expired, or the controller restarted and forgot it. The caravan's clock tells which —
     // both are the owner's to start again, but the words differ.
     if (res.state === "unknown") {
-      const expired = Number(f.cabinetPair?.expiresAt || 0) * 1000 <= Date.now();
+      const expired = Number(f.cabinetPair?.expiresAt || 0) <= BOARD_CLOCK.now();
       f.cabinetPair = null;
       f.cabinetEnded = { reason: expired ? "expired" : "unknown" };
       renderTopology();

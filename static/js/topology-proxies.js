@@ -1,7 +1,8 @@
 import { CaravanIcon } from "./caravan-icons.js";
 // Agent cards and the proxy routes' registry. A client has no port of its own (2026-11-07): the form that gave one left.
+import { BOARD_CLOCK } from "./board-clock.js";
 import { t } from "./i18n.js";
-import { topology } from "./state.js";
+import { topology, ui } from "./state.js";
 import { CARD_FOLD, CardFold } from "./card-fold.js";
 import { AgentRow, FoldSlot } from "./card-rows.js";
 import {
@@ -33,8 +34,10 @@ export function topologyAgentCard(client, agent, routeMap, { fold = false } = {}
 
   // Every agent can be removed by hand. The record is the operator's: no
   // report adds it, none takes it away, and none may call it dead — so the ✕
-  // is not reserved for agents a scout once reported, as it used to be.
-  const deleteBtn = `<button class="agent-remove-btn" type="button" data-t="agent-remove"
+  // is not reserved for agents a scout once reported, as it used to be. A
+  // viewer has no such button, for the controller refuses the press (#787).
+  const admin = ui.accountRole === "admin";
+  const deleteBtn = !admin ? "" : `<button class="agent-remove-btn" type="button" data-t="agent-remove"
         title="${escapeHtml(t("agentRemoveTitle"))}"
         data-agent-delete-client="${escapeHtml(client.id)}"
         data-agent-delete-id="${escapeHtml(agent.id)}">${CaravanIcon.html("close")}</button>`;
@@ -66,11 +69,11 @@ export function topologyAgentCard(client, agent, routeMap, { fold = false } = {}
           <!-- Rename the agent's block. The card used to have only a ${CaravanIcon.html("close")}: the
                name could be seen but not changed, even though the CLIENT
                card has had a ${CaravanIcon.html("edit")} from the start. -->
-          <button class="client-rename-btn" type="button" data-t="agent-rename"
+          ${admin ? `<button class="client-rename-btn" type="button" data-t="agent-rename"
             title="${escapeHtml(t("topologyAgentRename"))}"
             data-agent-rename="${escapeHtml(agent.id || "")}"
             data-agent-rename-client="${escapeHtml(client?.id || "")}"
-            data-agent-rename-name="${escapeHtml(agent.name || agent.id || "")}">${CaravanIcon.html("edit")}</button>
+            data-agent-rename-name="${escapeHtml(agent.name || agent.id || "")}">${CaravanIcon.html("edit")}</button>` : ""}
           <!-- A client is one card: no ${CaravanIcon.html("add")} for a second agent here — a card
                per client, made with the lane's ${CaravanIcon.html("add")} — and no "delete client":
                the card's own × removes it. A red ${CaravanIcon.html("close")} that removed the whole
@@ -138,7 +141,8 @@ export function clientLaneAgentCards(client, assignments) {
 // the most recent successful request across all its roles; none within the
 // log's window (7 days) gives Infinity, not zero: "never, as far as we've
 // seen" and "just now" are different answers, and confusing them is not allowed.
-export function agentIdleHours(routes, nowSec = Date.now() / 1000) {
+// A request's moment is the caravan's, so "now" is the caravan's too (board-clock.js).
+export function agentIdleHours(routes, nowSec = BOARD_CLOCK.now()) {
   const byId = new Map((topology?.proxies || []).map((p) => [String(p.id), p]));
   let last = 0;
   for (const route of routes || []) {
@@ -155,7 +159,7 @@ export const AGENT_IDLE_HOURS = 12;
 // threshold. This is an observation about traffic, not about a client's
 // liveness: an agent can be alive and simply quiet, and the card says
 // exactly that — in yellow, not red.
-export function agentIsIdle(routes, nowSec = Date.now() / 1000) {
+export function agentIsIdle(routes, nowSec = BOARD_CLOCK.now()) {
   return agentIdleHours(routes, nowSec) >= AGENT_IDLE_HOURS;
 }
 
@@ -163,7 +167,7 @@ export function agentIsIdle(routes, nowSec = Date.now() / 1000) {
 // within AGENT_IDLE_HOURS — the same measure that frames a quiet agent's card
 // yellow. It ranks the lane blocks that stand for a whole client (a caption); a
 // client with no agents, or whose agents are all quiet, is not live.
-export function clientIsLive(client, nowSec = Date.now() / 1000) {
+export function clientIsLive(client, nowSec = BOARD_CLOCK.now()) {
   const routeMap = topologyAssignmentsByAgent(topologyBoardAssignmentsForHost(client?.id));
   return (client?.agents || []).some((agent) => {
     const routes = [...(routeMap.get(agent.id) || new Map()).values()];

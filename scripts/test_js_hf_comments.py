@@ -146,17 +146,17 @@ PINS = [
     ("a_failed_save_keeps_the_words", "",
      r"""await (async () => { c.take(NOTES({ "Qwen3.8-Flash-Next-GGUF": "old" })); const m = "Qwen3.8-Flash-Next-GGUF";
         replies = [{ error: "read-only account" }]; const b = box(m, "old"); type(b, "mine"); c.onFocusout(ev(b)); await settle(); const refused = c.html(Q, "repo");
-        reset(); c.take(NOTES({ [m]: "old" })); replies = [new TypeError("Failed to fetch")]; const b2 = box(m); type(b2, "mine"); c.onFocusout(ev(b2)); await settle(); const lost = c.html(Q, "repo");
+        reset(); c.take(NOTES({ [m]: "old" })); replies = [new Error("The caravan did not answer")]; const b2 = box(m); type(b2, "mine"); c.onFocusout(ev(b2)); await settle(); const lost = c.html(Q, "repo");
         reset(); c.take(NOTES({ [m]: "old" })); replies = [{ ok: true }]; const b3 = box(m); type(b3, "mine"); c.onFocusout(ev(b3)); await settle(); const vague = c.html(Q, "repo"); const vagueKept = c.kept(m);
         await runTimers(H.HfComments.SAVED_MS); const stays = stateOf(c.html(Q, "repo"));
         type(b3, "mine!"); const retyped = stateOf(c.html(Q, "repo"));
         replies = [{ ok: true, note: "mine!" }]; c.onFocusout(ev(b3)); await settle();
         return [[stateOf(refused), chipOf(refused), textOf(refused), refused.includes('aria-invalid="true"')], chipOf(lost), [chipOf(vague), textOf(vague), vagueKept],
                 stays, retyped, c.html(Q, "repo").includes("aria-invalid"), [posts.length, c.kept(m)]]; })()""",
-     json.dumps([["failed", "⟦error⟧ Not saved: read-only account", "mine", True], "⟦error⟧ Not saved: network error", ["⟦error⟧ Not saved: Error", "mine", "old"],
+     json.dumps([["failed", "⟦error⟧ Not saved: read-only account", "mine", True], "⟦error⟧ Not saved: The caravan did not answer", ["⟦error⟧ Not saved: Error", "mine", "old"],
                  "failed", "editing", False, [2, "mine!"]]),
      "отказ: в поле остаются напечатанные слова, рядом — «не сохранено» и причина контроллера (у читателя — read-only account), поле помечено неверным; "
-     "нет связи — так и сказано; ответ без сохранённого текста — не «сохранено»; negative: отказ не уходит сам по таймеру и не меняет сохранённое; "
+     "ответа нет — его слова (utils.js `NoAnswer`, #787); ответ без сохранённого текста — не «сохранено»; negative: отказ не уходит сам по таймеру и не меняет сохранённое; "
      "новый набор снимает его, следующее «отпустил» шлёт снова"),
 
     ("one_save_of_a_model_at_a_time", "",

@@ -15,9 +15,10 @@ export class HfDeletion {
    *  and the new one looked free and asked the question again while the files were going (issue #772). */
   going(id) { return this.held.get(id) || new Set(); }
 
-  /** Whether a download under way writes into the folder `path`, one that is paused too: what it has brought would go with the folder, and the rest come into no whole model (issue #772). */
+  /** Whether a download under way writes the file `path` or into the folder `path`, one that is paused too: what it has brought would go with the folder, and the rest come into no whole model (issue #772);
+   *  and there is nothing to fetch anew where the new build is on its way (#787). */
   landing(path) {
-    const inside = (place) => place.startsWith(`${path}/`);
+    const inside = (place) => place === path || place.startsWith(`${path}/`);
     return this.page.downloads.jobs.some((job) => !HfDeletion.ENDED.includes(job.state) && job.paths.some(inside));
   }
 
@@ -35,7 +36,8 @@ export class HfDeletion {
     const { catalog, downloads, confirm, toast } = this.page, refresh = () => this.page.refresh(id), hold = (on) => this.hold(id, names, on), back = this.keyboard(bin);
     const show = async ({ head, lines, paths }, ok, danger) => {
       const [title, ...rest] = [head, ...lines].filter(Boolean);
-      const said = await confirm(title, paths.join("\n"), ok, danger, { lines: rest, notice: !danger });
+      // The one folder that goes is named in the first line.
+      const said = await confirm(title, paths.filter((path) => !lines[0]?.includes(path)).join("\n"), ok, danger, { lines: rest, notice: !danger });
       back();
       return said;
     };

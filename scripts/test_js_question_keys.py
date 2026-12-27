@@ -6,6 +6,9 @@ unseen; and after nearly every question the keyboard stood at the top of the pag
 presses the button that has the keyboard, once for every time the key repeats, and Tab goes on from stop to stop. test_js_engine_rows_chrome.py does the same with the
 keys of a real browser.
 
+And the keyboard of every other window of a page (#787): Enter held on a button opened its window, pressed the ✕ there and opened it again, as long as it was held; Tab left
+the window of /hf for the page under it. test_js_hf_page_chrome.py does the second in a real browser.
+
     python3 scripts/test_js_question_keys.py
 
 A script of procedures, not of objects: the pins are a table in _js_pins.py's form, and nothing here keeps a state.
@@ -29,7 +32,7 @@ const PAGE = '<button data-t="toggle" data-t-id="c1:power">Start</button><input 
 const doc = globalThis.document = new Page(PAGE);
 globalThis.requestAnimationFrame = (fn) => { fn(); return 0; };
 const { ui } = await j("state.js");
-const D = await j("dialogs.js"), { UiMenus } = await j("ui-menus.js");
+const D = await j("dialogs.js"), { UiMenus } = await j("ui-menus.js"), { AliasWindow } = await j("alias-window.js"), { HfDialog } = await j("hf-dialog.js");
 new UiMenus(doc).bind();
 
 /** A person at the page: what they press, and where the keyboard is. */
@@ -38,6 +41,8 @@ const at = () => { const el = doc.activeElement; return el === doc.body ? "nowhe
 const open = () => !doc.getElementById("confirmOverlay").hidden;
 const hold = (key, times = 8) => { doc.key(key); for (let i = 0; i < times; i++) doc.key(key, { repeat: true }); };
 const walk = (times, how) => Array.from({ length: times }, () => { doc.key("Tab", how); return at(); });
+/** Backspace held down in the field that has the keyboard: the letter before the caret goes with every press the page lets through. */
+const erase = (times) => { for (let i = 0; i < times; i++) { const el = doc.activeElement; if (doc.told("keydown", { target: el, key: "Backspace", code: "Backspace", repeat: i > 0 }).prevented) continue; el.value = el.value.slice(0, -1); doc.fire("input", { target: el }); } };
 const settle = () => new Promise((done) => setImmediate(done));
 /** The control `hook` asks `question()` when it is pressed: how many times it was asked, and what was answered. */
 const asks = (hook, question, seen = { asked: 0, answers: [] }) => { on(hook).onclick = () => { seen.asked++; question().then((answer) => seen.answers.push(answer)); }; return seen; };
@@ -66,6 +71,12 @@ PINS = [
      said([[True, "confirmDelete", {"asked": 1, "answers": []}], [False, "toggle", {"asked": 1, "answers": [True]}], [True, "confirmCancel", {"asked": 1, "answers": []}], [False, "toggle", {"asked": 1, "answers": [False]}]]),
      "Enter держат на «Старт» и на «Стоп»: вопрос открылся один раз и ждёт ответа. Ответили, а клавишу ещё держат: вопрос не открывается снова, клавиатура на своей кнопке"),
 
+    ("held_enter_before_the_window_has_the_keyboard", "", """await (async () => { const real = globalThis.requestAnimationFrame, frames = [], out = []; globalThis.requestAnimationFrame = (fn) => frames.push(fn);
+        try { for (const question of [start, stop]) { reset(); const seen = asks("toggle", question); on("toggle").focus(); hold("Enter", 3); const early = [open(), at(), seen.asked]; frames.splice(0).forEach((fn) => fn());
+            for (let i = 0; i < 3; i++) doc.key("Enter", { repeat: true }); await settle(); out.push([...early, at(), structuredClone(seen)]); } return out; } finally { globalThis.requestAnimationFrame = real; } })()""",
+     said([[True, "toggle", 1, "confirmDelete", {"asked": 1, "answers": []}], [True, "toggle", 1, "confirmCancel", {"asked": 1, "answers": []}]]),
+     "Окно берёт клавиатуру со следующим кадром, а удержанный Enter приходит раньше, ещё на кнопку, которая спросила: второго вопроса нет, и на первый он не отвечает"),
+
     ("held_enter_sends_no_prompt", "", """await (async () => { const seen = asks("toggle", () => D.appPrompt("Name", { value: "old" })); on("toggle").focus(); hold("Enter"); await settle(); const out = [open(), at(), [...seen.answers]]; doc.key("Enter"); await settle(); return [...out, seen.answers]; })()""",
      said([True, "confirmInput", [], ["old"]]), "То же у вопроса с полем: удержанный Enter не отправляет то, что в поле стояло"),
 
@@ -75,6 +86,10 @@ PINS = [
     ("another_key_does_not_free_the_held_one", "", """await (async () => { const seen = asks("toggle", start); on("toggle").focus(); doc.key("Enter"); doc.key("Shift"); doc.key("Enter", { repeat: true }); await settle(); return [open(), structuredClone(seen)]; })()""",
      said([True, {"asked": 1, "answers": []}]), "Enter держат и нажали Shift: удержанный Enter по-прежнему ничего не отвечает"),
 
+    ("a_held_enter_answers_one_field_not_the_next", "", """await (async () => { const seen = asks("toggle", async () => [await D.appPrompt("One", { value: "1" }), await D.appPrompt("Two", { value: "2" })]); on("toggle").focus(); doc.key("Enter"); await settle();
+        doc.key("Enter"); await settle(); const out = [open(), at(), doc.activeElement.value]; doc.key("Shift"); for (let i = 0; i < 3; i++) { doc.key("Enter", { repeat: true }); await settle(); } out.push(open(), [...seen.answers]); doc.key("Enter"); await settle(); return [...out, seen.answers]; })()""",
+     said([True, "confirmInput", "2", True, [], [["1", "2"]]]), "Два вопроса подряд с одним и тем же полем: Enter, который держат с ответа на первый, второй не отправляет, и Shift его не отпускает; новое нажатие отправляет"),
+
     ("held_escape_shuts_only_the_question", "", """(() => { escapes = 0; D.appConfirm("Sure?"); hold("Escape"); const held = [open(), escapes]; doc.key("Escape"); return [...held, escapes]; })()""",
      said([False, 0, 1]), "Esc держат: закрылся вопрос, а то, что стоит под ним, — нет. Новое нажатие Esc страница слышит"),
 
@@ -83,6 +98,79 @@ PINS = [
 
     ("held_key_as_a_late_question_opens", "", """await (async () => { on("find").focus(); doc.key("Enter"); const seen = []; start().then((answer) => seen.push(answer)); for (let i = 0; i < 4; i++) doc.key("Enter", { repeat: true }); await settle(); return [open(), [...seen], at()]; })()""",
      said([True, [], "confirmDelete"]), "Вопрос открылся сам, под удержанной клавишей: она на него не отвечает"),
+
+    ("held_tab_walks_on", "", """(() => { on("toggle").focus(); hold("Tab", 2); const page = at(); D.appConfirm("Sure?"); hold("Tab", 2); return [page, at()]; })()""",
+     said(["last", "confirmDelete"]), "negative: удержанный Tab идёт дальше с остановки на остановку — по странице и в окне: он не остаётся там, где его нажали"),
+
+    ("held_enter_of_two_buttons_without_a_hook", "", """(() => { let pressed = 0; const [one, two] = ["one", "two"].map((id) => { const el = doc.createElement("button"); el.setAttribute("id", id); doc.body.appendChild(el); return el; });
+        one.onclick = () => two.focus(); two.onclick = () => { pressed++; }; one.focus(); hold("Enter", 3); const held = [at(), pressed]; hold("Enter", 1); return [...held, pressed]; })()""",
+     said(["two", 0, 2]), "Две кнопки без имени — не одна и та же: клавиатура перешла с одной на другую, и удержанный Enter вторую не нажимает; свою она слышит"),
+
+    # ── a window of its own, `<dialog>` (alias-window.js and every other one): the browser gives the keyboard to its first control, the ✕
+    ("held_enter_opens_a_window_once_and_shuts_it_once", "", """(() => { const win = new AliasWindow(doc), out = []; let opened = 0, pressed = 0;
+        const show = () => { opened++; win.open({ title: "Name", body: '<input data-t="name">', foot: '<button data-t="save">Save</button>', hook: "win", closeHook: "win-close", click: (el) => { if (el.dataset.t === "save") pressed++; } }); };
+        on("toggle").onclick = show; on("toggle").focus(); hold("Enter"); out.push([win.isOpen, opened, at()]); hold("Enter"); out.push([win.isOpen, opened, at()]); hold("Enter", 1); out.push([win.isOpen, opened, at()]);
+        on("save").focus(); hold("Enter", 2); out.push([win.isOpen, pressed]); win.close(); out.push(at()); return out; })()""",
+     said([[True, 1, "win-close"], [False, 1, "toggle"], [True, 2, "win-close"], [True, 3], "toggle"]),
+     "Б11 (#787): Enter держат на кнопке — её окно открылось один раз и стоит, хотя клавиатура в нём на «×»; Enter держат на «×» — окно закрылось и не открывается снова. Новое нажатие открывает его опять; "
+     "negative: кнопка внутри окна, которая окна не закрывает, повторяется, как на странице"),
+
+    # The windows of /engines draw their body anew on every letter («Install an engine», «+ Engine ID»): the field the key went down on is off the page by the next press.
+    ("a_held_key_writes_on_in_a_field_drawn_anew", "", """(() => { const win = new AliasWindow(doc), out = []; for (const hook of ["link", ""]) { let link = "a long link";
+        const field = () => win.dialog.querySelector("input"), body = () => `<input ${hook && `data-t="${hook}"`} value="${link}">`;
+        win.open({ title: "Install", body: body(), hook: "win", closeHook: "win-close", input: (el) => { link = el.value; win.paint({ body: body() }); field().focus(); } });
+        field().focus(); const first = field(); erase(5); out.push([link, doc.activeElement === field(), first.isConnected]); erase(20); out.push(link); win.close(); } return out; })()""",
+     said([["a long", True, False], ""] * 2),
+     "Окно рисует своё тело заново на каждую букву: удержанный Backspace стирает поле до конца, хотя поля, на котором он пошёл вниз, на странице уже нет. Поле с именем и без него"),
+
+    ("a_held_enter_presses_nothing_in_a_window_whose_opener_is_gone", "", """(() => { const win = new AliasWindow(doc); let pressed = 0;
+        on("toggle").onclick = () => { win.open({ title: "Install", body: '<button data-t="toggle" data-t-id="c1:power">Go</button>', hook: "win", closeHook: "win-close", click: () => { pressed++; } }); doc.querySelector('[data-t="toggle"]').remove(); win.find('[data-t="toggle"]').focus(); };
+        on("toggle").focus(); hold("Enter"); const held = [win.isOpen, at(), pressed]; hold("Enter", 0); win.close(); return [...held, pressed]; })()""",
+     said([True, "toggle", 0, 1]),
+     "negative: кнопка открыла окно и ушла со страницы, а в окне стоит кнопка с тем же именем: удержанный Enter её не нажимает, новое нажатие нажимает"),
+
+    ("a_held_key_of_one_window_is_no_press_of_the_next", "", """(() => { const win = new AliasWindow(doc), out = []; let sent = 0;
+        const next = () => win.open({ title: "Two", body: '<button data-t="send">Send</button>', hook: "win-two", closeHook: "win-two-close", click: (el) => { if (el.dataset.t === "send") sent++; } });
+        win.open({ title: "One", body: '<button data-t="next">Next</button>', hook: "win-one", closeHook: "win-one-close", click: (el) => { if (el.dataset.t === "next") next(); } }); on("next").focus(); doc.key("Enter"); on("send").focus();
+        doc.key("Enter", { repeat: true }); out.push(at(), sent); doc.key("Enter"); out.push(sent); return out; })()""",
+     said(["send", 0, 1]), "Окно сменило другое под удержанной клавишей: в новом она ничего не нажимает, новое нажатие — нажимает"),
+
+    ("a_held_escape_shuts_one_window", "", """(() => { const win = new AliasWindow(doc); escapes = 0; on("toggle").focus(); win.open({ title: "Name", body: "", hook: "win", closeHook: "win-close" }); hold("Escape"); const held = [win.isOpen, at(), escapes]; doc.key("Escape"); return [...held, escapes]; })()""",
+     said([False, "toggle", 1, 2]), "Esc держат: закрылось окно, а страница под ним удержанную клавишу не слышит; новое нажатие слышит"),
+
+    # The window of /system that frees the disk goes on to its question and back in one `<dialog>`, and gives the keyboard to a button of each step.
+    ("a_held_enter_goes_through_no_steps_of_a_window", "", """(() => { const win = new AliasWindow(doc), steps = []; const LIST = '<button data-t="free">Free</button>', SURE = '<button data-t="back">Back</button>';
+        const go = (el) => { if (!["free", "back"].includes(el.dataset.t)) return; steps.push(el.dataset.t); win.paint({ body: el.dataset.t === "free" ? SURE : LIST }); on(el.dataset.t === "free" ? "back" : "free").focus(); };
+        win.open({ title: "Free", body: LIST, hook: "win", closeHook: "win-close", click: go }); on("free").focus(); hold("Enter"); const once = [[...steps], at()]; hold("Enter"); return [once, steps, at()]; })()""",
+     said([[["free"], "back"], ["free", "back"], "free"]), "Окно с шагами: удержанный Enter делает один шаг, а не ходит по кругу между списком и вопросом"),
+
+    ("a_held_enter_stays_with_a_button_drawn_anew", "", """(() => { let pressed = 0; const more = () => { pressed++; on("more").outerHTML = '<button data-t="more" data-t-id="c1">+</button>'; on("more").onclick = more; on("more").focus(); };
+        on("last").outerHTML = '<button data-t="more" data-t-id="c1">+</button>'; on("more").onclick = more; on("more").focus(); hold("Enter", 3); const same = pressed;
+        on("more").onclick = () => { pressed++; on("more").outerHTML = '<button data-t="more" data-t-id="c2">+</button>'; on("more").onclick = more; on("more").focus(); }; hold("Enter", 3); return [same, pressed]; })()""",
+     said([4, 5]), "negative: кнопку нарисовали заново на том же месте — для удержанного Enter она та же; встала кнопка другой строки — её он не нажимает"),
+
+    ("a_key_held_since_before_the_page", "", """(() => { let pressed = 0; on("last").onclick = () => { pressed++; }; on("last").focus(); doc.key("F9", { repeat: true }); doc.key("NumpadEnter"); return [doc.told("keydown", { target: on("last"), key: "x", code: "KeyX", repeat: true }).prevented, pressed]; })()""",
+     said([True, 0]), "Клавишу держат с прошлой страницы: эта не слышала, как её нажали, и удержанная ничего на ней не нажимает"),
+
+    # ── the window /hf writes itself (hf-dialog.js)
+    ("the_window_of_hf_keeps_tab_and_the_held_key", "", """await (async () => { const H = new HfDialog(doc), out = [], seen = []; const ask = (danger, long = false) => { H.confirm("Go?", "body", "Go", danger).then((answer) => seen.push(answer)); if (!long) doc.hit(".hf-confirm-body").scrollHeight = 0; };
+        const shut = () => !doc.querySelector(".hf-confirm-overlay");
+        for (const danger of [false, true]) { on("toggle").onclick = () => ask(danger); on("toggle").focus(); hold("Enter"); await settle(); out.push([at(), [...seen]]); out.push(walk(3), walk(2, { shiftKey: true })); doc.key("Escape"); await settle(); out.push([shut(), at(), [...seen]]); }
+        ask(false); hold("Enter"); await settle(); out.push([shut(), at(), [...seen]]); on("toggle").onclick = null; out.push(walk(2));
+        ask(false, true); doc.key("Tab"); out.push(doc.activeElement.className, walk(2)); doc.key("Escape"); return out; })()""",
+     said([["hf-confirm-ok", []], ["hf-confirm-cancel", "hf-confirm-ok", "hf-confirm-cancel"], ["hf-confirm-ok", "hf-confirm-cancel"], [True, "toggle", [False]],
+           ["hf-confirm-cancel", [False]], ["hf-confirm-ok", "hf-confirm-cancel", "hf-confirm-ok"], ["hf-confirm-cancel", "hf-confirm-ok"], [True, "toggle", [False, False]],
+           [True, "toggle", [False, False, True]], ["find", "menu"], "hf-confirm-body", ["hf-confirm-cancel", "hf-confirm-ok"]]),
+     "Б20 (#787): окно вопроса на /hf держит клавиатуру так же: Tab и Shift+Tab ходят по его кнопкам по кругу и на страницу под ним не выходят; Enter, который держат с открытия, ничего не отвечает, а который держат после ответа — "
+     "не спрашивает снова; ответ возвращает клавиатуру на кнопку, с которой спросили; текст длиннее своего места — тоже остановка: его прокручивают стрелками; negative: окна нет — Tab идёт по странице"),
+
+    ("a_held_escape_answers_one_question_of_hf", "", """await (async () => { const H = new HfDialog(doc), seen = [], ask = (words) => { H.confirm(words, "", "Go").then((answer) => seen.push([words, answer])); }, stands = () => doc.querySelectorAll(".hf-confirm-overlay").length;
+        escapes = 0; ask("One?"); hold("Escape"); await settle(); const out = [stands(), [...seen], escapes]; doc.key("Escape"); ask("Two?"); for (let i = 0; i < 3; i++) doc.key("Escape", { repeat: true }); await settle(); out.push(stands(), seen.length, escapes);
+        doc.key("Escape"); await settle(); return [...out, stands(), seen.length, escapes]; })()""",
+     said([0, [["One?", False]], 0, 1, 1, 1, 0, 2, 1]), "Esc держат в окне на /hf: ответил один раз, и страница под окном его не слышит. Вопрос открылся сам под удержанным Esc — он на него не отвечает; новое нажатие отвечает"),
+
+    ("tab_walks_in_the_window_of_hf_on_top", "", """(() => { const H = new HfDialog(doc); H.confirm("Read", "", "OK", false, { notice: true }); H.confirm("Go?", "", "Go"); const out = [at(), walk(3)]; doc.key("Escape"); return [...out, doc.querySelectorAll(".hf-confirm-overlay").length]; })()""",
+     said(["hf-confirm-cancel", ["hf-confirm-ok", "hf-confirm-cancel", "hf-confirm-ok"], 0]), "Два окна на /hf одно над другим: Tab ходит в верхнем"),
 
     # ── Tab
     ("tab_goes_round_in_the_window", "", """(() => { const out = []; on("toggle").focus(); D.appConfirm("Sure?"); out.push(at(), walk(3), walk(3, { shiftKey: true })); D.settleAppConfirm(false); D.appConfirm("Read", { danger: false, notice: true }); out.push(walk(2)); D.settleAppConfirm(true);

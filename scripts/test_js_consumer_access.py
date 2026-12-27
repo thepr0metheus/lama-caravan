@@ -38,6 +38,7 @@ IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/consumer-access.js").href);
+const { BOARD_CLOCK } = await import(pathToFileURL(process.env.JS_ROOT + "/board-clock.js").href);
 const en = (await import(pathToFileURL(process.env.JS_ROOT + "/i18n/en.js").href)).default;
 const fill = (s, v) => String(s).replace(/\{(\w+)\}/g, (_, k) => v[k]);
 const NOW = Date.UTC(2026, 9, 7, 15, 0, 0);
@@ -64,6 +65,7 @@ const desk = (over = {}) => {
     apply: (top) => { log.applied.push(top); if (over.adopt) st.setTopology(top); }, now: () => NOW });
   return [d, log];
 };
+const ADMIN = { admin: true };
 const reset = () => { st.setTopology(TOPO()); };
 reset();
 const out = {};
@@ -95,10 +97,18 @@ PINS = [
      ' before.includes("· " + new Date(Date.UTC(2026, 9, 5, 9, 30)).toLocaleDateString([], { day: "numeric", month: "short" })), d.seenHtml(0), d.seenHtml(undefined)]; })()',
      '[true,true,"",""]',
      "когда звонил: сегодня — время, раньше — день; negative: запроса нет в журнале — ничего, а не «никогда»"),
+    ("seen_today_by_the_caravans_clock",
+     '',
+     '(() => { const d = new m.ConsumerAccess(); const at = NOW / 1000 - 600, time = new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });'
+     ' const day = new Date(at * 1000).toLocaleDateString([], { day: "numeric", month: "short" });'
+     ' try { return [NOW / 1000, NOW / 1000 + 3 * 86400].map((heard) => { BOARD_CLOCK.hear(heard); const said = d.seenHtml(at); return said.includes("· " + time) ? "time" : said.includes("· " + day) ? "day" : said; })'
+     '.concat(d.seenHtml(0)); } finally { BOARD_CLOCK.offset = 0; } })()',
+     '["time","day",""]',
+     "«today» is the caravan's today (#787): a page whose own calendar is months off still says the time of a call ten minutes ago, and the day of one three days ago; negative: no call says nothing"),
     ("entry_line_on_and_off",
      '',
-     '(() => { const [d] = desk(); const on = d.entryHtml(st.topology.entry); const off = d.entryHtml({ url: "", port: null }); const none = d.entryHtml(undefined);'
-     ' const nameless = d.entryHtml({ url: "", port: 23999 });'
+     '(() => { const [d] = desk(); const on = d.entryHtml(st.topology.entry, ADMIN); const off = d.entryHtml({ url: "", port: null }, ADMIN); const none = d.entryHtml(undefined, ADMIN);'
+     ' const nameless = d.entryHtml({ url: "", port: 23999 }, ADMIN);'
      ' return [on.includes(">caravan-api.example/v1<"), on.includes("data-cv-entry-copy"), on.includes(\'data-t-state="on"\'), on.includes(\'data-cv-entry-setup\') && on.includes(en.consumerEntryEdit.replaceAll("\'", "&#39;")),'
      ' off.includes(">" + en.consumerEntryOff + "<") && off.includes(\'data-t-state="off"\'), off.includes("data-cv-entry-copy"), off.includes(">" + en.consumerEntrySetup + "<"), none === off,'
      ' nameless.includes(fill(en.consumerEntryNoName, { port: "23999" })) && nameless.includes(\'data-t-state="nameless"\') && nameless.includes("data-cv-entry-setup")]; })()',
@@ -115,8 +125,8 @@ PINS = [
      "(«The entry is off» одно ничего не объясняло, 2026-10-11); negative: включённый вход пояснения не повторяет"),
     ("entry_line_shows_port_and_off",
      '',
-     '(() => { const [d] = desk(); const on = d.entryHtml(st.topology.entry); const own = d.entryHtml({ url: "http://10.0.30.20:23999/v1", port: 23999 });'
-     ' const nameless = d.entryHtml({ url: "", port: 23999 }); const off = d.entryHtml({ url: "", port: null }); const tag = \'data-t="routing-entry-port"\';'
+     '(() => { const [d] = desk(); const on = d.entryHtml(st.topology.entry, ADMIN); const own = d.entryHtml({ url: "http://10.0.30.20:23999/v1", port: 23999 }, ADMIN);'
+     ' const nameless = d.entryHtml({ url: "", port: 23999 }, ADMIN); const off = d.entryHtml({ url: "", port: null }, ADMIN); const tag = \'data-t="routing-entry-port"\';'
      ' return [on.includes(tag) && on.includes(">" + fill(en.consumerEntryPort, { port: "23999" }) + "<"),'
      ' on.includes(\'title="\' + fill(en.consumerEntryPortTitle, { port: "23999" }) + \'"\'),'
      ' on.includes(\'data-cv-entry-off data-t="routing-entry-off" title="\' + en.consumerEntryTurnOff + \'"\') && on.indexOf("data-cv-entry-off") > on.indexOf("data-cv-entry-setup"),'
@@ -124,6 +134,16 @@ PINS = [
      '[true,true,true,false,true,true,false,false]',
      "строка входа называет порт — его ждёт правило обратного прокси (раньше порт был виден только во втором окне ✎); ✕ — последней кнопкой; "
      "negative: адрес сам называет порт — второй раз не пишется; без имени порт уже в тексте; вход выключен — выключать нечего, ✕ нет"),
+    # #787, Б26: a viewer saw ✎, ✕ and «Set up» and was refused after the press.
+    ("a_viewer_reads_the_entry_and_changes_nothing",
+     '',
+     '(() => { const [d] = desk(); const ENTRIES = [st.topology.entry, { url: "", port: null }, { url: "", port: 23999 }], bare = (html) => html.replace(/<button[^]*?<\\/button>/g, "");'
+     ' const has = (html) => ["setup", "off", "copy"].filter((act) => html.includes(`data-cv-entry-${act}`));'
+     ' return [ENTRIES.map((e) => has(d.entryHtml(e, ADMIN))), ENTRIES.map((e) => has(d.entryHtml(e, { admin: false }))), ENTRIES.map((e) => has(d.entryHtml(e))),'
+     ' ENTRIES.map((e) => bare(d.entryHtml(e, ADMIN)) === bare(d.entryHtml(e, { admin: false }))), has(d.entryHtml(st.topology.entry, { admin: true, stays: true }))]; })()',
+     '[[["setup","off","copy"],["setup"],["setup","off"]],[["copy"],[],[]],[["copy"],[],[]],[true,true,true],["setup","copy"]]',
+     "гость с правом просмотра (#787): адрес входа виден и копируется, а ✎, ✕ и «Настроить вход» нет, что бы со входом ни было; слова те же, что у администратора; не сказано, кто смотрит, — как гость; "
+     "negative: у администратора всё на месте, а при встроенном клиенте — без ✕"),
     ("entry_off_asks_then_turns_off",
      '',
      'await (async () => { const [d, log] = desk({ res: { ok: true, port: null, publicUrl: "" }, top: { marker: "fresh" } }); const r = await d.turnOffEntry();'

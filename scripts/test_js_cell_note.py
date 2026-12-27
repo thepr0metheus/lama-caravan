@@ -31,7 +31,7 @@ from _node import find_node, probe_args  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 LANGS = sorted(p.stem for p in (ROOT / "static" / "js" / "i18n").glob("*.js"))
 KEYS = ["cellNoteChange", "cellNotePrompt", "cellNotePlaceholder", "cellNoteSave", "cellNoteSaved", "cellNoteRemoved", "cellNoteNow", "cellNoteNowNone", "cmdNotSavedYet",
-        "noteHiddenMark", "engineMoveBuildGone", "hardwareNoteFailed", "onDemandNoAnswer", "authRoleViewer"]
+        "noteHiddenMark", "engineMoveBuildGone", "hardwareNoteFailed", "caravanSilent", "authRoleViewer"]
 
 PROBE = r'''
 import "./_js_globals.mjs";
@@ -239,9 +239,9 @@ const held = (id) => [NOTE_DRAFTS.shown(id), !!NOTE_DRAFTS.of(id), NOTE_DRAFTS.m
   const stays = ["till Friday", true, null, 0];
   eq([await refused({ __status: 404, error: "no cell c22007" }), await refused({ __status: 403, error: "read-only account" }), await refused({ __status: 409, error: "the board is moving", key: "boardMoves" }),
       await refused({ __status: 500, error: "disk full" }), await refused(async () => { throw new TypeError("Failed to fetch"); }),
-      await refused(async () => new Response("<html>Bad Gateway</html>", { status: 502, statusText: "Bad Gateway" }))].map(([said, ...rest]) => [said.split(": not the caravan")[0], ...rest]),
+      await refused(async () => new Response("<html>Bad Gateway</html>", { status: 502, statusText: "Bad Gateway" }))],
      [["The assembly c22007 is deleted.", ...stays], ["Not saved: viewer (read-only)", ...stays], ["Not saved: words of boardMoves", ...stays], ["Not saved: disk full", ...stays],
-      ["The controller does not answer: Failed to fetch", ...stays], ["The controller does not answer: 502 Bad Gateway", ...stays]],
+      ["The caravan did not answer", ...stays], ["The caravan did not answer (502)", ...stays]],
      "a save that failed says why in the reader's language, and the words typed stay: the cell is deleted, the account only reads, a refusal the page has words for, one it has none for, no network, a gateway's page");
 }
 

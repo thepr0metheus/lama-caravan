@@ -1,4 +1,5 @@
 import { CaravanIcon } from "./caravan-icons.js";
+import { BOARD_CLOCK } from "./board-clock.js";
 import { CardFigures } from "./card-figures.js";
 import { drawTopologyCables, topologyProxyClass } from "./cables.js";
 import { CellOutput } from "./cell-output.js";
@@ -334,7 +335,7 @@ export function refreshTopologyActivityState() {
 
 export function topologyDurationMs(startedAt, finishedAt) {
   const start = Number(startedAt || 0);
-  const end = Number(finishedAt || 0) || Math.floor(Date.now() / 1000);
+  const end = Number(finishedAt || 0) || Math.floor(BOARD_CLOCK.now());
   if (!start) return 0;
   return Math.max(0, (end - start) * 1000);
 }
@@ -352,7 +353,7 @@ export function topologyAlarmWindowSeconds() {
   return Number(ui.latestSystemMonitor?.retentionSeconds) || 600;
 }
 
-export function topologyAlarmIsOver(item, nowSeconds = Math.floor(Date.now() / 1000)) {
+export function topologyAlarmIsOver(item, nowSeconds = Math.floor(BOARD_CLOCK.now())) {
   const finished = Number(item?.finishedAt || 0);
   return finished > 0 && nowSeconds - finished > topologyAlarmWindowSeconds();
 }
@@ -375,7 +376,8 @@ export function topologyAgentProxyRows() {
 // How lively the monitor's requests that `matches(item, routeId)` are: "active" while one is served
 // (a queued one is not served yet), "recent" for 8 s after one finished, else "idle". `routeId` is
 // the id of the client the request came from — the item's own, else its row's (the rows are keyed by it).
-// One reading for the cables on the main board (cables.js).
+// One reading for the cables on the main board (cables.js). When a request finished is the caravan's
+// moment, so it is measured by the caravan's clock (board-clock.js, issue #787).
 // The stage of a cloud request (issue #45): prefill until its first byte, decode after; "" when it says nothing.
 export function topologyItemStage(item) {
   if (!item || item.phase === "queued") return "";
@@ -384,13 +386,14 @@ export function topologyItemStage(item) {
 
 export function topologyItemsActivity(matches) {
   const agents = ui.latestSystemMonitor?.latest?.agentProxies?.agents || {};
+  const since = BOARD_CLOCK.now() - 8;
   let active = false, recent = false, stage = "";
   for (const row of Object.values(agents)) {
     for (const it of (row.active || [])) {
       if (it.phase !== "queued" && matches(it, String(it.routeId ?? row.routeId ?? ""))) { active = true; stage = stage || topologyItemStage(it); }
     }
     for (const it of (row.recent || [])) {
-      if (Number(it.finishedAt || 0) * 1000 > Date.now() - 8000 && matches(it, String(it.routeId ?? row.routeId ?? ""))) recent = true;
+      if (Number(it.finishedAt || 0) > since && matches(it, String(it.routeId ?? row.routeId ?? ""))) recent = true;
     }
   }
   if (active) return { state: "active", title: "", stage };
@@ -444,14 +447,6 @@ export function topologyQueueRuntime(item) {
     cloudAt,
     position: position === null || position === undefined ? null : Number(position),
   };
-}
-
-export function notchTimeHint(eventSec, queue) {
-  if (eventSec == null || !queue?.clientTimeoutSeconds) return "";
-  const elapsedSec = queue.clientTimeoutSeconds - queue.leftMs / 1000;
-  const secUntil = eventSec - elapsedSec;
-  if (secUntil <= 0) return " · triggered";
-  return ` · in ${topologyFormatDuration(secUntil * 1000)}`;
 }
 
 export function topologyRuntimeClass(item) {
@@ -772,7 +767,7 @@ export function topologyRouteDetailHtml() {
         <div class="topology-card-head">
           <strong>${escapeHtml(proxy?.label || item.label || item.route || "Route details")}</strong>
           <span class="topology-policy-head-actions">
-            ${proxy ? `<button class="topology-detail-action danger" type="button" data-route-detail-delete="${escapeHtml(String(proxy.id))}" data-t="route-detail-delete"
+            ${proxy && ui.accountRole === "admin" ? `<button class="topology-detail-action danger" type="button" data-route-detail-delete="${escapeHtml(String(proxy.id))}" data-t="route-detail-delete"
               title="${escapeHtml(t("proxyDeleteTip"))}">${CaravanIcon.html("close")} ${escapeHtml(t("routeDetailDeletePort"))}</button>` : ""}
             <button class="icon-action compact" type="button" data-topology-route-detail-close aria-label="Close route details" title="Close">${CaravanIcon.html("close")}</button>
           </span>
@@ -853,9 +848,9 @@ export function routeModelCardHtml() {
   const data = card.data || {};
   const status = cardRow(t("routeModelCardStatus"), `${data.status || "—"} · ${data.tookMs ?? "?"} ms`);
   if (card.state === "error" || !data.ok) {
-    const reason = card.error || data.error || `HTTP ${data.status || "?"}`;
+    const words = card.error || t("routeModelCardFailed", { error: data.error || `HTTP ${data.status || "?"}` });  // `card.error`: the question itself failed
     return `<div class="topology-model-card">${head}
-      <div class="mc-failed">${escapeHtml(t("routeModelCardFailed", { error: String(reason) }))}</div>
+      <div class="mc-failed">${escapeHtml(words)}</div>
       ${status}${rawBlock(data.raw)}</div>`;
   }
   const entries = data.entries || [];
@@ -898,7 +893,7 @@ export async function loadRouteModelCard() {
     }
   } catch (err) {
     if (topologyRouteDetail?.routeId === routeId) {
-      topologyRouteDetail.modelCard = { state: "error", data: {}, error: String(err) };
+      topologyRouteDetail.modelCard = { state: "error", data: {}, error: err.message };
       renderTopologyRouteDetailTab();
     }
   }
@@ -1588,6 +1583,9 @@ export function routeWaitChipHtml(route) {
     >${CaravanIcon.html("queue")} ${escapeHtml(sec ? t("routeWaitLabel", { sec: String(sec) }) : t("routeWaitUnset"))}</span>`;
 }
 
+// What a route's settings say stands before a viewer too, and no press of his meets a refusal of the controller (issue #787).
+const shut = () => (ui.accountRole === "admin" ? "" : " disabled");
+
 export function routeModelChipHtml(client, agent, role, route) {
   if (!route) return "";
   const name = String(route.modelName || "").trim();
@@ -1597,7 +1595,7 @@ export function routeModelChipHtml(client, agent, role, route) {
     + ` data-model-value="${escapeHtml(name)}"${open ? ' data-model-auto="1"' : ""}`;
   const chipTip = name ? (open ? t("routeModelOpenTip") : t("routeModelOwnTip")) : t("routeModelUnsetTip");
   return `<button type="button" class="route-model-chip${name && !open ? " set" : ""}${open ? " open" : ""}"
-    data-route-model="1" ${address}
+    data-route-model="1" ${address}${shut()}
     data-t="route-model" title="${escapeHtml(chipTip)}"
     >${CaravanIcon.html("tag")} ${escapeHtml(t("routeModelLabel", { value: name || "—" }))}</button>`
     + routeModelLockHtml(name, open, address);
@@ -1618,7 +1616,7 @@ export function routeModelChipHtml(client, agent, role, route) {
 export function routeModelLockHtml(name, open, address) {
   if (!name) return "";
   return `<button type="button" class="route-model-lock${open ? " open" : ""}"
-    data-route-model-lock="1" ${address}
+    data-route-model-lock="1" ${address}${shut()}
     data-t="route-model-lock" data-t-state="${open ? "open" : "closed"}"
     title="${escapeHtml(open ? t("routeModelUnlockedTip") : t("routeModelLockedTip"))}"
     aria-label="${escapeHtml(t(open ? "routeModelUnlocked" : "routeModelLocked"))}">${CaravanIcon.html(open ? "unlocked" : "locked")}</button>`;
@@ -1682,7 +1680,7 @@ export function routeContextLineHtml(client, agent, role, route) {
   const inForceTip = ` · ${t("routeCtxInForce")}`;
   return `<div class="route-ctx-line" data-t="route-context-line">
     <button type="button" class="route-ctx-chip${own > 0 ? " set" : ""}${limitInForce ? " in-force" : ""}"
-      data-route-ctx="1" ${address} data-t="route-context" title="${escapeHtml(limitTip + (limitInForce ? inForceTip : ""))}"
+      data-route-ctx="1" ${address}${shut()} data-t="route-context" title="${escapeHtml(limitTip + (limitInForce ? inForceTip : ""))}"
       >${CaravanIcon.html("context-limit")} ${escapeHtml(t("routeCtxLimit", { value: own > 0 ? String(own) : "—" }))}</button>
     <span class="route-ctx-model-pill${model > 0 ? " set" : ""}${prefer ? " on" : ""}${modelInForce ? " in-force" : ""}"
       ><button type="button" class="route-ctx-model" data-route-model-card="1" data-t="route-context-model"
@@ -1690,7 +1688,7 @@ export function routeContextLineHtml(client, agent, role, route) {
           + ` · ${t("routeCtxModelOpen")}`)}"
         >${CaravanIcon.html("context-window")} ${escapeHtml(t("routeCtxModel", { value: model > 0 ? String(model) : "—" }))}</button
       ><label class="route-ctx-prefer" data-route-ctx-prefer-label="1" title="${escapeHtml(t("routeCtxPreferTip"))}"
-        ><input type="checkbox" data-route-ctx-prefer="1" ${address}${prefer ? " checked" : ""}
+        ><input type="checkbox" data-route-ctx-prefer="1" ${address}${prefer ? " checked" : ""}${shut()}
         data-t="route-context-prefer">${CaravanIcon.html("prefer")}<span class="sr-only">${escapeHtml(t("routeCtxPrefer"))}</span></label></span>
   </div>`;
 }

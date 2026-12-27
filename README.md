@@ -722,7 +722,7 @@ the columns: for a pool its rows as the proxy says them, when it goes on to the 
 settings and its switch history (in the picture, `coder-auto` is pinned).
 A subscription's limits are drawn once on its card, one small bar for a window, with a red tick where its models stop;
 a model's own two levels stand in its strip, and a model that is on its switch level wears "↓ yielding". With
-nothing pointed at or pinned the strip is hidden:
+nothing pointed at or pinned the strip says what to do and what the marks of the page mean:
 
 ![Routing](docs/screenshots/routing.png)
 
@@ -1034,7 +1034,8 @@ once no request passes through it, ten minutes at the most.
   Poweroff warns you first: the board can turn a machine off, not back on.
 - Routing (`/routing`) is three columns — the clients, the pools with «Direct»
   on their top, and the models — and a strip under them that says the details
-  of the card the pointer is on or a click pinned (hidden while there is none).
+  of the card the pointer is on or a click pinned; with nothing pointed at it says
+  what to do and what the marks of the page mean.
   Every client sees every pool and every model that runs, but what is blocked
   for it; a pool is a list of rows — subscriptions' models and assemblies — tried
   from the top. The main board shows, in three columns of one width, the

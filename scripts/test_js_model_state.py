@@ -186,9 +186,9 @@ PINS = [
 
     ("why_groups_are_not_known", "",
      '''(() => { const why = (over) => { const w = world({ models: { a: { word: "stopped" } }, ...over }), g = w.states.groupsOf(w.host); return [g.unread, g.why, g.groups.length]; };
-        return [why({ said: { answer: null, error: "502" } }), why({ said: { answer: { ok: true, groups: [group([cell("b")]), { id: "g9", hostId: "hotel", unreadable: "its cards do not read" }] } } }),
+        return [why({ said: { answer: null, error: "Караван не ответил (502)" } }), why({ said: { answer: null } }), why({ said: { answer: { ok: true, groups: [group([cell("b")]), { id: "g9", hostId: "hotel", unreadable: "its cards do not read" }] } } }),
           why({ said: read(group([cell("b")]), group([cell("c")], { id: "g2", hostId: "india" })) })]; })()''',
-     '''[["silent", "Контроллер не отвечает: 502", 0], ["broken", "Запись группы не читается: its cards do not read", 1], ["", "", 1]]''',
+     '''[["silent", "Караван не ответил (502)", 0], ["silent", "Караван не ответил", 0], ["broken", "Запись группы не читается: its cards do not read", 1], ["", "", 1]]''',
      "Причину называют слова страницы машины, прочитанные группы остаются"),
 
     ("copies_of_one_model", "",

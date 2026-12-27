@@ -144,11 +144,11 @@ export class EngineIdWindows {
     if (mine === this.token) this.repaint();
   }
 
-  /** The window drawn anew; the control the keyboard was on (and the caret of the name) is found again, so a preview that arrives while a
+  /** The window drawn anew; the control the keyboard was on, and the caret of a field, are found again, so a preview that arrives while a
    *  person picks or types does not take their place. */
   repaint() {
     const at = this.doc.activeElement, field = at?.dataset?.engineIdField || "", kind = at?.dataset?.tId || "";
-    const caret = field === "name" && typeof at.selectionStart === "number" ? [at.selectionStart, at.selectionEnd] : null;
+    const caret = typeof at?.selectionStart === "number" ? [at.selectionStart, at.selectionEnd] : null;
     this.win.paint(this.draw());
     if (!field) return;
     const same = this.win.find(field === "kind" ? `[data-engine-id-field="kind"][data-t-id="${kind}"]` : `[data-engine-id-field="${field}"]`);
@@ -331,7 +331,8 @@ export class EngineIdWindows {
   openName(number) {
     const row = this.ids.row(number);
     if (!row) return;
-    this.form = new EngineIdForm({ number, name: row.name || "" }); this.refusal = null;
+    // What a window shut meanwhile still reads is not this one's: its answer would draw the field anew under the person's typing.
+    this.form = new EngineIdForm({ number, name: row.name || "" }); this.refusal = null; this.token++;
     this.draw = () => ({ body: this.nameHtml() });
     this.win.open({ title: t("engineIdsNameTitle", { id: number }), hook: "engine-id-name", closeHook: "engine-id-name-close", cls: "engine-id-window is-small",
       ...this.draw(), foot: this.nameFoot(),

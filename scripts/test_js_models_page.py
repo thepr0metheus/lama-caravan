@@ -344,6 +344,25 @@ PINS = [
                  [0, False], ["/api/models/staged/revert", {"file": "qwen/Qwen/Q4/qwen-q4.gguf"}]], ensure_ascii=False),
      "«revert» кладёт сохранённую сборку на место рабочей, и новый файл удаляется — сначала вопрос, который это говорит, красным; после "
      "«да» — запрос по пути; negative: «нет» — ни запроса"),
+    # Issue #787: the pressed button alone said that it was busy, and a filter typed meanwhile, or another download that ended, put a free one in its place.
+    ("a_staged_button_stays_busy_whatever_draws_the_list",
+     'globalThis.__stubReturns["dialogs.appConfirm"] = async () => { globalThis.__asked = (globalThis.__asked || 0) + 1; return true; };',
+     r"""await (async () => { globalThis.__asked = 0; const Q4 = "qwen/Qwen/Q4/qwen-q4.gguf", Q8 = "qwen/Qwen/Q8/qwen-q8.gguf", real = globalThis.fetch;
+       const fresh = { ok: true, checkedAt: 1786000000, repos: { r: { files: { [Q4]: { state: "size" }, [Q8]: { state: "size" } } } }, prev: { [Q4]: { prev: "/m/q4.prev", prevSize: 2 ** 33 } }, watch: {} };
+       await boot(FILES(), { ok: true, freeGb: 120 }, fresh);
+       const buttons = () => [...tree().matchAll(/data-staged-(get|prev)="([^"]*)" title="[^"]*"( disabled)?>([^<]*)</g)].map((m) => `${m[2] === Q4 ? "q4" : "q8"} ${m[1]}: ${m[4]}${m[3] ? " (off)" : ""}`).sort();
+       const press = (way, path) => { const btn = { dataset: { [way]: path }, closest: (s) => (s === (way === "stagedGet" ? "[data-staged-get]" : "[data-staged-prev]") ? btn : null) }; return F().mdlTree.listeners.click[0]({ target: btn }); };
+       let go; globalThis.fetch = async (path, opts) => { const answer = await real(path, opts); if (String(path).includes("/staged/")) await new Promise((r) => { go = r; }); return answer; };
+       const walk = async (way, path) => { press(way, path); await settle(); typeName("qwen"); const drawn = buttons(); press(way, path); await settle(); typeName(""); go(); await settle(); return [drawn, buttons()]; };
+       try { const before = buttons(), get = await walk("stagedGet", Q4), revert = await walk("stagedPrev", Q4);
+         return { before, get, revert, asked: globalThis.__asked, posts: calls().filter((c) => c.path.includes("/staged/")).map((c) => c.path.split("/").pop()) }; }
+       finally { globalThis.fetch = real; } })()""",
+     json.dumps({"before": ["q4 get: fetch new", "q4 prev: revert · 8.00 GB", "q8 get: fetch new"],
+                 "get": [["q4 get: starting… (off)", "q4 prev: revert · 8.00 GB", "q8 get: fetch new"], ["q4 get: fetch new", "q4 prev: revert · 8.00 GB", "q8 get: fetch new"]],
+                 "revert": [["q4 get: fetch new", "q4 prev: … (off)", "q8 get: fetch new"], ["q4 get: fetch new", "q4 prev: revert · 8.00 GB", "q8 get: fetch new"]],
+                 "asked": 2, "posts": ["download", "revert"]}, ensure_ascii=False),
+     "Б17 (#787), та же причина на /models: пока Караван отвечает на «fetch new» или «revert», набрали имя в поле — список перерисован, а нажатая кнопка так и стоит закрытой со своим словом; "
+     "соседние свободны; второе нажатие ничего не спрашивает и не шлёт; ответ пришёл — кнопка снова своя"),
     ("the_daily_check_has_no_hour", '',
      'await (async () => { await boot(FILES(), { ok: true, freeGb: 120 }, { ok: true, checkedAt: 0, repos: {}, prev: {}, watch: { check: true, at: "04:30" } }); '
      'globalThis.__fetchReply["/api/models/freshness/watch"] = { ok: true, watch: { check: false, download: false, keepPrev: false } }; '
@@ -404,11 +423,12 @@ PINS = [
        const jobs = (gb, done) => ({ ok: true, jobs: [{ done, status: done ? "done" : "running", filePaths: [path], current_path: path, current_idx: 0, file_bytes_done: gb * 2 ** 30, file_bytes_total: 4 * 2 ** 30 }] });
        await boot(FILES(), { ok: true, freeGb: 120 }, FRESH, jobs(1, false)); await boot(FILES(), { ok: true, freeGb: 120 }, FRESH, jobs(1, false)); const armed = timers.delays();
        globalThis.__fetchReply["/api/hf/download/jobs"] = jobs(3, false); await timers.ring();
-       const goes = [calls().map((c) => c.path), timers.delays(), F().mdlFreshStamp.textContent];
+       const goes = [calls().map((c) => c.path), timers.delays(), F().mdlFreshStamp.textContent]; typeName("qwen"); goes.push(tree().includes("3.00 GB / 4.00 GB · 75%"), F().mdlFreshStamp.textContent); typeName("");
        globalThis.__fetchReply["/api/hf/download/jobs"] = jobs(4, true); globalThis.__fetchCalls.length = 0; await timers.ring();
        return { armed, goes, over: [calls().map((c) => c.path), timers.delays(), tree().includes("data-dl-path")] }; })()""",
-     json.dumps({"armed": [1200], "goes": [["/api/hf/download/jobs"], [1200], "downloading… 75%"], "over": [["/api/hf/download/jobs"] + PAGE_READS, [], False]}),
-     "#772: пока загрузка идёт, страница спрашивает о ней снова через 1,2 с, одним таймером, хотя нарисована дважды; спрашивает только о загрузках и ставит следующий таймер. "
+     json.dumps({"armed": [1200], "goes": [["/api/hf/download/jobs"], [1200], "downloading… 75%", True, "downloading… 75%"], "over": [["/api/hf/download/jobs"] + PAGE_READS, [], False]}),
+     "#772: пока загрузка идёт, страница спрашивает о ней снова через 1,2 с, одним таймером, хотя нарисована дважды; спрашивает только о загрузках и ставит следующий таймер; "
+     "набрали имя в поле — полоса рисуется с тем, что сказано последним, а не с тем, что было при чтении страницы (#787). "
      "Negative: загрузка кончилась — страница один раз перечитывает себя и больше не спрашивает"),
     ("a_stalled_download_says_so_instead_of_frozen_percent", '',
      'await (async () => { const jobs = { ok: true, jobs: [{ done: false, status: "interrupted", filePaths: ["qwen/Qwen/Q4/qwen-q4.gguf"], current_path: "qwen/Qwen/Q4/qwen-q4.gguf", current_idx: 0, file_bytes_done: 2 ** 30, file_bytes_total: 4 * 2 ** 30 }, '
@@ -675,6 +695,16 @@ PINS = [
        globalThis.__boxes = [box("qwen/Qwen/Q8/qwen-q8.gguf", 8 * 2 ** 30, true)]; await F().mdlDelete.listeners.click[0](); return [asked, calls().filter((c) => c.path === "/api/models/gc").length]; })()""",
      json.dumps([[["", None], [EN["gcListChanged"], EN["gcConfirmCells"].replace("{names}", "Iris")]], 1], ensure_ascii=False),
      "файл назвали после чтения списка (#762): страница перечитала список и спросила снова — уже со сборкой; «нет» на второй вопрос — второго запроса нет"),
+    ("delete_of_a_folder_calls_it_a_folder", 'globalThis.__fetchReply["/api/models/gc"] = GONE;',
+     r"""await (async () => { const folder = { path: "birch/acme/BF16", kind: "safetensors", sizeBytes: 5 * 2 ** 30, files: 14, ageDays: 5, referenced: false, referencedBy: [], readBy: [] }, asked = [];
+       globalThis.__stubReturns["dialogs.appConfirm"] = async (words) => { asked.push(words.split("\n")); return false; };
+       await boot([...FILES(), folder]); const tick = (path) => ({ checked: true, dataset: { delPath: path, size: String(5 * 2 ** 30), kind: "safetensors" } }), file = box("qwen/Qwen/Q8/qwen-q8.gguf", 8 * 2 ** 30, true);
+       for (const boxes of [[tick(folder.path)], [file, tick(folder.path)], [tick("gone/from/list")]]) { globalThis.__boxes = boxes; await F().mdlDelete.listeners.click[0](); await settle(); }
+       return [asked, calls().filter((c) => c.path === "/api/models/gc").length]; })()""",
+     json.dumps([[["Delete the folder “birch/acme/BF16” from the disk? It holds 14 files. This cannot be undone. (5.00 GB)"],
+                  ["Delete 1 model file and 1 folder from the disk? This cannot be undone. (13.0 GB)", "The folder holds 14 files."],
+                  ["Delete the folder “gone/from/list” from the disk? This cannot be undone. (5.00 GB)"]], 0], ensure_ascii=False),
+     "папку вопрос называет папкой, с числом её файлов из списка страницы (#787), и рядом с файлом тоже; строки отмеченной папки в списке уже нет — она всё равно папка, а числа никто не говорит"),
     ("confirm_wiring", '', 'await (async () => { await boot(); let settled = []; globalThis.__stubReturns["dialogs.settleAppConfirm"] = (ok) => settled.push(ok); F().confirmCancel.listeners.click[0](); F().confirmOverlay.listeners.click[0]({ target: { id: "confirmOverlay" } }); F().confirmOverlay.listeners.click[0]({ target: { id: "inner" } }); let ran = 0; st.ui.pendingConfirm = () => ran++; F().confirmDelete.listeners.click[0](); return [settled, ran]; })()', '[[false,false],1]', "проводка общего confirm: отмена и клик по подложке оседают false, клик внутри — нет; кнопка подтверждения зовёт pendingConfirm"),
     ("stores_panel_gets_its_place", 'globalThis.__stubReturns["model-stores.mountStores"] = (root) => { globalThis.__mountedInto = root; return { render() {}, refresh() {}, holds() {}, stores: [] }; };',
      'await (async () => { globalThis.__mountedInto = undefined; await boot(); return [globalThis.__mountedInto === F().mdlStores, !!F().mdlStores]; })()', '[true,true]',

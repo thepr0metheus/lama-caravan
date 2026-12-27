@@ -157,7 +157,7 @@ export class ModelStates {
   readGroups(id) {
     const { said } = this;
     if (!said) return { groups: [], unread: "reading", why: t("onDemandReading") };
-    if (!said.answer) return { groups: [], unread: "silent", why: t("onDemandNoAnswer", { error: String(said.error || "") }) };
+    if (!said.answer) return { groups: [], unread: "silent", why: said.error || t("caravanSilent") };
     // A record that does not read and names no machine may be any machine's.
     const broken = this.groups.groups.find((group) => group.unreadable && (!group.hostId || OnDemand.hostKey(group.hostId) === OnDemand.hostKey(id)));
     return { groups: this.groups.forHost(id).filter((group) => !group.unreadable), unread: broken ? "broken" : "",

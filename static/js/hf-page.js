@@ -16,7 +16,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // A comment box being typed in is not rewritten either: the container is drawn
 // around it (hf-paint.js).
 import { autoStartOnce, createTour, initTourButtons } from "./onboarding.js";
-import { agreed, answerSaid, escapeHtml, heldMs, markPageState } from "./utils.js";
+import { agreed, answerSaid, asked, escapeHtml, heldMs, markPageState, sayRefusals } from "./utils.js";
 import { HeaderMachines } from "./header-machines.js";
 import { HeaderFit } from "./header-fit.js";
 import { HeaderLanguage, PageTheme } from "./header-preferences.js";
@@ -27,10 +27,9 @@ import { HfComments } from "./hf-comments.js";
 import { HfCopies } from "./hf-copies.js";
 import { HfDeletion } from "./hf-deletion.js";
 import { HfDialog } from "./hf-dialog.js";
+import { HfFetchNew } from "./hf-fetch-new.js";
 import { HfDownloads } from "./hf-downloads.js";
-import { HfFormat } from "./hf-format.js";
 import { ShelfCopy, ShelfWords } from "./model-places.js";
-import { fetchQuestion as stagedQuestion, reportKeyFor, stagedPost } from "./staged-fetch.js";
 import { HfPaint } from "./hf-paint.js";
 import { HfRepoView } from "./hf-repo-view.js";
 import { HfRows } from "./hf-rows.js";
@@ -48,6 +47,9 @@ const DISK_REFRESH_MS = 60000;
 const VERIFY_POLL_MS = 700;
 //: How long a message stays.
 const TOAST_MS = 4000;
+
+// The shared dictionary of the reader's language comes here with a deletion alone (hf-text.js): what the page has words for is said in them. The rest is the shared one's.
+const shared = sayRefusals((answer) => hfText.own(answer.key, answer.params) || shared?.(answer));
 
 export class HfPage {
   static boot(doc = document) {
@@ -100,6 +102,10 @@ export class HfPage {
       catalog: this.catalog, downloads: this.downloads, confirm: (...args) => this.dialog.confirm(...args), refresh: (id) => this.refreshLocal(id),
       drawn: () => this.renderRepo(), root: () => this.el.repo, toast: (words) => this.toast(words),
     });
+    this.fetching = new HfFetchNew({
+      getJson: (url) => this.getJson(url), postJson: (url, body) => this.postJson(url, body), catalog: this.catalog, downloads: this.downloads,
+      confirm: (...args) => this.dialog.confirm(...args), toast: (words) => this.toast(words), drawn: () => this.renderRepo(),
+    });
     this.activeId = null;
     this.repoStates = new Map();
     this.searching = false;
@@ -128,13 +134,10 @@ export class HfPage {
   }
 
   // ── requests ──────────────────────────────────────────────────────────────
-  async getJson(url) {
-    const response = await fetch(url);
-    return response.json();
-  }
+  async getJson(url) { return (await asked(url)).data; }
 
   async postJson(url, body) {
-    return answerSaid(await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+    return answerSaid(await asked(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   }
 
   // ── start ─────────────────────────────────────────────────────────────────
@@ -448,7 +451,7 @@ export class HfPage {
         break;
       case "open-repo": this.select(target.dataset.repo); break;
       case "delete": this.deletion.run(id, JSON.parse(target.dataset.names || "[]"), target); break;
-      case "fetch-new": this.fetchNew(id, JSON.parse(target.dataset.paths || "[]"), target); break;
+      case "fetch-new": this.fetching.run(id, JSON.parse(target.dataset.paths || "[]")); break;
       case "checkpoint": {
         // The row the button names by its kind and its folder (issue #441); a button that names none downloads nothing.
         const checkpoint = this.catalog.repo(id).checkpoint(target.dataset.kind, target.dataset.folder);
@@ -653,8 +656,8 @@ export class HfPage {
 
   toggleFavorite(id) { return this.stars.press(id); }
 
-  /** Why a change was not made: the controller's own words, or that nothing came of the request. */
-  failed(error) { this.toast((error.refused && error.message) || hfT("networkError")); }
+  /** Why a change was not made, in the words of the refusal or of the missing answer (utils.js). */
+  failed(error) { this.toast(error.message || hfT("errorWord")); }
 
   async verify(id) {
     const state = this.stateFor(id);
@@ -663,8 +666,8 @@ export class HfPage {
     let answer;
     try {
       answer = await this.postJson("/api/hf/verify", { repo: id });
-    } catch {
-      answer = { ok: false, error: hfT("networkError") };
+    } catch (error) {
+      answer = { ok: false, error: error.message };
     }
     if (!answer || !answer.ok) {
       state.verify = null;
@@ -705,29 +708,6 @@ export class HfPage {
       if (this.catalog.repo(id).files?.some(HfCopies.shares)) await this.refreshLocal(id);
     };
     tick();
-  }
-
-  // "fetch new" beside a ⇪ (issue #266): the same question and the same staged download /models uses, so updating one file
-  // needs no tick-and-run of the general download. The question's size is the HF build's own — the repository's facts hold it;
-  // the post takes the key the watcher report files the row under (the disk path, not the HF path), and a file the report does
-  // not know is refused by the server with its own words. The progress is the downloads dock's, which adopts the job.
-  async fetchNew(id, paths, btn) {
-    if (!paths.length) return;
-    const fresh = await this.getJson("/api/models/freshness").catch(() => null);
-    const kept = !!(fresh && fresh.watch && fresh.watch.keepPrev);
-    const files = this.catalog.repo(id).files || [];
-    const fileOf = (path) => files.find((f) => f.path === path) || {};
-    const q = stagedQuestion(paths[0], { remoteSize: fileOf(paths[0]).size }, kept, hfT, HfFormat.bytes);
-    const text = paths.length > 1 ? `${q.text}\n${hfT("hfFetchNewMore", { n: paths.length })}` : q.text;
-    if (!(await this.dialog.confirm(q.opts.title, text, q.opts.confirmLabel, q.opts.danger))) return;
-    const post = (url, opts) => (opts && opts.method === "POST" ? this.postJson(url, opts.body) : this.getJson(url));
-    for (const path of paths) {
-      const name = fileOf(path).name || path.split("/").pop();
-      const key = reportKeyFor(fresh, id, name, path) || path;
-      if (!(await stagedPost(post, (m) => this.toast(m), hfT, "/api/models/staged/download", key, btn, "mdlStagedStarting"))) return;
-    }
-    await this.downloads.adopt();
-    this.renderRepo();
   }
 
   // ── the token ─────────────────────────────────────────────────────────────
@@ -1102,7 +1082,8 @@ export class HfPage {
   renderRepo() {
     const facts = this.activeId ? this.catalog.repo(this.activeId) : null;
     if (facts && this.pruneSelection(facts.id)) this.renderDock();
-    const state = facts ? { ...this.stateFor(facts.id), picks: this.downloads.picks(facts.id), deleting: this.deletion.going(facts.id), landing: (path) => this.deletion.landing(path) } : {};
+    const state = facts ? { ...this.stateFor(facts.id), picks: this.downloads.picks(facts.id), deleting: this.deletion.going(facts.id), landing: (path) => this.deletion.landing(path),
+      fetching: (path) => this.fetching.word(facts.id, path) } : {};
     // The search of the engine IDs' picker, typed in, keeps its caret across the drawing (issue #720).
     const searching = FitPicker.typedIn(this.doc);
     this.paint(this.el.repo, this.view.html(facts, state));

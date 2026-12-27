@@ -42,6 +42,7 @@ st.setState({ config: {} });
 st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} });
 Date.now = () => 1_700_000_100_000;
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/charts.js").href);
+const { BOARD_CLOCK } = await import(pathToFileURL(process.env.JS_ROOT + "/board-clock.js").href);
 const el = () => ({ innerHTML: "", textContent: "" });
 globalThis.CSS = { escape: (value) => String(value) };
 document.body.appendChild = () => {};
@@ -289,6 +290,12 @@ PINS = [
     ("incidents_persisted_filtered_and_capped", 'st.ui.latestSystemMonitor = { incidents: [{ kind: "fallback_active", time: 1700000090 }, { kind: "failed", time: 1700000090, title: "hotel failed" }, { kind: "slow", time: 1700000000 - 90000 }, ...Array.from({ length: 9 }, (_, i) => ({ kind: "failed", time: 1700000080 - i, error: "boom" }))] };',
      '(() => { const it = m.topologyIncidentItems([]); return [it.length, it[0].incident.title, it[0].incident.cause, it.some((x) => x.kind === "fallback_active"), it.some((x) => x.kind === "slow")]; })()',
      '[8,"hotel failed","the proxy or the upstream returned an error",false,false]', "сохранённые инциденты: fallback и старше 24 ч отброшены, не больше восьми, причина по виду подставляется"),
+    ("incidents_a_day_by_the_caravans_clock",
+     'const kept = (rows) => { st.ui.latestSystemMonitor = rows && { incidents: rows }; return m.topologyIncidentItems([]).map((x) => x.title); };',
+     '(() => { try { return [0, 7200, -7200].map((off) => { BOARD_CLOCK.hear(1700000100 + off); const now = 1700000100 + off; const at = (ago, title) => ({ kind: "failed", title, time: now - ago });'
+     ' return [kept([at(86000, "just inside"), at(60, "fresh"), at(86800, "a day ago")]), kept([{ kind: "failed", title: "no moment" }]), kept([]), kept(null)]; }); } finally { BOARD_CLOCK.offset = 0; } })()',
+     json.dumps([[["fresh", "just inside"], [], [], []]] * 3, separators=(",", ":")),
+     "the panel holds a day of the caravan's clock (#787): the page's own clock two hours late or fast drops nothing of it and adds nothing to it; negative: a record with no moment, an empty list and no monitor are no incident"),
     ("incidents_from_samples_dedup_sort", '',
      '(() => { const bad = { id: "x1", label: "hotel", status: "502", finishedAt: 50 }; const it = m.topologyIncidentItems([S(1, { activeRequests: [bad], recentRequests: [bad, { id: "x2", label: "scout", error: "timed out", finishedAt: 70 }, { id: "ok", label: "fine", status: "200", finishedAt: 80 }] })]); return [it.map((x) => x.id), it[0].incident.kind, it[1].incident.kind]; })()',
      '[["x2","x1"],"upstream_timeout","failed"]', "из сэмплов: дедуп одного запроса, успешный не инцидент, порядок — свежие первыми, вид по тексту ошибки"),

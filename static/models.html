@@ -274,6 +274,19 @@
       .mdl-tree:not(.one) .mdl-c-size.here::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-home) center / contain no-repeat; pointer-events: none; margin-inline-end: .25em; }
       .mdl-tree:not(.one) .mdl-c-size.lib::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-library) center / contain no-repeat; pointer-events: none; margin-inline-end: .25em; }
     }
+    /* On a phone a name has the first line to itself and goes on under it, and
+       the sizes stand below in their columns. Beside them a file of
+       «model / author / quant» kept two letters at 390 px and none at 340
+       (issue #787), and there is no mouse to ask for the rest. */
+    @media (max-width: 560px) {
+      .mdl-tree .mdl-row { row-gap: 2px; padding-block: 5px; }
+      .mdl-c-name { grid-area: 1 / 1 / 2 / -2; }
+      .mdl-c-go { grid-area: 1 / -2; }
+      .mdl-c-size { grid-area: 2 / -3; }
+      .mdl-tree:not(.one) .mdl-c-size.here { grid-column: 2; }
+      .mdl-c-status { grid-row: 3; padding-bottom: 0; }
+      .mdl-name, .mdl-file code { white-space: normal; overflow-wrap: anywhere; }
+    }
 
     /* Who needs the file, by name (issue #772): a long list of names goes on inside the mark, as a long name of an engine ID does. */
     .mdl-used {

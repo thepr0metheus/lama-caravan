@@ -1,5 +1,5 @@
 import { CaravanIcon } from "./caravan-icons.js";
-// Model name parsing, bench/AA-score caches, pricing and daily stats fetches.
+// Model name parsing, bench/AA-score caches and daily stats fetches.
 import { renderModelSelects } from "./form.js";
 import { HfQuant } from "./hf-repo-view.js";
 import { t } from "./i18n.js";
@@ -8,7 +8,6 @@ import { _topologyRenderPending, markTopologyRenderPending, renderTopology, topo
 import { $, api } from "./utils.js";
 
 export let proxyDailyStats = {};  // route label -> { total, failed }
-export let modelPricing = {};    // model name -> { inputPer1M, outputPer1M, provider }
 export let aaScores = {};        // model name -> Artificial Analysis Intelligence Index (best-effort)
 
 /**
@@ -159,24 +158,6 @@ export function fetchPickerBenchBatch(items, pfx) {
   }
 }
 
-
-// Human-readable input modalities for a llama-server. Prefers the authoritative
-// /props.modalities reported by the backend; falls back to the mmproj-presence
-// heuristic ("vision likely") when the server hasn't reported modalities yet.
-export function modalitiesText(llama, tx) {
-  const m = llama?.modalities;
-  if (m && typeof m === "object") {
-    const on = [];
-    if (m.vision) on.push(`${CaravanIcon.html("vision")} vision`);
-    if (m.audio) on.push(`${CaravanIcon.html("audio")} audio`);
-    if (m.video) on.push(`${CaravanIcon.html("video")} video`);
-    return on.length ? on.join(" · ") : (tx ? tx("topologyTextOnly") : "text only");
-  }
-  return llama?.mmproj
-    ? (tx ? tx("topologyOn") : "on")
-    : (tx ? tx("topologyOff") : "off");
-}
-
 let _lastProxyDailyStatsJson = "";
 export async function fetchProxyDailyStats() {
   try {
@@ -192,26 +173,6 @@ export async function fetchProxyDailyStats() {
       proxyDailyStats = data.routes;
       if (topologyInteractionActive()) markTopologyRenderPending();
       else renderTopology();
-    }
-  } catch (_) { /* non-critical */ }
-}
-
-export function formatPricePer1M(v) {
-  if (v === null || v === undefined || isNaN(v)) return "";
-  if (v === 0) return "$0";
-  const s = v >= 100 ? v.toFixed(0)
-          : v >= 10  ? v.toFixed(1)
-          : v >= 1   ? v.toFixed(2)
-          : v >= 0.1 ? v.toFixed(3)
-          :             v.toFixed(4);
-  return "$" + s.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
-}
-
-export async function fetchModelPricing() {
-  try {
-    const data = await api("/api/model-pricing");
-    if (data?.pricing && typeof data.pricing === "object") {
-      modelPricing = data.pricing;
     }
   } catch (_) { /* non-critical */ }
 }

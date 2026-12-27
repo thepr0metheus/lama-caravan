@@ -9,7 +9,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // libraries), /api/models/freshness, /api/hf/download/jobs, /api/model-notes, /api/engine-ids and /api/model-fits
 // (one comment on each model, whatever its quants); deletion: model-deletion.js
 // (/api/models/gc, which takes what its question named and nothing else).
-import { appConfirm, settleAppConfirm } from "./dialogs.js";
+import { settleAppConfirm } from "./dialogs.js";
 import { initDialogLlamas } from "./dialog-llamas.js";
 import { HeaderMachines } from "./header-machines.js";
 import { HeaderFit } from "./header-fit.js";
@@ -25,10 +25,10 @@ import { ModelHeads } from "./model-heads.js";
 import { ShelfWords } from "./model-places.js";
 import { ModelImportUI } from "./model-import.js";
 import { mountMoves } from "./model-moves.js";
+import { ModelsStaged } from "./models-staged.js";
 import { ModelOwners } from "./model-owners.js";
 import { RenamePlaces, RenameQuestion, RenameRule } from "./model-rename.js";
 import { mountStores } from "./model-stores.js";
-import { fetchQuestion as stagedQuestion, freshRowOf, stagedPost } from "./staged-fetch.js";
 import { ui } from "./state.js";
 import { TextBoxes } from "./text-boxes.js";
 import { $, api, escapeHtml, fmtGb, markPageState, toast, fillVersionChipFromHealth } from "./utils.js";
@@ -60,6 +60,8 @@ let role = "";
 // The engine IDs each model is marked for (issue #720, model-fits.js): the page's reading of the marks, the picker open under «+ Engine ID»,
 // and the presses on them. Only an admin changes a mark; anyone sees them.
 const FITS = new FitHands({ reading: ModelFitsReading.PAGE, editable: () => role === "admin", redraw: () => { if (last) draw(); } });
+// The two buttons of a file's row that write over it: "fetch new" and "revert".
+const STAGED = new ModelsStaged({ fresh: () => last?.fresh, refresh: () => refresh(), drawn: () => draw() });
 // What the list shows besides the place: one filter of the side column (or
 // none), the words typed into the name box, and what the models do and how long a
 // context they take (model-facts.js; "" and 0 — any).
@@ -111,7 +113,7 @@ function pickedFiles() {
 // The same rows as the list has them, with the assemblies that name each: what a deletion asks about (model-deletion.js).
 function pickedRows() {
   const listed = new Map((last?.data?.files || []).map((row) => [row.path, row]));
-  return pickedFiles().map(({ path, size }) => listed.get(path) || { path, sizeBytes: size });
+  return pickedFiles().map(({ path, size, kind }) => listed.get(path) || { path, sizeBytes: size, kind });
 }
 
 function updatePicked() {
@@ -250,23 +252,8 @@ function draw() {
     const st = prevByPath[path] || {};
     const row = freshByPath.get(path);
     const differs = row && (row.state === "size" || row.state === "date");
-    const get = differs
-      ? `<button class="mdl-mini get" type="button" data-t="models-staged-download"`
-        + ` data-staged-get="${escapeHtml(path)}" title="${escapeHtml(t("mdlStagedGetTip"))}">`
-        + `${escapeHtml(t("mdlStagedGet"))}</button>`
-      : "";
-    // The rollback shows only while the kept build is STILL THERE. It no
-    // longer exists on HF, so the size next to it is the cost of the
-    // decision, not decoration.
-    return get + (st.prev ? prevBtn(path, st) : "");
+    return (differs ? STAGED.getHtml(path) : "") + (st.prev ? STAGED.revertHtml(path, st.prevSize) : "");
   };
-  // The previous build is no longer on HF — there's nowhere to get it back
-  // from except this copy. So the rollback button shows while the copy
-  // exists, with its size right next to it: freeing that space is also the
-  // operator's decision.
-  const prevBtn = (path, st) => `<button class="mdl-mini prev" type="button" data-t="models-staged-revert"`
-    + ` data-staged-prev="${escapeHtml(path)}" title="${escapeHtml(t("mdlStagedPrevTip"))}">`
-    + `${escapeHtml(t("mdlStagedPrev"))} · ${fmtGb(st.prevSize || 0)}</button>`;
   // What the libraries hold, path → its copies. A file only a library holds
   // takes its own place in the tree — the path is the same as it was here,
   // since a move keeps it.
@@ -870,17 +857,6 @@ function progressBar(path, dl) {
     + `<span class="mdl-dl-text">${escapeHtml(label)}</span></span>`;
 }
 
-// Both buttons write over the file a cell runs from — "fetch new" with the
-// build on Hugging Face, "revert" with the kept one — so each asks first, and
-// the question says what is lost. They used to act on the click: a mis-click
-// on "fetch new" with no previous build kept replaced a working model for good.
-async function stagedAction(endpoint, file, btn, busyKey, question) {
-  if (!(await appConfirm(question.text, question.opts))) return;
-  // The job is accepted — from here the shared poller takes over showing it. The page doesn't remember its own jobId: there can be several at
-  // once, and remembering just one would crowd out the rest (that's exactly what used to erase the first download's progress).
-  if (await stagedPost(api, toast, t, endpoint, file, btn, busyKey)) await refresh();
-}
-
 // One poller for every download. Bars move in place — the tree can't be
 // redrawn once a second, or collapsed branches would fold shut mid-interaction.
 function pollDownloads() {
@@ -893,6 +869,8 @@ function pollDownloads() {
     // whole thing ONCE: refresh will remember the new set, and the next tick
     // won't repeat this.
     if (dlSignature(live) !== dlDrawn) { await refresh(); return; }
+    // A press or a filter draws the list from the last answers: the bars must not go back to what they were at the last refresh.
+    if (jobs && last) last.jobs = jobs;
     // Walk the bars already drawn and read the path off the element itself:
     // a filename is free to contain anything, and building a SELECTOR out of
     // it risks a syntax error the day a path shows up with a quote in it.
@@ -916,28 +894,6 @@ function pollDownloads() {
   tick();
 }
 
-// The report's row for a file on this disk, by its path — the one rule, staged-fetch.js.
-function freshRow(fresh, path) {
-  return freshRowOf(fresh, path);
-}
-
-// Before "fetch new": which file, how big the build that replaces it is, and
-// whether the build on disk now survives — kept as the previous one only when
-// the watch setting says so. The one rule, staged-fetch.js.
-function fetchQuestion(path) {
-  const fresh = (last && last.fresh) || null;
-  const kept = !!(fresh && fresh.watch && fresh.watch.keepPrev);
-  return stagedQuestion(path, freshRow(fresh, path) || {}, kept, t, fmtGb);
-}
-
-// Before "revert": the newer file is deleted — it can always be fetched again.
-function revertQuestion(path) {
-  return {
-    text: t("mdlStagedPrevConfirm", { name: path.split("/").pop() }),
-    opts: { title: t("mdlStagedPrevTitle"), confirmLabel: t("mdlStagedPrev"), danger: true, scene: "change" },
-  };
-}
-
 function bindStagedButtons() {
   const tree = $("mdlTree");
   if (!tree || tree.__stagedBound) return;
@@ -948,10 +904,8 @@ function bindStagedButtons() {
     // A folder's ✎ sits on its branch's summary: the click asks, it does not fold.
     const rename = e.target.closest?.("[data-rename]");
     if (rename) { e.preventDefault?.(); return askRename(rename); }
-    const get = e.target.closest?.("[data-staged-get]");
-    if (get) return stagedAction("/api/models/staged/download", get.dataset.stagedGet, get, "mdlStagedStarting", fetchQuestion(get.dataset.stagedGet));
-    const prev = e.target.closest?.("[data-staged-prev]");
-    if (prev) return stagedAction("/api/models/staged/revert", prev.dataset.stagedPrev, prev, "mdlStagedApplying", revertQuestion(prev.dataset.stagedPrev));
+    const staged = STAGED.pressed(e.target);
+    if (staged) return staged;
     if (e.target.closest?.("[data-show-all]")) showAll();
     const edit = e.target.closest?.("[data-note-edit]");
     if (edit) return openNote(edit.dataset.noteEdit, edit.dataset.noteField || "note");

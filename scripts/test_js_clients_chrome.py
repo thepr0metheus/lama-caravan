@@ -14,11 +14,15 @@ made-up controller (`Clients`): Open WebUI, three clients of OpenCode with the m
     the client's pool and neither the key nor a model by itself; the window stays open and says which it was; a press beside it leaves it, Esc shuts it, and the new card is there;
   * «New key» of a client of OpenCode opens the same window; for Open WebUI there is no config in it, and without an address of the entry for nobody;
   * the last client of OpenCode goes by its ✕; Open WebUI has none.
+`--only viewer`: the same column before somebody who may only look (issue #787), a client of the old kind among the others:
+  * at every width, in six languages and both themes nothing is cut and there is no «＋»;
+  * whatever can be pressed there is pressed: no question opens and nothing is sent, and the entry's address goes to the clipboard;
+  * the caravan does not say at first who looks: there are no buttons of an administrator, and they come with its answer, without a reload.
 
 Needs Google Chrome (or Chromium): without one it prints «SKIPPED: Chrome not found» and ends with 0. CI's images have none, so it is not named
 in .github/workflows/ci.yml (scripts/check_ci_coverage.py EXEMPT); AGENTS.md says when to run it.
 
-Run: python3 scripts/test_js_clients_chrome.py [--only eye|hand] [--shots DIR]
+Run: python3 scripts/test_js_clients_chrome.py [--only eye|hand|viewer] [--shots DIR]
 """
 import json
 import sys
@@ -91,12 +95,12 @@ Object.assign(window.eye, {
   names: () => eye.cards().map((card) => card.querySelector(".consumer-name").textContent),
   // What a card is made of, and how high it is, without what is this client's own: a card of one look with another has the same.
   look: (name) => { const card = eye.cards()[eye.names().indexOf(name)]; return [Math.round(eye.box(card).height), ...eye.all("*", card).map((el) => `${el.tagName}.${el.getAttribute("class")}[${el.dataset.t || ""}]`)].join(" "); },
-  column() {
+  column(plus = 1) {
     const bad = eye.place(document.querySelector("#topologyClients"), ".consumer-line, .consumer-block-head, .consumer-acts, .consumer-entry > *");
     for (const name of eye.names().filter((one) => one.startsWith("opencode"))) if (eye.look(name) !== eye.look(name.replace("opencode", "codenope"))) bad.push(`the card of «${name}» is not as any other's`);
     const blocks = eye.all(".consumer-block").map((block) => block.dataset.tId), adds = eye.all('[data-t^="client-add"]').filter((el) => el.checkVisibility()).length;
     if (blocks.join() !== "open-webui") bad.push(`blocks: ${blocks.join() || "none"}`);
-    if (adds !== 1) bad.push(`${adds} buttons to add a client`);
+    if (adds !== plus) bad.push(`${adds} buttons to add a client`);
     return bad;
   },
   buttons: () => eye.all("#confirmOverlay .modal-actions button").filter((el) => el.checkVisibility()),
@@ -106,8 +110,39 @@ Object.assign(window.eye, {
   key() { return [...eye.question(), ...eye.all("#confirmOverlay :is(.dlg-copy, .dlg-said, .dlg-note)").filter((el) => getComputedStyle(el).unicodeBidi !== "plaintext").map((el) => `«${eye.said(el)}» is not read its own way`)]; },
   stands: () => JSON.stringify(eye.buttons().map((el) => { const r = eye.box(el); return [r.left, r.top, r.width, r.height].map(Math.round); })),
   held: () => document.activeElement.textContent.trim() || document.activeElement.id,
+  // What a press may meet in the clients' column, its tools over it included.
+  open: () => eye.all("button, input, select, a[href]", document.querySelector("#topologyClients").closest(".board-col")).filter((el) => el.checkVisibility() && !el.disabled),
+  asks: () => !document.querySelector("#confirmOverlay").hidden,
 });
 """
+
+
+class Guest(Clients):
+    """The same clients before somebody who may only look, with a client of the old kind: its agents are two cards under its name, and one has a port of its own."""
+
+    HOST = {"id": "old-host", "name": "Old host", "manual": True, "state": "online", "lastSeen": 1, "agents": [{"id": "scribe", "name": "Scribe"}, {"id": "reader", "name": "Reader"}]}
+    PORT = {"id": "port-1", "label": "Scribe", "agentId": "scribe", "clientId": "old-host", "role": "primary", "listenPort": 23101, "modelName": "north-35b", "contextLength": 4096}
+
+    def __init__(self, unsaid=0):
+        super().__init__()
+        self.unsaid = unsaid
+
+    def who(self, _query=None):
+        """Who looks: a viewer. With `unsaid`, that many questions meet no answer, and after them it is an administrator."""
+        if self.unsaid < 0:
+            return {"enabled": False}
+        if self.unsaid:
+            self.unsaid = self.unsaid - 1 or -1
+            return None
+        return {"enabled": True, "authenticated": True, "user": "guest", "role": "viewer"}
+
+    def topology(self, _query=None):
+        route = {"role": "primary", "proxyId": self.PORT["id"], "endpoint": "http://127.0.0.1:23101/v1", "modelName": self.PORT["modelName"], "contextLength": self.PORT["contextLength"]}
+        return {**super().topology(), "clients": [self.HOST], "proxies": [*self.rows, self.PORT], "assignments": {self.HOST["id"]: {"assignments": [{"agentId": "scribe", **route}]}}}
+
+    @property
+    def said(self):
+        return {**super().said, "/api/auth/me": self.who}
 
 
 class Owner(PageInChrome):
@@ -152,8 +187,6 @@ class Eye(Walk):
     """The column and the window of the key at every width, in the six languages and both themes."""
 
     WINDOWS = ((1440, 900), (1280, 560), (1280, 800), (930, 900), (390, 844), (340, 700))
-    #: Between these widths the board is wider than the window whatever stands in it: its three columns need 1196 px, and a phone's one column begins at 720.
-    SIDEWAYS = range(721, 1196)
     ORDER = ["Open WebUI", "codenope 2", "opencode 2", "Zebra", "Ann", "codenope", "codenope laptop", "opencode", "opencode laptop"]
     SAYS = f"{len(WINDOWS)} windows, {len(LANGUAGES)} languages, both themes: one block, one look of a card, a window whole with its three buttons"
 
@@ -185,7 +218,7 @@ class Eye(Walk):
                 person.window(width, height)
                 person.settle()
                 name = f"{language} {theme} {width}×{height}: {what}"
-                self.expect(name, [bad for bad in person.read(script) if not (width in self.SIDEWAYS and bad.startswith("the page is "))], [])
+                self.expect(name, person.read(script), [])
                 self.expect(f"{name}, no word but words", person.read(f"eye.raw({json.dumps(home)})"), [])
                 self.expect(f"{name}, words told from their ground", person.read(f"eye.faint({json.dumps(home)})"), [])
                 self.shoot(person, what.split()[-1], language, theme, width, height)
@@ -276,5 +309,58 @@ class Hand(Walk):
         self.expect("Open WebUI has no ✕", person.read("eye.all('.consumer-block [data-t=\"consumer-delete\"]').length"), 0)
 
 
+class Viewer(Eye):
+    """The column before somebody who may only look: whole, and with nothing in it that the controller would refuse."""
+
+    SAYS = f"a viewer's column in {len(Eye.WINDOWS)} windows and {len(LANGUAGES)} languages: every press there asks nothing and sends nothing; an administrator's buttons come with a late answer"
+    ACTS = ("consumer-new-key", "consumer-rename", "consumer-delete", "consumer-give-key", "routing-entry-setup", "routing-entry-off", "client-add", "agent-remove", "agent-rename")
+
+    def run(self):
+        self.controller.said.update(Guest().said)
+        self.chrome.call("Browser.grantPermissions", {"origin": self.controller.url.rsplit("/", 1)[0], "permissions": ["clipboardReadWrite", "clipboardSanitizedWrite"]}, session=False)
+        person = Owner(self.chrome, self.controller)
+        for language in LANGUAGES:
+            person.window(1440, 900)
+            person.open(language)
+            self.expect(f"{language}: every client is there", sorted(person.read("eye.names()")), sorted(self.ORDER))
+            self.each(person, language, "the column of a viewer", "eye.column(0)", "#topologyClients")
+        person.window(1440, 900)
+        person.open("en")
+        self.pressed(person)
+        self.late(person)
+        return self.problems
+
+    def acts(self, person):
+        """Which of an administrator's buttons can be pressed."""
+        return person.read(f"{json.dumps(self.ACTS)}.filter((act) => eye.open().some((el) => el.dataset.t === act))")
+
+    def pressed(self, person):
+        self.expect("a viewer has no button of an administrator", self.acts(person), [])
+        met, before = [], len(self.controller.asked)
+        for at in range(person.read("eye.open().length")):
+            person.read(f"eye.open()[{at}].scrollIntoView({{ block: 'center' }})")
+            what, x, y = person.read(f"(() => {{ const el = eye.open()[{at}], r = eye.box(el); return [el.dataset.t || el.className, r.left + r.width / 2, r.top + r.height / 2]; }})()")
+            met.append(what)
+            for kind in ("mousePressed", "mouseReleased"):
+                self.chrome.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
+            person.settle()
+            self.expect(f"a press of «{what}» asks a viewer nothing", person.read("eye.asks()"), False)
+            if what == "routing-entry-copy":
+                person.wait("navigator.clipboard.readText().then((text) => text.length)")
+                self.expect("the entry's address goes to the clipboard", person.clip(), Clients.ADDRESS)
+            person.key("Escape", 27)
+        self.expect("there was what to press", [what for what in ("routing-entry-copy", "board-density", "consumer-howto") if what not in met], [])
+        self.expect("and nothing was sent", [path for _when, kind, path in self.controller.asked[before:] if kind == "POST"], [])
+
+    def late(self, person):
+        """Who looks is not known at first."""
+        self.controller.said.update(Guest(unsaid=1).said)
+        person.open("en")
+        self.expect("nobody known has no button of an administrator", self.acts(person), [])
+        person.wait("eye.open().some((el) => el.dataset.t === 'client-add')")
+        # Two stand only where there is something to do: the first key of Open WebUI is asked for in its opened «How to connect», and no entry is closed while Open WebUI is there.
+        self.expect("with the answer an administrator has them", self.acts(person), [act for act in self.ACTS if act not in ("consumer-give-key", "routing-entry-off")])
+
+
 if __name__ == "__main__":
-    sys.exit(main("clients in Chrome", {"eye": Eye, "hand": Hand}, lambda: PageController("board", {}, file="index.html")))
+    sys.exit(main("clients in Chrome", {"eye": Eye, "hand": Hand, "viewer": Viewer}, lambda: PageController("board", {}, file="index.html")))

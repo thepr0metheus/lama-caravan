@@ -1,4 +1,4 @@
-// The delegated pointer/click router for the whole board + drag state.
+// The delegated pointer/click router for the whole board, and the route whose details stand open.
 import { appConfirm } from "./dialogs.js";
 import {
   highlightTopologyCable,
@@ -13,15 +13,13 @@ import {
   openRouteActivityModal,
 } from "./charts.js";
 import {
+  addBoardProvider,
   cancelCloudAccountWindow,
   closeCloudProviderModal,
   cloudDeleteWords,
   copyCloudCabinetCode,
   deleteCloudAccount,
-  finishCloudAccountWindow,
-  POOL_STEPS,
   saveCloudAccount,
-  pickCloudProvider,
   signOutCloudCabinet,
   startCloudCabinetPair,
   startCloudOauthLogin,
@@ -33,22 +31,8 @@ import { openRequestHistory } from "./history.js";
 import { t } from "./i18n.js";
 import { closeConfirmModal } from "./llama-edit.js";
 import { setTopology, topology, ui } from "./state.js";
-import { drawRouteTokenHistory, loadRouteLatency, loadRouteModelCard, loadRouteTokenHistory,
-  proxyEffectiveWaitTimeout } from "./topology-activity.js";
-import {
-  _fmtSec,
-  _queuePctExampleText,
-  closePriorityModal,
-  closeQueuePriorityModal,
-  closeRawConfigViewer,
-  editTopologyClientAlias,
-  openQueuePriorityModal,
-  openRawConfigViewer,
-  savePriorityModal,
-  saveQueuePriorityModal,
-  topologyPriorityOrder,
-  topologyQueuePriorityEdits,
-} from "./topology-modals.js";
+import { drawRouteTokenHistory, loadRouteLatency, loadRouteModelCard, loadRouteTokenHistory } from "./topology-activity.js";
+import { editTopologyClientAlias } from "./topology-modals.js";
 import { bindIncidentsModal } from "./topology-nodes.js";
 import { renderTopology } from "./topology-render.js";
 import {
@@ -81,8 +65,6 @@ async function deleteClientRoute(routeId) {
 
 export let topologyRouteDetail = null;
 export function bindTopologyDragAndDrop() {
-  const logsButton = $("topologyLogsBtn");
-  // topologyLogsBtn removed — no longer used
   // "Add Cloud Provider" button is now rendered dynamically — handled via delegation below
   const historyBtn = $("topologyRequestHistoryBtn");
   if (historyBtn) historyBtn.addEventListener("click", () => openRequestHistory());
@@ -107,9 +89,6 @@ export function bindTopologyDragAndDrop() {
   });
   // Incidents modal
   bindIncidentsModal();
-  // The step window's controls live on a DELEGATED listener owned by pool-step-dialog.js, on
-  // the container that outlives every drawing: it draws itself anew without coming through here.
-  POOL_STEPS.bind($("topologyProxies"));
   // account modal
   // ×, Cancel and the backdrop take back an account this window made for a
   // sign-in that never finished (cloud.js, cancelCloudAccountWindow).
@@ -119,7 +98,7 @@ export function bindTopologyDragAndDrop() {
   document.querySelector("[data-topology-cloud-overlay]")?.addEventListener("click", (event) => {
     if (event.target?.dataset?.topologyCloudOverlay !== undefined) cancelAccountWindow();
   });
-  document.querySelector("[data-cloud-done]")?.addEventListener("click", () => finishCloudAccountWindow());
+  document.querySelector("[data-cloud-done]")?.addEventListener("click", closeCloudProviderModal);
   document.querySelector("[data-cloud-save]")?.addEventListener("click", () => {
     saveCloudAccount().catch((err) => toast(err.message));
   });
@@ -193,7 +172,7 @@ export function bindTopologyDragAndDrop() {
     if (event.target?.dataset?.cloudPickerOverlay !== undefined) closeCloudProviderModal();
   });
   document.querySelectorAll("[data-pick-type]").forEach((tile) => {
-    tile.addEventListener("click", () => { if (!tile.disabled) pickCloudProvider(tile.dataset.pickType); });
+    tile.addEventListener("click", () => { if (!tile.disabled) addBoardProvider(tile.dataset.pickType); });
   });
   document.querySelector("[data-cloud-picker-change]")?.addEventListener("click", () => {
     ui.topologyCloudPickerOpen = true;
@@ -259,234 +238,6 @@ export function bindTopologyDragAndDrop() {
     el.addEventListener("click", (e) => {
       e.stopPropagation();
       saveApiPrice(el.dataset.usApipriceSave);
-    });
-  });
-  // Queue & Priority unified modal
-  document.querySelectorAll("[data-topology-queue-priority-open]").forEach((element) => {
-    const open = () => openQueuePriorityModal(null);
-    element.addEventListener("click", open);
-    element.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); }
-    });
-  });
-  document.querySelector("[data-topology-queue-priority-close]")?.addEventListener("click", closeQueuePriorityModal);
-  document.querySelector("[data-topology-queue-priority-cancel]")?.addEventListener("click", closeQueuePriorityModal);
-  document.querySelector("[data-topology-queue-priority-overlay]")?.addEventListener("click", (event) => {
-    if (event.target?.dataset?.topologyQueuePriorityOverlay !== undefined) closeQueuePriorityModal();
-  });
-  document.querySelector("[data-topology-queue-priority-save]")?.addEventListener("click", () => {
-    saveQueuePriorityModal().catch((err) => toast(err.message));
-  });
-  // ── Raw config viewer ─────────────────────────────────────────────────────
-  document.querySelector("[data-topology-raw-config]")?.addEventListener("click", () => {
-    openRawConfigViewer().catch((err) => toast(err.message));
-  });
-  document.querySelector("[data-topology-raw-close]")?.addEventListener("click", closeRawConfigViewer);
-  document.querySelector("[data-topology-raw-overlay]")?.addEventListener("click", (event) => {
-    if (event.target?.dataset?.topologyRawOverlay !== undefined) closeRawConfigViewer();
-  });
-  // ── Priority modal handlers ──────────────────────────────────────────────
-  document.querySelector("[data-topology-priority-close]")?.addEventListener("click", closePriorityModal);
-  document.querySelector("[data-topology-priority-cancel]")?.addEventListener("click", closePriorityModal);
-  document.querySelector("[data-topology-priority-overlay]")?.addEventListener("click", (event) => {
-    if (event.target?.dataset?.topologyPriorityOverlay !== undefined) closePriorityModal();
-  });
-  document.querySelector("[data-topology-priority-save]")?.addEventListener("click", () => {
-    savePriorityModal().catch((err) => toast(err.message));
-  });
-  document.querySelectorAll("[data-priority-remove]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const id = button.dataset.priorityRemove;
-      const idx = topologyPriorityOrder.indexOf(id);
-      if (idx !== -1) {
-        topologyPriorityOrder.splice(idx, 1);
-        renderTopology();
-      }
-    });
-  });
-  // (expand/collapse removed — per-proxy sliders are always visible)
-  // ── Per-proxy drag handles ───────────────────────────────────────────────
-  (function attachQpProxyHandles() {
-    document.querySelectorAll("[data-qp-proxy-handle]").forEach((handle) => {
-      const routeId = String(handle.dataset.qpProxyHandle || "");
-      const pctKey = handle.dataset.qpPctKey;
-      const MIN = pctKey === "queueAbortPct" ? 1 : 0;
-      const proxy = (topology?.proxies || []).find((p) => String(p.id) === routeId);
-      const eff = proxy ? proxyEffectiveWaitTimeout(proxy) : 0;
-      const wt = eff > 0 ? eff : 3600;
-      const track = handle.closest("[data-qp-proxy-track]");
-
-      function updateHandleLive(pct) {
-        handle.style.left = pct + "%";
-        const timeEl = handle.querySelector(".qp-handle-time");
-        if (timeEl) timeEl.textContent = _fmtSec(Math.round(wt * pct / 100));
-        const fill = track?.querySelector("[data-qp-proxy-fill]");
-        if (fill && pctKey === "queueAbortPct") fill.style.width = pct + "%";
-      }
-      function applyPct(pct) {
-        if (!topologyQueuePriorityEdits.routes) topologyQueuePriorityEdits.routes = {};
-        if (!topologyQueuePriorityEdits.routes[routeId]) topologyQueuePriorityEdits.routes[routeId] = {};
-        topologyQueuePriorityEdits.routes[routeId][pctKey] = pct;
-        updateHandleLive(pct);
-      }
-      const onMove = (clientX) => {
-        if (!track) return;
-        const rect = track.getBoundingClientRect();
-        applyPct(Math.max(MIN, Math.min(100, Math.round((clientX - rect.left) / rect.width * 100))));
-      };
-      handle.addEventListener("mousedown", (e) => {
-        e.preventDefault();
-        const onMM = (e2) => onMove(e2.clientX);
-        const onMU = () => { document.removeEventListener("mousemove", onMM); document.removeEventListener("mouseup", onMU); };
-        document.addEventListener("mousemove", onMM);
-        document.addEventListener("mouseup", onMU);
-      });
-      handle.addEventListener("touchstart", (e) => {
-        e.preventDefault();
-        const onTM = (e2) => onMove(e2.touches[0].clientX);
-        const onTE = () => { document.removeEventListener("touchmove", onTM); document.removeEventListener("touchend", onTE); };
-        document.addEventListener("touchmove", onTM, { passive: false });
-        document.addEventListener("touchend", onTE);
-      }, { passive: false });
-      handle.addEventListener("keydown", (e) => {
-        const cur = topologyQueuePriorityEdits.routes?.[routeId]?.[pctKey]
-          ?? Math.round(parseFloat(handle.style.left || "0"));
-        if (e.key === "ArrowRight" || e.key === "ArrowUp") {
-          e.preventDefault(); applyPct(Math.min(100, cur + 1));
-        } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
-          e.preventDefault(); applyPct(Math.max(MIN, cur - 1));
-        }
-      });
-    });
-  })();
-  // ── Per-proxy reset ──────────────────────────────────────────────────────
-  document.querySelectorAll("[data-qp-proxy-reset]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const routeId = String(btn.dataset.qpProxyReset || "");
-      if (topologyQueuePriorityEdits.routes) {
-        topologyQueuePriorityEdits.routes[routeId] = {
-          cloudFallbackPct: null, priorityPreemptPct: null, queueAbortPct: null,
-        };
-      }
-      renderTopology();
-    });
-  });
-  // ── Queue policy modal: stickySlotSec number input ───────────────────────
-  document.querySelectorAll("[data-topology-qp-policy]").forEach((input) => {
-    const event = input.type === "checkbox" ? "change" : "input";
-    input.addEventListener(event, () => {
-      const key = input.dataset.topologyQpPolicy;
-      if (input.type === "checkbox") {
-        topologyQueuePriorityEdits[key] = input.checked;
-      } else {
-        const value = Number(input.value);
-        if (Number.isFinite(value)) topologyQueuePriorityEdits[key] = value;
-      }
-    });
-  });
-  // ── Drag handles for pct threshold sliders ───────────────────────────────
-  (function attachQpHandles() {
-    const track = document.querySelector("[data-qp-track]");
-    if (!track) return;
-    const fill = track.querySelector("[data-qp-fill]");
-    const exEl = document.querySelector("[data-qp-example]");
-    const policy = topology?.proxyPolicy || {};
-
-    function getPct(key) {
-      return topologyQueuePriorityEdits[key] ?? (policy[key] ?? { cloudFallbackPct: 20, priorityPreemptPct: 50, queueAbortPct: 85 }[key]);
-    }
-    function updateLive() {
-      const cPct = getPct("cloudFallbackPct");
-      const pPct = getPct("priorityPreemptPct");
-      const aPct = getPct("queueAbortPct");
-      if (fill) fill.style.width = Math.max(0, Math.min(100, aPct)) + "%";
-      const handles = track.querySelectorAll("[data-qp-handle]");
-      handles.forEach((h) => {
-        const key = h.dataset.qpHandle;
-        const val = getPct(key);
-        const clamped = Math.max(0, Math.min(100, val));
-        h.style.left = clamped + "%";
-        const pctEl = h.querySelector(".qp-handle-pct");
-        if (pctEl) pctEl.textContent = clamped + "%";
-      });
-      if (exEl) exEl.textContent = _queuePctExampleText(cPct, pPct, aPct);
-    }
-    track.querySelectorAll("[data-qp-handle]").forEach((handle) => {
-      const MIN = handle.dataset.qpHandle === "queueAbortPct" ? 1 : 0;
-      const onMove = (clientX) => {
-        const rect = track.getBoundingClientRect();
-        const pct = Math.max(MIN, Math.min(100, Math.round((clientX - rect.left) / rect.width * 100)));
-        topologyQueuePriorityEdits[handle.dataset.qpHandle] = pct;
-        updateLive();
-      };
-      handle.addEventListener("mousedown", (e) => {
-        e.preventDefault();
-        const onMM = (e2) => onMove(e2.clientX);
-        const onMU = () => { document.removeEventListener("mousemove", onMM); document.removeEventListener("mouseup", onMU); };
-        document.addEventListener("mousemove", onMM);
-        document.addEventListener("mouseup", onMU);
-      });
-      handle.addEventListener("touchstart", (e) => {
-        e.preventDefault();
-        const onTM = (e2) => onMove(e2.touches[0].clientX);
-        const onTE = () => { document.removeEventListener("touchmove", onTM); document.removeEventListener("touchend", onTE); };
-        document.addEventListener("touchmove", onTM, { passive: false });
-        document.addEventListener("touchend", onTE);
-      }, { passive: false });
-      handle.addEventListener("keydown", (e) => {
-        const key = handle.dataset.qpHandle;
-        const cur = getPct(key);
-        if (e.key === "ArrowRight" || e.key === "ArrowUp") {
-          e.preventDefault();
-          topologyQueuePriorityEdits[key] = Math.min(100, cur + 1);
-          updateLive();
-        } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
-          e.preventDefault();
-          topologyQueuePriorityEdits[key] = Math.max(MIN, cur - 1);
-          updateLive();
-        }
-      });
-    });
-  })();
-  document.querySelectorAll("[data-priority-row]").forEach((row) => {
-    row.addEventListener("dragstart", (event) => {
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", row.dataset.priorityRow);
-      row.classList.add("dragging");
-    });
-    row.addEventListener("dragend", () => {
-      row.classList.remove("dragging");
-      document.querySelectorAll(".topology-priority-row").forEach((other) => {
-        other.classList.remove("drop-above", "drop-below");
-      });
-    });
-    row.addEventListener("dragover", (event) => {
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "move";
-      const rect = row.getBoundingClientRect();
-      const dropBelow = (event.clientY - rect.top) > rect.height / 2;
-      row.classList.toggle("drop-above", !dropBelow);
-      row.classList.toggle("drop-below", dropBelow);
-    });
-    row.addEventListener("dragleave", () => {
-      row.classList.remove("drop-above", "drop-below");
-    });
-    row.addEventListener("drop", (event) => {
-      event.preventDefault();
-      const sourceId = event.dataTransfer.getData("text/plain");
-      const targetId = row.dataset.priorityRow;
-      if (!sourceId || sourceId === targetId) return;
-      const sourceIdx = topologyPriorityOrder.indexOf(sourceId);
-      if (sourceIdx === -1) return;
-      topologyPriorityOrder.splice(sourceIdx, 1);
-      const rect = row.getBoundingClientRect();
-      const dropBelow = (event.clientY - rect.top) > rect.height / 2;
-      const targetIdx = topologyPriorityOrder.indexOf(targetId);
-      const insertAt = targetIdx === -1
-        ? topologyPriorityOrder.length
-        : targetIdx + (dropBelow ? 1 : 0);
-      topologyPriorityOrder.splice(insertAt, 0, sourceId);
-      renderTopology();
     });
   });
   document.querySelector("[data-topology-route-detail-close]")?.addEventListener("click", () => {

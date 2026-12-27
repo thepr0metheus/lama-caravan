@@ -552,6 +552,43 @@ fn the_list_says_of_each_model_who_names_it_and_who_reads_it() {
     );
 }
 
+/// Issue #787: the question before a folder goes said «1 model file» of one that held dozens. Its row says how many files the deletion erases, in its folders
+/// too, hidden ones and the rest of a broken download among them. A folder that does not read to the end has no number, and that is not nought.
+#[test]
+fn the_row_of_a_folder_says_how_many_files_its_deletion_erases() {
+    use crate::models::walk::Met;
+    use std::os::unix::fs::PermissionsExt;
+    let (_folder, app) = controller("folder-files");
+    let (cache, checkpoint, empty) = ("whisper/models--x", "birch/maker/default", "whisper/models--y");
+    for file in ["blobs/one", "blobs/two.incomplete", "refs/main", ".no_exist/a/b"] {
+        put(&app, &format!("{cache}/{file}"), b"x");
+    }
+    for file in ["config.json", "model.safetensors", "sight/sight.onnx"] {
+        put(&app, &format!("{checkpoint}/{file}"), b"{}");
+    }
+    put(&app, "A/a.gguf", b"a");
+    std::fs::create_dir_all(app.models_dir().join(empty)).unwrap();
+    std::fs::create_dir_all(app.models_dir().join(cache).join("snapshots/1")).unwrap();
+    std::os::unix::fs::symlink("../../blobs/one", app.models_dir().join(cache).join("snapshots/1/model.bin")).unwrap();
+    let said = |path: &str| {
+        let listing = ModelGc::of(&app).list_unused();
+        let row = listing["files"].as_array().unwrap().iter().find(|row| row["path"] == path).cloned();
+        row.expect("a row of the list").get("files").cloned()
+    };
+    assert_eq!([said(cache), said(checkpoint), said(empty)], [Some(json!(4)), Some(json!(3)), Some(json!(0))]);
+    assert_eq!(said("A/a.gguf"), None, "negative: a file is itself");
+    let closed = app.models_dir().join(checkpoint).join("sight");
+    let may = |mode: u32| std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(mode)).unwrap();
+    may(0o000);
+    let (is_closed, unread) = (std::fs::read_dir(&closed).is_err(), said(checkpoint));
+    may(0o755);
+    assert!(!is_closed || unread.is_none(), "a folder in it is closed: {unread:?}");
+    let there = || Walker::files(&app.models_dir()).iter().filter(|(_, met)| *met == Met::File).count();
+    let before = there();
+    ModelGc::of(&app).delete(&json!({"files": [cache]})).unwrap();
+    assert_eq!(before - there(), 4, "as many as its row said, and the rest is there");
+}
+
 #[test]
 fn basalt_cleanup_respects_live_references_and_deletes_only_the_selected_pack() {
     let (_folder, app) = controller("basalt-cleanup");

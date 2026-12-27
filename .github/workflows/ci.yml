@@ -57,6 +57,8 @@ jobs:
           python3 scripts/check_ui_words.py
           python3 scripts/check_messages_i18n.py
           python3 scripts/check_i18n_calls.py
+          # The other way round: every word is said by somebody, and every window of the pages has a way in (issue #787).
+          python3 scripts/check_page_leftovers.py
           python3 scripts/check_cell_form_text.py
           python3 scripts/test_i18n_untranslated.py
 

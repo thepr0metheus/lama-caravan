@@ -51,6 +51,7 @@ const mkEl = (tag) => { const e = { tag, attrs: {}, listeners: {}, innerHTML: ""
   Object.defineProperty(e, "id", { get() { return this._id; }, set(v) { this._id = v; globalThis.__fields[v] = e; } }); globalThis.__created.push(e); return e; };
 document.createElement = mkEl; document.body = { appendChild() {} }; globalThis.location.origin = "http://ctl:7990";
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/history.js").href);
+const { BOARD_CLOCK } = await import(pathToFileURL(process.env.JS_ROOT + "/board-clock.js").href);
 const wrap = () => globalThis.__fields.historyTableWrap;
 const F = () => globalThis.__fields;
 const fire = (id, type) => (F()[id].listeners[type] || []).forEach((fn) => fn({ target: F()[id] }));
@@ -83,6 +84,11 @@ PINS = [
      '[true,true,true]', "выбор даты: опции с текущей отмеченной; пустой список дат ничего не трогает"),
     ("row_cells", '', 'await (async () => { await load([ROW()]); const h = wrap().innerHTML; return [h.includes("30s ago"), h.includes("<b>hotel</b><span class=\\"history-sub\\">10.0.0.7</span>"), h.includes(">gpt-5.6-terra-extended…<"), h.includes("history-tag-llama"), h.includes(">2.5s<"), h.includes(\'title="100p + 50c">150<\'), h.includes(">20.0<"), h.includes(\'history-status-ok">200<\'), h.includes("history-row-error")]; })()',
      '[true,true,true,true,true,true,true,true,false]', "строка: «N s ago», маршрут и адрес, модель обрезана на 24, тег llama, длительность, токены p+c, TPS, статус ok, без класса ошибки"),
+    ("row_age_by_the_caravans_clock", '',
+     'await (async () => { const ages = []; try { for (const off of [0, 3600, -3600]) { BOARD_CLOCK.hear(1700000100 + off); const at = (ago) => ROW({ time: 1700000100 + off - ago }, { startedAt: 1700000100 + off - ago });'
+     ' await load([at(30), at(600), at(7200), at(172800)]); ages.push([...wrap().innerHTML.matchAll(/(\\d+[smhd]) ago/g)].map((x) => x[1])); } } finally { BOARD_CLOCK.offset = 0; } return ages; })()',
+     json.dumps([["30s", "10m", "2h", "2d"]] * 3, separators=(",", ":")),
+     "how long ago a request came is counted by the caravan's clock (#787): the same words on a page whose own clock is right, an hour late or an hour fast, in every row"),
     ("row_client_labels_not_read", 'st.ui.latestSystemMonitor = { clientLabels: { "10.0.0.7": "lab-box" } };',
      'await (async () => { await load([ROW()]); const h = wrap().innerHTML; st.ui.latestSystemMonitor = null; return [h.includes("<b>hotel</b><span class=\\"history-sub\\">10.0.0.7</span>"), h.includes("lab-box")]; })()',
      '[true,false]', "negative: подписи клиентов монитора больше не читаются (ушли с его списком клиентов в 6.9) — в ячейке адрес как есть"),

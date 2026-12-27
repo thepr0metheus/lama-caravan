@@ -1,6 +1,7 @@
 import { CaravanIcon } from "./caravan-icons.js";
 // The folded line of a board card, the slot that holds the line and the card,
 // and the window a cell's card opens in.
+import { BOARD_CLOCK } from "./board-clock.js";
 import { CardFold } from "./card-fold.js";
 import { lang, t } from "./i18n.js";
 import { Counting, Dating } from "./i18n-data.js";
@@ -178,7 +179,7 @@ export class AgentRow {
   // The dot before an agent's name says whether a request came through its ports: lit, with
   // the time of the last one; hollow while none has. It was lit for every agent, and a client
   // made by hand a minute ago looked as alive as one that served all day (2026-10-08).
-  static dot(seen, cls = "ar-dot", now = Date.now()) {
+  static dot(seen, cls = "ar-dot", now = BOARD_CLOCK.now() * 1000) {
     const sec = Number(seen) || 0;
     if (!sec) return `<span class="${cls} unseen" title="${escapeHtml(t("agentDotUnseen"))}"></span>`;
     const when = new Date(sec * 1000);

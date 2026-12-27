@@ -40,6 +40,7 @@ import { pathToFileURL } from "node:url";
 const root = process.env.JS_ROOT;
 const { CellRow, AgentRow, FoldSlot, CellEye, CellFilter, EngineStrip, ShelfLine, CellContext } = await import(pathToFileURL(root + "/card-rows.js").href);
 const en = (await import(pathToFileURL(root + "/i18n/en.js").href)).default;
+const { BOARD_CLOCK } = await import(pathToFileURL(root + "/board-clock.js").href);
 // A cell is known by its id (2026-11-08): the line's hook and its address in the DOM are the id, and it names no port.
 const A = '<span class="topology-handle server-input" data-topology-llama-input="1" data-cell-id="c3f9a02b1"></span>';
 const L = 'data-node-cell-launch="controller" data-cell-id="c3f9a02b1" data-node-cell-runner="llama-server"';
@@ -165,6 +166,9 @@ const agent = {
       today: AgentRow.dot(today, "ar-dot", NOW) === `<span class="ar-dot" title="${en.agentDotSeen.replace("{time}", time)}"></span>`,
       earlier: AgentRow.dot(earlier, "topology-port-dot", NOW) === `<span class="topology-port-dot" title="${en.agentDotSeen.replace("{time}", day)}"></span>`,
       junk: [AgentRow.dot(undefined), AgentRow.dot("x")].every((h) => h.includes("unseen")),
+      // "Today" is the caravan's today (issue #787): the page's own calendar is months away from the one it heard.
+      heard: (() => { try { return [NOW, NOW + 3 * 86400e3].map((at) => { BOARD_CLOCK.hear(at / 1000); const said = AgentRow.dot(today); return said.includes(time) ? "time" : said.includes(new Date(today * 1000).toLocaleDateString([], { day: "numeric", month: "short" })) ? "day" : said; }); }
+                      finally { BOARD_CLOCK.offset = 0; } })(),
       line: [hotel.includes('class="ar-dot unseen"'), new AgentRow({ key: "k", name: "n", seen: today, routes: [] }).html().includes('class="ar-dot" title=')],
     };
   })(),
@@ -410,6 +414,7 @@ check(dt["unseen"] and dt["line"][0],
 check(dt["today"] and dt["earlier"] and dt["line"][1],
       "был запрос — точка горит, подсказка с временем сегодняшнего или днём прежнего; тот же рисунок у полной карточки (класс topology-port-dot)")
 check(dt["junk"], "negative: нет времени или мусор — пустое кольцо, а не горящая точка")
+check(dt["heard"] == ["time", "day"], f"«сегодня» считается по часам Каравана, а не страницы (#787): тот же запрос — время, а через три дня — день, хотя у браузера другой месяц; пришло {dt['heard']}")
 
 print("обёртка (FoldSlot):")
 check(s["line"].startswith('<div class="fold-slot cells-fold" data-fold-key="controller:22002" data-fold-lane="cells" data-fold-mode="line">'),

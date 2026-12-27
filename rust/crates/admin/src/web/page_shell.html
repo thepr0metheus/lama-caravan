@@ -50,12 +50,12 @@
 (function () {
   var LANGS = [["en","English"],["zh","中文"],["es","Español"],["de","Deutsch"],["ru","Русский"],["ar","العربية"]];
   var M = {
-    en:{langLabel:"Interface language",sub:"Sign in to the fleet controller",subSetup:"Create the first account",user:"Username",pass:"Password",signin:"Sign in",passNew:"Password (min 8 chars)",passRepeat:"Repeat password",create:"Create account & enable sign-in",setupNote:"No account exists yet. Until you create one, this controller answers nothing but this page. There is no default admin/admin on purpose.",mismatch:"passwords do not match",failed:"login failed",badCredentials:"Invalid username or password",tooManyAttempts:"Too many attempts — try again in a minute"},
-    ru:{langLabel:"Язык интерфейса",sub:"Вход в контроллер флота",subSetup:"Создайте первую учётную запись",user:"Логин",pass:"Пароль",signin:"Войти",passNew:"Пароль (мин. 8 символов)",passRepeat:"Повторите пароль",create:"Создать аккаунт и включить вход",setupNote:"Учётных записей ещё нет. Пока вы не создадите первую, контроллер отвечает только этой страницей. Учётной записи admin/admin по умолчанию нет намеренно.",mismatch:"пароли не совпадают",failed:"вход не выполнен",badCredentials:"Неверное имя пользователя или пароль",tooManyAttempts:"Слишком много попыток — повторите через минуту"},
-    zh:{langLabel:"界面语言",sub:"登录车队控制器",subSetup:"创建第一个账户",user:"用户名",pass:"密码",signin:"登录",passNew:"密码（至少 8 个字符）",passRepeat:"重复密码",create:"创建账户并启用登录",setupNote:"目前还没有任何账户。在你创建账户之前，此控制器只会返回这个页面，不响应其他任何请求。有意不设默认 admin/admin。",mismatch:"两次密码不一致",failed:"登录失败",badCredentials:"用户名或密码错误",tooManyAttempts:"尝试次数过多，请在一分钟后重试"},
-    es:{langLabel:"Idioma de la interfaz",sub:"Inicia sesión en el controlador de la flota",subSetup:"Crea la primera cuenta",user:"Usuario",pass:"Contraseña",signin:"Entrar",passNew:"Contraseña (mín. 8 caracteres)",passRepeat:"Repite la contraseña",create:"Crear cuenta y activar el acceso",setupNote:"Aún no existe ninguna cuenta. Hasta que crees una, este controlador solo responde con esta página. No existe admin/admin por defecto, a propósito.",mismatch:"las contraseñas no coinciden",failed:"no se pudo iniciar sesión",badCredentials:"Usuario o contraseña incorrectos",tooManyAttempts:"Demasiados intentos: vuelve a intentarlo en un minuto"},
-    ar:{langLabel:"لغة الواجهة",sub:"تسجيل الدخول إلى وحدة التحكم بالأسطول",subSetup:"إنشاء الحساب الأول",user:"اسم المستخدم",pass:"كلمة المرور",signin:"تسجيل الدخول",passNew:"كلمة المرور (8 أحرف على الأقل)",passRepeat:"أعد كلمة المرور",create:"إنشاء حساب وتفعيل الدخول",setupNote:"لا يوجد أي حساب بعد. إلى أن تنشئ حساباً، لا تردّ وحدة التحكم هذه إلا بهذه الصفحة. لا يوجد admin/admin افتراضي عمداً.",mismatch:"كلمتا المرور غير متطابقتين",failed:"فشل تسجيل الدخول",badCredentials:"اسم المستخدم أو كلمة المرور غير صحيحة",tooManyAttempts:"محاولات كثيرة جدًا — حاول مرة أخرى بعد دقيقة"},
-    de:{langLabel:"Anzeigesprache",sub:"Anmeldung am Flotten-Controller",subSetup:"Erstes Konto erstellen",user:"Benutzername",pass:"Passwort",signin:"Anmelden",passNew:"Passwort (mind. 8 Zeichen)",passRepeat:"Passwort wiederholen",create:"Konto erstellen & Anmeldung aktivieren",setupNote:"Es gibt noch kein Konto. Solange noch keines erstellt wurde, antwortet dieser Controller nur mit dieser Seite. Ein Standard-admin/admin gibt es absichtlich nicht.",mismatch:"Passwörter stimmen nicht überein",failed:"Anmeldung fehlgeschlagen",badCredentials:"Benutzername oder Passwort ist falsch",tooManyAttempts:"Zu viele Versuche – bitte in einer Minute erneut versuchen"},
+    en:{langLabel:"Interface language",sub:"Sign in to the fleet controller",subSetup:"Create the first account",user:"Username",pass:"Password",signin:"Sign in",passNew:"Password (min 8 chars)",passRepeat:"Repeat password",create:"Create account & enable sign-in",setupNote:"No account exists yet. Until you create one, this controller answers nothing but this page. There is no default admin/admin on purpose.",mismatch:"passwords do not match",failed:"login failed",badCredentials:"Invalid username or password",tooManyAttempts:"Too many attempts — try again in a minute",caravanSilent:"The caravan did not answer",caravanCut:"The answer broke off"},
+    ru:{langLabel:"Язык интерфейса",sub:"Вход в контроллер флота",subSetup:"Создайте первую учётную запись",user:"Логин",pass:"Пароль",signin:"Войти",passNew:"Пароль (мин. 8 символов)",passRepeat:"Повторите пароль",create:"Создать аккаунт и включить вход",setupNote:"Учётных записей ещё нет. Пока вы не создадите первую, контроллер отвечает только этой страницей. Учётной записи admin/admin по умолчанию нет намеренно.",mismatch:"пароли не совпадают",failed:"вход не выполнен",badCredentials:"Неверное имя пользователя или пароль",tooManyAttempts:"Слишком много попыток — повторите через минуту",caravanSilent:"Караван не ответил",caravanCut:"Ответ оборвался"},
+    zh:{langLabel:"界面语言",sub:"登录车队控制器",subSetup:"创建第一个账户",user:"用户名",pass:"密码",signin:"登录",passNew:"密码（至少 8 个字符）",passRepeat:"重复密码",create:"创建账户并启用登录",setupNote:"目前还没有任何账户。在你创建账户之前，此控制器只会返回这个页面，不响应其他任何请求。有意不设默认 admin/admin。",mismatch:"两次密码不一致",failed:"登录失败",badCredentials:"用户名或密码错误",tooManyAttempts:"尝试次数过多，请在一分钟后重试",caravanSilent:"Caravan 没有响应",caravanCut:"响应中断了"},
+    es:{langLabel:"Idioma de la interfaz",sub:"Inicia sesión en el controlador de la flota",subSetup:"Crea la primera cuenta",user:"Usuario",pass:"Contraseña",signin:"Entrar",passNew:"Contraseña (mín. 8 caracteres)",passRepeat:"Repite la contraseña",create:"Crear cuenta y activar el acceso",setupNote:"Aún no existe ninguna cuenta. Hasta que crees una, este controlador solo responde con esta página. No existe admin/admin por defecto, a propósito.",mismatch:"las contraseñas no coinciden",failed:"no se pudo iniciar sesión",badCredentials:"Usuario o contraseña incorrectos",tooManyAttempts:"Demasiados intentos: vuelve a intentarlo en un minuto",caravanSilent:"La caravana no respondió",caravanCut:"La respuesta se cortó"},
+    ar:{langLabel:"لغة الواجهة",sub:"تسجيل الدخول إلى وحدة التحكم بالأسطول",subSetup:"إنشاء الحساب الأول",user:"اسم المستخدم",pass:"كلمة المرور",signin:"تسجيل الدخول",passNew:"كلمة المرور (8 أحرف على الأقل)",passRepeat:"أعد كلمة المرور",create:"إنشاء حساب وتفعيل الدخول",setupNote:"لا يوجد أي حساب بعد. إلى أن تنشئ حساباً، لا تردّ وحدة التحكم هذه إلا بهذه الصفحة. لا يوجد admin/admin افتراضي عمداً.",mismatch:"كلمتا المرور غير متطابقتين",failed:"فشل تسجيل الدخول",badCredentials:"اسم المستخدم أو كلمة المرور غير صحيحة",tooManyAttempts:"محاولات كثيرة جدًا — حاول مرة أخرى بعد دقيقة",caravanSilent:"لم يُجب Caravan",caravanCut:"انقطع الرد"},
+    de:{langLabel:"Anzeigesprache",sub:"Anmeldung am Flotten-Controller",subSetup:"Erstes Konto erstellen",user:"Benutzername",pass:"Passwort",signin:"Anmelden",passNew:"Passwort (mind. 8 Zeichen)",passRepeat:"Passwort wiederholen",create:"Konto erstellen & Anmeldung aktivieren",setupNote:"Es gibt noch kein Konto. Solange noch keines erstellt wurde, antwortet dieser Controller nur mit dieser Seite. Ein Standard-admin/admin gibt es absichtlich nicht.",mismatch:"Passwörter stimmen nicht überein",failed:"Anmeldung fehlgeschlagen",badCredentials:"Benutzername oder Passwort ist falsch",tooManyAttempts:"Zu viele Versuche – bitte in einer Minute erneut versuchen",caravanSilent:"Die Karawane hat nicht geantwortet",caravanCut:"Die Antwort ist abgebrochen"},
   };
   var sel = document.getElementById("lang");
   LANGS.forEach(function (l) {
@@ -83,6 +83,23 @@
   });
   apply();
 
+  // One request of a form; its answer goes to `then`. Where nothing of the caravan's came back, `line` says so in the words every page has for it
+  // (static/js/utils.js, NoAnswer): the browser's are English, and stay in its log (issue #787).
+  function ask(path, body, line, then) {
+    var status = 0, cut = false;
+    fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
+      status = r.status;
+      cut = true;
+      return r.text().then(function (text) {
+        cut = text ? /^\s*[[{]/.test(text) : r.ok;
+        return { ok: r.ok, status: status, j: JSON.parse(text) };
+      });
+    }).then(then, function (err) {
+      console.error(err);
+      line.textContent = cut ? T("caravanCut") : T("caravanSilent") + (status >= 400 ? " (" + status + ")" : "");
+    });
+  }
+
   // Which form this page carries is decided by the server, so exactly one of
   // the two handlers below has something to bind to. Both are guarded.
   var loginForm = document.getElementById("loginForm");
@@ -90,12 +107,8 @@
     ev.preventDefault();
     var e = document.getElementById("e");
     e.textContent = "";
-    fetch("/api/auth/login", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: document.getElementById("u").value.trim(),
-                             password: document.getElementById("p").value })
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j, status: r.status }; }); })
-      .then(function (res) {
+    ask("/api/auth/login", { username: document.getElementById("u").value.trim(), password: document.getElementById("p").value }, e,
+      function (res) {
         if (res.ok && res.j.ok) { window.location = "/board"; return; }
         // Translate by STATUS, not by echoing the server's sentence. The
         // endpoint answers in English only, so printing res.j.error meant a
@@ -106,7 +119,7 @@
         e.textContent = res.status === 401 ? T("badCredentials")
                       : res.status === 429 ? T("tooManyAttempts")
                       : (res.j.error || T("failed"));
-      }).catch(function (err) { e.textContent = String(err); });
+      });
   });
 
   var setupForm = document.getElementById("setupForm");
@@ -116,17 +129,14 @@
     se.textContent = "";
     var p1 = document.getElementById("sp").value, p2 = document.getElementById("sp2").value;
     if (p1 !== p2) { se.textContent = T("mismatch"); return; }
-    fetch("/api/auth/setup", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: document.getElementById("su").value.trim(), password: p1 })
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-      .then(function (res) {
+    ask("/api/auth/setup", { username: document.getElementById("su").value.trim(), password: p1 }, se,
+      function (res) {
         // Straight to the board: the account is made and its session set. The
         // fleet token is the scouts' business — adding a scout from the board
         // hands it over — so it waits in System → Scouts, not on this page.
         if (res.ok && res.j.ok) { window.location = "/board"; }
         else { se.textContent = res.j.error || T("failed"); }
-      }).catch(function (err) { se.textContent = String(err); });
+      });
   });
 })();
 </script>

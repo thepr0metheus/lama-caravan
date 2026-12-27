@@ -118,6 +118,8 @@ export class El extends Placed {
   get tagName() { return this.nodeName; }
   get ownerDocument() { return this.doc; }
   get classes() { return String(this.attrs.class || "").split(/\s+/).filter(Boolean); }
+  get className() { return String(this.attrs.class || ""); }
+  set className(words) { this.setAttribute("class", words); }
   /** The classes as the code changes them in place: one it does not have is written, one it has goes. */
   get classList() {
     const has = (name) => this.classes.includes(name), write = (names) => this.setAttribute("class", names.join(" "));
@@ -208,7 +210,7 @@ export class El extends Placed {
   /** The keyboard comes here, and the page hears whom it left and where it is, as in the browser. What is put away cannot take it, nor can a text that fits its place. */
   focus() {
     const left = this.doc.activeElement;
-    if (this.disabled || left === this || this.closest("[hidden]") || (["p", "code"].includes(this.tag) && this.scrollHeight <= this.clientHeight)) return;
+    if (this.disabled || left === this || this.closest("[hidden]") || (["p", "code", "div"].includes(this.tag) && this.scrollHeight <= this.clientHeight)) return;
     this.doc.holds = this;
     if (left !== this.doc.body) this.doc.fire("focusout", { target: left, relatedTarget: this });
     this.doc.fire("focusin", { target: this, relatedTarget: left });
@@ -218,8 +220,8 @@ export class El extends Placed {
   /** A window over the page hears its own events by itself (`Page.fire`). `more`: before the others that hear the same element, as a browser tells them. */
   addEventListener(type, heard, more = false) { const into = more ? "before" : "heard"; (this[into] ??= new Map()).set(type, [...(this[into].get(type) || []), heard]); }
   removeEventListener(type, heard, more = false) { const from = this[more ? "before" : "heard"]; from?.set(type, (from.get(type) || []).filter((one) => one !== heard)); }
-  /** A window over the page gives the keyboard back, when it closes, to what had it at the opening — as the browser does. */
-  showModal() { this.open = true; this.left = this.doc.activeElement; }
+  /** A window over the page takes the keyboard, as in the browser: its first control that can be pressed has it. When it closes it gives it back to what had it at the opening. */
+  showModal() { this.open = true; this.left = this.doc.activeElement; [...this.querySelectorAll("button, input, select, textarea")].find((el) => !el.disabled && !el.closest("[hidden]"))?.focus(); }
   close() {
     if (!this.open) return;
     this.open = false;
@@ -267,6 +269,10 @@ export class Page {
     const kind = more === true || more?.capture ? `${type}, before the elements` : type;
     this.listeners.set(kind, [...(this.listeners.get(kind) || []), heard]);
   }
+  removeEventListener(type, heard, more = false) {
+    const kind = more === true || more?.capture ? `${type}, before the elements` : type;
+    this.listeners.set(kind, (this.listeners.get(kind) || []).filter((one) => one !== heard));
+  }
   /** An event as the page hears it, after the elements it stands in: what each listener of its kind answered. One an element keeps to itself (`stopPropagation`) goes
    *  no higher, and the page hears nothing of an element that stands on it no more. */
   fire(type, event = {}) { return this.told(type, event).answers; }
@@ -282,12 +288,15 @@ export class Page {
   }
   press(selector) { return this.fire("click", { target: this.hit(selector) }); }
   /** A key under the person's hand, as a browser answers it: the page hears it first, and what the page lets through does its own work — Enter presses the button that
-   *  has the keyboard, Tab carries the keyboard to the next stop of the page and round. `repeat`: the key is held down, and this is not its first press. */
+   *  has the keyboard, Escape shuts the `<dialog>` on top, Tab carries the keyboard to the next stop of the page and round. `repeat`: the key is held down, and this is not
+   *  its first press. */
   key(key, { repeat = false, shiftKey = false } = {}) {
     const target = this.activeElement;
     this.keys = true;
     if (this.told("keydown", { target, key, code: key, repeat, shiftKey }).prevented) return;
     if (key === "Enter" && target.tag === "button") this.fire("click", { target });
+    const over = key === "Escape" && this.querySelectorAll("dialog").filter((one) => one.open).at(-1);
+    if (over && !this.told("cancel", { target: over }).prevented) over.close();
     if (key !== "Tab") return;
     const stops = this.querySelectorAll("button, input, select, textarea").filter((el) => !el.disabled && !el.closest("[hidden]")), step = shiftKey ? -1 : 1, at = stops.indexOf(target);
     stops.at(at < 0 ? Math.min(step, 0) : (at + step) % stops.length)?.focus();

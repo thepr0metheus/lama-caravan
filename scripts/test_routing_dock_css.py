@@ -38,6 +38,8 @@ window's edge, and nothing scrolled to it — on a phone, and with the limits na
 And a window with no room for one column of details beside the name, a phone, in which they still stand beside it (issue #772): the limits of an
 account stood in 17 to 37px, their words cut. There the details stand under the name, over the whole width, and the strip scrolls.
 
+And the three documents that tell of the strip (issue #787): none says that it hides, and each says what it shows with nothing pointed at.
+
 Run: python3 scripts/test_routing_dock_css.py
 """
 import re
@@ -375,6 +377,34 @@ def test_phone():
           "where a column has no room beside the name cannot be measured"], "ширина имени не в px — сказано, а не угадано")
 
 
+class DockDocs:
+    """What the documents tell of the strip: it stands under the columns all the time, and with nothing pointed at it has words of its own (issue #787: the README and
+    docs/operations.md went on telling of a strip that hides, six weeks after it stopped hiding)."""
+
+    TOLD = ("README.md", "docs/operations.md", "docs/pools.md")
+    EMPTY = re.compile(r"with nothing pointed at\b[^.]*\bwhat to do and what the marks of the page mean", re.I)
+
+    @classmethod
+    def problems(cls, text):
+        sentences = re.split(r"(?<=[.!?])\s+", " ".join(text.split()))
+        hides = [s for s in sentences if re.search(r"\b(strip|panel)\b", s) and re.search(r"\bpinned\b", s) and re.search(r"\bhid(den|es?)\b", s)]
+        bad = [f"the strip is said to hide: «{one}»" for one in hides]
+        return bad if any(map(cls.EMPTY.search, sentences)) else [*bad, "nothing says what the strip shows with nothing pointed at"]
+
+
+def test_the_documents():
+    print("документы о полосе:")
+    said = "And a strip under them says the details of the card\nthe pointer is on or a click pinned; with nothing pointed at it says what to do and what\nthe marks of the page mean. The next one."
+    check(DockDocs.problems(said) == [], "полоса есть всегда, и сказано, что она показывает без карточки — без замечаний, и через перенос строки")
+    old = "And a strip under them says the details of the card the pointer is on or a click pinned (hidden\nwhile there is none). The next one."
+    check(DockDocs.problems(old) == ["the strip is said to hide: «And a strip under them says the details of the card the pointer is on or a click pinned (hidden while there is none).»",
+                                     "nothing says what the strip shows with nothing pointed at"], "negative: «hidden while there is none» — названо")
+    check(DockDocs.problems("A window is hidden. A strip says a card that is pinned.") == ["nothing says what the strip shows with nothing pointed at"], "negative: чужое «hidden» — не про полосу, а о пустой полосе ни слова")
+    for path in DockDocs.TOLD:
+        bad = DockDocs.problems((ROOT / path).read_text(encoding="utf-8"))
+        check(bad == [], f"{path}: полоса видна всегда" + (f" — {'; '.join(bad)}" if bad else ""))
+
+
 def test_the_board():
     print("доска (static/css/pool-board.css):")
     css = CSS.read_text(encoding="utf-8")
@@ -394,7 +424,7 @@ def test_the_board():
     check(phone == [], "подробности стоят под именем там, где рядом с ним нет места ни одной их колонке" + (f" — {'; '.join(phone)}" if phone else ""))
 
 
-for fn in (test_the_rule, test_flush, test_route, test_fit, test_columns, test_narrow, test_phone, test_the_board):
+for fn in (test_the_rule, test_flush, test_route, test_fit, test_columns, test_narrow, test_phone, test_the_board, test_the_documents):
     fn()
 
 print()

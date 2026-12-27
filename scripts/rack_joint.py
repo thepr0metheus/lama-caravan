@@ -99,8 +99,8 @@ class RackJoint(RackTransfer):
             assert ("не поддерживает" in words) == (case=="old"), words
             if case=="denied":
                 assert "Fresh refusal" in words
-            if case=="failed-read":
-                assert "unreachable" in words
+            if case=="failed-read":   # the browser's own word stays in the log (issue #787)
+                assert "Караван не ответил" in words and "unreachable" not in words, words
 
     def automatic(self, case):
         c = self.c

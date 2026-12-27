@@ -57,9 +57,14 @@ export async function signedOutForSure() {
 }
 
 // The words for a refusal that a change on any page may meet, in the reader's language. i18n.js, which has the words, gives this function as it
-// loads: this module knows no language. Most pages show an error by its message, so the words go in where the message is made.
+// loads: this module knows no language. Most pages show an error by its message, so the words go in where the message is made. A page with a dictionary of
+// its own puts it before the shared one (hf-page.js): what stood here till then comes back to it.
 let wordsOfRefusal = null;
-export function sayRefusals(words) { wordsOfRefusal = words; }
+export function sayRefusals(words) {
+  const before = wordsOfRefusal;
+  wordsOfRefusal = words;
+  return before;
+}
 
 /** The sentence of a refused `answer`: the page's own words, or else the controller's English one. */
 export function refusalSaid(answer) { return (answer?.key && wordsOfRefusal?.(answer)) || answer?.error; }
@@ -73,10 +78,55 @@ export class ApiRefusal extends Error {
   }
 }
 
+/** Nothing of the caravan's came back to a request: nobody answered in the time the page gave it, a gateway put a page of its own in the answer's place, or
+ *  the answer broke off on its way (`cut`). It is said in the reader's language, as a refusal is: the browser's words for it are English, and every page
+ *  printed them (issue #787). They stay in `cause`. `data` is null: a refusal has the caravan's answer there, a fault of the page has none at all. */
+export class NoAnswer extends Error {
+  constructor({ cut = false, status, cause }) {
+    const words = refusalSaid(cut ? { key: "caravanCut", error: "The answer broke off" } : { key: "caravanSilent", error: "The caravan did not answer" });
+    super(!cut && status >= 400 ? `${words} (${status})` : words, { cause });
+    this.data = null;
+    if (status) this.status = status;
+  }
+
+  /** What is thrown on where a request, or the reading of its `response`, threw `thrown`. A request the page gave up by itself ends with the page's own
+   *  reason, whole. A time limit is none: the caravan did not answer within it. */
+  static of(thrown, signal, response) {
+    const late = thrown?.name === "TimeoutError";
+    return signal?.aborted && !late ? thrown : new NoAnswer({ cut: !!response && !late, status: response?.status, cause: thrown });
+  }
+
+  /** Of a `response` whose `text` is no JSON: one that began as the caravan's own broke off, any other is a gateway's. The NAS's proxy gave up on a cell's
+   *  answer that took 71 s (2026-11-03), and its HTML read as JSON said "Unexpected token '<'" in the cell's talk window. */
+  static page(text, { status, statusText, ok }) {
+    const cut = text ? /^\s*[[{]/.test(text) : ok, said = [status, statusText].filter(Boolean).join(" ");
+    return new NoAnswer({ cut, status, cause: new Error(cut ? `${said}: the answer ends after ${text.length} characters`
+      : `${said}: not the caravan's answer — a gateway between this page and the controller answered instead, maybe because it stopped waiting`) });
+  }
+}
+
+/** One request and the caravan's answer to it, a refusal among them, as they came: `{ response, data }`. No answer is thrown (NoAnswer). */
+export async function asked(path, options = {}) {
+  let response, text;
+  try {
+    response = await fetch(path, options);
+    // 304: what the caller holds under the tag it asked with (`If-None-Match`) is what there is — no body, nothing new: null.
+    // Only a caller that sends a tag gets one (the board's read of its picture, issue #85).
+    if (response.status === 304) return { response, data: null };
+    text = await response.text();
+  } catch (thrown) {
+    throw NoAnswer.of(thrown, options.signal, response);
+  }
+  try {
+    return { response, data: JSON.parse(text) };
+  } catch {
+    throw NoAnswer.page(text, response);
+  }
+}
+
 /** The answer of a request a page makes past `api()`: a refusal comes with its sentence said the same way. */
-export async function answerSaid(response) {
-  const answer = await response.json();
-  return response.ok ? answer : { ...answer, error: refusalSaid(answer) };
+export function answerSaid({ response, data }) {
+  return response.ok ? data : { ...data, error: refusalSaid(data) };
 }
 
 /** The `answer` of a controller that made the change. One that refused it, which answerSaid gives as an answer too, is an error with its sentence, `refused`. */
@@ -95,28 +145,8 @@ export async function api(path, options = {}) {
   const body = options.body;
   const encoded = (body === undefined || body === null || _isWireBody(body))
     ? options : { ...options, body: JSON.stringify(body) };
-  // Nobody of the caravan answered — no connection, a reading given up, a gateway's own page below: `data` is null. A fault of the page has no `data` at all.
-  const response = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
-    ...encoded,
-  }).catch((err) => { err.data = null; throw err; });
-  // 304: what the caller holds under the tag it asked with (`If-None-Match`) is what there is — no body, nothing new: null.
-  // Only a caller that sends a tag gets one (the board's read of its picture, issue #85).
-  if (response.status === 304) return null;
-  const text = await response.text();
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    // Not the caravan's answer: a gateway between the page and the controller gave its own page. The NAS's proxy gave up on a cell's
-    // answer that took 71 s (2026-11-03), and its HTML read as JSON said "Unexpected token '<'" in the cell's talk window.
-    const status = [response.status, response.statusText].filter(Boolean).join(" ");
-    const err = new Error(`${status}: not the caravan's answer — a gateway between this page and the controller answered instead, maybe because it stopped waiting`);
-    err.status = response.status;
-    err.data = null;
-    throw err;
-  }
-  if (!response.ok) {
+  const { response, data } = await asked(path, { headers: { "Content-Type": "application/json" }, ...encoded });
+  if (!response.ok && response.status !== 304) {
     // Session expired / auth just enabled: hand the user to the login page
     // (auth endpoints handle their own errors inline).
     if (response.status === 401 && !path.startsWith("/api/auth/")
@@ -147,7 +177,7 @@ export function isUnread(answer) { return ["settingsUnread", "settingsGone"].inc
  *  settings are a 409 as well and say nothing of the data: a page that answers a conflict in words of its own asks this, never the status alone. */
 export function isConflict(err) { return err?.status === 409 && !isUnread(err.data); }
 
-// Whether nothing of the caravan's came back: the connection ended, or a gateway answered instead (`api` above). What was asked may be done, or still go on.
+// Whether nothing of the caravan's came back: the connection ended, or a gateway answered instead (NoAnswer). What was asked may be done, or still go on.
 export function isUnanswered(err) {
   return !!err && !err.data;
 }

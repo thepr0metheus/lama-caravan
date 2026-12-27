@@ -710,7 +710,8 @@
 /* The strip's model: the account's two bars with the model's levels, the legend of the handles under them; or a cell's state. */
 .pb-dock-body > .pb-dock-levels { min-width: 0; break-inside: auto; }
 .pb-dock-levels .sub-usage-panel { margin: 0; padding: 0; border: 0; background: none; }
-.pb-dock-levels .sub-usage-row { margin: 2px 0; break-inside: avoid; }
+.pb-dock-levels .sub-usage-row { margin: 2px 0; }
+.pb-dock-levels :is(.sub-usage-row, .sub-usage-legend) { break-inside: avoid; }
 .pb-dock-note { margin: 0; color: var(--muted); font-size: 11.5px; }
 /* What a key's model does (1.3.631): the field in its strip, and on its card the marks — or a quiet "?" while nobody said it. */
 .pb-dock-work { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; color: var(--muted); font-size: 11.5px; break-inside: avoid; }

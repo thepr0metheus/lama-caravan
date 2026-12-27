@@ -96,13 +96,15 @@ export class RackDisk {
     this.blocks.push({tone, value: bytes / 2 ** 30, kind:"copy", name, title:full + " · " + RackFace.amount(bytes)});
   }
 
+  /** The colours of the bar and what is free on the disk. Nothing for a disk nobody measured: its lane has no bar, and the warning there says
+   *  why (#787). */
   legend() {
+    if (!Number.isFinite(this.free)) return "";
     const keys = this.blocks.filter(block => ["current","models","cache"].includes(block.tone)).map(block => {
       const amount = block.tone === "models" ? " · " + RackFace.amount(block.value * 2 ** 30, false) : "";
       return `<span data-disk-tone="${block.tone}">${esc(block.name + amount)}</span>`;
     });
-    const free = Number.isFinite(this.free) ? RackFace.amount(this.free) : "—";
-    return `<div class="rack-disk-key"><b>${esc(t("rackFree"))} · ${esc(free)}</b>${keys.join("")}</div>`;
+    return `<div class="rack-disk-key"><b>${esc(t("rackFree"))} · ${esc(RackFace.amount(this.free))}</b>${keys.join("")}</div>`;
   }
 
   table() {

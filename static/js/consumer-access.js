@@ -8,6 +8,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // ways to give a key to an old port, close it and open it again left with them (the owner,
 // 2026-11-02). The address itself is the controller's word
 // (ConsumerAddress, rust/crates/admin/src/proxies/entry_settings.rs): the board does not build one of its own.
+import { BOARD_CLOCK } from "./board-clock.js";
 import { appConfirm, appPrompt } from "./dialogs.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
@@ -21,7 +22,7 @@ export class ConsumerAccess {
   static ENTRY_PORT = 23999;
 
   constructor({ call = api, confirm = appConfirm, ask = appPrompt, notify = toast, copy = copyText,
-    apply = (top) => { setTopology(top); renderTopology(); }, now = () => Date.now() } = {}) {
+    apply = (top) => { setTopology(top); renderTopology(); }, now = () => BOARD_CLOCK.now() * 1000 } = {}) {
     this.call = call;
     this.confirm = confirm;
     this.ask = ask;
@@ -60,8 +61,9 @@ export class ConsumerAccess {
   // with copy and change — or why there is none, with the way to set it up. The entry used to
   // be settable only through the API, and "The entry is off" led nowhere (2026-10-08). "No
   // address" is two cases: the entry is off, or it listens where only this machine reaches it
-  // and has no public name (topology.portsReachable === false).
-  entryHtml(entry, { stays = false } = {}) {
+  // and has no public name (topology.portsReachable === false). A viewer reads and copies the
+  // address, and has no button here that the controller would refuse (`admin`, issue #787).
+  entryHtml(entry, { stays = false, admin = false } = {}) {
     const url = String(entry?.url || "");
     const port = Number(entry?.port || 0);
     // ✕ wherever the entry has a port. Turning it off used to be an empty port in the second
@@ -75,7 +77,7 @@ export class ConsumerAccess {
       // off" alone does not tell a first-time operator what the entry is for.
       return `<div class="cv-entry off" data-t="routing-entry" data-t-state="${port ? "nameless" : "off"}" title="${escapeHtml(t("consumerEntryOffTitle"))}">`
         + `<span>${escapeHtml(port ? t("consumerEntryNoName", { port: String(port) }) : t("consumerEntryOff"))}</span>`
-        + `<button class="cv-in-act" type="button" data-cv-entry-setup data-t="routing-entry-setup">${escapeHtml(t("consumerEntrySetup"))}</button>${off}`
+        + (admin ? `<button class="cv-in-act" type="button" data-cv-entry-setup data-t="routing-entry-setup">${escapeHtml(t("consumerEntrySetup"))}</button>${off}` : "")
         + `<small class="cv-entry-why" data-t="routing-entry-why">${escapeHtml(t("consumerEntryWhy"))}</small></div>`;
     }
     const shown = url.replace(/^https?:\/\//, "");
@@ -88,8 +90,8 @@ export class ConsumerAccess {
       + `<span class="cv-entry-url">${escapeHtml(shown)}</span>${portShown}`
       + `<button class="cv-in-act quiet" type="button" data-cv-entry-copy data-t="routing-entry-copy"`
       + ` title="${escapeHtml(t("consumerCopyEntry"))}" aria-label="${escapeHtml(t("consumerCopyEntry"))}">${CaravanIcon.html("copy")}</button>`
-      + `<button class="cv-in-act quiet" type="button" data-cv-entry-setup data-t="routing-entry-setup"`
-      + ` title="${escapeHtml(t("consumerEntryEdit"))}" aria-label="${escapeHtml(t("consumerEntryEdit"))}">${CaravanIcon.html("edit")}</button>${off}</div>`;
+      + (admin ? `<button class="cv-in-act quiet" type="button" data-cv-entry-setup data-t="routing-entry-setup"`
+        + ` title="${escapeHtml(t("consumerEntryEdit"))}" aria-label="${escapeHtml(t("consumerEntryEdit"))}">${CaravanIcon.html("edit")}</button>${off}` : "") + "</div>";
   }
 
   // The public address offered for the entry: the board's own name with "-api" — the two names

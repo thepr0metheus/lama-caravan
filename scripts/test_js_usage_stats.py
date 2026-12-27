@@ -124,6 +124,21 @@ out.ds = { unread: dsHtml(null), reading: dsHtml({ loading: true }),
   failed: dsHtml({ data: { ok: false, error: "HTTP <500>" }, fetchedAt: 1 }), down: dsHtml({ data: null, error: "Error: no road", fetchedAt: 1 }),
   again: dsHtml({ data: { ok: true, available: true, balances: [] }, loading: true, fetchedAt: 1 }) };
 m.deepseekBalanceCache.clear();
+// Issue #787, В5: what the three panels of a key say, in every language, as a person reads it: a row a line, no tags.
+const KEY_PANELS = [
+  ["apiCosts", { ok: true, windowDays: 30, total: 12.3 }], ["apiCosts", { ok: true, windowDays: 1, total: 0 }], ["apiCosts", { ok: false, error: "HTTP <500>" }], ["apiCosts", { ok: false }], ["apiCosts", null, "no road"], ["apiCosts", null],
+  ["openrouterLimits", { ok: true, limit: 200000, usage: 50000 }], ["openrouterLimits", { ok: true, limit: 10, usage: null }], ["openrouterLimits", { ok: true, usage: 1234, rateLimit: { requests: 20, interval: "<10s>" } }],
+  ["openrouterLimits", { ok: false, authError: true, error: "key invalid or revoked" }], ["openrouterLimits", { ok: false, error: "HTTP <500>" }], ["openrouterLimits", null, "no road"], ["openrouterLimits", null],
+  ["deepseekBalance", { ok: false, authError: true, error: "key invalid or revoked" }], ["deepseekBalance", { ok: false }], ["deepseekBalance", null, "no road"]];
+const keyPanel = ([kind, data, error]) => {
+  const [cache, html] = { apiCosts: [m.apiCostsCache, m.apiCostsHtml], openrouterLimits: [m.openrouterLimitsCache, m.openRouterLimitsHtml], deepseekBalance: [m.deepseekBalanceCache, m.deepseekBalanceHtml] }[kind];
+  cache.set("key", { data, error, fetchedAt: 1 });
+  const said = html("key").replace(/<button.*?<\/button>/g, "").replace(/<\/(?:span|strong)>/g, " ").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+  cache.clear();
+  return said;
+};
+out.key_panels = {};
+for (const code of ["ru", "de", "es", "zh", "ar", "en"]) { await i18n.setLang(code); out.key_panels[code] = KEY_PANELS.map(keyPanel); }
 // действие: спросить заново — то же, что делает кнопка ↻; прежнее чтение остаётся на карточке
 m.subscriptionUsageCache.set("gone", { data: { ok: true, limits: LIM(70) }, fetchedAt: NOW });
 const sentBefore = globalThis.__fetchCalls.length;
@@ -462,6 +477,20 @@ check("0.00 USD" in ds["poor"] and EN["usDeepseekEmpty"] in ds["poor"], "его 
 check(EN["usDeepseekUnknown"] in ds["silent"] and " USD" not in ds["silent"] and EN["usDeepseekEmpty"] not in ds["silent"],
       "negative: баланса не назвал — так и сказано, а не ноль; и «не хватит» он тоже не говорил")
 check("key invalid" in ds["key"] and "HTTP &lt;500&gt;" in ds["failed"] and "no road" in ds["down"], "отвергнутый ключ, сбой провайдера и сбой чтения — у каждого своё слово, с экранированием")
+print("панели ключа на шести языках (#787, В5):")
+kp = got["key_panels"]
+check(kp["ru"] == ["Потрачено · последние 30 дней $12.30", "Потрачено · последний 1 день $0.00", "расходы: HTTP &lt;500&gt;", "расходы: недоступно", "расходы: no road", "расходы: недоступно",
+                   "Токены за день осталось 75% использовано 50 000 / 200 000", "Токены за день осталось 100% использовано 0 / 10", "Использовано сегодня 1 234 ток. 20 запр. / &lt;10s&gt;",
+                   "⟦warn⟧ ключ недействителен", "HTTP &lt;500&gt;", "no road", "недоступно", "⟦warn⟧ ключ недействителен", "недоступно", "no road"],
+      f"расход, лимиты и баланс ключа говорят по-русски; причина провайдера и чтения стоит как есть, с экранированием; причины нет — «недоступно» (получено {kp['ru']})")
+check(kp["en"] == ["Spent · last 30 days $12.30", "Spent · last day $0.00", "spend: HTTP &lt;500&gt;", "spend: unavailable", "spend: no road", "spend: unavailable",
+                   "Daily tokens 75% left 50,000 / 200,000 used", "Daily tokens 100% left 0 / 10 used", "Used today 1,234 tok 20 req / &lt;10s&gt;",
+                   "⟦warn⟧ key invalid", "HTTP &lt;500&gt;", "no road", "unavailable", "⟦warn⟧ key invalid", "unavailable", "no road"],
+      f"по-английски слова прежние (получено {kp['en']})")
+ENGLISH = re.compile(r"\b(?:Spent|last|days?|spend|Daily tokens|left|used|Used today|tok|req|key invalid|unavailable)\b(?!\.)")
+check(all(not ENGLISH.search(one) for code in ("ru", "de", "es", "zh", "ar") for one in kp[code]),
+      f"ни на одном из пяти языков в панелях нет английских подписей (получено {[(code, one) for code in kp for one in kp[code] if code != 'en' and ENGLISH.search(one)]})")
+check(len({len(kp[code]) for code in kp}) == 1 and all(len(set(kp[code][i] for code in kp)) == 6 for i in (0, 1, 3, 6, 8, 9)), "negative: у каждого языка свои слова: одна и та же фраза не стоит на двух языках")
 check('class="sub-usage-refresh icon-action compact spinning"' in ds["again"] and EN["usDeepseekUnknown"] in ds["again"], "чтение заново не стирает прошлый ответ")
 check(got["refresh_keeps"] == [True, True, True, 1],
       f"обновление идёт мимо отказа _shouldFetch (хорошие данные лежат), одним запросом, и НЕ стирает прежнее чтение: "

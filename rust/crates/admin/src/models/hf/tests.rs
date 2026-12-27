@@ -1751,6 +1751,7 @@ fn a_checkpoint_folder_is_a_folder_under_the_author_that_holds_weights_at_any_de
 /// A model that is a folder is on the disk or not, as a file is (issue #772): what it weighs and who loses it, by the word its deletion takes it by.
 #[test]
 fn a_model_that_is_a_folder_is_said_with_its_weight_and_the_assemblies_that_read_it() {
+    use std::os::unix::fs::PermissionsExt;
     let folder = TestFolder::new("hf-local-folders");
     let now = 8_640_000;
     let app = TestApp::with_clock(&folder.path, &[], crate::tests::HandClock::at(now));
@@ -1770,13 +1771,21 @@ fn a_model_that_is_a_folder_is_said_with_its_weight_and_the_assemblies_that_read
     let by = json!(["box:c0badcafe"]);
     assert_eq!(
         said("Systran/faster-whisper-small"),
-        json!([{"path": whisper, "kind": "table", "sizeBytes": 46, "referencedBy": by, "readBy": by, "linkedFrom": []}])
+        json!([{"path": whisper, "kind": "table", "sizeBytes": 46, "files": 4, "referencedBy": by, "readBy": by, "linkedFrom": []}])
     );
     assert_eq!(
         said("acme/Robot-3B"),
-        json!([{"path": robot, "kind": "safetensors", "sizeBytes": 95, "referencedBy": [], "readBy": [], "linkedFrom": []}]),
+        json!([{"path": robot, "kind": "safetensors", "sizeBytes": 95, "files": 2, "referencedBy": [], "readBy": [], "linkedFrom": []}]),
         "negative: a folder of a GGUF is no model by itself"
     );
+    let closed = app.models_dir().join(robot).join("more");
+    std::fs::create_dir(&closed).unwrap();
+    let may = |mode: u32| std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(mode)).unwrap();
+    may(0o000);
+    let (is_closed, row) = (std::fs::read_dir(&closed).is_err(), said("acme/Robot-3B")[0].clone());
+    may(0o755);
+    assert!(!is_closed || row.get("files").is_none(), "it does not read to the end, and its number is not said (#787): {row}");
+    assert_eq!(row["path"], json!(robot), "the folder is said all the same");
     assert_eq!(said("other/Robot-3B"), json!([]), "negative: another supplier's");
     let called = |repo: &str| HubBrowser::of(&app).local_check(repo)["assemblies"].clone();
     assert_eq!(called("Systran/faster-whisper-small"), json!({"box:c0badcafe": "whisper-small (box)"}), "who reads it, in words");

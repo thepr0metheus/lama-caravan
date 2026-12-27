@@ -25,7 +25,7 @@ export class PoolSwap {
       box?.querySelector("select")?.focus({ preventScroll: true });
       box?.closest(".pool-rung")?.scrollIntoView({ block: "nearest", inline: "center" });
     } catch (error) {
-      if (request === this.request) this.board.notify(error.status === 409 ? t("poolReplacementGone") : String(error));
+      if (request === this.request) this.board.notify(error.status === 409 ? t("poolReplacementGone") : error.message);
     }
   }
 

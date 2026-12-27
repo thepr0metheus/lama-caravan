@@ -26,7 +26,7 @@ EXEMPT = {
     "test_js_machine_rack.py",  # Same local Chrome requirement as test_js_build_focus.
     "test_js_machine_edge_drawers.py",  # Same local Chrome requirement as test_js_build_focus (#702).
     "test_js_alias_notes_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#692): the keys of the build form's list and the pictures.
-    "test_js_hf_page_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#745, #727): the words of the left column of /hf, measured.
+    "test_js_hf_page_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#745, #727, #787): the words of the left column of /hf and the files of a repository, measured.
     "test_js_page_chat_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#746): the talk with a model of a group, seen and pressed.
     "test_js_models_heads_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#725): the heads over the list of /models, measured.
     "test_js_model_card_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#747): the Model step of a machine's page.
@@ -45,6 +45,7 @@ EXEMPT = {
     "test_js_step_carry_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#764): Routing's rows and cards carried by a quick hand.
     "test_js_system_page_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#768): the seven rows of /system and its windows, seen and pressed.
     "test_js_run_strip_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#737): the strip of the last day, seen and pressed.
+    "test_js_board_widths_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#787): the three columns of the main board at every width of the window.
     "test_js_launch_switches_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#753): «Lock assembly» and «Power» of a machine's page, seen and pressed.
     "test_js_clients_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#786): the clients of the main board and the window of a key, seen and pressed.
 }

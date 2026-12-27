@@ -43,9 +43,13 @@ st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} });
 Date.now = () => 1_700_000_100_000;
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/topology-proxies.js").href);
 const cf = await import(pathToFileURL(process.env.JS_ROOT + "/card-fold.js").href);
-const reset = () => { st.setState({ config: {} });
+const { BOARD_CLOCK } = await import(pathToFileURL(process.env.JS_ROOT + "/board-clock.js").href);
+// The caravan's clock less the page's, seconds (#787): the page's is right, three hours late, three hours fast. `heard(off)` makes the page hear such a clock and gives its moment now.
+const CLOCKS = [0, 10800, -10800];
+const heard = (off) => { BOARD_CLOCK.hear(1700000100 + off); return 1700000100 + off; };
+const reset = () => { BOARD_CLOCK.offset = 0; st.setState({ config: {} });
   st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} });
-  cf.CARD_FOLD.pinned.clear(); cf.CARD_FOLD.densities = {}; cf.CARD_FOLD.peekKey = ""; st.ui.latestSystemMonitor = null; globalThis.__stubReturns = {}; };
+  cf.CARD_FOLD.pinned.clear(); cf.CARD_FOLD.densities = {}; cf.CARD_FOLD.peekKey = ""; st.ui.latestSystemMonitor = null; st.ui.accountRole = "admin"; globalThis.__stubReturns = {}; };
 // Один агент, две версии его маршрутов.
 const STORED = (extra = {}) => ({ c1: { agentUrl: "", assignments: [
   { agentId: "a1", routes: [{ role: "primary", proxyId: "client-23001",
@@ -149,6 +153,16 @@ PINS = [
      'st.topology.clients.map((c) => m.clientIsLive(c))',
      '[false,false,false]',
      "negative: все агенты простаивают, агентов нет, назначений нет — клиент тихий; тот же порог 12 ч, что у жёлтой рамки"),
+    ("clock_a_quiet_client_is_quiet_by_the_caravans_clock",
+     'const called = (hours, now) => st.setTopology({ ...st.topology, proxies: [{ id: "client-23001" }, { id: "client-23002", lastRequestAt: hours === null ? undefined : now - 3600 * hours }],'
+     ' clients: [{ id: "c0", manual: true, agents: [] }, { id: "c1", manual: true, agents: [{ id: "a1" }] }],'
+     ' assignments: { c1: { assignments: [{ agentId: "a1", routes: [{ role: "primary", proxyId: "client-23001" }, { role: "fallback", proxyId: "client-23002" }] }] } } });'
+     ' const ROUTES = [{ proxyId: "client-23001" }, { proxyId: "client-23002" }];',
+     'CLOCKS.map((off) => { const now = heard(off); return [11, 13, null].map((hours) => { called(hours, now);'
+     ' const h = m.agentIdleHours(ROUTES); return [h === Infinity ? "never" : Math.round(h), m.agentIsIdle(ROUTES), st.topology.clients.map((c) => m.clientIsLive(c))]; }); })',
+     json.dumps([[[11, False, [False, True]], [13, True, [False, False]], ["never", True, [False, False]]]] * 3, separators=(",", ":")),
+     "a call is a moment of the caravan's (#787): 11 h ago is live and 13 h ago is quiet on a page whose own clock is right, three hours late or three hours fast; the call came by the second"
+     " route of the second client; negative: no moment is «never», a client with no agents is not live"),
     ("routing_rows_put_live_agents_first",
      'st.setTopology({ ...st.topology, proxies: [{ id: "client-23001", port: 23001, lastRequestAt: 1700000100 - 3600 * 13 }, { id: "client-23003", port: 23003, lastRequestAt: 1700000100 - 60 }, { id: "client-23005", port: 23005, lastRequestAt: 1700000100 - 120 }],'
      ' clients: [{ id: "alpha", manual: true, agents: [{ id: "a1" }] }, { id: "host", manual: true, agents: [{ id: "argus" }, { id: "orion" }] }],'
@@ -302,6 +316,17 @@ PINS = [
      "(cards => cards.map((c) => [c.agentId, /data-t=\"agent-remove\"/.test(c.html) && c.html.includes(`data-agent-delete-id=\"${c.agentId}\"`), c.html.includes(\"agent-stale\")]).sort())(m.clientLaneAgentCards(st.topology.clients[0], [{ agentId: \"a1\", routes: [{ role: \"primary\", proxyId: \"client-23001\", endpoint: \"http://h:23001/v1\" }] }, { agentId: \"a2\", routes: [{ role: \"primary\", proxyId: \"client-23002\", endpoint: \"http://h:23002/v1\" }] }]))",
      "[[\"a1\",true,false],[\"a2\",true,false]]",
      "positive: у каждого агента свой ✕ — запись оператора удаляется руками; раньше крестик был только у агентов из отчёта скаута"),
+    ("a_viewer_s_card_has_no_button_the_caravan_would_refuse",
+     "st.setTopology({ ...st.topology, proxies: PROXIES, clients: [{ id: \"c1\", manual: true, state: \"online\", lastSeen: 1, agents: [{ id: \"a1\", name: \"one\" }, { id: \"a2\", name: \"two\" }] }] });",
+     """(() => { const routes = [{ agentId: "a1", routes: [{ role: "primary", proxyId: "client-23001", endpoint: "e", modelName: "main-model", contextLength: 4096 }] }];
+       const HANDS = ["data-agent-delete-client", "data-agent-rename=", 'data-route-model="1"', 'data-route-model-lock="1"', 'data-route-ctx="1"', 'data-route-ctx-prefer="1"'];
+       const seen = (role) => { st.ui.accountRole = role; const cards = m.clientLaneAgentCards(st.topology.clients[0], routes).map((card) => card.html), free = (html, hand) => [...html.matchAll(/<(?:button|input)[^>]*>/g)].some(([tag]) => tag.includes(hand) && !/ disabled/.test(tag));
+         return [HANDS.map((hand) => cards.map((html) => free(html, hand))), ["one", "main-model", "4096", 'data-route-model-card="1"'].map((word) => cards[0].includes(word)), cards[1].includes("two")]; };
+       return ["admin", "viewer", ""].map(seen); })()""",
+     json.dumps([[[[True, True], [True, True], [True, False], [True, False], [True, False], [True, False]], [True] * 4, True],
+                 *[[[[False, False]] * 6, [True] * 4, True]] * 2]),
+     "карточка агента прежнего вида у гостя (#787): ✕ и ✎ нет, имя модели, замок, предел и «от модели» видны, но не нажимаются, а карточка модели открывается — это чтение; "
+     "пока не сказано, кто смотрит, — то же; negative: у администратора всё нажимается"),
     ("no_report_word_changes_a_card",
      "st.setTopology({ ...st.topology, proxies: PROXIES, clients: [{ id: \"c1\", manual: true, state: \"online\", lastSeen: 1, agents: [{ id: \"a1\", name: \"one\", runtimeDetected: true }, { id: \"a2\", name: \"two\" }] }] });",
      "(() => { const routes = [{ agentId: \"a1\", routes: [{ role: \"primary\", proxyId: \"client-23001\", endpoint: \"http://h:23001/v1\" }] }, { agentId: \"a2\", routes: [{ role: \"primary\", proxyId: \"client-23002\", endpoint: \"http://h:23002/v1\" }] }]; const c = st.topology.clients[0]; const a = m.clientLaneAgentCards(c, routes).map((x) => x.html); const bare = { ...c, state: \"stale\", agents: c.agents.map(({ runtimeDetected, ...x }) => x) }; const b = m.clientLaneAgentCards(bare, routes).map((x) => x.html); return [a.length, JSON.stringify(a) === JSON.stringify(b)]; })()",
