@@ -1532,7 +1532,8 @@ fn nomination_checks_retry_after_a_live_request_and_restore_the_first_model() {
     page.swapped_to(NEXT);
     page.heard();
     page.second();
-    page.machine.reached(3);
+    // The check trusts an answer whose word of readiness is three seconds old at most: no second of the test passes before the mark stands.
+    Page::soon("mark", || page.progress()["done"] == 1);
     page.swapped_to(ON);
     page.heard();
     page.second();
@@ -1771,12 +1772,12 @@ fn nomination_checks_keep_only_the_finished_answer_of_a_temporary_launch() {
     assert_eq!(page.progress()["done"], 0);
     assert_eq!(Answers::of(app).page(&Book::read(&app.nominations).unwrap())["texts"], 0);
     bring();
-    page.machine.reached(3);
+    Page::soon("mark", || page.progress()["done"] == 1);
     page.swapped_to(ON);
     page.heard();
     page.second();
     Page::soon("restored", || page.progress()["state"] == "done");
-    assert_eq!(page.progress()["done"], 1);
+    assert_eq!(page.machine.asked().len(), 3);
     crate::tests::PinsHeld::on(app, "hotel");
     page.machine.hold();
     let again = json!({"revision":1,"action":"start","participants":[who],"task":"stop","when":"now"});

@@ -84,10 +84,11 @@ export class NominationWords {
     const hint = t("nomMeanHint",{a:score.solved,b:score.asked,n:Counting.of(lang).figure(score.mean)});
     return `<bdi title="${esc(hint)}">${esc(t("nomMean",{n:score.mean}))}</bdi>`;
   }
-  delta(pair) {
+  /** `points`: by how many the judges' mean differs. It is said where the two have solved as many. */
+  delta(pair, points = 0) {
     const n = pair.delta;
     if (n == null) return `<small>${t("nomNoCommon")}</small>`;
-    const label = n ? `loop ${n < 0 ? "−" : "+"}${Math.abs(n)}` : t("nomTie");
-    return `<b class="nm-${n > 0 ? "yes" : n < 0 ? "no" : "zero"}" title="${esc(t("nomCommon",{n:pair.common}))}">${label}</b>`;
+    const by = n || points, label = by ? `loop ${by < 0 ? "−" : "+"}${n ? Math.abs(n) : t("nomMean",{n:Math.abs(points)})}` : t("nomTie");
+    return `<b class="nm-${by > 0 ? "yes" : by < 0 ? "no" : "zero"}" title="${esc(t("nomCommon",{n:pair.common}))}">${esc(label)}</b>`;
   }
 }

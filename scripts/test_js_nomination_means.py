@@ -88,9 +88,26 @@ PINS = [
      "[...['count', 'all'].flatMap((id) => [head(made, id), column(made, 'amber', id)]), head(late), column(late, 'amber')].map((html) => [number(html), hint(html)])",
      '[["2 of 3", null], ["2 of 3", null], ["2 of 3", null], ["2 of 3", null], ["0 of 1", null], ["0 of 1", null]]',
      "a category with right answers, the overall row, and a participant no judge has scored say how many are solved"),
-    ("compared", """const made = page(TRIAL, { mode: "pairs" }), { rows } = made, people = new NominationPeople({ words: rows.words, rows, page: made, button: (...told) => rows.button(...told) });""",
-     "[...rows.pairs(rows.list.row('tale')).matchAll(/<span>([^<]*)<\\/span><\\/div>/g)].map(([, said]) => said).concat(strip(people.line(made.data.participants.amber, '', null)))",
-     '["1 of 1", "1 of 1", "amber plain river · Q4 1 of 1"]', "«Regular against loop» and the window of the participants count the solved, as before"),
+    ("compared", """const made = page(TRIAL, { mode: "pairs" }), { rows } = made, people = new NominationPeople({ words: rows.words, rows, page: made, button: (...told) => rows.button(...told) });
+const said = (id) => [...rows.pairs(rows.list.row(id)).matchAll(/<span>([^<]*(?:<bdi[^>]*>[^<]*<\\/bdi>)?)<\\/span><\\/div>/g)].map(([, one]) => strip(one));
+for (const id of ["all", "count"]) made.data.scores[id] = row(TRIAL.map(({ mean, ...one }) => one));""",
+     "[said('tale'), said('count'), said('all'), strip(people.line(made.data.participants.amber, '', null))]",
+     '[["8.7 points", "8 points"], ["1 of 1", "1 of 1"], ["1 of 1", "1 of 1"], "amber plain river · Q4 1 of 1"]',
+     "the two of a pair have the judges' points as the rows have; the other categories, the overall row and the window of the participants count the solved"),
+    ("loop", """const pair = (delta, amber, birch, id = "tale") => { const made = page(TRIAL, { mode: "pairs" }), marks = (means) => Object.fromEntries(means.map((mean, at) => ["t" + (at + 1), mean === null ? { mark: "skip" } : { mark: "no", mean }]));
+  made.data.tasks.t2 = { ...made.data.tasks.t1, id: "t2" }; Object.assign(made.data.results, { amber: marks(amber), birch: marks(birch) }); Object.assign(made.data.scores[id], { scored: ["t1", "t2"], pairs: [{ plain: "amber", repeated: "birch", common: 2, delta }] });
+  return [made.rows.pairSummary(made.rows.list.row(id)), made.rows.pairs(made.rows.list.row(id))].map((html) => { const [said, kind] = html.match(/<b class="nm-(yes|no|zero)"[^]*?<\\/b>/); return kind + ": " + strip(said); }); };""",
+     "[pair(1, [3, 5], [19 / 3, 7]), pair(1, [6, 10], [7, 7]), pair(0, [3, 5], [19 / 3, 6]), pair(0, [19 / 3, 6], [3, 5]), pair(0, [3, 5], [5, 3]), pair(0, [3, null], [4, 9]), pair(0, [3, 5], [19 / 3, 6], 'count'), pair(0, [13 / 3, 13 / 3], [20 / 3, 20 / 3])]",
+     '[["yes: loop +1", "yes: loop +1"], ["yes: loop +1", "yes: loop +1"], ["yes: loop +2.2 points", "yes: loop +2.2 points"], ["no: loop −2.2 points", "no: loop −2.2 points"], ["zero: tie", "zero: tie"], ["yes: loop +1 point", "yes: loop +1 point"], ["zero: tie", "zero: tie"], ["yes: loop +2.4 points", "yes: loop +2.4 points"]]',
+     "what the loop changed: by the tasks solved, by the points over the tasks both were scored in where those are as many, and the tasks alone where nobody judges. The points are the difference of the two figures the rows show"),
+    ("waits", """const two = (amber, birch) => { const made = page([amber, birch].map((mark, at) => score(["amber", "birch"][at], 0, 0, undefined, { state: mark ? "wait" : "none" })), { mode: "pairs" });
+  Object.assign(made.data.results, { amber: amber ? { t1: { mark: amber } } : {}, birch: birch ? { t1: { mark: birch } } : undefined }); made.data.scores.tale.pairs[0].delta = null;
+  const r = made.rows.list.row("tale"); return [strip(made.rows.pairSummary(r)), strip(made.rows.pairs(r))]; };""",
+     "[two('pending', 'pending'), two('pending', ''), two('', '')]",
+     json.dumps([["amber waiting for judges", "amber river · Q4 waiting for judges plain waiting for judges loop × 2 waiting for judges"],
+                 ["amber no shared tasks", "amber river · Q4 no shared tasks plain waiting for judges loop × 2 Not tested yet"],
+                 ["amber no shared tasks", "amber river · Q4 no shared tasks plain Not tested yet loop × 2 Not tested yet"]], ensure_ascii=False),
+     "a pair with no marks yet says so in words: whose answers wait for the judges, and whom nobody has asked. «0 of 0» stands nowhere"),
 ]
 
 if __name__ == "__main__":

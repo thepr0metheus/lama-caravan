@@ -163,9 +163,19 @@ export class NominationRows {
       : `<span class="nm-compact" data-count="${r.total}"><span class="nm-strip">${pieces}</span>${this.flat(100 * s.solved / r.total)}</span>`;
   }
 
+  /** What the loop changed: by the tasks solved, and where those are as many by the judges' mean over the tasks they scored both in. So the rows go too. Where both have answered
+   *  and the judges have not scored it yet, there is nothing to compare so far. */
+  delta(r, pair) {
+    const [plain, repeated] = [pair.plain,pair.repeated].map(id => this.data.results[id] ?? {});
+    if (pair.delta == null && r.scored.some(id => [plain,repeated].every(marks => (marks[id]?.mark ?? "skip") !== "skip"))) return `<small>${this.words.state("wait")}</small>`;
+    const both = r.check === "judges" ? r.scored.filter(id => plain[id]?.mean !== undefined && repeated[id]?.mean !== undefined) : [];
+    const mean = marks => NominationJudges.shown(both.reduce((sum,id) => sum + marks[id].mean,0) / both.length);
+    return this.words.delta(pair,both.length ? NominationJudges.shown(mean(repeated) - mean(plain)) : 0);
+  }
+
   pairSummary(r) {
     return `<span class="nm-flex nm-deltas">${r.pairs.map(pair =>
-      `<span>${esc(this.data.participants[pair.plain].name)} ${this.words.delta(pair)}</span>`).join("") || t("nomNoPairs")}</span>`;
+      `<span>${esc(this.data.participants[pair.plain].name)} ${this.delta(r,pair)}</span>`).join("") || t("nomNoPairs")}</span>`;
   }
 
   detail(r) {
@@ -239,11 +249,11 @@ export class NominationRows {
     return `${r.pairs.map(pair => {
       const p = this.data.participants[pair.plain];
       return `<div class="nm-pair"><div class="nm-between">${this.words.person(p,this.words.facts(p))}
-        ${this.words.delta(pair)}</div>
+        ${this.delta(r,pair)}</div>
         ${[pair.plain,pair.repeated].map(id => {
           const s = r.scores.find(one => one.participant === id);
           return `<div class="nm-duo">${this.words.badge(this.data.participants[id],true)}
-            ${this.strip(r,s,true)}<span>${this.words.ratio(s)}</span></div>${this.mark(r,this.data.participants[id])}`;
+            ${this.strip(r,s,true)}<span>${s.asked ? this.words.result(s) : this.words.state(s.state)}</span></div>${this.mark(r,this.data.participants[id])}`;
         }).join("")}</div>`;
     }).join("") || t("nomNoPairs")}`;
   }

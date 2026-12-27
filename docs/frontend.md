@@ -6461,7 +6461,10 @@ pressed line would go from under the hand; while it is there the first row on th
 `nomination-rows.js` shows solved tasks out of those asked. The threshold and strip cover all scored tasks.
 Where judges check, the judges' mean stands in the place of that fraction, under the name of the best one and in the column «Solved»: «8.7 points», with both numbers in its
 hint (`NominationWords.result`, #779). The rows are in the order of the controller: by the solved, by the mean as it is read, by the time. «And N more» counts those that are
-equal to the best one in the first two. The overall row, «Regular vs loop» and a category with correct answers have no mean and show the fraction.
+equal to the best one in the first two. The overall row and a category with correct answers have no mean and show the fraction.
+«Regular vs loop» has the points of both as the rows have. The word beside the name says what the loop changed: by the tasks solved («loop +1»), and where the two have
+solved as many by the points over the tasks both were scored in («loop +2.2 points», `NominationRows.delta`). A model with no mark yet has words in the place of the figure:
+«not tested yet» or «waiting for judges». The pair is one grid: its two strips start and end together.
 A narrow collapsed row shows the fraction solved. The expanded strip wraps. Each external score has its own
 source, date and scale.
 
