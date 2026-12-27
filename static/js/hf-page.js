@@ -38,6 +38,7 @@ import { ModelRating } from "./model-rating.js";
 import { FitHands, FitPicker, ModelFits, ModelFitsReading } from "./model-fits.js";
 import { StoreCard } from "./store-card.js";
 import { HF_LANGS, LANG_KEY, hfT, hfText } from "./hf-text.js";
+import { WhoLooks } from "./who-looks.js";
 
 //: Repositories whose file lists load at once in the background.
 const FILES_CONCURRENCY = 5;
@@ -798,14 +799,12 @@ export class HfPage {
         el.title = `lama-caravan v${d.version}${d.commit ? ` @ ${d.commit}` : ""}`;
       }
     }).catch(() => {});
-    this.getJson("/api/auth/me").then((me) => {
+    WhoLooks.answer().then((me) => {
       // Who may change a mark of the engine IDs (issue #720): an admin, and anyone where the caravan keeps no accounts.
-      this.role = !me?.enabled ? (me ? "admin" : "") : me.authenticated ? String(me.role || "") : "";
+      this.role = !me.enabled ? "admin" : me.authenticated ? String(me.role || "") : "";
       this.renderRepo();
-      if (!me || !me.enabled || !me.authenticated) return;
-      const chip = $("userChip");
-      const menu = $("userMenu");
-      const btn = $("userChipBtn");
+      if (!me.enabled || !me.authenticated) return;
+      const chip = $("userChip"), menu = $("userMenu"), btn = $("userChipBtn");
       if (!chip || !menu || !btn) return;
       $("userChipName").textContent = me.user + (me.role === "viewer" ? " · viewer" : "");
       chip.hidden = false;

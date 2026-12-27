@@ -610,17 +610,17 @@ PINS = [
      "другой кнопкой в шапке. Это меню аккаунта, языка, машин и карт железа."),
     ("the_board_is_drawn_again_when_it_is_known_who_looks", '',
      r"""await (async () => { const seen = [], role = () => String(st.ui.accountRole), drawn = () => ["applyTopologyUpdate", "renderTopology"].map((one) => names().filter((x) => x === one).length);
-       const start = async (reply) => { reset(); st.ui.accountRole = ""; let open; const gate = new Promise((go) => { open = go; }); const real = globalThis.fetch, asked = [];
+       const start = async (reply) => { reset(); st.ui.accountRole = null; let open; const gate = new Promise((go) => { open = go; }); const real = globalThis.fetch, asked = [];
          globalThis.fetch = async (path, ...rest) => { if (path !== "/api/auth/me") return real(path, ...rest); asked.push(path); if (asked.length === 1) { await gate; if (reply instanceof Error) throw reply; } return real(path, ...rest); };
          try { globalThis.__fetchReply["/api/auth/me"] = reply instanceof Error ? { enabled: true, authenticated: true, user: "guest", role: "viewer" } : reply; await bootBoard();
-           const before = role(), had = drawn(), since = () => drawn().map((n, i) => n - had[i]); open(); await settle(); const heard = [role(), since(), asked.length]; tick(5000); await settle(); return [before, heard, [role(), since(), asked.length, E("userChip").hidden]]; }
+           const before = role(), had = drawn(), since = () => drawn().map((n, i) => n - had[i]); open(); await settle(); const heard = [role(), since(), asked.length]; tick(3000); await settle(); return [before, heard, [role(), since(), asked.length, E("userChip").hidden]]; }
          finally { globalThis.fetch = real; } };
        seen.push(await start({ enabled: true, authenticated: true, user: "guest", role: "viewer" }), await start({ enabled: false }), await start(new TypeError("Failed to fetch"))); return seen; })()""",
-     '[["",["viewer",[1,0],1],["viewer",[1,0],1,false]],["",["admin",[1,0],1],["admin",[1,0],1,true]],["",["",[0,0],1],["viewer",[1,0],2,false]]]',
+     '[["null",["viewer",[1,0],1],["viewer",[1,0],1,false]],["null",["admin",[1,0],1],["admin",[1,0],1,true]],["null",["null",[0,0],1],["viewer",[1,0],2,false]]]',
      "кто смотрит, Караван говорит позже первой отрисовки (#787): страница рисуется ещё раз, один, и кнопки администратора встают на место; рисует её тот, кто ждёт конца нажатия (#764); "
-     "ответа нет — роль не известна, и через 5 с страница спрашивает снова, а не остаётся без кнопок до перезагрузки; negative: известную роль второй раз не спрашивают"),
-    # Issue #753: a page drawn before /api/auth/me answered is a viewer's, and the switches of its path are an administrator's to press.
-    ("board_who_looks_comes_after_the_page", '', 'await (async () => { const { BOARD_VIEW } = await import(pathToFileURL(process.env.JS_ROOT + "/board-view.js").href); const run = async (me, machine = "box") => { reset(); st.ui.accountRole = ""; const seen = [];'
+     "ответа нет — роль не известна, и через 3 с страница спрашивает снова, а не остаётся без кнопок до перезагрузки; negative: известную роль второй раз не спрашивают"),
+    # Issue #753: a page drawn before /api/auth/me answered is drawn again with the answer: the power of its path is an administrator's to press.
+    ("board_who_looks_comes_after_the_page", '', 'await (async () => { const { BOARD_VIEW } = await import(pathToFileURL(process.env.JS_ROOT + "/board-view.js").href); const run = async (me, machine = "box") => { reset(); st.ui.accountRole = null; const seen = [];'
      ' for (const name of ["patchMachinePage", "applyTopologyUpdate", "renderTopology"]) globalThis.__stubReturns["topology-render." + name] = () => { seen.push([name, st.ui.accountRole]); };'
      ' globalThis.__fetchReply["/api/auth/me"] = me; BOARD_VIEW.machine = machine; try { await bootBoard(); } finally { BOARD_VIEW.machine = null; } return seen; };'
      ' const signed = (role) => ({ enabled: true, authenticated: true, user: "u", role });'
@@ -628,6 +628,26 @@ PINS = [
      '[[["applyTopologyUpdate","admin"]],[["applyTopologyUpdate","admin"]],[["applyTopologyUpdate","viewer"]],[["applyTopologyUpdate",""]],[["applyTopologyUpdate","admin"]],[]]',
      "#753: ответ «кто вошёл» пришёл — страница машины рисуется по нему сразу, не дожидаясь следующего чтения: «Питание» администратора не говорит «только администратор»; главная доска — так же (#787); рисует та, "
      "что ждёт конца нажатия (#764): нажатое не подменяется под рукой; negative: контроллер на вопрос не ответил — рисовать заново нечего"),
+    # Issue #753: one lost answer took an administrator for a viewer until the page was reloaded. It is asked for again, and nobody known is no viewer meanwhile.
+    ("board_who_looks_is_asked_until_it_answers", '', 'await (async () => { const { MACHINE_BUILD } = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href);'
+     ' const signed = (role) => ({ enabled: true, authenticated: true, user: "u", role }), cut = () => { throw new TypeError("network down"); }, busy = () => ({ __status: 503, error: "busy" });'
+     ' const run = async (answers, waits, routing = false) => { reset(); st.ui.accountRole = null; if (routing) globalThis.ROUTER_STANDALONE = true; let asked = 0; const seen = [];'
+     '   globalThis.__fetchReply["/api/auth/me"] = () => { const one = answers[Math.min(asked, answers.length - 1)]; asked += 1; return typeof one === "function" ? one() : one; };'
+     '   const say = () => seen.push([asked, st.ui.accountRole, MACHINE_BUILD.panel.deps.admin(), !E("userChip").hidden]); await bootBoard(); say();'
+     '   for (const ms of waits) { tick(ms); await settle(); say(); } return seen; };'
+     ' return { back: await run([cut, signed("admin")], [2999, 1, 60000]), viewer: await run([busy, signed("viewer")], [3000]), nobody: await run([busy, { enabled: true, authenticated: false }], [3000]),'
+     '   long: await run([cut, busy, cut, { enabled: false }], [3000, 5999, 1, 11999, 1, 60000]), first: await run([signed("viewer")], [60000]), routing: await run([cut, signed("admin")], [3000], true) }; })()',
+     '{"back":[[1,null,true,false],[1,null,true,false],[2,"admin",true,true],[2,"admin",true,true]],"viewer":[[1,null,true,false],[2,"viewer",false,true]],"nobody":[[1,null,true,false],[2,"",false,false]],'
+     '"long":[[1,null,true,false],[2,null,true,false],[2,null,true,false],[3,null,true,false],[3,null,true,false],[4,"admin",true,false],[4,"admin",true,false]],"first":[[1,"viewer",false,true],[1,"viewer",false,true]],'
+     '"routing":[[1,null,true,false],[2,"admin",true,true]]}',
+     "#753: ответ «кто вошёл» потерян — страница спрашивает ещё раз через 3 с, потом через 6 и 12, пока не ответят, и чип с именем появляется с ответом; пока ответа нет, «Питание» ведёт себя как у администратора; "
+     "пришёл ответ «гость» или «никто не вошёл» — закрыто; negative: после ответа не спрашивает больше никогда"),
+    ("board_who_looks_does_not_hang_on_one_question", '', 'await (async () => { reset(); st.ui.accountRole = null; const { fetch, AbortSignal: { timeout } } = globalThis; let asked = 0;'
+     ' AbortSignal.timeout = (ms) => { const giving = new AbortController(); setTimeout(() => giving.abort(new Error("given up")), ms); return giving.signal; };'
+     ' globalThis.fetch = (path, opts = {}) => path !== "/api/auth/me" ? fetch(path, opts) : ++asked > 1 ? fetch(path, opts) : new Promise((_, refuse) => opts.signal?.addEventListener("abort", () => refuse(opts.signal.reason)));'
+     ' try { await bootBoard(); const seen = []; for (const ms of [14999, 1, 2999, 1]) { tick(ms); await settle(); seen.push([asked, st.ui.accountRole]); } return seen; } finally { globalThis.fetch = fetch; AbortSignal.timeout = timeout; } })()',
+     '[[1,null],[1,null],[1,null],[2,"admin"]]',
+     "#753: на вопрос «кто вошёл» не отвечают вовсе — через 15 с страница его бросает и ещё через 3 с спрашивает снова: соединение без ответа не держит её до перезагрузки"),
     ("board_header_buttons", '', 'await (async () => { await bootBoard(); fire("systemInfoBtn", "click"); fire("usageStatsBtn", "click"); await settle(); return [globalThis.location.href, names().filter((x) => x === "openUsageStatsModal"), ["gemmaTextBoostBtn", "gemmaVisionBtn", "textOnlyBtn", "revertBtn"].filter((id) => Object.keys(E(id).listeners).length)]; })()',
      '["/system",["openUsageStatsModal"],[]]',
      "кнопки заголовка: System — переход, статистика; negative: кнопки классической формы (gemma text/vision, «без mmproj», откат) ничем не связаны — форма ушла с ячейками контроллера (шаг 6.9)"),

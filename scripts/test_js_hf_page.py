@@ -207,9 +207,12 @@ const DEFAULTS = () => ({ "/api/hf/token": { ok: true, set: false }, "/api/hf/fa
   "/api/model-stores": { stores: [{ id: "local", builtin: true, path: "/models", state: "ok", free: 120 * 1073741824, total: 1800 * 1073741824 }] }, "/api/hf/reference-models": { ok: true, source: "default", models: FRONTIER() },
   "/health": { ok: true }, "/api/auth/me": { enabled: false },
   "/api/model-notes": NOTES() });
+// A question that found no answer is asked again on the clock (who-looks.js), long after its pin is over: a timer of a pin before does nothing.
+let pinNow = 0; const realTimeout = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ms, ...given) => { const pin = pinNow; return realTimeout(() => { if (pin === pinNow) fn(...given); }, ms); };
 const boot = async (over = {}, search = "") => { Object.assign(replies, DEFAULTS(), over); page.location = { search }; page.start(); await settle();
   const made = calls(); globalThis.__fetchCalls.length = 0; return made; };
-const reset = () => { localStorage.clear(); globalThis.__fetchCalls.length = 0; replies = {}; paintCalls = []; paintAnswer = true; throws = {}; gates = new Map(); asked = []; answers = []; timers = []; intervals = []; tourCalls = []; plHidden = 0; reloads = 0;
+const reset = () => { pinNow += 1; localStorage.clear(); globalThis.__fetchCalls.length = 0; replies = {}; paintCalls = []; paintAnswer = true; throws = {}; gates = new Map(); asked = []; answers = []; timers = []; intervals = []; tourCalls = []; plHidden = 0; reloads = 0;
   globalThis.__plHide = () => { plHidden += 1; };
   globalThis.location = { pathname: "/hf", search: "", reload: () => { reloads += 1; } };
   globalThis.document.body = { dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); } };
@@ -1400,6 +1403,20 @@ PINS = [
      J([{"chips": ["E1", "E2"], "off": [], "add": 0, "picks": []}, False, 0, True]),
      "зритель видит в шапке репозитория айдишники движков модели (issue #720) и не может их менять: фишки без × и без «+ Айдишник движка»; "
      "negative: нажатие × из старой разметки ничего не шлёт и не меняет прочитанное"),
+
+    # One lost answer took an administrator for a viewer until the page was reloaded, and a refused one took a viewer for an administrator (#753).
+    ("who_looks_is_asked_until_it_answers", "",
+     r"""await (async () => { const { setTimeout } = globalThis, clock = Date.now, held = []; let asks = 0, first = null;
+        const run = async (lost, me) => { reset(); Date.now = clock; held.length = 0; asks = 0; first = lost;
+          await boot({ [FILES_URL(G)]: FILES(), "/api/model-notes": { ok: true, runners: RUNNERS() }, ...FIT_READS(), "/api/auth/me": () => { asks += 1; if (asks > 1) return me; if (first) return first; throw new TypeError("network down"); } });
+          const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle(); const can = () => [asks, /data-fit-(?:set|add)=/.test(e.repo.innerHTML), doc.els.userChip.hidden];
+          const before = can(); Date.now = () => clock() + 3000; for (const go of held.splice(0)) go(); await settle(); return [before, can()]; };
+        globalThis.setTimeout = (fn, ms) => { if (ms === 3000) held.push(fn); else setTimeout(fn, ms); return 0; };
+        try { const signed = (role) => ({ enabled: true, authenticated: true, user: "ann", role });
+          return [await run(null, signed("admin")), await run({ __status: 503, error: "busy" }, signed("viewer"))]; } finally { globalThis.setTimeout = setTimeout; Date.now = clock; } })()""",
+     J([[[1, False, True], [2, True, False]], [[1, False, True], [2, False, False]]]),
+     "ответ «кто вошёл» потерян или контроллер занят (#753): страница спрашивает ещё раз — администратор меняет пометки айдишников без перезагрузки, гость нет; negative: отказ с ошибкой — не ответ: "
+     "раньше гость после него мог менять пометки, а отказывал контроллер"),
 
     ("the_comment_stands_in_the_head_and_in_the_downloads_row", "",
      r"""await (async () => { await boot({ [FILES_URL(G)]: FILES(), [FILES_URL(Q)]: FILES(), "/api/model-notes": NOTES({ "gemma-4-12B-it-GGUF": "fast on a 5090" }) });

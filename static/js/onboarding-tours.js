@@ -26,10 +26,11 @@ function langPicker(body, api) {
     + LANGS.map((l) => `<button type="button" class="ob-lang${l.code === lang ? " selected" : ""}"`
       + ` data-ob-lang="${l.code}">${CaravanIcon.html("language")} ${l.label}</button>`).join("")
     + `</div>`;
-  wrap.addEventListener("click", (ev) => {
+  wrap.addEventListener("click", async (ev) => {
     const btn = ev.target.closest("[data-ob-lang]");
     if (!btn) return;
-    setLang(btn.dataset.obLang);
+    // The words of a language are read from a file of their own: drawn before they come, the card stood in the language chosen last time (#669).
+    await setLang(btn.dataset.obLang);
     api.rerender();
   });
   body.appendChild(wrap);
@@ -44,7 +45,8 @@ function indexSteps() {
     { center: true, title: t("tourIxWelcomeT"), body: t("tourIxWelcomeB"), onRender: langPicker },
     { center: true, title: t("tourIxWhyT"), body: t("tourIxWhyB") },
     { anchor: ".topology-board", title: t("tourIxBoardT"), body: t("tourIxBoardB") },
-    { anchor: "#topologyClients", title: t("tourIxClientsT"), body: t("tourIxClientsB") },
+    // The whole column: the step tells of the button that makes a client, over the cards.
+    { anchor: ".board-col:has(#topologyClients)", title: t("tourIxClientsT"), body: t("tourIxClientsB") },
     { anchor: "#topologyProxies", title: t("tourIxProxiesT"), body: t("tourIxProxiesB") },
     // A step stands on a card of its section: the machines' on a machine's card. The pools stand in Routing (2026-10-12): its
     // card's step tells. A cell's life and a new cell are the machine's page's (machineSteps): the main board draws no cell.
@@ -80,26 +82,27 @@ function machineSteps() {
 // The editor's tour runs while the editor stands in the place of the table of a build's Settings step («Service fields», #650, #752), so its
 // steps stand on what is there, in its order: the way back to the table, the service fields with the model, its place, its memory and the
 // tools, the assembly fields with the model's companions, the own words, the launch command, and Apply. A step on a part that is hidden
-// there is dropped by the tour without a word (onboarding.js visibleEl): round 2 of #650 hid the runner's switch, the tabs, the field
+// there is dropped by the tour without a word (tour-place.js TourTarget.shown): round 2 of #650 hid the runner's switch, the tabs, the field
 // grid's box and the old command panels, and the tour lost four of its twelve steps. scripts/test_js_onboarding_tours.py holds every anchor
-// to a box of that half. A pair's select is hidden behind its switch, so its steps stand on their rows (2026-10-27). The last step stands on
-// the editor itself: Apply and Discard stand under the command, and only once something is changed (issue #195) — the step says where, and
-// what Apply does.
+// to a box of that half. A pair's select is hidden behind its switch, so its steps stand on their rows (2026-10-27). A step that tells of the
+// fields under a heading holds them with it, as far as the next heading (`until`, #669). The last step holds the whole Settings step: Apply and
+// Discard stand under the command, and only once something is changed (issue #195) — the step says where, and what Apply does; where the window is
+// lower than the step, that end of it is what is seen (`end`).
 function configSteps(pfx) {
-  const form = "#llamaRemoteEditForm";
+  const form = "#llamaRemoteEditForm", until = `${form} .tr-block-head`;
   return [
     { anchor: ".setting-back > [data-cell-settings-fields]", title: t("tourCfgValuesT"), body: t("tourCfgValuesB") },
-    { anchor: `${form} .tr-block-head[data-tr-block="service"]`, title: t("tourCfgServiceT"), body: t("tourCfgServiceB") },
+    { anchor: `${until}[data-tr-block="service"]`, until, title: t("tourCfgServiceT"), body: t("tourCfgServiceB") },
     { anchor: `${form} .model-file-field`, title: t("tourCfgModelT"), body: t("tourCfgModelB") },
     { anchor: `#${pfx}-computeTarget`, title: t("tourCfgComputeT"), body: t("tourCfgComputeB") },
     { anchor: `#${pfx}-modelInsight`, title: t("tourCfgInsightT"), body: t("tourCfgInsightB") },
-    { anchor: `#${pfx}-asideVramBar`, title: t("tourCfgVramT"), body: t("tourCfgVramB") },
-    { anchor: `${form} .tr-block-head[data-tr-block="build"]`, title: t("tourCfgBuildT"), body: t("tourCfgBuildB") },
+    { anchor: `.panel:has(> #${pfx}-asideVramBar)`, title: t("tourCfgVramT"), body: t("tourCfgVramB") },
+    { anchor: `${until}[data-tr-block="build"]`, until, title: t("tourCfgBuildT"), body: t("tourCfgBuildB") },
     { anchor: `${form} .companion-field:has(#${pfx}-MMPROJ_FILE)`, title: t("tourCfgMmprojT"), body: t("tourCfgMmprojB") },
     { anchor: `${form} .companion-field:has(#${pfx}-SPEC_DRAFT_MODEL_FILE)`, title: t("tourCfgSpecT"), body: t("tourCfgSpecB") },
-    { anchor: `${form} .tr-block-head[data-tr-block="own"]`, title: t("tourCfgOwnT"), body: t("tourCfgOwnB") },
+    { anchor: `${until}[data-tr-block="own"]`, until, title: t("tourCfgOwnT"), body: t("tourCfgOwnB") },
     { anchor: '.settings-room[data-cws-half="fields"] .setting-command', title: t("tourCfgLineT"), body: t("tourCfgLineB") },
-    { anchor: "#cellEditor", title: t("tourCfgStartT"), body: t("tourCfgStartB") },
+    { anchor: ".launch-stage:has(#cellEditor)", end: true, title: t("tourCfgStartT"), body: t("tourCfgStartB") },
   ];
 }
 

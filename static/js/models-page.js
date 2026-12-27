@@ -32,6 +32,7 @@ import { mountStores } from "./model-stores.js";
 import { ui } from "./state.js";
 import { TextBoxes } from "./text-boxes.js";
 import { $, api, escapeHtml, fmtGb, markPageState, toast, fillVersionChipFromHealth } from "./utils.js";
+import { WhoLooks } from "./who-looks.js";
 //: The controller's own models directory, as the stores registry names it.
 const LOCAL_ID = "local";
 //: The scope that shows every place at once.
@@ -1099,15 +1100,14 @@ function bindUserChip() {
   };
   new HeaderMachines({ get: api, words: t }).bind();
   new HeaderFit().start();
-  api("/api/auth/me").then((me) => {
+  WhoLooks.answer().then((me) => {
     // Who may change a mark of the engine IDs (issue #720): an admin, and anyone where the caravan keeps no accounts.
     role = !me.enabled ? "admin" : me.authenticated ? String(me.role || "") : "";
     if (last) draw();
     if (!me.enabled || !me.authenticated) return;
     $("userChipName").textContent = me.user + (me.role === "viewer" ? t("userViewerSuffix") : "");
     $("userChip").hidden = false;
-    const menu = $("userMenu");
-    const closeMenu = () => { menu.hidden = true; $("userChipBtn").setAttribute("aria-expanded", "false"); };
+    const menu = $("userMenu"), closeMenu = () => { menu.hidden = true; $("userChipBtn").setAttribute("aria-expanded", "false"); };
     $("userChipBtn").addEventListener("click", (e) => {
       e.stopPropagation();
       menu.hidden = !menu.hidden;

@@ -156,13 +156,14 @@ Poll cadences:
 | `/api/on-demand/groups` | 5 s; on a machine's page beside the monitor, whose answer it does not wait for (#772); on Routing after an answer of the monitor, and beside one that is late or waits after a failure: every mark of a model there is the groups' (#754) | `polling.js` `refreshOnDemand()` |
 | `/api/monitor/nvidia-smi` | user-set 1–30 s, only while the drawer tab is hovered/focused | `polling.js` `startMonitor()` |
 | `/api/proxy-daily-stats` | once at boot, then 60 s | `main.js` / `model-meta.js` |
+| `/api/auth/me` | once, when the page opens; again only while it is not answered (#753) | `who-looks.js` `WhoLooks.answer()` |
 
 Every poll above that can give a reading up (`AbortSignal.timeout`) or ticks by `setInterval` goes through a `PollPace`
 (`static/js/poll-pace.js`, issue #735): one reading on its way, and after a failure — given up, refused 503 by a busy controller, cut —
 the next waits twice as long as the wait before, 30 s at the most; an answer brings the beat back. One pace to a reading, shared by
 every loop that takes it (`polling.js`): `MONITOR_PACE` (the board's drawer and beat, /engines), `TOPOLOGY_PACE` (the live beat,
-Routing, a machine's page, the start watch), `ON_DEMAND_PACE`. A poll that asks only once its last answer came keeps one request on
-its way and has none. A beat of the picture that failed says so (`sayMissed`) only while the page says nothing else: the answer of a press
+Routing, a machine's page, the start watch), `ON_DEMAND_PACE`. `WhoLooks` has one of its own. A poll that asks only once its
+last answer came keeps one request on its way and has none. A beat of the picture that failed says so (`sayMissed`) only while the page says nothing else: the answer of a press
 stays on the screen, and the next failure says it (issue #772).
 
 **A controller that does not answer** (issue #772). Routing reads three things at three paces, and an answer to any of them is the
@@ -270,7 +271,7 @@ none, and the page makes none up. `fieldHelp(field)` reads the rows the same way
 its `data-i18n`: the package's words of that field, else the sentence its key names. The runner tab's tip, the panel under the tabs and the
 reason of a grey tab (`RunnerNeeds.refused`, `{ok: false, reason}`) are drawn from the same reader (`llama-edit.js`).
 
-## onboarding.js / onboarding-tours.js / onboarding-strings.js
+## onboarding.js / tour-place.js / onboarding-tours.js / onboarding-strings.js
 
 Onboarding tours behind the Tour header button (marked `data-ob-tour`;
 generated for the board, Routing and /hf). A document-level click delegation survives re-renders, with a
@@ -278,11 +279,29 @@ floating fallback if no header button exists. `onboarding.js` is the
 dependency-free engine (spotlight overlay + card, keyboard nav, skips steps
 whose anchor is missing/hidden, auto-start once per page via
 `caravanTourSeen:<page>` in localStorage, single active tour) — the /hf page
-reuses it without pulling i18n-data. A step's target is the first element its anchor matches that is on screen, not the first
-match (1.3.672): a page draws one of several alike, and a selector list names where each kind of form keeps the same thing. The
-ring keeps to the window, and a target as tall as the window gets the card beside it — right, else left, else at the foot — not
-over it. The welcome step embeds an interface-language
-picker (`setLang` from i18n.js; on /hf the page's own list of all twenty). `onboarding-tours.js` declares the main board, a
+reuses it without pulling i18n-data.
+
+What a step holds and where its card stands is `tour-place.js` (issue #669: a ring stood on a heading without its fields, or round
+the whole page for the two buttons of its foot, and the card was laid over what it told of). `TourTarget` is what the step tells
+about: the first element its anchor matches that is on screen, not the first match (1.3.672: a page draws one of several alike, and
+a selector list names where each kind of form keeps the same thing). A step whose anchor is one of the headings of a column names
+them all in `until`, and its target is the whole block: the heading and what stands under it, as far as the next of them on the
+screen or the end of the column. `end: true` says that the step tells of the end of a long block, the buttons under it.
+`TourTarget.bring` scrolls it into sight: every room around it, and the page, goes as little as it can (room-scroll.js
+`RoomScroll.sight`, the rule of the launch path), and what is longer than its room stands from its heading. The ring holds what the
+rooms show of it. `TourSight` keeps it there, from look to look: the engine looks at every scroll and four times a second. A step just
+shown is brought smoothly, and the ring goes at once to where it will stand. What the page moved since — an answer that came late, a
+window that changed, a layout that puts other rooms around the step (`SettingsFit` does, a moment after the window) — is brought back at
+once. A room the person scrolled is theirs until the next step or another window: nothing is moved then, and the ring goes with the step.
+`TourPlace` finds the two places: the card under the ring, over it, to its right or to its left, whole in the window and never over the
+ring. Where the target is as large as the window, the ring gives up what the card takes: its foot, else its right, so long as half of
+it is left; its beginning, with the heading, only when that leaves the most, or when the step tells of the end. A card that would lie on
+that beginning itself — a narrow window, and the step in the middle of it — has the page moved instead: the rooms go on until the
+beginning stands clear of the card, so far as they go (`lacks`).
+
+The welcome step embeds an interface-language
+picker (`setLang` from i18n.js; on /hf the page's own list of all twenty). The card is drawn again once the words of the language
+chosen are read, for they are a file of their own: it stood one choice behind the page (#669). `onboarding-tours.js` declares the main board, a
 machine's page (`BOARD_VIEW.isMachine`; its own steps since 1.3.672 — it ran the main board's tour, with nothing of its own and a
 ring round the whole page), the config editor (the tr- form, picked automatically while its node stands shown in a
 cell's Settings tab — issue #195 removed the dialog whose opening used to pick it) and Routing tours, and exports
@@ -294,10 +313,12 @@ the test instead of leaving the tour without a word; and no step on a `select` h
 `test_js_pool_board.py` (Routing's, with `scripts/_tour_anchors.mjs`). The editor's tour stands on that half's parts in its order
 (round 3 of #650): «‹ Alias values» — the engine ID and the alias rows are the first half's —, the service fields with the model, its
 place, its memory and the tools, the assembly fields with the model's companions, the own words, «New command (on the machine)», and
-Apply. `onboarding-strings.js` holds every language's texts (`scripts/check_tour_i18n.py`) and is merged into `messages` as each
+Apply. The three headings hold their fields (`until`), «Will it fit?» the memory estimate with its heading, and the last step the whole
+Settings step with Discard and Apply under the command, not the page around it. On the main board «Clients» holds the column with the
+button that makes a client. `onboarding-strings.js` holds every language's texts (`scripts/check_tour_i18n.py`) and is merged into `messages` as each
 language loads.
 
-- Key exports: `createTour`, `initTourButtons`, `autoStartOnce` (engine); `initOnboarding`, `TOURS` (tours).
+- Key exports: `createTour`, `initTourButtons`, `autoStartOnce` (engine); `TourTarget`, `TourSight`, `TourPlace` (a step's place); `initOnboarding`, `TOURS` (tours).
 
 ## state.js
 
@@ -1430,10 +1451,10 @@ nothing. A page that was only slow takes the banner away when it says `ready` (d
 The board draws nothing before `/api/state` returns: that request runs several local commands, so on a busy machine it
 is the one that keeps the board empty; the banner names it.
 
-Who looks is one more question (`/api/auth/me`, `bindUserChip`), and its answer may come after the board is drawn. `ui.accountRole` is empty until then,
-and nobody known has none of an administrator's buttons. So the page is drawn once more with the answer, and where there was none the question is asked
-again in 5 s (`WHO_AGAIN_MS`): an administrator used to stay without them until a reload (issue #787). The role is a part of the page's structure (`who` in
-`topologyStructureParts`), and `applyTopologyUpdate` draws it: not under a press, nor under the caret of a field (issue #764).
+Who looks is one more question (`/api/auth/me`, `bindUserChip`), asked until it is answered (`WhoLooks`, who-looks.js; launch-safety.js below says how often),
+and its answer may come after the board is drawn. `ui.accountRole` is null until then, and nobody known has none of an administrator's buttons on the main
+board. So the page is drawn once more with the answer: an administrator used to stay without them until a reload (issue #787). The role is a part of the
+page's structure (`who` in `topologyStructureParts`), and `applyTopologyUpdate` draws it: not under a press, nor under the caret of a field (issue #764).
 
 - Owns: the DOMContentLoaded wiring only.
 - Key exports: none (side-effect module; both pages load it as the module entry).
@@ -6926,8 +6947,15 @@ The power is an administrator's to press, on a saved assembly as on a launch bei
 one word at every drawing, `panel.deps.admin`. For a viewer `SwitchState.powerOfCell` gives no press at all: a state keeps its words, and the hover says
 «administrator only» in the place of what a press does; where an administrator would be given a start the state is `admin`, and the line over the path says
 who can start it (`PathPhase.ofCell`). What keeps everybody from a start — no file, a code not trusted, a line of its own refused, no room — has the first
-word. The lock is anybody's: a stopped assembly is released into a draft, and nothing is written. Who looks is answered by `/api/auth/me` (`bindUserChip`,
-main.js): an answer that comes after the first drawing draws the machine's page again at once, and until it comes a viewer looks.
+word. The lock is anybody's: a stopped assembly is released into a draft, and nothing is written.
+
+Who looks is answered by `/api/auth/me` (`WhoLooks`, who-looks.js; `bindUserChip`, main.js), and an answer that comes after the first drawing draws the machine's page
+again at once. Until it comes nobody is known (`ui.accountRole` is null), and nobody known is no viewer: the power and the settings of a new build are an
+administrator's, and the controller refuses a viewer who presses them. The question is asked until it is answered. An answer that is lost, refused or
+away for 15 s is asked for again after 3 s, then after 6, 12, 24 and 30 s. It was asked once, and one lost answer shut the power to an administrator until
+the page was reloaded (issue #753). What else asks for an administrator — the settings of a saved build, a model's disk, the groups — waits for the
+answer. /models and /hf ask by the same `WhoLooks`: their marks of the engine IDs are read-only until the answer, and one lost answer left them so to an
+administrator.
 
 Releasing the snapshot retains the builder's selected parts; a fixed
 launch alone supplies a virtual map cell. Power uses the existing plan or cell action and its confirmation, with no new API;

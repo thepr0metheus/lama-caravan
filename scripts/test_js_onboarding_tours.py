@@ -63,7 +63,7 @@ PINS = [
     ("tour_strings_merge_into_language_table", '', '(() => { const table = {}; globalThis.__loaded[0]("ru", table); const en = {}; globalThis.__loaded[0]("en", en); const none = {}; globalThis.__loaded[0]("xx", none); return [Object.keys(table).length > 10, table.tourNext === S.TOUR_STRINGS.ru.tourNext, Object.keys(en).length > 10, Object.keys(none).length]; })()',
      '[true,true,true,0]', "строки туров вливаются в таблицу языка при её загрузке; языку без своих строк ничего не подмешивается (t() отдаст английский)"),
     ("index_tour_by_default", '', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); out.indexAnchors = st.map((x) => x.anchor).filter(Boolean); return [st.length, st[0].center, st[0].title, typeof st[0].onRender, st[2].anchor, st[3].anchor, st.at(-1).center, tours.at(-1).started]; })()',
-     '[11,true,"T:tourIxWelcomeT","function",".topology-board","#topologyClients",true,1]', "по умолчанию — тур доски: 11 шагов (шаг пулов ушёл: пулы в Маршрутизации, 2026-10-12; жизнь ячейки и новая ячейка — на странице машины, 2026-10-27), приветствие с пикером языка, якоря лейн, финальный центрированный; кнопка запускает тур"),
+     '[11,true,"T:tourIxWelcomeT","function",".topology-board",".board-col:has(#topologyClients)",true,1]', "по умолчанию — тур доски: 11 шагов (шаг пулов ушёл: пулы в Маршрутизации, 2026-10-12; жизнь ячейки и новая ячейка — на странице машины, 2026-10-27), приветствие с пикером языка, якоря лейн, финальный центрированный; кнопка запускает тур"),
     ("routing_tour_when_standalone", 'globalThis.ROUTER_STANDALONE = true;', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st[1].anchor, st[2].anchor, autos[0].key]; })()',
      '[6,"[data-t=\'pb-clients\']","[data-t=\'pb-direct\']","routing"]', "standalone-Маршрутизация — свой тур: приветствие, клиенты, «Напрямую», пулы, модели, очередь — и свой ключ автостарта (наборов нет с 1.3.675)"),
     ("editor_tour_when_shown_in_the_tab", 'globalThis.__fields = { cellEditor: { closest: () => null } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st[0].anchor, st[0].title]; })()',
@@ -74,8 +74,12 @@ PINS = [
      '[11,false]', "negative: узел редактора в своём скрытом доме — тур доски, не редактора (issue #195: диалога, который узнавали по открытому оверлею, больше нет)"),
     ("no_editor_tour_for_the_retired_overlay", 'globalThis.__fields = { topologyLlamaEditOverlay: { hidden: false } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st.some((x) => String(x.anchor || "").includes("te-") || String(x.anchor || "").includes("topologyLlamaEdit"))]; })()',
      '[11,false]', "negative: оверлей прежнего редактора ячеек контроллера (ушёл в шаге 6.9) тур не узнаёт — тур доски, без его якорей"),
-    ("remote_editor_tour_prefix", 'globalThis.__fields = { cellEditor: { closest: () => null } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st[2].anchor, st.at(-1).anchor]; })()',
-     '["#llamaRemoteEditForm .model-file-field","#cellEditor"]', "редактор (tr) — те же шаги с префиксом tr; последний шаг стоит на самом узле: «Применить» и «Отменить» — в подвале вкладки, он появляется только с правками (issue #195)"),
+    ("remote_editor_tour_prefix", 'globalThis.__fields = { cellEditor: { closest: () => null } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st[2].anchor, st.at(-1).anchor, st.filter((x) => x.end).map((x) => x.title)]; })()',
+     '["#llamaRemoteEditForm .model-file-field",".launch-stage:has(#cellEditor)",["T:tourCfgStartT"]]', "редактор (tr) — те же шаги с префиксом tr; последний шаг стоит на всём шаге «Настройки»: «Применить» и «Отменить» — "
+     "под командой запуска, они появляются только с правками (issue #195), и на низком окне виден этот конец (#669: рамка обводила всю страницу)"),
+    ("heads_of_the_fields_hold_their_blocks", 'globalThis.__fields = { cellEditor: { closest: () => null } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [...new Set(st.filter((x) => x.until).map((x) => x.until)), st.filter((x) => x.until).map((x) => x.title), Object.entries(m.TOURS).filter(([name]) => name !== "config").flatMap(([, of]) => of()).filter((x) => x.until || x.end).length]; })()',
+     '["#llamaRemoteEditForm .tr-block-head",["T:tourCfgServiceT","T:tourCfgBuildT","T:tourCfgOwnT"],0]',
+     "#669: шаги «Служебные поля», «Поля сборки» и «Свои слова» говорят о полях под заголовком — рамка держит блок до следующего заголовка; negative: других шагов на заголовке без его полей нет ни в одном туре"),
     ("machine_tour_on_a_machines_page", 'globalThis.__view.isMachine = true;',
      '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, typeof st[0].onRender, st.map((x) => x.center ? null : x.anchor), autos[0].key]; })()',
      json.dumps([11, "function", [None, ".machine-tools", "[data-machine-map]", '[data-t="machine-build"]', "#machine-edge-builds", "#machine-edge-models",
@@ -117,9 +121,13 @@ PINS = [
     ("auto_start_ready_and_guard", '', '(() => { m.initOnboarding(); const a = autos[0]; const notReady = a.ready(); globalThis.__fields = { appLoader: null }; globalThis.__q[".topology-board"] = {}; const ready = a.ready(); globalThis.__q[".ob-root"] = {}; a.fn(); const skipped = tours.length; delete globalThis.__q[".ob-root"]; a.fn(); return [a.key, notReady, ready, skipped, tours.length]; })()',
      '["index",false,true,0,1]', "автостарт доски: готовность = лоадер ушёл и доска есть; если тур уже открыт — не мешает"),
     ("auto_start_ready_with_loader_present", 'globalThis.__fields = { appLoader: {} }; globalThis.__q[".topology-board"] = {};', '(() => { m.initOnboarding(); return autos[0].ready(); })()', 'false', "negative: пока лоадер на месте — не готово"),
-    ("lang_picker_switches_and_rerenders", '', '(() => { m.initOnboarding(); buttons.onClick(); const body = { appended: null, appendChild(el) { this.appended = el; } }; let rerendered = 0; steps()[0].onRender(body, { rerender: () => rerendered++ }); const wrap = body.appended; const html = wrap.innerHTML; wrap.listeners.click[0]({ target: { closest: () => ({ dataset: { obLang: "ru" } }) } }); wrap.listeners.click[0]({ target: { closest: () => null } }); return [wrap.className, html.includes(\'data-ob-lang="ru"\'), html.includes(\'ob-lang selected" data-ob-lang="en"\'), html.split(\'data-icon="language"\').length - 1, /🍔|🥟/.test(html), langCalls, rerendered]; })()',
-     '["ob-langs",true,true,2,false,["ru"],1]', "пикер языка: кнопка на язык, текущий отмечен, клик переключает язык и перерисовывает тур; клик мимо — ничего; "
-     "negative: картинки языков — только в меню шапки (#700), в обучении прежний значок"),
+    # The words of a language are a file of its own (i18n.js setLang waits for it): the card is drawn in them, not in the words that stood before (#669).
+    ("lang_picker_switches_and_rerenders", '', 'await (async () => { let read, spoken = "en"; const file = new Promise((come) => { read = come; }); globalThis.__stubReturns["i18n.setLang"] = async (c) => { langCalls.push(c); await file; spoken = c; };'
+     ' m.initOnboarding(); buttons.onClick(); const body = { appended: null, appendChild(el) { this.appended = el; } }; const drawn = []; steps()[0].onRender(body, { rerender: () => drawn.push(spoken) }); const wrap = body.appended; const html = wrap.innerHTML;'
+     ' const chosen = wrap.listeners.click[0]({ target: { closest: () => ({ dataset: { obLang: "ru" } }) } }); await wrap.listeners.click[0]({ target: { closest: () => null } }); await new Promise((r) => setImmediate(r)); const early = [...drawn]; read(); await chosen;'
+     ' return [wrap.className, html.includes(\'data-ob-lang="ru"\'), html.includes(\'ob-lang selected" data-ob-lang="en"\'), html.split(\'data-icon="language"\').length - 1, /🍔|🥟/.test(html), langCalls, early, drawn]; })()',
+     '["ob-langs",true,true,2,false,["ru"],[],["ru"]]', "пикер языка: кнопка на язык, текущий отмечен, клик переключает язык, и карточка рисуется, когда слова языка прочитаны, уже на нём; клик мимо — ничего; "
+     "negative: пока файла слов нет, карточка не рисуется (раньше она отставала на один выбор); картинки языков — только в меню шапки (#700), в обучении прежний значок"),
     ("editor_first_open_starts_tour_once", 'globalThis.__homeHas = true; globalThis.__fields = { cellEditorHome: { contains: () => globalThis.__homeHas }, cellEditor: { closest: () => null } };', '(() => { m.initOnboarding(); const obs = globalThis.__observers[0]; obs.fire(); const closedYet = [tours.length, localStorage.getItem("caravanTourSeen:config")]; globalThis.__homeHas = false; obs.fire(); const armed = [(docListeners.pointerdown || []).length, localStorage.getItem("caravanTourSeen:config"), globalThis.__timers.at(-1)?.ms]; globalThis.__timers.at(-1).fn(); return [...closedYet, ...armed, tours.length, obs.disconnected, (docListeners.pointerdown || []).length]; })()',
      '[0,null,1,"1",900,1,true,0]', "первое открытие редактора: пока узел в доме — ничего; вкладка взяла узел (он вышел из дома) — флаг, слушатели, через 0.9 с тур; наблюдатель отключён, слушатели сняты"),
     ("editor_first_open_cancelled_by_interaction", 'globalThis.__fields = { cellEditorHome: { contains: () => false }, cellEditor: { closest: () => null } };', '(() => { m.initOnboarding(); globalThis.__observers[0].fire(); docListeners.pointerdown[0](); globalThis.__timers.at(-1).fn(); return [tours.length, localStorage.getItem("caravanTourSeen:config")]; })()',
@@ -446,7 +454,7 @@ class SecondHalfView:
     builds into the field grid at the opening, and the rules that hide or unbox a part there — the page's own (fold.css and settings-step.css
     at rest), the step's style that puts away the runner's switch (cell-settings.js `hideHtml`), and the markup's `hidden` and inline `display`.
 
-    The tour drops a step whose anchor finds no shown part without a word (onboarding.js visibleEl passes over a part under `[hidden]`,
+    The tour drops a step whose anchor finds no shown part without a word (tour-place.js TourTarget.shown passes over a part under `[hidden]`,
     of `display: none` itself or above it, or with no box of its own — `display: contents`), and the tour gets shorter: round 2 of #650
     hid four of the editor tour's twelve anchors and its test stayed green. The step's markup and the built tabs are written here as the
     code draws them, each tied to the line that draws it (`DRAWN`): a change there fails the tie, not the page. Not read: the other
@@ -454,14 +462,16 @@ class SecondHalfView:
     hides by runner after the opening — the steps stand on parts the markup shows at rest."""
 
     HOST = "cws-engine-k"
-    FRAME = ('<section class="settings-room" data-setting-room data-cell-settings-view="k" data-t-state="open" data-cws-half="fields">'
+    FRAME = ('<section class="machine-build"><div class="launch-path">x</div><div class="launch-stage cw" data-build-stage data-t="machine-build-stage" data-t-id="params" role="region">'
+             '<section class="settings-room" data-setting-room data-cell-settings-view="k" data-t-state="open" data-cws-half="fields">'
              '<div class="stage-facts"><button type="button" class="setting-id" data-cell-settings-picker="k">x</button></div>'
              '<div class="setting-card">'
              '<div class="setting-back"><button type="button" class="ui-btn" data-cell-settings-fields="k" data-t-state="open">x</button><b>x</b></div>'
              '<div class="setting-list" data-setting-list>'
              '<div class="cws-engine" id="cws-engine-k" data-t="cell-settings-fields-host"></div></div>'
              '<section class="setting-command"><div class="setting-command-row"><b>x</b><code class="setting-command-words">x</code></div></section>'
-             '</div></section>')
+             '</div></section>'
+             '<div class="cw-foot" data-setting-foot><button type="button" data-t="cell-window-discard">x</button><button type="button" data-t="cell-window-apply">x</button></div></div></section>')
     #: The tab's own style while it holds a build on an engine ID: the runner's switch put away (the fields of the aliases as well).
     HIDE = "#cws-engine-k .cell-kind-row{display:none}"
     #: The tabs form.js builds into the field grid at the opening (renderFields): their bar, their body, the panel of the stars.
@@ -470,6 +480,8 @@ class SecondHalfView:
              '<section class="advanced-group extra-args-group"><h3>x</h3><div class="advanced-grid extra-args-grid"></div></section>'
              '<div class="fav-mirrors"></div></div></div></div>')
     DRAWN = (
+        ("static/js/machine-build.js", 'const stage = `<div class="launch-stage${inspection ? " cw" : ""}" data-build-stage data-t="machine-build-stage"'),
+        ("static/js/settings-bar.js", 'return `<div class="cw-foot" ${attrs} data-setting-foot'),
         ("static/js/cell-settings-step.js", '<section class="${SETTINGS_FIT.roomClass}" data-setting-room data-cell-settings-view="${this.k}"'),
         ("static/js/settings-fit.js", 'return `settings-room${'),
         ("static/js/cell-settings-step.js", 'data-cws-half="${this.half}">${this.headHtml()}'),
@@ -531,7 +543,7 @@ class SecondHalfView:
         return won[3] if won else None
 
     def shown(self, node):
-        """Whether the tour stands a step on `node` (onboarding.js visibleEl): a box of its own, nothing `hidden` or `display: none` on it
+        """Whether the tour stands a step on `node` (tour-place.js TourTarget.shown): a box of its own, nothing `hidden` or `display: none` on it
         or above it."""
         if self.display(node) == "contents":
             return False
@@ -614,6 +626,12 @@ def main():
           "negative: шагов «жизнь ячейки» и «новая ячейка» нет — их кнопок на главной доске нет с переезда ячеек на страницу машины")
     print()
 
+    clients = page.select(index[1])[0] if len(index) > 1 and page.select(index[1]) else None
+    holds = lambda node, *inside: bool(node) and all(page.select(one, node) for one in inside)   # noqa: E731
+    check(holds(clients, "#boardClientsHead", "#topologyClientAddBtn", "#topologyClients") and not holds(page.select("#topologyClients")[0], "#topologyClientAddBtn"),
+          "#669: шаг «Клиенты» держит всю колонку: заголовок, кнопку «Добавить клиента», о которой говорит, и карточки; negative: в самой дорожке карточек кнопки нет")
+    print()
+
     print("якоря тура формы — на том, что показывает шаг «Настройки» с открытыми «Служебными полями» (index.html, fold.css, settings-step.css, части шага):")
     html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
     fold = "\n".join((ROOT / "static" / "css" / name).read_text(encoding="utf-8") for name in ("fold.css", "settings-step.css"))
@@ -625,6 +643,16 @@ def main():
     check(len(anchors) == 12 and not unseen,
           "#650 круг 3: каждый из 12 шагов тура редактора стоит на части, которую шаг показывает: ни под [hidden], "
           f"ни под display: none, и со своим боксом; negative: на коде круга 2 четыре шага из 12 тур выбрасывал молча (не видны: {unseen})")
+    hold = lambda anchor, *inside: all(any(Selectors.matches(one, need) for one in Markup.walk(view.find(anchor))) for need in inside) if view.find(anchor) else False   # noqa: E731
+    vram, start = (anchors + [""] * 12)[5], (anchors + [""] * 12)[11]
+    buttons = ('[data-t="cell-window-discard"]', '[data-t="cell-window-apply"]')
+    check(hold(start, "#cellEditor", ".setting-command", *buttons) and not hold(start, ".launch-path") and not hold("#cellEditor", ".setting-command") and not hold("#cellEditor", *buttons),
+          "#669: шаг «Применить» держит настройки, команду запуска и кнопки «Отменить» и «Применить» под ней, без пути слева и без верха страницы; negative: в узле редактора нет ни команды, ни кнопок")
+    check(hold(vram, '[data-i18n="memoryEstimateHead"]', "#tr-asideVramBar") and not hold(vram, "#tr-cacheList"),
+          "#669: шаг «Влезет ли?» держит оценку памяти с её заголовком; negative: кэша модели под ней в рамке нет")
+    heads = [a for a in anchors if "tr-block-head" in a]
+    check(len(heads) == 3 and [view.find(a) for a in heads] == [n for n in view.matched("#llamaRemoteEditForm .tr-block-head") if view.shown(n)],
+          "#669: заголовков у полей ровно три, и на каждом стоит свой шаг: конец блока — следующий из них")
     on_selects = [a for a in anchors if any(n.tag == "select" for n in view.matched(a))]
     check(not on_selects,
           f"ни один шаг не стоит на select: select модели и пары спрятаны за выбором и переключателем, такой шаг не показывался "
@@ -643,9 +671,9 @@ def main():
     home = SecondHalfView(html.replace('<div id="cellEditor"', '<div hidden id="cellEditor"', 1), fold)
     check(".cws-engine #cellEditor .tr-block-head {" in fold
           and [a for a in anchors if not lost.find(a)] == [a for a in anchors if "tr-block-head" in a]
-          and [a for a in anchors if home.find(a)] == [a for a in anchors if not a.startswith(("#llamaRemoteEditForm", "#tr-", "#cellEditor"))],
+          and [a for a in anchors if home.find(a)] == [anchors[0], anchors[10], anchors[11]],
           "negative: без правила, что ставит заголовки блоков во второй половине, три шага на них не видны (общее правило их прячет); "
-          "редактор, скрытый сам, уносит все шаги на нём — остаются только кнопка «Назад к настройкам» и команда запуска")
+          "редактор, скрытый сам, уносит все шаги на нём — остаются кнопка «Назад к настройкам», команда запуска и «Применить» под ней")
     print()
 
     print("шаг тура страницы машины про модели:")

@@ -54,6 +54,7 @@ import { state, topology, ui } from "./state.js";
 import { activeView, applyTopologyUpdate, flushPendingTopologyRender, machinePageNode, patchMachinePage, pressHeld, refreshTopology, renderAll, renderTopology, setActiveView } from "./topology-render.js";
 import { openUsageStatsModal, refreshUsageOnReturn } from "./usage-stats.js";
 import { $, api, bindTooltips, markPageState, toast, fillVersionChipFromHealth } from "./utils.js";
+import { WhoLooks } from "./who-looks.js";
 
 // The pixel-llama page loader is inline in index.html/routing.html so it shows
 // before the modules download; window.__plHide is defined there.
@@ -87,7 +88,6 @@ function initRouterStandalonePage() {
 // Account chip + language picker: the header trio every page carries.
 // This used to live inline in the board's boot path, which is why the
 // standalone Routing — returning before it — had neither.
-const WHO_AGAIN_MS = 5000;
 function bindUserChip() {
   const doLogout = async () => {
     try { await api("/api/auth/logout", { method: "POST", body: "{}" }); } catch { /* ignore */ }
@@ -95,15 +95,13 @@ function bindUserChip() {
   };
   new HeaderMachines({ get: api, words: t }).bind();
   new HeaderFit().start();
-  // Who looks at the page. No answer is not «a viewer»: it is asked again, or an administrator would have none of the buttons until a reload (issue #787).
-  const who = () => api("/api/auth/me").catch(() => new Promise((again) => setTimeout(again, WHO_AGAIN_MS)).then(who));
   // Header account chip: shown when sign-in is enabled; menu = Security / Log out.
-  who().then((me) => {
+  WhoLooks.answer().then((me) => {
     ui.accountRole = !me.enabled ? "admin" : me.authenticated ? me.role : "";
     MACHINE_BUILD.preferences.attach(!me.enabled ? "local-owner" : me.authenticated ? me.user : null);
     const launchHost = globalThis.location ? new URL(globalThis.location.href).searchParams.get("host") : null;
     if (launchHost && MACHINE_BUILD.resume(MACHINE_MODELS, launchHost)) renderTopology();
-    // The page may stand by now, drawn for nobody known: with the answer come the buttons of an administrator (issue #787) and the switches of a machine's path (issue #753).
+    // The page may stand by now, drawn for nobody known: with the answer come the buttons of an administrator (issue #787), and the power of a machine's path is theirs alone (issue #753).
     // Who looks is a part of what the board compares, so it draws itself anew; under a press it waits (issue #764).
     else applyTopologyUpdate();
     MACHINE_BUILD.panel.paint();
@@ -338,7 +336,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     // the asker names one (`hostId`: the folder of the version there, the review of !1202, finding 2).
     preview: (config, values = null, engineId = "", hostId = "") => api("/api/llama-command-preview", { method: "POST",
       body: { config, runnerCommand: true, ...(values ? { values } : {}), ...(engineId ? { engineId } : {}), ...(hostId ? { hostId } : {}) } }),
-    write: (path, body, signal) => api(path, { method: "POST", body, signal }), admin: () => ui.accountRole === "admin",
+    // Nobody known yet is no viewer: until the page hears who looks, the power and the settings are an administrator's, and the controller refuses a viewer (issue #753).
+    write: (path, body, signal) => api(path, { method: "POST", body, signal }), admin: () => ui.accountRole === null || ui.accountRole === "admin",
     // What is said of an assembly's start over its conversation is the on-demand screen's, drawn from the reading it holds.
     startWords: (cellId) => ON_DEMAND.startHtml(cellId),
     // The card «По умолчанию» (#651 step 5.4d): what the caravan sets at a new start, by the start's own computation, ordered by the

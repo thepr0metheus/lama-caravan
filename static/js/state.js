@@ -67,5 +67,7 @@ export const ui = {
   // answered. The machine's group list and the queue on Routing read this answer.
   latestOnDemand: null,
   routeErrHour: null,
+  // Who looks at the page (who-looks.js): "admin", which is everybody of a caravan with no accounts, "viewer", or "" — nobody is signed in. null: not known.
+  accountRole: null,
   _lastActivityFingerprint: "",
 };

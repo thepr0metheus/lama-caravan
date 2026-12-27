@@ -2868,6 +2868,22 @@ BREAKAGES = {
         # A stopped assembly in a viewer's hands stands, as it does in an administrator's: «Ready» is for a plan that lays it (#753).
         ([], "static/js/launch-path-state.js", '["ready", "admin"].includes(power?.state)', 'power?.state === "ready"'),
     ],
+    # A step of a tour (#669): its ring holds a heading with its fields, a room brings it into sight and is left to the person who scrolled it, what came
+    # late and a window that changed are not missed, and the card is never laid over what it tells about.
+    "test_js_onboarding": [
+        ([], "static/js/tour-place.js", "    if (!this.until) return { left, top, right, bottom };", "    return { left, top, right, bottom };"),
+        ([], "static/js/tour-place.js", '      RoomScroll.scroll(room, this.sight(room, box, ["top", "bottom", "scrollTop"], card), "scrollTop");\n', ""),
+        ([], "static/js/tour-place.js", "    this.theirs ||= moved;\n", ""),
+        ([], "static/js/tour-place.js", "    if (moved && way) return null;\n", ""),
+        ([], "static/js/tour-place.js", "top: this.end ? Math.max(box[start], last) : box[start]", "top: box[start]"),
+        ([], "static/js/tour-place.js", "ring: { ...ring, bottom: foot - GAP }", "ring"),
+        ([], "static/js/onboarding.js", "    beat = setInterval(position, 250);\n", ""),
+        ([], "static/js/onboarding.js", 'window.addEventListener("resize", laid,', 'window.addEventListener("resize", position,'),
+    ],
+    "test_js_onboarding_tours": [
+        ([], "static/js/onboarding-tours.js", '[data-tr-block="build"]`, until,', '[data-tr-block="build"]`,'),
+        ([], "static/js/onboarding-tours.js", '".board-col:has(#topologyClients)"', '"#topologyClients"'),
+    ],
     "test_js_launch_safety": [
         ([], "static/js/launch-safety.js", "state.lamp === \"moving\" ? 'aria-disabled=\"true\"' : \"disabled\"", '"disabled"'),
         # The tile the owner took on 2026-12-27 (#753): green is «ready to start» and «running» alone, and what blinks on the path goes on over a drawing.
@@ -3493,6 +3509,8 @@ def main():
     # What a person opens has its whole path in the page's window; a build with no limit is not said to run under one (#676).
     guards.extend(["test_js_machine_build", "test_js_machine_head", "test_js_machine_models", "test_js_main", "test_js_cell_memory"])
     guards.extend(["test_js_question_keys", "test_js_launch_path", "test_js_launch_safety"])
+    # What a step of a tour holds in its ring, and where its card stands (#669).
+    guards.extend(["test_js_onboarding", "test_js_onboarding_tours"])
 
     unlisted = sorted(set(guards) - set(BREAKAGES))
     if unlisted:

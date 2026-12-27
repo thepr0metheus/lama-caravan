@@ -1145,6 +1145,15 @@ PINS = [
                  "buttons": 0, "posts": 0}),
      "зритель видит пометки айдишников (issue #720) и не может их менять: фишки без ×, нет «+ Айдишник движка», у модели без пометок нет и "
      "рамки; negative: нажатие × из старой разметки ничего не шлёт"),
+    # One lost answer took an administrator for a viewer until the page was reloaded (#753).
+    ("who_looks_is_asked_until_it_answers",
+     FIT_FIXTURE + ' globalThis.__fetchReply["/api/auth/me"] = { enabled: true, authenticated: false };',
+     r"""await (async () => { const clock = Date.now; let asks = 0; try { await boot();   // the page keeps who looked at it last: nobody
+       globalThis.__fetchReply["/api/auth/me"] = () => { asks += 1; if (asks === 1) throw new TypeError("network down"); return { enabled: true, authenticated: true, role: "admin", user: "ann" }; };
+       await boot(); const can = () => [asks, /data-fit-(?:set|add)=/.test(tree()), F().userChipName.textContent || ""];
+       const lost = can(); Date.now = () => clock() + 3000; await timers.ring(); const heard = can(); Date.now = () => clock() + 90000; await timers.ring(); return [lost, heard, asks]; } finally { Date.now = clock; } })()""",
+     '[[1,false,""],[2,true,"ann"],2]',
+     "ответ «кто вошёл» потерян (#753): пока его нет, пометки айдишников только читают; страница спрашивает ещё раз, и администратор меняет их без перезагрузки, имя в шапке; negative: после ответа не спрашивает больше"),
     ("cancel_and_escape_leave_nothing_behind",
      'globalThis.__fetchReply["/api/model-notes"] = NOTES({ qwen: "kept" });',
      r"""await (async () => { await boot(); globalThis.__fetchCalls.length = 0;

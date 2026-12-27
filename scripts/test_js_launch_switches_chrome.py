@@ -107,6 +107,10 @@ window.__see = {
     if (!drawn.length) return [...bad, `no plate of ${plate.map(Math.round)} on the tile: ${line.filter((_, i) => i % 6 === 0).map(([at]) => __see.at(x, at).join(","))}`];
     const [near, far] = look.place === "top" ? [from, to] : [to, from];
     if (Math.abs(near - 4) > .6 || Math.abs(far - (r.height - 2 * edge - 16)) > .6) bad.push(`the plate stands ${from.toFixed(1)} px from the top and ${to.toFixed(1)} px from the bottom, and belongs at the ${look.place}`);
+    // And across, at its own middle: 4 px from the frame at both ends. A hollow plate has its outline there.
+    const across = []; for (let at = r.left + 1.75; at < r.right - 1.5; at += .5) if (is(at, (drawn[0] + drawn.at(-1)) / 2, plate)) across.push(at);
+    const [left, right] = [across[0] - .25 - r.left - edge, r.right - edge - across.at(-1) - .25];
+    if (!(Math.abs(left - 4) <= .6 && Math.abs(right - 4) <= .6)) bad.push(`the plate stands ${left.toFixed(1)} px from the left and ${right.toFixed(1)} px from the right, and belongs 4 px from both`);
     const between = line.filter(([at]) => at > drawn[0] + 2 && at < drawn.at(-1) - 2);
     if (!between.length || !between.every(([, mine, empty]) => (look.hollow ? empty : mine))) bad.push(look.hollow ? "the plate is not hollow" : "the plate is not solid");
     let other = 0, all = 0;

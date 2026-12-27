@@ -1,5 +1,6 @@
 import { HtmlText } from "./escape-html.js";
 import { CaravanIcon } from "./caravan-icons.js";
+import { TourPlace, TourSight, TourTarget } from "./tour-place.js";
 // Dependency-free onboarding tour engine + floating "?" button.
 // No app imports on purpose: the /hf page reuses it without pulling i18n-data.
 // Tours are declared elsewhere (onboarding-tours.js for the board/routing,
@@ -11,21 +12,6 @@ const BTN_SEEN_KEY = "caravanTourBtnUsed";
 // (button clicked while a tour is already open = restart, not stacking).
 let activeTour = null;
 
-// A step's target: the first element the anchor matches that is on screen. Not the first match: a page draws one of several
-// alike (a panel for each cell, one of them shown) or a selector list names where each kind of form keeps the same thing (the
-// command of llama.cpp and of the other runners) — the first match hidden dropped the step on every page (2026-10-27).
-function visibleEl(selector) {
-  if (!selector) return null;
-  for (const el of document.querySelectorAll(selector)) {
-    if (el.closest("[hidden]")) continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.width < 4 && rect.height < 4) continue;
-    if (getComputedStyle(el).visibility === "hidden") continue;
-    return el;
-  }
-  return null;
-}
-
 export function createTour(config) {
   // labels may be a function so a language switch mid-tour re-resolves them.
   const L = () => (typeof config.labels === "function" ? config.labels() : config.labels) || {};
@@ -34,9 +20,11 @@ export function createTour(config) {
   let root = null;
   let spot = null;
   let card = null;
+  let beat = null;
+  const sight = new TourSight();
 
   function liveSteps() {
-    return (config.steps() || []).filter((s) => s.center || visibleEl(s.anchor));
+    return (config.steps() || []).filter((s) => s.center || TourTarget.of(s));
   }
 
   function build() {
@@ -62,9 +50,11 @@ export function createTour(config) {
     root.querySelector(".ob-back").addEventListener("click", () => go(idx - 1));
     root.querySelector(".ob-next").addEventListener("click", () => go(idx + 1));
     document.body.appendChild(root);
-    window.addEventListener("resize", position, { passive: true });
+    window.addEventListener("resize", laid, { passive: true });
     window.addEventListener("scroll", position, { passive: true, capture: true });
     document.addEventListener("keydown", onKey, true);
+    // An answer that came late grows the step or moves it, and tells no one.
+    beat = setInterval(position, 250);
   }
 
   function onKey(ev) {
@@ -73,55 +63,28 @@ export function createTour(config) {
     else if (ev.key === "ArrowLeft") go(idx - 1);
   }
 
+  /** The ring and the card where the step stands now, and the step in sight (tour-place.js). */
   function position() {
-    if (!root) return;
     const step = steps[idx];
-    if (!step) return;
-    const el = step.center ? null : visibleEl(step.anchor);
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const pad = 6;
-    let r;
-    if (el) {
-      // The ring keeps to the window: a target as tall as a column, or at its edge (the monitors' tabs), drew it past the edges.
-      const b = el.getBoundingClientRect();
-      const left = Math.max(2, b.left - pad), top = Math.max(2, b.top - pad);
-      const right = Math.min(vw - 2, b.left + b.width + pad), bottom = Math.min(vh - 2, b.top + b.height + pad);
-      r = { x: left, y: top, w: Math.max(0, right - left), h: Math.max(0, bottom - top) };
-      spot.classList.remove("ob-spot-center");
-    } else {
-      r = { x: vw / 2, y: vh / 2, w: 0, h: 0 };
-      spot.classList.add("ob-spot-center");
-    }
-    spot.style.left = `${r.x}px`;
-    spot.style.top = `${r.y}px`;
-    spot.style.width = `${r.w}px`;
-    spot.style.height = `${r.h}px`;
-
-    // Card placement: below the target, flip above if cramped, beside a target as tall as the window, centered for center steps.
-    const cw = Math.min(360, vw - 24);
+    if (!root || !step) return;
+    const vw = window.innerWidth, vh = window.innerHeight, cw = Math.min(360, vw - 24);
     card.style.width = `${cw}px`;
-    const ch = card.offsetHeight || 180;
-    let cx, cy;
-    if (!el) {
-      cx = (vw - cw) / 2;
-      cy = Math.max(16, (vh - ch) / 2);
-    } else {
-      cx = Math.min(Math.max(12, r.x + r.w / 2 - cw / 2), vw - cw - 12);
-      cy = r.y + r.h + 14;
-      if (cy + ch > vh - 12) cy = r.y - ch - 14;      // flip above
-      if (cy < 12) {
-        // Neither: the target is as tall as the window — a column, a section of a page. The card stands beside it, where it
-        // covers none of it (it was pinned to the foot over the column it told about), else at the window's foot.
-        const right = r.x + r.w + 14, left = r.x - cw - 14;
-        cy = Math.min(Math.max(12, r.y + 12), vh - ch - 12);
-        if (right + cw <= vw - 12) cx = right;
-        else if (left >= 12) cx = left;
-        else cy = Math.max(12, vh - ch - 16);         // fallback: pin bottom
-      }
+    const ch = card.offsetHeight || 180, target = step.center ? null : TourTarget.of(step);
+    let place = { ring: { left: vw / 2, top: vh / 2, right: vw / 2, bottom: vh / 2 }, card: [(vw - cw) / 2, Math.max(16, (vh - ch) / 2)] };
+    if (target) {
+      const at = (box) => TourPlace.of(box, [cw, ch], [vw, vh], step.end), seen = sight.look(target, (box) => at(box).lacks);
+      if (!seen) return;   // the ring is already where the step will come
+      place = at(seen);
     }
-    card.style.left = `${cx}px`;
-    card.style.top = `${cy}px`;
+    const { ring, card: [x, y] } = place;
+    spot.classList.toggle("ob-spot-center", !target);
+    Object.assign(spot.style, { left: `${ring.left}px`, top: `${ring.top}px`, width: `${Math.max(0, ring.right - ring.left)}px`, height: `${Math.max(0, ring.bottom - ring.top)}px` });
+    Object.assign(card.style, { left: `${x}px`, top: `${y}px` });
+  }
+
+  function laid() {
+    sight.laid();
+    position();
   }
 
   function render() {
@@ -139,16 +102,13 @@ export function createTour(config) {
     const after = L().next || "Next →";
     if (idx === steps.length - 1) next.textContent = L().done || "Done";
     else next.innerHTML = HtmlText.escape(after.replace(/ [←→]$/, "")) + " " + CaravanIcon.html(after.endsWith("←") ? "back" : "next");
-    const el = step.center ? null : visibleEl(step.anchor);
-    if (el) el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    sight.show();
     position();
-    // Re-measure after smooth scroll / card reflow settles.
-    requestAnimationFrame(position);
-    setTimeout(position, 260);
   }
 
-  // Re-resolve steps (e.g. after a language switch) and redraw in place.
+  // Re-resolve steps (e.g. after a language switch) and redraw in place. The words of a language may come once the tour is closed.
   function rebuildStep() {
+    if (!root) return;
     const kept = idx;
     steps = liveSteps();
     if (!steps.length) { stop(); return; }
@@ -176,9 +136,10 @@ export function createTour(config) {
   function stop(finished) {
     if (activeTour === api) activeTour = null;
     if (!root) return;
-    window.removeEventListener("resize", position);
+    window.removeEventListener("resize", laid);
     window.removeEventListener("scroll", position, { capture: true });
     document.removeEventListener("keydown", onKey, true);
+    clearInterval(beat);
     root.remove();
     root = spot = card = null;
     if (config.onStop) config.onStop(!!finished);
