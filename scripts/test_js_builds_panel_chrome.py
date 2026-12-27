@@ -139,8 +139,43 @@ class PanelTest(RackTest):
         self.phase_changes()
         self.refusal()
         self.refusal_fits()
+        self.enter_saves()
         self.many()
         print("Chrome builds panel OK")
+
+    def enter_saves(self):
+        """Enter in a group's figure field. A taken Save leaves the keyboard on the group's «…», not on the drawer's tab label; a refused one
+        keeps the keyboard in the panel with what was typed."""
+        c = self.c
+        toggle = '[data-t="on-demand-list-menu"][data-t-id="g0"] [data-ui-menu-toggle]'
+        c.eval("document.activeElement.blur();type('');view.figures('g0',true);next()")
+        self.settle()
+        typed = """(()=>{const field=panel().querySelector('[data-od-list-figure="g0"][name="sliceMinutes"]');
+          field.focus();field.value='7';field.dispatchEvent(new Event("input",{bubbles:true}))})()"""
+        asked = c.eval("calls.length")
+        c.eval(typed)
+        # Enter sends the form by its carriage return, as a real keyboard's does.
+        c.key("Enter", 13, text="\r")
+        c.eval("next()")
+        self.settle()
+        held = c.eval(f"""[document.activeElement.matches('{toggle}'),document.activeElement===document.querySelector('#machine-edge-builds .edge-label'),
+          !!panel().querySelector('[data-t="on-demand-list-panel"]'),calls.length-{asked}]""")
+        print("Chrome Enter save", held)
+        assert held == [True, False, False, 1], held
+        # A refusal keeps the keyboard in the panel: the hand that typed keeps its figures.
+        c.eval("window.refuse=new Error('сеть недоступна');view.figures('g0',true);next()")
+        self.settle()
+        c.eval(typed)
+        c.key("Enter", 13, text="\r")
+        c.eval("next()")
+        self.settle()
+        kept = c.eval(f"""[document.activeElement.dataset.odListFigure,document.activeElement.value,
+          panel().querySelector('[data-od-list-figure="g0"][name="sliceMinutes"]').value,
+          document.activeElement.matches('{toggle}'),calls.length-{asked}]""")
+        print("Chrome Enter refused", kept)
+        assert kept == ["g0", "7", "7", False, 2], kept
+        c.eval("window.refuse=null;view.listWords.clear();view.figures('g0',false);next()")
+        self.settle()
 
     def long_labels(self):
         c=self.c

@@ -138,13 +138,15 @@ export class MachineDrawer {
     return true;
   }
 
-  /** A redraw must keep the focused tab open and return the keyboard to its control. */
+  /** A redraw must keep the focused tab open and return the keyboard to its control. A control of a group's panel says whose panel it stands in
+   *  (`panel`, the group's id): a drawing that takes the panel away has an anchor for the keyboard — the group's own «…» (on-demand-view.js). */
   static focused(root, control) {
     const tab = control?.closest?.(MachineDrawer.TAB);
     if (!tab || !root?.contains?.(tab)) return null;
     return { pick: control.dataset.machinePick, fold: control.dataset.buildFold, tab: tab.dataset.tId, mode: tab.dataset.open, hook: control.dataset.t, id: control.dataset.tId,
              close: control.matches("[data-drawer-close]"), menu: control.closest(".ui-menu")?.dataset.tId,
              action: control.dataset.odListPress, group: control.dataset.odListGroup,
+             panel: control.closest("[data-od-list-form]")?.dataset.odListForm || null,
              figure: control.dataset.odListFigure ? control : null };
   }
 
@@ -175,8 +177,12 @@ export class MachineDrawer {
       : focus.figure ? MachineDrawer.figureControl(tab, focus.figure)
       : focus.menu ? MachineDrawer.menuControl(tab, focus)
       : focus.hook && [...tab.querySelectorAll("[data-t]")].find((el) => el.dataset.t === focus.hook && el.dataset.tId === focus.id && !el.hidden);
+    // A control of a group's panel the drawing took away (its Save closed the panel): while the group stands the keyboard rests on the
+    // group's «…», the anchor every write of the group returns to; once the group is gone with the panel (a delete) it rests on the tab's label.
+    const anchor = !control && focus.panel ? [...tab.querySelectorAll('[data-t="on-demand-list-menu"]')]
+      .find((el) => el.dataset.tId === focus.panel)?.querySelector("[data-ui-menu-toggle]") : null;
     const label = tab.querySelector(".edge-label");
-    (control || label).focus({ preventScroll: true });
+    (control || anchor || label).focus({ preventScroll: true });
     if (!focus.mode) MachineDrawer.show(tab, null);
   }
 }

@@ -361,11 +361,13 @@ OnDemandView.prototype.makeGroup = async function makeGroup(hostId, card) {
                         { refused: (err) => t("onDemandListAddRefused", { error: errorWords(err) }) });
 };
 
-/** «Save» of a group's panel: its slice and its wait in one `change`; taken, the panel closes and what was typed goes. */
+/** «Save» of a group's panel: its slice and its wait in one `change`; taken, the panel closes and what was typed goes. The keyboard returns to
+ *  the group's «…» after the write, as it does after «Cancel» and the list's other writes: the drawing takes the panel's button away. */
 OnDemandView.prototype.saveFigures = async function saveFigures(groupId, { sliceMinutes, waitSeconds }) {
   if (!groupId) return false;
   return this.listWrite(OnDemandList.groupKey(groupId), "/api/on-demand/group/change", { groupId, sliceMinutes, waitSeconds },
-                        { refused: (err) => t("onDemandListChangeRefused", { error: errorWords(err) }), taken: () => this.letPanelGo(groupId) });
+                        { refused: (err) => t("onDemandListChangeRefused", { error: errorWords(err) }), taken: () => this.letPanelGo(groupId),
+                          focus: () => this.focusList(groupId, "on-demand-list-menu", "[data-ui-menu-toggle]") });
 };
 
 /** «Delete the group…»: it asks first (its assemblies stay where they run), then the controller deletes it. */

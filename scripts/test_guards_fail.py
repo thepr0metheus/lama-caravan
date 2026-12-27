@@ -2768,6 +2768,10 @@ BREAKAGES = {
         ([], "static/js/on-demand-list.js", 'still: html(menu?.contentHtml() || "", ""), write:', 'still: html(menu?.contentHtml() || "", strip.html(this.strips.light)), write:'),
         ([], "static/js/on-demand-list.js", 'still: html(menu?.contentHtml() || "", ""), write:', 'still: html(menu?.html() || "", ""), write:'),
         ([], "static/js/last-stop.js", "return this.at ?? this.heard ?? ", "return this.at ?? "),
+        # The keyboard's way back after «Save»: without the focus the drawing takes the panel's button away and Tab starts elsewhere.
+        ([], "static/js/on-demand-view.js",
+         'taken: () => this.letPanelGo(groupId),\n                          focus: () => this.focusList(groupId, "on-demand-list-menu", "[data-ui-menu-toggle]") });',
+         "taken: () => this.letPanelGo(groupId) });"),
     ],
     # #737: a build's row says its state with its dot, its hint and its name, and with no word at the right.
     "test_js_builds_rows": [

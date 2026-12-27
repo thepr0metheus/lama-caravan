@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Exercise /benchmarks with a synthetic fleet in Chrome. Run after changes to nomination rows, dialogs or styles.
 
-`--only page` is the page, `--only password` the password of the answers and what it opens (#778). They may run at once."""
+`--only page` is the page, `--only password` the password of the answers and what it opens (#778), `--only keys` the keyboard's walk
+over the rows and what stands below the page's head. They may run at once."""
 import argparse
 import contextlib
 import threading
@@ -147,6 +148,36 @@ class Person(PageInChrome):
         self.click("[data-do=open][data-value=code]")
         assert not self.chrome.eval("document.querySelector('[data-do=people],[data-do=edit],[data-do=ask],[data-do=undo],[data-do=create]')!==null")
         print("Low window, focus, retained input and viewer OK")
+
+    def keys(self):
+        """The keyboard's way back up the rows with Shift+Tab: the head stands over the list, and every button the keyboard comes to
+        stands below it, whole in sight — the page is scrolled to it, and the head would cover it at the window's top."""
+        self.controller.said.update(Fleet(6, 18).said)
+        # Every focusable control of the page, one by one: the page is scrolled so the control stands above the sight, the keyboard
+        # comes to it and the page scrolls to it; where it stops, the head must not cover it.
+        walked = """(() => {
+          const bad = [], head = () => document.querySelector('.topbar').getBoundingClientRect().bottom;
+          const all = [...document.querySelectorAll('main :is(button, a[href], input, select, textarea, summary, [tabindex="0"])')]
+            .filter((el) => el.checkVisibility() && !el.disabled);
+          for (const el of all) {
+            const top = el.getBoundingClientRect().top + scrollY;
+            scrollTo(0, top + el.offsetHeight + 30);
+            el.focus();
+            const r = el.getBoundingClientRect();
+            if (r.top < head() - 1) bad.push([el.dataset.do || el.dataset.t || el.className, Math.round(r.top), Math.round(head())]);
+          }
+          return [all.length, bad];
+        })()"""
+        for width in (1440, 930):
+            self.window(width, 600)
+            self.open("ru")
+            self.click("[data-do=open][data-value=code]")
+            self.wait("document.querySelector('.nm-detail')")
+            assert self.chrome.eval("document.documentElement.scrollHeight > innerHeight + 200"), (width, "the page must be taller than the window")
+            count, bad = self.chrome.eval(walked)
+            assert count > 40, (width, "the walk found too few controls", count)
+            assert not bad, (width, "the head covers the keyboard", bad[:5])
+        print("Shift+Tab over the rows: the keyboard stays below the head at 1440 and 930 px OK")
 
     def readings(self):
         fleet = Fleet()
@@ -815,7 +846,7 @@ class Owner(Person):
 
 if __name__ == "__main__":
     asked = argparse.ArgumentParser()
-    asked.add_argument("--only", choices=("page", "password"))
+    asked.add_argument("--only", choices=("page", "password", "keys"))
     only = asked.parse_args().only
     binary = Chrome.find()
     if not binary:
@@ -825,7 +856,9 @@ if __name__ == "__main__":
     server = PageController("benchmarks", fleet.said)
     chrome = Chrome(binary)
     try:
-        if only != "password":
+        if only == "keys":
+            Person(chrome, server).keys()
+        elif only != "password":
             person = Person(chrome, server)
             person.check_password()
             person.checks()
@@ -834,8 +867,9 @@ if __name__ == "__main__":
             server.said.update(fleet.said)
             person.look()
             person.access()
+            person.keys()
             person.large()
-        if only != "page":
+        if only not in ("page", "keys"):
             fleet = Fleet()
             vault = Vault(fleet)
             server.said.update(fleet.said)

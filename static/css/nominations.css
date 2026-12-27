@@ -5,6 +5,11 @@
   overflow-wrap: anywhere; text-align: left;
 }
 main.nom { max-width: 1120px; margin: 18px auto; padding: 0 20px 28px; container-type: inline-size; }
+/* What the page is scrolled to, by an address or by the keyboard, stands below its head: a line high, two where it folds, and on a phone it goes
+   up with the page (cards.css) — as on the system page (system-page.css), so Shift+Tab over the rows is not covered by the head. */
+html:has(main.nom) { scroll-padding-block: 72px var(--ui-s2); }
+@media (max-width: 1279px) { html:has(main.nom) { scroll-padding-block-start: 108px; } }
+@media (max-width: 720px) { html:has(main.nom) { scroll-padding-block-start: var(--ui-s3); } }
 .nom * { min-width: 0; box-sizing: border-box; }
 .nom p { margin: 12px 0; }
 .nom h3 { margin: 20px 0 9px; font-size: 15px; }

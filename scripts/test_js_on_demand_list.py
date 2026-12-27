@@ -674,6 +674,16 @@ PINS = [
         return log;
       })()''', '["menu","draw","menu"]', "#772: both cancellations return to the same group menu"),
 
+    ("save_returns_to_group_menu", '', '''await (async () => {
+        const {view}=viewOf(), log=[];
+        view.doc.querySelectorAll=s=>s==='[data-t="on-demand-list-menu"]'?[{dataset:{tId:ID},
+          querySelector:sel=>sel==="[data-ui-menu-toggle]"?{focus:()=>log.push("menu")}:null}]:[];
+        view.redraw=()=>log.push("draw");
+        view.panels.add(ID);
+        await view.saveFigures(ID, { sliceMinutes: 7, waitSeconds: 10 });
+        return log;
+      })()''', '["draw","draw","menu"]', "после «Сохранить» панель уходит, а клавиатура встаёт на «…» этой же группы, как после «Отмены»"),
+
     ("view_figures", '',
      '''await (async () => { const v = viewOf();
         v.view.click(pressOn({ odListPress: "figures", odListGroup: "g1a2b3c4d" }));

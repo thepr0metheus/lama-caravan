@@ -215,11 +215,14 @@ class Chrome:
             raise RuntimeError(answer["exceptionDetails"].get("exception", {}).get("description", "script error"))
         return answer["result"].get("value")
 
-    def key(self, key, code=0):
-        """A real key: down with its text, then up (Backspace has no text)."""
+    def key(self, key, code=0, text=None):
+        """A real key: down with its text, then up (Backspace has no text). A key whose character the page lives by — Enter's carriage return
+        sends a form — is told that character here: without it the browser hears a key and no character, and its own answer to the key never
+        happens."""
         down = {"type": "keyDown", "key": key, "windowsVirtualKeyCode": code}
-        if len(key) == 1:
-            down.update(text=key, unmodifiedText=key)
+        said = text if text is not None else (key if len(key) == 1 else None)
+        if said:
+            down.update(text=said, unmodifiedText=said)
         self.call("Input.dispatchKeyEvent", down)
         self.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": key, "windowsVirtualKeyCode": code})
 
