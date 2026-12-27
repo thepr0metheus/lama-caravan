@@ -3,8 +3,9 @@
 
 scripts/sync-public.sh carries `git ls-files` minus EXCLUDE_RE to the public copy. What stays out lives there, once:
 this test reads EXCLUDE_RE out of the script through check_public_leaks.MirrorRules, the reader the leak guard uses,
-and takes git's list of files as the sync does. The sync reads the rule with `grep -E`, this test with Python's `re`:
-for plain paths and alternatives, which is all the rule holds, the two readings choose the same files.
+and takes git's list of files as the sync does. The command by which the sync applies the rule is not asked here:
+scripts/test_public_copy_guards.py runs the sync itself, and holds the files it puts into the copy to this reading of the
+rule, by Python's `re` where the sync reads it with `grep -E` (issue #711).
 
 CASES are the owner's answers of 2026-12-06 (epic #533) written as files. The pages of mock-ups, the frames of
 mock-ups in Russian (three of them are photographs of the live board, with a machine of the fleet and its address on
@@ -17,6 +18,9 @@ A case whose file has left the tree checks nothing: a private file that moved wo
 its case stayed quiet. So a missing file is red too, in the private tree. The public copy holds none of the files the
 rule leaves out, by design: there a file the rule leaves out is red by its own name, and of the cases only the files
 that go out are asked. AGENTS.md tells the two trees apart: it is never mirrored.
+
+Negative self-test: scripts/test_guards_fail.py empties EXCLUDE_RE, has it leave out nothing, and takes single lines out of
+it; each must turn this red.
 
 Run: python3 scripts/test_public_mirror_files.py
 """
@@ -80,6 +84,7 @@ NAMES = [
     ("PROGRESS-651.md", False, "a desk's notes on the steps of an issue"),
     ("docs/PROGRESS-709.md", False, "a desk's notes on the steps of an issue, in a folder"),
     ("docs/progress/next-issue-700.md", False, "the course of an issue's work: docs/progress/ holds them (issue #658)"),
+    ("docs/public-records/next-change.md", False, "the words a change goes to GitHub with: there they are its commit (issue #791)"),
     ("docs/progress.md", True, "a doc whose name only begins like the notes"),
     ("PROGRESS-651.txt", True, "not a page of notes"),
     # Asked of the rule alone too: the public copy has no such file, and its case above asks nothing there (issue #658).

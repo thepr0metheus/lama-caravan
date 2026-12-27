@@ -118,6 +118,18 @@ class JsLength:
         return (rel, "".join(head), "")
 
 
+class SyncList:
+    """The edit that empties a list of checks in scripts/sync-public.sh, `for <name> in …; do`, made from the file as it stands now, so a
+    check added to the list or taken out of it leaves no stale anchor (#711)."""
+
+    FILE = "scripts/sync-public.sh"
+
+    @classmethod
+    def emptied(cls, name):
+        listed = re.search(rf"    for {name} in .*?; do\n", (ROOT / cls.FILE).read_text(encoding="utf-8"), re.S)
+        return cls.FILE, listed.group(0) if listed else f"for {name} in", f"    for {name} in ; do\n"
+
+
 # guard → (args, file to break, find, replace)
 # The breakage is chosen to be the failure the guard is FOR, not any old syntax
 # error: anything can be broken by deleting a brace.
@@ -1135,6 +1147,129 @@ BREAKAGES = {
         ([], "scripts/sync-public.sh", "|docs/mockups/|docs/progress/|", "|docs/mockups/|"),
         # The private list of words goes out with the words it holds (issue #658).
         ([], "scripts/sync-public.sh", "|scripts/private-words\\.txt|", "|"),
+        # The whole rule gone (issue #711): an empty list, by which grep and `re` leave out every file, and a list that leaves out none.
+        ([], "scripts/sync-public.sh", "EXCLUDE_RE='", "EXCLUDE_RE=''\nWAS='"),
+        ([], "scripts/sync-public.sh", "EXCLUDE_RE='^(", "EXCLUDE_RE='^$("),
+    ],
+    # What the sync puts into the public copy and what it runs there (issue #711). In a tree of the whole project none of the first
+    # six is seen: the checks pass on the private files too. The test's made-up trees need no git here and no private list, so they run
+    # in the public copy as well, and each of these must turn them red there.
+    "test_public_copy_guards": [
+        # The choice of the files. The rule: an empty list, by which nothing goes out, and a list that leaves out nothing.
+        ([], "scripts/sync-public.sh", "EXCLUDE_RE='", "EXCLUDE_RE=''\nWAS='"),
+        ([], "scripts/sync-public.sh", "EXCLUDE_RE='^(", "EXCLUDE_RE='^$("),
+        # The command that applies it: everything goes out, and the private files alone do.
+        ([], "scripts/sync-public.sh", 'ls-files | grep -vE "$EXCLUDE_RE" | sort', "ls-files | sort"),
+        ([], "scripts/sync-public.sh", 'ls-files | grep -vE "$EXCLUDE_RE" | sort', 'ls-files | grep -E "$EXCLUDE_RE" | sort'),
+        # The mode CI asks, with git's whole list in place of the choice.
+        ([], "scripts/sync-public.sh", 'carried "$PRIV" | tar', 'git -C "$PRIV" ls-files | tar'),
+        # The checks on the copy: the list of guards empty, and the list of tests.
+        ([], *SyncList.emptied("g")),
+        ([], *SyncList.emptied("t")),
+        # From here on each is asked by one question of the test, `--only`, so that it is red for its own reason and costs one run. The
+        # release with git's whole list.
+        (["--only", "the release"], "scripts/sync-public.sh", 'carried "$PRIV" > "$LIST"', 'git -C "$PRIV" ls-files | sort > "$LIST"'),
+        # A no of a guard and of a test that stops nothing, and a release that goes on over it.
+        (["--only", "a no of scripts/check_"], "scripts/sync-public.sh",
+         '"scripts/$g.py" 2>&1)" && echo "✓" || { echo "✗"; printf \'%s\\n\' "$out" | tail -40; exit 1; }',
+         '"scripts/$g.py" 2>&1)" && echo "✓" || { echo "✗"; printf \'%s\\n\' "$out" | tail -40; }'),
+        (["--only", "a no of scripts/test_guards_fail"], "scripts/sync-public.sh", "| grep -vE '^  ok ' | tail -60; exit 1; }", "| grep -vE '^  ok ' | tail -60; }"),
+        (["--only", "a no of scripts/test_cell_servers"], "scripts/sync-public.sh", 'public_checks "$PUB" || die', 'public_checks "$PUB" || say'),
+        # What else a release promises: it sends nothing, a dry run commits nothing, and a word it does not know starts nothing.
+        (["--only", "the release"], "scripts/sync-public.sh", '\nhead1 "отправка — вручную"\n',
+         '\ngit -C "$PUB" push -q origin "$BRANCH:main"\nhead1 "отправка — вручную"\n'),
+        (["--only", "a dry run"], "scripts/sync-public.sh", 'if [[ $DRY -eq 1 ]]; then\n    head1 "сухой прогон"', 'if false; then\n    head1 "сухой прогон"'),
+        (["--only", "a word it does not know"], "scripts/sync-public.sh", "*) printf 'ОТКАЗ: неизвестный ключ: %s\\n' \"$1\" >&2; exit 1 ;; esac", "*) ;; esac"),
+        # It refuses a second remote in the copy, a file no commit holds, and a version that is out or has no section in the changelog.
+        (["--only", "a second remote"], "scripts/sync-public.sh", 'if [[ "$url" != "$PUBLIC_REMOTE" ]]; then', "if false; then"),
+        (["--only", "a file no commit"], "scripts/sync-public.sh", "status --porcelain --untracked-files=normal", "status --porcelain"),
+        (["--only", "a version GitHub has"], "scripts/sync-public.sh", '[[ -z "$NOT_YET" || $DRY -eq 1 ]] || die', '[[ -z "$NOT_YET" || $DRY -eq 1 ]] || say'),
+        (["--only", "a version the changelog"], "scripts/sync-public.sh", '|| NOT_YET="${NOT_YET:-', '|| : "${NOT_YET:-'),
+        # Its own three scans of the copy, which `--scan` does not stand for.
+        (["--only", "an address"], "scripts/sync-public.sh", '\nscan "$PUB" "$SCAN" "$LEAK_RE"', '\n: "$PUB" "$SCAN" "$LEAK_RE"'),
+        (["--only", "a machine's name"], "scripts/sync-public.sh", '\nscan "$PUB" "$SCAN" "$FLEET_RE"', '\n: "$PUB" "$SCAN" "$FLEET_RE"'),
+        (["--only", "the private list"], "scripts/sync-public.sh", '\nprivate_scan "$PUB" "$SCAN" "$WORDS"\n', "\n"),
+        # What it commits: a file that left the private tree goes, and a new one comes.
+        (["--only", "the release"], "scripts/sync-public.sh", '    rm -f "$PUB/$f"\n', ""),
+        (["--only", "the release"], "scripts/sync-public.sh", 'git -C "$PUB" add -A\nif ', 'git -C "$PUB" add -u\nif '),
+        # The commits, one for each change (#791): not put into the copy, made over a refusal of the program that makes them, holding other
+        # files than the ones that were checked. And a second run over the same copy.
+        (["--only", "the release"], "scripts/sync-public.sh", 'git -C "$PUB" reset -q --soft FETCH_HEAD\n', ""),
+        (["--only", "the release"], "scripts/sync-public.sh", 'GIT_COMMITTER_EMAIL="$IDENT_MAIL" git -C "$PUB" tag', 'git -C "$PUB" tag'),
+        (["--only", "a change with no words"], "scripts/sync-public.sh", '|| die "записи не собраны', '|| say "записи не собраны'),
+        (["--only", "the checked copy does not"], "scripts/sync-public.sh", 'if ! git -C "$PUB" diff --cached --quiet FETCH_HEAD; then', "if false; then"),
+        (["--only", "still going on"], "scripts/sync-public.sh", '|| die "другая выгрузка', '|| say "другая выгрузка'),
+    ],
+    # The commits themselves (issue #791), on made-up trees that need no git here and no private list: each refusal and each promise of
+    # scripts/public_records.py taken out, one question of the test for each, so that it is red for its own reason and costs one run.
+    "test_public_records": [
+        # What the records stand on: a GitHub that holds as many files, and other ones; a folder for them that is taken; no private list.
+        (["--only", "unexpected"], "scripts/public_records.py", "if change.carried == files:", "if len(change.carried) == len(files):"),
+        (["--only", "taken folder"], "scripts/public_records.py", "if out.exists() and any(out.iterdir()):", "if False:"),
+        (["--only", "no private list"], "scripts/public_records.py", "if not self.rules.words.rule:", "if False:"),
+        # What stops a file: its lines, its name, the sync script itself, the words on a picture, a picture that nothing shows.
+        (["--only", "never mended"], "scripts/public_records.py", "found = self.troubles(file.path, text)", "found = []"),
+        (["--only", "named file"], "scripts/public_records.py", "if self.rules.hits(path, 0, path) else []", "if False else []"),
+        (["--only", "private word"], "scripts/public_records.py", "        return named + [(line, f", "        return named if path == SELF else named + [(line, f"),
+        (["--only", "russian picture"], "scripts/public_records.py", "found[file].append(", "str("),
+        (["--only", "pictures"], "scripts/public_records.py", "and file.path not in shown]", "and False]"),
+        # Which files a record may hold: those private when they were made, and those private today.
+        (["--only", "opened since"], "scripts/public_records.py", "if not rule.search(file.path)]", "]"),
+        (["--only", "closed since"], "scripts/public_records.py", "change.carried = self.open_today(change.carried)", "pass"),
+        # Which changes share a record, and which have none.
+        (["--only", "mended"], "scripts/public_records.py", "            if why:\n                continue\n", ""),
+        (["--only", "undone"], "scripts/public_records.py", "if change.carried == held:", "if False:"),
+        (["--only", "only private"], "scripts/public_records.py", "change.seen, held = change.carried != held, change.carried", "held = change.carried"),
+        # Whose words are whose: none, two sections of one name, two merges of one branch, a merge by its number, words of what came inside
+        # and of what never came.
+        (["--only", "no words"], "scripts/public_records.py", "        if silent:\n", "        if False:\n"),
+        (["--only", "words twice"], "scripts/public_records.py", "if len(where) > 1]", "if len(where) > 2]"),
+        (["--only", "one name"], "scripts/public_records.py", "if len(own) > 1:", "if len(own) > 2:"),
+        (["--only", "late words"], "scripts/public_records.py", "change.number.startswith(section.name)]", "False]"),
+        (["--only", "no merge"], "scripts/public_records.py", "if merged else number[:10]", 'if merged else ""'),
+        (["--only", "came inside"], "scripts/public_records.py", "came[section.name].inside.append(section)", "pass"),
+        (["--only", "came inside"], "scripts/public_records.py", "        if inside:\n", "        if False:\n"),
+        (["--only", "lost words"], "scripts/public_records.py", "            elif section.name in came:\n", "            elif False:\n"),
+        # What may not stand in the words: Russian, a link of GitHub's own, a model, a private word, the number of a private commit, a subject
+        # too long, a subject with nothing under it.
+        (["--only", "wrong words"], "scripts/public_records.py", "self.CYRILLIC.findall(self.text)[:1]", "()"),
+        (["--only", "wrong words"], "scripts/public_records.py", "self.LINK.findall(self.text)", "()"),
+        (["--only", "wrong words"], "scripts/public_records.py", "self.MODEL.finditer(self.text)", "()"),
+        (["--only", "wrong words"], "scripts/public_records.py", "rules.found(self.where, self.text)", "()"),
+        (["--only", "wrong words"], "scripts/public_records.py", "known(self.NUMBER.findall(self.text))", "()"),
+        (["--only", "wrong words"], "scripts/public_records.py", "if len(subject) > self.SUBJECT:", "if False:"),
+        (["--only", "wrong words"], "scripts/public_records.py", r'if not re.match(r"\n\S", rest):', "if False:"),
+        # What GitHub shows of a file already, a line, its name or the whole picture, is no news in the same file, and stops the last change all the
+        # same. A name GitHub does not show is news.
+        (["--only", "stricter"], "scripts/public_records.py", "if what not in self.shown_of(file.path)]", "]"),
+        (["--only", "stricter"], "scripts/public_records.py", "for what in (path, *data", "for what in (None, *data"),
+        (["--only", "stricter"], "scripts/public_records.py", "(self.stopped,) if self.is_out(file) else (self.stopped, self.news):", "(self.stopped, self.news):"),
+        (["--only", "undone"], "scripts/public_records.py", "if what not in self.shown_of(file.path)]", "if what not in {file.path} | self.shown_of(file.path)]"),
+        (["--only", "stricter"], "scripts/public_records.py", "if path in self.github else [])", "if path in self.github else self.github.values())"),
+        (["--only", "stricter to the end"], "scripts/public_records.py", "(self.stopped if last else self.news)[file]]", "self.news[file]]"),
+        # A file nobody has read: in UTF-16, in another alphabet, in no alphabet at all. The version GitHub has already stops nothing, another one
+        # does. And the repository git names to what it starts.
+        (["--only", "each change"], "scripts/public_records.py", "self.is_out(file) or ", ""),
+        (["--only", "odd files"], "scripts/public_records.py", "return self.github.get(file.path) == file.blob", "return file.path in self.github"),
+        (["--only", "odd files"], "scripts/public_records.py", 'return "\\0" not in data.decode("utf-8")', 'return data.decode("utf-8") is not None'),
+        (["--only", "odd files"], "scripts/public_records.py", "        except UnicodeDecodeError:\n            return False", "        except UnicodeDecodeError:\n            return True"),
+        (["--only", "led astray"], "scripts/public_records.py", 'if not name.startswith("GIT_") or', "if True or"),
+        # The words the last release sent, given again to a new change from a branch of the same name.
+        (["--only", "gone out"], "scripts/public_records.py", "if self.gone.get(section.name) == section.text:", "if False:"),
+        # The commits: the publisher's name on both sides, the day of the change, one on top of another, and a folder that leads nowhere.
+        (["--only", "each change"], "scripts/public_records.py", 'for role in ("AUTHOR", "COMMITTER")', 'for role in ("AUTHOR",)'),
+        (["--only", "each change"], "scripts/public_records.py", '("DATE", group[-1].date)', '("DATE", "")'),
+        (["--only", "each change"], "scripts/public_records.py", "tip = self.record(git,", "last = self.record(git,"),
+        (["--only", "each change"], "scripts/public_records.py", "            borrowed.unlink()\n", ""),
+        # It reads the two repositories, and leaves nothing in them.
+        (["--only", "leaves alone"], "scripts/public_records.py", '            git("update-ref", "refs/heads/main", tip)\n',
+         '            git("update-ref", "refs/heads/main", tip)\n            self.main.git("update-ref", "refs/heads/sent", "HEAD")\n'),
+    ],
+    # The words of the records in the tree itself: the copy of the project on GitHub has none, and these two are skipped there.
+    "check_public_words": [
+        ([], "docs/public-records/2.3.0.md", "## 722-ext\n", "## 722-ext\nДать администратору назвать окончания\n"),
+        ([], "docs/public-records/2.3.0.md", "## 722-front\n", "## 722-ext\n"),
+        (["--branch", "722-front"], "docs/public-records/2.3.0.md", "## 722-front\n", "## 722-back\n"),
     ],
     # The number a delivery gives the board (issue #658): the code's version is the base, and a board below it takes the base, not its
     # own next patch — or the board goes on counting 2.1.x after the code named 2.2.0.
@@ -3289,6 +3424,8 @@ def main():
     guards.append("test_public_picture_text")
     # And the board's number and README's install step (issues #658, #709): words and a rule no check_*.py watches.
     guards.extend(["test_release_ship_scout", "test_readme_deployment_rule", "test_public_mirror_files"])
+    # And the sync itself, on made-up trees: what goes out, what it runs there, what it refuses (issue #711). And the commits it sends (#791).
+    guards.extend(["test_public_copy_guards", "test_public_records"])
     # And the /quants snapshot (#312): it is the only place that sees the size order of the legend, so
     # its pin must be watched going red, or the order is a promise nobody checks.
     guards.append("test_js_quants_page")

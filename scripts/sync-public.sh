@@ -11,8 +11,8 @@
 # a push — it prints the command and stops. Sending is a human's decision, and
 # after two incidents it should stay one.
 #
-#   scripts/sync-public.sh --dry-run    everything except the commit
-#   scripts/sync-public.sh              prepare a commit, print the push command
+#   scripts/sync-public.sh --dry-run    everything, and the commits are not left in the public copy
+#   scripts/sync-public.sh              prepare the commits, one for each merged change, print the push command
 #   scripts/sync-public.sh --scan DIR   the two leak scans and the pictures only, over DIR: the checks a sync
 #                                       makes of the files, with nothing else — what scripts/test_public_leaks_agree.py
 #                                       and scripts/test_public_pictures.py ask for, so the tests meet the steps
@@ -89,7 +89,7 @@ case "${1:-}" in ""|--dry-run|--scan|--public-checks) ;; *) printf 'ОТКАЗ: 
 # docs/progress/ holds the course of an issue's work, in Russian (docs/progress/params-page-649.md, #649): it stays in
 # the private tree and out of the copy, the folder whole (issue #658).
 # scripts/private-words.txt is PRIVATE_LIST below: the words the copy must not carry cannot go out in it.
-EXCLUDE_RE='^(AGENTS\.md|docs/related-projects\.md|docs/oop-rewrite\.md|docs/clients-page\.md|docs/scout-split\.md|docs/foreign-engines\.md|docs/cell-keys\.md|docs/business-requirements-caravan-scout\.md|docs/rust-rewrite\.md|docs/tests-that-left\.md|docs/launch-settings\.md|docs/cell-workspace-plan\.md|docs/engine-catalog-plan\.md|docs/next-fixes-2026-11-11\.md|docs/basalt-security-2026-11-11\.md|docs/voice-acceptance\.md|docs/model-defaults-audit\.md|docs/superpowers/|docs/mockups/|docs/progress/|docs/screenshots/(499|504|on-demand|722)-|favicon\.png|scripts/refactor/|tests/golden/|deploy/nas/|scripts/private-words\.txt|(.*/)?PROGRESS-[^/]*\.md$)'
+EXCLUDE_RE='^(AGENTS\.md|docs/related-projects\.md|docs/oop-rewrite\.md|docs/clients-page\.md|docs/scout-split\.md|docs/foreign-engines\.md|docs/cell-keys\.md|docs/business-requirements-caravan-scout\.md|docs/rust-rewrite\.md|docs/tests-that-left\.md|docs/launch-settings\.md|docs/cell-workspace-plan\.md|docs/engine-catalog-plan\.md|docs/next-fixes-2026-11-11\.md|docs/basalt-security-2026-11-11\.md|docs/voice-acceptance\.md|docs/model-defaults-audit\.md|docs/superpowers/|docs/mockups/|docs/progress/|docs/public-records/|docs/screenshots/(499|504|on-demand|722)-|favicon\.png|scripts/refactor/|tests/golden/|deploy/nas/|scripts/private-words\.txt|(.*/)?PROGRESS-[^/]*\.md$)'
 
 # Anything matching this in the public tree stops the sync. Machine names and
 # addresses are the operator's, not the project's; "Revoice" is a private
@@ -281,6 +281,10 @@ WORDS="$(private_rule)"
 [[ -n "$WORDS" ]] || die "частного списка слов нет или в нём нет правил: $PRIV/$PRIVATE_LIST — без него имена агентов и их машины не проверены, выгрузка не идёт"
 say "частный список слов: $(sed -n 's/^rule: //p' "$PRIV/$PRIVATE_LIST" | wc -l | tr -d ' ') правил"
 [[ -d "$PUB/.git" ]]  || die "публичной копии нет: $PUB"
+# One run at a time: two would write into one copy (issue #791). macOS has no `flock` command, so Python takes the lock, and descriptor 9
+# holds it until this script ends, however it ends. The `git fetch` lines below close 9: git may leave a tidy-up running behind it.
+exec 9>"$PUB/.git/caravan-sync.lock"
+python3 -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null || die "другая выгрузка в $PUB ещё идёт: дождитесь её конца"
 
 # 1. The incident, twice. A public copy that can see the private repository is
 #    one fetch away from carrying its history.
@@ -306,8 +310,19 @@ say "remote только один и правильный: $PUBLIC_REMOTE"
     || die "в приватном дереве есть незакоммиченные изменения — сначала коммит"
 say "приватное дерево чистое: $(git -C "$PRIV" log -1 --format='%h %s' | cut -c1-60)"
 
-git -C "$PUB" fetch -q origin
+git -C "$PUB" fetch -q origin 9>&-
 say "origin/main: $(git -C "$PUB" log -1 --format='%h %s' origin/main | cut -c1-60)"
+
+# 3. Releases only, as the header says: the number is the code's, GitHub has no tag of it yet, and the changelog has its section. Asked
+#    after the fetch, which brings the tags. A dry run goes on and says it: that is how a tree is looked at before its number is raised (#711).
+VERSION_NOW="$(sed -n 's/^pub const VERSION: &str = "\(.*\)";$/\1/p' "$PRIV/rust/crates/admin/src/lib.rs")"
+[[ -n "$VERSION_NOW" ]] || die "версия не прочитана из rust/crates/admin/src/lib.rs"
+NOT_YET=""
+git -C "$PUB" rev-parse -q --verify "refs/tags/v$VERSION_NOW" >/dev/null && NOT_YET="версия $VERSION_NOW уже вышла: на GitHub есть тег v$VERSION_NOW"
+grep -qF "## $VERSION_NOW — " "$PRIV/CHANGELOG.md" || NOT_YET="${NOT_YET:-в CHANGELOG.md нет раздела версии $VERSION_NOW}"
+[[ -z "$NOT_YET" || $DRY -eq 1 ]] || die "$NOT_YET. В копию уходят только выпуски: поднимите номер в rust/crates/admin/src/lib.rs и соберите раздел,
+       python3 scripts/changelog.py release <номер>"
+say "версия: $VERSION_NOW${NOT_YET:+ — ВНИМАНИЕ, настоящий прогон откажет: $NOT_YET}"
 
 head1 "картинки"
 # Asked of the private tree, before a file is carried. The tree is clean (step 2), so the files the guard reads there are the
@@ -369,17 +384,7 @@ say "чисто"
 head1 "гварды и тесты на публичном дереве"
 public_checks "$PUB" || die "проверки на публичном дереве не прошли"
 
-if [[ $DRY -eq 1 ]]; then
-    head1 "сухой прогон"
-    git -C "$PUB" add -A
-    say "изменений: $(git -C "$PUB" diff --cached --stat | tail -1)"
-    git -C "$PUB" reset -q
-    git -C "$PUB" checkout -q -- . 2>/dev/null || true
-    say "коммит НЕ создан, ветка $BRANCH оставлена"
-    exit 0
-fi
-
-head1 "коммит"
+head1 "записи"
 # add -A, never `commit -am`: -am stages only files git already tracks, so a NEW
 # module is silently left behind. That happened once — the public CI went red on
 # an import of a file that had never been committed.
@@ -388,30 +393,43 @@ if git -C "$PUB" diff --cached --quiet; then
     say "нечего синхронизировать — публичная копия уже совпадает"
     exit 0
 fi
-MSG="$(mktemp)"; trap 'rm -f "$LIST" "$SCAN" "$MSG"' EXIT
-# The message is the release and nothing else, in English. A draft line in
-# Russian ("rewrite before pushing") was left unrewritten in 27 commits and 19
-# tags on GitHub (2026-09-21…25); private subjects — merge requests are titled
-# in Russian — never go out either.
-VERSION_NOW="$(sed -n 's/^pub const VERSION: &str = "\(.*\)";$/\1/p' "$PRIV/rust/crates/admin/src/lib.rs")"
-[[ -n "$VERSION_NOW" ]] || die "версия не прочитана из rust/crates/admin/src/lib.rs"
-echo "Sync from private: $VERSION_NOW" > "$MSG"
-python3 -c 'import re, sys; sys.exit(1 if re.search("[\u0400-\u04ff]", open(sys.argv[1], encoding="utf-8").read()) else 0)' "$MSG" \
-    || die "в сообщении коммита кириллица — в паблик уходит только английский текст"
-git -C "$PUB" -c user.name="$IDENT_NAME" -c user.email="$IDENT_MAIL" \
-    -c commit.gpgsign=false commit -q -F "$MSG"
-say "$(git -C "$PUB" log -1 --format='%h %s')"
+# Every change merged into the private main since the last release is a commit of its own on GitHub, with English words of what changed and
+# why (issue #791). scripts/public_records.py makes them out of the private main's own commits, in a folder of their own, and says why when it
+# cannot. The files staged above came here another way, and it is they that went through the checks: the last commit must hold them exactly,
+# or something unchecked would be sent.
+RECORDS="$(mktemp -d)"; trap 'rm -rf "$LIST" "$SCAN" "$RECORDS"' EXIT
+python3 "$PRIV/scripts/public_records.py" "$PUB" "$RECORDS" || die "записи не собраны (см. выше)"
+git -C "$PUB" fetch -q --no-tags "$RECORDS" main 9>&-
+if ! git -C "$PUB" diff --cached --quiet FETCH_HEAD; then
+    git -C "$PUB" diff --cached --name-status FETCH_HEAD | head -20 | sed 's|^|       |'
+    die "код последней записи не равен проверенному набору: чем они отличаются, см. выше"
+fi
+say "код последней записи равен проверенному набору"
+
+if [[ $DRY -eq 1 ]]; then
+    head1 "сухой прогон"
+    say "изменений: $(git -C "$PUB" diff --cached --stat | tail -1)"
+    git -C "$PUB" reset -q
+    git -C "$PUB" checkout -q -- . 2>/dev/null || true
+    say "записи в копию НЕ положены, ветка $BRANCH оставлена"
+    exit 0
+fi
+git -C "$PUB" reset -q --soft FETCH_HEAD
+say "последняя запись: $(git -C "$PUB" log -1 --format='%h %s')"
 say "файлов: $(git -C "$PUB" diff --stat origin/main HEAD | tail -1)"
 
 head1 "отправка — вручную"
 cat <<EOF
-  Скрипт НЕ пушит: после двух инцидентов это решение человека.
-  Проверьте сообщение коммита, затем:
+  Скрипт НЕ пушит: отправляет человек.
+  Прочитайте записи, затем отправьте ветку по имени:
 
+      git -C "$PUB" log --reverse origin/main..$BRANCH
       git -C "$PUB" push origin $BRANCH:main
 
-  Ветку по имени. Никогда --tags: так однажды на GitHub уехали пять приватных
-  тегов, один с тысячей коммитов и личным адресом в авторах.
+  Тег ставят на последнюю запись, от имени издателя, и тоже отправляют по имени. Никогда --tags.
+
+      GIT_COMMITTER_NAME="$IDENT_NAME" GIT_COMMITTER_EMAIL="$IDENT_MAIL" git -C "$PUB" tag -a v$VERSION_NOW -m $VERSION_NOW $BRANCH
+      git -C "$PUB" push origin v$VERSION_NOW
 
   После пуша сверить, что на той стороне ровно то, что ожидалось:
 

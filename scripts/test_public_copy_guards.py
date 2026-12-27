@@ -1,97 +1,418 @@
 #!/usr/bin/env python3
-"""The guards and tests the sync runs on the public tree, run here on the files of the copy (issue #657, step 4).
+"""What the sync puts into the public copy, and the guards and tests it runs there: asked of the sync itself (issues #657, #711).
 
-scripts/sync-public.sh runs test_guards_fail, test_cell_servers and a list of guards on the public copy, and stops the release on
-the first no. CI ran them on the private tree only, which holds the files EXCLUDE_RE keeps private. A breakage that leans on such a
-file passes there and fails on the copy: the first self-test of check_public_pictures did (#539), and it would have been seen on
-the day of the release. So this asks the sync itself for those checks, `--public-checks DIR`: the sync takes the files it carries
-(git's list minus EXCLUDE_RE), puts them in DIR, and runs on them the same checks its release runs on the copy. Neither the files
-nor the list of checks is written twice.
+scripts/sync-public.sh takes the files it carries (git's list minus EXCLUDE_RE), puts them into the copy, and runs test_guards_fail,
+test_cell_servers and a list of guards on them; the first no stops the release. This asks it twice.
 
-The folder is made here, empty, and removed after. The mode writes nothing outside it, pushes nothing and makes no release.
+On made-up trees (`MadeUpRuns`): a private tree, a public copy and the GitHub it leads to, each a git of its own in one temporary folder,
+and the real script run on them by `--public-checks DIR`, as a release, as a dry run, and in the states it must refuse. There every file is
+known by name, so a choice that lets everything go, or nothing, is seen at once. In this tree it is not: the checks pass on the private
+files too, so a copy that held all of them passed (#711). These trees take nothing from this one but the script, what it makes the commits
+with (scripts/public_records.py, #791) and the names of its checks, so they are asked in every tree: here, in the public copy, which has no
+private file and no private list of words, and in the copies scripts/test_guards_fail.py makes, which have no git. Two programs in them are
+stand-ins: `python3` writes down the check it was started for and can be told to say no, and `rsync`, which CI's image has not, copies the
+files of the list it was given. What the commits say and hold is asked by scripts/test_public_records.py.
 
-In a tree with no sync script, or with no git, there is no copy to make: this says so in its last line and passes. Its last line
-says how many checks ran, how many were skipped and why, as test_guards_fail says it: a skip unsaid reads as a pass.
+On this tree (`ThisTree`, issue #657, step 4): the sync puts the files of the copy into a folder and runs its checks on them. CI ran those
+on the private tree only, which holds the files EXCLUDE_RE keeps private: a guard that leans on such a file passes there and fails on the
+copy, as the first self-test of check_public_pictures did (#539), and it would have been seen on the day of the release. The files must be
+the ones the guards take for the copy: the sync reads EXCLUDE_RE by `grep -E`, they by Python's `re`. A tree with no git has no list of
+files to carry: this half is SKIPPED there, and the last line says so.
 
-Cost: one more run of test_guards_fail, about 200 s of the `checks` job (measured on the Mac mini: 272 s on the copy, 276 s on the
-private tree, 8 cores). The coordinator chose this over a job of its own on 2026-12-17: no change to .gitlab-ci.yml, to
-scripts/check_ci_merge.py or to the six required jobs.
+Neither the files nor the list of checks is written twice. The folders are made here, empty, and removed after; nothing leaves the machine:
+git is let use its `file` transport alone.
 
-Negative self-test: scripts/test_guards_fail.py cannot start this one (its copies have no git), so the mode's two halves are read
-here: the release's step and `--public-checks` must call one function.
+Cost: 6 s for the made-up trees (measured on the Mac mini at work, 13 s of its processors), and one more run of test_guards_fail, about 200 s
+of the `checks` job (measured there too: 272 s on the copy, 276 s on the private tree, 8 cores). The coordinator chose this over a job of its own on 2026-12-17: no change to
+.gitlab-ci.yml, to scripts/check_ci_merge.py or to the six required jobs.
 
-Run: python3 scripts/test_public_copy_guards.py
+Negative self-test: scripts/test_guards_fail.py empties EXCLUDE_RE, has it leave out nothing, takes it away from the choice and turns the
+choice round, gives the release and the mode git's whole list, empties the lists of checks, lets a failed check pass, and takes out of the
+release the refusals and the scans asked here; each must turn this red.
+
+Run: python3 scripts/test_public_copy_guards.py [--only WORDS]
 """
+import argparse
+import fcntl
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from check_public_leaks import SYNC, MirrorRules  # noqa: E402  (what stays out of the copy lives in the sync script, once)
+from test_public_records import MACHINE, MADE_UP_WORD, NET, PRIVATE_LIST, PUBLISHER, READERS, SCRIPT, WORDS  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
-SYNC = ROOT / "scripts" / "sync-public.sh"
 MODE = "--public-checks"
 #: The line the sync prints for test_guards_fail: its own last line after the mark.
 GUARDS_LINE = re.compile(r"test_guards_fail\s+✓ (.*)")
 
+LIB = "rust/crates/admin/src/lib.rs"
 
-class PublicCopyChecks:
-    """One run of the sync's `--public-checks` on a folder of its own, and what it said."""
 
-    def __init__(self):
-        self.absent = self.why_absent()
+def version_line(version):
+    return f'//! The controller.\n\npub const VERSION: &str = "{version}";\n'
+
+
+#: The made-up private tree, version 9.8.7. The files a sync carries, and the ones it must not: a name for each shape of EXCLUDE_RE — a
+#: file, a folder whole, a name at any depth — and beside them public names that only begin alike.
+GOES_OUT = {".gitignore": "var/\n", "README.md": "The new front page.\n", "docs/progress.md": "A public doc.\n",
+            "docs/launch-settings-short.md": "Another.\n", LIB: version_line("9.8.7"),
+            "CHANGELOG.md": "# Changelog\n\n## 9.8.7 — 2026-12-27\n\n- New.\n\n## 9.8.6 — 2026-12-17\n\n- Old.\n"}
+STAYS = {"AGENTS.md": "How the agents work.\n", "docs/launch-settings.md": "A plan.\n", "docs/progress/step-1.md": "A step.\n",
+         "docs/PROGRESS-1.md": "A desk's notes.\n", "deploy/nas/ship.py": "\n", PRIVATE_LIST: f"rule: \\b{MADE_UP_WORD}\\b\n"}
+#: What GitHub holds: the commit the copy was cloned at, and the release after it, v9.8.6, which the copy has not seen. The private tree had
+#: these very files then; the two `gone` ones have left it since.
+ON_GITHUB = ({".gitignore": "var/\n", "README.md": "The first front page.\n", "docs/gone-1.md": "Old.\n"},
+             {"README.md": "The old front page.\n", "docs/gone-2.md": "Late.\n", LIB: version_line("9.8.6"),
+              "CHANGELOG.md": "# Changelog\n\n## 9.8.6 — 2026-12-17\n\n- Old.\n"})
+GONE = dict.fromkeys(("docs/gone-1.md", "docs/gone-2.md"))
+#: How a change comes into the private main: by a merge, titled in Russian as the merge requests are. The title is not for GitHub.
+MERGE = "Merge branch '{}' into 'main'\n\nНовая правка\n\nSee merge request !7"
+CYRILLIC = re.compile("[\u0400-\u04ff]")
+
+
+class Trees:
+    """A made-up private tree and a copy of it in one folder, and the GitHub the copy leads to. The real sync script lies in the private
+    tree, so a run of it works on these alone."""
+
+    #: Writes down the folder it was started in and its first word, and says no to the word it is told to. `-c`, by which the sync takes its
+    #: lock, and the program that makes the commits are no checks: the real Python runs them.
+    PYTHON = ('#!/bin/sh\ncase "$1" in -c|*/public_records.py) exec "$REAL_PYTHON" "$@" ;; esac\nprintf "%s|%s\\n" "$PWD" "$1" >> "$STARTED"\n'
+              '[ "$1" != "$SAYS_NO" ] || { echo "the stand-in says no"; exit 1; }\necho "1 passed, 0 failed"\n')
+    RSYNC = ('#!/bin/sh\n[ "$1" = -a ] && [ $# -eq 4 ] || { echo "the stand-in rsync was given: $*" >&2; exit 2; }\n'
+             'tar -C "$3" -cf - -T "${2#--files-from=}" | tar -C "$4" -xf -\n')
+
+    def __init__(self, root, name):
+        self.root, self.folder = root, root / name
+        self.private, self.copy, self.set, self.started = (self.folder / part for part in ("private", "copy", "set", "started"))
+        self.github, self.merges = root / "github.git", 0
+        # Whoever runs the sync has a git identity of their own: the public commit must not carry it.
+        person = {f"GIT_{who}_{what}": said for who in ("AUTHOR", "COMMITTER")
+                  for what, said in (("NAME", "A Person"), ("EMAIL", "person@example.org"))}
+        self.env = {**{name: value for name, value in os.environ.items() if not name.startswith(("GIT_", "CARAVAN_"))}, **person,
+                    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_ALLOW_PROTOCOL": "file",
+                    "PATH": f"{root / 'tools'}{os.pathsep}{os.environ['PATH']}", "REAL_PYTHON": sys.executable,
+                    "STARTED": str(self.started), "SAYS_NO": "", "CARAVAN_PRIVATE": str(self.private),
+                    "CARAVAN_PUBLIC": str(self.copy), "CARAVAN_PUBLIC_REMOTE": str(self.github)}
+
+    @classmethod
+    def made(cls, root):
+        """The first trees of a folder: every other is a copy of them (`again`)."""
+        trees = cls(root, "made")
+        cls.write(root / "tools", {"python3": cls.PYTHON, "rsync": cls.RSYNC})
+        for tool in (root / "tools").iterdir():
+            tool.chmod(0o755)
+        text = SYNC.read_text(encoding="utf-8")
+        checks = {name for name in re.findall(r"\b(?:check|test|testability)_\w+", text) if (ROOT / "scripts" / f"{name}.py").is_file()}
+        scripts = {"scripts/sync-public.sh": text, **{f"scripts/{name}.py": "\n" for name in checks},
+                   **{rel: (ROOT / rel).read_text(encoding="utf-8") for rel in (SCRIPT, *READERS)}}
+        trees.goes_out = {*GOES_OUT, *scripts}
+        trees.git(root, "init", "-q", "--bare", "-b", "main", trees.github)
+        seed = root / "seed"
+        trees.repository(seed, ON_GITHUB[0])
+        trees.git(seed, "push", "-q", trees.github, "main")
+        trees.git(root, "clone", "-q", trees.github, trees.copy)
+        trees.committed(seed, {**ON_GITHUB[1], **scripts})
+        trees.git(seed, "tag", "v9.8.6")
+        trees.git(seed, "push", "-q", trees.github, "main", "v9.8.6")
+        # The copy's own: a file git ignores there, and a file a run that died has left.
+        cls.write(trees.copy, {"var/state.json": "{}\n", "docs/left-over.md": "Left over.\n"})
+        # The private tree at the commit the last release was made of, and what has come into it since.
+        trees.repository(trees.private, {**ON_GITHUB[0], **ON_GITHUB[1], **scripts, **STAYS})
+        trees.merged(GOES_OUT)
+        trees.merged(GONE)
+        trees.on_github = trees.sent()
+        return trees
+
+    def again(self, name):
+        trees = Trees(self.root, name)
+        for mine, theirs in ((self.private, trees.private), (self.copy, trees.copy)):
+            shutil.copytree(mine, theirs)
+        trees.set.mkdir()
+        trees.goes_out, trees.on_github, trees.merges = self.goes_out, self.on_github, self.merges
+        return trees
 
     @staticmethod
-    def why_absent():
-        """Why there is no copy to make here, or nothing."""
-        if not SYNC.is_file():
-            return "no scripts/sync-public.sh in this tree: it makes the copy"
-        if not (ROOT / ".git").exists():
-            return "no git in this tree: the copy is git's list of files"
-        if MODE not in SYNC.read_text(encoding="utf-8"):
-            # Said before the start: the sync with no such mode takes an unknown word for a real run.
-            return None
-        return ""
+    def write(tree, files):
+        """The files by name; one that has no text leaves the tree."""
+        for rel, body in files.items():
+            if body is None:
+                (tree / rel).unlink()
+                continue
+            (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tree / rel).write_text(body, encoding="utf-8")
+
+    def git(self, where, *words):
+        done = subprocess.run(["git", "-C", str(where), *map(str, words)], capture_output=True, text=True, env=self.env)
+        if done.returncode:
+            raise RuntimeError(f"git {' '.join(map(str, words))}: {done.stderr}")
+        return done.stdout.strip()
+
+    def repository(self, tree, files):
+        tree.mkdir(parents=True)
+        self.git(tree, "init", "-q", "-b", "main")
+        self.committed(tree, files)
+
+    def committed(self, tree, files):
+        self.write(tree, files)
+        self.git(tree, "add", "-A")
+        self.git(tree, "commit", "-q", "-m", "Change the made-up project")
+
+    def merged(self, files, words="Change the made-up project\n\nIt was asked for."):
+        """A change of the private tree, come as every one comes there: from a branch, by a merge with a commit of its own, and with its words
+        for GitHub."""
+        self.merges += 1
+        branch = f"change-{self.merges}"
+        self.git(self.private, "checkout", "-q", "-b", branch)
+        self.committed(self.private, {**files, **({f"{WORDS}{branch}.md": f"## {branch}\n\n{words}\n"} if words else {})})
+        self.git(self.private, "checkout", "-q", "main")
+        self.git(self.private, "merge", "-q", "--no-ff", "-m", MERGE.format(branch), branch)
+        self.git(self.private, "branch", "-q", "-D", branch)
+
+    def run(self, *words, says_no=""):
+        return subprocess.run(["bash", str(self.private / "scripts" / "sync-public.sh"), *words], capture_output=True, text=True,
+                              cwd=self.folder, env={**self.env, "SAYS_NO": says_no})
+
+    def sent(self):
+        """Everything GitHub holds: the sync sends nothing, whatever it was asked."""
+        return self.git(self.github, "for-each-ref")
+
+    def ahead(self):
+        """How many commits the copy has that GitHub has not."""
+        return int(self.git(self.copy, "rev-list", "--count", "--all", "--not", "--remotes=origin"))
+
+    def new(self):
+        """The commits of the copy's branch that GitHub has not, the oldest first: name, author, committer, parents, message."""
+        said = self.git(self.copy, "log", "-z", "--reverse", "--format=%H%n%an <%ae>%n%cn <%ce>%n%P%n%B", "HEAD", "--not", "--remotes=origin")
+        return [commit.split("\n", 4) for commit in said.split("\0") if commit]
+
+    def checks(self, folder):
+        """The checks the sync started in a folder, in their order, each by its first word."""
+        lines = self.started.read_text(encoding="utf-8").splitlines() if self.started.is_file() else []
+        return [word for where, _, word in (line.partition("|") for line in lines) if where == str(folder)]
+
+
+def notes(line):
+    """A new file with the trouble in its second line: a scan that reads the first alone passes it."""
+    return lambda trees: trees.merged({"docs/notes.md": f"Notes.\n{line}\n"})
+
+
+def uncommitted(trees):
+    """A file no commit holds, in a tree whose git is told not to speak of such files."""
+    trees.write(trees.private, {"docs/new.md": "New.\n"})
+    trees.git(trees.private, "config", "status.showUntrackedFiles", "no")
+
+
+def ignored(trees):
+    """A file the private tree holds and the copy's git ignores: it is copied there, and no commit of the copy could take it."""
+    trees.write(trees.private, {"var/kept.txt": "Kept at home.\n"})
+    trees.git(trees.private, "add", "-f", "var/kept.txt")
+    trees.merged({"docs/new.md": "New.\n"})
+
+
+def busy(trees):
+    """Another run of the sync over the same copy: its lock is held as long as these trees stand."""
+    trees.other_run = open(trees.copy / ".git" / "caravan-sync.lock", "w")
+    fcntl.flock(trees.other_run, fcntl.LOCK_EX)
+
+
+#: What a release must refuse: the trouble, how it comes, what its refusal must say, a regular expression, so that it stops for that and
+#: nothing else, and the words it is started with, when they are the trouble. The three scans must say no in their own words: the program that
+#: makes the commits reads the files by the same rules, stops too, and would hide a scan the sync has lost.
+REFUSED = [
+    ("a second remote in the copy", lambda trees: trees.git(trees.copy, "remote", "add", "private", trees.private), "remote: private"),
+    ("a file no commit of the private tree holds", uncommitted, "незакоммиченные"),
+    ("an address of the home network", notes(f"The board is at {NET}."), r"docs/notes\.md:2:[\s\S]*ОТКАЗ: найдены запретные строки"),
+    ("a machine's name", notes(f"The scout runs on {MACHINE}."), r"docs/notes\.md:2:[\s\S]*ОТКАЗ: имена машин флота"),
+    ("a word of the private list", notes(f"Reviewed by {MADE_UP_WORD}."), r"docs/notes\.md:2:[\s\S]*ОТКАЗ: имена агентов или их машины"),
+    ("a version GitHub has a tag of", lambda trees: trees.merged({LIB: version_line("9.8.6")}), "v9.8.6"),
+    ("a version the changelog has no section of", lambda trees: trees.merged({LIB: version_line("9.8.8")}), "9.8.8"),
+    ("a change with no words for GitHub", lambda trees: trees.merged({"docs/new.md": "New.\n"}, words=None),
+     r"## change-3\n[\s\S]*ОТКАЗ: записи не собраны"),
+    ("a file the last commit holds and the checked copy does not", ignored, "var/kept.txt"),
+    ("another run that is still going on", busy, "ещё идёт"),
+    ("a word it does not know", None, "--dryrun", ("--dryrun",)),
+]
+#: The checks of each kind the sync runs on the copy: a no of any one stops it.
+KINDS = ("-m", "scripts/check_", "scripts/testability_names.py", "scripts/test_guards_fail.py", "scripts/test_cell_servers.py")
+
+
+class MadeUpRuns:
+    """The sync asked on the made-up trees: what goes out, what it runs on it, what its release leaves, and what it refuses."""
+
+    def __init__(self):
+        self.runs = 0
+
+    def problems(self, only=""):
+        with tempfile.TemporaryDirectory(prefix="caravan-public-copy-made-up-") as tmp:
+            self.made = Trees.made(Path(tmp).resolve())
+            bad, checks = self.mode()
+            if bad:
+                return bad  # A choice or a list of checks that is wrong here is wrong in the release too: said once.
+            asked = [ask for name, ask in self.questions(checks).items() if only in name]
+            if not asked:
+                return [f"--only {only}: no question has these words in its name"]
+            self.runs = 1 + len(asked)
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                return [line for found in pool.map(lambda ask: ask(), asked) for line in found]
+
+    def questions(self, checks):
+        """What is asked after the mode, by name. A no of a check is asked of the mode, one check of each kind, for a run of it costs a
+        third of a release; and of the release, the last check."""
+        noes = [(next(check for check in checks if check.startswith(kind)), (MODE, "set")) for kind in KINDS] + [(checks[-1], ())]
+        rows = REFUSED + [(f"a no of {check}{f' in {MODE}' if words else ''}", None, "проверки на публичном дереве", words, check)
+                          for check, words in noes]
+        return {"the release": partial(self.release, checks), "a dry run": self.dry_run,
+                **{row[0]: partial(self.refused, *row) for row in rows}}
+
+    @staticmethod
+    def stopped(way, run):
+        return [f"{way} stops on the made-up trees, where it must go on: {' '.join((run.stdout + run.stderr).split())[-400:]}"]
+
+    def chosen(self, way, files):
+        """The files that went out against the ones that must."""
+        wrong = [(sorted(files - self.made.goes_out), "goes out, and it stays private"),
+                 (sorted(self.made.goes_out - files), "does not go out, and it must")]
+        return [f"{way}: {', '.join(names[:8])} — {why}" for names, why in wrong if names]
+
+    def mode(self):
+        """`--public-checks DIR`: the files it puts there, and the checks it runs on them."""
+        trees = self.made.again("mode")
+        run = trees.run(MODE, "set")
+        if run.returncode:
+            return self.stopped(MODE, run), []
+        checks = trees.checks(trees.set)
+        bad = self.chosen(MODE, set(trees.git(trees.set, "ls-files").splitlines()))
+        bad += [f"{MODE} runs no {kind}… on the copy: the sync's list of checks has lost it, and holds {checks}"
+                for kind in KINDS if not any(check.startswith(kind) for check in checks)]
+        return bad + self.nothing_left(MODE, trees), checks
+
+    def release(self, checks):
+        """The run with no word: a commit for every change on top of GitHub's newest, each in the publisher's name and with no Russian word;
+        the last of them holds the chosen files and no other. Nothing is sent."""
+        trees = self.made.again("release")
+        run = trees.run()
+        if run.returncode:
+            return self.stopped("the release", run)
+        bad = self.nothing_sent("the release", trees)
+        bad += self.chosen("the release", set(trees.git(trees.copy, "ls-tree", "-r", "--name-only", "HEAD").splitlines()))
+        commits, before = trees.new(), trees.git(trees.github, "rev-parse", "main")
+        for name, author, committer, parents, message in commits:
+            bad += [f"a commit of the release has {what} {said!r}, and it must have {must!r}" for what, said, must in
+                    (("the author", author, PUBLISHER), ("the committer", committer, PUBLISHER), ("the parent", parents, before)) if said != must]
+            if CYRILLIC.search(message):
+                bad.append(f"a commit of the release speaks Russian: {message!r}")
+            before = name
+        if not len(commits) == trees.ahead() == trees.merges:
+            bad.append(f"the release leaves {trees.ahead()} commits in the copy, {len(commits)} of them on its branch, for {trees.merges} changes")
+        branch = re.search(r"push origin (\S+):main\n", run.stdout)
+        if not branch or trees.git(trees.copy, "rev-parse", branch.group(1)) != trees.git(trees.copy, "rev-parse", "HEAD"):
+            bad.append("the push command the release prints does not name the branch of its commit")
+        # A person makes the tag by the command the release prints, with a git identity of their own around it.
+        made = next((line for line in run.stdout.splitlines() if " tag -a " in line), "false")
+        subprocess.run(["bash", "-c", made], env=trees.env, capture_output=True)
+        tag = trees.git(trees.copy, "for-each-ref", "refs/tags/v9.8.7", "--format=%(taggername) %(taggeremail) on %(*objectname)")
+        if tag != f"{PUBLISHER} on {trees.git(trees.copy, 'rev-parse', 'HEAD')}":
+            bad.append(f"the command the release prints for the tag, {made.strip()!r}, makes this one: {tag!r}")
+        if trees.git(trees.copy, "show", "HEAD:README.md") != GOES_OUT["README.md"].strip():
+            bad.append("the release holds the README of GitHub and not of the private tree")
+        if not (trees.copy / "var" / "state.json").is_file():
+            bad.append("the release took away a file the copy's git ignores")
+        if trees.checks(trees.copy) != checks:
+            bad.append(f"the release runs {trees.checks(trees.copy)} on the copy, and {MODE} runs {checks}")
+        return bad
+
+    def dry_run(self):
+        """A dry run goes to its end where a release would stop, at a version that is out already: it says so and leaves nothing."""
+        trees = self.made.again("dry-run")
+        trees.merged({LIB: version_line("9.8.6")})
+        run = trees.run("--dry-run")
+        if run.returncode:
+            return self.stopped("a dry run", run)
+        bad = [] if "настоящий прогон откажет" in run.stdout else ["a dry run does not say that the release would stop at its version"]
+        return bad + self.nothing_left("a dry run", trees)
+
+    def refused(self, trouble, make, says, words=(), says_no=""):
+        """A run that must stop: with the words that name the trouble, no commit, and nothing sent."""
+        trees = self.made.again("-".join(["refused", *re.findall(r"\w+", trouble)]))
+        if make:
+            make(trees)
+        run = trees.run(*words, says_no=says_no)
+        said = run.stdout + run.stderr
+        if not run.returncode:
+            return [f"the sync goes on with {trouble}"] + self.nothing_sent(trouble, trees)
+        if "ОТКАЗ:" not in said or not re.search(says, said):
+            return [f"the sync stops with {trouble}, and does not say «{says}»: {' '.join(said.split())[-400:]}"]
+        return self.nothing_left(f"the refusal of {trouble}", trees)
+
+    def nothing_left(self, way, trees):
+        left = trees.ahead()
+        return ([f"{way} leaves {left} commits in the copy"] if left else []) + self.nothing_sent(way, trees)
+
+    @staticmethod
+    def nothing_sent(way, trees):
+        return [] if trees.sent() == trees.on_github else [f"{way} changed what GitHub holds: the sync sends nothing"]
+
+
+class ThisTree:
+    """One run of the sync's `--public-checks` on the files of this tree, in a folder of its own, and what it said."""
+
+    def __init__(self, absent=""):
+        self.absent = absent or ("" if (ROOT / ".git").exists() else "no git in this tree: the copy is git's list of files")
+        self.files, self.said = set(), ""
+
+    @staticmethod
+    def listed(folder):
+        return set(subprocess.run(["git", "ls-files"], cwd=folder, capture_output=True, text=True, check=True).stdout.splitlines())
 
     def problems(self):
-        if self.absent is None:
-            return [f"{SYNC.relative_to(ROOT)} has no {MODE} mode: the checks of the copy cannot be asked"]
         if self.absent:
             return []
-        text = SYNC.read_text(encoding="utf-8")
-        calls = re.findall(r"^\s*public_checks \"\$[A-Za-z_]+\"", text, re.M)
-        if len(calls) < 2:
-            return [f"{SYNC.relative_to(ROOT)}: the release's step and {MODE} must both call public_checks, found {len(calls)}"]
         folder = Path(tempfile.mkdtemp(prefix="caravan-public-copy-"))
         try:
             run = subprocess.run(["bash", str(SYNC), MODE, str(folder)], capture_output=True, text=True)
+            self.said = run.stdout + run.stderr
+            if run.returncode != 0:
+                return [f"the checks the sync runs on the public copy fail on its files:\n{self.said}"]
+            self.files = self.listed(folder)
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-        self.said = run.stdout + run.stderr
-        if run.returncode != 0:
-            return [f"the checks the sync runs on the public copy fail on its files:\n{self.said}"]
+        exclude = MirrorRules(SYNC.read_text(encoding="utf-8")).exclude
+        apart = self.files ^ {path for path in self.listed(ROOT) if not exclude.search(path)}
+        if apart:
+            return [f"the copy does not hold git's list minus EXCLUDE_RE as the guards read it, by `re`: {', '.join(sorted(apart)[:8])}"]
         if not GUARDS_LINE.search(self.said):
             return [f"the sync's {MODE} did not say what test_guards_fail ran:\n{self.said}"]
         return []
 
     def summary(self):
         if self.absent:
-            return f"SKIPPED — {self.absent}"
-        files = re.search(r"набор копии: (\d+) файлов", self.said)
-        return (f"{files.group(1) if files else '?'} files of the copy; the sync's guard list, testability_names, "
-                f"test_cell_servers passed; test_guards_fail: {GUARDS_LINE.search(self.said).group(1)}")
+            return f"this tree's own copy: SKIPPED — {self.absent}"
+        return (f"{len(self.files)} files of the copy; the sync's guard list, testability_names, test_cell_servers passed; "
+                f"test_guards_fail: {GUARDS_LINE.search(self.said).group(1)}")
 
 
 def main():
-    checks = PublicCopyChecks()
-    bad = checks.problems()
+    parser = argparse.ArgumentParser(description="What the sync puts into the public copy, and what it runs there.")
+    parser.add_argument("--only", default="", metavar="WORDS", help="the made-up trees alone: the mode, and the questions with these words in "
+                                                                    "their name, «a dry run», «a second remote», «a no of»")
+    only = parser.parse_args().only
+    made_up, this_tree = MadeUpRuns(), ThisTree(only and "not asked, --only")
+    bad = made_up.problems(only) or this_tree.problems()
     if bad:
         print("public copy guards: FAILED", file=sys.stderr)
         for line in bad:
             print(f"  - {line}", file=sys.stderr)
         return 1
-    print(f"public copy guards OK: {checks.summary()}")
+    print(f"public copy guards OK: {made_up.runs} runs on made-up trees choose, check and refuse as they must; {this_tree.summary()}")
     return 0
 
 
