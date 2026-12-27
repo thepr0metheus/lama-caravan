@@ -10,7 +10,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 
 /// The names to cut, as the texts of one round are read by them.
-pub(super) struct Unnamed {
+pub(in crate::nominations) struct Unnamed {
     /// Names of participants and of families that are no other word.
     names: Regex,
     /// Words that name a model where a version follows.
@@ -89,9 +89,14 @@ impl Unnamed {
         Self::THOUGHTS.iter().filter_map(|(_, closes)| text.rfind(closes).map(|at| at + closes.len())).max()
     }
 
+    /// `text` from where its last thoughts are over. Those that nobody closed are in it.
+    pub(in crate::nominations) fn after(text: &str) -> &str {
+        Self::thought(text).and_then(|at| text.get(at..)).unwrap_or(text)
+    }
+
     /// What `text` says aloud: from where the thoughts end, or up to where they begin and do not end. Many models leave out the word that opens them.
-    fn aloud(text: &str) -> &str {
-        let after = Self::thought(text).and_then(|at| text.get(at..)).unwrap_or(text);
+    pub(in crate::nominations) fn aloud(text: &str) -> &str {
+        let after = Self::after(text);
         Self::thinks(after).and_then(|at| after.get(..at)).unwrap_or(after).trim()
     }
 

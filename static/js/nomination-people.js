@@ -52,7 +52,8 @@ export class NominationPeople {
   }
 
   line(p,plus,heading) {
-    const overall = this.data.scores.all, s = overall?.scores.find(s => s.participant === p.id);
+    // A hidden one has no row among the scores, and says itself what it keeps (#793).
+    const overall = this.data.scores.all, s = p.kept ?? overall?.scores.find(s => s.participant === p.id);
     const result = s?.asked ? this.w.ratio(s) + (s.stale ? this.editor.rows.stale(overall,p) : "") : t(s?.waiting ? "nomWaits" : "nomUntested");
     const reasons = this.editor.rows.check.reasonsFor(p.id).map(line => "<br>"+line).join("");
     const badge = this.w.badge(p,true);

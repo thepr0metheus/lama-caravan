@@ -38,7 +38,7 @@ impl Book {
         let scores = Scores::of(book, &people).page();
         let mut out = json!({"revision":book["revision"],"ok":true});
         out["nominations"] = Self::nominations(book, &changes, agent);
-        out["participants"] = people;
+        out["participants"] = Scores::keep(book, people);
         out["tasks"] = tasks;
         out["results"] = results;
         out["scores"] = scores;

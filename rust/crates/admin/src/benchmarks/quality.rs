@@ -166,6 +166,12 @@ impl<'app> QualityIndex<'app> {
         Listed::scores(&list).get(Naming::at_site(Self::ID, &self.memory().slug(model_id, false))).and_then(Value::as_f64)
     }
 
+    /// The same as the list last had it, and the site is not asked. None where nobody knows: the list did not come yet, or has no index of the model.
+    pub(super) fn known(&self, model_id: &str) -> Option<f64> {
+        let slug = self.memory().slug(model_id, false);
+        self.held().scores.get(Naming::at_site(Self::ID, &slug)).and_then(Value::as_f64)
+    }
+
     fn frontier_held(&self) -> MutexGuard<'app, Option<(Vec<Value>, f64)>> {
         self.memory().frontier.lock().unwrap_or_else(PoisonError::into_inner)
     }

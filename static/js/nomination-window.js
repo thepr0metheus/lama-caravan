@@ -225,7 +225,9 @@ export class NominationWindow {
     const id = this.id;
     const name = task ? this.rows.question(task) : this.words.title(this.page.data.nominations[id]);
     const tasks = task ? [task] : this.rows.list.tasks(id);
-    const count = Object.values(this.page.data.results).filter(m => tasks.some(q => m[q.id] && m[q.id].mark !== "skip")).length;
+    // Those of a hidden participant go too, and it says itself which tasks they are to (#793).
+    const { participants, results } = this.page.data, kept = Object.values(participants).filter(p => tasks.some(q => p.kept?.tasks.includes(q.id)));
+    const count = kept.length + Object.values(results).filter(m => tasks.some(q => m[q.id] && m[q.id].mark !== "skip")).length;
     const loss = tasks.length ? t("nomLoss",{n:tasks.length,k:count})
       : this.page.data.nominations[id].source ? t("nomLoseExternal") : "";
     const texts = this.page.answers.any(tasks) ? t("nomLossTexts") : "";

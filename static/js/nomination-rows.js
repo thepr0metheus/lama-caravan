@@ -217,7 +217,7 @@ export class NominationRows {
 
   stale(r,p,versions) {
     const engine = this.words.engine(p), now = p.version, marks = this.data.results[p.id];
-    const old = new Set(r.scored.map(id => marks[id]).filter(m => m?.mark !== "skip" && m?.version && m.version !== now)
+    const old = new Set(p.kept?.old ?? r.scored.map(id => marks[id]).filter(m => m?.mark !== "skip" && m?.version && m.version !== now)
       .map(m => m.version));
     if (versions) {
       const key = JSON.stringify([p.engine,now]);

@@ -208,15 +208,20 @@ impl Judging<'_> {
     /// Gives the answers of a category to its judges: `{"texts": [{"name", "text"}], …}`, a text for each agent with a key of its own in it. The keys are told
     /// here and never again.
     pub(crate) fn give(&self, order: &Order<'_>, password: &str, address: &str, now: i64) -> Result<Value, AppError> {
-        let book = Book::read(&self.app.nominations)?;
-        let category = Book::described(&book, order.nomination)?;
+        let asked = Book::read(&self.app.nominations)?;
+        Book::described(&asked, order.nomination)?;
         // Asked before the password is counted, and once more in the change below: another window may give the same answers meanwhile.
-        self.look(|rounds| Self::free(rounds.iter().copied(), &book, order.nomination, now))??;
-        let people = Book::people(&book, &Builds::snapshot(self.app));
-        let seen = self.seen(book.clone(), false, now);
+        self.look(|rounds| Self::free(rounds.iter().copied(), &asked, order.nomination, now))??;
+        let builds = Builds::snapshot(self.app);
         // Whose lock it is, before the count: a password forgotten meanwhile leaves a round of a lock that is gone, and no key of it opens anything.
         let lock = self.lock().ok_or_else(|| crate::nominations::Refusal::NoPassword.told())?;
         let unlocked = Answers::of(self.app).unlock(password).map_err(|refusal| refusal.told())?;
+        // The count takes long, and the book is read after it. From here until the round stands in its file nobody takes an answer out of the book.
+        let _turn = self.turn();
+        let book = Book::read(&self.app.nominations)?;
+        let category = Book::described(&book, order.nomination)?;
+        let people = Book::people(&book, &builds);
+        let seen = self.seen(book.clone(), false, now);
         let dealt = Dealt::collect(order, (&book, &seen), &people, (&lock, &unlocked))?;
         drop(unlocked);
         let Made { mut round, deck_key, keys } = self.made(order, &dealt, now)?;

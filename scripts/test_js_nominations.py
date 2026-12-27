@@ -142,6 +142,31 @@ const {t} = await import("./static/js/i18n.js");
   await NominationWindow.prototype.checkCommand.call(completed,{action:"stop"});
 }
 console.log("Independent check progress and answer display OK");
+const {NominationPeople} = await import("./static/js/nomination-people.js");
+const {NominationRows} = await import("./static/js/nomination-rows.js");
+{
+  // A hidden participant has no row among the scores and no marks on the page: it says itself what it keeps (#793, `Scores::kept`).
+  const person=(id,more)=>({id,name:id,engine:"river",file:`${id}/${id}/Q4`,passes:0,version:"b2",...more});
+  const kept=(more)=>({hidden:true,kept:{solved:1,asked:2,waiting:0,stale:false,old:[],tasks:["t1"],...more}});
+  const data={revision:1,changes:[],sources:{},builds:{},models:{},judging:{},nominations:{all:{id:"all",order:0},code:{id:"code",order:1,name:"Code"}},
+    tasks:{t1:{id:"t1",nomination:"code",text:"One?"},t2:{id:"t2",nomination:"code",text:"Two?",removed:true},t3:{id:"t3",nomination:"code",text:"Three?"}},
+    participants:{alder:person("alder"),birch:person("birch",kept({stale:true,old:["b1"]})),cedar:person("cedar",kept({solved:0,asked:0,waiting:1,tasks:["t2"]})),dune:person("dune",{hidden:true}),elm:person("elm")},
+    results:{alder:{t1:{mark:"yes"},t2:{mark:"skip"}}}};
+  const row={total:1,fresh:1,need:1,scored:["t1"],pairs:[],scores:[{participant:"alder",solved:1,asked:1,waiting:0,stale:false,state:"yes"},{participant:"elm",solved:0,asked:0,waiting:0,stale:false,state:"none"}]};
+  data.scores={all:row,code:row};
+  const page={data,admin:true,user:"Tester",engines:[],mode:"all",open:"",part:"results",task:"",mark:"",answers:{any:()=>false}};
+  page.rows=new NominationRows(page);
+  const editor={page,rows:page.rows,words:page.rows.words,button:(...args)=>page.rows.button(...args)};
+  const people=new NominationPeople(editor), strip=html=>html.replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim();
+  const said=id=>{const [,text]=people.line(data.participants[id],"",null).match(/.*<small>([^]*?)<\/small>/s);return strip(text);};
+  assert.deepEqual(["alder","birch","cedar","dune","elm"].map(said),["1 of 1","1 of 2 · outdated","waiting for judges","Not tested yet","Not tested yet"]);
+  assert.match(people.line(data.participants.birch,"",null),/title="[^"]*b1[^"]*b2|title="[^"]*b2[^"]*b1/,"the hint of an old result names the version it is of");
+  const loss=(id,task)=>{let body="";const window=Object.assign(Object.create(NominationWindow.prototype),{page,id,show:(_,html)=>{body=html;}});window.confirm(task);return strip(body);};
+  assert.match(loss("code"),/^This will delete 3 tasks and the results of 3 participants\./,"the results of the two hidden ones go too");
+  assert.match(loss("t2",data.tasks.t2),/^This will delete 1 task and the results of 1 participant\./,"a hidden one alone has a mark in it, and a task passed over is no result");
+  assert.match(loss("t3",data.tasks.t3),/^This will delete 1 task and the results of 0 participants\./);
+}
+console.log("What a hidden participant keeps, in the two windows OK");
 """
 if __name__ == "__main__":
     node = find_node()

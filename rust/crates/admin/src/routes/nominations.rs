@@ -86,12 +86,16 @@ impl NominationRoutes {
         let builds = Builds::snapshot(app);
         let at = app.now_whole();
         let body = Spoiled::shut(app, body)?;
-        let closed = (op == "undo").then(|| Judging::of(app).closed(at));
+        let judging = Judging::of(app);
+        // What takes answers out of the book waits for a deal under way, and is then refused by its round, or takes the round away with its tasks.
+        let turn = matches!(op, "undo" | "delete").then(|| judging.turn());
+        let closed = (op == "undo").then(|| judging.closed(at));
         let answer = Book::edit(&app.nominations, |book| {
             let answer = Change::apply(book, &builds, op, &body, Author::Operator(&session.user), at)?;
             closed.map_or(Ok(()), |closed| closed.lets(book))?;
             Ok(answer)
         })?;
+        drop(turn);
         Self::follow(app, &answer);
         h.ok(&answer);
         Ok(())

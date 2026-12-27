@@ -154,6 +154,15 @@ impl<'app> Benchmarks<'app> {
         parsed.get("data").filter(|data| Coerce::truthy(Some(*data))).cloned()
     }
 
+    /// An answer from the disk, where it stands for months, with the index the site's list has now: it is the number the list gave then, and /benchmarks shows the new one (#793).
+    fn renewed(&self, mut kept: Value) -> Value {
+        let now = kept.get("data_from").and_then(Value::as_str).and_then(|model| QualityIndex::of(self.app).known(model));
+        if let (Some(score), Some(now)) = (kept.pointer_mut("/scores/aa_intelligence"), now) {
+            *score = json!(now);
+        }
+        kept
+    }
+
     fn cache_save(&self, repo_id: &str, data: &Value) {
         let body = PythonJson::spaced_letters(&json!({"cached_at": self.app.now(), "data": data}));
         let written = std::fs::create_dir_all(&self.app.paths.bench_cache_dir)
@@ -174,7 +183,8 @@ impl<'app> Benchmarks<'app> {
         if wanted.chars().count() < BenchShelf::LEAST {
             return json!({"ok": false, "error": "query too short"});
         }
-        self.shelf().and_then(|shelf| shelf.first(&wanted)).unwrap_or_else(|| json!({"ok": false}))
+        let kept = self.shelf().and_then(|shelf| shelf.first(&wanted));
+        kept.map_or_else(|| json!({"ok": false}), |kept| self.renewed(kept))
     }
 
     /// `search` for every name of `queries` over one listing of the folder: `{"ok": true, "found": {name: what `search` answers when it
@@ -190,7 +200,7 @@ impl<'app> Benchmarks<'app> {
             let wanted = asked.to_lowercase();
             let long = wanted.chars().count() >= BenchShelf::LEAST;
             let hit = shelf.as_ref().filter(|_| long).and_then(|shelf| shelf.first(&wanted));
-            found.insert(asked.to_string(), hit.unwrap_or(Value::Null));
+            found.insert(asked.to_string(), hit.map_or(Value::Null, |kept| self.renewed(kept)));
         }
         json!({"ok": true, "found": found})
     }
@@ -271,7 +281,7 @@ impl<'app> Benchmarks<'app> {
             return json!({"ok": false, "error": "invalid repo id"});
         }
         if !force && let Some(cached) = self.cache_load(repo_id) {
-            let mut out = Coerce::fields(&cached);
+            let mut out = Coerce::fields(&self.renewed(cached));
             out.insert("from_cache".to_string(), json!(true));
             return Value::Object(out);
         }

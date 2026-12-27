@@ -19846,7 +19846,7 @@
           "admin",
           "viewer"
         ],
-        "description": "`unidentified` names the participants whose card on Hugging Face has not come (`reading`, `no_answer` or `no_page`), and when it is asked for again."
+        "description": "`unidentified` names the participants whose card on Hugging Face has not come (`reading`, `no_answer` or `no_page`), and when it is asked for again. A hidden participant with marks says in `kept`, to an administrator alone, what comes back with it: `solved`, `asked`, `waiting`, `stale`, `old` (the versions of its engine it answered on before) and `tasks` (the ids of those it has a mark in)."
       }
     },
     "/api/nominations/places": {

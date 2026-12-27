@@ -300,6 +300,84 @@ fn a_text_waits_for_a_round_given_a_moment_ago() {
     assert_eq!(told.unwrap_err().answer()["key"], "answersPending");
 }
 
+/// The row of a check that wrote birch's answer down: its undo takes the answer from the judges.
+fn answer_of_a_check(s: &Stand) -> Value {
+    s.book(|book| book["results"]["birch"][&s.task] = json!({"mark": "timeout", "seconds": 60}));
+    checked(s, &[("birch", &s.task, "pending")])
+}
+
+/// Another window takes answers out of the book while the password of a deal is counted (#793). Those are dealt that are in the book after that; of a category that is there no more nothing is.
+#[test]
+fn an_answer_taken_away_as_the_others_are_dealt_goes_to_no_judge() {
+    let s = Stand::answered("closed-undo-first");
+    let change = answer_of_a_check(&s);
+    let other = s.beside(Arc::clone(&s.app));
+    let hand = Meanwhile::before_a_change(move || {
+        // Another connection, and so another thread.
+        let press = || assert_eq!(undo(&other, &change).0, 200, "nobody judges yet");
+        std::thread::scope(|scope| scope.spawn(press).join().unwrap());
+        true
+    });
+    let judge = s.give(Stand::order(&["Ada"])).remove(0);
+    drop(hand);
+    assert_eq!((s.mark("birch")["mark"].clone(), judge.start(json!("Star 6")).0), (json!("timeout"), 200));
+    let whose: Vec<&str> = judge.numbers().into_values().collect();
+    assert!(!whose.contains(&"birch") && whose.len() == TRIAL.len() + 1, "{whose:?}");
+
+    let s = Stand::answered("closed-delete-first");
+    let other = s.beside(Arc::clone(&s.app));
+    let hand = Meanwhile::before_a_change(move || {
+        let press = || drop(other.edit("delete", json!({"nomination": "review"})));
+        std::thread::scope(|scope| scope.spawn(press).join().unwrap());
+        true
+    });
+    let (status, told) = s.owner("judges/give", Stand::order(&["Ada"]));
+    drop(hand);
+    assert_eq!((status, told.get("texts")), (400, None), "{told}");
+}
+
+/// The answers are dealt after somebody pressed «Undo», and before that change is in the book (#793): it hears that the judges are at work, and their answers stay.
+#[test]
+fn an_undo_hears_of_a_round_given_a_moment_ago() {
+    let s = Stand::answered("closed-deal-first");
+    let change = answer_of_a_check(&s);
+    let other = s.beside(Arc::clone(&s.app));
+    let hand = Meanwhile::before_a_change(move || {
+        std::thread::scope(|scope| scope.spawn(|| drop(other.give(Stand::order(&["Ada"])))).join().unwrap());
+        true
+    });
+    waits(&s, &change, WORKING);
+    drop(hand);
+    assert_eq!(s.mark("birch")["mark"], "pending");
+}
+
+/// The turn of a deal lasts until its round is in the file (#793): an undo pressed a moment before that waits for it.
+#[test]
+fn an_undo_waits_while_a_round_is_written() {
+    let s = Stand::answered("closed-turn");
+    let change = answer_of_a_check(&s);
+    let (told, hears) = std::sync::mpsc::channel();
+    let mut other = Some((s.beside(Arc::clone(&s.app)), change, told));
+    let mut moments = 0;
+    let hand = Meanwhile::before_a_change(move || {
+        // First the deal asks for its turn, and then it writes the round.
+        moments += 1;
+        if moments < 2 {
+            return false;
+        }
+        if let Some((other, change, told)) = other.take() {
+            std::thread::spawn(move || told.send(undo(&other, &change)));
+            // For so long it could slip by.
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        true
+    });
+    s.give(Stand::order(&["Ada"]));
+    drop(hand);
+    let (status, told) = hears.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+    assert_eq!((status, &told["key"], &s.mark("birch")["mark"]), (409, &json!(WORKING), &json!("pending")), "{told}");
+}
+
 /// A lost book is begun anew, and its numbers with it. A round of the former one closes nothing in the new.
 #[test]
 fn a_round_of_a_lost_book_closes_nothing_in_the_new() {

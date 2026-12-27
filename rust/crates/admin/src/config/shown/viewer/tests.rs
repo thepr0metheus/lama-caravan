@@ -349,3 +349,11 @@ fn nomination_checks_show_the_card_name_as_the_viewer_reads_it() {
     assert!(!seen.to_string().contains("sk-zq7-sample"));
     assert!(seen.to_string().contains("Green"));
 }
+
+/// Its results stand in the windows of an administrator alone (#793).
+#[test]
+fn a_hidden_participant_does_not_say_to_a_viewer_what_it_keeps() {
+    let view = ViewerSight::of("/api/nominations", &Default::default()).unwrap();
+    let told = json!({"participants": {"p": {"id": "p", "file": "Amber", "hidden": true, "kept": {"solved": 3, "asked": 4, "tasks": ["t1"]}}}});
+    assert_eq!(view.seen(&told), json!({"participants": {"p": {"id": "p", "file": "Amber", "hidden": true}}}));
+}

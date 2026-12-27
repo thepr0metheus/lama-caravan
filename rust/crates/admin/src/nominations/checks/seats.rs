@@ -1,9 +1,12 @@
 //! A check asks the existing switch for a seat only while the group's real queues are empty.
 use super::{App, Book, Checks, GroupView, Variant};
+use crate::fleet::on_demand::OnDemandSwitch;
 use crate::fleet::on_demand::demand::ProxyDemand;
 use crate::fleet::reports::FleetReads;
 use plumbing::log::Log;
 use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// The build a check asks for, and the participant it is asked for; none for a resident on its way back.
@@ -13,6 +16,8 @@ pub(super) struct Seats<'a> {
     app: &'a App,
     variant: Variant<'a>,
     current: Option<Seat>,
+    /// Since when nothing but the starts of others keeps a group from this check, by the group.
+    behind: RefCell<BTreeMap<String, f64>>,
 }
 
 impl<'a> Seats<'a> {
@@ -22,7 +27,7 @@ impl<'a> Seats<'a> {
 
     /// With the wish of `current` placed already.
     pub fn holding(app: &'a App, current: Option<Seat>) -> Self {
-        Self { app, variant: Variant::of(app), current }
+        Self { app, variant: Variant::of(app), current, behind: RefCell::default() }
     }
 
     /// Asks anew for the model that the check of the program before this one had on a card, or was bringing there. The wish went with that program, and a pass of
@@ -77,15 +82,16 @@ impl<'a> Seats<'a> {
     }
 
     fn free(&self, view: &GroupView) -> bool {
-        !view.silent()
-            && view.reported_at.is_some()
-            && view.held_by.is_empty()
-            && ProxyDemand::of(self.app).read().is_some_and(|demand| {
-                view.cells.iter().all(|cell| {
-                    let n = demand.of_cell(cell);
-                    n.waiting == 0 && n.running == 0
-                })
-            })
+        !view.silent() && view.reported_at.is_some() && view.held_by.is_empty() && self.in_use(view) == Some(false)
+    }
+
+    /// Whether a request to a model of the group waits or is being answered; none while the proxy does not say.
+    fn in_use(&self, view: &GroupView) -> Option<bool> {
+        let demand = ProxyDemand::of(self.app).read()?;
+        Some(view.cells.iter().any(|cell| {
+            let n = demand.of_cell(cell);
+            n.waiting > 0 || n.running > 0
+        }))
     }
 
     fn waiting(&self, value: bool) -> Result<(), &'static str> {
@@ -120,23 +126,41 @@ impl<'a> Seats<'a> {
         self.ask(id, Some((person, passes)))
     }
 
+    /// For so long, in seconds, a check waits for a model that nobody brings.
+    const STILL: f64 = 600.0;
+
+    /// Comes back once build `id` may be asked. A model on its way is waited for as long as the switch waits for it: the pause of who holds the card is the group's to choose,
+    /// and a load takes what it takes (#793). So is a start of others that keeps its own from beginning, while it `may_last`.
     pub fn await_turn(&self, id: &str, go: &dyn Fn() -> bool) -> Result<(), &'static str> {
         let mut since = self.app.clock.monotonic();
         while !self.variant.ready(id)? {
             if !go() {
                 return Err("yield");
             }
-            let busy = !self.free(&self.view(id)?);
+            let view = self.view(id)?;
+            let busy = !self.free(&view);
             self.waiting(busy)?;
             let now = self.app.clock.monotonic();
-            if busy {
+            let comes = GroupView::comes_to_check(self.app, id);
+            // A machine or a proxy that says nothing for a moment is nobody at work: a start that hangs goes on hanging meanwhile.
+            if comes || self.in_use(&view) == Some(true) {
+                self.behind.borrow_mut().remove(&view.group.id);
+            }
+            if busy || comes || GroupView::behind_a_start(self.app, id) && self.may_last(&view.group.id, now) {
                 since = now;
-            } else if now - since > 600.0 {
+            } else if now - since > Self::STILL {
                 return Err("load");
             }
             std::thread::sleep(Duration::from_millis(250));
         }
         self.waiting(false)
+    }
+
+    /// Whether the starts of others that keep `group` may still come to their end at `now`: all of them together have as long as one start. Not each has a limit of its own, and
+    /// the check waits so once for one that hangs, not anew for every participant.
+    fn may_last(&self, group: &str, now: f64) -> bool {
+        let first = *self.behind.borrow_mut().entry(group.to_owned()).or_insert(now);
+        now - first <= OnDemandSwitch::START_LIMIT
     }
 
     pub fn ready(&self, id: &str) -> bool {

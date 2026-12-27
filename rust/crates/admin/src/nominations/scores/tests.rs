@@ -116,3 +116,36 @@ fn means_that_are_equal_on_the_screen_are_equal() {
     let whole = [("ember", Some(8.3)), ("dune", Some(8.3)), ("birch", Some(8.7)), ("amber", Some(8.7)), ("cedar", Some(8.6))];
     assert_eq!(order(&page["tale"]), whole);
 }
+
+/// The window of the participants and the one that deletes tasks have to know of the results of whoever is hidden. The rows and the counts of a category do not (#793).
+#[test]
+fn a_hidden_participant_says_what_it_keeps_and_nothing_else_tells_of_it() {
+    let mut book = Book::initial();
+    for (id, removed) in [("old", false), ("new", false), ("shut", false), ("off", true), ("passed", false)] {
+        book["tasks"][id] = json!({"id": id, "nomination": "code", "removed": removed});
+    }
+    let mark = |mark: &str, version: &str| json!({"mark": mark, "seconds": 2.0, "version": version});
+    book["results"]["amber"] = json!({"old": mark("yes", "b1"), "new": mark("no", "b2"), "shut": waiting(), "off": mark("yes", "b0"), "passed": {"mark": "skip"}});
+    book["results"]["birch"] = json!({"passed": {"mark": "skip"}});
+    book["results"]["dune"] = json!({"old": mark("yes", "b2")});
+    let person = |id: &str, hidden: bool| json!({"id": id, "file": id, "engine": "river", "passes": 0, "hidden": hidden});
+    book["participants"] = json!({"amber": person("amber", true), "birch": person("birch", true), "cedar": person("cedar", true), "dune": person("dune", false)});
+    let build = |id: &str| json!({"cell": id, "file": id, "engine": "river", "version": "b2", "passes": 0});
+    let builds = json!({"amber": build("amber"), "dune": build("dune")});
+    let page = Book::page(&book, &builds, false);
+    let kept = |id: &str| page["participants"][id].get("kept").cloned();
+    let amber =
+        json!({"solved": 1, "asked": 2, "waiting": 1, "stale": true, "old": ["b1"], "tasks": ["new", "off", "old", "shut"]});
+    let mut told = kept("amber").unwrap();
+    told["tasks"].as_array_mut().unwrap().sort_by_key(|id| id.as_str().unwrap().to_owned());
+    assert_eq!(told, amber, "what it did in the tasks there are, and every task it has a mark in");
+    assert_eq!(
+        [kept("birch"), kept("cedar"), kept("dune")],
+        [None, None, None],
+        "a task passed over is no mark, and who is not hidden stands in the rows"
+    );
+    assert_eq!(names(&page["scores"]["all"]), ["dune"]);
+    assert_eq!((&page["tasks"]["old"]["asked"], &page["tasks"]["new"]["fresh"]), (&json!(1), &json!(true)));
+    let agent = Book::page(&book, &builds, true);
+    assert!(!agent.to_string().contains("amber") && !agent.to_string().contains("kept"), "an agent is not told that it is there");
+}

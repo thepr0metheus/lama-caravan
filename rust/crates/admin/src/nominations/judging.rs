@@ -6,7 +6,8 @@
 //! the owner nor whoever holds the file: both stand in it shut with the lock of the answers. At the end the password opens them (`opening`), and the book gets
 //! the scores.
 //!
-//! No lock is held over another here: what a change needs of the book or of the answers is read before it.
+//! No lock is held over another here but one: what a change needs of the book or of the answers is read before it. The one is the turn of a deal, and of who takes
+//! answers out of the book meanwhile (`Judging::turn`): it comes before any of the others.
 
 use super::{Answers, Book, Change, Refusal, Spoiled};
 use crate::app::App;
@@ -22,7 +23,7 @@ use rules::AppError;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 mod brief;
@@ -45,12 +46,15 @@ pub(crate) use desk::Desk;
 pub(super) use opening::Judged;
 #[cfg(test)]
 pub(super) use opening::Scored;
+pub(super) use unnamed::Unnamed;
 pub(super) use verdicts::Verdicts;
 
 /// The file of the rounds, beside the book, and the folder of what their judges read.
 pub(crate) struct JudgeFile {
     store: Store,
     decks: Decks,
+    /// Whose turn it is (`Judging::turn`).
+    turn: Mutex<()>,
 }
 
 impl JudgeFile {
@@ -60,7 +64,7 @@ impl JudgeFile {
     /// The file beside `book`, the nominations' own.
     pub(crate) fn beside(book: &Path, clock: &dyn Clock) -> Self {
         let decks = Decks::at(book.with_file_name(Self::DECKS));
-        Self { store: Store::private(book.with_file_name(Self::NAME), clock), decks }
+        Self { store: Store::private(book.with_file_name(Self::NAME), clock), decks, turn: Mutex::default() }
     }
 }
 
@@ -105,6 +109,17 @@ impl<'app> Judging<'app> {
 
     fn file(&self) -> &'app JudgeFile {
         &self.app.judging
+    }
+
+    /// The turn of who deals answers to judges, or takes them out of the book: an undo, or a deletion (#793). A deal reads the book, makes a round up of what it found, and
+    /// writes that into another file. An answer that left the book in between would be judged for nothing: the undo saw no round yet, and the round saw no undo.
+    pub(crate) fn turn(&self) -> MutexGuard<'app, ()> {
+        #[cfg(test)]
+        {
+            crate::tests::DocumentHeld::forbid("JudgeFile.turn");
+            crate::tests::Meanwhile::comes();
+        }
+        self.file().turn.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The lock the answers have now. A round of another one is over for good: its password is forgotten, and nothing opens what it holds.

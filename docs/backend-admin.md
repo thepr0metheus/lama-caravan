@@ -1382,7 +1382,8 @@ Leaderboard v2 (the whole `open-llm-leaderboard/contents` dataset paged through 
 **lazy background thread** — `_ensure_llm_lb` starts it on first use, 24h TTL), and arena ELO.
 `hf_get_reference_models` serves a curated frontier-model list: hardcoded scores instantly, live AA
 refresh only on explicit force (12h cache); a model the site's list has no index of keeps the hardcoded one. `hf_get_benchmarks` combines the sources per repo
-(inferring base models for GGUF repos) and persists results as JSON under `state/bench-cache/`.
+(inferring base models for GGUF repos) and persists results as JSON under `state/bench-cache/` for 90 days. The index in a kept result is the one the
+site's list had last (`Benchmarks::renewed`, #793).
 Owns: `BenchMemory` in `App` (the fetched pages, the AA list, its slug map + negative cache, the frontier list, the leaderboard's
 index + its loader thread), `state/bench-cache/` files.
 Key functions: `hf_get_benchmarks`, `hf_get_aa_scores`, `hf_get_reference_models`,
@@ -1450,15 +1451,30 @@ While the book holds a group, it still serves requests but skips automatic start
 After a stop, completion or controller restart, the check restores the former residents even on an empty card.
 A running or queued request or a different model starting or running prevents restoration. After a restart,
 the controller waits for each enabled group’s first report until the machine falls silent, then skips that machine.
-The page shows `check.waiting` while the card is unavailable. Only an idle group can time out after 600 seconds.
+The page shows `check.waiting` while the card is unavailable. The check gives an assembly up as not loaded after 600 seconds in which nobody brings it
+(`Seats::STILL`). Live requests are waited out. So are the start of the assembly, which the switch gives 45 minutes (`OnDemandSwitch::START_LIMIT`), and the
+pause of whoever holds its card (`GroupView::comes_to_check`, #793). One that did not stop when it was asked has no pause. Another start may keep the assembly's own from
+beginning: one that the switch makes on the same machine, or a model on its way onto the card, whoever started it (`GroupView::behind_a_start`). All of those together are
+waited for no longer than 45 minutes: the copying of files before a load has no limit that the controller knows of. The 45 minutes are of the group and not of a participant
+(`Seats::may_last`): behind a start that hangs the first one waits for 55 minutes, and each of the next for ten. They begin anew once people use the group or a model of the check
+is on its own way. A silent machine or proxy gives such a start no more time.
 Three seconds after an answer (`Checks::PAUSE`) the worker checks the switch again before accepting the result.
 On a transport or model error it also requests a fresh machine report. A confirmed crash retries the
 same task once. Two crashes on one task count as one failure. Live requests never spend this retry. A failed book write delays the next attempt by 30 seconds.
 The 300-second timer starts after sending the question. For a task with a reference answer, the controller
 appends a request to put `ANSWER: <value>` on the last line of the reply. The stored question stays unchanged.
-The check reads the last `ANSWER:` value, ignoring case, markup, extra whitespace, trailing periods and thousands
-separators. It accepts units after integers, brackets and commas around pairs, and F for L in T/L sequences.
-A missing or empty value gets `format`, a match gets `yes` and a different value gets `no`.
+`checks/reply.rs` reads the value and compares it (#793). What the model wrote to itself is cut off first, as for the judges (`Unnamed::aloud`). It takes the last
+line that begins with `ANSWER:` in capitals, whatever stands under it, or the last line of the reply with the word in any letters (`Final answer: 7`).
+The words of `Reply::BEFORE` may stand before either (`FINAL ANSWER: 7`). `answer: 7` above that is a thought, and a reply cut off in its reasoning has no
+answer. A reasoning that nobody closed has one where the very last line of the reply is the line that was asked for: some models never close theirs.
+The comparison ignores case, extra whitespace, trailing periods, thousands separators and markup around the value or a word of it. A sign inside is no
+markup: `>5` is not `5`, and `<` or `*` may be the whole answer. Where the value does not match, it is looked at once more without the stars at its edges:
+bold type may have begun before the word (`**Result: ANSWER: 7**`), or was never closed. The brackets of a formula go the same way (`\(7\)`). Another print is the same
+answer: the word alone in bold type (`**ANSWER**: 7`), a wide colon, the minus sign of a printer, a space at `%`, and the quotation marks of any language (`«Paris»`). A word or a
+capital letter after an integer is a unit (`5 km`, `300K`), unless it makes another number of it, as in `5k` and `5 million`. Brackets and commas may be left out on either side,
+and brackets on both have to be the same ones. F stands for L in a row of T and L, and not as a single letter. A missing or empty value, or `<value>` said again, gets `format`,
+a match gets `yes` and a different value gets `no`. A mark that was given stays: a new comparison is for new answers. The examples are the table of
+`checks_read_the_answer_line_like_the_original_checks`.
 For a task with only a judging rule, the controller sends just the question, requires the answer store and records `pending`.
 The worker skips tasks with neither a reference nor a rule. It commits the mark and progress first, marks any
 previous text as superseded, then asks the answer store to keep the new text. A failed write leaves the mark
@@ -1617,7 +1633,7 @@ nobody reads a score before all of them are done. `nominations/judging.rs` is th
 
 | File | What it does |
 |---|---|
-| `dealing.rs` | `give`: collects the answers that wait, mixes the spoiled ones in, gives each judge its own order and key |
+| `dealing.rs` | `give`: collects the answers that wait, mixes the spoiled ones in, gives each judge its own order and key. From the reading of the book to the round in its file it has the turn (`Judging::turn`) |
 | `unnamed.rs`, `names.rs` | Cuts the names of participants, their files and the known families out of an answer; takes the model's thoughts away. `names.rs` reads a name in parts and says where each part is looked for |
 | `desk.rs` | What a judge does with its key: `start`, `answers`, `scores`. The administrator who judges sits at the same desk with a session |
 | `opening.rs` | `names`: opens the scores with the password and writes them into the book. `finish` and `revoke` end a round early |
@@ -1647,7 +1663,8 @@ A restart does not prolong the day. `Judging::watch` looks once a minute.
 | `more` | Those that are scored, for one more judge | Stay open |
 
 **What waits until the names are open.** `Judging::closed` tells the questions of every round whose judges are at work, or are done while nobody has
-opened the names. An undo, or a redo, that puts back a mark of such a task gets 409 and changes nothing: `judgesWorking` while judges are at work,
+opened the names. An undo asks for it in the turn of a deal, as a deletion changes the book in it: answers taken away go to no judge, and a round that was
+given a moment ago is known (#793). An undo, or a redo, that puts back a mark of such a task gets 409 and changes nothing: `judgesWorking` while judges are at work,
 `judgesDone` after that. Both bring the `nomination` that is judged, for one row of a check may hold marks of several; where two of them are judged, it is the
 one whose judges are at work. It goes by the task, for whose answers were dealt stands under the password. Every other change is undone as ever, and a round
 nobody finished in its day holds nothing. The texts of a round are closed whatever the mark, for one participant and for all (`Answers::shown`), and the

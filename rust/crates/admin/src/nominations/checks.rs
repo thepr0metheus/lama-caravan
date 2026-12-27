@@ -1,58 +1,14 @@
 //! One queue for manual and nightly checks. Temporary launches and the answer store have their own lifetimes.
-use super::{Answers, variant::Variant};
-use regex::Regex;
-
-pub(super) struct Reply {
-    pub mark: &'static str,
-    pub seconds: f64,
-    pub text: Option<String>,
-}
-impl Reply {
-    pub fn mark(text: &str, expected: Option<&str>) -> Result<&'static str, regex::Error> {
-        let Some(expected) = expected else { return Ok("pending") };
-        let line = Regex::new(r"(?i)ANSWER\s*:\s*(.+)")?;
-        let Some(last) = line.captures_iter(text).last() else { return Ok("format") };
-        let (_, [value]) = last.extract();
-        let given = Self::plain(value)?;
-        if given.is_empty() {
-            return Ok("format");
-        }
-        Ok(if Self::same(&given, &Self::plain(expected)?)? { "yes" } else { "no" })
-    }
-
-    fn plain(value: &str) -> Result<String, regex::Error> {
-        let value = Regex::new(r"\\(?:boxed|text)\{([^}]*)\}")?.replace_all(value, "$1");
-        let value = value.replace(['*', '`', '$', '"', '\'', '<', '>'], "");
-        let value = value.trim().trim_end_matches('.').trim();
-        // Match the whole group so 1,234,567 loses both separators without lookaround.
-        let groups = Regex::new(r"\d(?:,\d{3}\b)+")?;
-        let value = groups.replace_all(value, |m: &regex::Captures<'_>| m[0].replace(',', ""));
-        Ok(value.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase())
-    }
-
-    fn same(given: &str, key: &str) -> Result<bool, regex::Error> {
-        let pair = given.replace(['(', ')', '[', ']', ','], " ");
-        if given == key || pair.split_whitespace().eq(key.split_whitespace()) {
-            return Ok(true);
-        }
-        let unit = Regex::new(r"^(-?\d+)\s*[^\W\d_]+$")?;
-        if unit.captures(given).is_some_and(|m| &m[1] == key) {
-            return Ok(true);
-        }
-        Ok(key.chars().all(|c| matches!(c, 't' | 'l'))
-            && given.chars().all(|c| matches!(c, 't' | 'f'))
-            && given.replace('f', "l") == key)
-    }
-}
-
-use super::{Book, Builds, Change};
+use super::{Answers, Book, Builds, Change, variant::Variant};
 use crate::app::App;
 use crate::fleet::on_demand::GroupView;
 use rules::AppError;
 use serde_json::{Value, json};
 mod handover;
 mod plan;
+mod reply;
 pub(super) use plan::Plan;
+pub(super) use reply::Reply;
 
 /// A night belongs to the local day on which it starts. A scheduled run resumes the next day.
 pub(super) struct Night {

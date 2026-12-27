@@ -10,6 +10,8 @@ mod check;
 mod handover;
 #[path = "restart/tests.rs"]
 mod restart;
+#[path = "still/tests.rs"]
+mod still;
 
 use super::*;
 use crate::domain::engine_ids::EngineIds;
@@ -1521,20 +1523,26 @@ impl Page {
 
 impl Page {
     fn check(&self, cell: &str) -> String {
+        self.check_each(&[cell]).remove(0)
+    }
+
+    /// A check of these builds, one task each.
+    fn check_each(&self, cells: &[&str]) -> Vec<String> {
         use crate::nominations::{Book, Builds, checks::Checks};
         let app = &self.stand.app;
         let builds = Builds::snapshot(app);
-        let id = builds[cell]["id"].as_str().unwrap();
+        let ids: Vec<String> = cells.iter().map(|cell| builds[*cell]["id"].as_str().unwrap().to_owned()).collect();
         Book::edit(&app.nominations, |b| {
             b["tasks"]["t"] = json!({"id":"t","nomination":"code","text":"Print a tree","answer":"cedar"});
             Ok(Value::Null)
         })
         .unwrap();
-        Checks::command(app, &json!({"revision":0,"action":"start","participants":[id],"task":"t","when":"now"}), "guest")
+        Checks::command(app, &json!({"revision":0,"action":"start","participants":ids,"task":"t","when":"now"}), "guest")
             .unwrap();
         Checks::tick(app);
-        Self::soon("check scheduled", || self.progress()["waiting"] == true || app.on_demand.wishes.as_saved().contains(cell));
-        id.to_owned()
+        let asked = || cells.iter().any(|cell| app.on_demand.wishes.as_saved().contains(*cell));
+        Self::soon("check scheduled", || self.progress()["waiting"] == true || asked());
+        ids
     }
 
     fn stop_check(&self) {

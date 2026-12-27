@@ -234,6 +234,47 @@ fn a_list_read_for_one_model_of_the_hf_page_is_known_to_all_and_after_a_restart(
     assert_eq!((known(&site), site.asked()), (new, 2), "and the list was not read again for it");
 }
 
+/// The site took another look at a model that has no other number: /benchmarks shows the new index, and the answer kept for /hf says no other one.
+#[test]
+fn an_answer_kept_for_the_hf_page_has_the_index_as_the_list_has_it_now() {
+    let site = Site::of("kept-index", Stand::index(&LIST));
+    site.scores(&["acme/Otter-7B"]);
+    let folder = site.app.paths.bench_cache_dir.clone();
+    std::fs::create_dir_all(&folder).unwrap();
+    for (stem, model, scores) in [
+        ("acme_Otter-7B-GGUF", "acme/Otter-7B", json!({"aa_intelligence": 41.5})),
+        ("acme_Heron-9B-GGUF", "acme/Heron-9B", json!({"aa_intelligence": 12.0})),
+        ("acme_Otter-7B-Card", "acme/Otter-7B", json!({"mmlu": 70.0})),
+    ] {
+        let kept = json!({"cached_at": site.app.now(), "data": {"ok": true, "data_from": model, "scores": scores}});
+        std::fs::write(folder.join(format!("{stem}.json")), kept.to_string()).unwrap();
+    }
+    let said = |site: &Site| {
+        let bench = super::Benchmarks::of(&site.app);
+        let many = bench.search_many(&["otter-7b-gguf".to_string()]);
+        [&bench.get("acme/Otter-7B-GGUF", false), &bench.search("otter-7b-gguf"), &many["found"]["otter-7b-gguf"]]
+            .map(|answer| answer["scores"].clone())
+    };
+    assert_eq!(
+        said(&site),
+        [json!({"aa_intelligence": 41.5}), json!({"aa_intelligence": 41.5}), json!({"aa_intelligence": 41.5})]
+    );
+    site.says(Stand::index(&[("otter-seven", "Otter 7B", Some(33.0))]));
+    site.clock.pass(3601);
+    assert_eq!(QualityIndex::of(&site.app).score_of("acme/Otter-7B"), Some(33.0), "it was asked about for another page");
+    assert_eq!(
+        said(&site),
+        [json!({"aa_intelligence": 33.0}), json!({"aa_intelligence": 33.0}), json!({"aa_intelligence": 33.0})]
+    );
+    let others = ["acme/Heron-9B-GGUF", "acme/Otter-7B-Card"]
+        .map(|repo| super::Benchmarks::of(&site.app).get(repo, false)["scores"].clone());
+    assert_eq!(
+        others,
+        [json!({"aa_intelligence": 12.0}), json!({"mmlu": 70.0})],
+        "one the list knows nothing of, and one with numbers of its own"
+    );
+}
+
 /// The clock ran three days ahead as the list was read, and somebody put it right since.
 #[test]
 fn what_is_dated_later_than_now_is_read_again_at_once() {

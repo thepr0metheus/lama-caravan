@@ -2,6 +2,7 @@
 use super::{Book, Change, Verdicts};
 use crate::common::judges_mean::JudgesMean;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 pub(super) struct Scores<'a> {
     book: &'a Value,
@@ -57,6 +58,32 @@ impl<'a> Scores<'a> {
         }
         json!({"participant":p["id"],"solved":solved,"asked":asked,"waiting":waiting,"stale":stale,
          "seconds":(timed>0).then(||seconds/f64::from(timed)), "state":Self::state(solved,(asked,waiting),ids.len(),need)})
+    }
+
+    /// `people` with what each hidden one of them keeps in its row: it comes back with the participant and goes with the tasks, and no score and no count of a category knows of it (#793).
+    /// An agent's `people` have no hidden one.
+    pub fn keep(book: &Value, mut people: Value) -> Value {
+        for p in people.as_object_mut().into_iter().flat_map(|rows| rows.values_mut()).filter(|p| p["hidden"] == true) {
+            if let Some(kept) = Self::kept(book, p) {
+                p["kept"] = kept;
+            }
+        }
+        people
+    }
+
+    /// How the hidden participant `p` did in the tasks there are, the versions it answered on before the one of now, and the ids of the tasks it has a mark in, removed ones among them.
+    /// None for one without a mark.
+    fn kept(book: &Value, p: &Value) -> Option<Value> {
+        let marks = book["results"][Self::id(p)].as_object()?;
+        let tasks: Vec<_> =
+            marks.iter().filter(|(_, m)| m["mark"].is_string() && m["mark"] != "skip").map(|(id, _)| id.as_str()).collect();
+        let there: Vec<_> = tasks.iter().copied().filter(|id| book["tasks"][*id]["removed"] != true).collect();
+        let old: BTreeSet<_> =
+            there.iter().filter_map(|id| marks[*id]["version"].as_str()).filter(|v| p["version"] != *v).collect();
+        let score = Scores { book, people: vec![] }.score(p, &there, 0);
+        (!tasks.is_empty()).then(|| {
+            json!({"solved":score["solved"],"asked":score["asked"],"waiting":score["waiting"],"stale":score["stale"],"old":old,"tasks":tasks})
+        })
     }
 
     /// The judges' mean of a participant over those of the tasks that have one, as a person reads it. None where no judge has scored it yet.
