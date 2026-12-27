@@ -739,7 +739,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   switches are decided from (`MachineBuild.draftFacts`, read once a drawing): the list is ready exactly when the power switch is
   (scripts/test_js_launch_path.py runs both against one table of every case); what is no line of the list — the model's code to be trusted
   (#703), the kept copy's group — stands under it and keeps it from being ready. The switches keep `SwitchState` and are drawn in one form
-  (`LaunchSafety.html`: the case, and at its right the label over the line of what is happening now; the column form of the old strip went
+  (`LaunchSafety.html`: the tile, and at its right the label over the line of what is happening now; the column form of the old strip went
   with it, issue #104). A mouse carries a card, or an engine ID's button, onto the path (`gesture`); a finger is
   the stage's own scroll. The block is drawn three parts apart (`parts`: its own tag, the path, the
   stage) and the live patch writes again only the part that changed (`MachineModels.patchBuild`), the stage keeping its scroll; a full drawing
@@ -888,7 +888,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   with no `≈`. What changed is the row's group and its look: `MachineRack.note` marks a note of a cell `CellMemory.onItsWay` as `loading`, the
   list puts it under «Starting» in the estimate's look (amber, `RackLegend.lookOf`), and its `doing` says «loading its weights» as before. A
   cell the operator reads off this list is a cell he can already talk to; the same fact decides the machine's band ("Starting 1 · running 3
-  of 5") and the power switch's amber lamp, which had each written the five phases out again — they read `CellMemory.onItsWay` now. `broken`
+  of 5") and the power switch's «starting…», which had each written the five phases out again — they read `CellMemory.onItsWay` now. `broken`
   stays among the running ones: its process is up and its start is over, and what is wrong with it the row says in its own words.
 - `CellFit` (cell-fit.js since #677, with its six ways and the table `FITS`; machine-head.js exports it on) — where a cell that stands would go if it started now (part 2 of В, 1.3.634, by size; the exact plan, 1.3.635). A
   llama.cpp cell whose model the library knows (its header gives its layers) is weighed whole — its files, its KV cache and its
@@ -6780,21 +6780,40 @@ Snapshots: `scripts/test_js_quants_page.py` (the page and, through its re-export
 ## launch-safety.js
 
 `LaunchAssembly` owns the optional fixed snapshot of a new launch, without creating a cell or saving a shared set.
-What each of the two guarded switches shows is decided by `SwitchState` (launch-switch-state.js, issue #87, the owner's
-variant Г): its state, where the lever stands, the lamp (grey, amber while starting or stopping, green, red), whether its cover
-is lifted and striped, the constant label, the line under it and its hover — from what the builder, the plan and the board
-know, with no DOM; the redesign of the block (issue #104) reused it as it was. `LaunchSafety.html` draws a `SwitchState` and nothing
-else, in one form — in the launch path among its steps (launch-path.js); `MachineBuild.switches` hands the decision its facts. Releasing the snapshot retains the builder's selected parts; a fixed
+What each of the two switches shows is decided by `SwitchState` (launch-switch-state.js, issue #87): its state, whether it is on, how it goes
+(`lamp`, in the words of the state line's own lamp: at rest, on its way, working, in trouble), the constant label, the line under it and its
+hover — from what the builder, the plan and the board know, with no DOM; the redesign of the block (issue #104) and the look of 2026-12-27 reused
+it as it was. `LaunchSafety.html` draws a `SwitchState` and nothing
+else, in one form — in the launch path among its steps (launch-path.js); `MachineBuild.switches` hands the decision its facts.
+
+The look is the owner's of 2026-12-27 (issue #753), over a picture of the tile: «еще переключатели такие надо реализовать». It took the place of the
+one he chose on 2026-11-14 (#87, variant Г): the marks I and O, the lever, the cover with its lock and the lamp are gone. A switch is a tile, 30 × 34 px,
+in a frame of its colour, blue for the lock and red for the power, with one plate in it: at the top in the frame's colour — on, at the bottom and grey — off.
+On its way it is amber and blinks with the lamp of the state line; in trouble it is hollow with a red edge, for a solid red plate at the top is a model that
+runs. A tile that may not be pressed is faded, and the line beside it says why; one that stops is not, it is watched. The line is grey, and green only for
+«ready to start» and «running». `LaunchSafety.classesOf` says a state in classes, and launch-safety.css gives each class its colours by three properties
+on the switch, so one rule outweighs another by its place alone. The path is written anew with every new word of an assembly: `LaunchSafetyMotion`
+carries the plate from where it was and keeps the beat of the blink, which each drawing would begin again (`keepBeat`).
+
+The power is an administrator's to press, on a saved assembly as on a launch being built (issue #753, the owner's picture of 2026-12-27). Both ask
+one word at every drawing, `panel.deps.admin`. For a viewer `SwitchState.powerOfCell` gives no press at all: a state keeps its words, and the hover says
+«administrator only» in the place of what a press does; where an administrator would be given a start the state is `admin`, and the line over the path says
+who can start it (`PathPhase.ofCell`). What keeps everybody from a start — no file, a code not trusted, a line of its own refused, no room — has the first
+word. The lock is anybody's: a stopped assembly is released into a draft, and nothing is written. Who looks is answered by `/api/auth/me` (`bindUserChip`,
+main.js): an answer that comes after the first drawing draws the machine's page again at once, and until it comes a viewer looks.
+
+Releasing the snapshot retains the builder's selected parts; a fixed
 launch alone supplies a virtual map cell. Power uses the existing plan or cell action and its confirmation, with no new API;
 a saved assembly has no Start or Stop of its own beside its power switch, and a cell dragged off the lanes presses that switch. A confirmed stop
 holds "stopping…" until the topology says the cell let go and its card says its memory is free (remote-cells.js `CellStopHold`, issue
 #124), so the switch never flips back on and no "ready to start" comes while the card still holds the cell's memory. The word goes at the
 first reading that tells of another run of the same assembly (issue #652): the switch then shows that run.
 The live machine patch writes again only the part of the block that changed (`MachineModels.patchBuild`: its own tag, the path, the
-stage) when placement or observed cell phase changes. The fixation cover closes while the saved assembly shown runs, and the circuit
-animation requires phase `running`.
-See [the selected behavior](launch-safety.md), `scripts/test_js_launch_safety.py` (states by value, negative transitions) and
-`scripts/test_launch_panel_css.py` (the look, and the six languages' words measured to fit).
+stage) when placement or observed cell phase changes. The lock may not be pressed while the saved assembly shown runs, and the power's plate is solid
+red only in phase `running`.
+See [the selected behavior](launch-safety.md), `scripts/test_js_launch_safety.py` (states by value, negative transitions),
+`scripts/test_launch_panel_css.py` (the look, and the six languages' words measured to fit) and, by hand in a real Chrome,
+`scripts/test_js_launch_switches_chrome.py` (what a person sees of every state, and the moves between them).
 
 ## Invariants for contributors
 

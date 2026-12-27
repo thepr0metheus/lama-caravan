@@ -1,42 +1,46 @@
 #!/usr/bin/env python3
 """Value snapshot: the launch path's two switches — one form, their state changes running smoothly (issue #4), each showing its state as
-the owner chose it (issues #87 and #96, variant Г) — static/css/launch-safety.css.
+the owner chose it on 2026-12-27 (issue #753) — static/css/launch-safety.css.
 
-The switch in the path (issue #104, the owner's form 2 «Путь сбоку», the mockup's size "xs"): the old strip stood the two switches in a
-column of their own beside the steps, their label over the case and their line under it, the case stretched to meet the engine shelf's
-bottom line (issue #4). The strip is gone, and with it that column, its grid and the shelf it met; the switch has one form —
+The switch in the path (issue #104, the owner's form 2 «Путь сбоку»): the old strip stood the two switches in a column of their own beside the
+steps, the case stretched to meet the engine shelf's bottom line (issue #4). The strip is gone, and with it that column, its grid and the shelf
+it met; the switch has one form —
 
-  - a row (`display: flex`, `align-items: center`): the case and, at its right, its words;
-  - the case keeps its size (`flex: none`, a width and a height in px — 34 × 40), whatever the words beside it say;
+  - a row (`display: flex`, `align-items: center`): the tile and, at its right, its words;
+  - the tile keeps its size (`flex: none`, 30 × 34 px, the owner's mock-up), whatever the words beside it say, and is not raised by what every
+    button of the page has (`min-height: 0`, cards.css `button`);
   - the words take the rest of the row and may shrink to it (`.launch-safety-words`: `flex: 1 1 auto`, `min-width: 0`);
   - no rule of the old strip is left: the switches' column (`.launch-safety`), its grid (`.machine-build`), the shelf's row, a second
     form (`.is-row`) — the page writes none of them.
 
+The look (issue #753; the owner, 2026-12-27, over a picture of the tile: «еще переключатели такие надо реализовать»). It replaces the look of
+2026-11-14 (issue #87, variant Г): the marks I and O, the cover with its lock and stripes, the lamp and the current are gone, their rules and
+their two colours with them.
+
+  - the tile has a frame of its switch's colour, blue for the lock and red for the power, and the frame outweighs the grey one that cards.css
+    gives every button under the pointer (`button:hover`): with one class it turned grey under the mouse;
+  - in it one plate: at the bottom and grey — off, at the top and of the frame's colour — on, both by `is-on`;
+  - on its way (`is-moving`) the plate is amber and blinks, still under reduced motion; in trouble (`is-trouble`) it is red and hollow, so
+    «not answering» with its plate at the top is never read as running, whose plate is red and solid;
+  - a press that is not allowed fades the tile whole, as the page's other shut presses are; one on its way is not faded: it is watched;
+  - the words are grey, green under `is-good` (ready, running), amber and red with the plate. Their colour is one property of the switch, set by
+    rules of one weight: rules of two weights coloured «failed to start» green over its red.
+
   the smooth changes (issue #4)
-  - the ready/busy blur (`.launch-safety-toggle` filter), the lever's place and glow (bottom, box-shadow), the cover
-    (transform), the LED (background) and the running circuit (opacity) each carry a transition;
-  - the circuit is hidden by `opacity: 0`, not `display: none`, so it can fade in and out;
+  - the plate slides (`bottom`) and changes its colour (`background`, `border-color`), the tile fades (`opacity`), the words change their colour;
   - a drawing that replaces the switches holds their transitions still for one beat (`is-still`) while the old state takes
     hold, then releases into the new (launch-safety.js LaunchSafetyMotion) — the transition runs instead of jumping;
   - `prefers-reduced-motion: reduce` stills every one of them.
 
-The owner, 2026-11-14 (issue #87, variant Г; issue #96): the state is drawn from launch-switch-state.js SwitchState —
-
-  - the marks I and O stand BESIDE the lever's track (the lever ends short of them) and the mark of the lever's side is the lit
-    one, by `is-on`: under the lever, the lever covered its own mark and a locked switch read «O»;
-  - the cover lifts under `is-open`; the power's cover is grey by default and red and white only under `is-armed` (a press
-    would start or stop) — it wore its stripes while there was nothing to press;
-  - the lamp: green under `is-active`, amber and blinking under `is-moving` (starting, stopping), red under `is-trouble`; still
-    under reduced motion;
+  the words
   - the label stands on one line (`white-space: nowrap`) and never breaks inside a word (no `overflow-wrap: anywhere`: «Зафиксироват /
     ь», issue #96): the widest label of the six languages fits the narrowest room a label has — measured in a browser (MEASURED below);
   - the line of what is happening now takes two lines at most (a clamp of two), wrapped, and is not hyphenated by itself (`hyphens:
     manual`): hyphenation cut «можно зафик-сировать» where the word fitted the next line whole. Two lines hold every line of the six
-    languages — measured on the stand by scripts/test_js_launch_path.py (PathWords), with the path's other words.
+    languages — measured in a browser by scripts/test_js_launch_path.py (PathWords), with the path's other words.
 
-Each claim has a positive and a negative pin. A browser is not in CI, so the stylesheet is read from its text
-(scripts/_css_rules.py); the labels of the six languages were measured on the stand (Chrome at 1389 × 868, 2026-11-15) with the probe
-in MEASURE_PROBE.
+Each claim has a positive and a negative pin. A browser is not in CI, so the stylesheet is read from its text (scripts/_css_rules.py); the look,
+the press, the pointer and the keyboard are gone through in a real Chrome by scripts/test_js_launch_switches_chrome.py.
 
 Run: python3 scripts/test_launch_panel_css.py
 """
@@ -69,87 +73,110 @@ def declared(css, selector):
 
 class LaunchPanelCss:
     REDUCED = "(prefers-reduced-motion: reduce)"
-    #: The parts whose transition the reduced-motion block must still.
-    MOVING = (".launch-safety-cover", ".launch-safety-lever", ".launch-safety-toggle", ".launch-safety-led", ".launch-safety-circuit",
-              ".launch-safety-positions > span", ".launch-safety-state")
-    #: What the old strip's column of switches was laid by (issue #4) — none of it is written by the page since issue #104.
+    #: The tile by the rules that draw it: its frame must outweigh `button:hover` of cards.css, so it is named under its switch.
+    TILE = ".launch-safety-switch > .launch-safety-toggle"
+    #: The parts that move, each with the selector of its transition, of the beat it is held still for, and what the transition carries.
+    MOVING = ((TILE, ".launch-safety-switch.is-still > .launch-safety-toggle", ("opacity",)),
+              (".launch-safety-plate", ".launch-safety-switch.is-still .launch-safety-plate", ("bottom", "background", "border-color")),
+              (".launch-safety-state", ".launch-safety-switch.is-still .launch-safety-state", ("color",)))
+    #: What is gone: the old strip's column of switches (issue #4; none of it is written by the page since issue #104) and the switch of 2026-11-14.
     STRIP = (re.compile(r"(^|[\s>,])\.launch-safety(?![\w-])"), re.compile(r"^\.machine-build$"),
              re.compile(r"\.machine-build-shelf(?![\w-])"), re.compile(r"\.is-row(?![\w-])"))
+    OLD = re.compile(r"\.launch-safety-(?:case|cover|led|positions|lever|circuit)(?![\w-])|\.is-(?:open|armed|active|ready)(?![\w-])")
 
     @classmethod
     def problems(cls, css):
         rest, blocks = CssRules.split(css)
         reduced = "\n".join(text for query, text in blocks if query == cls.REDUCED)
         bad = []
-        # The switch in the path: a row, the case of its own size, the words taking the rest.
-        switch, case, words = declared(rest, ".launch-safety-switch"), declared(rest, ".launch-safety-case"), declared(rest, ".launch-safety-words")
+        # The switch in the path: a row, the tile of its own size, the words taking the rest.
+        switch, tile, words = declared(rest, ".launch-safety-switch"), declared(rest, cls.TILE), declared(rest, ".launch-safety-words")
         if switch.get("display") != "flex" or switch.get("align-items") != "center" or switch.get("flex-direction", "row") != "row":
-            bad.append("the switch is not a row: .launch-safety-switch needs display: flex and align-items: center — its case, and its words at its right (issue #104)")
-        if case.get("flex") != "none" or CssRules.px(case.get("width", "")) is None or CssRules.px(case.get("height", "")) is None:
-            bad.append("the case does not keep its size: .launch-safety-case needs flex: none and a width and a height in px — the words beside it would squeeze it")
+            bad.append("the switch is not a row: .launch-safety-switch needs display: flex and align-items: center — its tile, and its words at its right (issue #104)")
+        if tile.get("flex") != "none" or tile.get("box-sizing") != "border-box" or (tile.get("width"), tile.get("height"), tile.get("min-height")) != ("30px", "34px", "0"):
+            bad.append("the tile is not the owner's 30 × 34 px, or does not keep it: it needs flex: none, box-sizing: border-box and min-height: 0 — "
+                       "the words beside it would squeeze it, and cards.css keeps every button 34 px high inside its own padding (issue #753)")
         if words.get("flex") != "1 1 auto" or words.get("min-width") != "0":
             bad.append("the words do not take the rest of the row: .launch-safety-words needs flex: 1 1 auto and min-width: 0")
         left = [sel for sel, _ in CssRules.rules(css) if any(pattern.search(sel) for pattern in cls.STRIP)]
         if left:
             bad.append(f"a rule of the old strip is left ({', '.join(left)}): its column of switches, its grid and its shelf are gone, and the switch has one form (issue #104)")
-        # The smooth changes: each moving part carries its transition.
-        for sel, part in ((".launch-safety-toggle", "filter"), (".launch-safety-lever", "bottom"), (".launch-safety-lever", "box-shadow"),
-                          (".launch-safety-cover", "transform"), (".launch-safety-led", "background"), (".launch-safety-circuit", "opacity"),
-                          (".launch-safety-positions > span", "color"), (".launch-safety-state", "color")):
-            if part not in declared(rest, sel).get("transition", ""):
-                bad.append(f"{sel} changes in a jump: its transition does not carry {part} (issue #4)")
-        if declared(rest, ".launch-safety-circuit").get("opacity") != "0":
-            bad.append("the running circuit cannot fade: .launch-safety-circuit needs opacity: 0 at rest (not display: none, which cannot transition)")
-        if declared(rest, ".launch-safety-switch.is-power.is-active .launch-safety-circuit").get("opacity") != "1":
-            bad.append("the running circuit does not come up when active: the is-power.is-active rule needs opacity: 1")
-        # The carry holds the transitions still for one beat, then releases.
-        for part in cls.MOVING:
-            if declared(rest, f".launch-safety-switch.is-still {part}").get("transition") != "none":
-                bad.append(f"the carry cannot hold {part} still: .launch-safety-switch.is-still {part} needs transition: none (launch-safety.js LaunchSafetyMotion)")
-        # Reduced motion stills every one of them.
-        for part in cls.MOVING:
-            if declared(reduced, part).get("transition") != "none":
-                bad.append(f"prefers-reduced-motion does not still {part}: the reduced block needs transition: none for it")
+        old = [sel for sel, _ in CssRules.rules(css) if "launch-safety" in sel and cls.OLD.search(sel)]
+        if old:
+            bad.append(f"a rule of the switch of 2026-11-14 is left ({', '.join(old)}): the marks, the cover, the lamp and the current are gone (issue #753)")
+        # The smooth changes: each moving part carries its transition, the carry holds it still for one beat, reduced motion stills it.
+        for sel, held, carried in cls.MOVING:
+            for part in carried:
+                if not re.search(rf"(?:^|,)\s*{part}\s", declared(rest, sel).get("transition", "")):
+                    bad.append(f"{sel} changes in a jump: its transition does not carry {part} (issue #4)")
+            if declared(rest, held).get("transition") != "none":
+                bad.append(f"the carry cannot hold {sel} still: {held} needs transition: none (launch-safety.js LaunchSafetyMotion)")
+            if declared(reduced, sel).get("transition") != "none":
+                bad.append(f"prefers-reduced-motion does not still {sel}: the reduced block needs transition: none for it")
         return bad
 
 
 class SwitchFaceCss:
-    """How a switch shows its state (issue #87, variant Г; issue #96): the marks, the cover, the lamp, the label, the line."""
+    """How a switch shows its state (issue #753): the frame, the plate, the press that is not allowed, the words."""
     REDUCED = LaunchPanelCss.REDUCED
+    TILE = LaunchPanelCss.TILE
+    PLATE = ".launch-safety-plate"
+    #: What every button of the page takes under the pointer (static/css/cards.css), whatever its own frame.
+    HOVER = "button:hover"
 
     @classmethod
     def problems(cls, css, widest, room):
         rest, blocks = CssRules.split(css)
         reduced = "\n".join(text for query, text in blocks if query == cls.REDUCED)
+        said = lambda state: declared(rest, f".launch-safety-switch{state}")  # noqa: E731
+        order = [sel for sel, _ in CssRules.rules(rest)]
+        place = lambda state: order.index(f".launch-safety-switch{state}") if f".launch-safety-switch{state}" in order else -1  # noqa: E731
         bad = []
-        # The marks beside the lever's track, the lit one by the lever's side.
-        marks, lever = declared(rest, ".launch-safety-positions"), declared(rest, ".launch-safety-lever")
-        right, wide, lever_right = CssRules.px(marks.get("right")), CssRules.px(marks.get("width")), CssRules.px(lever.get("right"))
-        if "inset" in marks or right is None or wide is None or lever_right is None or lever_right < right + wide:
-            bad.append("the marks are not beside the lever's track: .launch-safety-positions needs its own right and width, and the lever "
-                       "must end short of them (its right ≥ theirs + their width) — under the lever it covered its own mark, and a locked switch read «O» (issue #87)")
-        lit = [".launch-safety-switch.is-on .launch-safety-positions > :first-child", ".launch-safety-switch:not(.is-on) .launch-safety-positions > :last-child"]
-        if any(declared(rest, sel).get("color") != "var(--ui-text)" for sel in lit):
-            bad.append("the mark of the lever's side is not the lit one: is-on lights I, its absence O (issue #87)")
-        # The cover: lifted when open, grey with a lock while a press is not allowed, red and white only while the power may be pressed.
-        if declared(rest, ".launch-safety-switch.is-open .launch-safety-cover").get("transform") != "scaley(.055)":
-            bad.append("the cover does not lift when the switch is open: .launch-safety-switch.is-open .launch-safety-cover needs transform: scaleY(.055)")
-        if any(".is-ready" in sel for sel, _ in CssRules.rules(rest)):
-            bad.append("a rule of is-ready is left: the state is drawn by is-open, is-live and the lamp's classes now (launch-safety.js LaunchSafety.CLASSES)")
-        calm = declared(rest, ".launch-safety-switch.is-power .launch-safety-cover").get("background", "")
-        armed = declared(rest, ".launch-safety-switch.is-power.is-armed .launch-safety-cover").get("background", "")
-        if "--ui-safety-red" in calm or "--ui-safety-red" not in armed:
-            bad.append("the power's cover is striped red and white while a press is not allowed: grey by default, the stripes only under is-armed (issue #87)")
-        # The lamp: green, amber and blinking, red; still under reduced motion.
-        led = lambda state: declared(rest, f".launch-safety-switch.{state} .launch-safety-led")  # noqa: E731
-        if led("is-active").get("background") != "var(--ui-good)":
-            bad.append("the lamp is not green while the switch is on: is-active needs background: var(--ui-good)")
-        if led("is-moving").get("background") != "var(--ui-busy)" or "launch-led-blink" not in led("is-moving").get("animation", ""):
-            bad.append("the lamp does not blink amber while starting or stopping: is-moving needs background: var(--ui-busy) and the blink (issue #87)")
-        if led("is-trouble").get("background") != "var(--ui-bad)":
-            bad.append("the lamp is not red in trouble: is-trouble needs background: var(--ui-bad)")
-        if declared(reduced, ".launch-safety-switch.is-moving .launch-safety-led").get("animation") != "none":
-            bad.append("prefers-reduced-motion leaves the amber lamp blinking: the reduced block needs animation: none for it")
+        # The frame: the switch's colour, and never the grey one of a button under the pointer.
+        tile = declared(rest, cls.TILE)
+        if tile.get("border") != "1.5px solid var(--safety-tint)" or tile.get("border-radius") != "var(--ui-r1)":
+            bad.append("the tile has no frame of its switch's colour: it needs border: 1.5px solid var(--safety-tint) and the radius --ui-r1 (issue #753)")
+        if CssRules.specificity(cls.TILE) <= CssRules.specificity(cls.HOVER) or declared(rest, ".launch-safety-toggle").get("border"):
+            bad.append("the frame turns grey under the pointer: cards.css `button:hover` outweighs a rule of one class")
+        if said("").get("--safety-tint") != "var(--ui-build-engine)" or said(".is-power").get("--safety-tint") != "var(--ui-bad)":
+            bad.append("the lock is not blue or the power is not red: --safety-tint is --ui-build-engine, and --ui-bad under is-power")
+        # The plate: at the bottom and grey, at the top and coloured.
+        plate, on = declared(rest, cls.PLATE), declared(rest, f".launch-safety-switch.is-on {cls.PLATE}")
+        low, high = CssRules.px(plate.get("bottom")), CssRules.px(plate.get("height"))
+        if plate.get("position") != "absolute" or low is None or high is None or on.get("bottom") != f"calc(100% - {low + high:g}px)":
+            bad.append("the plate does not go from the bottom to the top, as far from the one as from the other: is-on needs bottom: calc(100% - its gap and its height)")
+        if plate.get("background") != "var(--safety-plate)" or plate.get("border") != "2px solid var(--safety-plate)" or plate.get("box-sizing") != "border-box":
+            bad.append("the plate is not of one colour: its background and its frame are --safety-plate, the frame inside its size")
+        if "--ui-muted" not in said("").get("--safety-plate", "") or said(".is-on").get("--safety-plate") != "var(--safety-tint)":
+            bad.append("the plate is not grey while off and of the switch's colour while on")
+        # On its way and in trouble: the plate's colour and the words' go together, over the colour of a plate that is on.
+        for state, colour in ((".is-moving", "var(--ui-busy)"), (".is-trouble", "var(--ui-bad)")):
+            one = said(state)
+            if one.get("--safety-plate") != colour or one.get("--safety-words") != colour:
+                bad.append(f"{state} does not colour the plate and the words {colour}")
+            if place(state) < place(".is-on"):
+                bad.append(f"{state} stands before is-on, whose colour then lies over it: one weight, the later wins")
+        if "launch-led-blink" not in declared(rest, f".launch-safety-switch.is-moving {cls.PLATE}").get("animation", ""):
+            bad.append("the plate does not blink while starting or stopping: is-moving needs the blink")
+        if declared(reduced, f".launch-safety-switch.is-moving {cls.PLATE}").get("animation") != "none":
+            bad.append("prefers-reduced-motion leaves the plate blinking: the reduced block needs animation: none for it")
+        if declared(rest, f".launch-safety-switch.is-trouble {cls.PLATE}").get("background") != "none":
+            bad.append("the plate of «not answering» is solid, as of one that runs: is-trouble needs background: none (issue #753)")
+        # A press that is not allowed: the tile faded, not the one on its way; no answer to the pointer.
+        faded = declared(rest, ".launch-safety-switch:not(.is-live):not(.is-moving) > .launch-safety-toggle").get("opacity")
+        if faded != ".5":
+            bad.append("a tile that may not be pressed looks as one that may: not live and not on its way needs opacity: .5")
+        hovers = [sel for sel, decl in CssRules.rules(rest) if ":hover" in sel and "launch-safety" in sel]
+        if hovers != [".launch-safety-switch.is-live > .launch-safety-toggle:hover"]:
+            bad.append(f"the tile answers the pointer where nothing may be pressed, or not at all: one rule of :hover, under is-live (found {hovers})")
+        if declared(rest, f"{cls.TILE}:focus-visible").get("outline") != "2px solid var(--ui-act-strong)":
+            bad.append("the keyboard on the tile is not seen: :focus-visible needs outline: 2px solid var(--ui-act-strong)")
+        # The words: one property says their colour, so no rule can lie over another.
+        coloured = [sel for sel, decl in CssRules.rules(rest) if "color" in decl and "launch-safety-state" in sel]
+        if coloured != [".launch-safety-state"] or declared(rest, ".launch-safety-state").get("color") != "var(--safety-words)":
+            bad.append(f"the words' colour has more than one home ({', '.join(coloured)}): «failed to start» came out green over its red; .launch-safety-state takes var(--safety-words) alone")
+        if said("").get("--safety-words") != "var(--ui-muted)" or said(".is-good").get("--safety-words") != "var(--ui-good)":
+            bad.append("the words are not grey, and green under is-good alone")
         # The label: one line, never broken inside a word, and room for the widest label.
         label = declared(rest, ".launch-safety-label")
         if label.get("white-space") != "nowrap" or label.get("overflow-wrap") == "anywhere" or label.get("word-break") in ("break-all", "break-word"):
@@ -166,17 +193,17 @@ class SwitchFaceCss:
 
 
 class SwitchWords:
-    """The switches' labels as they were measured in a browser on 2026-11-15 (Chrome on the stand at 1389 × 868, the owner's window; the
-    label's own font, 600 12px): each on one line at the right of its case — the lock's in 164 px, the power's in 132 px beside its ▸, the
+    """The switches' labels as they were measured in a browser on 2026-12-27 (Chrome on the stand at 1389 × 868, the owner's window; the
+    label's own font, 600 12px): each on one line at the right of its tile — the lock's in 168 px, the power's in 136 px beside its ▸, the
     narrowest room a label has (ROOM). The lines under them are the path's words and are measured with them (scripts/test_js_launch_path.py
     PathWords). A label changed since needs measuring again (MEASURE_PROBE, pasted into the console of the machine page with a saved assembly
     shown), and the table here written anew with what it says."""
     KEYS = ("launchSafetyFix", "launchSafetyPower")
     #: The narrowest room a label has, px: the power switch's, beside its ▸.
-    ROOM = 132.0
+    ROOM = 136.0
     MEASURED = {
         "en": [("Lock assembly", 87.3), ("Power", 36.5)],
-        "ru": [("Зафиксировать", 95.5), ("Питание", 52.4)],
+        "ru": [("Зафиксировать", 95.5), ("Питание", 52.5)],
         "de": [("Fixieren", 46.8), ("Betrieb", 43.1)],
         "es": [("Fijar", 25.6), ("Encendido", 62.0)],
         "zh": [("固定配置", 49.0), ("电源", 24.5)],
@@ -227,33 +254,32 @@ JSON.stringify({ rooms, out })
 
 
 GOOD = """/* the switch in the path */
-.launch-safety-switch { --safety-tint: var(--ui-build-engine); display: flex; flex: 1 1 auto; align-items: center; gap: var(--ui-s2); min-width: 0; }
-.launch-safety-case { position: relative; flex: none; width: 34px; height: 40px; }
+.launch-safety-switch { --safety-tint: var(--ui-build-engine); --safety-plate: color-mix(in srgb, var(--ui-muted) 56%, var(--ui-well)); --safety-words: var(--ui-muted);
+  display: flex; flex: 1 1 auto; align-items: center; gap: var(--ui-s2); min-width: 0; }
+.launch-safety-switch.is-power { --safety-tint: var(--ui-bad); }
+.launch-safety-switch.is-on { --safety-plate: var(--safety-tint); }
+.launch-safety-switch.is-good { --safety-words: var(--ui-good); }
+.launch-safety-switch.is-moving { --safety-plate: var(--ui-busy); --safety-words: var(--ui-busy); }
+.launch-safety-switch.is-trouble { --safety-plate: var(--ui-bad); --safety-words: var(--ui-bad); }
+.launch-safety-switch > .launch-safety-toggle { flex: none; width: 30px; height: 34px; min-height: 0; box-sizing: border-box; border: 1.5px solid var(--safety-tint);
+  border-radius: var(--ui-r1); transition: background .16s ease, opacity .24s ease; }
+.launch-safety-switch.is-live > .launch-safety-toggle:hover { background: color-mix(in srgb, var(--safety-tint) 18%, var(--ui-ground)); }
+.launch-safety-switch > .launch-safety-toggle:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 2px; }
+.launch-safety-switch:not(.is-live):not(.is-moving) > .launch-safety-toggle { opacity: .5; }
+.launch-safety-plate { position: absolute; left: 4px; right: 4px; bottom: 4px; height: 12px; box-sizing: border-box; border: 2px solid var(--safety-plate);
+  background: var(--safety-plate); transition: bottom .24s ease, background .24s ease, border-color .24s ease; }
+.launch-safety-switch.is-on .launch-safety-plate { bottom: calc(100% - 16px); }
+.launch-safety-switch.is-moving .launch-safety-plate { animation: launch-led-blink 1s ease-in-out infinite; }
+.launch-safety-switch.is-trouble .launch-safety-plate { background: none; }
+/* the words */
 .launch-safety-words { display: grid; flex: 1 1 auto; gap: 1px; min-width: 0; }
 .launch-safety-label { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* the smooth changes */
-.launch-safety-toggle { transition: filter .24s ease; }
-.launch-safety-positions { position: absolute; top: 2px; bottom: 2px; right: 1px; width: 8px; }
-.launch-safety-positions > span { transition: color .24s ease; }
-.launch-safety-switch.is-on .launch-safety-positions > :first-child, .launch-safety-switch:not(.is-on) .launch-safety-positions > :last-child { color: var(--ui-text); }
-.launch-safety-lever { right: 11px; transition: bottom .24s ease, box-shadow .24s ease; }
-.launch-safety-cover { transition: transform .32s ease; }
-.launch-safety-switch.is-open .launch-safety-cover { transform: scaleY(.055); }
-.launch-safety-switch.is-power .launch-safety-cover { background: repeating-linear-gradient(135deg, var(--ui-line-strong) 0 9px, var(--ui-well) 9px 18px); }
-.launch-safety-switch.is-power.is-armed .launch-safety-cover { background: repeating-linear-gradient(135deg, var(--ui-safety-red) 0 9px, var(--ui-safety-white) 9px 18px); }
-.launch-safety-state { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; hyphens: manual; transition: color .24s ease; }
-.launch-safety-led { transition: background .24s ease, box-shadow .24s ease; }
-.launch-safety-switch.is-active .launch-safety-led { background: var(--ui-good); }
-.launch-safety-switch.is-moving .launch-safety-led { background: var(--ui-busy); animation: launch-led-blink 1s ease-in-out infinite; }
-.launch-safety-switch.is-trouble .launch-safety-led { background: var(--ui-bad); }
-.launch-safety-circuit { position: absolute; opacity: 0; transition: opacity .24s ease; }
-.launch-safety-switch.is-power.is-active .launch-safety-circuit { opacity: 1; }
-.launch-safety-switch.is-still .launch-safety-lever, .launch-safety-switch.is-still .launch-safety-cover, .launch-safety-switch.is-still .launch-safety-toggle,
-.launch-safety-switch.is-still .launch-safety-led, .launch-safety-switch.is-still .launch-safety-circuit, .launch-safety-switch.is-still .launch-safety-positions > span,
-.launch-safety-switch.is-still .launch-safety-state { transition: none; }
+.launch-safety-state { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; white-space: normal; color: var(--safety-words); overflow-wrap: anywhere; hyphens: manual;
+  transition: color .24s ease; }
+.launch-safety-switch.is-still > .launch-safety-toggle, .launch-safety-switch.is-still .launch-safety-plate, .launch-safety-switch.is-still .launch-safety-state { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  .launch-safety-cover, .launch-safety-lever, .launch-safety-toggle, .launch-safety-led, .launch-safety-circuit, .launch-safety-positions > span, .launch-safety-state { transition: none; }
-  .launch-safety-switch.is-moving .launch-safety-led { animation: none; }
+  .launch-safety-switch > .launch-safety-toggle, .launch-safety-plate, .launch-safety-state { transition: none; }
+  .launch-safety-switch.is-moving .launch-safety-plate { animation: none; }
 }"""
 
 
@@ -265,76 +291,83 @@ def named(problems, old, new, *parts):
 
 def test_panel():
     print("the switch in the path and its smooth changes — on a sample of its own:")
-    check(LaunchPanelCss.problems(GOOD) == [], "a row, the case of its own size, the words taking the rest, nothing of the old strip, every moving part carrying its transition, the carry holding still, reduced motion stilling all — no remarks")
+    check(LaunchPanelCss.problems(GOOD) == [], "a row, the tile of its own size, the words taking the rest, nothing of the old strip and of the old switch, every moving part carrying its transition, the carry holding still, reduced motion stilling all — no remarks")
     p = LaunchPanelCss.problems
     check(named(p, "display: flex; flex: 1 1 auto; align-items: center;", "display: flex; flex-direction: column; flex: 1 1 auto; align-items: center;", "not a row"),
-          "negative: the switch a column again — its label over the case, its line under it, as the old strip drew it — named")
-    check(named(p, ".launch-safety-case { position: relative; flex: none; width: 34px;", ".launch-safety-case { position: relative; flex: 1; width: 34px;", "does not keep its size"),
-          "negative: the case stretching with the row, as it stretched to the old shelf's line — named")
+          "negative: the switch a column again — its label over the tile, its line under it, as the old strip drew it — named")
+    check(named(p, "flex: none; width: 30px;", "flex: 1; width: 30px;", "does not keep it"), "negative: the tile stretching with the row — named")
+    check(named(p, "height: 34px; min-height: 0;", "height: 34px;", "does not keep it"), "negative: the 34 px and the padding every button of the page has — named")
+    check(named(p, "width: 30px; height: 34px;", "width: 34px; height: 40px;", "30 × 34"), "negative: the size of the case of 2026-11-14 — named")
     check(named(p, ".launch-safety-words { display: grid; flex: 1 1 auto; gap: 1px; min-width: 0; }", ".launch-safety-words { display: grid; gap: 1px; }", "do not take the rest"),
           "negative: the words of their own width, past the row's end — named")
-    check(named(p, ".launch-safety-led { transition:", ".launch-safety { grid-column: 1; grid-row: 1 / span 2; display: grid; }\n.launch-safety-led { transition:", "old strip", ".launch-safety"),
-          "negative: the old column of switches back — named")
-    check(named(p, ".launch-safety-led { transition:", ".machine-build > .machine-build-shelf { grid-column: 2; grid-row: 2; }\n.launch-safety-led { transition:", "old strip", "machine-build-shelf"),
-          "negative: the old shelf's row back — named")
-    check(named(p, ".launch-safety-led { transition:", ".machine-build { display: grid; grid-template-columns: 196px minmax(0, 1fr); }\n.launch-safety-led { transition:", "old strip", ".machine-build"),
-          "negative: the old strip's grid back — named")
-    check(named(p, ".launch-safety-led { transition:", ".launch-safety-switch.is-row .launch-safety-case { width: 34px; }\n.launch-safety-led { transition:", "old strip", "is-row"),
-          "negative: a second form of the switch back — named")
-    check(named(p, ".launch-safety-toggle { transition: filter .24s ease; }", ".launch-safety-toggle { }", "does not carry filter"),
-          "negative: the ready/busy blur changes in a jump — named")
-    check(named(p, "right: 11px; transition: bottom .24s ease, box-shadow .24s ease; }", "right: 11px; transition: bottom .24s ease; }", "does not carry box-shadow"),
-          "negative: the lever's active glow jumps — named")
-    check(named(p, ".launch-safety-positions > span { transition: color .24s ease; }", ".launch-safety-positions > span { }", "does not carry color"),
-          "negative: the lit mark changes in a jump — named")
-    check(named(p, ".launch-safety-circuit { position: absolute; opacity: 0; transition: opacity .24s ease; }", ".launch-safety-circuit { position: absolute; display: none; }", "cannot fade"),
-          "negative: the circuit hidden by display: none cannot fade — named")
-    check(named(p, ".launch-safety-switch.is-still .launch-safety-led, .launch-safety-switch.is-still .launch-safety-circuit, .launch-safety-switch.is-still .launch-safety-positions > span,\n.launch-safety-switch.is-still .launch-safety-state { transition: none; }",
-                ".launch-safety-switch.is-still .launch-safety-led { transition: none; }", "cannot hold"),
-          "negative: the carry has no still beat for the circuit, the marks and the line — the old state would animate too — named")
-    check(named(p, ".launch-safety-cover, .launch-safety-lever, .launch-safety-toggle, .launch-safety-led, .launch-safety-circuit, .launch-safety-positions > span, .launch-safety-state { transition: none; }",
-                ".launch-safety-cover, .launch-safety-lever { transition: none; }", "does not still"),
-          "negative: reduced motion leaves the toggle/LED/circuit/marks/line moving — named")
+    for rule, part, what in ((".launch-safety { grid-column: 1; grid-row: 1 / span 2; display: grid; }", ".launch-safety", "the old column of switches"),
+                             (".machine-build > .machine-build-shelf { grid-column: 2; grid-row: 2; }", "machine-build-shelf", "the old shelf's row"),
+                             (".machine-build { display: grid; grid-template-columns: 196px minmax(0, 1fr); }", ".machine-build", "the old strip's grid"),
+                             (".launch-safety-switch.is-row .launch-safety-toggle { width: 34px; }", "is-row", "a second form of the switch")):
+        check(named(p, "/* the words */", rule, "old strip", part), f"negative: {what} back — named")
+    for rule, what in ((".launch-safety-cover { background: var(--ui-line); }", "the cover"), (".launch-safety-led { background: var(--ui-good); }", "the lamp"),
+                       (".launch-safety-switch.is-on .launch-safety-positions > :first-child { color: var(--ui-text); }", "the marks I and O"),
+                       (".launch-safety-switch.is-active .launch-safety-state { color: var(--ui-good); }", "a class nobody writes now")):
+        check(named(p, "/* the words */", rule, "switch of 2026-11-14 is left"), f"negative: {what} back — named (issue #753)")
+    check(named(p, "background .16s ease, opacity .24s ease", "background .16s ease", "does not carry opacity"), "negative: the tile fades in a jump — named")
+    for part in ("bottom", "background", "border-color"):
+        check(named(p, "bottom .24s ease, background .24s ease, border-color .24s ease", ", ".join(f"{one} .24s ease" for one in ("bottom", "background", "border-color") if one != part), f"does not carry {part}"),
+              f"negative: the plate's {part} jumps — named")
+    check(named(p, "\n  transition: color .24s ease; }", " }", "does not carry color"), "negative: the words change their colour in a jump — named")
+    check(named(p, ".launch-safety-switch.is-still > .launch-safety-toggle, .launch-safety-switch.is-still .launch-safety-plate, .launch-safety-switch.is-still .launch-safety-state { transition: none; }",
+                ".launch-safety-switch.is-still .launch-safety-plate { transition: none; }", "cannot hold"),
+          "negative: the carry has no still beat for the tile and the words — the old state would animate too — named")
+    check(named(p, "  .launch-safety-switch > .launch-safety-toggle, .launch-safety-plate, .launch-safety-state { transition: none; }\n",
+                "  .launch-safety-state { transition: none; }\n", "does not still"),
+          "negative: reduced motion leaves the plate sliding — named")
     print("the switch (static/css/launch-safety.css, static/css/launch-path.css):")
     real = LaunchPanelCss.problems("\n".join((ROOT / "static" / "css" / name).read_text(encoding="utf-8") for name in ("launch-safety.css", "launch-path.css")))
     check(real == [], "the switch stands in the path in one form, and every state change runs smoothly" + (f" — {'; '.join(real)}" if real else ""))
+    tokens = (ROOT / "static" / "css" / "ui.css").read_text(encoding="utf-8")
+    check("--ui-safety-" not in tokens, "the two colours of the cover's stripes left with it: nothing else took them")
 
 
 def test_face():
-    print("how a switch shows its state (issues #87, #96) — on a sample of its own:")
+    print("how a switch shows its state (issue #753) — on a sample of its own:")
     p = lambda css: SwitchFaceCss.problems(css, SwitchWords.widest(), SwitchWords.ROOM)  # noqa: E731
-    check(p(GOOD) == [], "the marks beside the track, the lit one by is-on, the cover by is-open and is-armed, the lamp's three colours, the label whole on one line, the line in two at most — no remarks")
-    check(named(p, ".launch-safety-positions { position: absolute; top: 2px; bottom: 2px; right: 1px; width: 8px; }", ".launch-safety-positions { position: absolute; inset: 2px 0; }", "not beside the lever's track", "read «O»"),
-          "negative: the marks under the lever again (inset 2px 0) — the lever covers its own mark — named (the bug itself)")
-    check(named(p, ".launch-safety-lever { right: 11px;", ".launch-safety-lever { right: 3px;", "not beside the lever's track"),
-          "negative: the lever runs over the marks (right 3px) — named")
-    check(named(p, ".launch-safety-switch.is-on .launch-safety-positions > :first-child, .launch-safety-switch:not(.is-on) .launch-safety-positions > :last-child",
-                ".launch-safety-switch:not(.is-on) .launch-safety-positions > :first-child, .launch-safety-switch.is-on .launch-safety-positions > :last-child", "not the lit one"),
-          "negative: the opposite mark lit — a switch at I reads «O» — named")
-    check(named(p, ".launch-safety-switch.is-open .launch-safety-cover", ".launch-safety-switch.is-ready .launch-safety-cover", "does not lift", "is-ready is left"),
-          "negative: the cover still lifts by is-ready — named twice")
-    check(named(p, "var(--ui-line-strong) 0 9px, var(--ui-well) 9px 18px", "var(--ui-safety-red) 0 9px, var(--ui-safety-white) 9px 18px", "striped red and white while a press is not allowed"),
-          "negative: the power's cover striped while nothing may be pressed — named (the bug itself)")
-    check(named(p, ".launch-safety-switch.is-power.is-armed .launch-safety-cover { background: repeating-linear-gradient(135deg, var(--ui-safety-red) 0 9px, var(--ui-safety-white) 9px 18px); }", "", "striped red and white"),
-          "negative: no stripes at all, even when the power may be pressed — named")
-    check(named(p, ".launch-safety-switch.is-moving .launch-safety-led { background: var(--ui-busy); animation: launch-led-blink 1s ease-in-out infinite; }",
-                ".launch-safety-switch.is-moving .launch-safety-led { background: var(--ui-good); }", "does not blink amber"),
-          "negative: starting and stopping lit green, as running — named (the bug itself: the lamp was green while it loaded)")
-    check(named(p, ".launch-safety-switch.is-trouble .launch-safety-led { background: var(--ui-bad); }", "", "not red in trouble"),
-          "negative: a broken cell's lamp left grey — named")
-    check(named(p, "  .launch-safety-switch.is-moving .launch-safety-led { animation: none; }\n", "", "leaves the amber lamp blinking"),
-          "negative: reduced motion still blinking — named")
+    check(p(GOOD) == [], "the frame of its colour, the plate by is-on, amber on its way, hollow in trouble, the tile faded where nothing may be pressed, the words of one colour, the label whole on one line, the line in two at most — no remarks")
+    check(named(p, "border: 1.5px solid var(--safety-tint);", "border: 1px solid var(--ui-line);", "no frame of its switch's colour"), "negative: a grey frame — named")
+    check(named(p, ".launch-safety-switch > .launch-safety-toggle { flex: none;", ".launch-safety-toggle { flex: none;", "turns grey under the pointer"),
+          "negative: the tile's rules of one class, under `button:hover` of cards.css — named (the draft of this very change)")
+    check(named(p, ".launch-safety-switch.is-power { --safety-tint: var(--ui-bad); }", "", "the power is not red"), "negative: the power blue as the lock — named")
+    check(named(p, ".launch-safety-switch.is-on .launch-safety-plate { bottom: calc(100% - 16px); }", "", "from the bottom to the top"), "negative: the plate stays at the bottom while on — named")
+    check(named(p, "calc(100% - 16px)", "calc(100% - 12px)", "as far from the one as from the other"), "negative: the plate at the top's very edge — named")
+    check(named(p, ".launch-safety-switch.is-on { --safety-plate: var(--safety-tint); }", ".launch-safety-switch.is-on { }", "grey while off"), "negative: the plate grey while on — named")
+    check(named(p, "--safety-plate: var(--ui-busy); --safety-words: var(--ui-busy);", "--safety-plate: var(--safety-tint); --safety-words: var(--ui-good);", ".is-moving does not colour"),
+          "negative: starting and stopping coloured as running — named")
+    check(named(p, ".launch-safety-switch.is-on { --safety-plate: var(--safety-tint); }\n.launch-safety-switch.is-good { --safety-words: var(--ui-good); }\n.launch-safety-switch.is-moving { --safety-plate: var(--ui-busy); --safety-words: var(--ui-busy); }",
+                ".launch-safety-switch.is-good { --safety-words: var(--ui-good); }\n.launch-safety-switch.is-moving { --safety-plate: var(--ui-busy); --safety-words: var(--ui-busy); }\n.launch-safety-switch.is-on { --safety-plate: var(--safety-tint); }",
+                ".is-moving stands before is-on"),
+          "negative: a starting switch red as one that runs, its rule before is-on — named")
+    check(named(p, ".launch-safety-switch.is-moving .launch-safety-plate { animation: launch-led-blink 1s ease-in-out infinite; }", "", "does not blink"), "negative: nothing moves while it starts — named")
+    check(named(p, "  .launch-safety-switch.is-moving .launch-safety-plate { animation: none; }\n", "", "leaves the plate blinking"), "negative: reduced motion still blinking — named")
+    check(named(p, ".launch-safety-switch.is-trouble .launch-safety-plate { background: none; }", "", "is solid, as of one that runs"), "negative: «not answering» drawn as running — named")
+    check(named(p, ".launch-safety-switch:not(.is-live):not(.is-moving) > .launch-safety-toggle { opacity: .5; }", "", "looks as one that may"), "negative: nothing says a press is not allowed — named")
+    check(named(p, ":not(.is-live):not(.is-moving) >", ":not(.is-live) >", "looks as one that may"), "negative: a stopping switch faded, its blink hardly seen — named")
+    check(named(p, ".launch-safety-switch.is-live > .launch-safety-toggle:hover", ".launch-safety-switch > .launch-safety-toggle:hover", "answers the pointer where nothing may be pressed"),
+          "negative: a shut tile lit under the pointer — named")
+    check(named(p, ".launch-safety-switch > .launch-safety-toggle:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 2px; }", "", "the keyboard on the tile is not seen"),
+          "negative: the keyboard's place not drawn — named")
+    check(named(p, "/* the words */", ".launch-safety-switch.is-power.is-good .launch-safety-state { color: var(--ui-good); }", "more than one home"),
+          "negative: a second rule for the words' colour, heavier than the red one — named (the draft of this very change)")
+    check(named(p, ".launch-safety-switch.is-good { --safety-words: var(--ui-good); }", "", "green under is-good alone"), "negative: «ready to start» grey — named")
+    check(named(p, "--safety-words: var(--ui-muted);", "--safety-words: var(--ui-good);", "are not grey"), "negative: every line green — named")
     check(named(p, "overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }", "overflow: hidden; overflow-wrap: anywhere; }", "break inside a word", "Зафиксироват"),
           "negative: the label wrapping under overflow-wrap: anywhere — named (issue #96 itself)")
     check(SwitchFaceCss.problems(GOOD, 140.0, SwitchWords.ROOM) and any("wider than the narrowest room" in line for line in SwitchFaceCss.problems(GOOD, 140.0, SwitchWords.ROOM)),
-          "negative: a label wider than the power's room (140 px against 132) — named")
+          f"negative: a label wider than the power's room (140 px against {SwitchWords.ROOM:g}) — named")
     check(named(p, "-webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; white-space: normal;", "overflow: hidden; white-space: nowrap; text-overflow: ellipsis;", "two lines at most"),
           "negative: the line cut on one line by an ellipsis — named (the live page, 2026-11-15)")
     check(named(p, "overflow-wrap: anywhere; hyphens: manual;", "overflow-wrap: anywhere; hyphens: auto;", "hyphenates by itself"),
           "negative: the line hyphenated by itself — named")
     print("how a switch shows its state (static/css/launch-safety.css):")
     real = p((ROOT / "static" / "css" / "launch-safety.css").read_text(encoding="utf-8"))
-    check(real == [], "the marks, the cover, the lamp, the label whole on one line and the line in two at most, as variant Г draws them" + (f" — {'; '.join(real)}" if real else ""))
+    check(real == [], "the frame, the plate, the faded tile, the words of one colour, the label whole on one line and the line in two at most, as the owner chose on 2026-12-27" + (f" — {'; '.join(real)}" if real else ""))
 
 
 def test_words():

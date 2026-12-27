@@ -132,10 +132,10 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
 
 // ── the state line of a saved assembly: read off its power switch, one table ──
 {
-  const at = (cell, line = {}) => { const power = SwitchState.powerOfCell(cell); const p = PathPhase.ofCell({ power, ...line });
+  const at = (cell, line = {}) => { const power = SwitchState.powerOfCell({ admin: true, ...cell }); const p = PathPhase.ofCell({ power, ...line });
     return [power.state, p.state, p.lamp === (power.state === "room" ? "trouble" : power.lamp), p.word, p.says]; };
   const stop = 'data-node-cell-stop="h1"', launch = 'data-node-cell-launch="h1"';
-  const running = PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "running", stop }) });
+  const running = PathPhase.ofCell({ power: SwitchState.powerOfCell({ admin: true, phase: "running", stop }) });
   assert.equal(LaunchPath.phaseHtml(running),
     '<div class="launch-path-phase is-running" data-t="machine-build-phase" data-t-state="running" role="status"><span class="launch-path-lamp is-on" aria-hidden="true"></span><b>Running</b></div>');
   assert.deepEqual([
@@ -162,8 +162,8 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
     ["running", "running", true, "Running", ""],
     ["stopping", "stopping", true, "Stopping", "it is letting its memory go"],
     ["starting", "starting", true, "Starting", "the start is being made"],
-    ["starting", "starting", true, "Starting", "the start is being made · try 3"],
-    ["retry", "retry", true, "Restarting", "the scout restarts it by itself · try 2"],
+    ["starting", "starting", true, "Starting", "the start is being made · try\u00a03"],
+    ["retry", "retry", true, "Restarting", "the scout restarts it by itself · try\u00a02"],
     ["broken", "broken", true, "Not answering", "its process runs but does not answer"],
     ["broken", "broken", true, "Not answering", "its process runs but does not answer"],
     ["broken", "broken", true, "Not answering", "health check fails"],
@@ -177,25 +177,36 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
     // Issue #778: whose run it is stands beside its word while it runs and while it comes, and one that goes says that it goes.
     ["running", "running", true, "Running", "a check is running"],
     ["starting", "starting", true, "Starting", "a check is running"],
-    ["starting", "starting", true, "Starting", "a check is running · try 3"],
+    ["starting", "starting", true, "Starting", "a check is running · try\u00a03"],
     ["stopping", "stopping", true, "Stopping", "it is letting its memory go"],
   ], "every state of the power switch is one state of the line, with the switch's lamp (a place too small is said in red); a broken one says the board's reason when it gives one, a failed one says nothing under its word (#737)");
-  assert.ok(!LaunchPath.phaseHtml(PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "error", launch }), reason: "crashed 4 times" })).includes("crashed"),
+  assert.ok(!LaunchPath.phaseHtml(PathPhase.ofCell({ power: SwitchState.powerOfCell({ admin: true, phase: "error", launch }), reason: "crashed 4 times" })).includes("crashed"),
     "negative: the reason of a failed start is not written under the word «Failed»");
-  assert.deepEqual(Object.keys(PathPhase.CELL).sort(), Object.keys(SwitchState.LOOKS).filter((state) => ["running", "broken", "starting", "stopping", "ready", "room", "failed", "retry", "standing", "unknown"].includes(state)).sort(),
+  assert.deepEqual(Object.keys(PathPhase.CELL).sort(), Object.keys(SwitchState.LOOKS).filter((state) => ["running", "broken", "starting", "stopping", "ready", "room", "failed", "retry", "standing", "admin", "unknown"].includes(state)).sort(),
     "the table reads every state SwitchState.powerOfCell gives, and no draft's state");
-  assert.equal(PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "stopped", launch }), planned: true, where: "GPU 1" }).state, "ready",
+  assert.equal(PathPhase.ofCell({ power: SwitchState.powerOfCell({ admin: true, phase: "stopped", launch }), planned: true, where: "GPU 1" }).state, "ready",
     "negative: a stopped assembly is ready only where a plan lays it");
   // Issue #133: a saved assembly laid where it fits waits on its power as a draft does; one running or stopped asks for no switch.
   assert.deepEqual([
-    PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "stopped", launch, planned: true, canStart: true, planStart: "x" }), planned: true }).waits,
-    PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "running", stop }) }).waits,
-    PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "stopped", launch }) }).waits,
+    PathPhase.ofCell({ power: SwitchState.powerOfCell({ admin: true, phase: "stopped", launch, planned: true, canStart: true, planStart: "x" }), planned: true }).waits,
+    PathPhase.ofCell({ power: SwitchState.powerOfCell({ admin: true, phase: "running", stop }) }).waits,
+    PathPhase.ofCell({ power: SwitchState.powerOfCell({ admin: true, phase: "stopped", launch }) }).waits,
   ], ["power", "", ""]);
   assert.equal(PathPhase.ofCell({}).state, "unknown", "no switch at all is no state guessed");
   assert.deepEqual([undefined, null, { passes: null }, { passes: 3 }, { passes: 0 }].map((check) => [CheckRun.words(check), CheckRun.apart(check)]),
     [["", false], ["", false], ["a check is running", false], ["a check is running: loop × 3", true], ["a check is running, without loop", true]],
     "#778: a number is the check's own, 0 one pass among them; null is a run of the saved settings, and it serves everybody");
+  // Issue #753: a viewer is not told to turn on a switch that is not theirs. Said as for the launch being built; what else a build does is said to everybody.
+  assert.deepEqual([
+    at({ phase: "stopped", launch, admin: false }), at({ phase: "stopped", launch, admin: false }, { since: "not started yet" }),
+    at({ phase: "stopped", launch, admin: false, planned: true, canStart: true, planStart: "x" }, { planned: true, where: "GPU 1" }),
+    at({ phase: "stopped", launch, admin: false, planned: true, canStart: false }, { planned: true, where: "GPU 0" }),
+    at({ phase: "stopped", admin: false, playWhy: "no model yet" }), at({ phase: "running", stop, admin: false }), at({ phase: "error", launch, admin: false }),
+  ], [
+    ["admin", "stopped", true, "Stopped", "only an administrator can start it"], ["admin", "stopped", true, "Stopped", "not started yet · only an administrator can start it"],
+    ["admin", "ready", true, "Ready", "only an administrator can start it"], ["room", "nofit", true, "Doesn't fit", "GPU 0 cannot hold it"],
+    ["standing", "stopped", true, "Stopped", "no model yet"], ["running", "running", true, "Running", ""], ["failed", "error", true, "Failed", ""],
+  ], "#753: the line of a saved assembly in a viewer's hands; negative: a place too small and the board's reason are told to them as to anybody");
   // Issue #158: a stopped assembly says since when it stands, first, by the words the list's rule gives (LastStop.since); a running one says none.
   const since = "since November 16, 2026 at 11:42 AM";
   assert.deepEqual([
@@ -286,19 +297,19 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
   assert.deepEqual([null, { verdict: "unknown" }, { verdict: "unsized" }, { verdict: "card" }].map((place) => new PlaceEstimate(place).state), ["none", "unknown", "unknown", "known"]);
 }
 
-// ── the switch in the path: its case, its words at its right, one form ──
+// ── the switch in the path: its tile, its words at its right, one form ──
 {
   const lock = SwitchState.lockOfDraft({ whole: true, fixed: false });
-  const caseOf = (html) => (html.match(/<div class="launch-safety-case">[\s\S]*?<span class="launch-safety-led" aria-hidden="true"><\/span><\/div>/) || [""])[0];
+  const tileOf = (html) => (html.match(/<button type="button" class="launch-safety-toggle"[\s\S]*?<\/button>/) || [""])[0];
   const row = LaunchSafety.html(lock, "new");
-  assert.equal(caseOf(row), LaunchSafety.caseHtml(lock, "new"), "the case is the switch's own: the toggle, the lever, the cover and the lamp, by its hooks");
-  assert.ok(row.startsWith('<div class="launch-safety-switch is-fix is-open is-live"'), "a switch of its kind and its state, for the motion and the css");
+  assert.equal(tileOf(row), LaunchSafety.toggleHtml(lock, "new"), "the tile is the switch's own press, by its hooks");
+  assert.ok(row.startsWith('<div class="launch-safety-switch is-fix is-live"'), "a switch of its kind and its state, for the motion and the css");
   assert.ok(!row.includes("is-row") && LaunchSafety.toggle === undefined && LaunchSafety.row === undefined,
     "negative: one form only — the column form of the old strip, its pair and its row class are gone with it (issue #104)");
   const said = '<span class="launch-safety-words"><span class="launch-safety-label">Lock assembly</span><span class="launch-safety-state" data-t="launch-safety-state" data-t-id="new:fix">ready to lock</span></span>';
   assert.ok(row.endsWith(`${said}</div>`), "its label and its line at its right, and nothing after them");
-  assert.ok(LaunchSafety.html(lock, "new", (words) => `<b>${words}</b>`).endsWith(`</div><b>${said}</b></div>`),
-    "its words are given to whoever draws them as something more (the power's are a press), and its case stands outside of it");
+  assert.ok(LaunchSafety.html(lock, "new", (words) => `<b>${words}</b>`).endsWith(`</button><b>${said}</b></div>`),
+    "its words are given to whoever draws them as something more (the power's are a press), and its tile stands outside of it");
 }
 
 // ── the path ──
@@ -703,9 +714,10 @@ MEASURE_PROBE = r'''
   const NODE_KEYS = ["pathModelNone", "pathPlaceAfterLock", "pathPlaceDrag", "pathPlaceTooSmall", "machineBuildNoParams",
     "pathCellUnsaid", "machineBuildCacheCopyShort"];
   const fill = (text) => text.replace("{where}", "GPU 0 · GPU 1").replace("{n}", "2");
-  const state = document.querySelector(".launch-path-switch.is-power .launch-safety-state");
+  // Asked for anew for each language: the board's reading writes the path again while a table is on its way, and a line that left the page measures nothing.
+  const stateOf = () => document.querySelector(".launch-path-switch.is-power .launch-safety-state");
   // The quant's value or the place's: the names of the model and of the engine keep to one line whatever they say (issues #747, #748).
-  const strong = document.querySelector(".launch-path-node strong:not(.launch-path-line)");
+  const strongOf = () => document.querySelector(".launch-path-node strong:not(.launch-path-line)");
   const lines = (el, text) => {
     const probe = el.cloneNode(false);
     probe.textContent = text;
@@ -716,7 +728,7 @@ MEASURE_PROBE = r'''
     probe.remove();
     return n;
   };
-  const out = { stateWidth: Math.round(state.getBoundingClientRect().width), nodeWidth: Math.round(strong.getBoundingClientRect().width) };
+  const out = { stateWidth: Math.round(stateOf().getBoundingClientRect().width), nodeWidth: Math.round(strongOf().getBoundingClientRect().width) };
   for (const lang of ["en", "ru", "de", "es", "zh", "ar"]) {
     const table = (await import(`/js/i18n/${lang}.js`)).default;
     const states = STATE_KEYS.map((k) => [k, fill(table[k] || "")]);
@@ -728,7 +740,7 @@ MEASURE_PROBE = r'''
     // issue #170: the copy a machine holds is said beside the quant, after the quant itself
     nodes.push(["quant+cache", `Q8_0 · ${fill(table.machineBuildCacheCopyShort)}`]);
     const worst = (list, el) => list.map(([k, text]) => [k, lines(el, text), text]).sort((a, b) => b[1] - a[1]);
-    const ws = worst(states, state), wn = worst(nodes, strong);
+    const ws = worst(states, stateOf()), wn = worst(nodes, strongOf());
     out[lang] = { stateMax: ws[0][1], stateWorst: ws[0][0], nodeMax: wn[0][1], nodeWorst: wn[0][0], words: [...ws.map(([k, , text]) => [k, text]), ...wn.map(([k, , text]) => [k, text])] };
   }
   return out;
@@ -739,7 +751,7 @@ MEASURE_PROBE = r'''
 class PathWords:
     """The words of the path read whole (the live page, 2026-11-15: «put the assembly on a…», cut by an ellipsis): a switch's line and a node's
     value — a name apart (`ONE_LINE`) — wrap to two lines, never cut on one (launch-path.css), and two lines hold every one of them in the six languages — measured on the
-    stand (Chrome at 1389 × 868, the owner's window) in the narrowest place each has: the power switch's line, 132 px beside its ⟦right⟧, and a node's
+    stand (Chrome at 1389 × 868, the owner's window) in the narrowest place each has: the power switch's line, 136 px beside its ⟦right⟧, and a node's
     value, 184 px — with a start's figures («starting… 44% · ~20 s»), a place's («ready to start · GPU 0 · GPU 1») and a watchdog's restart
     («restarting… · try 2», issue #162) and the copy a machine holds («Q8_0 · copy on the machine», issue #170). MEASURED holds, a language, the most lines a switch's line and a node's value took and a digest of the
     words measured: a word changed since asks to be measured again (MEASURE_PROBE, pasted into the console of the machine page with a saved
@@ -752,14 +764,17 @@ class PathWords:
     code first» (issue #703) was measured by MEASURE_PROBE on the stand's own page in headless Chrome at 1389 × 868: the two widths were 132 px and
     184 px, every maximum below came out again, and the new word takes two lines at most (one in Chinese and in Arabic). «Kopie auf der Maschine»
     (issue #772: German calls a machine by one word) was measured the same way: two lines, as the word before it took, and every maximum of the
-    tables before it came out again. The probe takes a value that wraps: the names of the model and of the engine keep to one line since #747 and #748."""
+    tables before it came out again. The probe takes a value that wraps: the names of the model and of the engine keep to one line since #747 and #748.
+    Until 2026-12-27 a switch's line was 400 wide in weight and had 132 px, which is what the notes above name; with the tile of issue #753 it is 500 and has
+    136 px. Every word was measured again then, on the stand's own page: each language took the lines it took before. «try 2» holds together since: its number
+    stood alone on the second line."""
     KEYS = ["launchSafetyMissing", "launchLockReady", "launchSafetyFixed", "launchSafetyFrozenFirst", "launchSafetyPickPlace", "launchSafetyReadOnly",
             "launchSafetyNoRoom", "launchPowerReady", "launchPowerFailed", "launchPowerStarting", "launchPowerRunning", "launchPowerBroken",
             "launchPowerStopping", "launchPowerCannot", "launchPowerUnknown", "launchPowerRetry", "launchRetryTry", "launchTrustFirst",
             "pathModelNone", "pathPlaceAfterLock", "pathPlaceDrag", "pathPlaceTooSmall",
             "machineBuildNoParams", "pathCellUnsaid", "machineBuildCacheCopyShort"]
-    MEASURED = {"en": (2, 1, "01590276cdf73a35"), "ru": (2, 1, "887376735a311e95"), "de": (2, 2, "0d7b6fbb0ad5b07f"),
-                "es": (2, 1, "c9a65f0aacb94cf0"), "zh": (1, 1, "97b7064366876459"), "ar": (2, 1, "5aebd6e7e207d4b2")}
+    MEASURED = {"en": (2, 1, "b8f10e88b3df9168"), "ru": (2, 1, "51c3d5efd2b253c0"), "de": (2, 2, "c0b904b2a05fea99"),
+                "es": (2, 1, "db7cc34caf0402f6"), "zh": (1, 1, "a6571fc6c22dee63"), "ar": (2, 1, "332bfcd4e94bd975")}
 
     @classmethod
     def digest(cls, lang):
@@ -845,7 +860,8 @@ class LaunchPathTest:
             print("launch path words FAILED: the saved Place node's own 440 px room is missing, or its removal is not seen")
             return 1
         # The Power node stands beside the whole path (issue #676, requirement 2: «Путь целиком виден в окне 1120 × 713 px»), an assembly's and a
-        # draft's: 436 px, what the path takes where it takes the most. Negative: the block's common 274 px, under which the last step went out of sight.
+        # draft's: 436 px, a little over what the path takes where it takes the most. Negative: the block's common 274 px, under which the last step went
+        # out of sight.
         if not room_ok(css, "power", 436) or room_ok(css.replace("--stage-height: 436px", "--stage-height: 274px", 1), "power", 436):
             print("launch path words FAILED: the Power node's own 436 px room, the whole path's, is missing, or its removal is not seen")
             return 1

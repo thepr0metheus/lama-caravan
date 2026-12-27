@@ -100,7 +100,7 @@ def css_problems(rel, css, known):
             if prop == "font" and "var(--ui-fs-" not in value and value != "inherit":
                 bad.append(f"{rel}: {sel} {{ font: {value} }} — a font size not from a token (--ui-fs-…)")
             if prop.endswith("radius") and not RADIUS_OK.match(value):
-                bad.append(f"{rel}: {sel} {{ {prop}: {value} }} — a radius not from a token (--ui-r1…4, 0, 50%, 999px)")
+                bad.append(f"{rel}: {sel} {{ {prop}: {value} }} — a radius not from a token (--ui-r0…4, 0, 50%, 999px)")
         for name in re.findall(r"var\((--ui-[\w-]+)\s*\)", body):
             if name not in known:
                 bad.append(f"{rel}: {sel} uses {name}, which ui.css does not declare")

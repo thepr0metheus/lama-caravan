@@ -79,7 +79,6 @@ export class CaravanIcon {
     "stop": "M5 5H19V19H5Z",
     "pause": "M6 4H9V20H6ZM15 4H18V20H15Z",
     "power": "M12 2V11M7 5A9 9 0 1 0 17 5",
-    "fixed": "M12 2L22 12L12 22L2 12ZM9 12L11 14L15 10",
     "boot-on": "M3 3H21M12 20V7M6 13L12 7L18 13M7 18L10 21",
     "boot-off": "M4 21H20M12 17V3M6 9L12 3L18 9",
     "restart": "M19 7A9 9 0 1 1 5 7M12 2V12M15 7H20V2",

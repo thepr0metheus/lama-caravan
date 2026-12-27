@@ -1,16 +1,14 @@
-// What the build strip's two switches show, decided apart from their drawing (issue #87, the owner's variant Г of 2026-11-14): the
-// lock of the assembly and the power of the model. Nothing here touches a page — the drawing (launch-safety.js LaunchSafety) and any later
-// look of the block read a SwitchState and draw it, so a redesign keeps every state as it is decided here (the owner, 2026-11-14: the
-// block is to be redrawn last, "keeping every state").
+// What the launch path's two switches show, decided apart from their drawing (issue #87, 2026-11-14): the lock of the assembly and the power
+// of the model. Nothing here touches a page — the drawing (launch-safety.js LaunchSafety) and any later look of the block read a SwitchState
+// and draw it, so a redesign keeps every state as it is decided here (the owner, 2026-11-14: the block is to be redrawn last, "keeping every
+// state"). It was redrawn on 2026-12-27 (issue #753), and nothing here but what only the old drawing asked changed.
 //
 // Before it, the switch's own word was what it would do or what it was, by turns: "Lock assembly" became "Locked" (a state), "Start"
-// became "Stop" (an action); a lever covered the mark of the side it stood on, so a locked switch read "O"; the power's cover wore its red
-// and white stripes while it could not be pressed, with a hover that spoke of something else; the lamp was green whenever the cover was
-// up — while a cell loaded as while it ran; and a confirmed stop flipped the switch off, back on for some seconds while the topology still
-// said "running", and off again. Now the label of each switch never changes, what is happening is the line under it, the mark of the side
-// the lever stands on is the lit one, the lamp says starting or stopping (amber) apart from running (green), the cover is grey with a lock
-// and says why while a press is not allowed, and a stop holds "stopping…" until the topology says the cell let go (remote-cells.js
-// CellStopHold keeps the board's word until then).
+// became "Stop" (an action); a press that was not allowed looked as one that was, with a hover that spoke of something else; a cell that
+// loaded looked as one that ran; and a confirmed stop flipped the switch off, back on for some seconds while the topology still said
+// "running", and off again. Now the label of each switch never changes, what is happening is the line under it, starting and stopping are told
+// apart from running, a press that is not allowed says why, and a stop holds "stopping…" until the topology says the cell let go
+// (remote-cells.js CellStopHold keeps the board's word until then).
 import { t } from "./i18n.js";
 import { CellMemory } from "./cell-memory.js";
 
@@ -18,16 +16,17 @@ export class SwitchState {
   /** The two switches, by kind, and the label each one keeps in every state. */
   static LABELS = { fix: "launchSafetyFix", power: "launchSafetyPower" };
 
-  /** Each state: where the lever stands (`on`: at I, else at O), the lamp — "" grey, "on" green, "moving" amber and blinking, "trouble"
-   *  red — and the words of the line under the switch, by key. One table for both switches, so a state looks the same however it is
-   *  reached. "standing" is a stopped cell the board gives no start: its words are the board's reason, these only when it gives none. The
-   *  words are the switch's own, not the list's: they are measured to two lines of a 92 px switch in each of the six languages
-   *  (scripts/test_js_launch_safety.py), where the list's «останавливается…» or «fehlgeschlagen» would not fit a line. */
+  /** Each state: whether the switch is on (`on`), how it goes (`lamp`, in the words of the state line's own lamp, launch-path-state.js PathPhase:
+   *  "" at rest, "on" it works, "moving" on its way, "trouble" it failed), and the words of the line under the switch, by key. One table for both
+   *  switches, so a state looks the same however it is reached. "standing" is a stopped cell the board gives no start: its words are the board's
+   *  reason, these only when it gives none. The words are the switch's own, not the list's: they are measured to two lines beside the switch in
+   *  each of the six languages (scripts/test_js_launch_path.py PathWords), where the list's «останавливается…» or «fehlgeschlagen» would not
+   *  fit a line. */
   static LOOKS = {
     // the lock
     missing: { on: false, lamp: "", words: "launchSafetyMissing" },
     lockable: { on: false, lamp: "", words: "launchLockReady" },
-    locked: { on: true, lamp: "on", words: "launchSafetyFixed" },
+    locked: { on: true, lamp: "", words: "launchSafetyFixed" },
     // the power
     lockFirst: { on: false, lamp: "", words: "launchSafetyFrozenFirst" },
     place: { on: false, lamp: "", words: "launchSafetyPickPlace" },
@@ -36,8 +35,8 @@ export class SwitchState {
     room: { on: false, lamp: "", words: "launchSafetyNoRoom" },
     ready: { on: false, lamp: "", words: "launchPowerReady" },
     failed: { on: false, lamp: "trouble", words: "launchPowerFailed" },
-    // the scout's watchdog brings a cell that died back (issue #162): the lever is at O — nothing runs — and the lamp moves, because a
-    // start is coming. A failed one says «не запустилась» with a Start on it; this one says it is not the operator's turn yet.
+    // the scout's watchdog brings a cell that died back (issue #162): off — nothing runs — and on its way, because a start is coming. A failed
+    // one says «не запустилась» with a Start on it; this one says it is not the operator's turn yet.
     retry: { on: false, lamp: "moving", words: "launchPowerRetry" },
     starting: { on: true, lamp: "moving", words: "launchPowerStarting" },
     running: { on: true, lamp: "on", words: "launchPowerRunning" },
@@ -46,10 +45,6 @@ export class SwitchState {
     standing: { on: false, lamp: "", words: "launchPowerCannot" },
     unknown: { on: false, lamp: "", words: "launchPowerUnknown" },
   };
-
-  /** The power states whose lever is shown though the switch may not be pressed — a cell that works, or is on its way in or out: the cover
-   *  stays lifted, so a stopping switch is seen at O with its amber lamp, not hidden under a closed cover. */
-  static SHOWN = ["starting", "running", "broken", "stopping", "retry"];
 
   /**
    * @param kind "fix" or "power"
@@ -77,9 +72,6 @@ export class SwitchState {
     this.stops = stops && this.live;
     this.kept = kept;
     this.about = String((this.live ? action : reason) || "");
-    this.open = this.live || kind === "power" && SwitchState.SHOWN.includes(this.state);
-    // Red and white only while a press would start or stop the model: a cover that may not be lifted is grey, with a lock.
-    this.armed = kind === "power" && this.live;
     this.words = String(words || t(look.words));
     // Which start the scout's watchdog is making, while it owes the cell one (issue #162). The number is the scout's — `retryOf` reads it
     // off its note — and it goes where there is room for it: in the line of a switch that waits, in the hover (`note`) of one that is
@@ -91,8 +83,8 @@ export class SwitchState {
   /** Whether a press starts the model. The switch may be pressed over one that is on its way or does not answer as well: there the press stops it. */
   get starts() { return this.live && ["ready", "failed"].includes(this.state); }
 
-  /** The states of a power whose model stands: it may be started, has no room, or is given no start. */
-  static STANDS = ["ready", "room", "standing"];
+  /** The states of a power whose model stands: it may be started, by an administrator alone, has no room, or is given no start. */
+  static STANDS = ["ready", "admin", "room", "standing"];
 
   /** What a build does now, in a word: the state's own, with none of what the switch's line adds — how far a start has come, where it goes, why
    *  none may be made. */
@@ -160,7 +152,9 @@ export class SwitchState {
   }
 
   /**
-   * The power of an inspected cell, by what the topology says of it and what the board and the plan give.
+   * The power of an inspected cell, by what the topology says of it and what the board and the plan give. It is an administrator's to press, as the power of
+   * the launch being built (issue #753): a viewer reads what the cell does, and «administrator only» where an administrator would be given a start.
+   * @param admin whether an administrator looks; not said, a viewer does
    * @param phase the cell's phase as the topology says it
    * @param stopping a stop of it was asked and the topology does not say yet that it let go (the board's word, held by CellStopHold)
    * @param starting a start of it was asked and the topology does not say it yet (the board's word)
@@ -176,13 +170,16 @@ export class SwitchState {
    *   words), "" while it will: the same no start offered and the same line saying why, the model's lack of a file having the first word
    */
   static powerOfCell({ phase = "", stopping = false, starting = false, busy = false, planned = false, canStart = false, planStart = "",
-                       stop = "", launch = "", stopWhy = "", playWhy = "", where = "", load = null, lacks = "", code = "", line = "", retry = null } = {}) {
-    const stopIt = { attrs: stop, action: stopWhy || t("stop"), stops: true };
+                       stop = "", launch = "", stopWhy = "", playWhy = "", where = "", load = null, lacks = "", code = "", line = "", retry = null, admin = false } = {}) {
+    // A press that is there and not the viewer's says whose it is, in the hover; one nobody is given says nothing of the role.
+    const press = (attrs, action, stops = false) => (admin ? { attrs, action, stops } : { reason: attrs && t("launchSafetyReadOnly") });
+    const stopIt = press(stop, stopWhy || t("stop"), true);
+    const start = (attrs, action) => new SwitchState("power", admin ? "ready" : "admin", admin ? { attrs, action, words: SwitchState.readyWords(where) } : {});
     if (stopping || phase === "stopping") return new SwitchState("power", "stopping");
     if (phase === "running") return new SwitchState("power", "running", stopIt);
     if (phase === "broken") return new SwitchState("power", "broken", stopIt);
     if (starting || busy || CellMemory.onItsWay(phase)) {
-      // The attempt the watchdog brought is a start like any other — its lamp and its figures are the start's — and the number of it rides
+      // The attempt the watchdog brought is a start like any other — its look and its figures are the start's — and the number of it rides
       // the hover, where there is room for it beside the load's figures (issue #162).
       const attempt = Number(retry?.try) > 0 ? t("launchRetryTry", { n: String(retry.try) }) : "";
       return new SwitchState("power", "starting", { ...stopIt, retry, words: SwitchState.startingWords(load), note: attempt });
@@ -192,14 +189,13 @@ export class SwitchState {
     // же Стопом»). No start is offered over the one that is coming, whatever the library or a plan would say of it.
     if (retry && phase === "error")
       return new SwitchState("power", "retry", { ...stopIt, retry, words: SwitchState.retryWords(retry) });
-    // A start that failed stays a failure on its lamp; neither it nor a stopped one is offered a start the library cannot feed, nor one the
+    // A start that failed stays a failure; neither it nor a stopped one is offered a start the library cannot feed, nor one the
     // engine will not load until the assembly trusts the model's own code (issue #167: it came back as the controller's refusal in English).
     const withheld = lacks || code || line;
     if (withheld) return new SwitchState("power", phase === "error" ? "failed" : "standing", { words: withheld });
-    if (planned) return canStart ? new SwitchState("power", "ready", { attrs: planStart, words: SwitchState.readyWords(where), action: t("start") })
-      : new SwitchState("power", "room");
-    if (phase === "error") return new SwitchState("power", "failed", { attrs: launch, action: playWhy || t("start") });
-    if (phase === "stopped" && launch) return new SwitchState("power", "ready", { attrs: launch, words: SwitchState.readyWords(where), action: playWhy || t("start") });
+    if (planned) return canStart ? start(planStart, t("start")) : new SwitchState("power", "room");
+    if (phase === "error") return new SwitchState("power", "failed", press(launch, playWhy || t("start")));
+    if (phase === "stopped" && launch) return start(launch, playWhy || t("start"));
     if (phase === "stopped" || phase === "reserved") return new SwitchState("power", "standing", { words: playWhy });
     // A phase nobody named: its Stop where the board gives one — the one press that cannot do harm — and the words that it is not known.
     return new SwitchState("power", "unknown", stopIt);

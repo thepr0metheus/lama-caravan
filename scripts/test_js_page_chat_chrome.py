@@ -137,7 +137,7 @@ try {
     if (owed && !topologyInteractionActive()) { owed = false; draw(); } else CELL_CHAT.page.mounted(document);
     return true;
   };
-  b.bind(document, { redraw: draw, config: async () => null, aliases: async () => null, preview: async () => null, startWords: (cellId) => ON_DEMAND.startHtml(cellId) });
+  b.bind(document, { redraw: draw, admin: () => ui.accountRole === "admin", config: async () => null, aliases: async () => null, preview: async () => null, startWords: (cellId) => ON_DEMAND.startHtml(cellId) });
   CELL_CHAT.bind(document, { format: (n) => n.toFixed(1), talk: (cellId) => ON_DEMAND.talk(cellId), refresh: read });
   document.addEventListener("click", (event) => { if (event.target.closest('[data-t="machine-build-talk-start"]')) started += 1; });
   // What the board binds to a Stop and to a Start (remote-cells.js), and what the page binds to the question's own buttons (main.js).

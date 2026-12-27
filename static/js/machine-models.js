@@ -979,8 +979,7 @@ export class MachineModels {
         path.outerHTML = parts.path;
         const written = old.querySelector('[data-t="machine-build-path"]');
         keepRoom(written);
-        // The switches were just written fresh: carry each from the state it was in, so its cover/lever/ready change runs the
-        // CSS transition instead of jumping (issue #4).
+        // The switches were just written fresh: carry each from the state it was in, so its plate slides there instead of jumping (issue #4).
         LAUNCH_SAFETY_MOTION.settle(written, doc);
         bindCellControls(written);
         this.build.reveal(doc);

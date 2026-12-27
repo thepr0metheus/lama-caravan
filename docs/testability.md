@@ -2709,8 +2709,9 @@ a file that is not here, whole, stands `launch-quant-fetch` (`data-t-id` = the f
 (`data-t-state` = `cell`, `data-t-id` = the cell's id): its path and its stage (issue #104, stage 2), no window under it. Each switch says its state the same way for a draft and a cell (issue
 #87, launch-switch-state.js): its `launch-safety-toggle` (`data-t-id` = `<key>:fix` or `<key>:power`, the key `new` or the cell's id) has
 `data-t-state` = the state — the lock `missing`, `lockable` or `locked`; the power `lockFirst`, `place`, `trust`, `admin`, `room`, `ready`, `starting`,
-`running`, `stopping`, `broken`, `failed`, `standing` or `unknown` — and its `launch-safety-state` (same `data-t-id`) is the line under its label, at
-the right of its case, which is also the toggle's `title`. The label never changes («Lock assembly», «Power»). A confirmed stop reads `stopping` until the topology says the
+`running`, `stopping`, `broken`, `failed`, `standing` or `unknown`; a viewer may press it in none of them, and reads `admin` where an administrator
+would be given a start (#753) — and its `launch-safety-state` (same `data-t-id`) is the line under its label, at
+the right of its tile, which is also the toggle's `title`. The label never changes («Lock assembly», «Power»). A confirmed stop reads `stopping` until the topology says the
 cell let go and its card says its memory is free (issue #124): a test waits for `ready` (or the cell's row) after it, not for the switch to leave `running`. A toggle on its
 way that takes no press (`stopping`) has `aria-disabled="true"` and not `disabled`: it keeps the keyboard for the next press (issue #676). The lock of a STOPPED ready configuration is releasable (issue #49):
 its `launch-safety-toggle` (`data-t-id` = `<cell id>:fix`) is live, and a press puts the cell's saved configuration into the builder as an

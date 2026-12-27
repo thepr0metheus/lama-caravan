@@ -805,6 +805,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     const map = new MachineMap(node, { cells: new Map([["c1", cell]]), plan, chosen: "c1" });
     build.inspected = "c1";
     build.plan = plan;
+    build.panel.deps.admin = () => true;
     build.html = (_, host, options) => {
       const start = options.choice.match(/<button[^>]*data-machine-plan-start[^>]*>/)?.[0];
       const power = build.switches(options).power;
@@ -822,7 +823,8 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const build = new B.MachineBuild();
   build.warnings = {};
   const writes = [];
-  const settled = [];
+  // What the motion of the switches (launch-safety.js) was given to carry: a path or a block just written, asked for its switches (issue #753).
+  const settled = [], switches = (part) => (sel) => { if (sel === ".launch-safety-switch") settled.push(part); return []; };
   // Every part written since the start, as the page holds it: a part written once stays the written one.
   const ever = new Set();
   const node = (name, extra = {}) => ({ name, set outerHTML(html) { writes.push([name, html.slice(0, 60)]); ever.add(name); }, ...extra });
@@ -833,7 +835,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   let path = node("path", { querySelector: (sel) => (sel === "[data-build-nodes]" ? oldNodes : null) });
   let section = node("section", { querySelector: (sel) => (sel === '[data-t="machine-build-path"]' ? path : sel === "[data-build-stage]" ? stage : null) });
   const written = { stage: { scrollTop: 0, dataset: { tId: "engine" }, querySelectorAll: () => [] },
-                   path: { querySelector: (sel) => (sel === "[data-build-nodes]" ? writtenNodes : null) } };
+                   path: { querySelector: (sel) => (sel === "[data-build-nodes]" ? writtenNodes : null), querySelectorAll: switches("path") } };
   const wrote = (part) => writes.some(([w]) => w === part);
   section.querySelector = (sel) => (sel === '[data-t="machine-build-path"]' ? (wrote("path") ? written.path : path)
     : sel === "[data-build-stage]" ? (wrote("stage") ? written.stage : stage)
@@ -859,13 +861,13 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   build.panel.deps.admin = () => true;
   writes.length = 0;
   models.patchBuild(root, (el) => bindings.push(el));
-  out.patchPath = { writes: writes.map(([w]) => w), bound: bindings.length, nodesTop: writtenNodes.scrollTop, nodesLeft: writtenNodes.scrollLeft };
+  out.patchPath = { writes: writes.map(([w]) => w), bound: bindings.length, nodesTop: writtenNodes.scrollTop, nodesLeft: writtenNodes.scrollLeft, settled: settled.splice(0) };
   // The stage's content changed on the same node: the stage is written again and keeps its scroll.
   writes.length = 0; bindings.length = 0;
   // A note alone: an engine's own name is said by the path too (issue #748), and both would be written.
   build.engineCatalog = [{ id: "llama-server", note: "fast", labelKey: "runnerLlama", registered: true }];
   models.patchBuild(root, (el) => bindings.push(el));
-  out.patchStage = { writes: writes.map(([w]) => w), scroll: written.stage.scrollTop, bound: bindings.length };
+  out.patchStage = { writes: writes.map(([w]) => w), scroll: written.stage.scrollTop, bound: bindings.length, settled: settled.splice(0) };
   // A box of the model's comment is open in the stage and holds the keyboard (issue #186): the board's beat writes the stage
   // again under the operator's hands, and the keyboard and the caret come back to the box that was drawn.
   writes.length = 0;
@@ -895,9 +897,10 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const held = [];
   section.querySelector = (sel) => (/data-build-step="/.test(sel) ? { focus() { held.push([sel, writes.map(([w]) => w)]); } } : bySelector(sel));
   root.ownerDocument.activeElement = { matches: (sel) => sel === "[data-build-nodes] [data-build-step]", dataset: { buildStep: "quant" } };
+  section.querySelectorAll = switches("section");
   build.fix();
   models.patchBuild(root, (el) => bindings.push(el));
-  out.patchWhole = { writes: writes.map(([w]) => w), nodesTop: wholeNodes.scrollTop, nodesLeft: wholeNodes.scrollLeft, held };
+  out.patchWhole = { writes: writes.map(([w]) => w), nodesTop: wholeNodes.scrollTop, nodesLeft: wholeNodes.scrollLeft, held, settled };
   section.querySelector = bySelector;
   root.ownerDocument.activeElement = null;
 }
@@ -1139,7 +1142,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
 // Issue #104, stage 2: a saved assembly in the block — its own path and stage, its node kept for it, no window under the block.
 {
   const { CellDetails } = await import("../static/js/cell-details.js");
-  const S = page();
+  const S = page({ admin: true });
   await S.b.readOnce();
   S.draw();
   const NOTES = { texts: { "Zeta-GGUF": "the note" }, params: {}, comments: {}, unread: false };
@@ -1242,6 +1245,25 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     const COPY = { lack: { state: "cached" }, lackWords: en.machineBuildCacheCopy, lackShort: en.machineBuildCacheCopyShort };
     const copyHtml = drawCell(insp("stopped", { facts: COPY }));
     out.cells.copy = { said: said(copyHtml), dim: dimQuant(copyHtml), launch: (copyHtml.match(/data-node-cell-launch="[^"]*"/) || [""])[0] };
+  }
+  // Issue #753: whose hand it is, is asked at every drawing, by the word the launch being built asks. Rights taken and given back while the page is open reach
+  // the power, the board's own press and a plan's, with no other word of the machine. Negative: the lock opens the assembly as a draft and sends nothing — anybody's.
+  {
+    let admin = true;
+    S.b.panel.deps.admin = () => admin;
+    const tile = (h, id, kind) => (h.match(new RegExp(`<button [^>]*data-t-id="${id}:${kind}"[^>]*>`)) || [""])[0];
+    const press = (html) => (/ (data-(?:node-cell-stop|node-cell-launch|machine-plan-start|build-fix))/.exec(html) || [])[1] || "";
+    const hands = (drawn, id = "c22011") => [true, false, true].map((now) => { admin = now; const h = drawn(), power = tile(h, id, "power");
+      return [attr(power, "data-t-state"), press(power), press(tile(h, id, "fix")), phaseOf(h)[3]]; });
+    const stood = () => drawCell(insp("stopped"));
+    const hand = { stopped: hands(stood), running: hands(() => drawCell(insp("running"))), draft: hands(() => S.draw(), "new").map(([state]) => state) };
+    S.plan.set("c22011", { how: "plan", fields: { DEVICE: "CUDA0" } });
+    hand.laid = hands(() => drawCell(insp("stopped"), { canStart: true, where: "GPU 0" }));
+    S.plan.clear();
+    delete S.b.panel.deps.admin;   // nobody told the page who looks: a viewer does
+    hand.untold = [attr(tile(stood(), "c22011", "power"), "data-t-state"), press(tile(stood(), "c22011", "power"))];
+    S.b.panel.deps.admin = () => true;
+    out.cells.hand = hand;
   }
   // The node pressed is kept for that assembly; another opens on its own; the draft's step is not touched.
   const draftStep = S.b.step;
@@ -2161,8 +2183,8 @@ class PathRoom:
     def height(self):
         phase = self.line(".launch-path-phase > b") + 2.7 * self.sizes["--ui-fs-fact"] + 1
         node = self.box(".launch-path-node", "padding") + 2 + self.line(".launch-path-words small") + self.line(".launch-path-words strong")
-        case = self.length(re.search(r"(?<![-\w])height:\s*([\d.]+px)", self.rule(".launch-safety-case")).group(1))
-        switch = self.box(".launch-path-switch", "padding") + 2 + case
+        tile = self.length(re.search(r"(?<![-\w])height:\s*([\d.]+px)", self.rule(".launch-safety-switch > .launch-safety-toggle")).group(1))
+        switch = self.box(".launch-path-switch", "padding") + 2 + tile
         rail = 6 * node + 2 * switch + 7 * 2
         foot = self.length("var(--ui-s2)") + 1 + 28
         return phase + rail + foot + self.box(".launch-path", "padding") + 2 * self.length("var(--ui-s2)")
@@ -2237,7 +2259,7 @@ def section_quant_bar():
 
 def section_room():
     print("одна высота блока:")
-    # The path's own sheet and the switch's, whose case is a switch row's height.
+    # The path's own sheet and the switch's, whose tile is a switch row's height.
     css = "\n".join((ROOT / "static" / "css" / name).read_text(encoding="utf-8") for name in ("launch-path.css", "launch-safety.css"))
     ui = (ROOT / "static" / "css" / "ui.css").read_text(encoding="utf-8")
     room = PathRoom(css, ui)
@@ -2494,7 +2516,7 @@ def section_laid(got):
           f"зафиксирована, плана нет: место — следующий шаг, «перетащите на дорожку»; питание просит дорожку; подсказки плана нет (получено {lk})")
     check(lk["estimate"] == ["known", "≈31.0 GiB on GPU 1 + ≈41.0 GiB in RAM"], f"оценка — карта и RAM, не одна карта (issue #100) (получено {lk['estimate']})")
     check(rd["place"][3] == "done" and rd["place"][4] == "GPU 1 · RAM" and rd["place"][1] == "⟦done⟧" and rd["phase"] == "ready" and rd["power"] == "ready" and rd["hint"] == "pathPlaceReadyHint",
-          f"план кладёт, место держит: шаг места сделан и называет дорожки, строка — «готово», питание готово, подсказка — поднять крышку (получено {rd})")
+          f"план кладёт, место держит: шаг места сделан и называет дорожки, строка — «готово», питание готово, подсказка — включить «Питание» (получено {rd})")
     check(sm["place"][3] == "bad" and sm["place"][1] == "⟦error⟧" and sm["place"][4] == "GPU 0 · too small" and sm["phase"] == "nofit" and sm["power"] == "room"
           and sm["hint"] == "pathPlaceNoFitHint" and sm["estimate"] == ["known", "needs ≈72.0 GiB"],
           f"план кладёт, место не держит: шаг места красный с ✕, строка — «не помещается», питание — «туда не влезет», оценка — сколько нужно (получено {sm})")
@@ -2543,11 +2565,14 @@ def section_stage(got):
           f"кнопки ⤢ нет (#497): блок её не рисует, нажатие на её прежнем месте ничего не перерисовывает и ничего не меняет (получено {wd})")
     check(got["mounted"] is None, "negative: страницы без блока — mounted ничего не делает и не падает")
     check(got["patchSame"] == 0, "живой патч без перемен ничего не пишет")
-    check(got["patchPath"] == {"writes": ["path"], "bound": 1, "nodesTop": 33, "nodesLeft": 75},
+    check(got["patchPath"] == {"writes": ["path"], "bound": 1, "nodesTop": 33, "nodesLeft": 75, "settled": ["path"]},
           f"сменилось слово пути — переписан путь, и только он: сцену с панелью настроек не пишут под рукой; комната узлов, пролистанная "
           f"оператором, осталась на месте (получено {got['patchPath']})")
     check(got["patchStage"]["writes"] == ["stage"] and got["patchStage"]["scroll"] == 77 and got["patchStage"]["bound"] == 1,
           f"сменилось содержимое сцены того же узла — переписана сцена, прокрутка сохранена (получено {got['patchStage']})")
+    check([got["patchPath"]["settled"], got["patchWhole"]["settled"], got["patchStage"]["settled"]] == [["path"], ["section"], []],
+          "#753: каждый записанный путь — один или со всем блоком — отдан движению тумблеров: плашка едет от прежнего места, мигание идёт дальше; "
+          "negative: переписана одна сцена, тумблеров в ней нет — движению отдавать нечего")
     held = {"keyboard": "cell-details-more", "list": [False, "true"], "rows": ["r1"]}
     check(got["patchHeld"] == {"path": held, "stage": held, "whole": held, "laid": held},
           f"#764: блок переписан — путь, сцена, целиком или на месте, — а меню «⋯» сборки стоит открытым, клавиатура на нём, раскрытые человеком запросы раскрыты; negative: нераскрытый не раскрылся (получено {got['patchHeld']})")
@@ -2568,7 +2593,8 @@ def section_stage(got):
     check(got["patchSameBuild"] == [[41, ["focus true"]], 0, 0],
           "#750: блок той же сборки записан целиком (другой человек сменил ей имя) — список настроек стоит, где стоял, каретка в поле второй половины; "
           f"negative: другая сборка и другой шаг начинаются сверху (получено {got['patchSameBuild']})")
-    check(got["patchWhole"] == {"writes": ["section"], "nodesTop": 51, "nodesLeft": 75, "held": [['[data-build-nodes] [data-build-step][data-build-step="quant"]', ["section"]]]},
+    check(got["patchWhole"] == {"writes": ["section"], "nodesTop": 51, "nodesLeft": 75, "held": [['[data-build-nodes] [data-build-step][data-build-step="quant"]', ["section"]]],
+                                "settled": ["section"]},
           f"negative: сменился тег самого блока (фиксация) — блок переписан целиком, и комната узлов того же пути стоит, где её оставил оператор, "
           f"а не у верха; узел, что держал клавиатуру, держит её снова (#703) (получено {got['patchWhole']})")
 
@@ -2949,6 +2975,17 @@ def section_cells(got):
     check(lf["error"] == [["error", "trouble", "Failed", None], "failed", "locked"]
           and lf["broken"] == [["broken", "trouble", "Not answering", "its process runs but does not answer"], "broken", "locked"],
           "сбой — красная лампа и слово «Failed», под ним ничего, даже если доска назвала причину (#737); не отвечает — красная лампа и что это значит")
+    ha, mine, theirs = c["hand"], "turn on “Power” to start it, or drag it onto another lane", "only an administrator can start it"
+    own, shut = lambda state, power, fix, says: [state, power, fix, says], lambda state, fix, says: [state, "", fix, says]
+    check(ha["stopped"] == [own("ready", "data-node-cell-launch", "data-build-fix", mine), shut("admin", "data-build-fix", theirs), own("ready", "data-node-cell-launch", "data-build-fix", mine)]
+          and ha["running"] == [own("running", "data-node-cell-stop", "", None), shut("running", "", None), own("running", "data-node-cell-stop", "", None)],
+          f"#753: права сменились, пока страница открыта, — «Питание» сохранённой сборки закрывается и открывается вместе с ними: стоит — «только администратор», работает — слово прежнее, нажатия нет; "
+          f"negative: снять фиксацию со стоящей может каждый — это черновик, он ничего не посылает (получено {ha['stopped']}, {ha['running']})")
+    check([state for state, *_ in ha["laid"]] == ["ready", "admin", "ready"] and [press for _, press, *_ in ha["laid"]] == ["data-machine-plan-start", "", "data-machine-plan-start"]
+          and ha["laid"][1][3] == theirs,
+          f"#753: и план, который кладёт её на карту, старт даёт только администратору (получено {ha['laid']})")
+    check(ha["draft"][1] == "admin" and ha["draft"][0] == ha["draft"][2] != "admin" and ha["untold"] == ["admin", ""],
+          f"#753: собираемая сборка идёт за тем же словом; кто смотрит, не сказано — смотрит гость (получено {ha['draft']}, {ha['untold']})")
     check(c["press"] == ["c22011", ""],
           "нажатие на карточку узла «Место» несёт показанную сборку и не прячет её; negative: нажатие на её строку списка — прячет, как прежде")
     check(c["draft"] == [False, False, False, False],

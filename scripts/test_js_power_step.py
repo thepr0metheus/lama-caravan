@@ -216,18 +216,18 @@ PINS = [
 
     ("whoever_looks", "", """await ru(() => { const seen = {}; for (const [name, row, more] of [["offline", UP, { online: false }], ["viewer", UP, { admin: false }], ["viewerDown", DOWN, { admin: false }]]) { reset(); seen[name] = state(row, more); } return seen; })""",
      _j({"offline": state(FACTS, f"{LEAD} {FIELD}", SAID, field=OPEN), "viewer": state(FACTS, f"{LEAD} {FIELD}", SAID, field=OPEN),
-         "viewerDown": state("стоит", f"{LATER} Старт {LEAD} {OFF}", talk="later", start=START)}),
-     "машина не на связи: стоит её последний отчёт, как на всей странице; человек без прав администратора видит то же, что и раньше: «Старт» закрывает ему контроллер"),
+         "viewerDown": state("стоит", f"{LATER} Старт {LEAD} {OFF}", talk="later", start={**START, "shut": True, "starts": False})}),
+     "машина не на связи: стоит её последний отчёт, как на всей странице; человек без прав администратора видит то же, а «Старт» ему закрыт: это «Питание» пути, и включает его администратор (#753)"),
 
     # ─────────────────────────────── requirements 2, 8 and 10, clarifications 1 and 11: the path and the ways into the step
     ("the_last_step_of_the_path", "", """await ru(() => { open(UP, { step: "" }); const landed = shown(), power = hook("machine-build-show-power"), acts = "[data-node-cell-stop], [data-node-cell-launch]";
         const path = DOC.querySelector("[data-build-rail]").children.map((el) => seen(el.querySelector("small") || el)), toggle = DOC.querySelector(".launch-path-switch.is-power [data-node-cell-stop]");
         const apart = [seen(power), !!toggle, power.contains(toggle), !!power.closest(acts), !!toggle.closest("[data-build-step]")]; DOC.press('[data-build-step="params"]'); const left = [shown(), power.getAttribute("aria-pressed")];
         DOC.press('[data-t="machine-build-show-power"]'); return { landed, path, apart, left, back: [shown(), hook("machine-build-show-power").getAttribute("aria-pressed")] }; })""",
-     _j({"landed": "power", "path": ["Модель", "1 · Айдишник движка", "2 · Квант", "3 · Настройки", "I O Зафиксировать зафиксировано", "4 · Место", "I O Питание работает"],
+     _j({"landed": "power", "path": ["Модель", "1 · Айдишник движка", "2 · Квант", "3 · Настройки", "Зафиксировать зафиксировано", "4 · Место", "Питание работает"],
          "apart": ["Питание работает", True, False, False, False], "left": ["params", "true"], "back": ["power", "true"]}),
-     "готовая сборка открывается на «Питании», это последний шаг пути, «Сводки и разговора» нет. Слова «Питание» и строка под ними открывают шаг, как у остальных, а тумблер стоит вне"
-     " этого нажатия: промах рядом с ним модель не останавливает"),
+     "готовая сборка открывается на «Питании», это последний шаг пути, «Сводки и разговора» нет. Слова «Питание» и строка под ними открывают шаг, как у остальных, а плитка переключателя стоит вне"
+     " этого нажатия: промах рядом с ней модель не останавливает"),
 
     ("links_of_before", "", """(() => { const seen = {}; for (const tab of ["talk", "log", "overview", "power", "settings", ""]) { reset(); open(); const B = mb.MACHINE_BUILD; B.inspected = ""; B.nodes.clear(); B.tabs.clear();
           new CELL_DETAILS.constructor().arrive(st.topology.nodes[0], B.drawn.cells, B, `http://local/machine?host=h1&cell=c22001&tab=${tab}`); draw(); seen[tab] = [shown(), page().tabs.find((one) => one.startsWith("●")) ?? null]; } return seen; })()""",
@@ -305,6 +305,7 @@ const moveStart = async (id, measured, when) => {
   const map = new mh.MachineMap(node, { cells, plan, chosen: id });
   build.inspected = id;
   build.plan = plan;
+  build.panel.deps.admin = () => true;
   build.html = (_, host, options) => {
     const power = build.switches(options).power;
     const button = new Page(options.choice).querySelector("[data-machine-plan-start]");

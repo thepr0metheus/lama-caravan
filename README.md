@@ -586,15 +586,17 @@ Releasing keeps the selections. Locked, a one-card launch is drawn where it fits
 machine, else the card with the most room. InferSSD's launcher takes the machine's free RAM at its start less 0.5 GB: its place says that
 share, the RAM lane draws it dashed with what stays free, and «won't fit now» comes when that would leave its launcher no more than 0.5 GB.
 Another runner that keeps a share of its weights in RAM (Basalt, Strata) says on the RAM lane and in the
-plan that this share is not known before it runs, and a Basalt card's memory is its cache's budget, not the pack's size. The red-and-white
-guarded power switch becomes available after a valid placement is chosen. The word Power beside it, with its ▸, is a press of its own and opens
-the Power node, which lists what a start still waits for, each line with its reason; the toggle alone turns the power. Starting and stopping ask for confirmation. Every question there — a start, a stop, a delete, a launch not
+plan that this share is not known before it runs, and a Basalt card's memory is its cache's budget, not the pack's size. The Power switch
+becomes available after a valid placement is chosen. Both switches are tiles with one plate in them, Lock assembly framed in blue and Power in red:
+the plate stands at the top in its switch's colour while it is on, at the bottom and grey while it is off, amber and blinking while the model
+starts or stops, hollow when the start failed; a faded tile may not be pressed, and the line beside it says why. The word Power beside its tile, with its ▸, is a press of its own and opens
+the Power node, which lists what a start still waits for, each line with its reason; the tile alone turns the power. Starting and stopping ask for confirmation. Every question there — a start, a stop, a delete, a launch not
 made yet — names the assembly as the page shows it: vendor/model · quant. A quant whose last start on this machine did not load with its
 engine — llama.cpp's own words, «wrong number of tensors» — is dim on its card and on every saved assembly of it, with the cause, the
 engine's build and the day; it may still be started on purpose, and the start asks once, naming the error. The controller keeps that in
 its store and lets it go by itself when the file or the engine's build changes, or once the file loads; only llama.cpp's own server is
 read so, and a file never tried says nothing — not checked, never «loads» (issue #155). With no model picked the stage says how a launch is made, in three
-steps. When inspecting a running assembly, its fixation cover closes and a small circuit animation marks the observed running state; reduced
+steps. When inspecting a running assembly, its Lock assembly switch may not be pressed; reduced
 motion is respected. No separate settings window or automatic recommendation banner opens. The «Models» tab at the right edge holds a compact table with a head over each column —
 Model (with its repository), Work, Engines (the engines it is marked for, each named in its hover), Context, Size and Rating; a head pressed
 sorts by its column, again turns the order round, a third time brings back the usual order (by name). Every row looks the same; the model

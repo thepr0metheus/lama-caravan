@@ -34,10 +34,10 @@ export class PathPhase {
   };
 
   /** The power switch's state of a saved assembly (SwitchState.powerOfCell) → the phase its path says: the line and the switch are one
-   *  decision, so they never tell two stories. A stopped assembly that may start reads stopped, not ready — ready is for a plan that lays it
-   *  somewhere (`ofCell`). */
+   *  decision, so they never tell two stories. A stopped assembly that may start, by whoever looks or by an administrator alone, reads stopped and
+   *  not ready: ready is for a plan that lays it somewhere (`ofCell`). */
   static CELL = { running: "running", broken: "broken", starting: "starting", stopping: "stopping", ready: "ready", room: "nofit", failed: "error",
-                  retry: "retry", standing: "stopped", unknown: "unknown" };
+                  retry: "retry", standing: "stopped", admin: "ready", unknown: "unknown" };
 
   /** The three steps of a build, in order, and what each asks for in the state line. */
   static STEPS = { engine: "pathSayEngine", quant: "pathSayQuant", params: "pathSayParams" };
@@ -105,25 +105,24 @@ export class PathPhase {
   }
 
   /** The state line of a saved assembly, read off its power switch (`CELL`): running, on its way in or out, failed, not answering, stopped,
-   *  or laid somewhere by a plan. A stopped one says since when, first (issue #158), then how it is started; one the board gives no start
-   *  says the board's reason, the switch's own words; a failed one says nothing under its word (#737).
+   *  or laid somewhere by a plan. A stopped one says since when, first (issue #158), then how it is started, or that only an administrator can
+   *  start it (issue #753); one the board gives no start says the board's reason, the switch's own words; a failed one says nothing under its word (#737).
    *  @param power its power switch (SwitchState.powerOfCell); @param planned a plan lays it; @param reason the board's words of its failure
    *  @param where where the plan lays it, in the map's words; @param since since when a stopped one stands, in words (machine-head.js
    *  MachineMap.lastStopOf, LastStop.since) — "" for none said
    *  @param check what a check of the nominations does with it (CheckRun.words, issue #778) — "" for none: a person sees whose run it is */
   static ofCell({ power = null, planned = false, reason = "", where = "", since = "", check = "" } = {}) {
-    const kind = power?.state === "ready" && !planned ? "stopped" : PathPhase.CELL[power?.state] || "unknown";
-    const switchOn = t("launchSafetyPower");
+    const kind = ["ready", "admin"].includes(power?.state) && !planned ? "stopped" : PathPhase.CELL[power?.state] || "unknown";
+    const starts = power?.state === "admin" ? t("pathSayViewer") : planned ? t("pathSayReady", { where }) : t("pathSayStopped", { power: t("launchSafetyPower") });
     const says = {
       running: () => check,
       // Issue #162: while the watchdog's own attempt is being made, the line names it — the count of attempts is the fact the owner
       // asked to see, and the switch's line has no room for it beside the load's figures.
       starting: () => [check || t("pathSayStarting"), power?.retryTry ? t("launchRetryTry", { n: String(power.retryTry) }) : ""].filter(Boolean).join(" · "),
       stopping: () => t("pathSayStopping"),
-      ready: () => t("pathSayReady", { where }),
+      ready: () => starts,
       nofit: () => t("pathSayNoFit", { where }),
-      stopped: () => [String(since || "").trim(), power.state === "standing" ? power.words : t("pathSayStopped", { power: switchOn })]
-        .filter(Boolean).join(" · "),
+      stopped: () => [String(since || "").trim(), power.state === "standing" ? power.words : starts].filter(Boolean).join(" · "),
       // The owner asked for nothing under «Failed» (#737): the reason is in the log and on the board's card.
       error: () => "",
       // Issue #162: the scout brings it back by itself, and the line says which start that is — the operator's own was the first.

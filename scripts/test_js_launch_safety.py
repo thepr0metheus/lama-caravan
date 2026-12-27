@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """State transitions of the launch safety controls, with real modules and no fleet or wall clock.
 
-Issue #87 (the owner's variant Г, 2026-11-14) split the two switches into a decision and a drawing: launch-switch-state.js SwitchState
-says what each switch shows — its state, the lever, the lamp, the cover, the line under it and its hover — from what the builder, the
-plan and the board know, and launch-safety.js draws it. The decision is pinned here by values, case by case, each claim with a negative:
-the labels never change; the line says what is happening; the mark of the lever's side is lit; the lamp tells starting and stopping from
-running; the cover is grey while a press is not allowed and red and white only while the power may start or stop; a stop holds
-"stopping…" while the topology still says "running" (no flip back). The drawing is pinned by what it writes for each state.
+Issue #87 (2026-11-14) split the two switches into a decision and a drawing: launch-switch-state.js SwitchState says what each switch shows —
+its state, whether it is on, how it goes, the line under it and its hover — from what the builder, the plan and the board know, and
+launch-safety.js draws it. The decision is pinned here by values, case by case, each claim with a negative: the labels never change; the line
+says what is happening; starting and stopping are told from running; a press is offered only where one is allowed; a stop holds "stopping…"
+while the topology still says "running" (no flip back). The drawing is pinned by what it writes for each state: the owner's tile with a plate
+(2026-12-27, issue #753), with none of the marks I and O, the cover, its lock and the lamp that stood in the switch of variant Г.
 """
 import os
 from pathlib import Path
@@ -34,25 +34,25 @@ const {MachineModels,MachineModelsChoice} = await import('../static/js/machine-m
 const safetyOf=(builder,o={})=>{const s=builder.switches(o);const key=o.inspection?o.inspection.id:MachineBuild.KEY;return LaunchSafety.html(s.fix,key)+LaunchSafety.html(s.power,key);};
 
 // ── SwitchState by values (issue #87): what each switch shows, apart from any page ──
-const face = (s) => ({ kind: s.kind, state: s.state, label: s.label, on: s.on, live: s.live, open: s.open, armed: s.armed, lamp: s.lamp, words: s.words, why: s.why, attrs: s.attrs });
+const face = (s) => ({ kind: s.kind, state: s.state, label: s.label, on: s.on, live: s.live, lamp: s.lamp, words: s.words, why: s.why, attrs: s.attrs });
 const stop = 'data-node-cell-stop="box" data-cell-id="c7"', launch = 'data-node-cell-launch="box" data-cell-id="c7"', planStart = 'data-machine-plan-start="c7"';
-const cell = (over) => face(SwitchState.powerOfCell({ stop, launch, planStart, stopWhy: 'Stop server', playWhy: 'Start server', where: 'GPU 1', ...over }));
+const cell = (over) => face(SwitchState.powerOfCell({ admin: true, stop, launch, planStart, stopWhy: 'Stop server', playWhy: 'Start server', where: 'GPU 1', ...over }));
 {
   // The lock of the launch being built: nothing picked, whole, locked, and while its start is made.
   assert.deepEqual(face(SwitchState.lockOfDraft({ whole: false, fixed: false })),
-    { kind: 'fix', state: 'missing', label: 'Lock assembly', on: false, live: false, open: false, armed: false, lamp: '', words: 'choose engine ID and quant', why: 'choose engine ID and quant', attrs: '' });
+    { kind: 'fix', state: 'missing', label: 'Lock assembly', on: false, live: false, lamp: '', words: 'choose engine ID and quant', why: 'choose engine ID and quant', attrs: '' });
   assert.deepEqual(face(SwitchState.lockOfDraft({ whole: true, fixed: false })),
-    { kind: 'fix', state: 'lockable', label: 'Lock assembly', on: false, live: true, open: true, armed: false, lamp: '', words: 'ready to lock', why: 'ready to lock', attrs: 'data-build-fix' });
+    { kind: 'fix', state: 'lockable', label: 'Lock assembly', on: false, live: true, lamp: '', words: 'ready to lock', why: 'ready to lock', attrs: 'data-build-fix' });
   assert.deepEqual(face(SwitchState.lockOfDraft({ whole: true, fixed: true })),
-    { kind: 'fix', state: 'locked', label: 'Lock assembly', on: true, live: true, open: true, armed: false, lamp: 'on', words: 'locked', why: 'locked\nRelease the assembly to edit it', attrs: 'data-build-fix' });
+    { kind: 'fix', state: 'locked', label: 'Lock assembly', on: true, live: true, lamp: '', words: 'locked', why: 'locked\nRelease the assembly to edit it', attrs: 'data-build-fix' });
   const busyLock = face(SwitchState.lockOfDraft({ whole: true, fixed: true, busy: true }));
   assert.equal(busyLock.state, 'locked'); assert.equal(busyLock.live, false, 'negative: a launch whose start is being made is not released');
-  assert.equal(busyLock.open, false); assert.equal(busyLock.why, 'locked\nWait for the current action');
+  assert.equal(busyLock.why, 'locked\nWait for the current action');
   // The lock of a cell: locked either way; a stopped one's releasable (issue #49), a working one's shut with where its settings are edited.
   assert.deepEqual(face(SwitchState.lockOfCell({ releasable: true })),
-    { kind: 'fix', state: 'locked', label: 'Lock assembly', on: true, live: true, open: true, armed: false, lamp: 'on', words: 'locked', why: 'locked\nRelease the assembly to edit it', attrs: 'data-build-fix' });
+    { kind: 'fix', state: 'locked', label: 'Lock assembly', on: true, live: true, lamp: '', words: 'locked', why: 'locked\nRelease the assembly to edit it', attrs: 'data-build-fix' });
   assert.deepEqual(face(SwitchState.lockOfCell({ releasable: false })),
-    { kind: 'fix', state: 'locked', label: 'Lock assembly', on: true, live: false, open: false, armed: false, lamp: 'on', words: 'locked', why: 'locked\nThis assembly is saved. Edit it in Settings.', attrs: '' });
+    { kind: 'fix', state: 'locked', label: 'Lock assembly', on: true, live: false, lamp: '', words: 'locked', why: 'locked\nThis assembly is saved. Edit it in Settings.', attrs: '' });
   assert.equal(SwitchState.lockOfCell({ releasable: false, busy: true }).why, 'locked\nWait for the current action');
   // A build inside an engine next to it (#772): the engine keeps its settings, and the lock sends nobody to edit them here.
   assert.equal(SwitchState.lockOfCell({ kept: true }).why, "locked\nThe engine keeps this assembly's settings. They cannot be changed here.");
@@ -61,14 +61,14 @@ const cell = (over) => face(SwitchState.powerOfCell({ stop, launch, planStart, s
   // The power of the launch being built, in the order a start needs things: an administrator, the lock, a lane, room there.
   const draft = (over) => face(SwitchState.powerOfDraft({ admin: true, fixed: true, planned: true, canStart: true, start: 'data-machine-plan-start="new"', where: 'GPU 1', ...over }));
   assert.deepEqual(draft({}),
-    { kind: 'power', state: 'ready', label: 'Power', on: false, live: true, open: true, armed: true, lamp: '', words: 'ready to start · GPU 1', why: 'ready to start · GPU 1\nStart', attrs: 'data-machine-plan-start="new"' });
+    { kind: 'power', state: 'ready', label: 'Power', on: false, live: true, lamp: '', words: 'ready to start · GPU 1', why: 'ready to start · GPU 1\nStart', attrs: 'data-machine-plan-start="new"' });
   assert.equal(draft({ where: '' }).words, 'ready to start', 'a place nobody can name is left out, not drawn as "· "');
   for (const [over, state, words] of [[{ admin: false }, 'admin', 'administrator only'], [{ fixed: false }, 'lockFirst', 'lock the assembly first'],
                                       [{ planned: false }, 'place', 'put the assembly on a lane'], [{ canStart: false }, 'room', 'does not fit there'],
                                       [{ trust: {} }, 'trust', "trust the model's code first"]]) {
     const f = draft(over);
-    assert.deepEqual([f.state, f.words, f.why, f.live, f.open, f.armed, f.attrs, f.lamp, f.on], [state, words, words, false, false, false, '', '', false],
-      `${state}: the reason is the line and the hover; negative: the cover is grey and shut, no stripes, nothing a press would do`);
+    assert.deepEqual([f.state, f.words, f.why, f.live, f.attrs, f.lamp, f.on], [state, words, words, false, '', '', false],
+      `${state}: the reason is the line and the hover; negative: nothing a press would do`);
   }
   assert.equal(draft({ admin: false, fixed: false }).state, 'admin', 'a viewer is told the role first: the lock is not theirs to try');
   // Issue #703: the trust in the model's own code is wanted of a placed assembly before anything else is asked about it. Another refusal, a
@@ -76,14 +76,14 @@ const cell = (over) => face(SwitchState.powerOfCell({ stop, launch, planStart, s
   assert.deepEqual([{ group: { off: true, label: 'x' } }, { uncertainty: 'x' }, { canStart: false }, { admin: false }, { fixed: false }, { planned: false }, { busy: true }]
     .map((over) => draft({ ...over, trust: {} }).state), ['trust', 'trust', 'trust', 'admin', 'lockFirst', 'place', 'starting']);
   const making = draft({ busy: true });
-  assert.deepEqual([making.state, making.on, making.lamp, making.live, making.open, making.words], ['starting', true, 'moving', false, true, 'starting…'],
-    'its start being made: the lever at I, the amber lamp, "starting…"; negative: not green, and not pressed a second time');
+  assert.deepEqual([making.state, making.on, making.lamp, making.live, making.words], ['starting', true, 'moving', false, 'starting…'],
+    'its start being made: on, and on its way, "starting…"; negative: not running yet, and not pressed a second time');
 
   // The power of a cell: by the topology's phase, the board's word on a stop or a start asked, and the plan.
   assert.deepEqual(cell({ phase: 'running' }),
-    { kind: 'power', state: 'running', label: 'Power', on: true, live: true, open: true, armed: true, lamp: 'on', words: 'running', why: 'running\nStop server', attrs: stop });
+    { kind: 'power', state: 'running', label: 'Power', on: true, live: true, lamp: 'on', words: 'running', why: 'running\nStop server', attrs: stop });
   // Issue #149: a model the library lacks (machine-models.js MachineModels.lack, in its words): no start is offered — the board's, a plan's
-  // where it fits, a retry of a failed one — and the line says why; a failure keeps its red lamp. Negative: a cell that works or is on its
+  // where it fits, a retry of a failed one — and the line says why; a failure stays a failure. Negative: a cell that works or is on its
   // way keeps its stop; with nothing lacking, the same cells are offered their start as before.
   const lacks = 'the library has no file of this model — fetch it on /hf first';
   const shut = (f) => [f.state, f.words, f.live, f.attrs, f.lamp];
@@ -109,33 +109,32 @@ const cell = (over) => face(SwitchState.powerOfCell({ stop, launch, planStart, s
   // note (`retryTry`) is what says otherwise; the press it offers is Stop.
   const owed = { try: 2 };
   assert.deepEqual(cell({ phase: 'error', retry: owed }),
-    { kind: 'power', state: 'retry', label: 'Power', on: false, live: true, open: true, armed: true, lamp: 'moving',
-      words: 'restarting… · try 2', why: 'restarting… · try 2\nStop server', attrs: stop });
+    { kind: 'power', state: 'retry', label: 'Power', on: false, live: true, lamp: 'moving',
+      words: 'restarting… · try\u00a02', why: 'restarting… · try\u00a02\nStop server', attrs: stop });
   assert.deepEqual(cell({ phase: 'error', retry: owed, lacks }).state, 'retry',
     'the library is not asked to decide about a start the scout is making already');
   assert.deepEqual([cell({ phase: 'loading', retry: owed }).words, cell({ phase: 'loading', retry: owed }).why],
-    ['starting…', 'starting…\nStop server\ntry 2'],
+    ['starting…', 'starting…\nStop server\ntry\u00a02'],
     'the attempt the watchdog brought is drawn as a start, with its number where the hover has room for it');
   assert.deepEqual([cell({ phase: 'running', retry: owed }).state, cell({ phase: 'stopped', retry: owed }).state, cell({ phase: 'error' }).state,
                     SwitchState.retryOf({ crash: { count: 2, gaveUp: true } }), SwitchState.retryOf({ crash: { retryTry: 0 } }), SwitchState.retryOf({})],
                    ['running', 'ready', 'failed', null, null, null],
                    'negative: the number changes nothing else, and a cell the scout left alone or stopped owes no start');
   const runningNoStop = cell({ phase: 'running', stop: '' });
-  assert.deepEqual([runningNoStop.live, runningNoStop.open, runningNoStop.armed, runningNoStop.lamp], [false, true, false, 'on'],
-    'a running cell the board gives no Stop: its lever seen at I, green, but nothing to press and no stripes');
+  assert.deepEqual([runningNoStop.live, runningNoStop.on, runningNoStop.lamp], [false, true, 'on'], 'a running cell the board gives no Stop: on, and nothing to press');
   // No flip back: a stop asked holds "stopping…" while the topology still says the cell runs.
   for (const phase of ['running', 'warming', 'broken', 'starting']) {
     const f = cell({ phase, stopping: true });
-    assert.deepEqual([f.state, f.on, f.lamp, f.live, f.open, f.armed, f.words], ['stopping', false, 'moving', false, true, false, 'stopping…'],
-      `stop asked, the topology still says ${phase}: the lever at O with its amber lamp, seen, not pressed`);
+    assert.deepEqual([f.state, f.on, f.lamp, f.live, f.words], ['stopping', false, 'moving', false, 'stopping…'],
+      `stop asked, the topology still says ${phase}: off, on its way, not pressed`);
   }
   assert.equal(cell({ phase: 'stopping' }).state, 'stopping', 'the scout\'s own "stopping" says it too');
   assert.equal(cell({ phase: 'stopped', stopping: false }).state, 'ready', 'negative: the topology says stopped, the word is gone — ready again');
   assert.equal(cell({ phase: 'running', stopping: false }).state, 'running', 'negative: no stop asked — a running cell is running');
-  // Starting: amber, by every phase of a start, by the board's word and by the plan's start; green only at running.
+  // Starting: by every phase of a start, by the board's word and by the plan's start; running is only at running.
   for (const phase of ['downloading', 'starting', 'loading', 'resolving', 'warming']) {
     const f = cell({ phase });
-    assert.deepEqual([f.state, f.on, f.lamp, f.words, f.live], ['starting', true, 'moving', 'starting…', true], `${phase}: starting, amber, its Stop still in reach`);
+    assert.deepEqual([f.state, f.on, f.lamp, f.words, f.live], ['starting', true, 'moving', 'starting…', true], `${phase}: starting, on its way, its Stop still in reach`);
   }
   assert.equal(cell({ phase: 'stopped', starting: true, launch: '' }).state, 'starting', 'a start asked and not yet said by the topology');
   assert.equal(cell({ phase: 'stopped', busy: true }).state, 'starting', 'the plan\'s start of it being made');
@@ -144,11 +143,11 @@ const cell = (over) => face(SwitchState.powerOfCell({ stop, launch, planStart, s
   assert.equal(cell({ phase: 'loading', load: { pct: null, left: '' } }).words, 'starting…', 'negative: nothing measured says nothing — never a 0 %');
   assert.equal(cell({ phase: 'loading', load: { pct: 0, left: '' } }).words, 'starting… 0%', 'a measured 0 % is said');
   assert.equal(cell({ phase: 'loading', load: null }).words, 'starting…');
-  // Broken and failed: red, not green.
+  // Broken and failed: trouble, not running.
   assert.deepEqual(Object.values((({ state, on, lamp, words }) => ({ state, on, lamp, words }))(cell({ phase: 'broken' }))), ['broken', true, 'trouble', 'not answering']);
   const failed = cell({ phase: 'error' });
-  assert.deepEqual([failed.state, failed.on, failed.lamp, failed.words, failed.attrs, failed.armed], ['failed', false, 'trouble', 'failed to start', launch, true],
-    'a failed start: red, at O, its Start in reach again');
+  assert.deepEqual([failed.state, failed.on, failed.lamp, failed.words, failed.attrs, failed.live], ['failed', false, 'trouble', 'failed to start', launch, true],
+    'a failed start: trouble, off, its Start in reach again');
   // Stopped: by the plan, else in its saved place.
   assert.deepEqual([cell({ phase: 'stopped', planned: true, canStart: true }).attrs, cell({ phase: 'stopped', planned: true, canStart: true }).words], [planStart, 'ready to start · GPU 1'],
     'a plan lays it: the plan\'s start, where the plan puts it');
@@ -156,21 +155,36 @@ const cell = (over) => face(SwitchState.powerOfCell({ stop, launch, planStart, s
     'negative: the plan\'s place cannot hold it — no start, though the board offers one');
   assert.deepEqual([cell({ phase: 'stopped' }).attrs, cell({ phase: 'stopped' }).why], [launch, 'ready to start · GPU 1\nStart server'], 'no plan: its own Start, where it would go');
   const standing = cell({ phase: 'stopped', launch: '', playWhy: 'Not stopped' });
-  assert.deepEqual([standing.state, standing.words, standing.live, standing.open], ['standing', 'Not stopped', false, false], 'the board gives no Start: its reason');
+  assert.deepEqual([standing.state, standing.words, standing.live], ['standing', 'Not stopped', false], 'the board gives no Start: its reason');
   assert.equal(cell({ phase: 'reserved', launch: '', playWhy: '' }).words, 'cannot start now', 'negative: no reason given is said so, not left blank');
   const odd = cell({ phase: 'moonwalking' });
   assert.deepEqual([odd.state, odd.words, odd.on, odd.lamp, odd.attrs], ['unknown', 'state unknown', false, '', stop], 'a phase nobody named: unknown, with its Stop; negative: not guessed as running');
   assert.equal(new SwitchState('power', 'runing').state, 'unknown', 'negative: a state the table does not hold is never guessed from its name');
+  // Issue #753, the owner's sheet of 27.12.2026: the same builds in a viewer's hands. The power is never theirs to press, and the hover says whose it is. What
+  // a build does is said to them as to anybody; «administrator only» stands where an administrator would be given a start.
+  const whose = 'administrator only', guest = (over) => { const f = cell({ ...over, admin: false }); return [f.state, f.words, f.lamp, f.on, f.why.split('\n').at(-1)]; };
+  assert.deepEqual([{ phase: 'stopped' }, { phase: 'stopped', planned: true, canStart: true }, { phase: 'running' }, { phase: 'broken' }, { phase: 'error' },
+                    { phase: 'loading', load: { pct: 44, left: '' } }, { phase: 'stopping' }, { phase: 'running', stopping: true }, { phase: 'error', retry: owed }, { phase: 'moonwalking' }].map(guest),
+    [['admin', whose, '', false, whose], ['admin', whose, '', false, whose], ['running', 'running', 'on', true, whose], ['broken', 'not answering', 'trouble', true, whose],
+     ['failed', 'failed to start', 'trouble', false, whose], ['starting', 'starting… 44%', 'moving', true, whose], ['stopping', 'stopping…', 'moving', false, 'stopping…'],
+     ['stopping', 'stopping…', 'moving', false, 'stopping…'], ['retry', 'restarting… · try\u00a02', 'moving', false, whose], ['unknown', 'state unknown', '', false, whose]],
+    'a viewer: what the build does, and whose the press is');
+  // What keeps everybody from a start has the first word: a file, a code not trusted, a line of its own, no room, the board's reason. The role is no reason there.
+  assert.deepEqual([{ lacks }, { code }, { line: 'its line is gone' }, { planned: true, canStart: false }, { launch: '', playWhy: 'Not stopped' }, { phase: 'reserved', launch: '', playWhy: '' }, { phase: 'error', lacks }, { phase: 'error', launch: '' }]
+    .map((over) => guest({ phase: 'stopped', ...over })),
+    [['standing', lacks, '', false, lacks], ['standing', code, '', false, code], ['standing', 'its line is gone', '', false, 'its line is gone'], ['room', 'does not fit there', '', false, 'does not fit there'],
+     ['standing', 'Not stopped', '', false, 'Not stopped'], ['standing', 'cannot start now', '', false, 'cannot start now'], ['failed', lacks, 'trouble', false, lacks], ['failed', 'failed to start', 'trouble', false, 'failed to start']],
+    'negative: where nobody is given a start, a viewer reads why, and not whose it would be');
+  assert.equal(cell({ phase: 'running', stop: '', admin: false }).why, 'running', 'negative: a build the board gives no Stop is nobody\'s to stop');
+  for (const phase of ['stopped', 'running', 'broken', 'error', 'loading', 'stopping', 'reserved', 'moonwalking']) for (const planned of [false, true]) for (const retry of [null, owed]) for (const admin of [false, undefined]) {
+    const s = SwitchState.powerOfCell({ phase, planned, canStart: planned, retry, stop, launch, planStart, ...(admin === undefined ? {} : { admin }) });
+    assert.deepEqual([s.live, s.attrs, s.starts, s.stops], [false, '', false, false], `${phase}: no press at all, of a start or of a stop; who looks not said is a viewer`);
+  }
+  assert.equal(SwitchState.powerOfCell({ phase: 'stopped', launch }).short, SwitchState.powerOfCell({ phase: 'stopped', launch, admin: true }).short, 'what a build does, in a word, is the same whoever looks: it stands');
   // The labels never change, whatever the state: "Locked", "Start" and "Stop" are no labels any more.
   const labels = new Set([...Object.keys(SwitchState.LOOKS).map((s) => new SwitchState('fix', s).label)]);
   assert.deepEqual([...labels], ['Lock assembly']);
   assert.deepEqual([...new Set(Object.keys(SwitchState.LOOKS).map((s) => new SwitchState('power', s).label))], ['Power']);
-  // The stripes are the power's, and only while it may be pressed.
-  assert.equal(face(SwitchState.lockOfDraft({ whole: true })).armed, false, 'negative: the lock never wears the stripes');
-  for (const s of Object.keys(SwitchState.LOOKS)) {
-    assert.equal(new SwitchState('power', s).armed, false, `negative: ${s} with nothing to press is not striped`);
-    assert.equal(new SwitchState('power', s, { attrs: 'x' }).armed, true);
-  }
   // Every state's words are the switch's own, in English and in every language (scripts/test_js_launch_path.py measures them in the path).
   for (const [s, look] of Object.entries(SwitchState.LOOKS)) assert.ok(en[look.words], `${s}: its words ${look.words} are in the dictionary`);
 }
@@ -221,17 +235,17 @@ const inspection={id:'c42',server:{cellId:'c42',phase:'running'},cell:cellFacts}
 const sw=(html,kind)=>html.split(`data-t-id="c42:${kind}"`)[0].split('<div class="launch-safety-switch').pop();
 let html=safetyOf(b,{inspection});
 assert.ok(html.includes('data-node-cell-stop="demo" data-cell-id="c42"'));
-assert.ok(sw(html,'power').startsWith(' is-power is-on is-open is-live is-armed is-active"'),'running: lever at I, cover up, live, striped, green');
-assert.ok(sw(html,'fix').startsWith(' is-fix is-on is-active"'),'its lock: locked and green, its cover shut while it runs');
+assert.ok(sw(html,'power').startsWith(' is-power is-on is-live is-good"'),'running: on, it may be pressed, its words are good');
+assert.ok(sw(html,'fix').startsWith(' is-fix is-on"'),'its lock: on, and not to be pressed while it runs; its words are never coloured (#753)');
 cellFacts.motion='stop';html=safetyOf(b,{inspection});
-assert.ok(sw(html,'power').startsWith(' is-power is-open is-moving"'),'stop asked, the topology still says running: at O, amber, not live — no flip back');
+assert.ok(sw(html,'power').startsWith(' is-power is-moving"'),'stop asked, the topology still says running: off, on its way, not live — no flip back');
 assert.ok(!html.includes('data-node-cell-stop'),'negative: nothing to press while it stops');
 assert.ok(html.includes('>stopping…</span>'));
 cellFacts.motion='';
 inspection.server.phase='stopped';html=safetyOf(b,{inspection});
 assert.ok(html.includes('data-node-cell-launch="demo" data-cell-id="c42"'));
-assert.ok(sw(html,'power').startsWith(' is-power is-open is-live is-armed"'),'stopped: ready, striped; negative: no green lamp');
-assert.ok(sw(html,'fix').startsWith(' is-fix is-on is-open is-live is-active"'),'its lock may be released now');
+assert.ok(sw(html,'power').startsWith(' is-power is-live is-good"'),'stopped: off, a press starts it, its words are good');
+assert.ok(sw(html,'fix').startsWith(' is-fix is-on is-live"'),'its lock may be released now');
 b.inspected='c42';const kept={...b.picked};b.edits.marker=17;
 assert.ok(!b.clicked({target:{closest:selector=>selector==='[data-build-return]'?{}:null}}));
 assert.equal(b.inspected,'c42');assert.deepEqual(b.picked,kept);assert.equal(b.edits.marker,17);
@@ -239,7 +253,7 @@ const insHtml=b.html(line,'demo',{...options,inspection});
 assert.ok(!insHtml.includes('machine-build-back')&&!insHtml.includes('data-build-return')); // issue #21: no "Back to assembly" button; the cell row toggles back to the assembly.
 b.inspected='';
 inspection.server.phase='starting';cellFacts.stop='';html=safetyOf(b,{inspection});
-assert.ok(sw(html,'power').startsWith(' is-power is-on is-open is-moving"'),'starting: at I, amber; negative: not green, not live without a Stop');
+assert.ok(sw(html,'power').startsWith(' is-power is-on is-moving"'),'starting: on, on its way; negative: not good yet, not live without a Stop');
 assert.ok(html.includes('aria-busy="true"'));
 inspection.server.phase='loading';inspection.server.readBytes=2*2**30;inspection.server.modelBytes=4*2**30;inspection.server.readBytesPerSec=2**30;
 assert.equal(b.switches({inspection}).power.words,'starting… 50% · ~5 s left','the load the scout measures, in the card\'s own words (ModelLoad, ModelCopy.left)');
@@ -255,10 +269,10 @@ assert.equal(b.switches({inspection}).power.words,'starting… 50% · ~5 s left'
   const insp={id:'c42',name:'Model',line:rline,server,cell:{}};
   const ropts={runners:{rows:[{id:'llama-server',labelKey:'runnerLlama'}],gate:()=>({ok:true})}};
   const choice=new MachineModelsChoice();choice.picked='Other';r.models=choice;
-  // The stopped cell's lock: cover open, toggle live, and the hover invites release — not "go to Settings".
+  // The stopped cell's lock: the toggle live, and the hover invites release — not "go to Settings".
   r.html(rline,'demo',{...ropts,inspection:insp});r.inspected='c42';
   let h=safetyOf(r,{inspection:insp});
-  assert.ok(h.includes('is-fix is-on is-open is-live is-active'));
+  assert.ok(h.includes('is-fix is-on is-live'));
   assert.ok(fixBtn(h).includes('data-build-fix')&&!fixBtn(h).includes('disabled'));
   assert.ok(fixBtn(h).includes('Release the assembly to edit it')&&!fixBtn(h).includes('Settings'));
   assert.ok(r.releasable(insp));
@@ -287,7 +301,7 @@ assert.equal(b.switches({inspection}).power.words,'starting… 50% · ~5 s left'
   server.phase='running';
   r.html(rline,'demo',{...ropts,inspection:insp});r.inspected='c42';
   h=safetyOf(r,{inspection:insp});
-  assert.ok(h.includes('class="launch-safety-switch is-fix is-on is-active"'));
+  assert.ok(h.includes('class="launch-safety-switch is-fix is-on"'));
   assert.ok(fixBtn(h).includes('disabled')&&!fixBtn(h).includes('data-build-fix'));
   assert.ok(fixBtn(h).includes('Settings'));
   assert.equal(r.releasable(insp),false);assert.equal(r.fix(),false);assert.equal(r.inspected,'c42');
@@ -303,25 +317,39 @@ assert.equal(b.switches({inspection}).power.words,'starting… 50% · ~5 s left'
   const ready = drawn(SwitchState.powerOfDraft({ admin: true, fixed: true, planned: true, canStart: true, start: 'data-danger', where: 'GPU 1' }));
   assert.ok(ready.includes(' data-danger ') && !ready.includes(' disabled'), 'a state that may be pressed carries its action');
   assert.ok(ready.includes('<span class="launch-safety-label">Power</span>') && ready.includes('data-t="launch-safety-state" data-t-id="k:power">ready to start · GPU 1</span>'),
-    'the constant label over the case, the line under it');
-  assert.ok(ready.includes('<span class="launch-safety-positions" aria-hidden="true"><span>I</span><span>O</span></span>'), 'the marks I and O, both drawn; which one is lit is the stylesheet\'s, by is-on');
-  assert.ok(ready.includes('<span>⟦power⟧</span>') && ready.includes('data-t-state="ready"'));
+    'the constant label, the line under it');
   const shut = drawn(SwitchState.powerOfDraft({ admin: true, fixed: true, planned: false, start: 'data-danger' }));
   assert.ok(!shut.includes('data-danger') && shut.includes(' disabled'), 'negative: a state that may not be pressed carries no action');
-  assert.ok(shut.includes('<span>⟦locked⟧</span>'), 'a cover that may not be lifted wears a lock');
+  // The tile (issue #753, the owner on 2026-12-27): the press itself with one plate in it, for every state of both switches. Negative: none of what stood in the
+  // switch of 2026-11-14 — no mark I or O, no cover with its lock, no lamp, no case around the press.
+  for (const s of Object.keys(SwitchState.LOOKS)) for (const kind of ['fix', 'power']) for (const attrs of ['', 'data-x']) {
+    const html = drawn(new SwitchState(kind, s, { attrs })), tile = html.match(/<button [^>]*>([\s\S]*?)<\/button>/);
+    assert.deepEqual([tile?.[1], html.indexOf('<button ') === html.indexOf('>') + 1, /⟦|launch-safety-(?:case|cover|led|positions|lever)/.test(html)],
+      ['<span class="launch-safety-plate" aria-hidden="true"></span>', true, false], `${kind} ${s}: the first thing of the switch is its press, and all it holds is the plate`);
+  }
   assert.equal((shut.match(/title="put the assembly on a lane"/g) || []).length, 2, 'the reason is the hover of the switch and of the toggle a pointer rests on (issue #87: it was empty)');
   assert.ok(shut.includes('aria-label="Power: put the assembly on a lane"'));
   // Issue #676. A model on its way out: the press that stopped it does nothing for a moment and starts it the next one. A disabled button throws the keyboard to
   // the page; this one says it is shut and keeps it. One that is on its way in may be stopped: it is a press.
-  const [leaves, comes] = [{ phase: 'running', stopping: true, stop: 'data-danger' }, { phase: 'loading', stop: 'data-danger' }].map((cell) => drawn(SwitchState.powerOfCell(cell)));
+  const [leaves, comes] = [{ phase: 'running', stopping: true, stop: 'data-danger' }, { phase: 'loading', stop: 'data-danger' }].map((cell) => drawn(SwitchState.powerOfCell({ admin: true, ...cell })));
   assert.deepEqual([leaves, comes, shut].map((h) => [h.includes(' aria-disabled="true"'), / disabled[ >]/.test(h), h.includes('data-danger'), h.includes('aria-busy="true"')]),
     [[true, false, false, true], [false, false, true, true], [false, true, false, false]], 'on its way and not to be pressed: shut in words, with no action, and able to hold the keyboard');
-  assert.ok(drawn(SwitchState.lockOfDraft({ whole: true })).includes('<span>⟦fixed⟧</span>'));
-  assert.deepEqual(LaunchSafety.classesOf(SwitchState.powerOfCell({ phase: 'running', stop: 'x' })), ['is-on', 'is-open', 'is-live', 'is-armed', 'is-active']);
-  assert.deepEqual(LaunchSafety.classesOf(SwitchState.powerOfCell({ phase: 'running', stopping: true })), ['is-open', 'is-moving']);
-  assert.deepEqual(LaunchSafety.classesOf(SwitchState.powerOfCell({ phase: 'broken' })), ['is-on', 'is-open', 'is-trouble']);
+  // What each state is drawn by, whole: where the plate stands, whether a press is allowed (`x`), and the one colour of its words. Only «ready» and «running» are good
+  // (#753, the owner's picture); a state not known is not, though a press is offered over it, and no word of the lock is coloured.
+  const look = Object.fromEntries(Object.keys(SwitchState.LOOKS).map((s) => [s, LaunchSafety.classesOf(new SwitchState(['missing', 'lockable', 'locked'].includes(s) ? 'fix' : 'power', s)).join(' ')]));
+  assert.deepEqual(look, { missing: '', lockable: '', locked: 'is-on', lockFirst: '', place: '', trust: '', admin: '', room: '', ready: 'is-good', failed: 'is-trouble', retry: 'is-moving',
+    starting: 'is-on is-moving', running: 'is-on is-good', broken: 'is-on is-trouble', stopping: 'is-moving', standing: '', unknown: '' });
+  assert.deepEqual(LaunchSafety.classesOf(SwitchState.powerOfCell({ admin: true, phase: 'running', stop: 'x' })), ['is-on', 'is-live', 'is-good']);
+  assert.deepEqual(LaunchSafety.classesOf(SwitchState.powerOfCell({ admin: true, phase: 'moonwalking', stop: 'x' })), ['is-live']);
   for (const s of Object.keys(SwitchState.LOOKS)) for (const kind of ['fix', 'power']) for (const attrs of ['', 'x'])
     for (const name of LaunchSafety.classesOf(new SwitchState(kind, s, { attrs }))) assert.ok(LaunchSafety.CLASSES.includes(name), `${name} is one the carry knows`);
+  // No word sends a hand to a cover that is not there (#753): three hints told to lift it, and each has the switch by its name.
+  const lift = { en: /\bcover/i, ru: /крышк|кожух/i, de: /Abdeckung/i, es: /\btapa\b/i, zh: /护盖|盖子/, ar: /غطاء/ };
+  for (const [lang, cover] of Object.entries(lift)) {
+    const words = Object.entries((await import(`../static/js/i18n/${lang}.js`)).default).filter(([, said]) => typeof said === 'string' && said.includes('{power}'));
+    assert.ok(words.length > 2, `${lang}: the hints that name the power switch are read`);
+    assert.deepEqual(words.filter(([, said]) => cover.test(said)).map(([key]) => key), [], `${lang}: no hint speaks of the cover`);
+  }
   assert.equal(LaunchSafety.toggleOf('c"1', 'power'), '[data-t="launch-safety-toggle"][data-t-id="c\\"1:power"]', 'the selector a hand presses the toggle by, quoted');
 }
 // A changed placement during confirmation cannot launch the old configuration under the new plan.
@@ -345,31 +373,50 @@ const mkSwitch=(key,states)=>{const set=new Set(states);const held=[];return{
 const rootOf=(...els)=>({querySelectorAll:(sel)=>sel==='.launch-safety-switch'?els:[]});
 const motionDoc={defaultView:{matchMedia:()=>({matches:false})}};
 const stillDoc={defaultView:{matchMedia:()=>({matches:true})}};
-assert.deepEqual(LaunchSafetyMotion.STATES,['is-on','is-open','is-live','is-armed','is-active','is-moving','is-trouble']);
+assert.deepEqual(LaunchSafetyMotion.STATES,['is-on','is-live','is-good','is-moving','is-trouble']);
 {
   const m=new LaunchSafetyMotion();
-  let one=mkSwitch('new:power',['is-open']);
+  let one=mkSwitch('new:power',['is-live']);
   m.settle(rootOf(one),motionDoc);
   assert.deepEqual(one.held,[],'first sight of a key only remembers: nothing is carried');
-  assert.deepEqual(one.final(),['is-open']);assert.deepEqual(m.last.get('new:power'),['is-open']);
-  one=mkSwitch('new:power',['is-open','is-on','is-moving']);
+  assert.deepEqual(one.final(),['is-live']);assert.deepEqual(m.last.get('new:power'),['is-live']);
+  one=mkSwitch('new:power',['is-live','is-on','is-moving']);
   m.settle(rootOf(one),motionDoc);
-  assert.deepEqual(one.held,[['is-open','is-still']],'the old state takes hold with transitions still');
-  assert.deepEqual(one.final(),['is-moving','is-on','is-open'],'the switch is released into the new state, is-still gone');
-  const same=mkSwitch('new:power',['is-open','is-on','is-moving']);
+  assert.deepEqual(one.held,[['is-live','is-still']],'the old state takes hold with transitions still');
+  assert.deepEqual(one.final(),['is-live','is-moving','is-on'],'the switch is released into the new state, is-still gone');
+  const same=mkSwitch('new:power',['is-live','is-on','is-moving']);
   m.settle(rootOf(same),motionDoc);
   assert.deepEqual(same.held,[],'an unchanged state is not carried');
   const reduced=mkSwitch('new:power',[]);
   m.settle(rootOf(reduced),stillDoc);
   assert.deepEqual(reduced.held,[],'prefers-reduced-motion carries nothing');
   assert.deepEqual(reduced.final(),[]);
-  const other=mkSwitch('c42:power',['is-on','is-active']);
+  const other=mkSwitch('c42:power',['is-on','is-good']);
   m.settle(rootOf(other),motionDoc);
   assert.deepEqual(other.held,[],'a different key (another cell) is a first sight, not a carry');
-  assert.deepEqual(other.final(),['is-active','is-on']);
+  assert.deepEqual(other.final(),['is-good','is-on']);
   assert.deepEqual(m.last.get('new:power'),[],'the reduced drawing still remembered the new state');
 }
-console.log('launch safety OK: switch states by value (labels, lines, lamp, cover, no flip back), fixed snapshots, placement/role gates, release, real cell state, drawing, confirmations, motion carry');
+// The path is written anew while a start says how far it has come, and what blinks on it goes on with its beat (issue #753): begun again with each
+// drawing, the plate jumped from its dim to its bright.
+{
+  const m=new LaunchSafetyMotion(),doc={...motionDoc,timeline:{currentTime:1000}};
+  const blink=()=>({animationName:'launch-led-blink',startTime:null}),slide={transitionProperty:'bottom',startTime:null};
+  const drawn=(...moving)=>({querySelectorAll:()=>[],getAnimations:(o)=>(o?.subtree?moving:[])});
+  const plate=blink(),lamp=blink();
+  m.settle(drawn(plate,slide,lamp),doc);
+  assert.deepEqual([plate.startTime,lamp.startTime,slide.startTime],[1000,1000,null],'the first drawing lights the plate and the lamp of the path at once, and touches no slide');
+  doc.timeline.currentTime=1730;
+  const again=[blink(),blink()];
+  m.settle(drawn(...again),doc);
+  assert.deepEqual(again.map((one)=>one.startTime),[1000,1000],'written anew in the middle of a blink, both go on from where they were');
+  m.settle(drawn(),doc);
+  doc.timeline.currentTime=5200;
+  const next=blink();
+  m.settle(drawn(next),doc);
+  assert.equal(next.startTime,5200,'negative: once nothing blinks the beat is over, and the next start begins at its brightest');
+}
+console.log('launch safety OK: switch states by value (labels, lines, no flip back), fixed snapshots, placement/role gates, release, real cell state, drawing, confirmations, motion carry');
 '''
 
 

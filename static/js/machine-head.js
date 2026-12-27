@@ -2466,8 +2466,8 @@ export class MachinePanes {
     const open = root.querySelector?.(MachineDrawer.OPEN);
     root.innerHTML = html;
     placed();
-    // The launch switches were written fresh with the page: carry each from the state it was in, so a cover/lever/ready
-    // change made by the press that redrew runs its transition instead of jumping (issue #4).
+    // The launch switches were written fresh with the page: carry each from the state it was in, so its plate slides after the press that redrew
+    // instead of jumping (issue #4).
     LAUNCH_SAFETY_MOTION.settle(root, root?.ownerDocument);
     MachinePanes.write(root, tops);
     MachinePanes.writeStrips(root, lefts);

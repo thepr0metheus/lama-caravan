@@ -2794,6 +2794,10 @@ BREAKAGES = {
         ([], "static/js/room-scroll.js", "if (opened && this.whole && !this.left) this.before(", "if (opened && this.whole) this.before("),
         ([], "static/js/room-scroll.js", "    if (!resized && Math.abs((Number(this.page()?.scrollTop) || 0) - this.at) < 1) return;\n", ""),
         ([], "static/js/room-scroll.js", "    this.left = false;\n    this.scroll();", "    this.scroll();"),
+        # The path the live patch wrote is given to the motion of its switches: the plate slides from where it stood, the blink goes on (#753).
+        ([], "static/js/machine-models.js", "        LAUNCH_SAFETY_MOTION.settle(written, doc);\n", ""),
+        # The power of a saved assembly is an administrator's to press, by the word the launch being built asks at every drawing (#753).
+        ([], "static/js/machine-build.js", "powerOfCell({ admin: !!this.panel.deps.admin?.(), ", "powerOfCell({ admin: true, "),
     ],
     "test_js_machine_head": [
         ([], "static/js/machine-head.js", '[data-machine-pick="${back}"]`)?.focus?.({ preventScroll: true });', '[data-machine-pick="${back}"]`)?.focus?.();'),
@@ -2824,9 +2828,16 @@ BREAKAGES = {
         ([], "static/js/launch-path.js", "    if (el?.matches?.(LaunchKeys.TOGGLE)) return { toggle: el.dataset.tId };\n", ""),
         ([], "static/js/launch-path.js", "el.dataset.tId === held.toggle && !el.disabled", "el.dataset.tId === held.toggle"),
         ([], "static/js/launch-path.js", " && !held?.step && !held?.toggle) return;", " && !held?.step) return;"),
+        # A stopped assembly in a viewer's hands stands, as it does in an administrator's: «Ready» is for a plan that lays it (#753).
+        ([], "static/js/launch-path-state.js", '["ready", "admin"].includes(power?.state)', 'power?.state === "ready"'),
     ],
     "test_js_launch_safety": [
         ([], "static/js/launch-safety.js", "state.lamp === \"moving\" ? 'aria-disabled=\"true\"' : \"disabled\"", '"disabled"'),
+        # The tile the owner took on 2026-12-27 (#753): green is «ready to start» and «running» alone, and what blinks on the path goes on over a drawing.
+        ([], "static/js/launch-safety.js", 'state.state === "ready"', '["ready", "unknown"].includes(state.state)'),
+        ([], "static/js/launch-safety.js", "    this.keepBeat(root, doc);\n", ""),
+        # No press of a saved assembly is a viewer's, and the hover says whose it is.
+        ([], "static/js/launch-switch-state.js", '(admin ? { attrs, action, stops } : { reason: attrs && t("launchSafetyReadOnly") })', "({ attrs, action, stops })"),
     ],
     # By a row of the models' list.
     "test_js_machine_models": [
@@ -2834,6 +2845,8 @@ BREAKAGES = {
     ],
     "test_js_main": [
         ([], "static/js/main.js", "opened: () => MACHINE_BUILD.bringPath() });", "});"),
+        # A machine's page drawn before the caravan said who looks is drawn again with the answer (#753).
+        ([], "static/js/main.js", "    else if (pressHeld()) applyTopologyUpdate(); else patchMachinePage();\n", ""),
     ],
     # A build with no memory limit of its own: its tile's hover does not say it runs under one (issue #676).
     "test_js_cell_memory": [

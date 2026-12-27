@@ -78,6 +78,7 @@ const saved = ({ number = "E33", runnerId = "basalt", runner = "Basalt", ownLine
   Object.assign(ModelFitsReading.PAGE, { fits: marksState === "read" ? { "Zeta-GGUF": marks } : null, state: marksState });
   const b = new MachineBuild();   // on the build's model already, as opening the build leaves it (MachineBuild `inspect`)
   Object.assign(b, { host: "box", model: LINE.name, inspected: "c1", engineCatalog: catalog, warnings: {}, read, admin: () => admin });
+  b.panel.deps.admin = b.admin;
   if (busy || planned) b.plan = { on: !!planned, cellId: "c1", busy };
   b.nodes.set("c1", "engine");
   const cell = { runner, runnerId, motion, stop: stop ? 'data-node-cell-stop="box" data-cell-id="c1"' : "", stopTitle: "Остановить сервер", launch: launch ? 'data-node-cell-launch="box" data-cell-id="c1"' : "",
@@ -165,8 +166,9 @@ const SCENES = {
   startMade: () => saved({ phase: "stopped", stop: false, launch: true, busy: true }),
   noStop: () => saved({ stop: false }),
   unknownNoStop: () => saved({ phase: "cooking", stop: false }),
-  viewer: () => saved({ stop: false, admin: false }),
-  viewerStopped: () => saved({ phase: "stopped", stop: false, admin: false }),
+  // The board gives its Stop and its Start whoever looks: the path's power is the one that does not (#753).
+  viewer: () => saved({ admin: false }),
+  viewerStopped: () => saved({ phase: "stopped", stop: false, launch: true, admin: false }),
   // Its model runs inside an engine next to it, which keeps its settings (#772): the page has no step to change them in.
   insideFailed: () => saved({ ...INSIDE, phase: "error", stop: false, launch: true }),
   insideReserved: () => saved({ ...INSIDE, phase: "reserved", stop: false }),

@@ -209,6 +209,7 @@ const kept = async ({ rows = MINE, hub = { [REPO]: THERE }, file = Q4, failures 
   const cells = new Map([["c1", cell]]), line = new MachineModels({ map: { node, cells }, rows, engineRows: ENGINES }).lines().find((one) => one.name === NAME);
   const b = new MachineBuild();
   Object.assign(b, { host: "box", model: NAME, inspected: "c1", engineCatalog: ENGINES, warnings: {}, read: "read", admin: () => admin });
+  b.panel.deps.admin = b.admin;
   if (busy || planned) b.plan = { on: !!planned, cellId: "c1", busy };
   b.nodes.set("c1", "quant");
   b.quantRow.ask = async (url) => {
@@ -230,7 +231,7 @@ const SAVED = {
   // Each state of a build, as the board tells it (test_js_engine_step.py has the same).
   starting: { phase: "loading" }, stopping: { motion: "stop" }, stopped: STILL, broken: { phase: "broken" }, retry: { phase: "error", retry: 2 }, failed: { phase: "error", stop: false, launch: true },
   unknown: { phase: "cooking" }, reserved: { phase: "reserved", stop: false }, failedPlanned: { phase: "error", stop: false, launch: true, planned: { fits: true } }, startMade: { ...STILL, busy: true },
-  noStop: { stop: false }, unknownNoStop: { phase: "cooking", stop: false }, viewer: { stop: false, admin: false }, viewerStopped: { phase: "stopped", stop: false, admin: false },
+  noStop: { stop: false }, unknownNoStop: { phase: "cooking", stop: false }, viewer: { admin: false }, viewerStopped: { ...STILL, admin: false },
   insideFailed: { runnerId: "ollama", phase: "error", stop: false, launch: true }, insideReserved: { runnerId: "ollama", phase: "reserved", stop: false }, insideRunning: { runnerId: "ollama" },
   // Its file: as the machine mounts the library; the second of two of one quant's name; gone; gone while Hugging Face is asked, or was not reached; nowhere; a copy of the machine's own.
   mounted: { file: `/mnt/library/${Q4}` },

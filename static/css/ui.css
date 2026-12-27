@@ -24,8 +24,6 @@
   --ui-act: var(--accent);
   --ui-act-strong: var(--accent-strong);
   /* The launch builder's three categories, distinct from a bright red manual block. */
-  --ui-safety-red: #b7434e;
-  --ui-safety-white: #f2f1ed;
   --ui-build-engine: #527fb5;
   --ui-build-quant: #b99c35;
   --ui-build-params: #5e9c70;
@@ -83,6 +81,7 @@
   --ui-s3: 12px;
   --ui-s4: 16px;
   --ui-s5: 24px;
+  --ui-r0: 4px; /* a part inside a control: the plate of a switch */
   --ui-r1: 7px;
   --ui-r2: 9px;
   --ui-r3: 12px;

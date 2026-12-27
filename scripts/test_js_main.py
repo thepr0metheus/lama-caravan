@@ -611,6 +611,15 @@ PINS = [
     ("board_user_chip_only_when_signed_in", '', 'await (async () => { await bootBoard(); const off = E("userChip").hidden; reset(); globalThis.__fetchReply["/api/auth/me"] = { enabled: true, authenticated: true, user: "admin", role: "viewer" }; await bootBoard(); return [off, E("userChip").hidden, E("userChipName").textContent, docListeners.click.filter((l) => l.capture).length]; })()',
      '[true,false,"admin · viewer",4]', "Чип скрыт без входа и показывает имя с ролью после входа. Четыре меню закрываются в capture-фазе до остановки клика "
      "другой кнопкой в шапке. Это меню аккаунта, языка, машин и карт железа."),
+    # Issue #753: a page drawn before /api/auth/me answered is a viewer's, and the switches of its path are an administrator's to press.
+    ("board_who_looks_comes_after_the_page", '', 'await (async () => { const run = async (me, held = false) => { reset(); st.ui.accountRole = ""; const seen = [];'
+     ' for (const name of ["patchMachinePage", "applyTopologyUpdate", "renderTopology"]) globalThis.__stubReturns["topology-render." + name] = () => { seen.push([name, st.ui.accountRole]); };'
+     ' globalThis.__stubReturns["topology-render.pressHeld"] = () => held; globalThis.__fetchReply["/api/auth/me"] = me; await bootBoard(); return seen; };'
+     ' const signed = (role) => ({ enabled: true, authenticated: true, user: "u", role });'
+     ' return [await run(signed("admin")), await run({ enabled: false }), await run(signed("viewer")), await run({ enabled: true, authenticated: false }), await run(signed("admin"), true), await run({ __status: 502 })]; })()',
+     '[[["patchMachinePage","admin"]],[["patchMachinePage","admin"]],[["patchMachinePage","viewer"]],[["patchMachinePage",""]],[["applyTopologyUpdate","admin"]],[]]',
+     "#753: ответ «кто вошёл» пришёл — страница машины рисуется по нему сразу, не дожидаясь следующего чтения: «Питание» администратора не говорит «только администратор»; кнопку мыши держат — страница ждёт, "
+     "как при ответе групп (#764): нажатое не подменяется под рукой; negative: контроллер на вопрос не ответил — рисовать заново нечего"),
     ("board_header_buttons", '', 'await (async () => { await bootBoard(); fire("systemInfoBtn", "click"); fire("usageStatsBtn", "click"); await settle(); return [globalThis.location.href, names().filter((x) => x === "openUsageStatsModal"), ["gemmaTextBoostBtn", "gemmaVisionBtn", "textOnlyBtn", "revertBtn"].filter((id) => Object.keys(E(id).listeners).length)]; })()',
      '["/system",["openUsageStatsModal"],[]]',
      "кнопки заголовка: System — переход, статистика; negative: кнопки классической формы (gemma text/vision, «без mmproj», откат) ничем не связаны — форма ушла с ячейками контроллера (шаг 6.9)"),

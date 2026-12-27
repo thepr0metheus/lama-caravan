@@ -50,7 +50,7 @@ import { RoomScroll } from "./room-scroll.js";
 import { mountScoutAdd } from "./scout-add.js";
 import { machinePageView, openIncidentsModal } from "./topology-nodes.js";
 import { state, topology, ui } from "./state.js";
-import { activeView, flushPendingTopologyRender, machinePageNode, patchMachinePage, refreshTopology, renderAll, renderTopology, setActiveView } from "./topology-render.js";
+import { activeView, applyTopologyUpdate, flushPendingTopologyRender, machinePageNode, patchMachinePage, pressHeld, refreshTopology, renderAll, renderTopology, setActiveView } from "./topology-render.js";
 import { openUsageStatsModal, refreshUsageOnReturn } from "./usage-stats.js";
 import { $, api, bindTooltips, markPageState, toast, fillVersionChipFromHealth } from "./utils.js";
 
@@ -99,6 +99,8 @@ function bindUserChip() {
     MACHINE_BUILD.preferences.attach(!me.enabled ? "local-owner" : me.authenticated ? me.user : null);
     const launchHost = globalThis.location ? new URL(globalThis.location.href).searchParams.get("host") : null;
     if (launchHost && MACHINE_BUILD.resume(MACHINE_MODELS, launchHost)) renderTopology();
+    // The page may be drawn already, as a viewer's: the switches of its path are an administrator's to press (issue #753). Under a press it waits (issue #764).
+    else if (pressHeld()) applyTopologyUpdate(); else patchMachinePage();
     MACHINE_BUILD.panel.paint();
     if (!me.enabled || !me.authenticated) return;
     $("userChipName").textContent = me.user + (me.role === "viewer" ? t("userViewerSuffix") : "");

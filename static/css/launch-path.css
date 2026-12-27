@@ -29,9 +29,10 @@
    Engine node's is what it holds. */
 .machine-build.is-path.is-cell:has(.launch-stage[data-t-id="place"]) { --stage-height: 440px; }
 /* The Power node, the last of the path and the one a saved assembly opens on, stands beside the whole path: nothing of the path is scrolled away in
-   a window of 1120 × 713 (issue #676, the owner's requirement 2). 436 px is what the path takes where it takes the most — 366 px while the assembly
-   runs, 419 just after it stopped, 435 with the longest name of a model whose own code nobody trusts —, alike in the six languages; measured in
-   headless Chrome. A window 900 px high leaves the block 438, so there nothing changes. */
+   a window of 1120 × 713 (issue #676, the owner's requirement 2). The path takes 423 px where it takes the most, with the longest name of a model whose own
+   code nobody trusts, 407 just after the assembly stopped and 354 while it runs, alike in the six languages; measured in headless Chrome. The floor was
+   measured when each switch was 6 px taller (issue #753): what is over went to the conversation at the right. A window 900 px high leaves the block 438, so
+   there nothing changes. */
 .machine-build.is-path:has(.launch-stage[data-t-id="power"]) { --stage-height: 436px; }
 
 /* The path. Its nodes stand on a rail (the line at their start) with a dot of each one's colour on it: hollow until it is done. The state line
@@ -52,7 +53,8 @@
 .launch-path-phase.is-assembled > b, .launch-path-phase.is-locked > b, .launch-path-phase.is-ready > b { color: var(--ui-act-strong); }
 .launch-path-phase.is-nofit > b { color: var(--ui-bad); }
 .launch-path-phase.is-starting > b { color: var(--ui-busy); }
-/* The lamp speaks the switches' language (launch-safety.css): grey, green, amber and blinking, red. */
+/* The lamp: grey, green, amber and blinking, red. The plate of a switch on its way blinks with it (launch-safety.css). */
+@keyframes launch-led-blink { 50% { opacity: .3; } }
 .launch-path-lamp { width: 10px; height: 10px; border-radius: 50%; background: var(--ui-line-strong); }
 .launch-path-lamp.is-on { background: var(--ui-good); box-shadow: 0 0 7px var(--ui-good); }
 .launch-path-lamp.is-moving { background: var(--ui-busy); box-shadow: 0 0 7px var(--ui-busy); animation: launch-led-blink 1s ease-in-out infinite; }
@@ -97,18 +99,18 @@
 .launch-path-node.is-bad .launch-path-mark { color: var(--ui-bad); }
 
 /* A switch on the rail: a square of its colour on the line, the switch (launch-safety.css). The power's words and the ▸ after them are the press
-   that shows its step (issue #676), as tall as the switch's case beside it, and lit under the pointer as a step is; the toggle is no part of it. */
+   that shows its step (issue #676), as tall as the switch's tile beside it, and lit under the pointer as a step is; the toggle is no part of it. */
 .launch-path-switch { --path-kind: var(--ui-build-engine); position: relative; display: flex; align-items: center; min-width: 0; padding: 2px var(--ui-s2);
   border: 1px solid transparent; border-radius: var(--ui-r1); }
 .launch-path-switch.is-power { --path-kind: var(--ui-bad); }
 .launch-path-switch.is-shown { border-color: var(--ui-act); background: color-mix(in srgb, var(--ui-act) 8%, var(--ui-surface)); }
 .launch-path-switch::before { content: ""; position: absolute; inset-inline-start: -19px; top: 50%; translate: 0 -50%; width: 10px; height: 10px; box-sizing: border-box;
   border: 2px solid var(--path-kind); border-radius: 0; background: var(--ui-well); }
-.launch-path-show { display: flex; flex: 1 1 auto; align-items: center; align-self: stretch; gap: var(--ui-s2); min-width: 0; min-height: 40px; margin: 0; padding: 0; border: 0;
+.launch-path-show { display: flex; flex: 1 1 auto; align-items: center; align-self: stretch; gap: var(--ui-s2); min-width: 0; min-height: 34px; margin: 0; padding: 0; border: 0;
   border-radius: var(--ui-r1); background: transparent; color: var(--ui-text); font: inherit; text-align: start; cursor: pointer; transition: background .16s ease; }
 .launch-path-show:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-text) 5%, transparent); }
 .launch-path-show:disabled { cursor: default; }
-.launch-path-go { flex: none; display: grid; place-items: center; width: 24px; height: 36px; box-sizing: border-box; border: 1px solid var(--ui-line); border-radius: var(--ui-r1);
+.launch-path-go { flex: none; display: grid; place-items: center; width: 24px; height: 34px; box-sizing: border-box; border: 1px solid var(--ui-line); border-radius: var(--ui-r1);
   color: var(--ui-text-dim); }
 .launch-path-show[aria-pressed="true"] > .launch-path-go { border-color: var(--ui-act); color: var(--ui-text); }
 .launch-path-show:disabled > .launch-path-go { opacity: .5; }

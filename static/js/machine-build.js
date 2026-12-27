@@ -812,13 +812,13 @@ export class MachineBuild {
       // How far its start has read its model, while its scout measures it (ModelLoad): the switch's line says it as the card's does.
       const load = ModelLoad.now(server);
       return {
-        // A stopped assembly's lock may be released into an editable draft (issue #49); a working cell keeps its cover shut.
+        // A stopped assembly's lock may be released into an editable draft (issue #49); a working cell's is shut.
         fix: SwitchState.lockOfCell({ releasable: this.releasable(inspection), busy, kept: this.row(cellRunnerId(server?.slotConfig))?.engineCell === true }),
         // The board's word of a stop or a start asked of it rides its facts (topology-nodes.js `motion`): a stop holds "stopping…" until the
-        // topology says the cell let go (remote-cells.js CellStopHold), so the switch never flips back on in between (issue #87).
-        // A model the library lacks (issue #149) offers no start, a plan's neither: the switch says why (machine-models.js `inspection`). A file
-        // that did not load last time (issue #155) refuses nothing: its start is offered, and asks once, naming the error.
-        power: SwitchState.powerOfCell({ phase: MachineMap.phase(server), stopping: cell.motion === "stop", starting: cell.motion === "start", busy,
+        // topology says the cell let go (remote-cells.js CellStopHold), so the switch never flips back on in between (issue #87). Who looks is
+        // asked at every drawing, as for the launch being built (#753). A model the library lacks (issue #149) offers no start, a plan's neither: the switch
+        // says why (machine-models.js `inspection`). A file that did not load last time (issue #155) refuses nothing: its start asks once, naming the error.
+        power: SwitchState.powerOfCell({ admin: !!this.panel.deps.admin?.(), phase: MachineMap.phase(server), stopping: cell.motion === "stop", starting: cell.motion === "start", busy,
           planned: !!this.plan?.on && this.plan.cellId === id, canStart, line: OwnLine.refusalOf(server), planStart: `data-machine-plan-start="${escapeHtml(id)}"`,
           stop: cell.stop || "", launch: cell.launch || "", stopWhy: cell.stopTitle || "", playWhy: cell.playTitle || "", where,
           load: load ? { pct: load.pct, left: ModelCopy.left(load) } : null,

@@ -45,6 +45,7 @@ EXEMPT = {
     "test_js_step_carry_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#764): Routing's rows and cards carried by a quick hand.
     "test_js_system_page_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#768): the seven rows of /system and its windows, seen and pressed.
     "test_js_run_strip_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#737): the strip of the last day, seen and pressed.
+    "test_js_launch_switches_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#753): «Lock assembly» and «Power» of a machine's page, seen and pressed.
     "test_js_clients_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#786): the clients of the main board and the window of a key, seen and pressed.
 }
 

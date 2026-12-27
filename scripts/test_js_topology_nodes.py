@@ -105,6 +105,9 @@ const cf = await import(pathToFileURL(process.env.JS_ROOT + "/card-fold.js").hre
 const { currentComputeMode } = await import(pathToFileURL(process.env.JS_ROOT + "/memory.js").href);
 const mh = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href);
 const mb = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href);
+// Who looks (#753): an administrator at a saved assembly, the presses of whose path the pins read. At a launch being built nobody is named: a viewer reads it.
+const LOOKS = () => !!mb.MACHINE_BUILD.inspected;
+mb.MACHINE_BUILD.panel.deps.admin = LOOKS;
 const mp = await import(pathToFileURL(process.env.JS_ROOT + "/machine-plan.js").href);
 // A launch on the rack is explicitly fixed; engine + quant alone remain an editable draft. A scenario names the launch's engine by its
 // runner; the launch is put on that engine's one engine ID, as the build window picks it (issue #720), read for the page until `reset`.
@@ -3819,7 +3822,7 @@ PINS = [
      "(() => { const ls = []; const doc = { addEventListener: (type, fn, capture) => ls.push({ type, fn, capture: capture === true || !!capture?.capture }), querySelector: () => null, querySelectorAll: () => [] };"
      " const click = (target) => { for (const capture of [true, false]) for (const l of ls) if (l.type === \"click\" && l.capture === capture) l.fn({ target, preventDefault() {} }); };"
      " for (const one of [mb.MACHINE_BUILD, mh.MACHINE_PICK]) one.bound = false;"
-     " try { mb.MACHINE_BUILD.bind(doc, { models: mmods.MACHINE_MODELS, redraw: () => {} }); mh.MACHINE_PICK.bind(doc, { redraw: () => {} });"
+     " try { mb.MACHINE_BUILD.bind(doc, { models: mmods.MACHINE_MODELS, redraw: () => {}, admin: LOOKS }); mh.MACHINE_PICK.bind(doc, { redraw: () => {} });"
      "   const press = (picked) => { mmods.MACHINE_MODELS.picked = picked; mb.MACHINE_BUILD.inspect(\"\"); mh.MACHINE_PICK.cellId = \"\"; m.nodesLaneHtml(\"h1\");"
      "     const id = (m.machineHeadOf(st.topology.nodes[0]).band.errorsHtml().match(/data-machine-pick=\"([^\"]*)\"/) || [])[1] || \"\";"
      "     const band = { dataset: { machinePick: id, t: \"machine-band-errors\" } }; band.closest = (sel) => (sel === \"[data-machine-pick]\" ? band : null); click(band);"
@@ -3897,7 +3900,7 @@ PINS = [
      "     (models.buildHtml().match(/data-t=\"machine-build\"(?: data-t-id=\"([^\"]*)\")? data-t-state=\"([a-z]+)\"/) || []).slice(2).concat((models.buildHtml().match(/data-t=\"machine-build\" data-t-id=\"([^\"]*)\"/) || [\"\", \"\"])[1]),"
      "     !!head.map.launch, head.map.lanes().some((lane) => lane.blocks.some((b) => b.ghostOf))]; };"
      " for (const one of [mb.MACHINE_BUILD, mh.MACHINE_PICK, mmods.MACHINE_MODELS]) one.bound = false;"
-     " try { mb.MACHINE_BUILD.bind(doc, { models: mmods.MACHINE_MODELS, redraw: () => {} }); mh.MACHINE_PICK.bind(doc, { redraw: () => {} });"
+     " try { mb.MACHINE_BUILD.bind(doc, { models: mmods.MACHINE_MODELS, redraw: () => {}, admin: LOOKS }); mh.MACHINE_PICK.bind(doc, { redraw: () => {} });"
      "   mmods.MACHINE_MODELS.bind(doc, { redraw: () => {}, read: async () => ({}), leave: () => { const shown = mb.MACHINE_BUILD.inspected; mb.MACHINE_BUILD.inspect(\"\"); mh.MACHINE_PICK.release(shown); } });"
      "   const locked = look(); click(row(\"a\")); const dropped = look();"
      "   click(pressOn(\"c22002\", \"machine-map-legend\")); const running = look(); click(row(\"w.gguf\")); const runningDropped = look();"
