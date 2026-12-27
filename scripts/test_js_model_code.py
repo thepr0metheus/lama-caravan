@@ -286,6 +286,7 @@ const { LaunchConfig } = await import("../static/js/launch-config.js");
 const { LaunchGroup } = await import("../static/js/launch-target.js");
 const { MachinePlan, MachinePlanStart } = await import("../static/js/machine-plan.js");
 const { OnDemand } = await import("../static/js/on-demand.js");
+const { PlacesAsk } = await import("../static/js/places-ask.js");
 const GIB = 2 ** 30;
 const tables = { en };
 for (const id of ["zh", "es", "de", "ru", "ar"]) tables[id] = (await import(`../static/js/i18n/${id}.js`)).default;
@@ -304,7 +305,7 @@ class Desk {
     const panel = { querySelector: () => null, querySelectorAll: () => [] };
     this.doc = { addEventListener: (type, hear) => this.heard.push([type, hear]), querySelectorAll: () => [],
                  querySelector: (selector) => (selector === "[data-machine-train]" ? panel : null) };
-    const node = { id: "box", online: true, servers: [], cpu: { ram: { totalGb: 64 } },
+    const node = this.node = { id: "box", online: true, servers: [], cpu: { ram: { totalGb: 64 } },
                    gpus: [0, 1].map((index) => ({ index, memoryTotalMiB: 24576, memoryFreeMiB: 20480 })) };
     const plan = this.plan = new MachinePlan();
     const b = this.b = new MachineBuild();
@@ -313,7 +314,11 @@ class Desk {
     const config = async (launch) => LaunchConfig.of(launch, { ...LaunchConfig.deps(), runners: () => rows, rowOf: () => undefined, defaults: () => ({}) });
     // The caravan's defaults say the trust here: they are nobody's press, and turn nothing on.
     b.bind(this.doc, { plan, config, redraw, admin: () => true, trainNode: () => node, defaults: () => ({ TRUST_REMOTE_CODE: "1" }),
-      write: (path, body) => new Promise((done) => { this.asked.push(body); this.questions.push(() => done(Desk.train(body))); }) });
+      write: (path, body) => new Promise((done) => {
+        // The step «Place» asks what each place holds (issue #753): a question of its own, not counted among the plan's.
+        if (path !== PlacesAsk.PATH) this.asked.push(body);
+        this.questions.push(() => done(path === PlacesAsk.PATH ? Desk.places(body) : Desk.train(body)));
+      }) });
     const target = new LaunchTarget({ launch: () => b.launch(), config, seen: () => null, notify: (words) => this.said.push(words),
       same: async (host, one, values) => { this.sames.push(values); return same(); }, refused: (one) => b.refusal(one),
       map: () => ({ node, launch: {}, planQuestion: () => "start it?" }) });
@@ -342,11 +347,19 @@ class Desk {
           cards: [{ card, weightsBytes: 4 * GIB, partsBytes: 0, cacheBytes: 0, totalBytes: 4 * GIB, freeMiB: 20480, shortGiB: 0 }] } } };
   }
 
+  /** The controller's word on each place: the build goes into either card whole. */
+  static places({ hostId }) {
+    const at = (place) => ({ here: false, fit: "whole", starts: true, byPeak: false, sizeMiB: 4096, takesMiB: 4096, leavesMiB: 16384, spillsMiB: null, ramMiB: null, needMiB: null,
+      shortMiB: null, percent: null, modelMiB: null, refusal: null, totalMiB: 24576, freeMiB: 20480, ...place });
+    return { ok: true, hostId, cellId: null, running: false, group: null, now: null, best: null,
+      places: [at({ place: "card", card: 0, name: "GPU" }), at({ place: "card", card: 1, name: "GPU" }), at({ place: "ram", fit: "processor", totalMiB: 65536, freeMiB: 40960 })] };
+  }
+
   /** The page drawn: the block, then what is mounted in it, as topology-render.js draws them. */
   draw() {
     const where = this.plan.on ? `GPU ${this.plan.destination}` : "";
     this.html = this.b.html(line, "box", { runners: { rows: this.rows, gate: () => ({ ok: true }) }, canStart: this.plan.on, where, on: true,
-                                           choice: where && `<div class="machine-pick" data-t-state="planned">→ ${where}</div>` });
+                                           node: this.node, taken: () => ({}), partsOf: () => null });
     this.b.mounted(this.doc);
   }
 
@@ -410,6 +423,9 @@ class Desk {
   /** The text of the piece of the drawing under hook `hook`. */
   piece(hook) { return read((this.html.match(new RegExp(`<(\\w+)[^>]*\\sdata-t="${hook}"[^>]*>[\\s\\S]*?</\\1>`)) || [""])[0]); }
 
+  /** What the step «Place» says first, with the presses beside it. */
+  get note() { return read((this.html.match(/<div class="place-note[^"]*"[^>]*data-t="machine-build-place-note"[^>]*>([\s\S]*?)<\/div>/) || [])[1] || ""); }
+
   get power() { return this.presses().find((one) => one.name.startsWith(`${say("launchSafetyPower")}: `)); }
   get trust() { const launch = this.b.launch(); return [launch.values["u-trust"] ?? null, launch.laid[AliasRoles.TRUST_MODEL_CODE]]; }
 
@@ -438,6 +454,7 @@ const warning = () => say("launchCodeRefused", { engine: "vLLM" });
 const offer = () => say("pmTrustModelCode");
 const ready = (card = 0) => `${en.launchSafetyPower}: ${en.launchPowerReady} · GPU ${card}`;
 const first = () => say("launchTrustFirst");
+const started = () => say("placeStepPlanPower", { power: en.launchSafetyPower });
 const TRUSTED = [true, "true"], UNTRUSTED = [null, null];
 const WAVE = { place: "ram", value: "8" };
 // Each case stands on its own, so a run says every claim that does not hold, not the first of them.
@@ -446,8 +463,8 @@ const cases = {
     const desk = await Desk.placed();
     eq([/[{}]/.test(warning()), times(desk.text, warning())], [false, 1], "one warning on the screen, whole, in the page's language, the engine's name off its row");
     eq(desk.named(offer(), en.pathToModels), [offer()], "the press that turns the trust on stands there once, and «Back to models» does not");
-    eq(desk.piece("machine-build-code-warning"), `${warning()} ${offer()}`, "the press is the warning's: it stands in it, after its words");
-    eq(desk.piece("machine-build-place-hint"), "", "no hint that the start is ready stands beside it");
+    eq(desk.note, `${warning()} ${offer()}`, "the press is the warning's: it stands in it, after its words");
+    pin(!desk.piece("machine-build-place-plan").includes(started()), "the foot of the plan does not say that the Power starts it");
   },
   async "the engine the warning names"() {
     const rows = registry.map((row) => (row.id === "vllm" ? { ...row, words: { ...row.words, name: { en: "Quasar" } } } : row));
@@ -482,7 +499,7 @@ const cases = {
     await desk.settled();
     eq([desk.asked.slice(asked).map((body) => body.values), desk.plan.forecast?.values, desk.power.name, desk.power.shut],
        [[{ "u-trust": true }], { "u-trust": true }, ready(), false], "the controller is asked for it again, of the launch that trusts, and the Power is ready");
-    eq(desk.piece("machine-build-place-hint"), say("pathPlaceReadyHint", { power: en.launchSafetyPower }), "now the hint says how it is started");
+    pin(desk.piece("machine-build-place-plan").includes(started()), "now the foot of the plan says how it is started");
     desk.b.fix();
     pin(!desk.b.assembly.fixed && notice(desk.b).state === "trusted" && row(desk.b, "u-trust") === say("bvOn"),
         "released, the draft keeps the trust where the Settings step's own press puts it: among the settings, to be turned off or taken out there");
@@ -578,7 +595,7 @@ const cases = {
                         elsewhere: { ...Desk.ALIASES, aliases: Desk.ALIASES.aliases.map((one) => (one.id === "u-trust" ? { ...one, commands: {} } : one)) } };
     for (const [name, aliases] of Object.entries(trustless)) {
       const desk = await Desk.placed({ aliases });
-      eq([desk.piece("machine-build-code-warning"), desk.named(offer(), en.pathToModels), desk.power.name, desk.power.shut],
+      eq([desk.note, desk.named(offer(), en.pathToModels), desk.power.name, desk.power.shut],
          [`${warning()} ${say("aliasRoleNoHolder", { role: en["aliasRoles.trust-model-code.name"] })}`, [], `${en.launchSafetyPower}: ${first()}`, true],
          `${name}: the warning says why there is nothing to press, and offers no press that would write nothing`);
     }

@@ -91,6 +91,7 @@ const opened = async ({ rows = MINE, hub = { [REPO]: THERE }, failures = [], gpu
   const library = (now) => { held = now; line = new MachineModels({ map, rows: now, engineRows: ENGINES }).lines().find((one) => one.name === NAME) || { ...EMPTY, sources }; };
   library(rows);
   const b = new MachineBuild(), asked = [];
+  b.trainNode = () => ({ id: "h1", gpus: GPUS, servers: [] });
   Object.assign(b, { host: "box", engineCatalog: ENGINES, warnings, read, admin: () => admin });
   b.panel.deps.admin = b.admin;
   b.quantRow.ask = async (url) => {
@@ -178,7 +179,7 @@ const DRAFTS = {
   blocksUnread: { engineId: "E33", look: (b) => { b.warnings = null; b.read = "failed"; } },
   noEngineUnread: { warnings: null, read: "failed" },
   locked: { engineId: "E3", look: (b, drawn) => { press("Q5_K_M")(b, drawn); b.assembly.fix({ fields: {} }); } },
-  starting: { engineId: "E3", look: (b, drawn) => { press("Q5_K_M")(b, drawn); b.plan = { on: true, busy: true, cellId: "new" }; } },
+  starting: { engineId: "E3", look: (b, drawn) => { press("Q5_K_M")(b, drawn); b.plan = { on: true, busy: true, cellId: "new", evict: [] }; } },
   // Back from /hf, before Hugging Face has answered: the file is not here; the library is not read yet; it is here, whole or in part, Hugging Face having answered or not.
   returned: { hub: {}, look: back }, returnedUnread: { rows: null, look: back },
   came: { rows: [...MINE, CAME], look: back }, cameAsking: { rows: [...MINE, CAME], hub: {}, look: back },
@@ -210,7 +211,7 @@ const kept = async ({ rows = MINE, hub = { [REPO]: THERE }, file = Q4, failures 
   const b = new MachineBuild();
   Object.assign(b, { host: "box", model: NAME, inspected: "c1", engineCatalog: ENGINES, warnings: {}, read: "read", admin: () => admin });
   b.panel.deps.admin = b.admin;
-  if (busy || planned) b.plan = { on: !!planned, cellId: "c1", busy };
+  if (busy || planned) b.plan = { on: !!planned, cellId: "c1", busy, evict: [] };
   b.nodes.set("c1", "quant");
   b.quantRow.ask = async (url) => {
     const repo = new URL(url, "http://caravan").searchParams.get("repo");

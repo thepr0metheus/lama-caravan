@@ -716,13 +716,16 @@ for(const state of ["starting","running","leaving"]){
   const build=PlannedBuild.onFields({CTX_SIZE:"5000",CACHE_PROMPT:""},"E1");
   const owner=new MachineTrain({config:async()=>({build}),write:async()=>null});
   const mount=()=>owner.mountBuild(builder,root);
-  const reply=(body,freeMiB,shortGiB,totalBytes=G,ramShortGiB=0)=>({parts:[],train:{config:{...body.config,trainLayout:{}},
+  // The controller lays the model at the place a drop names (#753): the page sends no field of its own for it.
+  const reply=(body,freeMiB,shortGiB,totalBytes=G,ramShortGiB=0)=>({parts:[],train:{config:{...body.config,...(body.placement?.cards?{DEVICE:`CUDA${body.placement.cards[0]}`}:{}),trainLayout:{}},
     values:{},engineId:"E1",layout:{cards:[0],primary:0},ramShortGiB,
     memory:{ramWeightsBytes:G,cards:[{card:0,totalBytes,lowerBytes:G,freeMiB,shortGiB}]}}});
   plan.set("new",{fields:{DEVICE:"CUDA0"}},{target:"0"});
   gpu.memoryFreeMiB=2048;
-  owner.write=async(_,body)=>reply(body,2048,0);
+  let first;
+  owner.write=async(_,body)=>{first=body;return reply(body,2048,0)};
   await mount();
+  assert.deepEqual([first.placement,first.config],[{kind:"model",cards:[0]},{CTX_SIZE:"5000",CACHE_PROMPT:""}],"a drop is asked by its place, and the build as it was before it");
   assert.equal(plan.trainPlace().verdict,"card");
   for(const [free,short,total,verdict] of [[512,.5,G,"none"],[2048,0,G,"card"],[null,null,G,"unknown"],
       [2048,null,null,"unknown"],[512,.5,null,"none"],[2048,null,G,"unknown"]]){

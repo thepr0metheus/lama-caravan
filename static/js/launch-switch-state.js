@@ -146,17 +146,24 @@ export class SwitchState {
 
   /** The power of the launch being built: it starts only locked, laid on a lane by a plan whose place holds it, by an administrator.
    *  `start`: the attributes of the plan's start; `where`: the plan's place in words; `busy`: its start is being made; `trust`: what the
-   *  launch's model wants trusted first (LaunchTrust.wanted, issue #703), null for nothing. */
-  static powerOfDraft({ uncertainty = "", trust = null, group = null, admin = false, fixed = false, planned = false, canStart = false, busy = false, start = "", where = "" } = {}) {
+   *  launch's model wants trusted first (LaunchTrust.wanted, issue #703), null for nothing; `refused`: why the controller refuses the start
+   *  wherever there is room for it, in its words (issue #753), "" while it does not. */
+  static powerOfDraft({ uncertainty = "", trust = null, group = null, refused = "", admin = false, fixed = false, planned = false, canStart = false, busy = false, start = "", where = "" } = {}) {
     if (busy) return new SwitchState("power", "starting", { words: SwitchState.startingWords() });
     if (!admin) return new SwitchState("power", "admin");
     if (!fixed) return new SwitchState("power", "lockFirst");
     if (!planned) return new SwitchState("power", "place");
     if (trust) return new SwitchState("power", "trust");
     if (group) return new SwitchState("power", "unknown", { attrs: group.off || group.retry ? start : "", words: group.label, action: group.label });
+    if (refused) return SwitchState.shutBy(refused);
     if (uncertainty) return new SwitchState("power", "unknown", { attrs: canStart ? start : "", words: uncertainty, action: canStart ? t("start") : "" });
     if (!canStart) return new SwitchState("power", "room");
     return new SwitchState("power", "ready", { attrs: start, words: SwitchState.readyWords(where), action: t("start") });
+  }
+
+  /** A power whose start would be refused (issue #753): `why` in words, "" where there is no room for it. `failed`: its last start failed, and it stays a failure. */
+  static shutBy(why, failed = false) {
+    return why || failed ? new SwitchState("power", failed ? "failed" : "standing", { words: why || t(SwitchState.LOOKS.room.words) }) : new SwitchState("power", "room");
   }
 
   /**
@@ -176,9 +183,11 @@ export class SwitchState {
    *   then no start is offered — the board's, a plan's or a retry of a failed one — and the line says why
    * @param code why the engine will not load its model until the assembly trusts its own code (issue #167: ModelCode.ofConfig, in its
    *   words), "" while it will: the same no start offered and the same line saying why, the model's lack of a file having the first word
+   * @param shut why the start would be refused, by the controller's answer on the plan or, while the step «Place» is open, on the cell as it stands
+   *   (issue #753: place-now.js `shut`): "" for want of room, else in words; null while nobody says that it would
    */
   static powerOfCell({ phase = "", stopping = false, starting = false, busy = false, planned = false, canStart = false, planStart = "",
-                       stop = "", launch = "", stopWhy = "", playWhy = "", where = "", load = null, lacks = "", code = "", line = "", retry = null, admin = false } = {}) {
+                       stop = "", launch = "", stopWhy = "", playWhy = "", where = "", load = null, lacks = "", code = "", line = "", shut = null, retry = null, admin = false } = {}) {
     // A press that is there and not the viewer's says whose it is, in the hover; one nobody is given says nothing of the role.
     const press = (attrs, action, stops = false) => (admin ? { attrs, action, stops } : { reason: attrs && t("launchSafetyReadOnly") });
     const stopIt = press(stop, stopWhy || t("stop"), true);
@@ -200,7 +209,8 @@ export class SwitchState {
     // engine will not load until the assembly trusts the model's own code (issue #167: it came back as the controller's refusal in English).
     const withheld = lacks || code || line;
     if (withheld) return new SwitchState("power", phase === "error" ? "failed" : "standing", { words: withheld });
-    if (planned) return canStart ? start(planStart, t("start")) : new SwitchState("power", "room");
+    if (planned && canStart) return start(planStart, t("start"));
+    if (planned || (shut !== null && ["stopped", "reserved", "error"].includes(phase))) return SwitchState.shutBy(shut || "", !planned && phase === "error");
     if (phase === "error") return new SwitchState("power", "failed", press(launch, playWhy || t("start")));
     if (phase === "stopped" && launch) return start(launch, playWhy || t("start"));
     if (phase === "stopped" || phase === "reserved") return new SwitchState("power", "standing", { words: playWhy });

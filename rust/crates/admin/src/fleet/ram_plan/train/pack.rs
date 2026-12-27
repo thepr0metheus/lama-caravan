@@ -265,6 +265,7 @@ impl Train<'_> {
                 self.fields = PinnedCard::with_pin(&self.fields, None);
                 self.fields.put(Self::LAYOUT, layout);
             }
+            [] => return Err(self.needs_a_card()),
             _ => {
                 return Err(AppError::with_status("pack needs one GPU, or a pair for mode and shares", 409)
                     .said("trainPackCount", std::iter::empty::<(&str, &str)>()));

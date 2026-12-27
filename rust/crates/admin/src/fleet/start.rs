@@ -70,6 +70,8 @@ pub struct ScoutStart<'app> {
     /// read from the document; said here, that one rule — which starts keep their files on the shelf — stays in `work_disk` and is not
     /// guessed a second time by whoever asks.
     of_group: Option<String>,
+    /// The machine a start is weighed on where that is not the one of the last report: after the stops a plan makes first (#753).
+    machine: Option<&'app Value>,
 }
 
 impl<'app> ScoutStart<'app> {
@@ -79,16 +81,24 @@ impl<'app> ScoutStart<'app> {
 
     /// The starts of `app`.
     pub fn of(app: &'app App) -> Self {
-        Self { app, of_group: None }
+        Self { app, of_group: None, machine: None }
+    }
+
+    /// The same, weighed on `machine`: nobody sends such a start, a page asks whether it would go.
+    pub(crate) fn on(app: &'app App, machine: &'app Value) -> Self {
+        Self { machine: Some(machine), ..Self::of(app) }
     }
 
     /// The payload of a start of an assembly `group` is being asked to hold on its machine's shelf (issue #303): the same payload its first
     /// start will carry, with the one fact the document does not hold yet — that this assembly belongs to that group.
     pub fn of_group(app: &'app App, group: &str) -> Self {
-        Self { app, of_group: Some(group.to_string()) }
+        Self { of_group: Some(group.to_string()), ..Self::of(app) }
     }
 
     pub(crate) fn host_record(&self, body: &Value) -> Value {
+        if let Some(machine) = self.machine {
+            return machine.clone();
+        }
         let id = Coerce::text(body.get("hostId"));
         self.app.admin.change(|doc| Topology::of(doc).hosts().get(&id).cloned()).unwrap_or_else(|| json!({}))
     }

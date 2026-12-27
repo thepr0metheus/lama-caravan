@@ -7,6 +7,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // `noneWords` and `setsWords`), never drawn as an empty card.
 import { t } from "./i18n.js";
 import { EngineStage } from "./launch-engine-stage.js";
+import { PlaceStage } from "./launch-place-stage.js";
 import { QuantStage } from "./launch-quant-stage.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
 import { ModelRating } from "./model-rating.js";
@@ -25,12 +26,14 @@ export class LaunchStage {
     return LaunchStage[LaunchStage.DRAW[view.shown] || LaunchStage.DRAW.howto](view);
   }
 
-  /** What scrolls of a drawn stage: the table of the Settings step, over the command and the bar of what is not applied (issues #652, #752), on a stage too
-   *  small for that the whole step; the list under the facts of a saved assembly's Power step (issue #676); and of any other step the stage itself. Asked
-   *  wherever the stage's scroll is kept or let go. */
+  /** What scrolls of a drawn stage: the table of the Settings step, over the command and the bar of what is not applied (issues #652, #752), and the places of
+   *  the Place step, between its facts and its plan (issue #753), and either step whole on a stage too small for that; the list under the facts of a saved
+   *  assembly's Power step (issue #676); and of any other step the stage itself. Asked wherever the stage's scroll is kept or let go. */
   static scroller(stage) {
     const room = stage?.querySelector?.(SettingsPaint.ROOM);
-    return room ? SettingsPaint.scroller(room) : stage?.querySelector?.("[data-stage-list]") || stage;
+    if (room) return SettingsPaint.scroller(room);
+    const list = stage?.querySelector?.("[data-stage-list]"), whole = list?.closest?.("[data-stage-room]");
+    return whole?.scrollHeight > whole?.clientHeight + 1 ? whole : list || stage;
   }
 
   /** A step's head: its name and what it is for, in one line. */
@@ -74,10 +77,8 @@ export class LaunchStage {
   /** The settings: the sets as tiles, the table, the launch command, and the bar of what is changed (launch-settings-step.js, issue #752). */
   static paramsHtml(view) { return view.builder.panel.html(); }
 
-  /** The place: the assembly as a card carried onto a lane of the rack above (MachineDrag, under the builder's key, once it is locked), the
-   *  plan's line with its Cancel (MachineMap.choiceHtml — the same line the live patch writes anew while a plan is laid), what to do while
-   *  there is no plan, and what it takes where the plan lays it. The words of no plan stand after the plan's line, which hides them once it is
-   *  a plan (launch-path.css), so the two never say two things while a drag lays one between two drawings. */
+  /** What the group «On demand» that keeps the assembly says of its start, on the Power step: the switch of a group that is off, for an administrator, and the
+   *  way to the models. */
   static groupHtml(view) {
     const { group, admin } = view.facts;
     if (!group) return "";
@@ -95,26 +96,8 @@ export class LaunchStage {
     return `<div class="launch-trust" data-t="machine-build-code-warning" data-t-state="${trust.alias ? "offered" : "no-holder"}"><p role="alert">${escapeHtml(trust.words)}</p>${press}</div>`;
   }
 
-  static placeHtml(view) {
-    const b = view.builder;
-    const fixed = b.assembly.fixed;
-    const key = escapeHtml(b.constructor.KEY);
-    const facts = b.constructor.COLUMNS.map((kind) => `<span class="is-${kind}">${escapeHtml(b.held[kind] ? b.constructor.named(b.held[kind], b) : t(b.constructor.EMPTY[kind]))}</span>`)
-      .join('<span aria-hidden="true"> · </span>');
-    const lockFirst = t("pathPlaceLockFirst", { fix: t("launchSafetyFix") });
-    const cargo = `<button type="button" class="launch-cargo${fixed ? " is-fixed" : ""}${view.on ? " is-on" : ""}"`
-      + `${fixed ? ` data-machine-pick="${key}" aria-pressed="${!!view.on}" title="${escapeHtml(t("pathCargoHint"))}"` : ` disabled title="${escapeHtml(lockFirst)}"`}`
-      + ` data-t="machine-build-cargo" data-t-id="${key}"><span class="launch-cargo-grip" aria-hidden="true">${CaravanIcon.html("grip")}</span>`
-      + `<span class="launch-cargo-words"><strong>${escapeHtml(b.model)}</strong><span>${facts}</span></span></button>`;
-    const none = `<p class="launch-place-none" data-t="machine-build-place" data-t-state="${fixed ? "unplaced" : "unlocked"}"><b>${escapeHtml(t("pathPlaceNone"))}</b>`
-      + `<span>${escapeHtml(fixed ? t("pathPlaceDragHint") : lockFirst)}</span></p>`;
-    const hint = view.facts.trust || view.facts.uncertainty || view.facts.group || !view.facts.planned ? "" : !view.facts.canStart ? "pathPlaceNoFitHint" : view.facts.admin ? "pathPlaceReadyHint" : "pathPlaceViewerHint";
-    const estimate = view.estimate;
-    return `<div class="launch-place"><div class="launch-place-cargo">${cargo}</div><div class="launch-place-plan">${fixed ? view.choice : ""}${none}${view.facts.trust ? LaunchStage.trustHtml(view) : LaunchStage.groupHtml(view)}`
-      + `${hint ? `<p class="launch-place-hint" data-t="machine-build-place-hint" data-t-id="${hint}">${escapeHtml(t(hint, { power: t("launchSafetyPower") }))}</p>` : ""}</div></div>`
-      + `<p class="launch-estimate" data-t="machine-build-estimate" data-t-state="${estimate.state}"><b>${escapeHtml(t("pathEstimate"))}</b>`
-      + ` <span>${escapeHtml(estimate.words() || t("pathEstimateNone"))}</span></p>`;
-  }
+  /** The places of the machine for it, a row a place (launch-place-stage.js, issue #753). */
+  static placeHtml(view) { return PlaceStage.draftHtml(view); }
 
   /** The power of the assembly being built: what a start still waits for, a line a condition with its reason (launch-path-state.js
    *  PowerChecks), and how a start is made once every line is ticked. */

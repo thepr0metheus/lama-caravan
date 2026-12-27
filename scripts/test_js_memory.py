@@ -997,6 +997,12 @@ out.prismPlacement = ["0", "10"].map((layers) => {
     };
     delete globalThis.__fields["tr-CPU_OFFLOAD_GB"];
   }
+  // One rule with the controller, which weighs the places of the machine's page by it (contract/card_share.json, #753).
+  out.cardShare = JSON.parse(process.env.CARD_SHARE).map((row) => {
+    const share = new m.CardShare(1, 1, [{ index: 0, memoryTotalMiB: row.budget * 1024 }], 1, row.weights, row.offload);
+    share.kvGb = m.CardShare.kvGbOf(row.window, row.cacheType, { kvPerToken: row.tokenBytes }, 1);
+    return [round(share.kvGb), share.weightsOver || share.kvOver, share.offloadNeededGb];
+  });
   // What the trips cost (DecodeSpeed): the owner's Cosmos-Reason2-2B BF16 (4.54 GiB) on the GPU machine's RTX 3090, PCIe 4.0 x8, 3 GiB left in RAM —
   // measured 2026-11-02 at 5.2–5.3 tokens/s, 182–184 with all of it on the card.
   {
@@ -1178,6 +1184,7 @@ try:
            "JS_STUBS": "command-preview,favorites,llama-edit,form,remote-cells,cloud,topology-render,polling",
            "RUNNERS_JSON": json.dumps(Contract.table("controller")["runners"]),
            "BUILD_VALUES_JSON": json.dumps(Contract.table("build_values")),
+           "CARD_SHARE": json.dumps(Contract.table("card_share")["cases"]),
            "NO_GPU_CHOICE": english("computeGpuSelectionUnavailable"),
            "CARD_CASES": json.dumps({"gpus": CARD_GPUS, "cases": CARD_CASES}), "GEMMA_META": json.dumps(gemma_meta()), "NEXT_META": json.dumps(next_meta()),
            "QWEN4_BUILD": QWEN4_BUILD}
@@ -1251,6 +1258,9 @@ check(dd == {"llama-server": "gpu", "prism": "gpu", "vllm": "gpu", "whisper": "g
 check(got["mode"] == {"vllm": "gpu", "whisper": "gpu", "moonshine": "cpu", "strata": "gpu", "gr00t": "gpu", "transcribe": "cpu"},
       "раннер с одним устройством называет его, что бы ни писал ENV; transcribe (оба) читает ENV — negative "
       f"(получено {got['mode']})")
+for row, said in zip(Contract.table("card_share")["cases"], got["cardShare"], strict=True):
+    check(said == [round(row["cache"], 2), row["over"], row["leastOffload"]],
+          f"#753, contract/card_share.json: {row['say']} (получено {said})")
 of = got["vllmOffload"]
 check(of["none"] == {"onCard": 40, "rides": 0, "need": of["none"]["need"], "over": True, "note": of["none"]["note"]} and of["none"]["need"] > 0 and "do not fit" in of["none"]["note"],
       f"поля нет: веса на карте целиком, не влезает — сколько нужно оставить в RAM (получено {of['none']})")

@@ -7,8 +7,8 @@ use rules::{
     Credentials, EffortFit, EngineHome, EngineHomeFacts, EntryModels, EntryRefusal, Keepalive, KeyEntry, KeyMiss, MayRead,
     MediaAnswer, MediaParts, MediaReader, ModelCatalogue, ModelKind, ModelLevels, OpenAiDialect, OpenAiError, Part, Pick,
     Picture, Policy, Pool, QueueLeave, Reader, Reading, RequestFields, RequestJson, RequestKind, RequestSummary, ResponseSummary,
-    ResponsesPassthrough, ResponsesTally, ResponsesToChat, Route, RowKind, ScoutPlatform, Source, StreamFold, StreamTranslator,
-    Told, UpstreamFailure, UpstreamType, UsageReserve, UsageWindow, UsageWords, Verdict, Wired,
+    ResponsesPassthrough, ResponsesTally, ResponsesToChat, Route, RowKind, ScoutPlatform, ShareRoom, Source, StreamFold,
+    StreamTranslator, Told, UpstreamFailure, UpstreamType, UsageReserve, UsageWindow, UsageWords, Verdict, Wired,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -56,6 +56,20 @@ fn key_entry() {
         };
         let want = row.get("label").or(row.get("miss")).unwrap();
         assert_eq!(answer, *want, "{row}");
+    }
+}
+
+/// Whether a model goes into the share of a card its engine takes (#147, #753): the page's estimate answers the same table (`CardShare`,
+/// scripts/test_js_memory.py).
+#[test]
+fn card_share() {
+    for row in rows(&table("card_share"), "cases") {
+        let said = |key: &str| row[key].as_f64().unwrap();
+        let cache = ShareRoom::cache_gib(said("window"), said("tokenBytes"), row["cacheType"].as_str().unwrap(), 1.0);
+        assert!((cache - said("cache")).abs() < 1e-6, "{cache}: {row}");
+        let room = ShareRoom { budget: said("budget"), weights: said("weights"), offload: said("offload"), cache };
+        assert!((room.needs() - said("needs")).abs() < 1e-6, "{room:?}: {row}");
+        assert_eq!(json!([room.is_over(), room.least_offload()]), json!([row["over"], said("leastOffload")]), "{row}");
     }
 }
 

@@ -5,6 +5,10 @@ mod memory;
 mod need;
 mod pack;
 mod parts;
+mod pins;
+pub(crate) mod places;
+mod share;
+mod start;
 #[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod tests;
@@ -38,6 +42,8 @@ pub(crate) struct Train<'a> {
     found: FoundFiles,
     header: Value,
     changes: Vec<Value>,
+    /// Whether the model itself went to other boards.
+    moved: bool,
     argv: Option<Vec<String>>,
 }
 
@@ -80,11 +86,16 @@ impl<'a> Train<'a> {
         if Self::checked(app, body) {
             return true;
         }
-        let address = body.get("cellId");
-        let Some(id) = address.and_then(|a| rules::CellId::read(a.get("id").unwrap_or(a))) else { return false };
+        let Some(id) = Self::saved_cell(body) else { return false };
         app.admin.read(|doc| {
             doc.get("topology").and_then(|t| t.get("serverSlots")).and_then(|slots| slots.get(&id)).is_some_and(Self::requested)
         })
+    }
+
+    /// The kept cell a save names, by its id alone or by the whole address of the record it was read from.
+    fn saved_cell(body: &Value) -> Option<String> {
+        let address = body.get("cellId")?;
+        rules::CellId::read(address.get("id").unwrap_or(address))
     }
 
     /// Keep the old body's shape where no placement was requested.
@@ -95,6 +106,10 @@ impl<'a> Train<'a> {
         }
         let train = Self::prepare(app, body, host_id)?;
         let mut candidate = train.candidate(body);
+        let cell = Self::saved_cell(body).map_or_else(|| PlannedCell::asked(body), PlannedCell::Named);
+        if let Some(config) = train.settled(host_id, &cell)? {
+            Coerce::put(&mut candidate, "config", config);
+        }
         // An empty editor map is not a request to migrate a fields-only build to aliases.
         if body.get("values").is_none()
             && train.values.is_empty()
@@ -172,6 +187,7 @@ impl<'a> Train<'a> {
             found,
             header,
             changes: Vec::new(),
+            moved: false,
             argv: None,
         };
         if let Some(change) = body.get("placement") {
@@ -227,18 +243,17 @@ impl<'a> Train<'a> {
         self.check_parts()?;
         self.app.runners.for_config(&self.fields).check_placement(&self.fields)?;
         if self.app.runners.for_config(&self.fields).starts_from_commands() {
-            let root = self.app.models_dir();
-            let located = ScoutCellConfig::new(Some(&self.fields.to_value()), &root.to_string_lossy()).located("");
-            let line = BuildLine::of(self.app).local(
-                &located,
-                &self.values,
-                &self.id,
-                &self.aliases,
-                Some(&ModelList::locations(self.app, false)),
-            )?;
-            self.argv = Some(line.argv());
+            self.argv = Some(self.line(&self.fields)?);
         }
         Ok(())
+    }
+
+    /// The line a start of `fields` with this candidate's values runs.
+    fn line(&self, fields: &BuildFields) -> Result<Vec<String>, AppError> {
+        let root = self.app.models_dir();
+        let located = ScoutCellConfig::new(Some(&fields.to_value()), &root.to_string_lossy()).located("");
+        let locations = ModelList::locations(self.app, false);
+        Ok(BuildLine::of(self.app).local(&located, &self.values, &self.id, &self.aliases, Some(&locations))?.argv())
     }
 
     fn unled(&self, flags: &[&str]) -> Result<(), AppError> {
@@ -265,6 +280,12 @@ impl<'a> Train<'a> {
         )
     }
 
+    /// Weighed on `machine` and not on the last report of its own.
+    pub(crate) fn stand_on(&mut self, machine: &Value) {
+        self.gpus = Coerce::list(machine.get("gpus"));
+        self.host = Some(machine.clone());
+    }
+
     fn available(&self, card: u32) -> Result<(), AppError> {
         if !self.machine.contains(&card) {
             return Err(AppError::with_status(format!("GPU {card} is unavailable on this machine"), 409)
@@ -289,16 +310,19 @@ impl<'a> Train<'a> {
         let editor = super::part_places::WeightForm::Train(&self.id);
         let (mut plan, measured) =
             CellRamPlan::on_report(self.app, &self.fields.to_value(), host_id, cell, Some(editor), self.host.as_ref());
+        let mut result = self.candidate(&json!({}));
+        Coerce::put(&mut result, "changes", json!(self.changes));
+        Coerce::put(&mut result, "argv", json!(self.argv));
         // A custom line with no registry runner has no parts calculation (#719).
         // Keep its checked legacy start. A missing parts array alone grants no exception.
-        if !self.app.runners.knows(&self.engine)
-            && self.changes.is_empty()
-            && CellRamPlan::custom_launch_by_id(self.app, &self.id).is_some()
-        {
+        if !self.app.runners.knows(&self.engine) && CellRamPlan::custom_launch_by_id(self.app, &self.id).is_some() {
             Coerce::put(&mut plan, "trainUnsupported", json!(self.id));
+            if !self.changes.is_empty() {
+                Coerce::put(&mut result, "layout", self.layout()?);
+                Coerce::put(&mut plan, "train", result);
+            }
             return Ok(plan);
         }
-        let mut result = self.candidate(&json!({}));
         let mut rows = plan.get("parts").and_then(Value::as_array).cloned().ok_or_else(|| AppError::new("plan missing parts"))?;
         let load = self.parts(&mut rows, Some(&mut result))?;
         if self.is_pack() {
@@ -313,9 +337,8 @@ impl<'a> Train<'a> {
                 .and_then(|lanes| Self::advice(row.get("now")?, lanes, plan.get("needVsBound")?));
             Coerce::put(row, "recommend", json!(advice));
         }
-        Coerce::put(&mut result, "changes", json!(self.changes));
-        Coerce::put(&mut result, "argv", json!(self.argv));
         self.card_forecast(&mut result, cell);
+        self.settle(&mut result)?;
         self.totals(&mut result, &plan, &rows);
         Coerce::put(&mut result, "layout", self.layout()?);
         Coerce::put(&mut plan, "parts", json!(rows));

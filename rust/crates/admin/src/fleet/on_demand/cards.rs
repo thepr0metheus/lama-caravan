@@ -7,8 +7,8 @@
 //! And where an assembly of a group runs: the card its group last put it on, kept with its slot (`OnDemandGroups::PLACED`), which every
 //! start of it goes by — the switch's, its machine's watchdog's, its boot's — while it is one of a group's and its runner moves it.
 
-use super::OnDemandGroups;
 use super::admission::{GroupRules, Kept};
+use super::{OnDemandGroup, OnDemandGroups};
 use crate::fleet::engine_moves::EngineMoves;
 use crate::fleet::server_cells::{AssemblyRuns, ServerCells};
 use crate::paths::HostIds;
@@ -152,6 +152,19 @@ impl OnDemandGroups<'_> {
     /// settings on the card its group put it on, while it is one of a group's and its runner moves it; as it is saved otherwise.
     pub fn placed_slot(&self, cell: &str, slot: &Value) -> Value {
         self.app.admin.read(|doc| GroupRules::of(self.app, doc).placed_slot(cell, slot))
+    }
+
+    /// The same where a page asks of a start to come (#753): an assembly its group never put anywhere yet goes to the group's card, whatever its
+    /// settings say. Which of two cards it gets the group says at the start, so with two it stays where it is.
+    pub(crate) fn slot_to_be(&self, cell: &str, slot: &Value) -> Value {
+        self.app.admin.read(|doc| {
+            let rules = GroupRules::of(self.app, doc);
+            let mut to_be = slot.clone();
+            if let Some([card]) = rules.kept.group_of(cell).as_ref().map(OnDemandGroup::cards) {
+                Coerce::put(&mut to_be, Self::PLACED, json!(card));
+            }
+            rules.placed_slot(cell, &to_be)
+        })
     }
 }
 

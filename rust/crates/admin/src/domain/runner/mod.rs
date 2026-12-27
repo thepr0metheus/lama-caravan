@@ -568,6 +568,13 @@ pub trait Runner: Send + Sync {
         row.memory.vram_reservation(&memory_inputs::MemoryInputs::of(row, config), self.pinned_card(config, gpus)?, gpus)
     }
 
+    /// What a start leaves free on the card it lands on where its engine takes all that is free there, in MiB (`MemoryPlan::leaves_on_card`, #753):
+    /// what it takes there is the rest, whatever its model. None for an engine that takes a figure of its own, or goes by its model.
+    fn leaves_on_card(&self, config: &BuildFields) -> Option<f64> {
+        let row = self.row();
+        row.memory.leaves_on_card(&memory_inputs::MemoryInputs::of(row, config))
+    }
+
     /// What a start keeps resident in the machine's memory: `{reserveMiB, who, why, lower}`. `gpus`: the machine's cards, `None` where no report was had; `meta`: the main model's header facts.
     /// llama.cpp's rule for a GGUF, else what its package's rule keeps of each card its tensor parallel takes (`ram = "offload"`, #411).
     fn ram_reservation(&self, config: &BuildFields, sizes: &FileSizes, gpus: Option<&[Value]>, meta: &Value) -> Option<Value> {

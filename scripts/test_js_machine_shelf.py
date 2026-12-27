@@ -14,7 +14,7 @@ Pinned, each claim with its negative:
     parts with each part's own size, a pack as its sections; a Basalt cell's leftover MMPROJ_FILE is no part; a part the library lacks has no
     size and the sum is not known; where a file lies: the shelves that hold a copy, the library alone only when every list was whole, else
     not known; an engine whose row names no files, or a library not read yet — no parts, not an empty list;
-  * the Place node draws them: a row a part, the unknown said in words, the memory's place said once as not known.
+The step «Place» draws them: test_js_place_step.py.
 
 Run: python3 scripts/test_js_machine_shelf.py
 """
@@ -37,7 +37,6 @@ globalThis.__stubReturns = { "i18n.t": (key, vars = {}) => String(en[key] ?? `?$
 const M = await import("../static/js/machine-head.js");
 const { AssemblyParts } = await import("../static/js/assembly-parts.js");
 const { ModelCacheLine } = await import("../static/js/model-cache.js");
-const { CellStage } = await import("../static/js/launch-cell-stage.js");
 const { Lane } = await import("../static/js/ui-parts.js");
 const STATE = await import("../static/js/state.js");
 STATE.setState({ models: [] });
@@ -112,14 +111,6 @@ out.noFiles = parts({ VLLM_MODEL: "/srv/m" }, { id: "vllm", modelField: "VLLM_MO
 out.unread = AssemblyParts.of({ config: { MODEL_FILE: P1 }, runner: LLAMA, rows: null, cache }).list();
 out.empty = parts({}, LLAMA);
 
-// --- the Place node.
-const placed = (list) => CellStage.placePartsHtml({ facts: { parts: list } });
-const known = placed(parts({ MODEL_FILE: P1, MMPROJ_FILE: MMPROJ }, LLAMA, LACKING));
-out.place = { rows: (known.match(/data-t="machine-build-place-part"/g) || []).length, state: /data-t-state="known"/.test(known),
-              unknownSize: known.includes(`title="${en.partSizeUnknown}"`), totalUnknown: known.includes(en.partsTotalUnknown),
-              memory: known.includes(en.partsMemoryUnknown), split: known.includes("part 2 of 2"), library: known.includes(en.partWhereLibrary),
-              cache: known.includes(`>${en.machineShelfCache}<`) };
-out.placeNone = /data-t-state="unknown"/.test(placed(null)) && placed(null).includes(en.partsNotKnown) && !placed(null).includes("<table");
 '''+ emit("out")
 
 _fail = []
@@ -212,11 +203,6 @@ def main():
     check(got["noScout"] == [["MODEL_FILE", "file", 900000000, "unknown"]], "negative: скаут не сказал о кэше — место файла не известно")
     check(got["noFiles"] is None and got["unread"] is None and got["empty"] == [],
           "движок без modelFiles (vLLM) и непрочитанная библиотека — частей не знаем (null), а не пустой список; конфиг без файлов — пустой список")
-
-    print("узел «Место»:")
-    check(got["place"] == {"rows": 3, "state": True, "unknownSize": True, "totalUnknown": True, "memory": True, "split": True, "library": True, "cache": True},
-          f"таблица: строка на часть, неизвестный размер — «?» с подсказкой, сумма — «не известна», место в памяти — один раз словами; получено {got['place']}")
-    check(got["placeNone"], "negative: части не известны — слова, а не пустая таблица")
 
     if _fail:
         print(f"\njs machine-shelf: FAILED — {len(_fail)} проверок не прошли")

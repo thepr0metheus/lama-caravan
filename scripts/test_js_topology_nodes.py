@@ -126,6 +126,9 @@ const lps = await import(pathToFileURL(process.env.JS_ROOT + "/launch-path-state
 const cst = await import(pathToFileURL(process.env.JS_ROOT + "/constants.js").href);
 const ui = st.ui;
 const norm = (s) => IconSnapshot.text(s).replace(/\s+/g, " ").trim();
+// What the map of the first machine says of its first cell: where it would go, and what it weighs.
+const MAP = () => m.machineHeadOf(st.topology.nodes[0]).map, FIRST = () => st.topology.nodes[0].servers[0];
+const GOES = () => { const { state, words } = MAP().benchVerdict(FIRST()); return `${state}: ${words}`; };
 // The board gets its runner marks with state. These rows stand in for that response — with the words of the devices its packages say
 // (`gpuOnly`, `cpuOnly`, `autoDevice`: engines/*/engine.toml `[devices]`), which are all the page reads of where a cell computes (#416).
 const marks = [
@@ -3315,11 +3318,11 @@ PINS = [
     ("machinepage_pick_facts",
      "st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, servers: [{ ...mk({ phase: \"running\" }), gpuMem: { 0: 2048 } }] }] }); mh.MACHINE_PICK.cellId = \"c22001\";"
      " mb.MACHINE_BUILD.follow({name:mmods.MACHINE_MODELS.picked}, \"h1\"); mb.MACHINE_BUILD.inspect(\"c22001\", \"place\");",
-     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\") || {}; const shown = (h.match(/<span class=\"fr-name\">([^<]*)<\\/span>/) || [])[1]; return [f.key, f.window, String(f.stop).startsWith('data-node-cell-stop=\"h1\" data-cell-id=\"c22001\"'), f.name === shown && !!shown, /data-cell-window-open=\"c22001\" data-t=\"machine-model-window\" data-t-id=\"c22001\"/.test(h), /data-node-cell-stop=\"h1\" data-cell-id=\"c22001\"[^>]*data-t=\"launch-safety-toggle\" data-t-id=\"c22001:power\"/.test(h) && !h.includes('data-t=\"machine-model-stop\"'), h.includes('data-machine-panel=\"c22001\" data-machine-own data-t=\"machine-pick\" data-t-id=\"c22001\">'), (h.match(/<button [^>]*data-machine-pick=\"c22001\" data-t=\"machine-map-block\" data-t-id=\"c22001\">/) || [\"\"])[0].includes('aria-label=\"' + f.fullName + ' · 2.0 GiB') && h.includes('data-t=\"machine-build\" data-t-id=\"c22001\" data-t-state=\"cell\"') && !h.includes(':22001'), f.fullName]; })(norm(m.nodesLaneHtml(\"h1\")))",
+     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\") || {}; const shown = (h.match(/<span class=\"fr-name\">([^<]*)<\\/span>/) || [])[1]; return [f.key, f.window, String(f.stop).startsWith('data-node-cell-stop=\"h1\" data-cell-id=\"c22001\"'), f.name === shown && !!shown, /data-cell-window-open=\"c22001\" data-t=\"machine-model-window\" data-t-id=\"c22001\"/.test(h), /data-node-cell-stop=\"h1\" data-cell-id=\"c22001\"[^>]*data-t=\"launch-safety-toggle\" data-t-id=\"c22001:power\"/.test(h) && !h.includes('data-t=\"machine-model-stop\"'), h.includes('data-t=\"machine-build-place\" data-t-id=\"c22001\"') && !h.includes(\"data-machine-panel=\"), (h.match(/<button [^>]*data-machine-pick=\"c22001\" data-t=\"machine-map-block\" data-t-id=\"c22001\">/) || [\"\"])[0].includes('aria-label=\"' + f.fullName + ' · 2.0 GiB') && h.includes('data-t=\"machine-build\" data-t-id=\"c22001\" data-t-state=\"cell\"') && !h.includes(':22001'), f.fullName]; })(norm(m.nodesLaneHtml(\"h1\")))",
      '["c22001", true, true, true, false, true, true, true, "a.gguf"]',
      "positive: строитель страницы машины отдаёт строке ячейки ключ её окна, её «Остановить» (атрибуты переключателя строки) и короткое имя, что "
      "показывает строка; «Остановить» на странице — тумблер питания с теми же атрибутами (issue #87), negative: своей кнопки «Остановить» в окне нет; "
-     "выбранная показана в блоке сборки своим путём (issue #104, этап 2), её узел «Место» — с последней строкой плана; на строке списка — подпись хранилища (fullName, issue #16: модель как лежит в хранилище — здесь файл a.gguf без папки и кванта), без «:22001»"),
+     "выбранная показана в блоке сборки своим путём (issue #104, этап 2), её узел «Место» — шаг строками (#753), прежней строки плана нет; на строке списка — подпись хранилища (fullName, issue #16: модель как лежит в хранилище — здесь файл a.gguf без папки и кванта), без «:22001»"),
     ("machinepage_pick_motion",
      "st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, servers: [{ ...mk({ phase: \"running\" }), gpuMem: { 0: 2048 } }, mk({ cellId: \"c22002\", port: null, phase: \"stopped\" })] }] });"
      " mb.MACHINE_BUILD.follow({name:mmods.MACHINE_MODELS.picked}, \"h1\");",
@@ -3374,10 +3377,10 @@ PINS = [
     ("machinepage_bench_facts",
      "mmods.MACHINE_MODELS.picked = \"a.gguf\"; st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, cpu: { ram: { totalGb: 64, usedGb: 8 } }, gpus: [{ index: 0, name: \"RTX\", memoryTotalMiB: 24576, memoryUsedMiB: 0 }], servers: [{ ...mk({ phase: \"stopped\" }), modelSizeBytes: 8 * 2 ** 30 }] }] });"
      " mb.MACHINE_BUILD.follow({name:mmods.MACHINE_MODELS.picked}, \"h1\"); mb.MACHINE_BUILD.inspect(\"c22001\", \"place\");",
-     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\") || {}; return [f.group, String(f.launch).startsWith('data-node-cell-launch=\"h1\" data-cell-id=\"c22001\"'), f.fit.how, f.fit.bytes / 2 ** 30, f.fit.source, f.fit.mode, f.jobs, h.includes('data-t=\"machine-map-config\" data-t-id=\"c22001\"'), h.includes('data-machine-bench-fit=\"c22001\" data-t-state=\"card\">fits on GPU 0</span>'), /data-node-cell-launch=\"h1\" data-cell-id=\"c22001\"[^>]*data-t=\"launch-safety-toggle\" data-t-id=\"c22001:power\"/.test(h) && !h.includes('data-t=\"machine-model-start\"')]; })(norm(m.nodesLaneHtml(\"h1\")))",
+     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\") || {}; return [f.group, String(f.launch).startsWith('data-node-cell-launch=\"h1\" data-cell-id=\"c22001\"'), f.fit.how, f.fit.bytes / 2 ** 30, f.fit.source, f.fit.mode, f.jobs, h.includes('data-t=\"machine-map-config\" data-t-id=\"c22001\"'), GOES() === \"card: fits on GPU 0\", /data-node-cell-launch=\"h1\" data-cell-id=\"c22001\"[^>]*data-t=\"launch-safety-toggle\" data-t-id=\"c22001:power\"/.test(h) && !h.includes('data-t=\"machine-model-start\"')]; })(norm(m.nodesLaneHtml(\"h1\")))",
      "[\"bench\",true,\"spread\",8,\"files\",\"layer\",[\"llm\"],true,true,true]",
       "стоящая ячейка llama.cpp выбранной модели — остановленная готовая конфигурация в списке у стойки (вариант Б, 2026-11-08; issue #5): строитель отдаёт её «Запустить» (атрибуты кнопки "
-      "карточки), способ «по картам», размер файлов, работу; узел «Место» её пути говорит, куда ляжет; запускает её тумблер питания (issue #87) — negative: своей кнопки «Запустить» в блоке нет"),
+      "карточки), способ «по картам», размер файлов, работу; полосы говорят, куда ляжет; запускает её тумблер питания (issue #87) — negative: своей кнопки «Запустить» в блоке нет"),
     ("machinepage_bench_split_mode_of_a_build_on_values",
      "st.setState({ ...st.state, runners: [" + _LLAMA_ROW + "] });"
      " const modeOf = (config) => { const srv = { ...mk({ phase: \"stopped\" }), slotConfig: { RUNNER: \"llama-server\", MODEL_FILE: \"a.gguf\", ...config } };"
@@ -3704,21 +3707,21 @@ PINS = [
     ("machinepage_bench_exact",
      "mmods.MACHINE_MODELS.picked = \"a.gguf\"; st.setState({ ...st.state, config: { CTX_SIZE: \"8192\" }, models: [{ path: \"a.gguf\", sizeGb: 8, ggufMeta: { blockCount: 32, headCount: 32, headCountKv: 8, keyLength: 128, embeddingLength: 4096 } }] }); st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, cpu: { ram: { totalGb: 64, usedGb: 8 } }, gpus: [{ index: 0, name: \"RTX\", memoryTotalMiB: 24576, memoryUsedMiB: 0 }], servers: [{ ...mk({ phase: \"stopped\", slotConfig: { RUNNER: \"llama-server\", MODEL_FILE: \"a.gguf\", CTX_SIZE: \"\", CACHE_TYPE_K: \"q8_0\", CACHE_TYPE_V: \"q8_0\", PARALLEL: \"1\", BATCH_SIZE: \"512\", UBATCH_SIZE: \"512\" } }), modelSizeBytes: 8 * 2 ** 30 }] }] });"
      " mb.MACHINE_BUILD.follow({name:mmods.MACHINE_MODELS.picked}, \"h1\"); mb.MACHINE_BUILD.inspect(\"c22001\", \"place\");",
-     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\")?.fit || {}; return [f.how, f.source, Math.round(f.bytes / 2 ** 30 * 1000) / 1000, f.model?.layers, h.includes('≈8.9 GiB with the cache'), h.includes('data-machine-bench-fit=\"c22001\" data-t-state=\"card\">fits on GPU 0</span>')]; })(norm(m.nodesLaneHtml(\"h1\")))",
+     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\")?.fit || {}; return [f.how, f.source, Math.round(f.bytes / 2 ** 30 * 1000) / 1000, f.model?.layers, h.includes('≈8.9 GiB with the cache'), GOES() === \"card: fits on GPU 0\"]; })(norm(m.nodesLaneHtml(\"h1\")))",
      "[\"plan\",\"plan\",8.859,32,true,true]",
      "модель ячейки есть в библиотеке с заголовком — строитель отдаёт её строке точный план: 8 ГБ весов, 0.53 кэша (8192 токена q8_0 "
      "на 32 слоях — контекст из настроек контроллера, раз ячейка его не сказала, как читает форма) и 0.33 буферов — «≈8.9 ГБ с "
-     "кэшем», план окна ячейки кладёт её на GPU 0"),
+     "кэшем», полосы кладут её на GPU 0"),
     ("machinepage_bench_cpu",
      "mmods.MACHINE_MODELS.picked = \"a.gguf\"; st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, cpu: { ram: { totalGb: 64, usedGb: 8 } }, gpus: [{ index: 0, name: \"RTX\", memoryTotalMiB: 24576, memoryUsedMiB: 0 }], servers: [{ ...mk({ phase: \"stopped\", slotConfig: { RUNNER: \"llama-server\", MODEL_FILE: \"a.gguf\", N_GPU_LAYERS: \"0\" } }), modelSizeBytes: 8 * 2 ** 30 }] }] });"
      " mb.MACHINE_BUILD.follow({name:mmods.MACHINE_MODELS.picked}, \"h1\"); mb.MACHINE_BUILD.inspect(\"c22001\", \"place\");",
-     "(h => [mh.MACHINE_PICK.cells.get(\"c22001\")?.fit.how, h.includes('data-machine-bench-fit=\"c22001\" data-t-state=\"ram\">in RAM</span>')])(norm(m.nodesLaneHtml(\"h1\")))",
+     "(h => [mh.MACHINE_PICK.cells.get(\"c22001\")?.fit.how, GOES() === \"ram: in RAM\"])(norm(m.nodesLaneHtml(\"h1\")))",
      "[\"ram\",true]",
      "сборка на CPU (N_GPU_LAYERS=0) — в RAM, а не на карту"),
     ("machinepage_bench_vllm",
      "st.setState({ ...st.state, runners: [{ id: \"llama-server\", llamaConfig: true }, " + _VLLM_ROW + "] }); st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, cpu: { ram: { totalGb: 64, usedGb: 8 } }, gpus: [{ index: 0, name: \"RTX\", memoryTotalMiB: 24576, memoryUsedMiB: 0 }, { index: 1, name: \"RTX\", memoryTotalMiB: 32607, memoryUsedMiB: 0 }], servers: [{ ...mk({ phase: \"stopped\", slotConfig: { RUNNER: \"vllm\", VLLM_MODEL: \"q\", GPU_MEMORY_UTILIZATION: \"0.5\", ENV: \"CUDA_VISIBLE_DEVICES=1\" } }), modelSizeBytes: 9 * 2 ** 30 }] }] });"
      " mb.MACHINE_BUILD.follow({name:mmods.MACHINE_MODELS.picked}, \"h1\"); mb.MACHINE_BUILD.inspect(\"c22001\", \"place\");",
-     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\")?.fit || {}; return [f.how, (f.asks || []).map((a) => [a.index, Math.round(a.mib)]), f.source, h.includes('data-t-state=\"card\">fits on GPU 1</span>'), h.includes('≈15.9 GiB, what its runner takes')]; })(norm(m.nodesLaneHtml(\"h1\")))",
+     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\")?.fit || {}; return [f.how, (f.asks || []).map((a) => [a.index, Math.round(a.mib)]), f.source, GOES() === \"card: fits on GPU 1\", h.includes('≈15.9 GiB, what its runner takes')]; })(norm(m.nodesLaneHtml(\"h1\")))",
      "[\"asks\",[[\"1\",16304]],\"runner\",true,true]",
      "vLLM — доля карты, что закреплена в ENV (0.5 × 31.8 ГБ — правило формы, CardShare по строке vLLM из реестра): размер «столько берёт раннер», а не файлы"),
     ("machinepage_bench_vllm_checkpoint",
@@ -3782,7 +3785,7 @@ PINS = [
     ("machinepage_bench_share_linked",
      "st.setState({ ...st.state, runners: [{ id: \"llama-server\", llamaConfig: true }, " + _SHARER_ROW + "] }); st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, cpu: { ram: { totalGb: 64, usedGb: 8 } }, gpus: [{ index: 0, name: \"RTX\", memoryTotalMiB: 24576, memoryUsedMiB: 0 }, { index: 1, name: \"RTX\", memoryTotalMiB: 32607, memoryUsedMiB: 0 }], servers: [{ ...mk({ phase: \"stopped\", slotConfig: { RUNNER: \"x-share\", X_MODEL: \"q\", MEM_FRACTION: \"0.25\", ENV: \"CUDA_VISIBLE_DEVICES=1\" } }), modelSizeBytes: 4 * 2 ** 30 }] }] });"
      " mb.MACHINE_BUILD.follow({name:mmods.MACHINE_MODELS.picked}, \"h1\"); mb.MACHINE_BUILD.inspect(\"c22001\", \"place\");",
-     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\")?.fit || {}; return [f.how, f.family, (f.asks || []).map((a) => [a.index, Math.round(a.mib)]), f.source, f.share?.engine, f.fields?.OFFLOAD_GIB, f.asksFor?.({ OFFLOAD_GIB: \"2\" }).ridesGb, f.asksFor?.({ CPU_OFFLOAD_GB: \"2\" }).ridesGb, h.includes('data-t-state=\"card\">fits on GPU 1</span>')]; })(norm(m.nodesLaneHtml(\"h1\")))",
+     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\")?.fit || {}; return [f.how, f.family, (f.asks || []).map((a) => [a.index, Math.round(a.mib)]), f.source, f.share?.engine, f.fields?.OFFLOAD_GIB, f.asksFor?.({ OFFLOAD_GIB: \"2\" }).ridesGb, f.asksFor?.({ CPU_OFFLOAD_GB: \"2\" }).ridesGb, GOES() === \"card: fits on GPU 1\"]; })(norm(m.nodesLaneHtml(\"h1\")))",
      "[\"asks\",\"share\",[[\"1\",8152]],\"runner\",\"Sharer\",\"\",2,0,true]",
      "issue #417: движок, связанный оператором, с долей каждой карты под другими именами полей: доля своего поля MEM_FRACTION (0.25 × 31.8 ГБ), "
      "семья «share», движок назван; веса в ОЗУ — в его OFFLOAD_GIB; negative: поле vLLM CPU_OFFLOAD_GB этому движку ничего не говорит"),
@@ -3795,7 +3798,7 @@ PINS = [
     ("machinepage_bench_strata",
      "st.setState({ ...st.state, runners: [{ id: \"llama-server\", llamaConfig: true }, { id: \"strata\", gpuOnly: true, oneCard: true, keepsRam: true, vramPlan: { takesFree: true, floorMiB: 6144, reserveField: \"STRATA_VRAM_RESERVE_MIB\" } }] }); st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, cpu: { ram: { totalGb: 64, usedGb: 8 } }, gpus: [{ index: 0, name: \"RTX\", memoryTotalMiB: 24576, memoryUsedMiB: 0 }, { index: 1, name: \"RTX\", memoryTotalMiB: 32607, memoryUsedMiB: 0 }], servers: [{ ...mk({ phase: \"stopped\", slotConfig: { RUNNER: \"strata\", MODEL_FILE: \"k\", ENV: \"CUDA_VISIBLE_DEVICES=1\", STRATA_VRAM_RESERVE_MIB: \"4096\" } }), modelSizeBytes: 90 * 2 ** 30 }] }] });"
      " mb.MACHINE_BUILD.follow({name:mmods.MACHINE_MODELS.picked}, \"h1\"); mb.MACHINE_BUILD.inspect(\"c22001\", \"place\");",
-     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\")?.fit || {}; return [f.how, f.floorMiB, f.reserve, f.keepsRam, h.includes('data-machine-bench-fit=\"c22001\" data-t-state=\"free\">fits on GPU 1</span>'), h.includes(\"plus its share of RAM: not known before it runs\")]; })(norm(m.nodesLaneHtml(\"h1\")))",
+     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\")?.fit || {}; return [f.how, f.floorMiB, f.reserve, f.keepsRam, GOES() === \"free: fits on GPU 1\", MAP().ramNote(FIRST()) === \"Process RAM usage is measured after launch\"]; })(norm(m.nodesLaneHtml(\"h1\")))",
      "[\"free\",6144,\"4096\",true,true,true]",
      "Strata — на свободное своей карты: порог и резерв (по имени поля из реестра) приходят от строителя; сказано, что её доля RAM не учтена"),
     # Issue #144: InferSSD's registry row says the rule its launcher takes the RAM by; the board's builder hands it to the cell's facts, and the
@@ -3803,9 +3806,9 @@ PINS = [
     ("machinepage_bench_inferssd_ram",
      "st.setState({ ...st.state, runners: [{ id: \"llama-server\", llamaConfig: true }, { id: \"inferssd\", gpuOnly: true, oneCard: true, keepsRam: true, vramPlan: { fixedMiB: 31744 }, ramPlan: { takesFree: true, reserveMiB: 512, floorMiB: 512 } }] }); st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, cpu: { ram: { totalGb: 60.5, usedGb: 9.1 } }, gpus: [{ index: 0, name: \"RTX\", memoryTotalMiB: 24576, memoryUsedMiB: 0 }, { index: 1, name: \"RTX\", memoryTotalMiB: 32607, memoryUsedMiB: 400 }], servers: [{ ...mk({ phase: \"stopped\", slotConfig: { RUNNER: \"inferssd\", MODEL_FILE: \"q\", ENV: \"CUDA_VISIBLE_DEVICES=1\" } }), modelSizeBytes: 150 * 2 ** 30 }] }] });"
      " mb.MACHINE_BUILD.follow({name:mmods.MACHINE_MODELS.picked}, \"h1\"); mb.MACHINE_BUILD.inspect(\"c22001\", \"place\");",
-     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\")?.fit || {}; return [f.how, f.ramPlan, h.includes(\"its RAM: the machine&#39;s free RAM at its start, less 0.5 GiB\") || h.includes(\"its RAM: the machine's free RAM at its start, less 0.5 GiB\"), h.includes(\"+ ≈50.9 GiB in RAM\"), h.includes(\"plus its share of RAM: not known before it runs\")]; })(norm(m.nodesLaneHtml(\"h1\")))",
-     "[\"card\",{\"takesFree\":true,\"reserveMiB\":512,\"floorMiB\":512},true,true,false]",
-     "issue #144: строитель отдаёт ячейке InferSSD правило RAM из строки реестра; узел «Место» — «+ ≈50.9 GB in RAM» и правило; negative: "
+     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\")?.fit || {}; return [f.how, f.ramPlan, MAP().benchSize(FIRST()).endsWith(\"its RAM: the machine's free RAM at its start, less 0.5\\u00a0GiB\"), MAP().ramNote(FIRST())]; })(norm(m.nodesLaneHtml(\"h1\")))",
+     "[\"card\",{\"takesFree\":true,\"reserveMiB\":512,\"floorMiB\":512},true,\"\"]",
+     "issue #144: строитель отдаёт ячейке InferSSD правило RAM из строки реестра, и её размер это правило говорит; negative: "
      "не «доля RAM не известна» — правило её взвешивает"),
     # Issue #130: a stopped assembly of model a.gguf chosen (its dashes «≈8.0» and «≈16.0 free» on GPU 0), then b.gguf picked in the list —
     # the dashes, the room and the plan of the first one stood on the lanes through the new draft's steps. The head lets them go.
@@ -3929,7 +3932,7 @@ PINS = [
     ("machinepage_bench_one_card",
      "st.setState({ ...st.state, runners: [{ id: \"llama-server\", llamaConfig: true }, { id: \"gr00t\", gpuOnly: true, oneCard: true, vramPlan: { fixedMiB: 7168 } }] }); st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, cpu: { ram: { totalGb: 64, usedGb: 8 } }, gpus: [{ index: 0, name: \"RTX\", memoryTotalMiB: 24576, memoryUsedMiB: 0 }, { index: 1, name: \"RTX\", memoryTotalMiB: 32607, memoryUsedMiB: 0 }], servers: [{ ...mk({ phase: \"stopped\", slotConfig: { RUNNER: \"gr00t\", MODEL_FILE: \"p\" } }), modelSizeBytes: 3 * 2 ** 30 }] }] });"
      " mb.MACHINE_BUILD.follow({name:mmods.MACHINE_MODELS.picked}, \"h1\"); mb.MACHINE_BUILD.inspect(\"c22001\", \"place\");",
-     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\")?.fit || {}; return [f.how, f.bytes / 2 ** 30, f.source, h.includes('data-t-state=\"card\">fits on GPU 0</span>'), h.includes(\"≈7.0 GiB, what its runner takes\")]; })(norm(m.nodesLaneHtml(\"h1\")))",
+     "(h => { const f = mh.MACHINE_PICK.cells.get(\"c22001\")?.fit || {}; return [f.how, f.bytes / 2 ** 30, f.source, GOES() === \"card: fits on GPU 0\", h.includes(\"≈7.0 GiB, what its runner takes\")]; })(norm(m.nodesLaneHtml(\"h1\")))",
      "[\"card\",7,\"runner\",true,true]",
      "раннер на одной карте со своим замером (GR00T, 7 ГБ) — на карту 0, куда ляжет без закрепления, его цифрой, а не файлами (3 ГБ); "
      "negative: не «самая свободная» карта 1"),

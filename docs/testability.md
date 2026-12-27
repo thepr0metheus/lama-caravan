@@ -1124,7 +1124,6 @@ themselves.
 - `machine-build-engine-note-open`
 - `machine-build-engine-params`
 - `machine-build-engine-retry`
-- `machine-build-estimate`
 - `machine-build-fact`
 - `machine-build-flags`
 - `machine-build-group`
@@ -1142,20 +1141,30 @@ themselves.
 - `machine-build-path`
 - `machine-build-phase`
 - `machine-build-place`
-- `machine-build-place-hint`
-- `machine-build-place-line`
-- `machine-build-place-move`
+- `machine-build-place-again`
+- `machine-build-place-cancel`
+- `machine-build-place-card`
+- `machine-build-place-command`
+- `machine-build-place-command-fold`
+- `machine-build-place-facts`
+- `machine-build-place-forget`
+- `machine-build-place-group`
+- `machine-build-place-lay`
+- `machine-build-place-models`
+- `machine-build-place-note`
 - `machine-build-place-part`
-- `machine-build-place-part-advice`
 - `machine-build-place-part-grip`
 - `machine-build-place-part-lay`
 - `machine-build-place-part-lock`
-- `machine-build-place-part-now`
+- `machine-build-place-part-planned`
 - `machine-build-place-partlist`
-- `machine-build-place-parts`
-- `machine-build-place-parts-total`
-- `machine-build-place-service`
-- `machine-build-place-volume`
+- `machine-build-place-parts-fold`
+- `machine-build-place-parts-line`
+- `machine-build-place-parts-small`
+- `machine-build-place-plan`
+- `machine-build-place-row`
+- `machine-build-place-start`
+- `machine-build-place-step`
 - `machine-build-quant-card`
 - `machine-build-quant-facts`
 - `machine-build-quant-help`
@@ -2682,15 +2691,17 @@ The table is a `machine-build-group` per group (`data-t-id` = `main`, `edit`, `s
 `machine-build-alias` per setting (`data-t-id` = the alias's ID, `data-t-state` = `changed`, `set`, `caravan`, `empty` or `refused`: whose value it is) with its star `machine-build-star` and its box `machine-build-setting`.
 Under the table stands `machine-build-command`, the launch command (`data-t-state` = `none` while the engine or the quant is not picked, `asking`, `ready`, `refused` or `unavailable`), with `machine-build-flags` where the machine's engine does not know a flag of it, and a
 `machine-build-not-sent` for each role or advice of the model's pick no setting takes. Under the card, after a change, `machine-build-dirty` (`data-t-state` = `dirty`, or `refused` while a value is not taken) with `machine-build-undo` and `machine-build-save-changed`; nothing stands there before one: the launch takes a change without saving it.
-While a launch laid on its place wants that trust, the Place node and the Power node say it once as `machine-build-code-warning` (issue #703; `data-t-state` = `offered`, with the press `machine-build-trust-now` in it, or `no-holder`: no alias holds the trust on the engine ID, said in place of the press); the state line and the power switch say the few words, the switch in its state `trust`. The Place node holds the assembly as `machine-build-cargo`
-(`data-t-id` = `new`: the cell is not made until its Start, which makes it and answers its id) — carried onto a lane as a cell's row is once
-it is locked (`data-machine-pick`), shut before — the map's last line for it, `machine-build-place` while no plan lays it (`data-t-state` =
-`unlocked` or `unplaced`), `machine-build-place-hint` (`data-t-id` = the hint's key) once one does, and `machine-build-estimate`
-(`data-t-state` = `known`, `unknown` or `none`: what it takes on the cards and in RAM, issue #100). A saved assembly's Place node is one dense
-card (issue #281, the owner's variant B): its parts `machine-build-place-parts`, the press that lays a RAM move `machine-build-place-move`
-(`data-t-state` = `open` or `shut`, shut while it runs or its lock holds, the hover saying which switch releases it), the volume it holds
-`machine-build-place-volume` (the map's line, which cards, the machine's RAM whole and free — a figure nobody said named as not said), and the
-service line `machine-build-place-service` (where start and stop live, its id, the model's kind and file size, the card's own ⋯). The Quant node of a draft and of a saved
+While a launch laid on its place wants that trust, the Power node says it as `machine-build-code-warning` (issue #703; `data-t-state` = `offered`, with the press `machine-build-trust-now` in it, or `no-holder`: no alias holds the trust on the engine ID, said in place of the press), and the Place node as its first note, with the same press; the state line and the power switch say the few words, the switch in its state `trust`.
+The Place node (issue #753, «места строками») is one room for a saved assembly and a new one, `machine-build-place` (`data-t-id` = the assembly's id, or `new`; `data-t-state` = `none` while nothing is asked, `asking`, `said` or `failed`).
+Over its card stands `machine-build-place-facts`, a `machine-build-fact` each for `place`, `size`, `ram` (a part of the model lies in the RAM), `peak` (with `machine-build-place-forget`, an administrator's) and `model` (an engine that takes a share of a card), and
+`machine-build-cargo`, the assembly carried onto a lane (`data-machine-pick`), where some other place takes it.
+In the card `machine-build-place-card` comes first what is to be known first, one `machine-build-place-note` or none (`data-t-id` = which one: `notLaid`, `failed`, `unread`, `noFile`, `unconfirmed`, `grouped`, `code`, `refused`, `share`, `ramHeld`, `unlocked`, `trust`, `trusted`, `viewer`), with its presses:
+`machine-build-place-again`, `machine-build-place-group`, `machine-build-place-models`, `machine-build-place-step` (`data-t-id` = the step it opens) or `machine-build-trust-now`.
+Then a `machine-build-part` `places` with a `machine-build-place-row` per card and one for the RAM (`data-t-id` = the card's number, or `ram`; `data-t-state` = what the controller says of the place: `whole`, `spills`, `processor`, `ramShort`, `cardShort`, `unsized`, `never`, `runs`, or how far the question is) and in it the press `machine-build-place-lay`, shut where the start would be refused;
+and a `machine-build-part` `parts` (`data-t-state` = `open` or `folded`): the line `machine-build-place-parts-line` with `machine-build-place-parts-fold`, and unfolded the table `machine-build-place-partlist`, a `machine-build-place-part` a part (`data-t-id` = its key, `data-t-state` = where its file lies) with
+`machine-build-place-part-grip`, `machine-build-place-part-lay`, `machine-build-place-part-lock` or `machine-build-place-part-planned`, and `machine-build-place-parts-small` for the small sections of a pack.
+While a plan is laid, its foot is `machine-build-place-plan` (`data-t-state` = `ready`, `refused` — the start would be refused —, or `waiting`), with `machine-build-place-cancel` and, for an administrator and a saved assembly, `machine-build-place-start` and `machine-build-place-command-fold`, which opens `machine-build-place-command`
+(`data-t-state` = `asking`, `said`, `failed` or `refused`: what changes in the start command). The Quant node of a draft and of a saved
 assembly alike (issue #749) is the row `machine-build-quant-facts` (`data-t-id` = the key of the file it speaks of, "" while there is none) over the card
 `machine-build-quant-card`. The row's `machine-build-fact`s have the `data-t-id` `quant`, `size`, `bits`, `grade`, `share` (of the F16 file) and `file`, or, before a pick,
 `quant`, `model` (how many quants the model has) and `here` (how many of its files are); `data-t-state` is `known`, `none`, `reading` or `unread`. At the row's end stand

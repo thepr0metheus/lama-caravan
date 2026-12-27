@@ -26,6 +26,7 @@ import { BuildLimit } from "./build-limit.js";
 import { PATH_LINE } from "./launch-path-line.js";
 import { POOL_BOARD } from "./pool-board.js";
 import { MODEL_TEXT } from "./model-text.js";
+import { PlacePlan } from "./place-plan.js";
 import { QUANT_PLACE } from "./quant-place.js";
 import { MACHINE_MODELS } from "./machine-models.js";
 import { ON_DEMAND } from "./on-demand-view.js";
@@ -366,7 +367,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   const savedTarget = new SavedTarget({
     map: (plan) => new MachineMap(machinePageNode(), { cells: MACHINE_PICK.cells, plan }), build: plannedBuild, read: () => refreshTopology(),
-    notify: toast,
+    notify: toast, refused: (plan) => PlacePlan.heldBack(plan, MACHINE_BUILD.train.place),
   });
   const group = new LaunchGroup({
     demand: ON_DEMAND, match: (plan, notify) => launchTarget.match(plan, notify), redraw: renderTopology,

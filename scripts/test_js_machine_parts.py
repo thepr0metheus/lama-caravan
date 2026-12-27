@@ -16,9 +16,8 @@ Pinned, each claim with its negative:
     taken, a drop on the shelf its file lies on lays the assembly's plan with the controller's fields (LAZY_MODE=on), a drop on a card lays
     nothing and says why; Escape lets it go; a part with no lane that takes it is not carried; the advice's press lays the same plan by layTo;
   * the lanes say it (machine-head.js MachineRack): a word on every lane, the shelves too, lit or stepped back, the heads say what it is;
-  * the Place node draws the rows: the grip on a part some lane takes, the lock and its reason on the rest, where it lies now with the field
-    the rule read, the advice with its press, a part the plan moves struck through with where it goes, and the start line's change;
-  * the asking (PartPlanAsk) says «asking», then the parts; the line (PartLine) is the words the plan's fields own in the line, before and after.
+  * the asking (PartPlanAsk) says «asking», then the parts.
+The step «Place» draws the rows and the start line's change: test_js_place_step.py.
 
 Run: python3 scripts/test_js_machine_parts.py
 """
@@ -45,7 +44,6 @@ const M = await import("../static/js/machine-head.js");
 const P = await import("../static/js/machine-plan.js");
 const { AssemblyParts } = await import("../static/js/assembly-parts.js");
 const { ModelCacheLine } = await import("../static/js/model-cache.js");
-const { CellStage } = await import("../static/js/launch-cell-stage.js");
 const PP = await import("../static/js/part-places.js");
 const STATE = await import("../static/js/state.js");
 STATE.setState({ models: [] });
@@ -226,34 +224,7 @@ out.carry = { tag: carry.tag, says: carry.says(NODE), targets: carry.targets(NOD
   out.quietHead = new M.MachineMap(NODE).rackLanesHtml(quiet).includes(en.partSayHead);
 }
 
-// --- the Place node.
-{
-  const view = (more = {}) => ({ key: "c3f1a2b4", facts: { parts: files(CONFIG) }, config: CONFIG, partRows: rows, partPlan: { state: "said", parts }, partMove: null, ...more });
-  const html = CellStage.placePartsHtml(view());
-  const count = (re) => (html.match(re) || []).length;
-  out.place = { rows: count(/data-t="machine-build-place-part"/g), grips: count(/data-machine-part="c3f1a2b4"/g), kinds: [...html.matchAll(/data-machine-part-kind="(\w+)"/g)].map((m) => m[1]),
-                locks: count(/data-t="machine-build-place-part-lock"/g), now: html.includes(en.partByRule) && html.includes("LAZY_MODE=off"),
-                unsaid: html.includes(en.partNowUnsaid), advice: count(/data-t="machine-build-place-part-advice"/g), star: html.includes("⟦recommend⟧"),
-                why: html.includes(en.partWhyRamShort), press: [...html.matchAll(/data-part-lay="c3f1a2b4" data-part-kind="(\w+)" data-part-place="(\w+)"/g)].map((m) => [m[1], m[2]]),
-                together: html.includes(en.partMovesWithAssemblyShort), heads: [en.partsHeadMemory, en.partsHeadAdvice].every((w) => html.includes(`>${w}<`)),
-                rest: html.includes(en.partRest), total: html.includes("32.9\u00a0GiB in all") };
-  const moved = CellStage.placePartsHtml(view({ partMove: carry.planned("shelf:cache") }));
-  out.placeMoved = { struck: /<s>RAM<\/s>/.test(moved), goes: moved.includes(`→ ${en.partToDisk}`), planned: (moved.match(/is-planned/g) || []).length };
-  const asking = CellStage.placePartsHtml(view({ partRows: PP.PartRows.of(files(CONFIG), null), partPlan: { state: "asking" } }));
-  out.placeAsking = { grips: (asking.match(/data-machine-part=/g) || []).length, heads: asking.includes(en.partsHeadMemory), note: asking.includes(en.partsPlanAsking) };
-  const viewer = CellStage.placePartsHtml(view({ partRows: PP.PartRows.of(files(CONFIG), null), partPlan: PP.PartPlanAsk.UNASKED }));
-  // The controller answered and names no part (a dense model): the files, and that said once — no column of «not said» on every row.
-  const nothing = CellStage.placePartsHtml(view({ partRows: PP.PartRows.of(files(CONFIG), []), partPlan: { state: "said", parts: [] } }));
-  out.placeNothing = { grips: (nothing.match(/data-machine-part=/g) || []).length, locks: (nothing.match(/part-lock/g) || []).length,
-                       heads: nothing.includes(en.partsHeadMemory), note: nothing.includes(en.partsNothingApart) };
-  out.placeViewer = { grips: (viewer.match(/data-machine-part=/g) || []).length, note: viewer.includes(en.partsMemoryUnknown), rows: (viewer.match(/data-t="machine-build-place-part"/g) || []).length };
-  // Drawn through a guard: a page of before #504 pts. 3–4 has no such drawing, and the run says so instead of stopping.
-  const line = (said) => (typeof CellStage.placeLineHtml === "function" ? CellStage.placeLineHtml({ partMove: carry.planned("shelf:cache"), partLine: said }) : "no placeLineHtml");
-  out.line = { said: line({ state: "said", before: ["--lazy-mode", "off"], after: ["--lazy-mode", "on"] }), asking: line({ state: "asking", before: [], after: [] }),
-               none: line({ state: "said", before: [], after: ["--lazy-mode", "on"] }), noPlan: typeof CellStage.placeLineHtml === "function" ? CellStage.placeLineHtml({ partMove: null, partLine: null }) : "no placeLineHtml" };
-}
-
-// --- the asking and the line.
+// --- the asking.
 {
   let asked = null;
   let again = 0;
@@ -265,80 +236,6 @@ out.carry = { tag: carry.tag, says: carry.says(NODE), targets: carry.targets(NOD
   fake.said = "failed";
   const third = ask.of("c3f1a2b4", CONFIG, "sierra", () => {});
   out.ask = { first, second: [second.state, second.parts.map((p) => p.kind)], third, asked };
-  // The line of a part's move (the review's point 3 on !1149): the build the plan's Start saves (build-values.js PlannedBuild), asked as it is and
-  // as the plan lays it — its config, its values by alias ID, its engine ID.
-  const { PlannedBuild } = await import("../static/js/build-values.js");
-  const { AliasCatalog } = await import("../static/js/alias-catalog.js");
-  const pause = async () => (await import("node:timers/promises")).setTimeout(5);
-  const previews = [];
-  // A build on fields: the controller's line of its fields, each word with its field.
-  const lineAsk = new PP.PartLine({ preview: async (asked) => {
-    previews.push(asked);
-    const mode = asked.config.LAZY_MODE;
-    return { ok: true, tokens: ["llama-server", "--lazy-mode", mode, "--port", "1"], owners: [null, "LAZY_MODE", "LAZY_MODE", "PORT", "PORT"] };
-  } });
-  const onFields = PlannedBuild.onFields(CONFIG);
-  const before = lineAsk.of(onFields, "E3", { LAZY_MODE: "on" }, () => { again += 1; });
-  await pause();
-  out.partLine = { before, after: lineAsk.of(PlannedBuild.onFields(CONFIG), "E3", { LAZY_MODE: "on" }), previews: previews.map((one) => JSON.stringify(one)), again };
-  const failing = new PP.PartLine({ preview: async () => { throw new Error("offline"); } });
-  failing.of(onFields, "E3", { LAZY_MODE: "on" });
-  await pause();
-  out.partLine.failed = failing.of(onFields, "E3", { LAZY_MODE: "on" }).state;
-  // A build on values whose fields say none of its aliases (a save on values keeps none): the experts of its first 8 layers in RAM, moved
-  // into the machine's memory whole — the drop writes N_CPU_MOE "", CPU_MOE "1" (two roles, laid in their holders' values) and FIT "0"
-  // (a field of the build). The controller's line names each word's alias; the fields it names for the aliases' words are wrong here on
-  // purpose — a page that read them would take the temperature for the plan's.
-  const catalog = new AliasCatalog({ groups: [{ id: "g", label: "G" }], unread: 0,
-    roles: [{ id: "expert-layers-in-ram", holder: "experts" }, { id: "all-experts-in-ram", holder: "all-experts" }],
-    aliases: [{ id: "experts", name: "experts", group: "g", place: 1, template: { type: "number", integer: true, min: 0 }, commands: { E1: { words: ["--n-cpu-moe", "{v}"] } } },
-              { id: "all-experts", name: "all-experts", group: "g", place: 2, template: { type: "boolean" }, commands: { E1: { on: ["--cpu-moe"], off: [] } } },
-              { id: "temperature", name: "temperature", group: "g", place: 3, template: { type: "number", min: 0, max: 2 }, commands: { E1: { words: ["--temp", "{v}"] } } }],
-    engineIds: [{ number: "E1", engine: "llama-server", fromCommands: true }] });
-  const row = { id: "llama-server", roleFields: { "expert-layers-in-ram": ["N_CPU_MOE"], "all-experts-in-ram": ["CPU_MOE"] } };
-  const server = (values) => ({ cellId: "c3f1a2b4", engineId: "E1", slotConfig: { RUNNER: "llama-server", MODEL_FILE: "m.gguf" }, slotValues: values });
-  const MOVE = { N_CPU_MOE: "", CPU_MOE: "1", FIT: "0" };
-  const sentLines = [];
-  const valuesLine = new PP.PartLine({ preview: async (one) => {
-    sentLines.push(JSON.parse(JSON.stringify(one)));
-    const v = one.values || {};
-    const words = [["llama-server", null, null], ["--port", null, "PORT"], ["1", null, "PORT"]];
-    if (one.config.FIT === "0") words.push(["--fit", null, "FIT"], ["off", null, "FIT"]);
-    if (v.experts) words.push(["--n-cpu-moe", "experts", "FIT"], [v.experts, "experts", "FIT"]);
-    if ([true, "1"].includes(v["all-experts"])) words.push(["--cpu-moe", "all-experts", "FIT"]);
-    words.push(["--temp", "temperature", "FIT"], [v.temperature, "temperature", "FIT"]);
-    return { ok: true, basis: "values", tokens: words.map((w) => w[0]), aliases: words.map((w) => w[1]), owners: words.map((w) => w[2]),
-             sources: words.map((w) => (w[1] ? "alias" : "service")) };
-  } });
-  const kept = PlannedBuild.of({ server: server({ experts: "8", temperature: "0.7" }), row, catalog, cell: "gemma" });
-  valuesLine.of(kept, "E1", MOVE);
-  await pause();
-  const values = { said: valuesLine.of(PlannedBuild.of({ server: server({ experts: "8", temperature: "0.7" }), row, catalog, cell: "gemma" }), "E1", MOVE),
-                   asked: sentLines.slice() };
-  // Other values on the same fields, and another engine ID: each is another line, asked anew.
-  const other = valuesLine.of(PlannedBuild.of({ server: server({ experts: "6", temperature: "0.7" }), row, catalog, cell: "gemma" }), "E1", MOVE);
-  await pause();
-  values.other = { first: other.state, asked: sentLines.slice(values.asked.length).map((one) => one.values) };
-  valuesLine.of(kept, "E2", MOVE);
-  await pause();
-  values.engine = sentLines.slice(values.asked.length + values.other.asked.length).map((one) => one.engineId);
-  out.partValues = values;
-  // The aliases not read: the Start refuses the build in its words, and the line says them — nothing asked. A build on fields of a moved
-  // engine is refused alike. While they are being read (no build yet), «asking», nothing asked.
-  const quiet = [];
-  const silent = new PP.PartLine({ preview: async (one) => { quiet.push(one); return { ok: true, tokens: [] }; } });
-  const unread = silent.of(PlannedBuild.of({ server: server({ experts: "8" }), row, catalog: null, cell: "gemma" }), "E1", MOVE);
-  const onFieldsMoved = silent.of(PlannedBuild.of({ server: server(null), row, catalog, cell: "gemma" }), "E1", MOVE);
-  const reading = silent.of(null, "E1", MOVE);
-  await pause();
-  out.partRefused = { unread, onFieldsMoved, reading, asked: quiet.length };
-  // The controller refuses the line (a key in the reader's language, #651 step 5.5): said by its words, not as «did not show».
-  const refusing = new PP.PartLine({ preview: async () => ({ ok: false, error: "engine id E9 does not exist", key: "partLineHead", params: {}, tokens: [] }) });
-  refusing.of(kept, "E1", MOVE);
-  await pause();
-  out.partRefused.controller = refusing.of(kept, "E1", MOVE);
-  const drawn = (said) => CellStage.placeLineHtml({ partMove: { kind: "experts" }, partLine: said });
-  out.partRefused.drawn = { controller: drawn(out.partRefused.controller), unread: drawn(unread) };
 }
 '''+ emit("out")
 
@@ -483,62 +380,12 @@ def main():
     check(all(say is None and not target for say, target in got["quiet"]) and not got["quietHead"],
           "negative: без части в руке у полос нет слов, заголовки — обычные")
 
-    print("узел «Место»:")
-    pl = got["place"]
-    check(pl["rows"] == 4 and pl["grips"] == 1 and pl["kinds"] == ["ple"] and pl["locks"] == 3,
-          f"ручка ⠿ — только у таблицы n-грамм, у остальных трёх строк — замок; получено {pl}")
-    check(pl["now"] and pl["unsaid"] and pl["heads"],
-          "колонка «в памяти»: «по правилу · LAZY_MODE=off»; у экспертов — «не сказано»; заголовки двух новых колонок")
-    check(pl["advice"] == 4 and pl["star"] and pl["why"] and pl["press"] == [["ple", "disk"]] and pl["together"],
-          f"колонка «советует караван»: ★ и «ОЗУ мало» у таблицы, кнопка «Положить так» — одна, на диск; у строк без поля — «вместе со сборкой»; получено {pl}")
-    check(pl["rest"] and pl["total"], "строка «слои и прочее» и сумма строк")
-    check(got["placeMoved"] == {"struck": True, "goes": True, "planned": 1},
-          f"после броска строка части: «ОЗУ» зачёркнуто, «→ с диска» и куда; получено {got['placeMoved']}")
-    check(got["placeAsking"] == {"grips": 0, "heads": False, "note": True},
-          "negative: пока контроллер считает — ручек и новых колонок нет, сказано, что спрашиваем")
-    check(got["placeViewer"] == {"grips": 0, "note": True, "rows": 3},
-          "negative: зритель не спрашивает план — таблица файлов и прежняя фраза, ручек нет")
-    check(got["placeNothing"] == {"grips": 0, "locks": 0, "heads": False, "note": True},
-          f"контроллер не назвал ни одной части — таблица файлов и одна фраза об этом, без колонок «не сказано» на каждой строке; получено {got['placeNothing']}")
-    ln = got["line"]
-    check("<s>--lazy-mode off</s>" in ln["said"] and "--lazy-mode on" in ln["said"] and 'data-t-state="said"' in ln["said"],
-          f"строка запуска после броска: «--lazy-mode off» зачёркнуто → «--lazy-mode on»; получено {ln['said']}")
-    check('data-t-state="asking"' in ln["asking"] and "<s>" not in ln["asking"] and ln["noPlan"] == "",
-          "пока строка не пришла — «спрашиваю»; без плана части — строки нет")
-    check("--lazy-mode on" in ln["none"], "флага не было — показано, что он появится")
-
-    print("вопрос контроллеру и строка запуска:")
+    print("вопрос контроллеру:")
     a = got["ask"]
     check(a["first"] == {"state": "asking", "parts": None} and a["second"] == ["said", ["ple", "experts"]] and a["third"] == {"state": "failed", "parts": None}
           and a["asked"] == {"config": {"MODEL_FILE": "org/qwen4-GGUF/UD-IQ4_XS/qwen4-UD-IQ4_XS-00001-of-00002.gguf", "MMPROJ_FILE": "org/qwen4-GGUF/mmproj-F16.gguf", "LAZY_MODE": "off"},
                              "hostId": "sierra", "cellId": "c3f1a2b4"},
           f"вопрос — сохранённый конфиг сборки, её машина и её id; «спрашиваю», потом части; отказ — «failed»; получено {a}")
-    ln = got["partLine"]
-    asked_fields = [json.loads(one) for one in ln["previews"]]
-    check(ln["before"]["state"] == "asking" and ln["after"] == {"state": "said", "before": ["--lazy-mode", "off"], "after": ["--lazy-mode", "on"]}
-          and [(one["config"].get("LAZY_MODE"), one["values"], one["engineId"]) for one in asked_fields] == [("off", None, "E3"), ("on", None, "E3")]
-          and ln["again"] == 1 and ln["failed"] == "failed",
-          f"сборка на полях: строка спрошена с её ID движка и без значений, слова поля броска до и после; нет связи — «failed»; получено {ln}")
-    pv = got["partValues"]
-    sent = [(one["values"], one["engineId"], one["config"].get("FIT")) for one in pv["asked"]]
-    check(pv["said"] == {"state": "said", "before": ["--n-cpu-moe", "8"], "after": ["--fit", "off", "--cpu-moe"]}
-          and len(sent) == 2 and sent[0] == ({"experts": "8", "temperature": "0.7"}, "E1", None)
-          and sent[1][1:] == ("E1", "0") and sent[1][0].get("all-experts") in ("1", True) and not sent[1][0].get("experts")
-          and sent[1][0].get("temperature") == "0.7",
-          "сборка на значениях: строка спрошена с её точными значениями и ID движка, до и после раскладки ролей по держателям; слова алиаса — "
-          f"по алиасу, чьё значение меняет план, слова поля — по полю (температура не взята); получено {pv['said']}, спрошено {sent}")
-    check(pv["other"]["first"] == "asking" and [one.get("experts") for one in pv["other"]["asked"]] == ["6", None] and pv["engine"] == ["E2", "E2"],
-          f"другие значения и другой ID движка — другой ключ сравнения: строку спрашивают заново; получено {pv['other']}, {pv['engine']}")
-    pr = got["partRefused"]
-    check(pr["unread"]["state"] == "refused" and "aliases could not be read" in pr["unread"]["refusal"]["error"]
-          and pr["onFieldsMoved"]["state"] == "refused" and "starts by its fields" in pr["onFieldsMoved"]["refusal"]["error"]
-          and pr["reading"]["state"] == "asking" and pr["asked"] == 0,
-          f"нет каталога или сборка перешедшего движка на полях — отказ словами старта, ничего не спрошено; каталог читается — «спрашиваю»; получено {pr}")
-    check(pr["controller"]["state"] == "refused" and pr["controller"]["refusal"].get("key") == "partLineHead"
-          and 'data-t-state="refused"' in pr["drawn"]["controller"] and "in the start line:" in pr["drawn"]["controller"]
-          and "aliases could not be read" in pr["drawn"]["unread"] and "did not show" not in pr["drawn"]["controller"],
-          f"отказ контроллера — его причина ключом на языке читателя, не «не показал строку»; получено {pr['drawn']}")
-
     if _fail:
         print(f"\njs machine-parts: FAILED — {len(_fail)} проверок не прошли")
         return 1

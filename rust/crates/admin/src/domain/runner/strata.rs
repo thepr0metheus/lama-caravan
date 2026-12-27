@@ -280,6 +280,12 @@ impl Runner for StrataRunner {
         self.build_start(config, build, gpus)?.reservation(self.pinned_card(config, gpus)?, &roles.said_as(AliasRole::Context))
     }
 
+    /// A Qwen4-35B-A3B build takes the figure of its table and leaves the rest of its card alone; a Flash-Next pack fills what is free.
+    fn leaves_on_card(&self, config: &BuildFields) -> Option<f64> {
+        let is_pack = matches!(self.build(config), Ok(None));
+        is_pack.then(|| self.row.memory.leaves_on_card(&super::memory_inputs::MemoryInputs::of(&self.row, config))).flatten()
+    }
+
     /// A build's requests (#580), told to its launcher: the count its card's figure counts (`BuildStart::env`). A Flash-Next pack tells
     /// none, and so does a build whose machine names no card 0: Strata counts them at its start by its own reading of the card.
     fn card_env(&self, config: &BuildFields, gpus: &[Value]) -> Vec<(String, String)> {

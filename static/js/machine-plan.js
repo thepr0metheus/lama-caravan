@@ -434,14 +434,6 @@ export class MachineDrag {
       e.stopPropagation?.();
       e.preventDefault?.();
     }, true);
-    // The Place node's own move press (issue #281): a button of its own (`data-machine-own`), so `taken` never starts a drag on it. It lays
-    // the move by the drag's own mechanism (`layTo`); a shut press is `disabled` and never reaches here.
-    doc.addEventListener("click", (e) => {
-      const btn = e.target?.closest?.("[data-place-move]");
-      if (!btn || btn.disabled) return;
-      e.preventDefault?.();
-      this.layTo(String(btn.dataset.placeMove), String(btn.dataset.placeTarget || "ram"));
-    });
     // The caravan's advice in a part's row (issue #504, the mock-up's 4Б: «Положить так»): a button of its own that lays the part where the
     // controller advises it, by the same `layTo` and the same verdict the drag's lanes say — no pointer needed.
     doc.addEventListener("click", (e) => {
@@ -478,29 +470,15 @@ export class MachineDrag {
     return !found.result.refused && found.verdict !== "none";
   }
 
-  /** A press that lays a move without a drag (issue #281, the Place node's «Move to RAM»): the same `attempt` and `plan.set` the drag's `over`
-   *  uses, so a button and a drag lay one plan by one rule. The cell is chosen onto its Place node and brought into sight; a refused move is
-   *  said and lays nothing. `moved` is the drag's own reading — a holding cell moves its weights, a stopped one does not. With `kind`, the
-   *  press lays a part of the assembly's model (issue #504, the advice's «Положить так») on `target` ("disk", "ram", a card's number): the same
-   *  verdict and plan the part's drop lays (`overPart`). */
-  layTo(cellId, target, kind = "") {
-    const node = this.node();
+  /** A press that lays a part of the assembly's model without a drag (issue #504, the advice's «Положить так») on `target` ("disk", "ram", a
+   *  card's number): the same verdict and plan the part's drop lays (`overPart`). The cell is chosen onto its Place node and brought into sight; a
+   *  refused move is said and lays nothing. The whole build is laid by the step's own press (place-choice.js), whose place the controller answers for. */
+  layTo(cellId, target, kind) {
     const facts = this.factsOf(cellId);
-    if (!node || !facts || this.plan.busy) return false;
-    const moved = facts.group !== "bench";
-    if (kind) {
-      const part = this.parts(cellId, kind);
-      const said = part ? part.at(target) : null;
-      if (!said?.may) { this.notify(said ? said.words : t("pathCellMoveRefused")); return false; }
-      this.plan.set(cellId, part.lay(target), { evict: [], moved, target, part: part.planned(target) });
-      this.choose(cellId, "place");
-      this.bring(cellId);
-      this.patch();
-      return true;
-    }
-    const found = this.attempt(cellId, moved, target, "");
-    if (found.result.refused) { this.notify(t("pathCellMoveRefused")); return false; }
-    this.plan.set(cellId, found.result, { evict: found.evict, moved, target });
+    if (!this.node() || !facts || this.plan.busy) return false;
+    const part = this.parts(cellId, kind), said = part ? part.at(target) : null;
+    if (!said?.may) { this.notify(said ? said.words : t("pathCellMoveRefused")); return false; }
+    this.plan.set(cellId, part.lay(target), { evict: [], moved: facts.group !== "bench", target, part: part.planned(target) });
     this.choose(cellId, "place");
     this.bring(cellId);
     this.patch();
@@ -840,7 +818,7 @@ export class MachineDrag {
     const leaving = mine ? this.plan.leaving() : [];
     const { after, room } = this.roomOf(node, leaving);
     const shares = mine && this.plan.shares ? this.plan.shares : MachineDrag.sharesOf(this.place(facts, after), room);
-    this.plan.set(cellId, move.share(shares, id, want, room), { evict: mine ? this.plan.evict : [], moved: mine && this.plan.moved, target: mine ? this.plan.destination : "" });
+    this.plan.set(cellId, move.share(shares, id, want, room), { evict: mine ? this.plan.evict : [], moved: mine && this.plan.moved, target: mine ? this.plan.destination : "", hand: true });
     this.patch();
   }
 

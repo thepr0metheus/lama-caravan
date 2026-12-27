@@ -100,6 +100,7 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
     assert.equal(toggle.live,canStart);
   }
   assert.deepEqual(at(locked), ["locked", "", "Locked", "drag it onto GPU or RAM above"]);
+  assert.deepEqual(at({ ...locked, admin: true }), ["locked", "", "Locked", "press “Put it here” or drag it onto GPU or RAM above"], "issue #753: the step's own press is named to the one who has it");
   assert.deepEqual(at({ ...locked, planned: true, canStart: false, where: "GPU 0" }), ["nofit", "trouble", "Doesn't fit", "GPU 0 cannot hold it"]);
   assert.deepEqual(at({ ...locked, planned: true, canStart: true, where: "GPU 1 · RAM", admin: false }), ["ready", "", "Ready", "only an administrator can start it"]);
   assert.deepEqual(at({ ...locked, planned: true, canStart: true, where: "GPU 1 · RAM", admin: true, estimate: "≈31.0 GiB on GPU 1 + ≈41.0 GiB in RAM" }),
@@ -711,7 +712,7 @@ MEASURE_PROBE = r'''
   const STATE_KEYS = ["launchSafetyMissing", "launchLockReady", "launchSafetyFixed", "launchSafetyFrozenFirst", "launchSafetyPickPlace", "launchSafetyReadOnly",
     "launchSafetyNoRoom", "launchPowerReady", "launchPowerFailed", "launchPowerStarting", "launchPowerRunning", "launchPowerBroken", "launchPowerStopping",
     "launchPowerCannot", "launchPowerUnknown", "launchPowerRetry", "launchRetryTry", "launchTrustFirst"];
-  const NODE_KEYS = ["pathModelNone", "pathPlaceAfterLock", "pathPlaceDrag", "pathPlaceTooSmall", "machineBuildNoParams",
+  const NODE_KEYS = ["pathModelNone", "pathPlaceAfterLock", "placeStepChoose", "pathPlaceTooSmall", "machineBuildNoParams",
     "pathCellUnsaid", "machineBuildCacheCopyShort"];
   const fill = (text) => text.replace("{where}", "GPU 0 · GPU 1").replace("{n}", "2");
   // Asked for anew for each language: the board's reading writes the path again while a table is on its way, and a line that left the page measures nothing.
@@ -767,14 +768,17 @@ class PathWords:
     tables before it came out again. The probe takes a value that wraps: the names of the model and of the engine keep to one line since #747 and #748.
     Until 2026-12-27 a switch's line was 400 wide in weight and had 132 px, which is what the notes above name; with the tile of issue #753 it is 500 and has
     136 px. Every word was measured again then, on the stand's own page: each language took the lines it took before. «try 2» holds together since: its number
-    stood alone on the second line."""
+    stood alone on the second line.
+    «choose a place» (issue #753, before it «drag onto a lane») was measured by MEASURE_PROBE in headless Chrome over the CSS of index.html, the two widths
+    held at 132 px and 184 px: one line of a node's value, and every maximum below came out again. «press “Put it here” or drag it» (issue #753, before it «put the assembly
+    on a lane») was measured by the same probe in the block the step's Chrome test draws, at 136 px and 184 px: two lines at most, one in Chinese, and no maximum moved."""
     KEYS = ["launchSafetyMissing", "launchLockReady", "launchSafetyFixed", "launchSafetyFrozenFirst", "launchSafetyPickPlace", "launchSafetyReadOnly",
             "launchSafetyNoRoom", "launchPowerReady", "launchPowerFailed", "launchPowerStarting", "launchPowerRunning", "launchPowerBroken",
             "launchPowerStopping", "launchPowerCannot", "launchPowerUnknown", "launchPowerRetry", "launchRetryTry", "launchTrustFirst",
-            "pathModelNone", "pathPlaceAfterLock", "pathPlaceDrag", "pathPlaceTooSmall",
+            "pathModelNone", "pathPlaceAfterLock", "placeStepChoose", "pathPlaceTooSmall",
             "machineBuildNoParams", "pathCellUnsaid", "machineBuildCacheCopyShort"]
-    MEASURED = {"en": (2, 1, "b8f10e88b3df9168"), "ru": (2, 1, "51c3d5efd2b253c0"), "de": (2, 2, "c0b904b2a05fea99"),
-                "es": (2, 1, "db7cc34caf0402f6"), "zh": (1, 1, "a6571fc6c22dee63"), "ar": (2, 1, "332bfcd4e94bd975")}
+    MEASURED = {"en": (2, 1, "67b1967136771b95"), "ru": (2, 1, "4154cde6fa3d01d0"), "de": (2, 2, "ba4bce92cbac8c18"),
+                "es": (2, 1, "bf3053af6bfd6c86"), "zh": (1, 1, "e0c252f48f88a673"), "ar": (2, 1, "5224c14925059cc8")}
 
     @classmethod
     def digest(cls, lang):
@@ -843,7 +847,7 @@ class LaunchPathTest:
         # language that takes the most (test_js_engine_step_chrome.py measures it). Two negatives: taking the rule away — the node then takes the
         # Model node's 274 px — must be seen, and so must the 202 px of what stood there before, under which the last part is scrolled out of sight.
         def room_ok(sheet, node, px):
-            room = f'.machine-build.is-path{"" if node == "power" else ".is-cell"}:has(.launch-stage[data-t-id="{node}"])'
+            room = f'.machine-build.is-path{".is-cell" if node == "engine" else ""}:has(.launch-stage[data-t-id="{node}"])'
             flat = re.sub(r"/\*.*?\*/", "", sheet, flags=re.S)
             m = re.search(re.escape(room) + r"\s*\{([^}]*)\}", flat)
             return bool(m) and f"--stage-height: {px}px" in m.group(1)
@@ -851,13 +855,12 @@ class LaunchPathTest:
                 or room_ok(css.replace("--stage-height: 225px", "--stage-height: 202px", 1), "engine", 225)):
             print("launch path words FAILED: the saved Engine node's own 225 px room is missing, or its removal is not seen")
             return 1
-        # The saved Place node keeps its own room too (issue #281, variant B: the dense card), raised for the table of the assembly's parts
-        # (issue #504, the owner on 2026-12-06: «Поднять ради таблицы»): 440 px — the card and a table of four parts with its advice and
-        # press in each of the six languages, measured in headless Chrome. Two negatives: taking the rule away must be seen, and so must the
-        # card's old 189 px, under which the table stood scrolled out of sight.
+        # The Place node keeps its own room too, an assembly's and a draft's: 440 px, what the owner gave it on 2026-12-06 for the table of the
+        # assembly's parts (issue #504, «Поднять ради таблицы»), and its rows of two cards and the RAM stand in it whole (issue #753). Two
+        # negatives: taking the rule away must be seen, and so must the 189 px of the card that stood there first.
         if (not room_ok(css, "place", 440) or room_ok(css.replace("--stage-height: 440px", "--stage-height: 274px", 1), "place", 440)
                 or room_ok(css.replace("--stage-height: 440px", "--stage-height: 189px", 1), "place", 440)):
-            print("launch path words FAILED: the saved Place node's own 440 px room is missing, or its removal is not seen")
+            print("launch path words FAILED: the Place node's own 440 px room is missing, or its removal is not seen")
             return 1
         # The Power node stands beside the whole path (issue #676, requirement 2: «Путь целиком виден в окне 1120 × 713 px»), an assembly's and a
         # draft's: 436 px, a little over what the path takes where it takes the most. Negative: the block's common 274 px, under which the last step went

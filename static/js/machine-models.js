@@ -32,6 +32,7 @@ import { LaunchKeys } from "./launch-path.js";
 import { LaunchStage } from "./launch-stage.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
 import { FitHands, FitPicker, ModelFits, ModelFitsReading } from "./model-fits.js";
+import { PlaceStep } from "./place-step.js";
 import { EngineNote } from "./engine-note.js";
 import { Button, Pill, Strip } from "./ui-parts.js";
 import { state } from "./state.js";
@@ -883,9 +884,8 @@ export class MachineModels {
   }
 
   /** The launch block under the map (the owner, 2026-11-06: under «What lies where»; the path and its stage since issue #104), for the model
-   *  picked: what it offers is read off the same rows the list reads, and the assembly it builds is laid by the map — where it lies and, with a
-   *  plan in hand, the plan's line are the map's (`choiceHtml`), the line every cell's row has opened. A saved assembly shown has its own path
-   *  and stage in the same block (machine-build.js `cellView`); no window stands under it any more. */
+   *  picked: what it offers is read off the same rows the list reads, and the assembly it builds is laid by the map. A saved assembly shown has its own
+   *  path and stage in the same block (machine-build.js `cellView`); no window stands under it any more. */
   buildHtml() {
     return this.buildRailHtml(this.pickedLine());
   }
@@ -904,9 +904,9 @@ export class MachineModels {
     // The names in the machine's cache a build not made yet would start from (issue #749): all of them where the one rule of a name (`cachedOn`) holds.
     const cache = ModelCacheLine.of(this.map.node), files = cache.copies?.files || [];
     const copies = MachineModels.cachedOn({ copies: files, more: cache.copies?.more, off: cache.off, cacheModels: NewCellDefaults.CACHE_MODELS }, files[0]) ? files : [];
-    return this.build.html(this.shownLine(line), String(this.map.node.id ?? ""), { cells: this.map.cells, inspection,
-      // A saved assembly's plan line keeps its Start or Restart — the way a working one is moved; the assembly being built starts by its Power.
-      choice: target ? this.map.choiceHtml(target, { start: !!inspection }) : "", canStart: !!planned && this.map.canStart(target, place),
+    return this.build.html(this.shownLine(line), String(this.map.node.id ?? ""), { cells: this.map.cells, inspection, canStart: !!planned && this.map.canStart(target, place),
+      // What the step «Place» says of each place beside the controller's answer (place-now.js): the machine, who holds it now, the files of a build.
+      node: this.map.told, taken: () => this.map.taken(), partsOf: (server) => this.partsOf(server),
       where: place ? this.map.planWhere(place) : "", on: !!target && this.map.chosen === MachineMap.idOf(target), runners: this.runners,
       place, unweighed: target ? this.map.ramUnweighed(MachineMap.idOf(target)) : false, gb: (value) => MachineMap.gb(value),
       notes: this.notes(), engineRows: this.choice.engineRows, modelFacts: model ? MachineModels.factsOf(model) : [], gpus: this.map.node.gpus, rows: this.libraryRead ? this.rows : null, copies });
@@ -985,7 +985,8 @@ export class MachineModels {
         this.build.reveal(doc);
       }
       if (parts.stage !== before.parts.stage) {
-        const laid = same && SettingsPaint.over(doc, stage, parts.stage);   // the settings stay under the hand that changes them (issue #752)
+        // The settings stay under the hand that changes them (issue #752), and the places under the one that chooses (issue #753).
+        const laid = same && (SettingsPaint.over(doc, stage, parts.stage) || PlaceStep.over(stage, parts.stage));
         if (!laid) stage.outerHTML = parts.stage;
         const written = old.querySelector("[data-build-stage]");
         giveBack(written, laid ? null : written);
@@ -1045,14 +1046,7 @@ export class MachineModels {
     // When it last stopped, as the controller heard it (issue #158): the path of a stopped one says it after its «Stopped».
     return { id, name, line, server, cell, holds, title: this.map.cellName(server),
       facts: { quant: String(cell?.quant || ""), sets: SettingsLine.of(server, BuildAliasValues.onPage(String(server.engineId || ""), cellRunnerId(server.slotConfig), this.build?.aliasesRead?.()?.data)),
-               verdict: (holds && this.map.whereOf(id)) || this.map.benchVerdict(server).words, bench: this.map.benchLineHtml(server),
-               // Where it lies on the lanes now ("GPU 0 + GPU 1 + RAM") and the machine's RAM whole (issue #281): the Place node's volume line
-               // says them beside the cell's own piece. `where` is "" for one that holds none; `ramRoom` names a figure nobody said as null.
-               where: this.map.whereOf(id), ramRoom: this.map.ramRoom(),
-               // The model's kind and file size as the neighbouring steps say them (issue #281: the Place card is not poorer than they): the
-               // work's mark and label (jobWords), the builds' size (sizeWords) — null when no file of it is in the library, named not drawn.
-               kind: (line.shownJobs || []).map((job) => MachineModels.jobWords(job)).join(" · "),
-               fileSize: MachineModels.sizeWords(line.sizes || []),
+               verdict: (holds && this.map.whereOf(id)) || this.map.benchVerdict(server).words,
                // The assembly's own parts (issue #504): the files its engine reads, each with its size and where its file lies on the machine.
                parts: this.partsOf(server),
                requests: cell?.requests || "", lack, lackWords: LibraryLack.words(lack), lackShort: LibraryLack.short(lack),

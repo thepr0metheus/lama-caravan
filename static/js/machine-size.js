@@ -22,4 +22,9 @@ export class MachineSize {
   static compact(gb) {
     return t("trainGib", { n: gb >= 100 ? Math.round(gb) : MachineSize.tenth(gb) });
   }
+  /** The size of one file among a model's: two decimals under ten, for a small file stands beside a large one. */
+  static file(bytes) {
+    const gb = bytes / 2 ** 30;
+    return t("trainGib", { n: gb < 10 ? Counting.of(lang).hundredth(gb) : MachineSize.figure(gb) });
+  }
 }

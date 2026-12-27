@@ -782,7 +782,7 @@ export class MachineMap {
     this.drag = plan?.dragging ? plan : null;
     // A plan in hand (machine-plan.js): the map draws the machine as the plan would leave it, with its cell chosen.
     this.plan = plan?.on ? plan : null;
-    this.node = this.plan ? MachineRoom.without(node || {}, this.plan.leaving(), (server) => this.keepsRam(server)) : node || {};
+    Object.assign(this, { told: node || {}, node: this.plan ? MachineRoom.without(node || {}, this.plan.leaving(), (server) => this.keepsRam(server)) : node || {} });
     this.chosen = this.plan ? this.plan.cellId : String(chosen ?? "");
     // The rack is the same map seen as lanes: one object for the two rules that read it (the laid lanes, and the list beside them).
     this.rack = new MachineRack(this);
@@ -979,9 +979,11 @@ export class MachineMap {
     return server?.virtual && this.plan?.cellId === cellId && place.verdict !== "none" ? { ...place, verdict: "unknown" } : place;
   }
 
-  /** Start and Power share this decision. The warning on the map remains even when the operator can try the move. */
+  /** Start and Power share this decision: the controller's own word on the start of what is planned, once it said it (#753), else the place's. The warning on
+   *  the map remains even when the operator can try the move. */
   canStart(server, place) {
     if (OwnLine.refusalOf(server)) return false;
+    if (this.plan.start) return this.plan.start.starts;
     if (!place.peakShort) return place.verdict !== "none";
     const cell = this.cells.get(MachineMap.idOf(server));
     return !LibraryLack.refuses(cell?.lack) && !cell?.code?.refused && !this.plan.checking && !this.plan.trainBase;
@@ -1214,17 +1216,16 @@ export class MachineMap {
       + `${new CellContext(cell.ctx).html({ cls: "machine-model-ctx", name: "machine-model-ctx", id: cellId })}</div>`;
   }
 
-  /** The size and verdict line, shared by the Place node of the launch block and the row: what the cell holds or weighs (`data-machine-bench-size`, kept current by the live
-   *  patch in every place it is drawn) and what it does now or where it would go (`data-machine-bench-fit`), and last the most its runs held (issue #712, peak-mark.js). `place`
-   *  says whether the placement verdict of a standing cell is drawn: the Place node says it; a row does not (issue #50) — it keeps only a working cell's status, and a standing one's is its row's own column. */
-  benchLineHtml(server, { place = true } = {}) {
+  /** The second line of a cell's row: what the cell holds or weighs (`data-machine-bench-size`), what a working one does now (`data-machine-bench-fit`), both kept current by
+   *  the live patch, and last the most its runs held (issue #712, peak-mark.js). What a standing one says is its row's own column (issue #50), and where it would go is the
+   *  step «Place» (issue #753). */
+  benchLineHtml(server) {
     const cellId = MachineMap.idOf(server);
     const id = escapeHtml(cellId);
-    const cell = this.cells.get(cellId) || {};
     const verdict = this.benchVerdict(server);
-    const fit = place || MachineMap.groupOf(MachineMap.phase(server)) !== "bench"
-      ? `<span class="machine-bench-fit machine-bench-fit--${verdict.tone}" data-machine-bench-fit="${id}" data-t-state="${escapeHtml(verdict.state)}"`
-        + `${verdict.state === "failed" && cell.reason ? ` title="${escapeHtml(String(cell.reason))}"` : ""}>${verdict.state === "crashed" ? CaravanIcon.html("crash") + " " : ""}${escapeHtml(verdict.words)}</span>`
+    const fit = MachineMap.groupOf(MachineMap.phase(server)) !== "bench"
+      ? `<span class="machine-bench-fit machine-bench-fit--${verdict.tone}" data-machine-bench-fit="${id}" data-t-state="${escapeHtml(verdict.state)}">`
+        + `${verdict.state === "crashed" ? CaravanIcon.html("crash") + " " : ""}${escapeHtml(verdict.words)}</span>`
       : "";
     return `<div class="machine-model-line"><span class="machine-bench-size" data-machine-bench-size="${id}">${escapeHtml(this.benchSize(server))}</span>${fit}${PeakMark.rowOf(server.peak, cellId)}</div>`;
   }
@@ -1233,7 +1234,7 @@ export class MachineMap {
    *  The settings, the note, the placement verdict and Start are the launch block's, which shows the assembly when its row is pressed (its
    *  `data-machine-pick`), so nothing is lost by not saying them twice. */
   rowLinesHtml(server, { lead = "" } = {}) {
-    return this.identityLineHtml(server, lead) + this.benchLineHtml(server, { place: false });
+    return this.identityLineHtml(server, lead) + this.benchLineHtml(server);
   }
 
   /** A cell's own row opened in the list beside the rack, compact (issue #50): its lines, its Stop while it works or is on its way (the row's
@@ -1434,7 +1435,7 @@ export class MachineMap {
   }
 
   /** The live patch rewrites the plan here. Power on the saved assembly follows the same start rule. */
-  choiceHtml(server, { start: showStart = true } = {}) {
+  choiceHtml(server) {
     const cellId = MachineMap.idOf(server);
     const id = escapeHtml(cellId);
     const hook = `data-machine-panel="${id}" data-machine-own data-t="machine-pick" data-t-id="${id}"`;
@@ -1457,7 +1458,7 @@ export class MachineMap {
                                 attrs: `data-machine-plan-cancel="${id}" data-t="machine-plan-cancel" data-t-id="${id}"` }).html();
     return `<div class="machine-pick machine-pick--${tone}" ${hook} data-t-state="planned"${shown}>`
       + `<span class="machine-pick-words">${where ? `<b>→ ${escapeHtml(where)}</b> ` : ""}${escapeHtml(this.planWords(server))}</span>`
-      + `<span class="machine-pick-acts">${cancel}${showStart ? start : ""}</span></div>`;
+      + `<span class="machine-pick-acts">${cancel}${start}</span></div>`;
   }
 
   /** Every cell the page shows, each once: on the lanes, on their way, standing. */
@@ -1525,21 +1526,19 @@ export class MachineMap {
     return { tone: MachineMap.fitTone(place.verdict), words: this.fitSaid(server, place), state: place.verdict };
   }
 
-  /** Where a cell lies on the lanes now, as its row in the list says it ("GPU 1 + RAM"); "" for one that holds none of them. The Place node of
-   *  the launch block says it beside the row (machine-models.js `inspection`). */
+  /** Where a cell lies on the lanes now, as its row in the list says it ("GPU 1 + RAM"); "" for one that holds none of them. The path of the launch
+   *  block says it at its Place node (machine-models.js `inspection`). */
   whereOf(cellId) {
     return this.rack.legend(this.lanes()).find((row) => row.owner === String(cellId))?.where || "";
   }
 
-  /** The machine's RAM as a whole: its total and what is free of it, GB strings the Place node's volume line says beside the cell's own piece
-   *  (issue #281). The same figures the RAM lane draws by (`ram`): total less used, read through CardRoom so a figure nobody said is null —
-   *  named as not said, never a nought. {total, free}: either null when the machine has not told it. */
-  ramRoom() {
-    const ram = this.node?.cpu?.ram || {};
-    const total = CardRoom.said(ram.totalGb);
-    const used = CardRoom.said(ram.usedGb);
-    return { total: total === null ? null : MachineMap.gb(total),
-             free: total !== null && used !== null ? MachineMap.gb(Math.max(0, total - used)) : null };
+  /** Who holds memory of each place now, whatever a plan would stop: {"0": [{cellId, name, gb}], ram: […]}, the pieces the lanes draw with no plan. What is no
+   *  cell's has no `cellId`. The step «Place» names them on its bars (place-now.js, issue #753). */
+  taken() {
+    if (this.plan) return new MachineMap(this.told, { cells: this.cells, owners: this.owners }).taken();
+    const holders = [...this.holders(), ...this.loading()];
+    const said = ({ blocks }, unit) => blocks.map(({ cellId = "", short, value }) => ({ cellId, name: cellId ? this.named(cellId) : short, gb: value / unit }));
+    return Object.fromEntries([...(this.node.gpus || []).map((g) => [String(g?.index ?? "?"), said(this.card(g, holders, null), 1024)]), ["ram", said(this.ram(holders, null), 1)]]);
   }
 
   /** What a cell's row in the list says on its second line, before that: what a working cell holds now, what another weighs; nothing for
@@ -2288,13 +2287,10 @@ export class MachineHeadLive {
       const key = head.map.plan?.key() || "";
       if ((legend.dataset.machinePlanKey || "") !== key) {
         legend.dataset.machinePlanKey = key;
-        // The launch being built has its last line in the Place node of the launch block (machine-build.js), and a plan laid for it changes
-        // that line the same way. The line stands in the row and in the Place node: each copy is written — the assembly being built's without
-        // the Start (its Power starts it), a saved assembly's with its Start or Restart, the way a working one is moved.
         for (const server of [...head.map.bench(), ...(head.map.launch ? [head.map.launch] : [])]) {
           const id = MachineMap.idOf(server);
           for (const line of root.querySelectorAll?.(`[data-machine-panel="${id.replace(/["\\]/g, "\\$&")}"]`) || []) {
-            line.outerHTML = head.map.choiceHtml(server, { start: id !== MachineBuild.KEY || !line.closest?.('[data-t="machine-build"]') });
+            line.outerHTML = head.map.choiceHtml(server);
           }
         }
       }
@@ -2343,7 +2339,7 @@ export class MachineHeadLive {
     LANE_LIGHT.show(root, true);
     for (const server of head.map.bench()) {
       const id = MachineMap.idOf(server).replace(/["\\]/g, "\\$&");
-      // One fact in every place it is drawn (issue #50): the size in the row and in the Place node, the verdict in the node and a working cell's status in its row — each copy is written, so they never tell two stories.
+      // One fact in every place it is drawn (issue #50): each copy of the size and of a working cell's status is written, so they never tell two stories.
       const size = head.map.benchSize(server);
       for (const el of root?.querySelectorAll?.(`[data-machine-bench-size="${id}"]`) || []) MachineHeadLive.text(el, size);
       PeakMark.patch(root, server);

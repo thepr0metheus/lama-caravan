@@ -7,7 +7,8 @@
 //! The pair also owns the shape a launch remembers itself by, so a restart repeats the sizing of the launch it repeats and not
 //! the settings as they stand afterwards: what the operator changed in the meantime is the next start's business.
 
-use crate::{Coerce, MemoryNeed, ScopeBound, ScopeCeiling};
+use crate::promise_room::RoomGap;
+use crate::{Coerce, MemoryNeed, NeedFit, ScopeBound, ScopeCeiling};
 use serde_json::{Map, Value, json};
 
 /// What one cell's memory scope is sized by.
@@ -66,13 +67,21 @@ impl ScopeSizing {
     /// a figure is held to that figure and refused by its need alone (issue #192). The one call the start and the restart
     /// refuse by, so the two cannot refuse by two rules.
     pub fn refusal(&self, bound: &ScopeBound) -> Option<String> {
-        if let Some(words) = bound.weigh(&self.need).refusal_words() {
-            return Some(words);
+        self.short(bound)?;
+        bound.weigh(&self.need).refusal_words().or_else(|| ScopeCeiling::free_refusal_words(&self.need, bound))
+    }
+
+    /// What a start of this sizing lacks on that machine, in figures: `refusal` says the same decision in words, and the controller asks it
+    /// of the machine's last report before anybody presses (#753). `None` where the start may go.
+    pub fn short(&self, bound: &ScopeBound) -> Option<RoomGap> {
+        if let NeedFit::Above { need_mib, room_mib, bound_mib } = bound.weigh(&self.need) {
+            return Some(RoomGap { need_mib: need_mib + room_mib, room_mib: bound_mib });
         }
-        if self.named_high_mib.is_some() {
+        if self.named_high_mib.is_some() || !self.need.needs_free_limit() {
             return None;
         }
-        ScopeCeiling::free_refusal_words(&self.need, bound)
+        let gap = RoomGap { need_mib: ScopeCeiling::FREE_LEAST_MIB, room_mib: bound.free_mib()? };
+        (gap.mib() > 0.0).then_some(gap)
     }
 
     /// What a launch keeps of its sizing, to be read back by `repeated`: the promise, the parts where they were weighed (they
@@ -274,5 +283,34 @@ mod tests {
         // A weighed need is refused by the bound, in the words of issue #203, and never by the words of a cell of no promise.
         let weighed = ScopeSizing { need: MemoryNeed::promised(8_192.0), named_high_mib: None };
         assert!(weighed.refusal(&full).unwrap().ends_with("this start is refused (issue #203)"));
+    }
+
+    /// The figures and the words are one decision (#753): the page closes its button by the one, the scout refuses the start by the other.
+    #[test]
+    fn what_a_start_lacks_is_said_in_figures_exactly_where_it_is_refused() {
+        let machine = |left: f64, coming_mib| ScopeBound {
+            total_mib: Some(MACHINE),
+            residents_mib: Some(MACHINE - left),
+            coming_mib,
+            ..Default::default()
+        };
+        let heavy = ScopeSizing { need: MemoryNeed::promised(8_192.0), named_high_mib: None };
+        let plain = ScopeSizing { need: MemoryNeed::default(), named_high_mib: None };
+        let named = |sizing: ScopeSizing| ScopeSizing { named_high_mib: Some(4_096.0), ..sizing };
+        // 8 GiB with two of room over a promise, beside the two the machine keeps: 12 GiB hold it to the last MiB.
+        for (what, sizing, bound, short) in [
+            ("a need that just fits", heavy, machine(12_288.0, None), None),
+            ("a need a MiB past it", heavy, machine(12_287.0, None), Some(1.0)),
+            ("the same with the operator's figure", named(heavy), machine(12_287.0, None), Some(1.0)),
+            ("no promise beside a free GiB", plain, machine(3_072.0, Some(0.0)), None),
+            ("no promise beside less", plain, machine(3_071.0, Some(0.0)), Some(1.0)),
+            ("a neighbour still loading takes that GiB", plain, machine(4_096.0, Some(1_500.0)), Some(476.0)),
+            ("the operator's figure alone", named(plain), machine(3_071.0, Some(0.0)), None),
+            ("neighbours nobody counted", plain, machine(3_071.0, None), None),
+            ("a machine that says nothing", heavy, ScopeBound::machine(Some(MACHINE)), None),
+        ] {
+            assert_eq!(sizing.short(&bound).map(|gap| gap.mib()), short, "{what}");
+            assert_eq!(sizing.refusal(&bound).is_some(), short.is_some(), "{what}: the words");
+        }
     }
 }

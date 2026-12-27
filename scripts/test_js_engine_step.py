@@ -79,7 +79,7 @@ const saved = ({ number = "E33", runnerId = "basalt", runner = "Basalt", ownLine
   const b = new MachineBuild();   // on the build's model already, as opening the build leaves it (MachineBuild `inspect`)
   Object.assign(b, { host: "box", model: LINE.name, inspected: "c1", engineCatalog: catalog, warnings: {}, read, admin: () => admin });
   b.panel.deps.admin = b.admin;
-  if (busy || planned) b.plan = { on: !!planned, cellId: "c1", busy };
+  if (busy || planned) b.plan = { on: !!planned, cellId: "c1", busy, evict: [] };
   b.nodes.set("c1", "engine");
   const cell = { runner, runnerId, motion, stop: stop ? 'data-node-cell-stop="box" data-cell-id="c1"' : "", stopTitle: "Остановить сервер", launch: launch ? 'data-node-cell-launch="box" data-cell-id="c1"' : "",
     playTitle: "Запустить сервер", quant: "Q4", details: new CellDetails({ key: "c1", name: "acme/Zeta-GGUF · Q4", runner: runnerId, via }) };
@@ -107,7 +107,7 @@ const opened = ({ pick = "", marks = MARKED, marksState = "read", ids = IDS, ids
   drawn();
   b.step = "engine";
   if (pick && !b.pick("engine", pick)) throw new Error(`${pick} is not picked`);
-  if (starting) b.plan = { on: true, busy: true, cellId: "new" };
+  if (starting) b.plan = { on: true, busy: true, cellId: "new", evict: [] };
   look(b);
   return { b, drawn };
 };

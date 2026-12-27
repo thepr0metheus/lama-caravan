@@ -159,6 +159,7 @@ const MAP = {
   actionsHtml: (s) => `<ACTS ${s.cellId}>`,
   choiceHtml: (s) => `<CHOICE ${s.cellId}>`,
   works: (s) => s.phase === "running",
+  told: NODE, taken: () => ({}),
 };
 const choice = () => new MachineModelsChoice();
 // The registry rows the engines are named by, as /api/model-notes carries them.
@@ -1005,7 +1006,7 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
     map: { ...SHELF, node: { id: "hotel", servers: [{ cellId: "ctrio00001", phase: "stopped", slotConfig: {} }] },
            cells: new Map([["ctrio00001", cell({ model: "Trio-GGUF", repo: "Qwen/Trio-GGUF", quant: "Q4_K_M" })]]),
            everyCell: () => [{ cellId: "ctrio00001", phase: "stopped", slotConfig: {} }],
-           whereOf: () => "", benchLineHtml: () => "", lastStopOf: () => null, ramRoom: () => ({ total: null, free: null }) },
+           whereOf: () => "", lastStopOf: () => null },
     choice: choice(), build: inspBuild, runners: { rows: [], takes: () => ({ ok: false }) } });
   eq(inspList.inspection().line.sources, ["Qwen/Trio-GGUF"],
      "issue #165: a saved assembly shows one build — the file it runs — so its line answers by that file's repository, not by the folder's two authors");
@@ -2085,9 +2086,8 @@ eq([realMap.works({ phase: "stopped" }), realMap.works({ phase: "error" }), real
 const inspectingChoice=choice();inspectingChoice.picked='Alpha-GGUF';
 inspectingChoice.descriptions={'Alpha-GGUF':'WRONG MODEL','Zeta-GGUF':'Selected cell description'};
 const inspectingBuild={inspected:'c22030',step:'params',picked:{engine:'llama-server',quant:'alpha.gguf',params:'draft'}};
-const inspectingMap={...MAP,everyCell:()=>NODE.servers,benchLineHtml:s=>'<BENCH '+s.cellId+'>',whereOf:id=>'GPU 9 '+id,
+const inspectingMap={...MAP,everyCell:()=>NODE.servers,whereOf:id=>'GPU 9 '+id,
   fit:()=>({verdict:'card',cards:[{index:'0',gb:17.6}],ramGb:0,needGb:17.6}),planWhere:()=>'GPU 0',ramUnweighed:()=>false,
-  ramRoom:()=>({total:'60.5',free:'9.6'}),
   lastStopOf:s=>({since:()=>'<SINCE '+s.cellId+'>'})};
 const inspecting=list({choice:inspectingChoice,build:inspectingBuild,map:inspectingMap});
 {
@@ -2124,11 +2124,10 @@ const inspected=inspecting.inspection();
 eq(inspected.name,'Zeta-GGUF','inspection names the cell model, independently of the builder model');
 eq([inspected.line.name,inspected.server.slotConfig.PARALLEL],['Zeta-GGUF','3'],'issue #49: inspection carries the cell\'s own model line and saved config — what a released lock reads into the draft');
 const { lastStop: inspectedStop, ...inspectedFacts } = inspected.facts;
-eq(inspectedFacts,{quant:'Q4',sets:(await import("../static/js/build-values.js")).AliasCatalogReader.PAGE.unreadWords(),verdict:'fits c22030',bench:'<BENCH c22030>',
-   where:'GPU 9 c22030',ramRoom:{total:'60.5',free:'9.6'},kind:'LLM',fileSize:'17.6–20.9 GiB',parts:null,requests:'',
+eq(inspectedFacts,{quant:'Q4',sets:(await import("../static/js/build-values.js")).AliasCatalogReader.PAGE.unreadWords(),verdict:'fits c22030',
+   parts:null,requests:'',
    lack:null,lackWords:'',lackShort:'',code:null,codeWords:''},
-   'what its nodes say of it: its quant, its settings, the map\'s word on a stopped one, the map\'s line of what it weighs, where it lies and the '
-   + 'machine\'s RAM whole (issue #281), the model\'s kind and file size as the neighbouring steps say them, the requests it answers; nothing its library lacks (the board said none); '
+   'what its nodes say of it: its quant, its settings, the map\'s word on a stopped one, the requests it answers; nothing its library lacks (the board said none); '
    + 'its parts not known (issue #504): the registry here names no row of its engine, so no parts are made up');
 eq(inspectedStop.since(),'<SINCE c22030>','issue #158: and when it last stopped, by the map\'s one rule of it (MachineMap.lastStopOf)');
 // Issue #149: what the board said its library lacks of its model rides into its facts, in the words its Quant node and its power say.
@@ -2167,13 +2166,8 @@ pin(!('html' in inspected)&&!('description' in inspected),'negative (issue #104,
       'the Model node of the assembly shown reads its own model\'s description');
   realBuild.inspect('c22030','place');
   const placed=shownList.buildHtml();
-  pin(placed.includes('<CHOICE c22030>')&&placed.includes('<BENCH c22030>')&&!placed.includes('data-launch-workspace'),
-      'its Place node: the map\'s plan line and the map\'s line of what it weighs; no window under the block');
-  // A saved assembly's plan line keeps its Start or Restart — the way a working one is moved; the assembly being built starts by its Power.
-  const asked=[];const spy={...inspectingMap,choiceHtml:(server,o)=>{asked.push([server.cellId,o?.start]);return '<CHOICE '+server.cellId+'>';}};
-  list({choice:inspectingChoice,build:realBuild,map:spy,runners:{rows:[],takes:()=>({ok:false})}}).buildHtml();
-  list({choice:inspectingChoice,build:new MachineBuild(),map:{...spy,launch:{cellId:'new'}},runners:{rows:[],takes:()=>({ok:false})}}).buildHtml();
-  eq(asked,[['c22030',true],['new',false]],'the plan line of a saved assembly with its Start; negative: the draft\'s without it');
+  pin(placed.includes('data-t="machine-build-place" data-t-id="c22030"')&&!placed.includes('<CHOICE')&&!placed.includes('data-launch-workspace'),
+      'its Place node is the step in rows (issue #753); negative: no plan line of the map in it, and no window under the block');
 }
 // The names of the machine's cache the builder is handed (issue #749): the files a build not made yet would start from without the library, by the one
 // rule of a name (`cachedOn`, issue #170).

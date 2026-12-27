@@ -51,7 +51,9 @@ impl RouteAccess {
         "/api/fleet/speed",
     ];
     const MACHINE_POST: [&'static str; 1] = ["/api/topology/client-heartbeat"];
-    const VIEWER_POST: [&'static str; 1] = ["/api/auth/logout"];
+    /// The way out, and the one question a viewer asks by a `POST`: where a kept build can stand (#753). What it sends beside the build's name is not
+    /// read (`BuildPlaces`).
+    const VIEWER_POST: [&'static str; 2] = ["/api/auth/logout", "/api/cell-places"];
     const LINE: &'static str = "/api/llama-command-preview";
     const ADMIN_GET: [&'static str; 14] = [
         "/api/agent-proxies/raw",
@@ -114,7 +116,7 @@ impl RouteAccess {
     /// The POSTs that edit nothing: the ways out of an account, the settings file taken and loaded, the questions that are a POST because they
     /// carry a body or start a reading of other sites, and the stop of a move, whose source is where it was but when a restart broke the move off
     /// while it was putting the source away. They answer while the settings are unread (`edits`).
-    const NO_EDIT_POST: [&'static str; 28] = [
+    const NO_EDIT_POST: [&'static str; 29] = [
         "/api/auth/logout",
         "/api/auth/sessions/revoke",
         "/api/settings/export",
@@ -128,6 +130,7 @@ impl RouteAccess {
         "/api/aliases/basis",
         "/api/aliases/preview",
         "/api/aliases/role/preview",
+        "/api/cell-places",
         "/api/cell-ram-plan",
         "/api/cell-talk",
         "/api/cell-talk/message",
@@ -303,6 +306,11 @@ mod tests {
     fn a_role_may_what_the_table_lets_it() {
         assert!(RouteAccess::role_may("viewer", "GET", "/board"));
         assert!(RouteAccess::role_may("viewer", "POST", "/api/auth/logout"));
+        assert!(RouteAccess::role_may("viewer", "POST", "/api/cell-places"), "where a kept build can stand is read");
+        assert!(
+            !RouteAccess::role_may("viewer", "POST", "/api/cell-ram-plan"),
+            "negative: the plan of settings of its own is not"
+        );
         assert!(!RouteAccess::role_may("viewer", "POST", "/api/aliases/put"), "negative: a viewer writes nothing");
         assert!(!RouteAccess::role_may("viewer", "GET", "/api/agent-proxies/raw"), "negative: nor reads the clients' keys");
         assert!(!RouteAccess::role_may("viewer", "GET", "/api/cell-talk/message"), "negative: nor another's talk with a model");

@@ -117,15 +117,21 @@ const { Counting } = await import("../static/js/i18n-data.js");
 globalThis.__stubReturns = { "i18n.t": (key, vars = {}) => { const w = String(en[key] ?? `?${key}`); return w.includes(", plural,") ? Counting.written("en", w, vars) : w.replace(/\{(\w+)\}/g, (_, n) => (vars[n] === undefined ? `{${n}}` : vars[n])); } };
 const M = await import("../static/js/machine-head.js");
 const MM = await import("../static/js/machine-models.js");
-// What the launch block's nodes say of a saved assembly through the map (issue #104, stage 2; the window and its facts are gone): its identity
-// as its row says it, the Settings node's words, the Place node's line of what it weighs and where it would go with the plan's line, the Power
-// node's note. The row in the list beside the rack shows the assembly in the block instead of repeating it (issue #50) — rowsOf draws the
-// block's parts, rowPanelsOf the compact row's.
+// What the page says of a saved assembly through the map (issue #104, stage 2; the window and its facts are gone): its identity as its row
+// says it, the Settings node's words, what it weighs and how it stands, its note and the plan's line. The row in the list beside the rack
+// shows the assembly in the block instead of repeating it (issue #50) — rowsOf draws all of it, rowPanelsOf the compact row's.
 const { CellNote } = await import("../static/js/cell-note.js");
+const { escapeHtml: escaped } = await import("../static/js/utils.js");
+// A row draws no status of a standing build (issue #753). The live patch writes one over a row that was drawn while the build worked: these are its words.
+const benchLine = (map, server) => {
+  const line = map.benchLineHtml(server), said = map.benchVerdict(server);
+  return line.includes("data-machine-bench-fit") ? line : line.replace(/data-machine-bench-size="[^"]*">[^<]*<\/span>/,
+    (size) => `${size}<span class="machine-bench-fit machine-bench-fit--${said.tone}" data-machine-bench-fit="${server.cellId}" data-t-state="${said.state}">${escaped(said.words)}</span>`);
+};
 const partsOf = (map, server) => {
   const sets = server.slotConfig?.BATCH_SIZE ? `batch ${server.slotConfig.BATCH_SIZE}` : "";
   return map.identityLineHtml(server) + `<div class="machine-model-line"><span class="machine-model-set" title="${sets}">${sets}</span></div>`
-    + map.benchLineHtml(server) + CellNote.lineHtml(server.cellId, map.cellName(server)) + map.choiceHtml(server);
+    + benchLine(map, server) + CellNote.lineHtml(server.cellId, map.cellName(server)) + map.choiceHtml(server);
 };
 const rowsOf = (map) => map.bench().map((server) => `<div class="ui-legend-more" data-machine-more="${server.cellId}">${partsOf(map, server)}</div>`).join("");
 const rowPanelsOf = (map) => map.bench().map((server) => `<div class="ui-legend-more" data-machine-more="${server.cellId}">${map.rowMoreHtml(server)}</div>`).join("");
@@ -197,11 +203,6 @@ out.stageOf = [M.MachineMap.stageOf({ promptTps: 120 }), M.MachineMap.stageOf({ 
 out.card0Pick = lanes[0].blocks.find((b) => b.cellId === "c22020")?.pick;
 out.card1 = strip(lanes[1]);
 out.ram = strip(lanes[2]);
-// Issue #281: the machine's RAM as a whole — its total and what is free, the figures the Place node's volume line says beside the cell's own
-// piece. A figure nobody said stays null (named as not said, never a nought); used past total leaves nothing free, not a negative.
-out.ramRoom = [map.ramRoom(), new M.MachineMap({ cpu: { ram: { totalGb: 60.5 } }, gpus: [], servers: [] }).ramRoom(),
-               new M.MachineMap({ gpus: [], servers: [] }).ramRoom(),
-               new M.MachineMap({ cpu: { ram: { totalGb: 8, usedGb: 20 } }, gpus: [], servers: [] }).ramRoom()];
 out.legend = lgRows(map).map((r) => [r.name, r.figure, r.where, r.doing, r.t, r.tId, r.kind || r.series, r.pick ?? null, !!r.on, r.title, r.owner]);
 out.legendShape = lgShape(map);
 // #772. The drawer owns build times. Updating a plain legend figure never asks the row for a build timestamp.
@@ -2538,19 +2539,17 @@ const paneRoot = () => {
     absent: new M.MachineMap({ servers: [] }).fullNamed("c9"),
   };
 }
-// A plan laid, moved or let go writes every copy of its line anew (MachineHeadLive.patch): in the row, and in the Place node of the launch
-// block — the assembly being built's without the Start (its Power starts it), a saved assembly's with its Start or Restart (issue #104, stage 2).
+// A plan laid, moved or let go writes the line of its build anew (MachineHeadLive.patch), wherever the page has it.
 {
   const written = [];
-  const line = (id, inBlock) => ({ closest: (sel) => (sel === '[data-t="machine-build"]' && inBlock ? {} : null),
-                                   set outerHTML(html) { written.push([id, inBlock, html]); } });
-  const lines = { new: [line("new", true)], c22020: [line("c22020", false), line("c22020", true)] };
+  const line = (id) => ({ set outerHTML(html) { written.push([id, html]); } });
+  const lines = { new: [line("new")], c22020: [line("c22020"), line("c22020")] };
   const legend = { dataset: {} };
   const root = { querySelector: (sel) => (sel === "[data-machine-legend]" ? legend : null),
                  querySelectorAll: (sel) => { const m = sel.match(/^\[data-machine-panel="([^"]+)"\]$/); return m ? lines[m[1]] || [] : []; } };
   const head = { facts: () => "", models: () => ({ patchBuild() {} }),
                  map: { plan: { key: () => "c22020:plan" }, bench: () => [{ cellId: "c22020" }], launch: { cellId: "new" },
-                        choiceHtml: (server, o) => `<${server.cellId} start=${o.start}>`, benchSize: () => "", benchVerdict: () => ({ words: "", state: "" }) } };
+                        choiceHtml: (server) => `<${server.cellId}>`, benchSize: () => "", benchVerdict: () => ({ words: "", state: "" }) } };
   new M.MachineHeadLive().patch(root, head, () => {});
   out.planLines = written;
 }
@@ -3464,9 +3463,6 @@ def main():
     r = got["ram"]
     check(r["label"] == "RAM" and r["side"] == "60.5\u00a0GiB · CPU —" and r["free"] == "51.7 free" and r["total"] == 60.5,
           "RAM: объём и загрузка процессора рядом, свободно справа")
-    check(got["ramRoom"] == [{"total": "60.5", "free": "51.7"}, {"total": "60.5", "free": None}, {"total": None, "free": None}, {"total": "8.0", "free": "0.0"}],
-          "issue #281: RAM машины целиком — всего и свободно, для строки объёма узла «Место»; negative: не сказанное занятое или объём — null "
-          f"(названо «не сказан», не нулём), занятое больше объёма — свободно 0, не отрицательное (получено {got['ramRoom']})")
     check(r["blocks"] == [
         {"value": 3, "series": 1, "name": "Qwen3-Embedding-0.6B", "figure": "3.0 GiB", "short": "3.0", "on": False, "cellId": "c22001", "calls": 0, "stage": "",
          "title": "Qwen3-Embedding-0.6B · 3.0 GiB · RSS of its processes · Scope readings unavailable." + choose, "owner": "c22001", "pick": True,
@@ -3841,9 +3837,8 @@ def main():
           f"#750: то, что рисование оставило за страницей — вторая половина настроек, — возвращается до прокрутки: список снова той длины, на которой стоял (получено {pn['placed']})")
     check(pn["noPage"] == [0] * 9 and pn["noRoot"] == [0] * 9 and pn["boardDrawn"] == "<cards>",
           "negative: на главной доске панелей нет: она рисуется как рисовалась")
-    check(got["planLines"] == [["c22020", False, "<c22020 start=true>"], ["c22020", True, "<c22020 start=true>"], ["new", True, "<new start=false>"]],
-          "план меняется — каждая копия его строки пишется заново: у строки списка и у сохранённой сборки в узле «Место» — с «Запустить»/«Перезапустить» "
-          "(так переставляют работающую, issue #104); negative: у собираемой сборки в блоке — без него, её запускает «Питание»")
+    check(got["planLines"] == [["c22020", "<c22020>"], ["c22020", "<c22020>"], ["new", "<new>"]],
+          "план меняется — каждая копия строки его сборки на странице пишется заново")
     section_rack(got)
     section_open_rows(got)
     section_groups(got)
@@ -4290,8 +4285,8 @@ def main():
     check("takes its card&#39;s free memory · plus its share of RAM: not known before it runs" in bn["strata"]
           and 'data-t-state="free">fits on GPU 1</span>' not in bn["strata"],
           "Strata: размер — берёт свободное своей карты, и сказано, что её доля RAM здесь не учтена; negative (issue #50): вердикт «влезет на GPU 1» — в окне ячейки, не в строке")
-    check('machine-bench-fit--bad" data-machine-bench-fit="c22018" data-t-state="failed" title="exit 1: CUDA out of &lt;memory&gt;">failed to start</span>' in panels,
-          "не запустилась — красным, причина в подсказке (экранирована); negative: не «влезет», хоть по размеру и влезла бы")
+    check('machine-bench-fit--bad" data-machine-bench-fit="c22018" data-t-state="failed">failed to start</span>' in panels,
+          "не запустилась — красным; negative: не «влезет», хоть по размеру и влезла бы")
     check('<span class="machine-bench-size" data-machine-bench-size="c22030"></span><span class="machine-bench-fit machine-bench-fit--idle" data-machine-bench-fit="c22030" data-t-state="reserved">no model yet — choose it in the assembly window</span>' in panels
           and 'data-machine-more="c22030"' in panels,
           "сборка без модели — «без модели», без размера; negative: не «место не известно»")

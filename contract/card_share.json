@@ -1,0 +1,16 @@
+{
+  "why": "One table of cases for the two copies of the rule 'does a model go into the share of a card its engine takes' (vLLM): rust/crates/rules/src/share_room.rs (ShareRoom, read by the plan of the machine's page, issue #753) and static/js/memory.js (CardShare, the estimate of the cell's form, issue #147). One card, figures in GiB, `tokenBytes` in bytes. `needs` is what the model takes of the share: the weights that come to the card, the cache of one request of the longest length and the margin. `leastOffload` is how much of the weights has to stay in the machine's memory for the rest to go in, by half gibibytes; the cache is no part of it.",
+  "cases": [
+    {"say": "weights with room to spare", "budget": 22.5, "weights": 9.0, "offload": 0, "window": 0, "tokenBytes": 0, "cacheType": "", "cache": 0.0, "needs": 10.0, "over": false, "leastOffload": 0},
+    {"say": "weights to the last of the share, the margin beside them", "budget": 22.5, "weights": 21.5, "offload": 0, "window": 0, "tokenBytes": 0, "cacheType": "", "cache": 0.0, "needs": 22.5, "over": false, "leastOffload": 0},
+    {"say": "a little more, and a half gibibyte of them stays in the machine's memory", "budget": 22.5, "weights": 21.625, "offload": 0, "window": 0, "tokenBytes": 0, "cacheType": "", "cache": 0.0, "needs": 22.625, "over": true, "leastOffload": 0.5},
+    {"say": "a model larger than its card, nothing left in the machine's memory", "budget": 22.5, "weights": 40.0, "offload": 0, "window": 0, "tokenBytes": 0, "cacheType": "", "cache": 0.0, "needs": 41.0, "over": true, "leastOffload": 18.5},
+    {"say": "the same with enough of it left there", "budget": 22.5, "weights": 40.0, "offload": 18.5, "window": 0, "tokenBytes": 0, "cacheType": "", "cache": 0.0, "needs": 22.5, "over": false, "leastOffload": 18.5},
+    {"say": "the same with too little of it left there", "budget": 22.5, "weights": 40.0, "offload": 5.0, "window": 0, "tokenBytes": 0, "cacheType": "", "cache": 0.0, "needs": 36.0, "over": true, "leastOffload": 18.5},
+    {"say": "more left there than the model weighs", "budget": 22.5, "weights": 10.0, "offload": 90.0, "window": 0, "tokenBytes": 0, "cacheType": "", "cache": 0.0, "needs": 1.0, "over": false, "leastOffload": 0},
+    {"say": "weights that go in, and a cache of the longest request that does not", "budget": 22.5, "weights": 16.0, "offload": 0, "window": 131072, "tokenBytes": 65536, "cacheType": "", "cache": 8.0, "needs": 25.0, "over": true, "leastOffload": 0},
+    {"say": "the same cache in 8 bits", "budget": 22.5, "weights": 16.0, "offload": 0, "window": 131072, "tokenBytes": 65536, "cacheType": "fp8", "cache": 4.0, "needs": 21.0, "over": false, "leastOffload": 0},
+    {"say": "an 8-bit cache by another of its names, in capitals", "budget": 22.5, "weights": 16.0, "offload": 0, "window": 131072, "tokenBytes": 65536, "cacheType": " FP8_E5M2 ", "cache": 4.0, "needs": 21.0, "over": false, "leastOffload": 0},
+    {"say": "a model that does not say what a token weighs", "budget": 22.5, "weights": 16.0, "offload": 0, "window": 131072, "tokenBytes": 0, "cacheType": "", "cache": 0.0, "needs": 17.0, "over": false, "leastOffload": 0}
+  ]
+}

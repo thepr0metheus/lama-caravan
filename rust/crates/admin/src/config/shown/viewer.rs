@@ -35,7 +35,7 @@ impl ViewerSight {
     pub const MARK: &'static str = "‹hidden›";
     /// The answers that tell the settings of a build, its lines or its log's words. Those with another server's words in them are named beside the rule
     /// for these (`OthersWords`).
-    const ANSWERS: [&'static str; 12] = [
+    const ANSWERS: [&'static str; 13] = [
         "/api/topology",
         "/api/state",
         "/api/engine-ids",
@@ -48,6 +48,7 @@ impl ViewerSight {
         "/api/engine-catalog",
         "/api/model-notes",
         "/api/gpu-driver",
+        "/api/cell-places",
     ];
     /// Words a person may have entered in the book or the launch the participant came from, and what a judge says of itself: its name and its model.
     const NOMINATION_WORDS: [&'static str; 13] =

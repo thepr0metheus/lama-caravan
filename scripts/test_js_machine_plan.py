@@ -22,8 +22,7 @@ Pinned by value, each claim with its negative:
     scrolls on a wide one — where the pointer is on the edge of the window: the rack above a launch carried up comes into sight;
   * MachineDrag: a press that does not move is a click; a press on a cell's own button takes nothing; a drag from a cell's row lays a plan,
     or says why not; a model that fits leaves what lies under it alone, one that does not takes its place; a running cell dropped on the list
-    of models stops; Escape goes back; a handle sets a share, by pointer and by arrow keys; the Place node's own «Move to RAM» press lays
-    the same plan a drag lays (issue #281, `layTo`), a refused move is said and a shut press reaches nothing;
+    of models stops; Escape goes back; a handle sets a share, by pointer and by arrow keys;
   * MachinePlanStart: stops, waits, saves, starts, in that order; a cell that does not let go is said by name, and the plan stays;
   * #651 step 5 (the coordinator's letter of 2026-12-13): the build a start saves lays the plan's fields over it before anything stops
     (build-values.js PlannedBuild): a build on values goes to the save with its values, the window of 16384 kept over a field of 8192;
@@ -62,7 +61,7 @@ import "./_js_globals.mjs";
 (await import("../static/js/state.js")).setState({ runners: [] });
 import { readFileSync } from "node:fs";
 const en = (await import("../static/js/i18n/en.js")).default;
-globalThis.__stubReturns = { "i18n.t": (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (_, n) => (vars[n] === undefined ? `{${n}}` : vars[n])), "i18n.errorWords": (error) => String(error?.message || error) };
+globalThis.__stubReturns = { "i18n.t": (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (_, n) => (vars[n] === undefined ? `{${n}}` : vars[n])), "i18n.errorWords": (error) => String(error?.message ?? error?.data?.error ?? error?.error ?? error) };
 const P = await import("../static/js/machine-plan.js");
 const out = {};
 {
@@ -437,18 +436,6 @@ const keeps = (s) => s.cellId === "c22009";
   pressOn("c22007"); moveTo({ lane: "gpu-1" }); release();
   out.drag.moved = { ...snap(), log: log.splice(0).filter((l) => l[0] !== "patch") };
   plan.clear();
-  // Issue #281: the Place node's own «Move to RAM» press lays the same plan a drag onto the RAM lane lays — one mechanism (`layTo`), not a
-  // second start. The cell is chosen onto its Place node and brought into sight. Negative: a refused move is said and lays nothing; a shut
-  // (disabled) press reaches nothing.
-  const pressMove = (cellId, extra = {}) => { const e = { prevented: false, preventDefault() { this.prevented = true; },
-    target: { closest: (sel) => (sel === "[data-place-move]" ? { dataset: { placeMove: cellId, placeTarget: "ram" }, ...extra } : null) } }; fire("click", e); return e.prevented; };
-  pressMove("c22020");
-  out.drag.movePress = { ...snap(), log: log.splice(0).filter((l) => l[0] !== "patch") };
-  plan.clear();
-  pressMove("c22005");
-  out.drag.moveRefused = { on: plan.on, said: log.splice(0).some((l) => l[0] === "notify" && l[1] === en.pathCellMoveRefused) };
-  pressMove("c22020", { disabled: true });
-  out.drag.moveShut = { on: plan.on, log: log.splice(0) };
   // A running cell dropped on the list of models: its own Stop.
   pressOn("c22007"); moveTo({ onBlock: true }); release();
   out.drag.blockAtOnce = log.filter((l) => l[0] === "stop").length;
@@ -771,7 +758,10 @@ const keeps = (s) => s.cellId === "c22009";
     // board is a row of its own. Its Start keeps their record and lays the place over it; with no record sure under it nothing is stopped, saved or started.
     const { SavedTarget } = await import("../static/js/launch-target.js");
     const { MachineMap } = await import("../static/js/machine-head.js");
-    const started = async ({ beforeDraw = () => {}, building = () => {}, asked = () => {}, stopping = () => {}, unread = false }) => {
+    const { PlacePlan } = await import("../static/js/place-plan.js");
+    const { PlacePreview } = await import("../static/js/place-preview.js");
+    // `answers` (preview, target) → what the controller says to the question before a stop; `evict`, `moved` — whom the plan stops.
+    const started = async ({ beforeDraw = () => {}, building = () => {}, asked = () => {}, stopping = () => {}, unread = false, laid = false, answers = null, evict = ["c22007"], moved = false }) => {
       const log = [], presses = [], plan = new P.MachinePlan();
       const board = { id: "box", servers: [server({ "u-window": "16384" }), { cellId: "c22007" }] };
       const save = (values, more = {}) => { board.servers[0] = { ...server(values), ...more }; };
@@ -785,13 +775,21 @@ const keeps = (s) => s.cellId === "c22009";
           if (unread) throw new Error("no answer");
           const file = board.servers.find(one => one.cellId === "c22020")?.slotConfig.MODEL_FILE;
           if (file !== "m.gguf") cells.set("c22020", { fullName: file, modelWord: file });
-        }, file: one => one.slotConfig.MODEL_FILE });
-      new P.MachinePlanStart({ phase: async (id) => (id === "c22007" ? "stopped" : "starting"), pause: async () => {}, now: () => 0,
+        }, file: one => one.slotConfig.MODEL_FILE, ...(answers ? { refused: (one) => PlacePlan.heldBack(one, preview) } : {}) });
+      const builder = { plan, trainNode: () => board, redraw() {}, keptBuild: (one, cell) => PlannedBuild.of({ server: one, row, catalog, cell }) };
+      const preview = new PlacePreview(() => { log.push(["may it start"]); return answers(preview, () => PlacePreview.of(builder, { id: "c22020", server: board.servers[0] })); }, () => {});
+      const left = new Set();
+      new P.MachinePlanStart({ phase: async (id) => (id === "c22007" || left.delete(id) ? "stopped" : "starting"), pause: async () => {}, now: () => 0,
         save: async (body) => { log.push(["save", body.config.CTX_SIZE, body.config.DEVICE, body.values, body.cacheModels]); return { ok: true }; },
-        act: async (id, action) => { log.push([action, id]); if (action === "stop") stopping(save, board); return true; } })
+        act: async (id, action) => { log.push([action, id]); if (action === "stop") { left.add(id); stopping(save, board); } return true; } })
         .bind({ addEventListener: (type, fn) => presses.push(fn) }, { plan, target: (one) => target.of(one), notify: (words) => log.push(["said", words]),
           confirm: async (question) => { log.push(["ask", question]); asked(save, board); return true; } });
-      plan.set("c22020", { how: "plan", fields: { DEVICE: "CUDA1" } }, { target: "1", evict: ["c22007"] });
+      plan.set("c22020", { how: "plan", fields: { DEVICE: "CUDA1" } }, { target: "1", evict, moved });
+      // The page asked of the plan already when the operator presses its Start, and that answer is not the one the start goes by.
+      Object.assign(preview, { target: answers && PlacePreview.of(builder, { id: "c22020", server: board.servers[0] }), hostId: "box", report: "r1", key: "as it was" });
+      // «Положить сюда» of the step «Place» lays the whole build as the controller worked it out of the record it read then (#753).
+      if (laid) plan.applyTrain("c22020", { config: { ...board.servers[0].slotConfig, DEVICE: "CUDA1" }, values: { "u-window": "16384" }, engineId: board.servers[0].engineId, layout: { cards: [1], primary: 1 } },
+                                { start: { starts: true }, chosen: { from: null, record: P.MachinePlan.recordOf(board.servers[0]) } });
       await Promise.all(presses.map((fn) => fn({ target: { closest: (sel) => (sel === "[data-machine-plan-start]" ? {} : null) }, preventDefault() {} })));
       return { log, on: plan.on, busy: plan.busy };
     };
@@ -808,7 +806,32 @@ const keeps = (s) => s.cellId === "c22009";
       beforeDraw: await started({ beforeDraw: (save) => save({ "u-window": "16384" }, other) }),
       otherAsked: await started({ asked: (save) => save({ "u-window": "16384" }, other) }),
       otherStopping: await started({ stopping: (save) => save({ "u-window": "16384" }, other) }),
+      // #753: the step's plan is a whole build. Laid over a record saved anew since, it would write the old settings back.
+      laid: await started({ laid: true }),
+      laidAsked: await started({ laid: true, asked: (save) => save({ "u-window": "32768" }) }),
+      laidStopping: await started({ laid: true, stopping: (save) => save({ "u-window": "65536" }) }),
     };
+    // The controller's word once more, right before anything is stopped (#753): `silences` are the four ways it does not come.
+    const clock = globalThis.setTimeout, says = (start) => async () => ({ train: {}, start }), SHORT = { starts: false, ram: { shortMiB: 8602 }, card: null, refusal: null };
+    const silences = {
+      another: async () => { throw Object.assign(new Error("occupants changed"), { data: { error: "occupants changed", key: "trainReload" } }); },
+      lost: async () => { throw new TypeError("Failed to fetch"); },
+      late: (preview) => { queueMicrotask(preview.late); return new Promise((_, no) => preview.pending.controller.signal.addEventListener("abort", () => no(new DOMException("late", "AbortError")))); },
+      // The board's news change the plan's question: the page asks anew and drops the one on its way.
+      news: (preview, target) => { if (preview.asks++) return new Promise(() => {}); const signal = preview.pending.controller.signal;
+        queueMicrotask(() => preview.mount({ ...target(), evict: [{ cellId: "c22007", pid: 8 }] }, "box", "r2"));
+        return new Promise((_, no) => signal.addEventListener("abort", () => no(new DOMException("cut", "AbortError")))); },
+    };
+    // A wait of 15 s ends when a silence says so.
+    const timed = (answers) => (preview, target) => { preview.asks ??= 0; return answers(preview, target); };
+    globalThis.setTimeout = (fn, ms, ...more) => (ms === 15000 ? (PlacePreview.prototype.late = fn, 0) : clock(fn, ms, ...more));
+    out.wordBeforeStop = { may: await started({ answers: says({ starts: true }) }), mayNot: await started({ answers: says(SHORT) }) };
+    for (const [name, answers] of Object.entries(silences)) {
+      out.wordBeforeStop[name] = { stops: await started({ answers: timed(answers) }), moves: await started({ answers: timed(answers), evict: [], moved: true }), alone: await started({ answers: timed(answers), evict: [] }) };
+    }
+    out.wordBeforeStop.older = { stops: await started({ answers: says(undefined) }), alone: await started({ answers: says(undefined), evict: [] }) };
+    out.wordBeforeStop.moves = await started({ answers: says({ starts: true }), evict: [], moved: true });
+    globalThis.setTimeout = clock;
   }
   {
     // The reader's Important 1 on !1149 (0bc5ae062): the controller is asked which kept cell is the launch of the very build its save
@@ -950,7 +973,8 @@ const keeps = (s) => s.cellId === "c22009";
       guard.previewKey = null;
       guard.preview(plan, { host });
       await guard.request;
-      if (guard.preview(plan, { host })) throw Error("an enabled group must not mask Power");
+      const said = guard.preview(plan, { host });
+      if (said?.off !== false || JSON.stringify(said.cards) !== JSON.stringify(cards)) throw Error(`an enabled group is told as on, with its cards, and does not mask Power: ${JSON.stringify(said)}`);
     }
     const stale = {
       group: g => g.id = "g2", state: g => g.on = !g.on, cards: g => g.cards = [0], gone: g => g.cells[0].gone = true,
@@ -1397,15 +1421,6 @@ def section_drag(got):
     m = d["moved"]
     check(m["on"] and m["moved"] is True and m["device"] == "CUDA1" and m["log"] == [["choose", "c22007", "place"], ["bring", "c22007"]],
           "работающая на другую карту: план переноса, показан узел «Место» с «Перезапустить»")
-    mp = d["movePress"]
-    check(mp["on"] and mp["cellId"] == "c22020" and mp["moved"] is False and mp["chosen"] == "c22020"
-          and mp["log"] == [["choose", "c22020", "place"], ["bring", "c22020"]],
-          "issue #281: кнопка «Перенести в RAM» узла «Место» кладёт тот же план, что перетаскивание на полосу RAM (один механизм, layTo): "
-          f"ячейка выбрана на свой узел «Место», строка приехала в вид (получено {mp})")
-    check(d["moveRefused"] == {"on": False, "said": True},
-          "negative: перенос, который нельзя (сервер одной карты в RAM), — причина сказана, плана нет")
-    check(d["moveShut"] == {"on": False, "log": []},
-          "negative: закрытая (disabled) кнопка переноса ничего не кладёт и ничего не говорит")
     check(d["onBlock"]["on"] is False and d["onBlock"]["log"] == [["choose", "c22007"], ["stop", "c22007", "pressed"]],
           f"работающая на блок выбранной модели: сначала её действия в общей области, потом её Stop; защита от клика конца перетаскивания его не съела (получено {d['onBlock']['log']})")
     check(d["blockAtOnce"] == 0, "defect-history (1.3.695, стенд): Stop нажимается после защиты: нажатый сразу, он был съеден, и перетаскивание вниз ничего не делало")
@@ -1585,6 +1600,35 @@ def section_start(got):
           f"Сосед не остановлен, ничего не сохранено и не запущено, план на месте (получено {since['otherAsked']})")
     check(since["otherStopping"] == {"log": [*begins, ["stop", "c22007"], ["read"], changed], "on": True, "busy": False},
           f"#772: другую модель сохранили, пока останавливали соседа: сказано, ничего не сохранено и не запущено (получено {since['otherStopping']})")
+    sure = {"log": [*begins, ["stop", "c22007"], ["read"], *ends("16384")], **quiet}
+    check(since["laid"] == sure, f"#753: план шага «Место» — целая сборка, как её посчитал сервер: старт сохраняет её и запускает (получено {since['laid']})")
+    check(since["laidAsked"] == {"log": [*begins, changed], "on": True, "busy": False},
+          f"#753: пока оператора спрашивали о плане шага «Место», сборку сохранил другой. План посчитан по прежней записи: страница говорит, что сборка изменилась. "
+          f"Сосед не остановлен, ничего не сохранено и не запущено, план на месте (получено {since['laidAsked']})")
+    check(since["laidStopping"] == {"log": [*begins, ["stop", "c22007"], ["read"], changed], "on": True, "busy": False},
+          f"#753: сборку сохранили, пока останавливали соседа: чужая запись цела, старта нет (получено {since['laidStopping']})")
+    word, asks = got["wordBeforeStop"], [begins[0], ["may it start"]]
+    check(word["may"] == {"log": [*asks, ["read"], *sure["log"][2:]], **quiet},
+          f"#753: сервер ещё раз отвечает, пройдёт ли старт, — после согласия оператора и до остановки соседа (получено {word['may']})")
+    check(word["mayNot"] == {"log": [*asks, ["said", "8.4\u00a0GiB of RAM short, the start will not go through. Choose another place or a smaller context window."]], "on": True, "busy": False},
+          f"#753, negative: сервер ответил, что старт не пройдёт: названа причина, сосед не остановлен, ничего не сохранено, план на месте (получено {word['mayNot']})")
+    # Whoever is to stop stays while nobody says that the start goes: a neighbour of the plan, or the build itself on its way to another place.
+    own = [["ask", "Restart Maker / Model on GPU 1?"], ["may it start"]]
+    alone = [["ask", "Start Maker / Model on GPU 1?"], ["may it start"], ["read"], *ends("16384")]
+    silent = "The machine did not answer the calculation. Whether the assembly fits is not known yet."
+    for name, why in (("another", "occupants changed"), ("lost", silent), ("late", silent), ("news", "the question changed meanwhile")):
+        # The page asks anew by itself when the news of the board change the question.
+        held, got_, anew = ["said", f"Nothing was stopped, and the plan stays. {why}"], word[name], [["may it start"]] * (name == "news")
+        check(got_["stops"] == {"log": [*asks, *anew, held], "on": True, "busy": False},
+              f"#753, negative: ответа о старте нет ({name}): сосед не остановлен, ничего не сохранено, план на месте, причина сказана (получено {got_['stops']})")
+        check(got_["moves"] == {"log": [*own, *anew, held], "on": True, "busy": False},
+              f"#753, negative: ответа о старте нет ({name}): сама сборка, которая переезжает, продолжает работать (получено {got_['moves']})")
+        check(got_["alone"] == {"log": [*alone[:2], *anew, *alone[2:]], **quiet},
+              f"#753: ответа о старте нет ({name}), и план никого не останавливает: старт идёт, отказать может машина (получено {got_['alone']})")
+    check(word["older"]["stops"] == {"log": [*asks, ["said", f"Nothing was stopped, and the plan stays. {silent}"]], "on": True, "busy": False} and word["older"]["alone"] == {"log": alone, **quiet},
+          f"#753, negative: в ответе нет слова о старте — то же, что молчание (получено {word['older']})")
+    check(word["moves"] == {"log": [*own, ["read"], ["stop", "c22020"], ["read"], *ends("16384")], **quiet},
+          f"#753: сервер сказал «пройдёт»: работающая сборка останавливается и стартует на новом месте (получено {word['moves']})")
     copy = got["copyOnCard"]
     final = {"u-window": "8192", "u-main": "1"}
     left = [["same", final], ["stop", "c22007"], ["phase", "c22007"], ["read"]]

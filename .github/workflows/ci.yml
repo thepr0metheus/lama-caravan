@@ -357,13 +357,17 @@ jobs:
           python3 scripts/test_js_quant_bars.py
           # What the Quant step says of a build: its facts, the card's first line, what may be pressed, scene by scene (issue #749).
           python3 scripts/test_js_quant_step.py
+          # The question where a build can stand on its machine: when it is asked, whose answer is laid, what a guest asks (issue #753).
+          python3 scripts/test_js_places_ask.py
+          # What the Place step says of a build: its facts, its note, a row a place, the parts, the plan at its foot, what may be pressed, scene by scene (issue #753).
+          python3 scripts/test_js_place_step.py
           # A model that loads with its own Python code: said at the Settings step, its start refused until trusted, by the table the controller is held to as well (issue #154).
           python3 scripts/test_js_model_code.py
           # A machine's processor and its RAM, the Compute panel's first row and its live patch (issue #82).
           python3 scripts/test_js_machine_cpu.py
           # The hottest sensor in a machine's head: its choice, limits with their return, the three answers, the patch that writes only a change (issue #341).
           python3 scripts/test_js_machine_heat.py
-          # The disk's shelves on a machine's rack and an assembly's parts in its Place node: the cards keep their index after the shelves (issue #504).
+          # The disk's shelves on a machine's rack and an assembly's parts: the cards keep their index after the shelves (issue #504).
           python3 scripts/test_js_machine_shelf.py
           # A part of an assembly's model carried onto a lane by the rack's drag, each lane's word before the drop, the caravan's advice in its row (issue #504).
           python3 scripts/test_js_machine_parts.py

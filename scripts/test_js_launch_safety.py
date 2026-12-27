@@ -64,7 +64,7 @@ const cell = (over) => face(SwitchState.powerOfCell({ admin: true, stop, launch,
     { kind: 'power', state: 'ready', label: 'Power', on: false, live: true, lamp: '', words: 'ready to start · GPU 1', why: 'ready to start · GPU 1\nStart', attrs: 'data-machine-plan-start="new"' });
   assert.equal(draft({ where: '' }).words, 'ready to start', 'a place nobody can name is left out, not drawn as "· "');
   for (const [over, state, words] of [[{ admin: false }, 'admin', 'administrator only'], [{ fixed: false }, 'lockFirst', 'lock the assembly first'],
-                                      [{ planned: false }, 'place', 'put the assembly on a lane'], [{ canStart: false }, 'room', 'does not fit there'],
+                                      [{ planned: false }, 'place', 'press “Put it here” or drag it'], [{ canStart: false }, 'room', 'does not fit there'],
                                       [{ trust: {} }, 'trust', "trust the model's code first"]]) {
     const f = draft(over);
     assert.deepEqual([f.state, f.words, f.why, f.live, f.attrs, f.lamp, f.on], [state, words, words, false, '', '', false],
@@ -335,8 +335,8 @@ assert.equal(b.switches({inspection}).power.words,'starting… 50% · ~5\u00a0s 
     assert.deepEqual([tile?.[1], html.indexOf('<button ') === html.indexOf('>') + 1, /⟦|launch-safety-(?:case|cover|led|positions|lever)/.test(html)],
       ['<span class="launch-safety-plate" aria-hidden="true"></span>', true, false], `${kind} ${s}: the first thing of the switch is its press, and all it holds is the plate`);
   }
-  assert.equal((shut.match(/title="put the assembly on a lane"/g) || []).length, 2, 'the reason is the hover of the switch and of the toggle a pointer rests on (issue #87: it was empty)');
-  assert.ok(shut.includes('aria-label="Power: put the assembly on a lane"'));
+  assert.equal((shut.match(/title="press “Put it here” or drag it"/g) || []).length, 2, 'the reason is the hover of the switch and of the toggle a pointer rests on (issue #87: it was empty)');
+  assert.ok(shut.includes('aria-label="Power: press “Put it here” or drag it"'));
   // Issue #676. A model on its way out: the press that stopped it does nothing for a moment and starts it the next one. A disabled button throws the keyboard to
   // the page; this one says it is shut and keeps it. One that is on its way in may be stopped: it is a press.
   const [leaves, comes] = [{ phase: 'running', stopping: true, stop: 'data-danger' }, { phase: 'loading', stop: 'data-danger' }].map((cell) => drawn(SwitchState.powerOfCell({ admin: true, ...cell })));

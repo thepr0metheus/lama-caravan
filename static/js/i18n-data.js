@@ -70,6 +70,7 @@ export class Counting {
     this.spans = new Map();
     this.figures = new Intl.NumberFormat(code, { numberingSystem: "latn" });
     this.tenths = new Intl.NumberFormat(code, { minimumFractionDigits: 1, maximumFractionDigits: 1, numberingSystem: "latn" });
+    this.hundredths = new Intl.NumberFormat(code, { minimumFractionDigits: 2, maximumFractionDigits: 2, numberingSystem: "latn" });
     this.forms = new Intl.PluralRules(code);
     this.compact = new Intl.NumberFormat(code, { notation: "compact", maximumFractionDigits: 1, numberingSystem: "latn" });
     this.shares = new Intl.NumberFormat(code, { style: "percent", maximumFractionDigits: 1, numberingSystem: "latn" });
@@ -83,6 +84,11 @@ export class Counting {
   /** A measured size rounded to tenths, including a trailing zero in the page language. */
   tenth(n) {
     return this.tenths.format(n);
+  }
+
+  /** The same rounded to hundredths, for small sizes that stand one under another. */
+  hundredth(n) {
+    return this.hundredths.format(n);
   }
 
   /** A large count as the eye reads it at a glance: 11 601 101 → «11,6 млн» in Russian, "11.6 M" in English (issue #273: «Длинное

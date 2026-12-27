@@ -17,11 +17,13 @@ use crate::fleet::cell_talk::CellTalk;
 use crate::fleet::launch::LaunchScript;
 use crate::fleet::launch_lines::LaunchLines;
 use crate::fleet::on_demand::PageTalk;
+use crate::fleet::ram_plan::train::places::BuildPlaces;
 use crate::fleet::ram_plan::{CellRamPlan, PlannedCell, peak::PeakWarning};
 use crate::fleet::server_cells::ServerCells;
 use crate::fleet::start::ScoutStart;
 use crate::models::locator::Locations;
 use crate::models::model_list::ModelList;
+use crate::web::access::RouteAccess;
 use crate::web::{Exchange, Routes};
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
@@ -56,6 +58,7 @@ impl CellRoutes {
             ("/api/cell-talk/message/cancel", Self::cancel_message),
             ("/api/llama-command-preview", Self::command_preview),
             ("/api/cell-ram-plan", Self::ram_plan),
+            ("/api/cell-places", Self::places),
             ("/api/parse-extra-args", Self::parse_extra_args),
             ("/api/config-favorites", Self::favorites),
         ],
@@ -241,6 +244,14 @@ impl CellRoutes {
         let peak = if host_id.is_empty() { None } else { PeakWarning::of_form(app, &body, &host_id, &cell) };
         let plan = PeakWarning::beside(plan, peak);
         h.ok(&Asked::ok_with(plan));
+        Ok(())
+    }
+
+    /// Where a build can stand (#753). An account that may not ask the plan (`/api/cell-ram-plan`) asks of kept builds alone.
+    fn places(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        let role = app.session_of(h)?.map(|session| session.role);
+        let may_plan = role.is_some_and(|role| RouteAccess::role_may(&role, "POST", "/api/cell-ram-plan"));
+        h.ok(&Asked::ok_with(BuildPlaces::asked(app, &body, may_plan)?));
         Ok(())
     }
 

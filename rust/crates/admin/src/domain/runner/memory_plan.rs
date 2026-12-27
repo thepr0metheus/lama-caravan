@@ -289,6 +289,16 @@ impl<'a> MemoryPlan<'a> {
         matches!(self.ram, Some(Ram::Resident | Ram::FreeLess(_) | Ram::Offload))
     }
 
+    /// What a start leaves free on its card where its engine takes all that is free there, in MiB: what the engine leaves by itself and what
+    /// the build leaves to others (#753). None under another rule, which says what is taken and not what is left.
+    pub(super) fn leaves_on_card(self, inputs: &MemoryInputs) -> Option<f64> {
+        let Some(MemoryRule::Free { reserve_mib, .. }) = self.rule else { return None };
+        // absent-ok: a word of no number leaves nothing by it, and the start refuses it by its own line.
+        let more = VramReserve::read(&inputs.words, &inputs.reserve).unwrap_or(0);
+        // absent-ok: an engine whose package names no reserve leaves nothing of its own.
+        Some((reserve_mib.unwrap_or(0) + more) as f64)
+    }
+
     /// Whether a start takes a share of its card whatever its model (#411): what its last run held says nothing of another card.
     pub(super) fn takes_share(self) -> bool {
         matches!(self.rule, Some(MemoryRule::Share(_)))

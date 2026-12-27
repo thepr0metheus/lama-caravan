@@ -9,14 +9,18 @@
 //! (`needVsBound`, issue #203 step A3). The asking stays the form's and the arithmetic stays not — `rules::ScopeBound::weigh`
 //! weighs it, the form reads the word it answers by, and neither the page nor this controller draws a bound of its own.
 
+mod gate;
 mod part_places;
 pub(crate) mod peak;
 mod planned;
+mod start_memory;
 pub(crate) mod train;
 mod weighed;
 
 pub use planned::PlannedCell;
+pub(crate) use start_memory::StartMemory;
 
+use super::machine_models::MachineModels;
 use super::server_cells::ServerCells;
 use super::start::ScoutCellConfig;
 use crate::app::App;
@@ -29,13 +33,13 @@ use crate::paths::HostIds;
 use crate::store::topology::Topology;
 use rules::{BasaltPromise, Coerce, LlamaMemory, MemoryNeed, NeedFit, RoleWords, ScopeBound, ScopeCeiling};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 /// What a cell of one launch config keeps resident in its machine's memory, for the cell form's RAM scale.
 pub struct CellRamPlan;
 
 impl CellRamPlan {
-    const HEADROOM_MIB: i64 = 2048;
+    const HEADROOM_MIB: i64 = rules::PromiseRoom::HEADROOM_MIB as i64;
 
     /// The runner, the promise, and the room left beside it; the parts (#504) and the card its start reserves (`vram`, #555). `host_id`:
     /// the machine the form plans on, "" where it names none — and then the promise is what the config and the model's own header say,
@@ -236,6 +240,12 @@ impl CellRamPlan {
     /// memory — its GiB rounded to 0.1 there — and a figure the report does not say stays absent on the bound: the fact names
     /// that absence instead of drawing it as a number.
     fn bound(app: &App, host_id: &str, host: Option<&Value>, config: &BuildFields, cell: &PlannedCell) -> ScopeBound {
+        // absent-ok: the form names a cell of no promise unweighed and draws no free room for it (issue #316).
+        ScopeBound { coming_mib: None, ..Self::start_bound(app, host_id, host, config, cell) }
+    }
+
+    /// The same bound with the neighbours still on their way up counted, as the scout counts them at the start itself (`StartGate`, #753).
+    fn start_bound(app: &App, host_id: &str, host: Option<&Value>, config: &BuildFields, cell: &PlannedCell) -> ScopeBound {
         // absent-ok: a machine that never reported what lives in it has no residents for the bound: `of_bound` lets such a machine
         // keep itself as the bound it had before, and `weigh` says `machineUnsaid` where a claim would be a guess.
         let residents_mib = host
@@ -245,14 +255,13 @@ impl CellRamPlan {
         // The planned cell on this machine, its twin in the report, read once for both figures that set it aside: it is no
         // neighbour of itself (step A1.1), and if the report says it runs, what its scope holds is its own footprint, not a resident.
         let twin = cell.id(app, host_id, config);
+        let (promised_mib, coming_mib) = Self::neighbours_mib(app, host_id, host, &twin);
         ScopeBound {
             total_mib: Self::total_mib(host),
             residents_mib,
-            promised_mib: Self::neighbours_mib(app, host_id, host, &twin),
+            promised_mib,
             own_scope_mib: Self::own_charge_mib(host, &twin),
-            // absent-ok: the form names a cell of no promise unweighed and draws no free room for it (issue #316); the scout counts
-            // the neighbours on their way up at the start itself.
-            coming_mib: None,
+            coming_mib: Some(coming_mib),
         }
     }
 
@@ -281,16 +290,17 @@ impl CellRamPlan {
     /// form). `twin`, read once in `bound`, is that cell's id (`PlannedCell`), set aside here and taken off the
     /// residents there. Every promise is the controller's own one rule, the figure the start sends, so what is weighed cannot
     /// drift from what was promised. A cell the report does not say is up holds no promise: a stopped cell keeps nothing
-    /// resident and has promised nothing to stand in a new cell's way.
-    fn neighbours_mib(app: &App, host_id: &str, host: Option<&Value>, twin: &Option<String>) -> f64 {
+    /// resident and has promised nothing to stand in a new cell's way. All of it, and the part of the cells still on their way up, which the
+    /// machine's figures do not hold yet (issue #316).
+    fn neighbours_mib(app: &App, host_id: &str, host: Option<&Value>, twin: &Option<String>) -> (f64, f64) {
         let Some(host) = host else {
             // The machine said nothing of itself and the fact is its absence, named by `weigh`; no promise of nobody's answers it.
-            return 0.0;
+            return (0.0, 0.0);
         };
-        let up: BTreeSet<String> = Coerce::list(host.get("llamaNodes"))
+        let up: BTreeMap<String, bool> = Coerce::list(host.get("llamaNodes"))
             .iter()
             .filter(|node| Self::node_up(node))
-            .filter_map(ServerCells::node_cell)
+            .filter_map(|node| Some((ServerCells::node_cell(node)?, Self::node_coming(node))))
             .collect();
         let machine = HostIds::canonical(host_id);
         let models_dir = app.models_dir().to_string_lossy().into_owned();
@@ -301,18 +311,17 @@ impl CellRamPlan {
         slots
             .iter()
             .filter(|(id, slot)| {
-                twin.as_deref() != Some(id.as_str())
-                    && up.contains(id.as_str())
-                    && HostIds::canonical(&Coerce::stripped(slot.get("hostId"))) == machine
+                twin.as_deref() != Some(id.as_str()) && HostIds::canonical(&Coerce::stripped(slot.get("hostId"))) == machine
             })
             .filter(|(_, slot)| slot.get("config").is_some_and(Value::is_object))
-            .map(|(_, slot)| app.admin.read(|doc| crate::domain::engine_ids::EngineIds::slot_config(doc, &app.runners, slot)))
-            .map(|saved| {
+            .filter_map(|(id, slot)| up.get(id.as_str()).map(|is_coming| (*is_coming, slot)))
+            .fold((0.0, 0.0), |(all, coming), (is_coming, slot)| {
+                let saved = app.admin.read(|doc| crate::domain::engine_ids::EngineIds::slot_config(doc, &app.runners, slot));
                 let located = ScoutCellConfig::new(Some(&json!(saved)), &models_dir).located("");
                 let found = CellCommand::of(app).model_paths(&located, Some(&locations));
-                Self::promised_mib(Self::promise(app, &saved, &found, Some(host), cards).as_ref())
+                let mib = Self::promised_mib(Self::promise(app, &saved, &found, Some(host), cards).as_ref());
+                (all + mib, if is_coming { coming + mib } else { coming })
             })
-            .sum()
     }
 
     /// The phases a machine's report gives a cell between the request and its first byte: it holds its promise through all of
@@ -323,6 +332,13 @@ impl CellRamPlan {
     /// Whether this node of the machine's report says the cell stands up or is on its way up.
     fn node_up(node: &Value) -> bool {
         Coerce::truthy(node.get("running"))
+            || node.get("phase").and_then(Value::as_str).is_some_and(|phase| Self::UP_PHASES.contains(&phase))
+    }
+
+    /// Whether a node that is up does not hold what it promised yet, by the scout's own reading (`CellTable::coming`): its files are still
+    /// coming, or its run has not answered its health.
+    fn node_coming(node: &Value) -> bool {
+        node.get(MachineModels::LOADING) == Some(&Value::Bool(true))
             || node.get("phase").and_then(Value::as_str).is_some_and(|phase| Self::UP_PHASES.contains(&phase))
     }
 

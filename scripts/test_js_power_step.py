@@ -289,6 +289,7 @@ PINS = [
 PREAMBLE += _RAN_SETUP + r"""
 const { SavedTarget } = await j("launch-target.js");
 const { PlannedBuild } = await j("build-values.js");
+const { PlacePlan } = await j("place-plan.js");
 const moveStart = async (id, measured, when) => {
   const peak = measured ? __peak([[1, 31949]]) : undefined;
   const row = (key, engineId, refusal) => __row(key, measured ? 28 : 10, peak, { engineId,
@@ -305,12 +306,14 @@ const moveStart = async (id, measured, when) => {
   const map = new mh.MachineMap(node, { cells, plan, chosen: id });
   build.inspected = id;
   build.plan = plan;
-  build.panel.deps.admin = () => true;
+  build.admin = build.panel.deps.admin = () => true;
   build.html = (_, host, options) => {
     const power = build.switches(options).power;
-    const button = new Page(options.choice).querySelector("[data-machine-plan-start]");
+    // The start of the plan stands at the foot of the step «Place» (#753), and the foot says why it is shut.
+    const { node, taken, partsOf } = options, step = build.cellView({ ...options, room: { node, taken, partsOf } }).place;
+    const foot = new PlacePlan(step).html(), button = new Page(foot).querySelector("[data-machine-plan-start]");
     return [!!cell.launch, !button.hasAttribute("disabled"), power.live,
-      button.getAttribute("title") === why, power.words === why, !!map.fit(server).peakShort];
+      foot.includes(why), power.words === why, !!map.fit(server).peakShort];
   };
   const buttons = new mmods.MachineModels({ map, build }).buildRailHtml(null);
   const refuse = () => { server.ownLine = { ...server.ownLine, refusal }; };

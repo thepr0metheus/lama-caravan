@@ -780,16 +780,13 @@ The head of a machine's page — variant В «Карта памяти» of the s
   model's facts in a row over the three texts kept on it, the parts of one card (issue #747, «The Model step» below); the Engine node the facts of the ID
   picked over a line and the tiles of the engines (issue #748, «The Engine ID step» below); the Quant node the facts of the file
   picked over a line and every file of the model as a bar (issue #749, «The Quant step» below); the Settings node the sets as
-  tiles over one table of all the settings, with the launch command under it (issue #752, «The Settings step» below); the Place node the assembly as a
-  card carried onto a lane once it is locked (`data-machine-pick` under `MachineBuild.KEY`), the map's plan line with its Cancel
-  (`MachineMap.choiceHtml`, which the live patch writes anew while a drag lays a plan — the words of no plan stand after it and launch-path.css
-  hides them once it is a plan) and what it takes on the cards and in RAM (`PlaceEstimate`, issue #100; a share of RAM nobody weighs said as
-  such; a share laid by its launcher's rule says the rule, and a start its launcher would refuse for want of RAM says what is free and what it
-  needs, issue #144; a figure that is the engine's share of its cards — vLLM's GPU_MEMORY_UTILIZATION, machine-head.js `AsksFit.shared` —
-  said as that share, whatever the model weighs, with the model's own weight and, where it does not fit, why and what to change, issue
-  #147); the Power node of an assembly not started what a start still waits for (`PowerChecks`, a line a condition with its reason). The state
+  tiles over one table of all the settings, with the launch command under it (issue #752, «The Settings step» below); the Place node the
+  places of the machine, a row each (issue #753, «The Place step» below); the Power node of an assembly not started what a start still waits for (`PowerChecks`, a line a condition with its reason). The state
   line, the list and the estimate are decided in `launch-path-state.js` from the facts the
-  switches are decided from (`MachineBuild.draftFacts`, read once a drawing): the list is ready exactly when the power switch is
+  switches are decided from (`MachineBuild.draftFacts`, read once a drawing). The estimate (`PlaceEstimate`, issue #100) says in the state line what a placed
+  assembly takes on the cards and in RAM: a share of RAM nobody weighs as such, a share laid by its launcher's rule with the rule, a start its launcher would refuse
+  for want of RAM with what is free and what it needs (issue #144), and an engine's share of its cards — vLLM's GPU_MEMORY_UTILIZATION, machine-head.js
+  `AsksFit.shared` — as that share (issue #147). The list is ready exactly when the power switch is
   (scripts/test_js_launch_path.py runs both against one table of every case); what is no line of the list — the model's code to be trusted
   (#703), the kept copy's group — stands under it and keeps it from being ready. The switches keep `SwitchState` and are drawn in one form
   (`LaunchSafety.html`: the tile, and at its right the label over the line of what is happening now; the column form of the old strip went
@@ -830,9 +827,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   (issue #676, «The Power step» below) and keeps the node pressed, and that step's open tab, for that assembly
   (`MachineBuild.nodes`, `tabs`); the Engine node says what it runs on, the engine's other versions on the machine, the note on the engine and how it is
   changed (issue #748, «The Engine ID step» below), the Quant node the same of its quant among the files of the model (issue #749, «The Quant step» below), the Settings node the table of its settings with its command and what is not applied (issue #752, «The Settings step» below)
-  (`CellDetails.panel`, the board's builder makes the panels from what the cell's card has), the Place node the assembly as a card carried onto a
-  lane (`data-machine-pick`, the row's gesture), the map's line of what it holds or where it would go, the plan's line with its Start or Restart —
-  the way a working one is moved — and what it takes where a plan lays it. Its shell carries its live figures
+  (`CellDetails.panel`, the board's builder makes the panels from what the cell's card has), the Place node the places of the machine, a row each, with
+  the plan and its Start or Restart at the foot — the way a working one is moved (issue #753, «The Place step» below). Its shell carries its live figures
   (`data-cell-details-live`, the board's tick writes the speed and the memory in place). The launch builder reads `GET /api/launch-sets` for the maker's set, the maker's current numbers (`makerNow`:
   values by alias ID on the first llama.cpp engine ID, `makerEngineId`, with the flags no alias there takes in `makerSkipped`, #651)
   and owner sets shared by the fleet. It also offers settings from cells of the model on the selected engine, excluding their
@@ -977,8 +973,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   row has no rule at all: "size not known", "goes to GPU N" ("unsized"), the badge a dash — no "fits", no free-memory figure, no file size.
   The answer's `vram` alone cannot tell the two kinds apart: the plan answers a Flash-Next pack too, with the least card it takes.
   The same answer says the RAM the build's start reserves, `ram.reserveMiB` (#578), the figure its scout refuses a start by; `LaidRow` gives
-  it as a fixed `ramPlan`. Every line that spoke of the share says it: the size ("its start reserves 11.7 GB of RAM"), the Place node
-  ("+ ≈11.7 GB in RAM"), the dashes on the RAM lane, the Assemblies list (card and RAM summed, as for any start that takes both). It is
+  it as a fixed `ramPlan`. Every line that spoke of the share says it: the size ("its start reserves 11.7 GB of RAM"), the launch's estimate
+  (`PlaceEstimate`, "≈11.7 GiB in RAM"), the dashes on the RAM lane, the Assemblies list (card and RAM summed, as for any start that takes both). It is
   laid on top of its card and makes no verdict: whether the machine has it free is the scout's to say at the start. With no `ram` in the
   answer, and wherever the page has no answer, the share stays "not known before it runs"; a Flash-Next pack's is said so as before.
   `CellFit.facts` is what the builder reads off a cell's stored config (through `CellFields.ofConfig`, with the controller's
@@ -1214,6 +1210,43 @@ The head of a machine's page — variant В «Карта памяти» of the s
   The styles are settings-step.css. The modules are described below: the table («settings-table.js …»), the step of a saved assembly («cell-settings.js …») and of a new one
   («launch-settings.js …»). Pinned by hand in a real Chrome by `scripts/test_js_settings_step_chrome.py`, `scripts/test_js_settings_bar_chrome.py` and `scripts/test_js_build_focus.py`.
 
+  The Place step (issue #753, the owner's choice of 2026-12-27, «места строками») is the same parts again (launch-place-stage.js `PlaceStage`), one step for a saved
+  assembly and for a new one: the row of facts — where it stands, what it takes with the model's own size, how much of it goes to the RAM, the all-time peak with a press
+  that forgets it — and one card under it, a row a place of the machine: the cards by their numbers, then the RAM. A row (place-rows.js `PlaceRow`) is the
+  place's name, its memory as a bar, all bars in one scale, how this assembly stands there in a few words, and one press, «Put it here». The best place wears a mark. On a phone
+  a row is three lines, one under another. The step was a card to be dragged and a paragraph of figures: it told of one place at a time, and only after a drag.
+
+  Every figure and every word of a row is the controller's: `POST /api/cell-places` weighs each place by the rules a start goes by (docs/http-api.md), the same reckoning that draws
+  the wagons, so the step and the wagons show one number. The page works out nothing and says «Counting…» until it is told. One word of the answer, `starts`, tells a closed
+  row from a warned one. A start the machine or its engine would refuse is said flatly, «2.1 GiB of RAM short», and neither «Put it here» nor the start can be pressed. Where only a peak of past
+  runs says it may be tight, or nobody knows the size, the row says «May be 2.1 GiB short» and stays open (the owner, 2026-12-19, #712: a peak warns and forbids nothing).
+  `PlacesAsk` (places-ask.js) asks while the step is open, one question at a time: again when another assembly or plan is shown, when its record changed, and when the
+  machine reported a figure the step shows as another one. An answer goes with its question, so one about another assembly is never laid. The last answer stays on the screen while the next one is on its
+  way. A question that failed leaves «Not counted» and the press «Count again».
+
+  «Put it here» only lays a plan (place-choice.js `PlaceChoice`), the plan a drag onto the lanes lays, and nothing starts. The foot of the card (place-plan.js `PlacePlan`) says where the
+  assembly goes, whether it fits, what has to stop first and, unfolded, which words of the start command change (place-command.js `PlaceCommand`: two answers of the
+  controller's own preview, compared). «Undo» takes the plan back. A saved assembly starts by the foot's own press, through the question «Power» asks (machine-plan.js `MachinePlanStart`).
+  Just before anything is stopped for it the controller is asked once more: its «no» is said with its reason and leaves all as it was. No answer is no leave: nobody is stopped, and the plan stays
+  (`PlacePlan.heldBack`). All that keeps «Power» from a start keeps the foot's press too (`MachineBuild.withheld`): a file nobody has, the model's code not trusted, a start line not
+  reviewed. A new assembly is started by «Power», and the foot says so. It lies on the
+  place chosen from the first press, however large it is: the part that does not fit goes to the RAM, and the row says how much.
+
+  One note at most stands over the rows (`NOTES` of place-now.js, the first that is so): the last start failed and why, the file is not here with a press that opens the Quant step, the
+  engine's version has no confirmed start over two cards, the model's own code is not trusted, the RAM is held by others. An assembly of an on-demand group stands
+  where its group puts it: the rows of other places are closed, and the note says which cards the group has. Under the rows are the parts of the assembly — the model, the
+  projector, the draft (place-parts.js `PlaceParts`), folded into one line when there are more than four. A part is moved by a drag, as before.
+
+  While the step is open, «Power» of a saved assembly and the state line follow the controller's word (`SavedPlaces.shut`): «no room», the words of a refusal, or whose turn it is on the card of an
+  on-demand group. That other assembly is named only where this one fits once it leaves. With the step folded, and before an answer, «Power» is what it was.
+
+  A viewer sees the rows, the figures and the notes of a saved assembly and is offered no press that writes or starts (`builder.admin`, the rule of the power switch). The controller weighs
+  a new assembly for administrators only, and the step tells a viewer so. When the page learns late who looks, the step is drawn anew.
+
+  What one drawing knows is place-now.js (`PlaceNow`, `SavedPlaces`, `DraftPlaces`), what outlives a drawing is place-step.js (`PlaceStep`, one a builder). The styles are launch-place.css. Pinned by
+  `scripts/test_js_place_step.py` — the twenty-two states of the accepted picture and the rare ones, by their words and figures —, `scripts/test_js_places_ask.py` and, by hand in a real
+  Chrome, by `scripts/test_js_place_step_chrome.py`.
+
   The Power step (issue #676, the owner's choice of 2026-12-22: «Слить, вкладки «Разговор» и «Журнал»») holds what two steps held, «Power» and
   «Summary and talk», and is drawn of the same parts (launch-cell-stage.js `CellStage.powerHtml`): the row of facts, what is to be known of the
   assembly, and one card with two tabs, one under another — the owner wants no columns here. A saved assembly opens on it.
@@ -1326,6 +1359,8 @@ port's with no model left as drawn), the band drawn whole only when its tone cha
   engine-step.js `EngineStep`; launch-engine-stage.js `EngineStage`; stage-change.js `StageChange`; version-order.js `VersionOrder`;
   launch-quant-stage.js `QuantStage`; quant-row.js `QuantRow`; quant-file.js `QuantFile`; quant-said.js `QuantSaid`; quant-bars.js `QuantBars`;
   quant-scale.js `QuantScale`; quant-place.js `QuantPlace`, `QUANT_PLACE`;
+  launch-place-stage.js `PlaceStage`; place-step.js `PlaceStep`; place-now.js `PlaceNow`, `SavedPlaces`, `DraftPlaces`; place-rows.js `PlaceRow`, `PlaceRows`; place-parts.js `PlaceParts`; place-plan.js `PlacePlan`;
+  place-choice.js `PlaceChoice`; place-command.js `PlaceCommand`; places-ask.js `PlacesAsk`, `PlaceQuestion`;
   launch-workspace.js `LaunchWorkspace`; text-boxes.js `TextBox`, `TextBoxes`; model-text.js `ModelText`, `MODEL_TEXT`; launch-command.js `LaunchCommand`; launch-trust.js `LaunchTrust`; launch-cell-stage.js `CellStage`;
   cell-details.js `CellDetails`; cell-details-control.js `CellDetailsControl`, `CELL_DETAILS`; launch-path-state.js `PathPhase`,
   `PowerChecks`, `PlaceEstimate`; runner-offer.js `RunnerOffer`.
@@ -2308,7 +2343,7 @@ cell-stop line's business (whose RAM on a machine is this cell's), not the form'
 The asking is `RamPlanAsk` (ram-plan.js, one per form prefix: a moment after the last change, the config, the machine **and the cell** as one key,
 an answer for a config the form has left dropped, a failed request not repeated) and the answer a `RamPlan`; `renderAsideVramBar` draws it on the
 RAM pool by the scout's rule — the promise may be no more than what is free **less the 2 GiB the scout leaves the system**
-(`MemoryLedger.HEADROOM_MIB`, sent as `headroomMiB`), so "✗ won't fit" is exactly where the scout would refuse. A cell that runs already
+(`rules::PromiseRoom::HEADROOM_MIB`, sent as `headroomMiB`), so "✗ won't fit" is exactly where the scout would refuse. A cell that runs already
 holds it, in the used figure, and nothing is added.
 
 **Under the promise stands the ceiling its machine will hold it to** (issue #183 step 3): `ceiling: {highMiB, maxMiB, totalMiB, raised,

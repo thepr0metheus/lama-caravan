@@ -35,7 +35,7 @@
 //! `FREE_LEAST_MIB` free it is refused (`ScopeSizing::refusal`). Then an engine that grows past what was free dies alone in its
 //! own scope. The form cannot warn of that refusal: it is the machine's state at the start, and the form names the need unweighed.
 
-use crate::MemoryNeed;
+use crate::{MemoryNeed, PromiseRoom};
 
 /// The room of this machine's memory one more of its cells may be given, as its scout measured it: the machine's memory, what
 /// already lives in it, and what the machine's other cells have promised. A cell's need is weighed against this (issue #203).
@@ -93,6 +93,16 @@ impl ScopeBound {
     /// memory twice. `None` as `spare_mib`, and where nobody counted the neighbours on their way up (`coming_mib`).
     pub fn free_mib(&self) -> Option<f64> {
         Some((self.beside_others_mib()? - self.coming_mib?.max(0.0) - Self::RESERVE_MIB).max(0.0))
+    }
+
+    /// The same machine as a promise is weighed against it (`PromiseRoom`): what is free there with this cell's own footprint off, and what
+    /// the neighbours promised. `None` as `spare_mib`.
+    pub fn promise_room(&self) -> Option<PromiseRoom> {
+        Some(PromiseRoom {
+            total_mib: self.total_mib?,
+            available_mib: self.beside_others_mib()?,
+            promised_mib: self.promised_mib.max(0.0),
+        })
     }
 
     /// The machine's memory less what the others hold of it: everything resident but this cell's own previous footprint. `None`: a
@@ -547,7 +557,7 @@ impl ScopeCeiling {
 #[cfg(test)]
 mod tests {
     use super::{NeedFit, ScopeBound, ScopeCeiling};
-    use crate::MemoryNeed;
+    use crate::{MemoryNeed, PromiseRoom};
     use serde_json::{Value, json};
 
     /// The shares are not exact in binary, so a ceiling is weighed to what the machine's memory comes to in whole MiB.
@@ -1157,6 +1167,22 @@ mod tests {
             None,
             "negative: an uncounted figure draws no room"
         );
+    }
+
+    /// The ledger's machine and the bound's are one (#753): what this cell's own previous run holds is free for it again, and what the
+    /// neighbours promised is not.
+    #[test]
+    fn the_room_for_a_promise_sets_this_cell_s_own_footprint_aside() {
+        let bound = ScopeBound {
+            total_mib: Some(60_000.),
+            residents_mib: Some(40_000.),
+            promised_mib: 5_000.,
+            own_scope_mib: Some(30_000.),
+            coming_mib: None,
+        };
+        let room = PromiseRoom { total_mib: 60_000., available_mib: 50_000., promised_mib: 5_000. };
+        assert_eq!(bound.promise_room(), Some(room));
+        assert_eq!(ScopeBound::machine(Some(60_000.)).promise_room(), None, "nobody said who lives in it");
     }
 
     /// A machine with more free than the plain share keeps the plain share for a cell of no promise: the smaller of the two, written

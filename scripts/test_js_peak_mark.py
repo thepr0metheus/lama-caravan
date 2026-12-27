@@ -193,9 +193,9 @@ eq(PeakMark.of({ state: "later", checked: true, ram: { mib: 5, at: 1 }, cards: n
 // ── the page: the row of a build, «Forget peak» and its click ──────────────────────────────────────────────────────────────────
 {
   const { MachineMap } = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href);
-  const server = (peak) => ({ cellId: "c7001", ...(peak === undefined ? {} : { peak }) });
+  const server = (peak) => ({ cellId: "c7001", phase: "running", ...(peak === undefined ? {} : { peak }) });
   const line = (peak) => MachineMap.prototype.benchLineHtml.call(
-    { cells: new Map(), benchVerdict: () => ({ tone: "idle", state: "idle", words: "Stopped" }), benchSize: () => "9.0 GB" }, server(peak), { place: true });
+    { benchVerdict: () => ({ tone: "good", state: "running", words: "Running" }), benchSize: () => "9.0 GB" }, server(peak));
   const drawn = line(measured({ ram: { mib: 41.2 * GIB | 0, at: THEN } }));
   pin(drawn.indexOf("machine-bench-size") < drawn.indexOf("machine-bench-fit") && drawn.indexOf("machine-bench-fit") < drawn.indexOf("data-machine-bench-peak"),
       "the peak stands last in the row's line: the size and the verdict stay together");

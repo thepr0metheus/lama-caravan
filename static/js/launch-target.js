@@ -177,9 +177,10 @@ export class SavedTarget {
    * @param build (server, cellId) → the record as the Start saves it (build-values.js PlannedBuild); its `refusal` is said, and nothing starts
    * @param read () → the board read anew
    * @param notify (words) → said to the operator
+   * @param refused (plan) → the controller asked once more about the start of the plan: why nothing may be stopped or started for it, in words, "" where it goes on
    */
-  constructor({ map, build, read, notify }) {
-    Object.assign(this, { map, build, read, notify });
+  constructor({ map, build, read, notify, refused = async () => "" }) {
+    Object.assign(this, { map, build, read, notify, refused });
   }
 
   /** The board can advance before the drawing. A missing drawing cannot authorize a start either (#772). */
@@ -192,16 +193,25 @@ export class SavedTarget {
     if (!server && asked === undefined) return null;
     const file = server && CellMake.modelWord(server);
     if (!server || (asked !== undefined && asked !== file)) { this.notify(t("buildRecoveryChanged")); return null; }
-    const build = await this.build(server, id);
+    const kept = await this.build(server, id), laid = plan.forecast || plan.train;
+    // What the controller laid is the whole build (issue #753), and not the plan's fields over the record.
+    const build = laid && !kept.refusal ? kept.placed(laid) : kept;
     const where = this.map(plan), current = where.serverOf(id);
     const reason = OwnLine.refusalOf(current) || build.refusal;
     if (reason) { this.notify(reason); return null; }
-    if (!SavedTarget.matches(where, id, current, file)) {
+    if (!SavedTarget.matches(where, id, current, file) || plan.outdated(current)) {
       this.notify(t("buildRecoveryChanged"));
       return null;
     }
     return { build, cacheModels: server.cacheModels, room: where.node, question: build.asked(plan.fields, where.planQuestion(current)),
-             anew: () => this.anew(plan, file) };
+             verify: () => this.verify(plan), anew: () => this.anew(plan, file) };
+  }
+
+  /** Nothing is stopped for a start the machine would refuse, nor for one nobody spoke of (issue #753): the question may have stood long, and what was free then may be taken. */
+  async verify(plan) {
+    const why = await this.refused(plan);
+    if (why) this.notify(why);
+    return !why;
   }
 
   async anew(plan, asked) {
@@ -228,20 +238,21 @@ export class LaunchGroup {
     if (!owners.length) return null;
     const [group] = owners;
     if (owners.length !== 1 || group.member(reuse).gone) return unknown;
-    const key = group.launchKey;
-    if (group.on) return { key, off: false };
+    const { launchKey: key, cards } = group;
+    if (group.on) return { key, cards, off: false };
     // A person knows the build by its name in the list and the group by its cards: neither code stands on the page (#787).
-    return { key, id: group.id, off: true, words: t("onDemandStartGroupOff", { cell: group.name(reuse), group: group.cardWords }),
+    return { key, id: group.id, cards, off: true, words: t("onDemandStartGroupOff", { cell: group.name(reuse), group: group.cardWords }),
              label: t("pathEnableGroup"), refusal: this.demand.switchRefusal(group.id) };
   }
 
+  /** What a group says of the launch as it is laid; null for one no group keeps. `off` false: the group is on, and starts it itself. `asking` while the controller
+   *  has not said which kept assembly it is. */
   preview(plan, launch) {
     // The reason is kept in words, so the page's language is a part of the question: a reason said in the last one is asked for anew.
     const key = JSON.stringify([lang, plan.key(), launch]);
     if (this.previewKey !== key) {
       this.previewKey = key;
-      this.current = null;
-      this.reason = t("loading");
+      this.current = this.reason = null;
       const request = this.match(plan, (words) => { if (this.request === request) this.reason = words; });
       this.request = request;
       request.then((match) => {
@@ -250,9 +261,8 @@ export class LaunchGroup {
         this.redraw();
       });
     }
-    if (!this.current) return { words: this.reason, label: t("unknown"), retry: true };
-    const status = this.status({ host: launch.host, reuse: this.current.sameId });
-    return status?.off === false ? null : status;
+    if (!this.current) return { words: this.reason ?? t("loading"), label: t("unknown"), retry: true, asking: this.reason === null };
+    return this.status({ host: launch.host, reuse: this.current.sameId });
   }
 
   async enable(plan, id) {

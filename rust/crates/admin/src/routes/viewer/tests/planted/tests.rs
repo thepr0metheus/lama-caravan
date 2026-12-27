@@ -12,6 +12,7 @@ use crate::monitoring::sampler::MonitorSampler;
 use crate::store::base::Document;
 use crate::store::topology::Topology;
 use crate::tests::put_down;
+use crate::web::access::RouteAccess;
 use rules::{Coerce, OnDemandMark};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -378,6 +379,16 @@ impl Planted {
         all
     }
 
+    /// Every question a viewer asks by a `POST`, of each build, but the way out: the path and the body.
+    pub(super) fn questions(&self) -> Vec<(String, String)> {
+        let table =
+            self.door.routes.paths().into_iter().filter(|(method, _)| *method == "POST").map(|(_, path)| path.to_string());
+        let paths: Vec<String> =
+            table.filter(|path| RouteAccess::viewer_may("POST", path) && path != "/api/auth/logout").collect();
+        let builds = [Self::FIELDS, Self::OWN, Self::LINED, Self::AGAIN];
+        paths.iter().flat_map(|path| builds.map(|cell| (path.clone(), json!({"cellId": cell}).to_string()))).collect()
+    }
+
     /// The secrets `text` holds.
     pub(super) fn found(&self, text: &str) -> BTreeSet<String> {
         let marked = text.match_indices(Self::MARK).map(|(at, _)| {
@@ -387,12 +398,17 @@ impl Planted {
         marked.chain(self.made.iter().filter(|token| text.contains(token.as_str())).cloned()).collect()
     }
 
-    /// Each address of the table that answers `cookie` with a secret, and which.
+    /// Each address of the table that answers `cookie` with a secret, and which. A question asked by a `POST` stands under its path, whatever its build.
     pub(super) fn seen_by(&self, cookie: &str) -> BTreeMap<String, BTreeSet<String>> {
-        let answers = self.addresses().into_iter().map(|target| {
-            let (head, body) = self.door.ask(cookie, "GET", &target, "");
-            (target, self.found(&format!("{head}\n{body}")))
-        });
-        answers.filter(|(_, found)| !found.is_empty()).collect()
+        let mut seen: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut look = |target: &str, (head, body): (String, String)| {
+            let found = self.found(&format!("{head}\n{body}"));
+            if !found.is_empty() {
+                seen.entry(target.to_string()).or_default().extend(found);
+            }
+        };
+        self.addresses().iter().for_each(|target| look(target, self.door.ask(cookie, "GET", target, "")));
+        self.questions().iter().for_each(|(path, body)| look(path, self.door.ask(cookie, "POST", path, body)));
+        seen
     }
 }

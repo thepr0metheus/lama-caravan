@@ -434,7 +434,6 @@ class RackReview(RackTest):
         c = self.c
         c.eval("""(async()=>{
           const {PlaceEstimate}=await import('/static/js/launch-path-state.js');
-          const {LaunchStage}=await import('/static/js/launch-stage.js');
           b.assembly.fix({host:'box',runner:'llama-server',file:'x.gguf',values:{budget:'30'}});
           b.launch=()=>b.assembly.read();
           b.launchAliases=()=>null;
@@ -445,8 +444,6 @@ class RackReview(RackTest):
           b.redraw=()=>{};
           b.train.config=async launch=>({build:{laid:fields=>({config:fields,values:launch.values,engineId:"E1"})}});
           b.drawn.estimate=new PlaceEstimate({verdict:'fits',cards:[{index:1,gb:7}],ramUnknown:true});
-          document.querySelector('.machine-build').innerHTML=LaunchStage.placeHtml({
-            builder:b,facts:{planned:true,canStart:true,admin:true},choice:'',estimate:b.drawn.estimate});
           node.gpus[1].memoryFreeMiB=8192;
           window.tickPlan=()=>{node.cpu.ram.usedGb++;node.gpus[1].memoryUsedMiB=24576-node.gpus[1].memoryFreeMiB;b.mountTrain(document)};
           window.weigh=(margin=6074)=>{
@@ -455,7 +452,7 @@ class RackReview(RackTest):
               train:{ramShortGiB:0,config:{...b.plan.fields},values:{budget:"30"},engineId:"E1",layout:{cards:[1],primary:1},memory:{ramWeightsBytes:30*G+2114*2**20,ramDenseBytes:2114*2**20,
                 residentExpertsBytes:30*G,cards:[{card:1,weightsBytes:7*G,totalBytes:7*G,freeMiB:node.gpus[1].memoryFreeMiB,shortGiB:node.gpus[1].memoryFreeMiB==null?null:Math.max(0,7-node.gpus[1].memoryFreeMiB/1024)}]}}};
           };
-          window.figures=()=>['.launch-estimate > span','[data-t-id=ram] .rack-left','[data-t-id=ram] .train-caption',
+          window.figures=()=>['[data-t-id=ram] .rack-left','[data-t-id=ram] .train-caption',
             '[data-t-id=gpu-1] .rack-left','[data-t-id=gpu-1] .train-caption'].map(s=>document.querySelector(s)?.textContent);
           tickPlan();
         })()""")
@@ -463,32 +460,32 @@ class RackReview(RackTest):
         self.measure("empty")
         first = c.eval("figures()")
         self.forecast_marks()
-        assert all(first) and "32,06" in first[0] and first[1] == "5,93\u00a0ГиБ", first
+        assert all(first) and first[0] == "5,93\u00a0ГиБ" and "32,06" in first[1], first
         observed = []
         for step in ("used", "used-again", "third-report"):
             c.eval("tickPlan()")
             self.measure(step)
-            self.forecast_marks(first[1])
+            self.forecast_marks(first[0])
             observed.append(c.eval("figures()"))
         print("previous", first, "during refresh", observed)
         assert c.eval("focused===document.activeElement && !document.querySelector('.rack-menu').hidden")
         c.key("Escape", 27)
         c.eval("window.focused=document.activeElement;void 0")
         self.measure("visible")
-        self.forecast_marks(first[1])
+        self.forecast_marks(first[0])
         for values in observed:
-            assert all(values) and all("32,06" in values[i] for i in (0, 2)) and first[1] in values[1], values
-            assert first[3] in values[3] and "7,0" in values[4] and "Предыдущий" in values[0], values
-            assert all("Предыдущий" in values[i] for i in (2, 4)), values
+            assert all(values) and first[0] in values[0] and "32,06" in values[1], values
+            assert first[2] in values[2] and "7,0" in values[3], values
+            assert all("Предыдущий" in values[i] for i in (1, 3)), values
         assert c.eval("requests.length===2 && focused.matches('[data-rack-menu]')")
         c.eval("pendingPlan(weigh(4096))")
         self.measure("more-pending")
         self.forecast_marks("4\u00a0ГиБ")
-        assert c.eval("requests.length===3 && figures()[0].includes('Предыдущий')")
+        assert c.eval("requests.length===3 && figures()[1].includes('Предыдущий')")
         c.eval("pendingPlan(weigh(3072))")
         self.measure("fresh")
         self.forecast_marks()
-        assert c.eval("figures()[1]==='3\u00a0ГиБ' && !figures()[0].includes('Предыдущий') && focused===document.activeElement")
+        assert c.eval("figures()[0]==='3\u00a0ГиБ' && !figures()[1].includes('Предыдущий') && focused===document.activeElement")
         for free, verdict in ((6144,"none"),(8192,"card"),(None,"unknown"),(6144,"none"),(8192,"card")):
             c.eval(f"node.gpus[1].memoryFreeMiB={free if free else 'null'};tickPlan()")
             assert c.eval("b.train.refreshing && !b.train.ready(b.plan) && b.plan.trainPlace().verdict==='unknown'")
@@ -502,20 +499,20 @@ class RackReview(RackTest):
         c.eval("pendingPlan({error:'refused'})")
         self.measure("failed")
         self.forecast_marks()
-        assert c.eval("!figures()[0].includes('32,06') && !figures()[2] && !writes.length")
+        assert c.eval("!figures()[1] && !writes.length")
         c.eval("b.mountTrain(document)")
         c.eval("pendingPlan(weigh())")
-        assert c.eval("figures()[1]==='5,93\u00a0ГиБ'")
+        assert c.eval("figures()[0]==='5,93\u00a0ГиБ'")
         c.eval("tickPlan()")
         c.eval("window.late=pendingPlan;b.plan.fields.ENV='CUDA_VISIBLE_DEVICES=0';b.mountTrain(document)")
         c.eval("late(weigh())")
         self.measure("changed")
         self.forecast_marks()
-        assert c.eval("!figures()[2] && !figures()[0].includes('32,06')")
+        assert c.eval("!figures()[1]")
         c.eval("b.assembly.release();b.mountTrain(document);pendingPlan(weigh())")
         self.measure("released")
         self.forecast_marks()
-        assert c.eval("!figures()[2] && !figures()[0].includes('32,06') && !writes.length")
+        assert c.eval("!figures()[1] && !writes.length")
 
     def controls(self):
         c = self.c

@@ -53,21 +53,52 @@ pub(super) enum Launch {
 }
 
 impl CellOps<'_> {
+    /// The machine of cell `id`, and its slot as a start reads it: on the card its on-demand group put it on.
+    pub(crate) fn placed_by_id(&self, id: &str) -> Result<(String, Value), AppError> {
+        let (_, host, saved) = self.slot_by_id(id.to_string())?;
+        let slot = OnDemandGroups::of(self.app).placed_slot(id, &saved);
+        Ok((host, slot))
+    }
+
+    /// The request a start of cell `id` would send now with its slot so, on its machine named and as the asker weighs it — after the stops of a plan —,
+    /// or why there would be none: what `launch` makes, with nothing asked of the machine and nothing written down. A page asks it to know whether to
+    /// offer the start, and whether to stop anybody for it (#753).
+    pub(crate) fn would_start(&self, (host, machine): (&str, &Value), id: &str, slot: &Value) -> Result<Value, AppError> {
+        let lets = || OnDemandGroups::of(self.app).would_refuse(id, slot).map_or(Ok(()), Err);
+        self.request_seen(&ScoutStart::on(self.app, machine), host, id, slot, lets)
+    }
+
     /// What keeps cell `id` from starting by `slot`, its own on the card it goes on, where this controller sees it without asking its machine (issue
     /// #787): an on-demand group takes no running model off its card for such a start. All that refuses the start itself refuses it here, but for the
     /// group, which asks, and for the free memory, which the group makes. What is not known refuses nothing: the machine says it.
     pub(crate) fn check_start(&self, id: &str, slot: &Value) -> Result<(), AppError> {
         let (cell, host, _) = self.slot_by_id(id.to_string())?;
-        let payload = ScoutStart::of(self.app).payload(&self.body_let_by(&host, &cell, slot, || Ok(()))?)?;
+        self.request_seen(&ScoutStart::of(self.app), &host, &cell, slot, || Ok(())).map(drop)
+    }
+
+    /// The request `start` makes of cell `id` with its slot so, `lets` for the word of the on-demand groups, or what refuses it on this side: all that
+    /// refuses a start here, and a file of its model nobody has, which its machine would find out after everybody was stopped for it.
+    fn request_seen(
+        &self,
+        start: &ScoutStart<'_>,
+        host: &str,
+        id: &str,
+        slot: &Value,
+        lets: impl FnOnce() -> Result<(), AppError>,
+    ) -> Result<Value, AppError> {
+        let payload = start.payload(&self.body_let_by(host, id, slot, lets)?)?;
         // The files the machine brings: of a command those it is told, of llama.cpp's own server its model.
         let model = payload.get("modelPath").map_or(&[][..], std::slice::from_ref);
         let files = payload.get("modelFiles").and_then(Value::as_array).map_or(model, Vec::as_slice);
         let (root, formats) = (self.app.models_dir(), self.app.runners.weight_formats());
         let (locations, shelves) = (ModelList::locations(self.app, true), MachineShelves::read(self.app));
         let gone = |file: &&str| {
-            formats.walked(file) && Path::new(file).is_relative() && locations.lacks(file, &root) && shelves.lacks(&host, file)
+            formats.walked(file) && Path::new(file).is_relative() && locations.lacks(file, &root) && shelves.lacks(host, file)
         };
-        files.iter().filter_map(Value::as_str).find(gone).map_or(Ok(()), |file| Err(Self::no_file(file)))
+        match files.iter().filter_map(Value::as_str).find(gone) {
+            Some(file) => Err(Self::no_file(file)),
+            None => Ok(payload),
+        }
     }
 
     fn no_file(file: &str) -> AppError {
@@ -76,9 +107,8 @@ impl CellOps<'_> {
 
     /// Prepare the actual start before a move stops the running process.
     pub(crate) fn check_restart(&self, id: &str) -> Result<(), AppError> {
-        let (cell, host, saved) = self.slot_by_id(id.to_string())?;
-        let slot = OnDemandGroups::of(self.app).placed_slot(id, &saved);
-        let body = self.start_body(&host, &cell, &slot)?;
+        let (host, slot) = self.placed_by_id(id)?;
+        let body = self.start_body(&host, id, &slot)?;
         let payload = ScoutStart::of(self.app).payload(&body)?;
         let root = self.app.models_dir();
         let locations = ModelList::locations(self.app, true);

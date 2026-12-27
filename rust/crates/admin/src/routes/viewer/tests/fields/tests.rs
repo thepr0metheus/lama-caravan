@@ -25,7 +25,7 @@ impl ToldFields {
         let viewer = planted.door.sign_in("viewer");
         for target in planted.addresses() {
             let path = target.split('?').next().unwrap();
-            if Self::reads(path) {
+            if Self::reads("GET", path) {
                 // Every address gets a decision, including those that have no answer on this machine.
                 told.0.insert(format!("@{path}"));
                 if path == "/openapi.json" {
@@ -37,17 +37,22 @@ impl ToldFields {
                 told.walk("", &answer);
             }
         }
+        for (path, asked) in planted.questions() {
+            let (_, body) = planted.door.ask(&viewer, "POST", &path, &asked);
+            told.0.insert(format!("@POST {path}"));
+            told.walk("", &serde_json::from_str(&body).unwrap());
+        }
         let mut board = planted.board_with_missing_model(&viewer);
         Self::but_of_the_computer(&mut board);
         told.walk("", &board);
         // A healthy store lacks the mount diagnostics. Include the unmounted case even on a healthy host.
-        if Self::reads("/api/model-stores") {
+        if Self::reads("GET", "/api/model-stores") {
             let missing = planted.door.folder.path.join("unmounted");
             told.walk("mount", &crate::models::stores::MountFacts::at(missing.to_str().unwrap()));
         }
         // Walk both forms on every host. An empty image says nothing of its OS and has no package rows.
         // The live read above still catches new fields on the OS that supplies them.
-        if Self::reads("/api/packages") {
+        if Self::reads("GET", "/api/packages") {
             told.walk("", &serde_json::json!({"os":null, "packages":[]}));
             told.walk(
                 "",
@@ -61,7 +66,7 @@ impl ToldFields {
             let row: Value = serde_json::from_str(row).unwrap();
             let Some((_, target)) = row["key"].as_str().unwrap().split_once(" · GET ") else { continue };
             let path = target.split(['?', ' ']).next().unwrap();
-            if Self::reads(path) && path != "/openapi.json" {
+            if Self::reads("GET", path) && path != "/openapi.json" {
                 let answer = &row["said"]["json"];
                 let seen = ViewerSight::of(path, &Document::new()).map(|sight| sight.seen(answer));
                 told.walk("", seen.as_ref().unwrap_or(answer));
@@ -72,20 +77,22 @@ impl ToldFields {
         let api: Value = serde_json::from_str(include_str!("../../../openapi.json")).unwrap();
         let mut visited = BTreeSet::new();
         for (path, verbs) in api["paths"].as_object().unwrap() {
-            if Self::reads(path)
-                && let Some(responses) = verbs["get"]["responses"].as_object()
-            {
-                for response in responses.values() {
-                    told.schema(&api, path, &response["content"]["application/json"]["schema"], &mut visited);
+            for (verb, said) in verbs.as_object().unwrap() {
+                if Self::reads(&verb.to_uppercase(), path)
+                    && let Some(responses) = said["responses"].as_object()
+                {
+                    for response in responses.values() {
+                        told.schema(&api, path, &response["content"]["application/json"]["schema"], &mut visited);
+                    }
                 }
             }
         }
         told
     }
 
-    fn reads(path: &str) -> bool {
+    fn reads(method: &str, path: &str) -> bool {
         use crate::web::access::{Access, RouteAccess};
-        RouteAccess::viewer_may("GET", path) && RouteAccess::kind("GET", path) != Access::Machine
+        RouteAccess::viewer_may(method, path) && RouteAccess::kind(method, path) != Access::Machine
     }
 
     fn schema(&mut self, api: &Value, holder: &str, schema: &Value, visited: &mut BTreeSet<String>) {

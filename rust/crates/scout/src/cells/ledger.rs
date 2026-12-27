@@ -8,7 +8,7 @@
 //! not what it promises, and not what this ledger counts — see `machine::resources` for what the machine says is used.
 
 use crate::cells::table::CellTable;
-use rules::Coerce;
+use rules::{Coerce, PromiseRoom};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
@@ -87,12 +87,6 @@ impl MemoryFigures {
 }
 
 impl<'a> MemoryLedger<'a> {
-    /// Left for the system and the other cells' own growth: never promised. A cell whose engine promises nothing keeps
-    /// the bound's own reserve free (`rules::ScopeBound::RESERVE_MIB`, issue #316), the same two GiB.
-    pub const HEADROOM_MIB: f64 = 2048.0;
-    /// The part of the machine's memory all the promises together may be.
-    const BUDGET: f64 = 0.90;
-
     /// The ledger of these cells, on the figures of this file.
     pub fn new(table: &'a CellTable, meminfo: &'a Path) -> Self {
         Self { table, meminfo }
@@ -138,9 +132,6 @@ impl<'a> MemoryLedger<'a> {
         let figures = MemoryFigures::read(self.meminfo);
         let total = figures.total.filter(|total| *total != 0.0)?;
         let available = figures.available?;
-        if need <= 0.0 {
-            return None;
-        }
         let who = Some(Coerce::text(want.get("who")))
             .filter(|who| !who.is_empty() && Coerce::truthy(want.get("who")))
             .unwrap_or_else(|| "the cell".to_string());
@@ -150,25 +141,24 @@ impl<'a> MemoryLedger<'a> {
         let hint = if holders.is_empty() { String::new() } else { format!(" — stop {} first", holders.join(", ")) };
         let reason = if why.is_empty() { String::new() } else { format!(" ({why})") };
         let wants = format!("{who} wants {:.1} GiB of memory{reason}", need / 1024.0);
-        if need > available - Self::HEADROOM_MIB {
-            let error = format!(
+        let promised_mib = held.iter().map(|(_, mib, _)| *mib).sum();
+        let room = PromiseRoom { total_mib: total, available_mib: available, promised_mib };
+        room.short(need)?;
+        let error = if need > room.free_mib() {
+            format!(
                 "{wants} but only {:.1} GiB is available (and {:.0} GiB stays for the system){hint}",
                 available / 1024.0,
-                Self::HEADROOM_MIB / 1024.0
-            );
-            return Some(json!({"ok": false, "error": error}));
-        }
-        let promised: f64 = held.iter().map(|(_, mib, _)| *mib).sum::<f64>() + need;
-        if promised > total * Self::BUDGET {
-            let error = format!(
+                PromiseRoom::HEADROOM_MIB / 1024.0
+            )
+        } else {
+            format!(
                 "{wants}, and with what the cells running here promised ({:.1} GiB) that is more than {:.0}% of the machine's {:.1} GiB{hint}",
-                (promised - need) / 1024.0,
-                Self::BUDGET * 100.0,
+                promised_mib / 1024.0,
+                PromiseRoom::BUDGET * 100.0,
                 total / 1024.0
-            );
-            return Some(json!({"ok": false, "error": error}));
-        }
-        None
+            )
+        };
+        Some(json!({"ok": false, "error": error}))
     }
 }
 

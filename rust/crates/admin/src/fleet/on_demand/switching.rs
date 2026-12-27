@@ -173,6 +173,17 @@ impl OnDemandGroups<'_> {
         said
     }
 
+    /// The same asked by a page before anybody presses: no start was refused, so nothing is written (#753).
+    pub(crate) fn would_refuse(&self, cell: &str, slot: &Value) -> Option<AppError> {
+        self.app.admin.read(|doc| GroupRules::of(self.app, doc).lets_start(cell, slot)).err()
+    }
+
+    /// The other assemblies of the group `cell` is in; none of a cell of no group.
+    pub(crate) fn others_of(&self, cell: &str) -> Vec<String> {
+        let group = self.app.admin.read(|doc| GroupRules::of(self.app, doc).kept.group_of(cell));
+        group.into_iter().flat_map(|group| group.cells).filter(|other| other != cell).collect()
+    }
+
     /// The starts of `cells` — a machine's cells by id, each with its slot as saved — refused now, by id: the words of `lets_start`, as a
     /// start of each would hear them, on the card its group put it on (`placed_slot`). What a machine's scout keeps from its answer to a
     /// heartbeat as the controller's last word (issue #355): while this controller does not answer, a start it refused here is not made

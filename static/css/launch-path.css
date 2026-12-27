@@ -20,14 +20,10 @@
 .machine-build.is-path.is-cell:has(.launch-stage[data-t-id="engine"]) { --stage-height: 225px; }
 /* Three or more versions can need a second line on a 666 px stage: another 28 px plus the 6 px gap. */
 .machine-build.is-path.is-cell:has(.launch-stage[data-t-id="engine"] .engine-versions > :nth-child(3)) { --stage-height: 259px; }
-/* A saved assembly's Place node is one dense card (issue #281, the owner's variant B «Плотная карточка»: the card's header, parts, presses,
-   volume and service line) with the table of the assembly's parts under it. It was the card's 189 px; on 2026-12-06 the owner raised it for the
-   table (issue #504, epic #500: «Поднять ради таблицы»): the table is where a part is taken to be carried onto a lane, so it stands in sight
-   whole. 440 px holds the card and a table of four parts with its advice and its press (the mock-up's 3Б·1) in each of the six languages —
-   measured in headless Chrome on a stage 738 px wide, a window of 1440 px: 383 px in Russian, 434 in Arabic, the widest — and some seven rows
-   of one line in Russian. A longer table scrolls with the stage. His decision on the other nodes stands: the Model node's 274 is not raised, and the
-   Engine node's is what it holds. */
-.machine-build.is-path.is-cell:has(.launch-stage[data-t-id="place"]) { --stage-height: 440px; }
+/* The Place node is a row a place of the machine (issue #753). 440 px is what the owner gave the node on 2026-12-06 for the table of the assembly's parts
+   (issue #504, «Поднять ради таблицы»), and the rows of two cards and the RAM with the facts over them stand in it whole. What it holds past that scrolls with
+   the stage (launch-place.css). A new assembly's rows are the same ones, so its room is too. */
+.machine-build.is-path:has(.launch-stage[data-t-id="place"]) { --stage-height: 440px; }
 /* The Power node, the last of the path and the one a saved assembly opens on, stands beside the whole path: nothing of the path is scrolled away in
    a window of 1120 × 713 (issue #676, the owner's requirement 2). The path takes 423 px where it takes the most, with the longest name of a model whose own
    code nobody trusts, 407 just after the assembly stopped and 354 while it runs, alike in the six languages; measured in headless Chrome. The floor was
@@ -181,100 +177,6 @@
 .launch-text-input:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
 .launch-text-actions { display: flex; gap: var(--ui-s2); }
 
-/* The place: the card carried onto a lane, the plan's line or what to do while there is none, what it takes there. */
-.launch-place { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--ui-s4); }
-.launch-place-cargo { display: flex; flex: 0 1 460px; min-width: 0; }
-.launch-cargo { flex: 1 1 auto; display: flex; align-items: center; gap: var(--ui-s3); min-width: 0; min-height: 0; margin: 0; padding: var(--ui-s3) var(--ui-s4);
-  border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r3); background: var(--ui-well); color: var(--ui-text); font: inherit; text-align: start; cursor: default; }
-.launch-cargo:disabled { opacity: 1; }
-.launch-cargo.is-fixed { border-style: solid; border-color: var(--ui-act); cursor: grab; touch-action: pan-y; }
-.launch-cargo.is-fixed:active { cursor: grabbing; }
-.launch-cargo.is-on { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-act) 22%, transparent); }
-.launch-cargo:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 2px; }
-.launch-cargo-grip { flex: none; color: var(--ui-muted); font: 700 var(--ui-fs-figure)/1 var(--ui-font); letter-spacing: -2px; }
-.launch-cargo.is-fixed .launch-cargo-grip { color: var(--ui-good); }
-.launch-cargo-words { display: grid; gap: 2px; min-width: 0; }
-.launch-cargo-words > strong { font: 600 var(--ui-fs-row)/1.3 var(--ui-font); overflow-wrap: anywhere; }
-.launch-cargo-words > span { color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
-.launch-cargo .is-engine { color: var(--ui-build-engine-ink); }
-.launch-cargo .is-quant { color: var(--ui-build-quant-ink); }
-.launch-cargo .is-params { color: var(--ui-build-params-ink); }
-.launch-place-plan { display: flex; flex: 1 1 320px; flex-direction: column; justify-content: center; gap: var(--ui-s1); min-width: 0; }
-.machine-build.is-path .launch-place-plan .machine-pick { align-self: stretch; max-width: none; padding: 0; }
-/* The words of no plan say nothing once the plan's line is a plan: the drag lays it between two drawings, and the two never contradict. */
-.launch-place-plan .machine-pick[data-t-state="planned"] + .launch-place-none { display: none; }
-.launch-place-none { display: grid; gap: 2px; margin: 0; }
-.launch-place-none > b { color: var(--ui-text-dim); font: 600 var(--ui-fs-body)/1.35 var(--ui-font); }
-.launch-place-none > span, .launch-place-hint { margin: 0; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
-.launch-estimate { display: flex; flex-wrap: wrap; gap: var(--ui-s1) var(--ui-s3); margin: 0; padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-line);
-  border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-text-dim); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
-.launch-estimate > b { color: var(--ui-text); font-weight: 600; }
-.launch-estimate[data-t-state="none"] > span, .launch-estimate[data-t-state="unknown"] > span { color: var(--ui-muted); }
-/* The Place node as one dense card (issue #281, variant B): the header carried, its parts, the presses that move it, the volume it holds and a
-   service line — five rows in the card's own room, no second panel and no empty floor. The cargo keeps its grip and name but loses its own
-   frame (the card is the frame); the plan's line stands among the presses, empty while there is no plan. */
-.launch-place.is-dense { display: block; }
-.launch-place-card { display: grid; gap: var(--ui-s2); padding: var(--ui-s3) var(--ui-s4); border: 1px solid var(--ui-line-strong);
-  border-radius: var(--ui-r3); background: var(--ui-well); }
-.launch-place.is-dense .launch-cargo { padding: 0; border: 0; background: none; }
-.launch-place.is-dense .launch-cargo.is-on { box-shadow: none; }
-.launch-place-parts { color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
-.launch-place-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s3); }
-.launch-place.is-dense .launch-place-acts .machine-pick { padding: 0; max-width: none; align-self: center; }
-.launch-place-move { display: inline-flex; align-items: center; gap: var(--ui-s2); margin: 0; padding: 3px 12px; border: 1px solid var(--ui-line-strong);
-  border-radius: 999px; background: var(--ui-well); color: var(--ui-text-dim); font: 500 var(--ui-fs-fact)/1.5 var(--ui-font); cursor: pointer; }
-.launch-place-move:hover:not(:disabled) { border-color: var(--ui-text-dim); color: var(--ui-text); }
-.launch-place-move:disabled { opacity: .5; cursor: default; }
-.launch-place-move:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
-/* The assembly's parts under its Place card (issue #504, launch-cell-stage.js placePartsHtml): a row a part, what it is, its size and where its
-   file lies on the machine; once the controller said where they lie, where each lies in memory and the caravan's advice too. The table stands
-   whole in the node raised for it (the owner, 2026-12-06: «Поднять ради таблицы», the rule at the top of this sheet) and scrolls with the stage
-   past it, never inside itself: a second scroll inside the node hid the rows the mock-up's frames need in sight. */
-.launch-place-partlist { display: flex; flex-direction: column; gap: var(--ui-s1); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
-.launch-place-parts-title { color: var(--ui-text); font-weight: 600; }
-.launch-place-parts-table { width: 100%; border-collapse: collapse; }
-.launch-place-parts-table th { color: var(--ui-muted); font-weight: 400; text-align: start; padding: 0 var(--ui-s2) var(--ui-s1) 0; }
-.launch-place-parts-table td { padding: 1px var(--ui-s2) 1px 0; border-top: 1px solid var(--ui-line); vertical-align: top; }
-.launch-place-parts-table td small { color: var(--ui-muted); overflow-wrap: anywhere; }
-.launch-place-parts-table .is-size { white-space: nowrap; text-align: end; }
-.launch-place-partlist .is-unknown { color: var(--ui-muted); font-style: italic; }
-/* A part some lane takes is carried by its ⠿ (machine-plan.js MachineDrag `PART`, the mock-up's 3Б·1): the cell is the grip — a finger's drag
-   moves the part, not the page —; a part none takes has its 🔒 and says why in its hover. A part the plan moves is lit, its place struck. */
-.launch-place-parts-table .launch-part-grip { width: 16px; padding-inline-end: var(--ui-s1); text-align: center; color: var(--ui-text-dim); }
-.launch-place-parts-table td.launch-part-grip[data-machine-part] { cursor: grab; touch-action: none; user-select: none; }
-.launch-place-parts-table td.launch-part-grip.is-locked { font-size: var(--ui-fs-label); opacity: .8; cursor: help; }
-/* With the controller's word the table is six columns in a stage of some 700 px: what a part is and where it lies in memory stay on one line,
-   and only the advice — the widest, with its press — and where its file lies wrap, so a row is one line unless it carries the press. */
-.launch-place-parts-table.is-placed td:nth-child(2) { white-space: nowrap; }
-.launch-place-parts-table tr.is-planned > td { background: color-mix(in srgb, var(--ui-act) 10%, transparent); }
-.launch-part-now { white-space: nowrap; }
-.launch-part-now small { color: var(--ui-muted); }
-.launch-part-now b { color: var(--ui-act-strong); font-weight: 600; }
-/* The caravan's advice (the mock-up's 4Б·1): ★ and the place in the advice's colour, why in one word, and the press that lays it there. */
-.launch-part-advice { white-space: normal; }
-.launch-part-advice.is-quiet { color: var(--ui-text-dim); }
-.launch-part-star, .launch-part-advice b { color: var(--ui-busy); font-weight: 700; }
-.launch-part-why { color: var(--ui-text-dim); }
-.launch-part-lay { min-height: 0; margin: 0 0 0 var(--ui-s2); padding: 0 var(--ui-s2); border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r1);
-  background: var(--ui-raised); color: var(--ui-text); font: 600 var(--ui-fs-fact)/1.4 var(--ui-font); white-space: nowrap; cursor: pointer; }
-.launch-part-lay:hover { border-color: var(--ui-text-dim); }
-.launch-part-lay:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
-/* What a plan that moves a part changes in the start line (the mock-up's 3Б·2), under the plan's line: the words of before struck, those of after
-   in the plan's colour. */
-.launch-place-line { margin: 0; color: var(--ui-text-dim); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
-.launch-place-line code { font: 500 var(--ui-fs-fact)/1.4 var(--ui-mono); color: var(--ui-text); }
-.launch-place-line code:last-child { color: var(--ui-act-strong); }
-.launch-place-volume { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s3); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
-.launch-place-volume .machine-model-line { display: inline-flex; align-items: center; gap: var(--ui-s2); }
-.launch-place-where { color: var(--ui-text-dim); }
-.launch-place-ramroom { color: var(--ui-muted); }
-.launch-place-ramroom.is-unknown { color: var(--ui-muted); font-style: italic; }
-.launch-place-service { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s3); color: var(--ui-muted);
-  font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
-.launch-place-lock { display: inline-flex; align-items: center; gap: var(--ui-s1); }
-.launch-place-kind { color: var(--ui-text-dim); }
-.launch-place-more { position: relative; display: inline-flex; align-items: center; gap: var(--ui-s1); }
-
 /* The power of an assembly not started: a line a condition, ✓ met or ○ not, with the reason. */
 .launch-checks { display: grid; gap: var(--ui-s2); max-width: 760px; }
 .launch-check-list { display: grid; gap: var(--ui-s1); margin: 0; padding: 0; list-style: none; }
@@ -294,15 +196,6 @@
 .machine-build.is-path.is-cell { position: relative; }
 .machine-build.is-cell .launch-path-tools { position: static; }
 .machine-build.is-cell .cwh-menu { top: auto; right: auto; bottom: 44px; inset-inline-start: var(--ui-s3); z-index: 50; }
-/* Keep the Place menu at its own button even inside the scrolling stage. */
-@supports (position-anchor: --place-tools) {
-  .launch-place-more [data-cell-window-more][aria-expanded="true"] { anchor-name: --place-tools; }
-  .machine-build.is-cell .launch-place-more .cwh-menu {
-    position: fixed; position-anchor: --place-tools; inset: auto;
-    left: clamp(var(--ui-s2), anchor(left), 100vw - var(--menu-width) - var(--ui-s2));
-    top: anchor(bottom); position-try-fallbacks: flip-block;
-  }
-}
 .launch-path-number[title] { cursor: help; }
 .launch-path-foot .cell-details-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* Its Power node (issue #676): its facts stay over what scrolls, and one thing scrolls, the list under them — what is to be known of the assembly,
@@ -346,7 +239,6 @@
 /* Why it waits, where no strip says it, and how it ended without an answer. */
 .cw-chat-why, .cw-chat-ended { margin: 0; color: var(--ui-text-dim); font: var(--ui-fs-body)/1.5 var(--ui-font); overflow-wrap: anywhere; }
 .cw-chat-why.is-bad, .cw-chat-ended.is-bad { color: var(--ui-bad); }
-.launch-place.is-cell .launch-place-cargo { flex-direction: column; gap: var(--ui-s2); }
 
 @media (prefers-reduced-motion: reduce) {
   .launch-path-lamp.is-moving { animation: none; }

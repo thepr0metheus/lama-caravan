@@ -1,4 +1,3 @@
-import { MachineSize } from "./machine-size.js";
 import { CaravanIcon } from "./caravan-icons.js";
 // The stage of the launch block for a saved assembly (issue #104, the owner's form 2 «Путь сбоку», stage 2): what each node of its path
 // shows, in the room of one height the assembly being built has (launch-stage.js). The window that stood under the block and its strip of
@@ -7,15 +6,14 @@ import { CaravanIcon } from "./caravan-icons.js";
 // the Place node where it lies with the plan that moves it, the Power node what it does now over its conversation and its log (issue #676). The
 // panels are the assembly's own (cell-details.js CellDetails, made by the board's builder from what the cell's card has); nothing is decided here,
 // and an absence is said in its own words.
-import { BuildLineSources } from "./build-values.js";
 import { t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
 import { Button } from "./ui-parts.js";
 import { CellNote } from "./cell-note.js";
 import { EngineStage } from "./launch-engine-stage.js";
+import { PlaceStage } from "./launch-place-stage.js";
 import { QuantStage } from "./launch-quant-stage.js";
 import { LaunchStage } from "./launch-stage.js";
-import { PartPlanAsk, PartRows } from "./part-places.js";
 import { StageParts } from "./stage-parts.js";
 
 export class CellStage {
@@ -49,192 +47,9 @@ export class CellStage {
     return d ? `${d.settings()}${d.footHtml()}` : LaunchStage.wordsHtml("params", [t("pathCellUnsaid")]);
   }
 
-  /** Where it lies, as one dense card (issue #281, the owner's variant B «Плотная карточка»): the assembly carried onto another lane of the
-   *  rack (MachineDrag, by its own id), its parts, the presses that move it (a RAM move of its own and the plan's Start or Restart and Cancel,
-   *  MachineMap.choiceHtml), the volume it holds — which cards, the machine's RAM whole and free, and whether it runs — and a service line
-   *  with the lock's note, its id, the model's kind and file size and the card's own ⋯. The room is the card's with the table of its parts under it
-   *  (issue #504, raised for the table on 2026-12-06: launch-path.css), not the Model node's. What it takes where a plan lays it stands under the
-   *  card while a plan or a stop asks (PlaceEstimate). A plan that moves a part of the model says, under its line, what it changes in the
-   *  start line (`placeLineHtml`). */
+  /** Where it lies and what each place of the machine does to it (launch-place-stage.js, issue #753). */
   static placeHtml(view) {
-    const key = escapeHtml(view.key);
-    const parts = [view.nodes.engine.words, view.nodes.quant.words, view.nodes.params.words].filter(Boolean).map((words) => `<span>${escapeHtml(words)}</span>`)
-      .join('<span aria-hidden="true"> · </span>');
-    const cargo = `<button type="button" class="launch-cargo is-fixed${view.on ? " is-on" : ""}" data-machine-pick="${key}" aria-pressed="${!!view.on}"`
-      + ` title="${escapeHtml(t("pathCellCargoHint"))}" data-t="machine-build-cargo" data-t-id="${key}"><span class="launch-cargo-grip" aria-hidden="true">${CaravanIcon.html("grip")}</span>`
-      + `<span class="launch-cargo-words"><strong>${escapeHtml(view.title)}</strong></span></button>`;
-    const estimate = view.estimate;
-    return `<div class="launch-place is-cell is-dense" data-t="machine-build-place"><div class="launch-place-card">`
-      + `${cargo}<span class="launch-place-parts" data-t="machine-build-place-parts">${parts}</span>`
-      + `<div class="launch-place-acts">${CellStage.placeMoveBtn(view)}${view.choice}</div>${CellStage.placeLineHtml(view)}`
-      + `${CellStage.placeVolumeHtml(view)}${CellStage.placeServiceHtml(view)}</div>${CellStage.placePartsHtml(view)}`
-      + (estimate.state === "none" ? "" : `<p class="launch-estimate" data-t="machine-build-estimate" data-t-state="${estimate.state}"><b>${escapeHtml(t("pathEstimate"))}</b>`
-        + ` <span>${escapeHtml(estimate.words())}</span></p>`)
-      + `</div>`;
-  }
-
-  /** The words of each file field of an engine: what the part is. A field with no words here is named by its field, as the config names it. */
-  static PART_WORDS = { MODEL_FILE: "partModel", MMPROJ_FILE: "partProjector", SPEC_DRAFT_MODEL_FILE: "partDraft",
-                        STRATA_ENGRAM_FILE: "partEngram", STRATA_META_FILE: "partMeta" };
-
-  /** What a part is, in words: its number among a split GGUF's parts, its section of a pack, or what its field holds. */
-  static partWords(part) {
-    if (part.kind === "split") return t("partSplit", { i: part.index, n: part.count });
-    if (part.kind === "section") return t("partSection", { name: part.section });
-    const key = CellStage.PART_WORDS[part.field];
-    return key ? t(key) : part.field;
-  }
-
-  /** Where a part's file lies on the machine, in words: the shelves that hold a copy, the library alone, outside it, or not known. */
-  static partWhere(where) {
-    if (where.state === "shelves") return where.shelves.map((shelf) => t(shelf === "cache" ? "machineShelfCache" : "machineShelfWork")).join(" + ");
-    return t({ library: "partWhereLibrary", outside: "partWhereOutside" }[where.state] || "partWhereUnknown");
-  }
-
-  /** The assembly's parts (issue #504): a row a part — what it is, its size, where its file lies — and their sum (part-places.js PartRows). Once
-   *  the controller said where the parts lie (`partPlan` «said», POST /api/cell-ram-plan), each row says where it lies in memory and what the
-   *  caravan advises, and a part some lane takes has its grip: it is carried onto a lane of the rack by the rack's drag (machine-plan.js
-   *  MachineDrag, the mock-up's variant Б). Until then — asked, failed, or a viewer, who does not ask — the rows are the files, and a line says
-   *  which. Parts nobody can name are said in words, never an empty table. */
-  static placePartsHtml(view) {
-    const rows = view.partRows !== undefined ? view.partRows : PartRows.of(view.facts?.parts ?? null, null);
-    const head = `<b class="launch-place-parts-title">${escapeHtml(t("partsTitle"))}</b>`;
-    if (!rows) {
-      return `<div class="launch-place-partlist" data-t="machine-build-place-partlist" data-t-state="unknown">${head}`
-        + `<p class="launch-stage-note">${escapeHtml(t("partsNotKnown"))}</p></div>`;
-    }
-    if (!rows.length) {
-      return `<div class="launch-place-partlist" data-t="machine-build-place-partlist" data-t-state="none">${head}`
-        + `<p class="launch-stage-note">${escapeHtml(t("partsNone"))}</p></div>`;
-    }
-    const plan = view.partPlan || PartPlanAsk.UNASKED;
-    // The columns of where a part lies and what the caravan advises stand once the controller named a part: an answer that names none would
-    // fill every row with «not said» and «with the assembly», and says it once under the files instead.
-    const said = plan.state === "said" && !!plan.parts?.length;
-    const th = (key) => `<th>${escapeHtml(t(key))}</th>`;
-    const heads = `${said ? '<th class="launch-part-grip" aria-hidden="true"></th>' : ""}${th("partsHeadPart")}${th("partsHeadSize")}${th("partsHeadWhere")}`
-      + (said ? `${th("partsHeadMemory")}${th("partsHeadAdvice")}` : "");
-    const total = PartRows.total(rows);
-    const sum = total === null ? t("partsTotalUnknown") : t("partsTotal", { size: MachineSize.bytes(total) });
-    const note = said ? "partsMemoryByRule" : { said: "partsNothingApart", asking: "partsPlanAsking", failed: "partsPlanFailed" }[plan.state] || "partsMemoryUnknown";
-    return `<div class="launch-place-partlist" data-t="machine-build-place-partlist" data-t-state="known">${head}`
-      + `<table class="launch-place-parts-table${said ? " is-placed" : ""}"><thead><tr>${heads}</tr></thead>`
-      + `<tbody>${rows.map((row) => CellStage.partRowHtml(row, view, said)).join("")}</tbody></table>`
-      + `<p class="launch-stage-note"><span data-t="machine-build-place-parts-total">${escapeHtml(sum)}</span> · ${escapeHtml(t(note))}</p></div>`;
-  }
-
-  /** A row of the table: what it is and where among the files, its size, where its file lies; with the controller's word (`said`), its grip
-   *  or lock first and where it lies in memory and the advice last. A part the plan moves (`view.partMove`) is marked, its place struck through. */
-  static partRowHtml(row, view, said) {
-    const size = row.bytes === null ? `<span class="is-unknown" title="${escapeHtml(t("partSizeUnknown"))}">${CaravanIcon.html("unknown")}</span>` : escapeHtml(MachineSize.bytes(row.bytes));
-    const file = row.kind === "file" ? row.file : null;
-    const words = file ? CellStage.partWords(file) : row.words;
-    const small = file ? (file.kind === "section" ? "" : PartRows.name(file.file)) : row.small;
-    const planned = said && !!row.part && view.partMove?.kind === row.part.kind;
-    const cells = `${said ? CellStage.partGripHtml(row, view) : ""}`
-      + `<td${row.path ? ` title="${escapeHtml(row.path)}"` : ""}>${escapeHtml(words)}${small ? ` <small dir="ltr">${escapeHtml(small)}</small>` : ""}</td>`
-      + `<td class="is-size">${size}</td><td${row.where.state === "unknown" ? ' class="is-unknown"' : ""}>${escapeHtml(CellStage.partWhere(row.where))}</td>`
-      + (said ? `${CellStage.partNowHtml(row, view, planned)}${CellStage.partAdviceHtml(row, view, planned)}` : "");
-    return `<tr data-t="machine-build-place-part" data-t-id="${escapeHtml(row.key)}" data-t-state="${escapeHtml(row.where.state)}"${planned ? ' class="is-planned"' : ""}>${cells}</tr>`;
-  }
-
-  /** The grip a part is carried by (machine-plan.js MachineDrag `PART`), where some lane takes it; a lock with its reason where none does —
-   *  its engine lays it by its own rule, or no field moves it apart from the assembly. */
-  static partGripHtml(row, view) {
-    if (row.movable) {
-      return `<td class="launch-part-grip" data-machine-part="${escapeHtml(view.key)}" data-machine-part-kind="${escapeHtml(row.part.kind)}"`
-        + ` data-t="machine-build-place-part-grip" data-t-id="${escapeHtml(row.key)}" title="${escapeHtml(t("partGripHint"))}"><span aria-hidden="true">${CaravanIcon.html("grip")}</span></td>`;
-    }
-    const still = row.part ? row.part.stillWords() : t("partMovesWithAssembly");
-    return `<td class="launch-part-grip is-locked" data-t="machine-build-place-part-lock" data-t-id="${escapeHtml(row.key)}" title="${escapeHtml(still)}">`
-      + `<span aria-hidden="true">${CaravanIcon.html("locked")}</span></td>`;
-  }
-
-  /** Where it lies in memory now, by the start's rule and the field the rule read; «not said» where nobody said it. A part the plan moves:
-   *  that place struck through, and where it goes. */
-  static partNowHtml(row, view, planned) {
-    const now = row.nowWords(view.config || {});
-    const attrs = `data-t="machine-build-place-part-now" data-t-id="${escapeHtml(row.key)}"`;
-    if (planned) {
-      const move = view.partMove;
-      return `<td class="launch-part-now" ${attrs} data-t-state="planned">${now ? `<s>${escapeHtml(now.place)}</s> ` : ""}`
-        + `<b>→ ${escapeHtml([move.to, move.where].filter(Boolean).join(" · "))}</b></td>`;
-    }
-    if (!now) return `<td class="launch-part-now is-unknown" ${attrs} data-t-state="unsaid">${escapeHtml(t("partNowUnsaid"))}</td>`;
-    return `<td class="launch-part-now" ${attrs} data-t-state="said">${escapeHtml(now.place)}${now.by ? ` <small>${escapeHtml(now.by)}</small>` : ""}</td>`;
-  }
-
-  /** The caravan's advice: ★ the place and why in one word, with the press that lays it there (machine-plan.js MachineDrag.layTo) where it
-   *  does not lie there already; «with the assembly» for a part no field moves apart; «not said» where the controller advises nothing. */
-  static partAdviceHtml(row, view, planned) {
-    const advice = row.advice();
-    const attrs = `data-t="machine-build-place-part-advice" data-t-id="${escapeHtml(row.key)}"`;
-    if (!advice) {
-      return row.movable ? `<td class="launch-part-advice is-unknown" ${attrs} data-t-state="unsaid">${escapeHtml(t("partNowUnsaid"))}</td>`
-        : `<td class="launch-part-advice is-quiet" ${attrs} data-t-state="with">${escapeHtml(t("partMovesWithAssemblyShort"))}</td>`;
-    }
-    const press = advice.press && !planned
-      ? `<button type="button" class="launch-part-lay" data-part-lay="${escapeHtml(view.key)}" data-part-kind="${escapeHtml(row.part.kind)}" data-part-place="${escapeHtml(advice.press)}"`
-        + ` data-machine-own data-t="machine-build-place-part-lay" data-t-id="${escapeHtml(row.key)}" title="${escapeHtml(t("partLayHint"))}">${escapeHtml(t("partLay"))}</button>` : "";
-    return `<td class="launch-part-advice" ${attrs} data-t-state="said"${advice.title ? ` title="${escapeHtml(advice.title)}"` : ""}>`
-      + `<span class="launch-part-star" aria-hidden="true">${CaravanIcon.html("recommend")}</span> <b>${escapeHtml(advice.place)}</b> <span class="launch-part-why">${escapeHtml(advice.why)}</span>${press}</td>`;
-  }
-
-  /** What a plan that moves a part changes in the start line (the mock-up's 3Б·2: «в строке запуска: --lazy-mode off → --lazy-mode on»): the
-   *  words the plan changes in the line before and after (part-places.js PartLine), «asking» until both came, the refusal's words where the
-   *  build or the controller refuses the line — in the reader's language, drawn now (build-values.js BuildLineSources.refusalWords); "" where
-   *  no part is moved. */
-  static placeLineHtml(view) {
-    const move = view.partMove;
-    const line = view.partLine;
-    if (!move || !line) return "";
-    const words = (tokens, struck) => (tokens.length
-      ? `<code dir="ltr">${struck ? `<s>${escapeHtml(tokens.join(" "))}</s>` : escapeHtml(tokens.join(" "))}</code>`
-      : `<span class="is-unknown">${escapeHtml(t("partLineNone"))}</span>`);
-    const said = line.state === "said"
-      ? `${escapeHtml(t("partLineHead"))} ${words(line.before, true)} → ${words(line.after, false)}`
-      : line.state === "refused" ? escapeHtml(BuildLineSources.refusalWords(line.refusal))
-      : escapeHtml(t(line.state === "failed" ? "partLineFailed" : "partLineAsking"));
-    return `<p class="launch-place-line" data-t="machine-build-place-line" data-t-state="${escapeHtml(line.state)}">${said}</p>`;
-  }
-
-  /** The press that lays a RAM move (issue #281): the plan the drag lays, by the drag's own mechanism (MachineDrag.layTo), not a second one.
-   *  A working or locked assembly cannot be moved until it is released, so the press is shut and its hover says which switch releases it;
-   *  a released one presses it and the plan's line takes the move (its Start or Restart and Cancel). */
-  static placeMoveBtn(view) {
-    const key = escapeHtml(view.key);
-    const shut = !view.releasable;
-    const why = shut
-      ? (view.running ? t("pathCellStopFirst", { power: t("launchSafetyPower"), fix: t("launchSafetyFix") }) : t("pathLockedNote", { fix: t("launchSafetyFix") }))
-      : t("pathCellMoveRam");
-    return `<button type="button" class="launch-place-move" data-place-move="${key}" data-place-target="ram" data-machine-own${shut ? " disabled" : ""}`
-      + ` title="${escapeHtml(why)}" data-t="machine-build-place-move" data-t-id="${key}" data-t-state="${shut ? "shut" : "open"}">`
-      + `<span aria-hidden="true">${CaravanIcon.html("start")}</span>${escapeHtml(t("pathCellMoveRam"))}</button>`;
-  }
-
-  /** The volume it holds (issue #281): the map's own line — what it holds on the cards and in RAM, and whether it runs — kept current by the
-   *  live patch (`facts.bench`), beside the cards that hold it (`facts.where`) and the machine's RAM whole and free (`facts.ramRoom`). A figure
-   *  nobody said is named as not said, never a nought. */
-  static placeVolumeHtml(view) {
-    const f = view.facts;
-    const where = f.where ? `<span class="launch-place-where">${escapeHtml(f.where)}</span>` : "";
-    const room = f.ramRoom || {};
-    const ram = room.total == null
-      ? `<span class="launch-place-ramroom is-unknown">${escapeHtml(t("pathCellRamUnknown"))}</span>`
-      : `<span class="launch-place-ramroom">${escapeHtml(t("pathCellRamRoom", { total: room.total, free: room.free == null ? t("pathCellRamFreeUnknown") : room.free }))}</span>`;
-    return `<div class="launch-place-volume" data-t="machine-build-place-volume">${f.bench}${where}${ram}</div>`;
-  }
-
-  /** The service line (issue #281): where start and stop live (the machine header, not this step), the assembly's own id, the model's kind and
-   *  file size as the neighbouring steps say them, and the card's own ⋯ menu. A kind or size the library does not name is left out, not invented. */
-  static placeServiceHtml(view) {
-    const f = view.facts;
-    const lock = `<span class="launch-place-lock"><span aria-hidden="true">${CaravanIcon.html("locked")}</span>${escapeHtml(t("pathCellHeaderPower"))}</span>`;
-    const id = `<span>${escapeHtml(t("machineCellIdShort", { id: view.key }))}</span>`;
-    const kind = f.kind ? `<span class="launch-place-kind">${escapeHtml(f.kind)}</span>` : "";
-    const file = f.fileSize ? `<span>${escapeHtml(t("pathCellFile", { size: f.fileSize }))}</span>` : "";
-    const more = view.tools ? `<div class="launch-place-more">${view.tools}<span>${escapeHtml(t("pathCellModelCard"))}</span></div>` : "";
-    return `<div class="launch-place-service" data-t="machine-build-place-service">${lock}${id}${kind}${file}${more}</div>`;
+    return PlaceStage.savedHtml(view);
   }
 
   /** The Power node's tabs, by the word of each; the first is open until the person presses the other (MachineBuild.tabOf). */

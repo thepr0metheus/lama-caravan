@@ -1,58 +1,38 @@
-//! What a start carries of its machine's memory, and what it tells its engine of it (#166, #189, #203, #327, #342, #580): the half of a
-//! start that weighs, apart from start.rs, which builds the request.
+//! What a start carries of its machine's memory, and what it tells its engine of it (`StartMemory`): the half of a start that weighs,
+//! apart from start.rs, which builds the request.
 
 use super::ScoutStart;
 use crate::config::builder::FoundFiles;
 use crate::domain::build_fields::BuildFields;
-use crate::fleet::ram_plan::{CellRamPlan, PlannedCell, train::Train};
-use rules::{AppError, Coerce, ScopeCeiling};
+use crate::fleet::ram_plan::{PlannedCell, StartMemory, train::Train};
+use rules::{AppError, Coerce};
 use serde_json::{Value, json};
 
 impl ScoutStart<'_> {
-    /// What the start reserves on the card it lands on (`Runner::vram_reservation`), so that a start the card cannot hold is refused before
-    /// it is attempted; and what it tells its engine of what it weighed there (#580, `Runner::card_env`): the count the reservation
-    /// counts, which the engine would otherwise choose by itself at its start. `gpus`: the machine's cards as its scout reported them.
-    pub(super) fn vram_part(&self, payload: &mut Value, config: &BuildFields, gpus: &[Value]) {
-        let runner = self.app.runners.for_config(config);
-        if let Some(reservation) = runner.vram_reservation(config, gpus).filter(|said| Coerce::truthy(Some(said))) {
-            Coerce::put(payload, "vram", reservation);
-        }
-        Self::tell(payload, runner.card_env(config, gpus));
-    }
-
-    /// What the start promises of its machine's memory: the runner's own figure (`CellRamPlan::promise`), sent so the scout holds the cell to it
-    /// from its first byte (issue #166: `llama.cpp` keeps in memory the part of the model it does not put on a card, and the scout weighed
-    /// nothing), and beside it the whole of what the start will hold (`ram.need`, issue #189) — the scout sizes the scope the assembly runs
-    /// under by that, so a cell cannot be drawn at one size and squeezed at another. `gpus`: the machine's cards as its scout reported them;
-    /// no card there is a machine with no card, and the model whole is here. The machine's last report is read of `body`, and the need's
-    /// engine-sized parts read the machine's spare from it, as the form reads it (issue #203 step A2.1). A start whose weighing leaves
-    /// its engine no figure it takes is refused here, before the scout is asked (#342).
-    pub(super) fn ram_part(
+    /// Puts into `payload` what the start of `body` takes of its machine's memory. `config`: the build as the start weighs it
+    /// (`ScoutStart::weighed`). The cell this start starts is set aside by the id it names, as the form sets it aside.
+    pub(super) fn memory_part(
         &self,
         payload: &mut Value,
         config: &BuildFields,
         found: &FoundFiles,
-        gpus: &[Value],
         body: &Value,
     ) -> Result<(), AppError> {
         let host = self.host_record(body);
         let host_id = Coerce::text(body.get("hostId"));
-        // The cell this start starts, by the id it names, set aside as the form sets it aside.
-        let cell = PlannedCell::asked(body);
-        let promise = CellRamPlan::promise(self.app, config, found, Some(&host), Some(gpus));
-        let ram = if self.app.runners.for_config(config).row().llama_config && Train::requested(body) {
-            Some(Train::prepare(self.app, body, &host_id)?.launch_ram(promise)?)
-        } else {
-            CellRamPlan::carried(self.app, config, found, promise, &host_id, Some(&host), &cell)
-        };
-        if let Some(ram) = ram {
-            // What the engine is told of what was weighed, beside what the scout sizes its scope by (#327).
-            Self::tell(
-                payload,
-                self.app.runners.for_config(config).need_env(&ram, ScopeCeiling::named_high_mib(config.as_map()))?,
-            );
-            Coerce::put(payload, "ram", ram);
+        let is_placed = self.app.runners.for_config(config).row().llama_config && Train::requested(body);
+        let mut placed = is_placed.then(|| Train::prepare(self.app, body, &host_id)).transpose()?;
+        if let (Some(train), Some(machine)) = (&mut placed, self.machine) {
+            train.stand_on(machine);
         }
+        let cell = PlannedCell::asked(body);
+        let memory = StartMemory::of(self.app, config, found, (&host_id, &host), &cell, placed.as_ref())?;
+        for (key, said) in [("vram", memory.vram), ("ram", memory.ram)] {
+            if let Some(said) = said {
+                Coerce::put(payload, key, said);
+            }
+        }
+        Self::tell(payload, memory.env);
         Ok(())
     }
 

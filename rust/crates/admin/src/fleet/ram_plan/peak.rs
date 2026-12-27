@@ -60,7 +60,8 @@ impl PeakWarning {
         Self::start(app, body, host_id, cell, None)
     }
 
-    fn start(app: &App, body: &Value, host_id: &str, cell: &PlannedCell, destination: Option<i64>) -> Option<Value> {
+    /// The same for a start on card `destination`, where the build is moved by a pin and not by its settings: a peak of another card stands for it.
+    pub(super) fn start(app: &App, body: &Value, host_id: &str, cell: &PlannedCell, destination: Option<i64>) -> Option<Value> {
         let mut config = BuildFields::of_value(body.get("config").filter(|config| config.is_object())?);
         // The window lays the role words of its values over its fields, to read the build by them (`roleWords`, a view that is never saved):
         // the print a peak is kept by is of what a build saves — its fields and its values — and a view in it is a build no peak was measured on.

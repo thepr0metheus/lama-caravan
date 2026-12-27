@@ -81,14 +81,13 @@ export class MachineTrain {
     const launch = admin && node && builder.trainLaunch();
     const local = launch && launch.host === node.id ? new DraftTrain(builder, launch) : null;
     const target = inspection && node ? PlacePreview.of(builder, inspection) : null;
-    return this.mount(doc, inspection || local, node, inspection || local ? builder.aliasesRead().data?.aliases : [], target, builder.drawn.estimate);
+    return this.mount(doc, inspection || local, node, inspection || local ? builder.aliasesRead().data?.aliases : [], target);
   }
 
-  mount(root, inspection, node, aliases = [], target = null, estimate = null) {
+  mount(root, inspection, node, aliases = [], target = null) {
     const panel = root?.querySelector?.("[data-machine-train]");
     const map = root?.querySelector?.("[data-machine-map]");
     this.gauge.mount(map, !!inspection || !!target);
-    this.estimate = estimate;
     if (map) {
       map.onkeydown = e => {
         if (e.key === "Escape" && this.selected) { this.selected = ""; this.draw(); }
@@ -199,7 +198,7 @@ export class MachineTrain {
       this.position = null;
       this.latest = report;
       if (!own && local?.planned && this.current && !this.refreshing && !this.stale && local.builder.plan.forecast !== this.current.train) {
-        local.measured(this.current.train);
+        local.measured(this.current);
       }
       return this.refresh(!!local);
     }
@@ -289,7 +288,7 @@ export class MachineTrain {
     this.report = this.latest;
     const stamp = ++this.serial;
     this.refreshing = true;
-    this.local?.measured(this.current?.train || null, true);
+    this.local?.measured(this.current, true);
     this.draw();
     try {
       // Replay the gesture as well as its input so changes and changedBytes survive the refresh.
@@ -305,7 +304,7 @@ export class MachineTrain {
         this.draft = response;
       } else {
         this.keep(response);
-        this.local?.measured(response.train, this.report !== this.latest);
+        this.local?.measured(response, this.report !== this.latest);
       }
       if (this.stale) this.failure = "";
       this.stale = false;
@@ -422,14 +421,14 @@ export class MachineTrain {
       if (this.serial !== stamp) return;
       // Saved cells get a positive signal from the controller. A broken reply or a refused edit is still an error.
       if (!this.local && !placement && !this.current && !this.draft && OwnLine.of(this.inspection.server)
-          && body.engineId && answer?.trainUnsupported === body.engineId && !answer.error && !answer.train) return this.withoutParts();
-      if (this.local?.unsupported(this, body, answer)) return this.withoutParts();
+          && body.engineId && answer?.trainUnsupported === body.engineId && !answer.error && !answer.train) return this.withoutParts(answer);
+      if (this.local?.unsupported(this, body, answer)) return this.withoutParts(answer);
       this.validate(answer);
       this.stale = false;
       this.pending = false;
       if (!placement) {
         this.keep(answer);
-        this.local?.measured(answer.train, this.report !== this.latest);
+        this.local?.measured(answer, this.report !== this.latest);
       } else if (this.dropped) this.adopt(answer, body);
       else this.hover = answer;
       this.draw();
@@ -447,11 +446,12 @@ export class MachineTrain {
     }
   }
 
-  withoutParts() {
+  /** `answer`: what the controller said, where it said anything: of such a build it knows no parts, and may know whether it starts. */
+  withoutParts(answer = null) {
     this.unsupported = true;
     this.pending = false;
     this.address = null;
-    this.local?.measured(null, false, true);
+    this.local?.measured(answer, false, true);
     this.draw();
   }
 
@@ -536,13 +536,6 @@ export class MachineTrain {
     const view = waiting ? null : placing ? this.view(this.place.answer) : editor;
     const previous = view && (placing ? this.place.stale : this.local && this.refreshing) ? t("trainPrevious") : "";
     const detail = view && (!live || view.forecast) ? view.ram.words(true) : "";
-    const estimate = this.root.querySelector?.(".launch-estimate > span");
-    if (estimate && this.estimate) {
-      // A train gesture can move the model away from the cards named in the map's saved estimate.
-      const words = this.local && !view ? t("trainUnconfirmed")
-        : detail && (this.hover || this.draft || (this.local && !this.local.planned)) ? detail : this.estimate.words(detail);
-      estimate.textContent = [previous, words].filter(Boolean).join(" · ") || t("pathEstimateNone");
-    }
     for (const lane of this.root.querySelectorAll('[data-t="machine-map-lane"],[data-t="machine-map-shelf"]')) {
       const id = MachineTrain.laneId(lane);
       if (chosen) lane.dataset.trainTarget = chosen.at(id).may ? "ok" : "no";

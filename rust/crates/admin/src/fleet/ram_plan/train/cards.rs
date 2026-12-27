@@ -5,7 +5,7 @@ use crate::config::draft_file::Speculation;
 use crate::domain::aliases::{BuildValue, Destination};
 use crate::domain::build_fields::CompanionCards;
 use crate::domain::runner::Projector;
-use rules::{AliasRole, CudaCards};
+use rules::{AliasRole, CudaCards, RoleWords};
 
 impl Train<'_> {
     pub(super) const LAYOUT: Field = CompanionCards::KEY;
@@ -165,16 +165,11 @@ impl Train<'_> {
             if !same_boards {
                 self.fields.put(Field::N_GPU_LAYERS, json!(layers));
             }
-        } else if cards.is_empty() {
-            return Err(AppError::with_status(format!("{} requires a GPU", self.engine), 409)
-                .said("trainGpu", [("engine", self.engine.as_str())]));
-        } else if self.automatic() {
+        } else if self.automatic() && !cards.is_empty() {
             self.fields.put(Field::STRATA_DEVICES, json!(devices));
-        } else if let [card] = cards.as_slice() {
-            self.fields = runner.on_card(&self.fields, *card).ok_or_else(|| {
-                AppError::with_status("this engine cannot select a card", 409)
-                    .said("trainChoose", std::iter::empty::<(&str, &str)>())
-            })?;
+        } else if cards.len() < 2 {
+            self.fields = self.pinned_at(cards.first().copied())?;
+            self.leave_in_ram()?;
         } else {
             return Err(AppError::with_status("unconfirmed card layout", 409)
                 .said("trainUnconfirmed", std::iter::empty::<(&str, &str)>()));
@@ -189,6 +184,7 @@ impl Train<'_> {
         if same_boards {
             return Ok(());
         }
+        self.moved = true;
         self.fields.put(Self::LAYOUT, json!({}));
         for (kind, now) in follow {
             if cpu_before && now == Some(Destination::Ram) && !cards.is_empty() {
@@ -337,29 +333,31 @@ impl Train<'_> {
                 .said("trainCountId", [("id", self.id.as_str())]));
         }
         let roles = self.aliases.roles.words_of(&self.values, &self.id);
-        let mode = roles.word(AliasRole::GpuSplitMode);
-        if let [primary, _] = cards.as_slice()
-            && !self.automatic()
-        {
-            if roles.word(AliasRole::PrimaryGpu) != Some(primary.to_string().as_str())
-                || !mode.is_some_and(|m| self.modes().contains(&m))
-            {
+        self.check_split(&cards, &roles)?;
+        self.check_companions(layout, roles.word(AliasRole::DraftDevice))
+    }
+
+    /// The words of a split over two cards. On one card or on none a split has nothing to divide: builds of before keep its words there, they place
+    /// nothing, and the wagons of such a build are drawn as any other's (#794).
+    fn check_split(&self, cards: &[u32], roles: &RoleWords) -> Result<(), AppError> {
+        let [primary, _] = cards else { return Ok(()) };
+        let (mode, main) = (roles.word(AliasRole::GpuSplitMode), roles.word(AliasRole::PrimaryGpu));
+        if !self.automatic() {
+            if main != Some(primary.to_string().as_str()) || !mode.is_some_and(|mode| self.modes().contains(&mode)) {
                 return Err(AppError::with_status("incompatible split mode or primary GPU", 409)
                     .said("trainBadSplit", std::iter::empty::<(&str, &str)>()));
             }
-            self.ratios()?;
-        } else if mode.is_some_and(|mode| mode != "none" || cards.len() != 1 || !runner.row().llama_config)
-            || roles.word(AliasRole::GpuSplitProportions).is_some()
-        {
+            return self.ratios().map(drop);
+        }
+        if mode.is_some() || roles.word(AliasRole::GpuSplitProportions).is_some() {
             return Err(AppError::with_status("split mode or ratio without two adjustable GPUs", 409)
                 .said("trainManual", std::iter::empty::<(&str, &str)>()));
-        } else if let Some(said) = roles.word(AliasRole::PrimaryGpu)
-            && said.parse::<u32>().ok().as_ref() != cards.first()
-        {
+        }
+        if main.is_some_and(|main| main.parse() != Ok(*primary)) {
             return Err(AppError::with_status("primary GPU differs from the selected card", 409)
                 .said("trainPrimary", std::iter::empty::<(&str, &str)>()));
         }
-        self.check_companions(layout, roles.word(AliasRole::DraftDevice))
+        Ok(())
     }
 
     fn check_companions(&self, layout: &Value, selected: Option<&str>) -> Result<(), AppError> {
@@ -387,9 +385,10 @@ impl Train<'_> {
         if self.is_pack() {
             return self.pack_layout(&cards);
         }
-        let mode = roles.word(AliasRole::GpuSplitMode);
-        let ratios = if cards.len() == 2 { self.ratios()? } else { None };
-        Ok(json!({"cards":cards,"primary":cards.first(),"mode":mode,"shares":ratios,
+        let is_pair = cards.len() == 2;
+        let mode = roles.word(AliasRole::GpuSplitMode).filter(|_| is_pair);
+        let ratios = if is_pair { self.ratios()? } else { None };
+        Ok(json!({"cards":cards,"primary":cards.first(),"mode":mode,"shares":ratios,"yields":self.yields(),
             "modes":self.modes(),"adjustable":!self.modes().is_empty() && !self.automatic() && self.command(AliasRole::GpuSplitProportions).is_some(),"version":self.version,"engine":self.engine,
             "projector":self.companion("projector").map(Destination::json),"draft":self.companion("draft").map(Destination::json)}))
     }

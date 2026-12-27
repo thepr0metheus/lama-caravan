@@ -135,14 +135,17 @@ const mountDraft = async (b, node, refusal = false) => {
   const filled = await b.train.config(b.trainLaunch());
   const {config,values,engineId}=filled.build.laid(b.plan.fields);
   if(!engineId) throw Error("missing engine on launch");
+  // A drop names its place, and the controller lays the model there; a plan of no place is asked by its fields (#753).
+  const placement = b.plan.destination ? {kind:"model",cards:[Number(b.plan.destination)]} : undefined;
+  const asked=filled.build.laid(placement ? {} : b.plan.fields);
   globalThis.__fetchReply["/api/cell-ram-plan"]=refusal ? {__status:400,error:"plan missing parts"} :
     {parts:[],train:{config:{...config,trainLayout:{}},values:values??{},engineId,layout:{cards:[0],primary:0},
       ramShortGiB:0,memory:{ramWeightsBytes:0,cards:[{card:0,totalBytes:2**30,freeMiB:evict?1536:24576,shortGiB:0}]}}};
   await b.train.mountBuild(b,root);
   const sent=JSON.parse(globalThis.__fetchCalls.filter(c=>c.path.endsWith("/cell-ram-plan")).at(-1).body);
   if(evict && JSON.stringify(sent.evict)!==JSON.stringify([{cellId:"c8b5409a1",pid:21}])) throw Error("wrong occupant");
-  if(sent.cellId || !sent.train || sent.engineId!==engineId || JSON.stringify(sent.config)!==JSON.stringify(config)
-    || JSON.stringify(sent.values)!==JSON.stringify(values??undefined)) throw Error("wrong draft request");
+  if(sent.cellId || !sent.train || sent.engineId!==engineId || JSON.stringify(sent.config)!==JSON.stringify(asked.config)
+    || JSON.stringify(sent.values)!==JSON.stringify(asked.values??undefined) || JSON.stringify(sent.placement)!==JSON.stringify(placement)) throw Error("wrong draft request");
 };
 const out = {};
 """
@@ -543,6 +546,9 @@ PINS = [
      ' const plan = pl.MACHINE_PLAN; await bootBoard(); plan.clear();'
      ' mh.MACHINE_PICK.cells = new Map([["c22001", { name: "m", modelWord: node.servers[0].slotConfig.MODEL_FILE, host: "box", fit: { how: "free", fields: {} } }], ["c22002", { name: "o", host: "box", fit: { how: "free", fields: {} } }]]);'
      ' plan.set("c22001", { how: "free", fields: { DEVICE: "CUDA1" } }, { evict: ["c22002"] }); let stopping = true;'
+     # Before the neighbour is stopped the controller says once more that the start would go (#753); the question is the one the page drew.
+     ' const { MACHINE_BUILD } = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href); globalThis.__fetchReply["/api/cell-ram-plan"] = { ok: true, start: { starts: true } };'
+     ' Object.assign(MACHINE_BUILD.train.place, { hostId: "box", target: { cellId: "c22001", evict: [{ cellId: "c22002", pid: 7 }], fields: {}, build: { laid: () => ({ config: {}, values: {} }) } } });'
      ' globalThis.__stubReturns["topology-render.machinePageNode"] = () => node;'
      ' globalThis.__stubReturns["topology-nodes.machinePageView"] = (n) => (stopping ? { ...n, servers: n.servers.map((s) => (s.cellId === "c22002" ? { ...s, phase: "stopping" } : s)) } : n);'
      ' globalThis.__stubReturns["dialogs.appConfirm"] = async () => true;'

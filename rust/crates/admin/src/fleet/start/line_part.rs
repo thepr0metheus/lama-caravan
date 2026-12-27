@@ -56,10 +56,7 @@ impl ScoutStart<'_> {
         if command.is_empty() {
             return Err(AppError::new("command is required for a command cell"));
         }
-        let gpus = Coerce::list(host.get("gpus"));
-        self.vram_part(payload, weighed, &gpus);
-        self.ram_part(payload, weighed, found, &gpus, body)?;
-        Ok(())
+        self.memory_part(payload, weighed, found, body)
     }
 
     /// The half of a start that runs no command line, `llama.cpp`'s own server and Prism's fork: the arguments the scout runs the server
@@ -85,7 +82,7 @@ impl ScoutStart<'_> {
         Coerce::put(payload, "args", json!(args));
         let env: Map<String, Value> = runner.launch_env(config).into_iter().map(|(key, value)| (key, json!(value))).collect();
         Coerce::put(payload, "env", Value::Object(env));
-        self.ram_part(payload, weighed, found, &Coerce::list(host.get("gpus")), body)?;
+        self.memory_part(payload, weighed, found, body)?;
         if model_path.is_empty() {
             return Err(AppError::new("modelPath is required"));
         }

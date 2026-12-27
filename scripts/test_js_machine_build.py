@@ -170,6 +170,8 @@ FITS.post = async (path, body) => { fitsSaid.push([path, body]); const marks = {
   if (body.fit) marks[body.engineId] = { source: "manual", at: 1797552000 }; else delete marks[body.engineId];
   return { ok: true, model: body.model, engineId: body.engineId, fit: body.fit, fits: marks }; };
 let answer = { sets: [{ id: 'cool', name: 'cool', source: 'owner', values: { temperature: 0.2, 'prompt-cache': true, 'top-k': 40 } }], warnings: { "Zeta-GGUF": { strata: true } }, unread: 2 };
+/** The machine of the page, and nobody on it. */
+const BOX = { id: "box", servers: [], gpus: [{ index: 0, name: "GPU", memoryTotalMiB: 24576, memoryUsedMiB: 0 }], cpu: { ram: { totalGb: 64, usedGb: 8 } } };
 const page = ({ ask = null, models = null, admin = false } = {}) => {
   const listeners = {};
   const log = [];
@@ -189,9 +191,9 @@ const page = ({ ask = null, models = null, admin = false } = {}) => {
   b.warnings = {}; // This fixture knows the choices; first-read and failed-read absence are pinned separately.
   b.bind(doc, { ask: ask || (async () => { at.asked += 1; if (answer instanceof Error) throw answer; return answer; }),
                 choose: (key) => log.push(["choose", key]), unchoose: (key) => log.push(["unchoose", key]),
-                redraw: () => log.push(["redraw"]), plan, models, admin: () => admin });
+                redraw: () => log.push(["redraw"]), plan, models, admin: () => admin, trainNode: () => BOX, write: () => new Promise(() => {}) });
   const fire = (type, e) => (listeners[type] || []).forEach((fn) => fn(e));
-  const draw = (line = LINE, extra = {}) => b.html(line, "box", { cells: CELLS, runners, ...extra });
+  const draw = (line = LINE, extra = {}) => b.html(line, "box", { cells: CELLS, runners, node: BOX, taken: () => ({}), partsOf: () => null, ...extra });
   // A card of the stage: a press on it, or a press that moves.
   const card = (kind, key, { dim = false } = {}) => {
     const el = element({ buildCard: kind, buildKey: key }, { "[data-build-card]": "self" });
@@ -237,7 +239,9 @@ const stageOf = (html) => (html.match(/data-t="machine-build-stage" data-t-id="(
 const nexts = (html) => [...html.matchAll(/class="launch-path-node is-([a-z]+)[^"]* is-next/g)].map((m) => m[1]);
 // The switches marked as what waits for the operator (issue #133): the row's kind and what its mark names, in the path's order.
 const waitsOf = (html) => [...html.matchAll(/<div class="launch-path-switch is-([a-z]+)[^"]*" data-build-waits="([a-z]+)">/g)].map((m) => `${m[1]}:${m[2]}`);
-const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^"]*"[^>]*data-t="machine-build-cargo"[^>]*>/) || [""])[0];
+const cargo = (html) => (html.match(/<button type="button" class="place-drag"[^>]*data-t="machine-build-cargo"[^>]*>/) || [""])[0];
+// The step «Place» (issue #753) of which build, and what is known of its places. What it says is test_js_place_step.py's.
+const placeOf = (html) => (html.match(/data-t="machine-build-place" data-t-id="([^"]*)" data-t-state="([a-z]+)"/) || []).slice(1);
 
 // Nothing told, nothing drawn; nothing picked, said; the first drawing of a model: the steps, the engines' stage; the sets read once.
 {
@@ -404,13 +408,12 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   if (C.b.drawn.inspection || C.b.trainLaunch()?.file !== C.b.launch().file) throw Error("fixed model missing from draft train");
   out.whole = { step: C.b.step, log: C.log.splice(0), launch: C.b.launch(), server: C.b.server(), key: B.MachineBuild.KEY,
                 owns: [C.b.owns("new"), C.b.owns("c22011"), C.b.owns(""), C.b.owns("22077")], stage: stageOf(html), cargo: cargo(html),
-                grip: html.includes('<span class="launch-cargo-grip" aria-hidden="true">⟦grip⟧</span>'),
-                facts: (html.match(/<span class="launch-cargo-words"><strong>([^<]*)<\/strong><span>([\s\S]*?)<\/span><\/span><\/button>/) || []).slice(1).map(unescape),
+                grip: html.includes('⟦grip⟧</span><b>Drag onto a lane</b></button>'),
                 // No number of a port anywhere on the block: the launch has none, and the cells of its settings none either.
                 ports: html.match(/:\d{4,5}\b|\b22\d{3}\b/g) || [],
                 cellSetName: (editableHtml.match(/data-build-key="cell:c22011"[\s\S]*?<strong[^>]*><span>([^<]*)<\/span><\/strong>/) || [])[1] || null,
-                choiceAfter: html.indexOf(choice) > html.indexOf('data-t="machine-build-cargo"'), state: /data-t-state="whole"/.test(html), fixedClass: /class="machine-build is-path is-fixed"/.test(html),
-                steps: steps(html), next: nexts(html), placeNone: (html.match(/data-t="machine-build-place" data-t-state="([a-z]+)"/) || [])[1] };
+                place: placeOf(html), planLine: html.includes("data-machine-panel"), state: /data-t-state="whole"/.test(html), fixedClass: /class="machine-build is-path is-fixed"/.test(html),
+                steps: steps(html), next: nexts(html) };
   out.sets = { cards: cardsOf(editableHtml, "params"), words: words(editableHtml, "params") };
   C.b.fix();
   if (C.b.trainLaunch()) throw Error("unlocked train");
@@ -563,16 +566,19 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
 {
   const L = page();
   await L.whole();
-  L.b.panel.deps.admin = () => true;
+  L.b.panel.deps.admin = L.b.admin = () => true;
   L.b.fix();
   const place = { verdict: "spill", cards: [{ index: "1", gb: 31 }], ramGb: 41, needGb: 72 };
+  // The controller weighed the plan: without its word a start waits for it.
+  const lay = (card) => { L.plan.set("new", { how: "plan", fields: { DEVICE: `CUDA${card}` } }, { target: String(card) }); 
+    L.plan.forecast = { layout: { cards: [card], primary: card }, ramShortGiB: 0, memory: { cards: [{ card, totalBytes: 2 ** 30, freeMiB: 24576, shortGiB: 0 }], ramWeightsBytes: 0 } }; };
   const locked = L.draw(LINE, { place, where: "GPU 1 · RAM", gb: (v) => v.toFixed(1) });
-  L.plan.set("new", { how: "plan", fields: { DEVICE: "CUDA1" } });
+  lay(1);
   const ready = L.draw(LINE, { place, where: "GPU 1 · RAM", canStart: true, gb: (v) => v.toFixed(1) });
+  lay(0);
   const small = L.draw(LINE, { place: { verdict: "none", cards: [], ramGb: 0, needGb: 72 }, where: "GPU 0", canStart: false, gb: (v) => v.toFixed(1) });
   const at = (html) => ({ place: steps(html).find(([kind]) => kind === "place"), next: nexts(html), phase: (html.match(/data-t="machine-build-phase" data-t-state="([a-z]+)"/) || [])[1],
-                          power: (html.match(/data-t-id="new:power" data-t-state="([a-z]+)"/) || [])[1], estimate: (html.match(/data-t="machine-build-estimate" data-t-state="([a-z]+)"><b>Estimate<\/b> <span>([^<]*)</) || []).slice(1),
-                          hint: (html.match(/data-t="machine-build-place-hint" data-t-id="([a-zA-Z]+)"/) || [])[1] ?? null, waits: waitsOf(html) });
+                          power: (html.match(/data-t-id="new:power" data-t-state="([a-z]+)"/) || [])[1], foot: (html.match(/data-t="machine-build-place-plan" data-t-id="new" data-t-state="([a-z]+)"/) || [])[1] ?? null, waits: waitsOf(html) });
   out.laid = { locked: at(locked), ready: at(ready), small: at(small) };
   L.plan.clear();
   L.b.fix();
@@ -803,15 +809,14 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     if (block === "unconfirmed") plan.trainBase = {};
     const cell = { fullName: "Model", fit, group: "bench", launch: "start", lack: block === "file" ? { state: "absent" } : null };
     const map = new MachineMap(node, { cells: new Map([["c1", cell]]), plan, chosen: "c1" });
-    build.inspected = "c1";
-    build.plan = plan;
-    build.panel.deps.admin = () => true;
-    build.html = (_, host, options) => {
-      const start = options.choice.match(/<button[^>]*data-machine-plan-start[^>]*>/)?.[0];
-      const power = build.switches(options).power;
-      return [options.place.verdict, !!start && !start.includes("disabled"), power.live, options.choice.includes("machine-pick--bad")];
-    };
-    return new MachineModels({ map, build, runners }).buildRailHtml(null);
+    build.bind({ addEventListener: () => {}, querySelector: () => null }, { plan, admin: () => true, trainNode: () => node, write: () => new Promise(() => {}) });
+    build.inspect("c1", "place");
+    // The step is drawn as the page draws it; what the head hands it is kept beside.
+    const drawn = build.html.bind(build);
+    let options = null;
+    build.html = (line, host, more) => { options = more; return drawn(line, host, more); };
+    const html = new MachineModels({ map, build, runners }).buildRailHtml(null), start = html.match(/<button[^>]*data-machine-plan-start[^>]*>/)?.[0];
+    return [options.place.verdict, !!start && !start.includes("disabled"), build.switches(options).power.live, html.match(/data-t="machine-build-place-plan"[^>]*data-t-state="(\w+)"/)?.[1] || ""];
   };
   const peak = [[1, 31949]];
   out.peakStart = [buttons(null), buttons(peak), buttons([[0, 20480], [1, 33000]]), buttons([[0, 20480], [1, 10240]]),
@@ -841,7 +846,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     : sel === "[data-build-stage]" ? (wrote("stage") ? written.stage : stage)
     : sel === "[data-build-nodes]" ? (ever.has("section") ? wholeNodes : ever.has("path") ? writtenNodes : oldNodes) : null);
   const root = { ownerDocument: { defaultView: null }, querySelector: (sel) => (sel === '[data-t="machine-build"]' ? section : null) };
-  const map = { launch: null, plan: null, node: { id: "box" }, cells: CELLS, chosen: "", fit: () => null, planWhere: () => "", choiceHtml: () => "", ramUnweighed: () => false };
+  const map = { launch: null, plan: null, node: BOX, told: BOX, taken: () => ({}), cells: CELLS, chosen: "", fit: () => null, planWhere: () => "", choiceHtml: () => "", ramUnweighed: () => false };
   const models = new MachineModels({ map, build, runners, choice: { picked: "Zeta-GGUF", descriptions: null, texts: null, comments: null, descriptionUnread: false, engineRows: null } });
   const { ModelFacts } = await import("../static/js/model-facts.js");
   models.pickedLine = () => ({ ...LINE, repo: "", shownJobs: ["llm"], window: ModelFacts.blank() });
@@ -1118,7 +1123,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   await U.b.readOnce();
   const server = { ...LINE.launches[0], phase: "stopped" };
   const savedConfig = JSON.stringify(server.slotConfig);
-  const insp = { id: "c22011", name: "Zeta-GGUF", line: LINE, server, cell: CELLS.get("c22011"), title: "c22011 name" };
+  const insp = { id: "c22011", name: "Zeta-GGUF", line: LINE, server, cell: CELLS.get("c22011"), title: "c22011 name", facts: {} };
   const lockedHtml = U.draw(LINE, { inspection: insp });
   // The row is pressed once the page stands drawn for the model: a first drawing of a model empties what was inspected for another.
   U.b.inspected = "c22011";
@@ -1131,7 +1136,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
                  draftFields: U.b.held.params?.fields, configIntact: JSON.stringify(server.slotConfig) === savedConfig,
                  stage: stageOf(releasedHtml), cellState: releasedHtml.includes('data-t-state="cell"') };
   const running = { ...LINE.launches[1], phase: "running" };
-  const runInsp = { id: "c22012", name: "Zeta-GGUF", line: LINE, server: running, cell: {}, title: "c22012 name" };
+  const runInsp = { id: "c22012", name: "Zeta-GGUF", line: LINE, server: running, cell: {}, title: "c22012 name", facts: {} };
   U.b.inspected = "c22012";
   const runHtml = U.draw(LINE, { inspection: runInsp });
   const runFix = runHtml.split('data-t-id="c22012:fix"')[0].split("<button").pop();
@@ -1157,7 +1162,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     server: { ...LINE.launches[0], cellId: id, phase, ...server },
     cell: { quant: "Q8_0", runner: "🦙 llama.cpp", stop: `data-node-cell-stop="box" data-cell-id="${id}"`, launch: `data-node-cell-launch="box" data-cell-id="${id}"`,
             stopTitle: "Stop server", playTitle: "Start server", details: details({ key: id }), requests: "<REQ>", ...cell },
-    facts: { quant: "Q8_0", sets: "parallel 2 · ctx 65536", verdict: phase === "running" ? "GPU 0" : "fits on GPU 0", bench: `<BENCH ${id}>`, requests: "<REQ>", ...facts } });
+    facts: { quant: "Q8_0", sets: "parallel 2 · ctx 65536", verdict: phase === "running" ? "GPU 0" : "fits on GPU 0", requests: "<REQ>", ...facts } });
   const drawCell = (inspection, extra = {}) => S.draw(LINE, { inspection, notes: NOTES, engineRows: ENGINES, modelFacts: [{ id: "author", word: "Author", text: "<acme>", tip: "acme/Zeta-GGUF", state: "known" }],
     choice: `<PLAN ${inspection.id}>`, place: { verdict: "card", cards: [{ index: "0", gb: 30.24 }], ramGb: 0, needGb: 30.24 }, gb: (v) => Number(v).toFixed(1), ...extra });
   for (const phase of ["stopped","running"]) {
@@ -1293,11 +1298,10 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const ownBar = (html) => html.split('class="launch-quant-bar ').slice(1).filter((one) => /^[^>]* aria-current="true"/.test(one)).map((one) => attr(one.slice(0, one.indexOf(">")), "data-quant-key"));
   out.cells.quant = [barsOf(quant), ownBar(quant), barsOf(unsaid).length, ownBar(unsaid)];
   // #737 remark 7 (the owner, 2026-12-22): a saved assembly with no setting to name — its Settings step is the title and the tick alone, no
-  // «No set», no empty value; the Place card's line of what it stands on drops that part with its separator.
+  // «No set», no empty value.
   const bareButton = (at("params", insp("running", { facts: { sets: "" } })).match(/<button type="button" class="launch-path-node is-params[\s\S]*?<\/button>/) || [""])[0];
-  const bareParts = (at("place", insp("running", { facts: { sets: "" } })).match(/data-t="machine-build-place-parts">([\s\S]*?)<\/span><div class="launch-place-acts">/) || [])[1] ?? "";
   out.cells.bare = [(bareButton.match(/title="([^"]*)"/) || [])[1], bareButton.includes("<strong"), bareButton.includes(en.machineBuildNoParams),
-                    (bareButton.match(/data-t-state="([a-z]+)"/) || [])[1], bareButton.includes("⟦done⟧"), bareParts.replace(/<[^>]*>/g, ""), bareParts.includes("<span></span>")];
+                    (bareButton.match(/data-t-state="([a-z]+)"/) || [])[1], bareButton.includes("⟦done⟧")];
   const params = at("params");
   let rooms = 0;
   const counted = insp("running", { cell: { details: details({ settings: () => { rooms += 1; return "<ROOM>"; } }) } });
@@ -1307,33 +1311,17 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out.cells.params = [panels(params), params.includes("<ROOM>") && params.indexOf("<FOOT>") > params.indexOf("<ROOM>"), elsewhere, rooms];
   // The step of a new build has a room and a bar of its own names (launch-settings.js): no node of a saved assembly has either.
   out.cells.ownStep = ["model", "engine", "quant", "params", "place", "power", "talk"].filter((node) => /data-launch-settings|data-launch-foot/.test(at(node)));
+  S.b.admin = () => true;
   const place = at("place");
-  // Issue #281, variant B: the Place node is one dense card — the cargo carried, its parts, the presses (a RAM move of its own and the plan's
-  // line), the volume (the map's line, which cards, the machine's RAM whole and free) and the service line (the lock's note, id, kind, file, ⋯).
-  const moveBtn = (h) => (h.match(/<button type="button" class="launch-place-move"[^>]*>/) || [""])[0];
-  const said = at("place", insp("running", { facts: { where: "GPU 0 + GPU 1", ramRoom: { total: "60.5", free: "9.6" }, kind: "⟦text⟧ LLM", fileSize: "105.4 GiB" } }));
-  const stoppedPlace = at("place", insp("stopped"));
-  out.cells.place = { cargo: cargo(place), bench: place.includes("<BENCH c22011>"), plan: place.includes("<PLAN c22011>"),
-                      parts: place.includes('data-t="machine-build-place-parts"') && place.includes("parallel 2 · ctx 65536"),
-                      move: [moveBtn(place).includes("disabled"), moveBtn(place).includes(`data-t-state="shut"`),
-                             moveBtn(place).includes(en.pathCellStopFirst.replace("{power}", en.launchSafetyPower).replace("{fix}", en.launchSafetyFix).replace(/'/g, "&#39;")),
-                             moveBtn(stoppedPlace).includes(`data-t-state="open"`) && !moveBtn(stoppedPlace).includes("disabled")],
-                      volume: place.includes('data-t="machine-build-place-volume"') && place.includes(en.pathCellRamUnknown),
-                      ramSaid: [said.includes(en.pathCellRamRoom.replace("{total}", "60.5").replace("{free}", "9.6")), said.includes("GPU 0 + GPU 1"),
-                                !said.includes(en.pathCellRamUnknown)],
-                      ramFreeUnsaid: at("place", insp("running", { facts: { ramRoom: { total: "60.5", free: null } } })).includes(en.pathCellRamFreeUnknown),
-                      service: [place.includes('data-t="machine-build-place-service"') && place.includes(en.pathCellHeaderPower),
-                                place.includes(en.machineCellIdShort.replace("{id}", "c22011")),
-                                said.includes(en.pathCellFile.replace("{size}", "105.4 GiB")) && said.includes("⟦text⟧ LLM"),
-                                !(place.match(/<div class="launch-place-service"[^>]*>([\s\S]*?)<\/div>/) || ["", ""])[1].includes("file"),
-                                place.includes('data-cell-window-more="c22011"')],
-                      estimate: place.includes('data-t="machine-build-estimate"'),
-                      stoppedEstimate: (stoppedPlace.match(/data-t="machine-build-estimate" data-t-state="([a-z]+)"><b>[^<]*<\/b> <span>([^<]*)</) || []).slice(1) };
-  S.plan.set("c22011", { how: "plan", fields: {} });
+  // Issue #753: the Place node is the step in rows; what it says is test_js_place_step.py's. Of the card before it (issue #281) nothing is left.
+  out.cells.place = { step: placeOf(place), cargo: cargo(place), old: ["launch-place", "launch-cargo", "machine-build-estimate", "data-machine-panel", "data-place-move"].filter((word) => place.includes(word)) };
+  S.plan.set("c22011", { how: "plan", fields: {} }, { target: "ram" });
   const planned = at("place", insp("running"), { canStart: true, where: "RAM" });
+  S.plan.set("c22011", { how: "plan", fields: {} }, { target: "1" });
   const small = at("place", insp("running"), { canStart: false, where: "GPU 1" });
   S.plan.clear();
-  out.cells.planned = [steps(planned).find((s) => s[0] === "place"), planned.includes('data-t="machine-build-estimate" data-t-state="known"'), steps(small).find((s) => s[0] === "place")];
+  S.b.admin = () => false;
+  out.cells.planned = [steps(planned).find((s) => s[0] === "place"), steps(small).find((s) => s[0] === "place")];
   const talk = at("power");
   const later = at("power", insp("stopped"));
   const none = at("power", insp("running", { cell: { details: details({ chat: "" }) } }));
@@ -2415,12 +2403,11 @@ def section_picking(got):
           f"defect-history (стенд, 2026-11-07): файл прямо в библиотеке — запуск зовётся именем модели, не «x · x» (получено {got['flatName']})")
     check(w["server"] == {"cellId": "new", "phase": "stopped", "virtual": True} and w["owns"] == [True, False, False, False],
           "для карты — ячейка, которая стоит, под ключом сборки, не ячейка машины; negative: имя другой ячейки, пустота и номер порта — не её")
-    check('data-machine-pick="new" aria-pressed="true"' in w["cargo"] and 'class="launch-cargo is-fixed is-on"' in w["cargo"] and w["grip"]
-          and w["facts"] == ["Zeta-GGUF", "<span class=\"is-engine\">llama.cpp</span><span aria-hidden=\"true\"> · </span><span class=\"is-quant\">Q4_K_M</span><span aria-hidden=\"true\"> · </span><span class=\"is-params\">No set</span>"],
-          f"груз в узле места: берётся как ячейка (data-machine-pick — ключ сборки), выбран, с ручкой ⟦grip⟧, называет модель и три шага (получено {w['cargo']}, {w['facts']})")
+    check('data-machine-pick="new" aria-pressed="true"' in w["cargo"] and w["grip"],
+          f"шаг «Место» новой сборки (#753): её несут на дорожку за ручку, data-machine-pick — ключ сборки, она выбрана (получено {w['cargo']})")
     check(w["ports"] == [], f"negative: ни одного номера порта на блоке — ни у запуска, ни у ячеек в настройках (получено {w['ports']})")
-    check(w["choiceAfter"] and w["placeNone"] == "unplaced",
-          "рядом с грузом — последняя строка карты, а пока плана нет — слова «ещё не поставлено», которые строка плана прячет, став планом")
+    check(w["place"] == ["new", "none"] and not w["planLine"],
+          f"шаг открыт у зафиксированной сборки, у гостя места не посчитаны; negative: прежней строки плана карты в нём нет (получено {w['place']}, {w['planLine']})")
     s = got["sets"]
     check([k for k, _, _ in s["cards"]] == ["maker", "defaults", "set:cool", "cell:c22011", "cell:c3f9a02b1", "draft"],
           f"настройки движка: сохранённый набор и ячейки этой модели на нём, по их именам, ячейка без RUNNER — llama.cpp, последней — черновик (#752); "
@@ -2512,16 +2499,15 @@ def section_picking(got):
 def section_laid(got):
     print("место (issue #104, issue #100):")
     lk, rd, sm, rl = got["laid"]["locked"], got["laid"]["ready"], got["laid"]["small"], got["laid"]["released"]
-    check(lk["place"][3] == "next" and lk["place"][4] == "drag onto a lane" and lk["next"] == ["place"] and lk["phase"] == "locked" and lk["power"] == "place" and lk["hint"] is None,
-          f"зафиксирована, плана нет: место — следующий шаг, «перетащите на дорожку»; питание просит дорожку; подсказки плана нет (получено {lk})")
-    check(lk["estimate"] == ["known", "≈31.0\u00a0GiB on GPU 1 + ≈41.0\u00a0GiB in RAM"], f"оценка — карта и RAM, не одна карта (issue #100) (получено {lk['estimate']})")
-    check(rd["place"][3] == "done" and rd["place"][4] == "GPU 1 · RAM" and rd["place"][1] == "⟦done⟧" and rd["phase"] == "ready" and rd["power"] == "ready" and rd["hint"] == "pathPlaceReadyHint",
-          f"план кладёт, место держит: шаг места сделан и называет дорожки, строка — «готово», питание готово, подсказка — включить «Питание» (получено {rd})")
+    check(lk["place"][3] == "next" and lk["place"][4] == "choose a place" and lk["next"] == ["place"] and lk["phase"] == "locked" and lk["power"] == "place" and lk["foot"] is None,
+          f"зафиксирована, плана нет: место — следующий шаг, «выберите место»; питание просит дорожку; плана внизу шага нет (получено {lk})")
+    check(rd["place"][3] == "done" and rd["place"][4] == "GPU 1 and RAM" and rd["place"][1] == "⟦done⟧" and rd["phase"] == "ready" and rd["power"] == "ready" and rd["foot"] == "ready",
+          f"план кладёт, место держит: шаг места сделан и называет места, строка — «готово», питание готово, внизу шага стоит план (получено {rd})")
     check(sm["place"][3] == "bad" and sm["place"][1] == "⟦error⟧" and sm["place"][4] == "GPU 0 · too small" and sm["phase"] == "nofit" and sm["power"] == "room"
-          and sm["hint"] == "pathPlaceNoFitHint" and sm["estimate"] == ["known", "needs ≈72.0\u00a0GiB"],
-          f"план кладёт, место не держит: шаг места красный с ✕, строка — «не помещается», питание — «туда не влезет», оценка — сколько нужно (получено {sm})")
-    check(rl["place"][4] == "after the lock" and rl["estimate"] == ["none", "known once it is locked"] and rl["phase"] in ("building", "assembled"),
-          f"negative: снята фиксация — места нет, оценка ждёт фиксации, а не рисует нули (получено {rl})")
+          and sm["foot"] == "waiting",
+          f"план кладёт, место не держит: шаг места красный с ✕, строка — «не помещается», питание — «туда не влезет» (получено {sm})")
+    check(rl["place"][4] == "after the lock" and rl["foot"] is None and rl["phase"] in ("building", "assembled"),
+          f"negative: снята фиксация — места нет, и плана нет (получено {rl})")
     check(rd["waits"] == ["power:power"] and lk["waits"] == [] and sm["waits"] == [] and rl["waits"] == [] and got["waitsAssembled"] == ["fix:fix"],
           f"«Готово» помечает тумблер «Питание» как то, что ждёт оператора (issue #133), «Собрано» — «Зафиксировать сборку»; negative: пока плана "
           f"нет (ждёт место), место не держит, фиксация снята — ни один тумблер не помечен (получено {[lk['waits'], rd['waits'], sm['waits'], rl['waits'], got['waitsAssembled']]})")
@@ -2875,9 +2861,9 @@ def section_cells(got):
           and c["shut"] == [] and c["nexts"] == [],
           f"узлы говорят, на чём она стоит: модель, движок, квант, настройки, где лежит; negative: ни один не закрыт, "
           f"следующего шага нет (получено {c['steps']})")
-    check(c["bare"] == ["3 · Settings", False, False, "done", True, "🦙 llama.cpp · Q8_0", False],
+    check(c["bare"] == ["3 · Settings", False, False, "done", True],
           f"#737 замечание 7: настроек назвать нечего — в шаге «3 · Настройки» заголовок и галочка: без «Без набора», без пустого значения и без "
-          f"хвоста в подсказке; строка карточки «4 · Место» — без этой части и без её разделителя (получено {c['bare']})")
+          f"хвоста в подсказке (получено {c['bare']})")
     ei = c["engineId"]
     check(ei["onE2"] == [["⟦done⟧", False, "done", "E2 · probe · llama.cpp b12854"], "1 · Engine ID"],
           f"#650: шаг 1 сохранённой сборки — её айдишник движка, движок и версия этого айдишника словами его плитки (#748), и назван «Айдишник движка» (получено {ei['onE2']})")
@@ -2912,23 +2898,11 @@ def section_cells(got):
           f"у машины сто сборок, а смотрят на одну (получено {c['params']})")
     check(c["ownStep"] == [], f"negative: шаг «Настройки» новой сборки не стоит ни над одним узлом сохранённой (получено {c['ownStep']})")
     pl = c["place"]
-    check(pl["cargo"].startswith('<button type="button" class="launch-cargo is-fixed" data-machine-pick="c22011" aria-pressed="false"')
-          and pl["bench"] and pl["plan"] and pl["parts"] and not pl["estimate"],
-          "узел «Место» — плотная карточка (issue #281, вариант B): сама сборка карточкой, которую несут на полосу (тем же жестом, что строку), "
-          "её части, строка карты, строка плана; negative: у работающей без плана оценки нет — что она держит, говорит строка карты")
-    check(pl["move"] == [True, True, True, True],
-          "кнопка «Перенести в RAM»: у работающей закрыта и в подсказке сказано, чем её освободить (стоп питанием, затем фиксация); "
-          "negative: у остановленной открыта (получено {})".format(pl["move"]))
-    check(pl["volume"] and pl["ramSaid"] == [True, True, True] and pl["ramFreeUnsaid"],
-          "строка объёма: строка карты, на каких картах лежит, RAM машины всего и свободно; не сказанный объём назван «не сказан», не нулём; "
-          "не сказанное свободное — своим словом (получено {}, {})".format(pl["ramSaid"], pl["ramFreeUnsaid"]))
-    check(pl["service"] == [True, True, True, True, True],
-          "служебная строка: запуск и остановка — в шапке машины, свой id, род модели и размер файла как у соседних шагов, ⋯ карточки; "
-          "negative: род или размер, которых библиотека не назвала, не выдуманы (получено {})".format(pl["service"]))
-    check(pl["stoppedEstimate"] == ["known", "≈30.2\u00a0GiB on GPU 0"], "у остановленной — оценка, куда ляжет и сколько займёт")
+    check(pl["cargo"].startswith('<button type="button" class="place-drag" data-machine-pick="c22011" aria-pressed="false"') and pl["step"] == ["c22011", "asking"] and pl["old"] == [],
+          f"узел «Место» — шаг строками (#753): сборку несут на полосу тем же жестом, что строку; negative: от прежней карточки (#281) не осталось ничего (получено {pl})")
     pc = c["planned"]
-    check(pc[0] == ["place", "⟦next⟧", True, "next", "→ RAM"] and pc[1] and pc[2] == ["place", "⟦error⟧", True, "bad", "GPU 1 · too small"],
-          f"план перестановки: узел «Место» — следующий шаг «→ RAM» с оценкой; мало места — красный ✕ (получено {pc})")
+    check(pc == [["place", "⟦next⟧", True, "next", "→ RAM"], ["place", "⟦error⟧", True, "bad", "GPU 1 · too small"]],
+          f"план перестановки: узел «Место» — следующий шаг «→ RAM»; мало места — красный ✕ (получено {pc})")
     t = c["talk"]
     check(t[0] == "now" and t[1] and t[2] == "later" and t[3] and t[4] == "none" and not t[5],
           "разговор на «Питании»: у работающей — чат; у остановленной — её чат и что нужно запустить; negative: говорить не с чем — так и сказано, без панели")
@@ -2994,8 +2968,11 @@ def section_cells(got):
 
 def section_own_line(got):
     """Issue #721: an engine ID with its own start line, of an engine the page's registry has no row of."""
-    ready, short, shut = ["card", True, True, False], ["none", True, True, True], ["none", False, False, True]
-    check(got["peakStart"] == [ready, short, short, ["cards", True, True, False], shut, shut, shut, shut, shut],
+    ready, short, shut = ["card", True, True, "ready"], ["none", True, True, "ready"], ["none", False, False, "waiting"]
+    busy = ["none", False, False, "ready"]
+    # The model has no file: the foot of the plan says why nothing starts it (#753).
+    no_file = [*shut[:3], "refused"]
+    check(got["peakStart"] == [ready, short, short, ["cards", True, True, "ready"], shut, busy, shut, shut, no_file],
           f"#772: moving a build or using two cards keeps both starts available on a peak warning alone ({got['peakStart']})")
     ol = got["ownLine"]
     c = ol["cards"]

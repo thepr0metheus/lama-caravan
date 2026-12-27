@@ -35,13 +35,14 @@ import { ModelCopy, ModelLoad } from "./model-copy.js";
 // #104, #651. A launch owns its settings by alias ID until Start assigns a cell ID and the scout leases a port.
 // A fixed launch and an open saved build each have a train. It shares the rack drag with the Place step.
 import { modelFields } from "./constants.js";
-import { lang, t } from "./i18n.js";
+import { errorWords, lang, t } from "./i18n.js";
 import { LibraryLack } from "./library-lack.js";
 import { LibraryPath } from "./library-path.js";
 import { CellFit, MachineMap } from "./machine-head.js";
 import { MACHINE_PLAN, MachineDrag } from "./machine-plan.js";
 import { cellRunnerId } from "./model-jobs.js";
-import { PartCarry, PartLine, PartPlanAsk, PartRows } from "./part-places.js";
+import { PartCarry } from "./part-places.js";
+import { PlaceStep } from "./place-step.js";
 import { CardRoom } from "./placement.js";
 import { PathSight, RoomScroll } from "./room-scroll.js";
 import { escapeHtml, toast } from "./utils.js";
@@ -196,8 +197,8 @@ export class MachineBuild {
    *  board on 2026-11-20 (93d2bcae, issue #206). The late answer is the same panel the early one would have been. */
   get panel() { return this._panel ??= new LaunchSettingsPanel(this); }
 
-  /** The asking of the parts of the assembly shown (part-places.js PartPlanAsk), made on first use and kept, as the panel is. */
-  get partAsk() { return this._partAsk ??= new PartPlanAsk(); }
+  /** The step «Place» (place-step.js, issue #753): what it asked, what was pressed and unfolded in it. Made on first use and kept, as the panel is. */
+  get placeStep() { return this._placeStep ??= new PlaceStep(this); }
 
   /** The grid of the engine IDs in the Engine node (build-id-grid.js, issue #720): its filter and its search, the marks, the cards' faces —
    *  made on first use and kept, as the panel is, and for its reason: a page that enters the ring from build-id-grid.js runs this module
@@ -206,11 +207,6 @@ export class MachineBuild {
 
   /** The operator's trust in the launch model's own code (launch-trust.js, issue #703): what wants it, and the press that gives it. */
   get trust() { return this._trust ??= new LaunchTrust(this); }
-
-  /** The start line's change a plan that moves a part makes (part-places.js PartLine), made on first use and kept. */
-  get partLine() {
-    return this._partLine ??= new PartLine({ preview: (asked) => this.preview(asked.config, asked.values, asked.engineId) });
-  }
 
   trainLaunch() { return this.assembly.fixed && !this.inspected && !this.drawn.inspection ? this.launch() : null; }
 
@@ -797,15 +793,24 @@ export class MachineBuild {
     const { waiting, uncertainty } = PathPhase.forecast(planned && this.train && this.plan);
     const placed = planned && !this.starting();
     const trust = placed ? this.trust.wanted() : null;
-    const group = placed && !waiting && !trust ? this.launchGroup?.preview(this.plan, this.launch()) : null;
-    return { trust, group, absent: this.everPicked ? null : this.absent, model: !!this.drawn.line, whole: this.whole(), picked: this.standing(), fixed: this.assembly.fixed,
-             planned, uncertainty, canStart: !!canStart && !waiting, admin: !!this.panel.deps.admin?.(),
+    const grouped = placed && !waiting && !trust ? this.launchGroup?.preview(this.plan, this.launch()) : null;
+    // A group that is on starts the assembly itself: it is said, and holds nothing back.
+    return { trust, grouped, group: grouped?.off === false ? null : grouped, absent: this.everPicked ? null : this.absent, model: !!this.drawn.line, whole: this.whole(), picked: this.standing(), fixed: this.assembly.fixed,
+             planned, uncertainty, refused: placed && this.plan.start?.refusal ? errorWords(this.plan.start.refusal) : "", canStart: !!canStart && !waiting, admin: !!this.panel.deps.admin?.(),
              busy: this.starting(), where: String(where || ""), estimate: String(estimate || "") };
   }
 
+  /** Why nothing starts a saved build, wherever it is laid: each in words, "" where it is no obstacle. A model the library lacks (issue #149; a file that did not load
+   *  last time, issue #155, refuses nothing: its start is offered, and asks once, naming the error), a model of its own Python code the build does not trust (issue #167),
+   *  the line of its engine ID. «Power» says the first of them, and the step «Place» gives no start with any (issue #753). */
+  static withheld({ server, facts }) {
+    return { lacks: (LibraryLack.refuses(facts?.lack) && facts.lackWords) || "", code: (facts?.code?.refused && facts.codeWords) || "", line: OwnLine.refusalOf(server) };
+  }
+
   /** The two switches' states (launch-switch-state.js SwitchState), for the launch being built or the cell inspected: the full page and the
-   *  live rack patch both read them from the same plan verdict, cell facts and phase. `where`: where a start puts it, in the map's words. */
-  switches({ canStart = false, inspection = null, where = "" } = {}) {
+   *  live rack patch both read them from the same plan verdict, cell facts and phase. `where`: where a start puts it, in the map's words; `shut`: why the
+   *  step «Place» knows a saved one's start would be refused (place-now.js), null while it knows nothing against it. */
+  switches({ canStart = false, inspection = null, where = "", shut = null } = {}) {
     if (inspection) {
       const { id, server } = inspection, cell = inspection.cell || {};
       const busy = !!this.plan?.busy && this.plan.cellId === id;
@@ -816,24 +821,19 @@ export class MachineBuild {
         fix: SwitchState.lockOfCell({ releasable: this.releasable(inspection), busy, kept: this.row(cellRunnerId(server?.slotConfig))?.engineCell === true }),
         // The board's word of a stop or a start asked of it rides its facts (topology-nodes.js `motion`): a stop holds "stopping…" until the
         // topology says the cell let go (remote-cells.js CellStopHold), so the switch never flips back on in between (issue #87). Who looks is
-        // asked at every drawing, as for the launch being built (#753). A model the library lacks (issue #149) offers no start, a plan's neither: the switch
-        // says why (machine-models.js `inspection`). A file that did not load last time (issue #155) refuses nothing: its start asks once, naming the error.
+        // asked at every drawing, as for the launch being built (#753).
         power: SwitchState.powerOfCell({ admin: !!this.panel.deps.admin?.(), phase: MachineMap.phase(server), stopping: cell.motion === "stop", starting: cell.motion === "start", busy,
-          planned: !!this.plan?.on && this.plan.cellId === id, canStart, line: OwnLine.refusalOf(server), planStart: `data-machine-plan-start="${escapeHtml(id)}"`,
+          planned: !!this.plan?.on && this.plan.cellId === id, canStart, shut, planStart: `data-machine-plan-start="${escapeHtml(id)}"`,
           stop: cell.stop || "", launch: cell.launch || "", stopWhy: cell.stopTitle || "", playWhy: cell.playTitle || "", where,
           load: load ? { pct: load.pct, left: ModelCopy.left(load) } : null,
           // What the scout's watchdog owes this cell (issue #162): while a restart is owed, the press the switch offers is Stop, not Start.
-          retry: SwitchState.retryOf(server),
-          lacks: LibraryLack.refuses(inspection.facts?.lack) ? inspection.facts.lackWords || "" : "",
-          // A model the engine will not load until the assembly trusts its own code (issue #167): the board's ▶ already withheld that start,
-          // and the switch withholds it too, saying where the trust is turned on.
-          code: inspection.facts?.code?.refused ? inspection.facts.codeWords || "" : "" }),
+          retry: SwitchState.retryOf(server), ...MachineBuild.withheld(inspection) }),
       };
     }
     const facts = this.draftFacts({ canStart, where });
     return {
       fix: SwitchState.lockOfDraft({ whole: facts.whole, fixed: facts.fixed, busy: facts.busy }),
-      power: SwitchState.powerOfDraft({ uncertainty: facts.uncertainty, trust: facts.trust, group: facts.group, admin: facts.admin, fixed: facts.fixed, planned: facts.planned, canStart: facts.canStart, busy: facts.busy,
+      power: SwitchState.powerOfDraft({ uncertainty: facts.uncertainty, trust: facts.trust, group: facts.group, refused: facts.refused, admin: facts.admin, fixed: facts.fixed, planned: facts.planned, canStart: facts.canStart, busy: facts.busy,
         start: `data-machine-plan-start="${MachineBuild.KEY}"`, where: facts.where }),
     };
   }
@@ -852,8 +852,8 @@ export class MachineBuild {
 
   /** What each step of the path says (launch-path.js LaunchPath.nodeHtml): what stands there or what it waits for, whether it is done, the
    *  next one to take, a place that does not hold the assembly. The next step: the engine, then the quant, then the settings while none is
-   *  chosen; once locked, the place while no plan lays it. */
-  nodeValues(facts) {
+   *  chosen; once locked, the place while no plan lays it (`at`, the step «Place» as it is now). */
+  nodeValues(facts, at) {
     const line = this.drawn.line;
     const value = (kind) => (this.picked[kind] && this.held[kind] ? MachineBuild.named(this.held[kind], this) : t(MachineBuild.EMPTY[kind]));
     const quant = this.quantCard(), lacks = this.quantLacks();
@@ -865,76 +865,63 @@ export class MachineBuild {
         : { words: value("engine"), next: next === "engine" },
       quant: { words: quant ? [MachineBuild.named(quant, this), quant.detail].filter(Boolean).join(" · ") : t(MachineBuild.EMPTY.quant), done: !!quant && !lacks, bad: lacks, next: next === "quant" },
       params: { words: value("params"), line: !!this.picked.params, done: !!this.picked.params, next: next === "params" },
-      place: !facts.fixed ? { words: t("pathPlaceAfterLock"), dim: true }
-        : !facts.planned ? { words: t("pathPlaceDrag"), next: next === "place" }
-          : facts.uncertainty ? { words: facts.uncertainty }
-          : !facts.canStart ? { words: t("pathPlaceTooSmall", { where: facts.where }), bad: true }
-            : { words: facts.where || t("machineFitUnknown"), done: true },
+      place: at.value(facts, next === "place"),
     };
   }
 
   /** What the path and its stage draw for the assembly being built, read once a drawing (launch-path.js, launch-stage.js): the node shown,
    *  each step's value, the switches, the state line, what a start waits for, what it takes where it is laid. `place` is where the map lays
-   *  it (null while it is not locked), `unweighed` whether a share of it in RAM is weighed by nothing here, `gb` the map's figure; `choice`
-   *  the map's plan line for it, `on` whether it is chosen on the map; `notes`, `engineRows` and `modelFacts` the model's texts, the engines'
-   *  notes and the model's facts as the list reads them. */
-  pathView({ choice = "", on = false, canStart = false, where = "", place = null, unweighed = false, gb = undefined, notes = null, engineRows = null,
+   *  it (null while it is not locked), `unweighed` whether a share of it in RAM is weighed by nothing here, `gb` the map's figure; `on` whether it
+   *  is chosen on the map; `room` what the step «Place» says of the machine (`node`, `taken`, `partsOf`, place-step.js); `notes`, `engineRows` and
+   *  `modelFacts` the model's texts, the engines' notes and the model's facts as the list reads them. */
+  pathView({ on = false, canStart: startable = false, where = "", place = null, unweighed = false, gb = undefined, room = {}, notes = null, engineRows = null,
              modelFacts = [] } = {}) {
-    const line = this.drawn.line;
+    const line = this.drawn.line, engineOf = () => this.engineStep({ runnerId: this.runner }, { engineId: this.picked.engine });
+    const at = this.placeStep.draft({ ...room, open: !!line && this.step === "place", engineOf, place, startable }), { canStart } = at;
     const estimate = new PlaceEstimate(place, { unweighed, gb });
     const facts = this.draftFacts({ canStart, where, estimate: estimate.words() });
     const switches = this.switches({ canStart, where });
     return { builder: this, line, key: MachineBuild.KEY, open: !!line, shown: line ? this.step : "howto", number: "", tools: "",
              facts, fix: switches.fix, power: switches.power, phase: PathPhase.ofDraft(facts), checks: PowerChecks.ofDraft(facts), estimate,
-             nodes: this.nodeValues(facts), choice, on, notes, engineRows, modelFacts };
+             nodes: this.nodeValues(facts, at), place: at, on, notes, engineRows, modelFacts };
   }
 
   /** What the path and its stage draw for a saved assembly (issue #104, stage 2; launch-path.js, launch-cell-stage.js): its node shown (`nodeOf`),
    *  what stands at each step — its model, its engine, its quant, its settings, where it lies — its two switches
    *  (`switches`), its state line read off its power (PathPhase.ofCell), its one number — the record's own, `c…` (issue #110: the hash of its
    *  settings is not said) — and its ⋯. `inspection` is the list's word on it (machine-models.js `inspection`): its cell's facts, its model's
-   *  line, what the map says of it; `choice` its plan's line, `place` where a plan lays it, `on` whether it is chosen on the map. */
-  cellView({ inspection, choice = "", on = false, canStart = false, where = "", place = null, unweighed = false, gb = undefined, notes = null,
+   *  line, what the map says of it; `place` where a plan lays it, `on` whether it is chosen on the map, `room` as in `pathView`. */
+  cellView({ inspection, on = false, canStart: startable = false, where = "", place = null, unweighed = false, gb = undefined, room = {}, notes = null,
              engineRows = null, modelFacts = [] } = {}) {
     const { id, server } = inspection;
     const cell = inspection.cell || {};
-    const details = cell.details || null;
-    const switches = this.switches({ canStart, inspection, where });
+    const details = cell.details || null, shown = this.nodeOf(id), engine = this.engineStep(cell, server);
+    const at = this.placeStep.saved({ ...room, inspection, open: shown === "place", engineOf: () => engine, place, startable });
+    const switches = this.switches({ canStart: at.canStart, inspection, where, shut: at.shut });
     const planned = !!this.plan?.on && this.plan.cellId === id;
     const stage = MachineMap.phase(server), running = stage === "running", held = MachineMap.groupOf(stage) === "holds";
     // One of a switched-on on-demand group is written to while it stands: the caravan puts it on its card for the message (issue #746).
     const member = !!CELL_CHAT.talk(id), writes = member && !running && !!details?.chat;
     const unsaid = t("pathCellUnsaid");
     const facts = inspection.facts || {};
-    // The parts of its model (issue #504): the files its engine reads with the parts the controller names in them, asked of the controller by
-    // its saved config on this machine while its Place node is shown — an administrator's question, so a viewer sees the files alone. A plan
-    // laid for a part of it (MachinePlan `part`) marks that part's row, and its line says what it changes in the start line.
-    const config = server?.slotConfig || {};
-    const asks = this.admin?.() && this.nodeOf(id) === "place";
-    const partPlan = asks ? this.partAsk.of(id, config, this.host, () => this.redraw()) : PartPlanAsk.UNASKED;
-    const partRows = PartRows.of(facts.parts ?? null, partPlan.parts);
-    this.partsDrawn = { cellId: String(id), rows: partRows || [] };
-    const partMove = planned && this.plan.part ? this.plan.part : null;
-    const partLine = partMove ? this.partLine.of(this.keptBuild(server, inspection.title || id), server?.engineId, this.plan.fields, () => this.redraw()) : null;
     return {
-      builder: this, line: inspection.line, key: id, title: inspection.title, open: true, shown: this.nodeOf(id), tab: this.tabOf(id),
+      builder: this, line: inspection.line, key: id, title: inspection.title, open: true, shown, tab: this.tabOf(id),
       number: t("machineCellIdWord", { id }), numberTip: t("machineCellIdTip"), tools: details ? details.moreHtml() : "",
       fix: switches.fix, power: switches.power,
       // A stopped one says since when (issue #158): the list's word on it, by the one rule its row says it by (MachineMap.lastStopOf).
       phase: PathPhase.ofCell({ power: switches.power, planned, reason: cell.reason || "", where, since: facts.lastStop?.since() || "", check: CheckRun.words(server?.check) }),
       nodes: {
         model: { words: String(inspection.name || "") || unsaid, done: !!inspection.name },
-        engine: this.engineStep(cell, server),
+        engine,
         // A file the library lacks (issue #149) is said beside its quant while the assembly holds nothing, with the ✕ of a step that does not
         // hold; one that did not load last time (issue #155), dim, for a start of it may still be tried.
         quant: facts.lack && !held ? { words: [String(facts.quant || "") || unsaid, facts.lackShort].join(" · "), ...(LibraryLack.refuses(facts.lack) ? { bad: true } : { dim: true }) }
           : { words: String(facts.quant || "") || unsaid, done: !!facts.quant },
         params: { words: String(facts.sets || ""), done: true },   // nothing to name is no words: a saved assembly has its set (#737)
-        place: planned && !canStart ? { words: t("pathPlaceTooSmall", { where }), bad: true }
-          : planned ? { words: `→ ${where}`, next: true } : { words: String(facts.verdict || "") || unsaid, done: held },
+        place: at.value(String(facts.verdict || "") || unsaid),
       },
-      details, startHtml: this.startWords(id), facts, choice, on, running, member, writes, releasable: this.releasable(inspection), notes, engineRows, modelFacts,
-      config, partPlan, partRows, partMove, partLine,
+      details, startHtml: this.startWords(id), facts, place: at, on, running, member, writes, releasable: this.releasable(inspection), notes, engineRows, modelFacts,
+      config: server?.slotConfig || {},
       // What it takes where a plan lays it; one it holds and no plan moves says what it holds on the map's line instead.
       estimate: new PlaceEstimate(planned || !held ? place : null, { unweighed, gb }),
     };
@@ -994,8 +981,8 @@ export class MachineBuild {
    *  writes again only the part that changed (machine-models.js `patchBuild`): a stage holding the settings panel or a scrolled grid is not
    *  written under the operator for a word of the path. A saved assembly shown is drawn the same way, with its own path and stage
    *  (`cellView`, launch-cell-stage.js): its shell carries its live figures (`data-cell-details-live`), which the board's tick writes in place. */
-  html(line, host, { cells = new Map(), choice = "", on = false, runners = null, canStart = false, inspection = null, where = "", place = null,
-                     unweighed = false, gb = undefined, notes = null, engineRows = null, modelFacts = [], gpus = [], rows = [], copies = [] } = {}) {
+  html(line, host, { cells = new Map(), on = false, runners = null, canStart = false, inspection = null, where = "", place = null, unweighed = false, gb = undefined,
+                     node = null, taken = () => ({}), partsOf = () => null, notes = null, engineRows = null, modelFacts = [], gpus = [], rows = [], copies = [] } = {}) {
     // Drawn only where the board's builder told the engines: a builder that knew none would say that no engine runs the model.
     if (!runners) return "";
     // Asked of the page as it stands, before this drawing takes its place: which bar of the quant step stays where it is (quant-place.js).
@@ -1011,7 +998,7 @@ export class MachineBuild {
       queueMicrotask(() => this.redraw());
     }
     const title = escapeHtml(t("machineBuildTitle"));
-    const said = { choice, on, canStart, where, place, unweighed, gb, notes, engineRows: EngineNote.rows(engineRows, this.engineCatalog), modelFacts };
+    const said = { on, canStart, where, place, unweighed, gb, room: { node, taken, partsOf }, notes, engineRows: EngineNote.rows(engineRows, this.engineCatalog), modelFacts };
     const view = inspection ? this.cellView({ inspection, ...said }) : this.pathView(said);
     this.drawn.estimate = view.estimate;
     this.leave(inspection ? [inspection.id, view.shown, view.shown === "power" && view.tab].filter(Boolean).join(":") : view.shown);
@@ -1161,6 +1148,7 @@ export class MachineBuild {
     if (this.carry?.moved) return undefined;
     if (e.target?.closest?.("[data-build-fix]")) return this.fix();
     if (e.target?.closest?.("[data-build-trust]")) return this.trust.press();
+    if (this.placeStep.clicked(e)) return true;
     // The step of the engine IDs (issues #720, #748): a filter, «Show all», a star, the engine's note opened.
     const ids = this.ids.clicked(e.target);
     if (ids !== null) return ids;

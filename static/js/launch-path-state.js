@@ -81,9 +81,9 @@ export class PathPhase {
    *  @param fixed it is locked; @param planned a plan lays it on the machine; @param canStart the plan's place holds it
    *  @param admin the operator may start models; @param busy its start is being made
    *  @param trust what its model wants trusted first (LaunchTrust.wanted, issue #703): the line says the switch's few words, the warning
-   *  with its press stands in the stage; @param where where the plan lays it, in the map's words; @param estimate what it takes there, in
+   *  with its press stands in the stage; @param refused why the controller refuses the start wherever there is room, in its words (issue #753); @param where where the plan lays it, in the map's words; @param estimate what it takes there, in
    *  words (PlaceEstimate) */
-  static ofDraft({ absent = null, uncertainty = "", trust = null, group = null, model = false, whole = false, picked = {}, fixed = false, planned = false, canStart = false, admin = false, busy = false,
+  static ofDraft({ absent = null, uncertainty = "", trust = null, group = null, refused = "", model = false, whole = false, picked = {}, fixed = false, planned = false, canStart = false, admin = false, busy = false,
                    where = "", estimate = "" } = {}) {
     if (!model) return absent ? new PathPhase("absent", t("pathSayAbsent", absent)) : new PathPhase("none");
     if (busy) return new PathPhase("starting", t("pathSayStarting"));
@@ -95,9 +95,11 @@ export class PathPhase {
       }
       return new PathPhase("assembled", t("pathSayAssembled"));
     }
-    if (!planned) return new PathPhase("locked", t("pathSayLocked"));
+    // a viewer is offered no press that lays it (issue #753), and reads of the drag alone
+    if (!planned) return new PathPhase("locked", t(admin ? "pathSayLocked" : "pathSayLockedDrag"));
     if (trust) return new PathPhase("locked", t("launchTrustFirst"));
     if (group) return new PathPhase("locked", group.words);
+    if (refused) return new PathPhase("locked", refused);
     if (uncertainty) return new PathPhase("unknown", uncertainty);
     if (!canStart) return new PathPhase("nofit", t("pathSayNoFit", { where }));
     if (!admin) return new PathPhase("ready", t("pathSayViewer"));
@@ -106,13 +108,14 @@ export class PathPhase {
 
   /** The state line of a saved assembly, read off its power switch (`CELL`): running, on its way in or out, failed, not answering, stopped,
    *  or laid somewhere by a plan. A stopped one says since when, first (issue #158), then how it is started, or that only an administrator can
-   *  start it (issue #753); one the board gives no start says the board's reason, the switch's own words; a failed one says nothing under its word (#737).
+   *  start it (issue #753); one the board gives no start, and one whose start would be refused where it stands (#753), says why, the switch's own words;
+   *  a failed one says nothing under its word (#737).
    *  @param power its power switch (SwitchState.powerOfCell); @param planned a plan lays it; @param reason the board's words of its failure
    *  @param where where the plan lays it, in the map's words; @param since since when a stopped one stands, in words (machine-head.js
    *  MachineMap.lastStopOf, LastStop.since) — "" for none said
    *  @param check what a check of the nominations does with it (CheckRun.words, issue #778) — "" for none: a person sees whose run it is */
   static ofCell({ power = null, planned = false, reason = "", where = "", since = "", check = "" } = {}) {
-    const kind = ["ready", "admin"].includes(power?.state) && !planned ? "stopped" : PathPhase.CELL[power?.state] || "unknown";
+    const kind = ["ready", "admin", "room"].includes(power?.state) && !planned ? "stopped" : PathPhase.CELL[power?.state] || "unknown";
     const starts = power?.state === "admin" ? t("pathSayViewer") : planned ? t("pathSayReady", { where }) : t("pathSayStopped", { power: t("launchSafetyPower") });
     const says = {
       running: () => check,
@@ -122,7 +125,7 @@ export class PathPhase {
       stopping: () => t("pathSayStopping"),
       ready: () => starts,
       nofit: () => t("pathSayNoFit", { where }),
-      stopped: () => [String(since || "").trim(), power.state === "standing" ? power.words : starts].filter(Boolean).join(" · "),
+      stopped: () => [String(since || "").trim(), ["standing", "room"].includes(power.state) ? power.words : starts].filter(Boolean).join(" · "),
       // The owner asked for nothing under «Failed» (#737): the reason is in the log and on the board's card.
       error: () => "",
       // Issue #162: the scout brings it back by itself, and the line says which start that is — the operator's own was the first.
@@ -155,12 +158,12 @@ export class PowerChecks {
   /** The list for the assembly being built, from the facts the switches are drawn from (PathPhase.ofDraft has the same). The fit is not
    *  known before a place is chosen: then it says so, never "it fits". What stands beside the list and not in it — the model's code to be
    *  trusted, the kept copy's group — keeps it from being ready. */
-  static ofDraft({ uncertainty = "", trust = null, group = null, whole = false, fixed = false, planned = false, canStart = false, admin = false, where = "" } = {}) {
+  static ofDraft({ uncertainty = "", trust = null, group = null, refused = "", whole = false, fixed = false, planned = false, canStart = false, admin = false, where = "" } = {}) {
     const ok = { parts: whole, locked: fixed, place: planned, fits: planned && canStart && !uncertainty, admin };
     const fix = t("launchSafetyFix");
     const why = {
       parts: t("pathCheckPartsWhy"), locked: t("pathCheckLockedWhy", { fix }), place: t("pathCheckPlaceWhy"),
-      fits: uncertainty || (planned ? t("pathCheckFitsNo", { where }) : t("pathCheckFitsWhy")), admin: t("pathCheckAdminWhy"),
+      fits: refused || uncertainty || (planned ? t("pathCheckFitsNo", { where }) : t("pathCheckFitsWhy")), admin: t("pathCheckAdminWhy"),
     };
     const checks = new PowerChecks(PowerChecks.ROWS.map((row) => ({ id: row.id, ok: ok[row.id], words: t(row.words), why: ok[row.id] ? "" : why[row.id] })));
     if (trust || group) checks.ready = false;

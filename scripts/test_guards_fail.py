@@ -2961,7 +2961,7 @@ BREAKAGES = {
         ([], "static/js/launch-path.js", "el.dataset.tId === held.toggle && !el.disabled", "el.dataset.tId === held.toggle"),
         ([], "static/js/launch-path.js", " && !held?.step && !held?.toggle) return;", " && !held?.step) return;"),
         # A stopped assembly in a viewer's hands stands, as it does in an administrator's: «Ready» is for a plan that lays it (#753).
-        ([], "static/js/launch-path-state.js", '["ready", "admin"].includes(power?.state)', 'power?.state === "ready"'),
+        ([], "static/js/launch-path-state.js", '["ready", "admin", "room"].includes(power?.state)', '["ready", "room"].includes(power?.state)'),
     ],
     # A step of a tour (#669): its ring holds a heading with its fields, a room brings it into sight and is left to the person who scrolled it, what came
     # late and a window that changed are not missed, and the card is never laid over what it tells about.

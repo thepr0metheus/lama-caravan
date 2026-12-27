@@ -233,10 +233,15 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
             lost.entry(path.to_string()).or_default().extend(places.into_iter().map(|(place, _)| place));
         }
     }
+    for (path, asked) in planted.questions() {
+        let said = |cookie: &str| serde_json::from_str(&door.ask(cookie, "POST", &path, &asked).1).unwrap();
+        let places = Door::moved("", &said(&admin), &said(&viewer));
+        lost.entry(path).or_default().extend(places.into_iter().map(|(place, _)| place));
+    }
     // What the computer the test runs on does now moves by itself.
     let own = |place: &String| ["cpu.", "gpu.", "memory."].iter().any(|part| place.starts_with(part));
     lost.get_mut("/api/state").unwrap().retain(|place| !own(place));
-    let told: [(&str, &[&str]); 22] = [
+    let told: [(&str, &[&str]); 23] = [
         (
             "/api/agent-proxy-logs",
             &[
@@ -267,6 +272,7 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
                 "engineIds.launch.health",
             ],
         ),
+        ("/api/cell-places", &[]),
         ("/api/cloud-accounts/cabinet-credits", &[]),
         ("/api/cloud-accounts/qwen-night", &[]),
         ("/api/cloud-upstream-errors", &["byAccount.openrouter-main.error", "byAccount.openrouter-main.kind"]),
@@ -380,6 +386,30 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
     ];
     let told = told.map(|(path, places)| (path.to_string(), places.iter().map(ToString::to_string).collect()));
     assert_eq!(lost, BTreeMap::from(told));
+}
+
+/// Where a kept build can stand is read by a viewer as an administrator reads it (#753). Settings of a viewer's own are not: they are weighed for whoever
+/// may change a build.
+#[test]
+fn a_viewer_asks_where_a_kept_build_can_stand_and_nothing_of_its_own() {
+    let planted = Planted::new("viewer-places");
+    let door = &planted.door;
+    let (admin, viewer) = (door.sign_in("admin"), door.sign_in("viewer"));
+    let ask = |cookie: &str, body: &Value| {
+        let (head, said) = door.ask(cookie, "POST", "/api/cell-places", &body.to_string());
+        (Door::status(&head), serde_json::from_str::<Value>(&said).unwrap())
+    };
+    let kept = json!({"hostId": "box", "cellId": Planted::FIELDS});
+    let (status, said) = ask(&viewer, &kept);
+    assert_eq!((status, said["places"].as_array().unwrap().len()), (200, 2), "its one card and the memory: {said}");
+    let mut made_up = kept;
+    made_up["config"] = json!({"MODEL_FILE": "maker/z.gguf", "DEVICE": "CPU"});
+    assert_eq!(ask(&viewer, &made_up), (200, said.clone()), "what it sends of its own is not read");
+    assert_ne!(ask(&admin, &made_up).1, said, "negative: an administrator's is");
+    let draft = json!({"hostId": "box", "config": made_up["config"]});
+    assert_eq!(ask(&viewer, &draft), (403, json!({"error": "read-only account", "key": "accountOnlyReads", "params": {}})));
+    assert_eq!(ask(&admin, &draft).0, 200);
+    assert_eq!(ask("", &draft), (401, json!({"error": "authentication required"})), "nobody signed in");
 }
 
 /// The board's picture as a viewer holds it is another one: its version, its «nothing changed» and what changed since are its own.

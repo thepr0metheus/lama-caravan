@@ -3925,6 +3925,33 @@ nothing of the set, never «the config does not keep».
 Owns: the `setProvenance` key of a cell's slot and of the board's server rows.
 Key functions: `SetProvenance::asked`, `SetProvenance::kept`.
 
+## `fleet/ram_plan/gate.rs`, `fleet/ram_plan/start_memory.rs`, `fleet/ram_plan/train/places.rs`, `fleet/ram_plan/train/places/`
+
+`POST /api/cell-places` (#753, `BuildPlaces::asked`) says of every place of a machine — each card, then its memory — what one assembly takes there, what is left
+and whether a start there would go. The step «Place» of the machine's page draws a row a place from it. There is one reckoning: a row is the preview the wagons are drawn of (`Train::preview`)
+with the assembly laid at that place, so the step, the wagons and the plan of a drag show the same figures.
+
+- **`starts` is the word of the start itself.** `StartMemory` is what a start tells its scout of memory, read once for the request of a start and for this question. `StartGate` makes the
+  three checks the scout makes before it leases a port, by the rules both programs share (`rules::PromiseRoom`, `rules::ScopeSizing`), with the running copy of the assembly set aside. What the
+  controller refuses by itself is refused here too, in the same words: `now.refusal` for the assembly as it is kept, `refusal` of a row for a place its engine cannot take. A figure the report
+  does not say refuses nothing. A peak of past runs refuses nothing either (`byPeak`, #712).
+- **One list of what refuses a start.** `CellOps::would_start` makes the request a start would send, with nothing asked of the machine: the group's word, the engine's version, the scout's, the fast
+  disk nobody chose, the trust in the model's code, a file of the model nobody has. The on-demand groups look at their starts by the same list (`check_start`). A refusal of it says nothing about a place,
+  so the rows keep their figures: it stands in `now` and in the plan.
+- **The plan's `start`** (`Train::plan`, the answer of `POST /api/cell-ram-plan`) is that word on the settings the plan proposes and on the machine as it is after the stops the plan names
+  (`Train::after_stops`, `ScoutStart::on`). A page stops a running assembly for a plan only after it reads `starts: true` there.
+- **`freed`** says that a row counts others as stopped: those `evict` names for its place, or the one its on-demand group stops before it. `now.starts` counts no stop, for a start by hand makes none.
+- **Where it stands.** `now` is the place of a kept assembly: the cards its settings name, the cards of its run, or the card its on-demand group puts it on. A group picks the place of its assemblies, so
+  every other row of such an assembly is closed (`onDemandPicksPlace`).
+- **The best place** (`best`) is the card that takes the whole assembly with the most to spare, else the one that sends the least of it to the machine's memory. Nothing is advised to an assembly that
+  runs, to one whose group picks its place, and where it stands on a card that takes it whole.
+- **What is written with a move.** A move lays a fresh `FIT_TARGET` and a fresh count of threads (`Train::settle`): the old ones were counted for another place. A model larger than the share of a card its
+  engine takes gets its part in the machine's memory raised (`Train`, `rules::ShareRoom`; `contract/card_share.json` holds the page's copy of that rule).
+- **Who may ask what.** A viewer asks of kept assemblies alone, by `cellId`; settings in its request are not read. A plan, a new assembly and `evict` are an administrator's. The machine is asked nothing:
+  the answer goes by its last report, and a silent machine is a 502.
+- **The words of a split on one card** (`Train::check_split`, #794). A split mode, a primary card or shares kept in an assembly that stands on one card, or on none, place nothing there. Its
+  wagons are drawn without them, `layout.mode` and `layout.shares` are null, and the words stay in the assembly. Over two cards they are checked as before.
+
 ## `fleet/start_refusal.rs`
 
 The last refusal of an assembly's start (issue #346): the refusal's own answer `{error, key, params}` (`AppError::answer`) and `at`,

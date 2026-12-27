@@ -891,7 +891,7 @@ class Scenario:
         self.running()
 
         # While it runs, its promise stands against the machine's whole: a second cell whose own promise passes the part of the
-        # machine all promises together may be (`cells::ledger::MemoryLedger::BUDGET`) is refused, by this machine's figures.
+        # machine all promises together may be (`rules::PromiseRoom::BUDGET`) is refused, by this machine's figures.
         over = {**cell(parts(10_000)), "cellId": self.SECOND}
         self.step("a second promise over the machine's part", "POST", start, over)
         second = next((node for node in self.ask("GET", "/api/llama-node/status").json.get("nodes") or [] if node.get("id") == self.SECOND), None) or {}

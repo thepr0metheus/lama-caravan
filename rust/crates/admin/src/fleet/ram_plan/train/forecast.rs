@@ -1,4 +1,5 @@
 //! GPU measurements for a replacement preview, independent of launch reservations.
+use super::super::gate::OwnCopy;
 use super::*;
 use crate::fleet::gpu_release::GpuRelease;
 use crate::fleet::server_cells::ServerCells;
@@ -15,20 +16,22 @@ impl Train<'_> {
 
     /// Compute the gap once, after the engine has identified an exact size or only a lower bound.
     pub(super) fn card_forecast(&self, result: &mut Value, cell: &PlannedCell) {
-        let mut copies =
-            self.host.as_ref().and_then(|h| h.get("llamaNodes")).and_then(Value::as_array).into_iter().flatten().filter(|n| {
-                matches!(cell, PlannedCell::Named(id) if ServerCells::node_cell(n).as_ref()==Some(id)) && CellRamPlan::node_up(n)
-            });
-        let copy = copies.next();
-        let measured = copy.filter(|_| copies.next().is_none()).and_then(|node| self.released_mib(node));
+        // absent-ok: a machine that never reported runs no copy to set aside.
+        let own = self.host.as_ref().map_or(OwnCopy::Absent, |host| OwnCopy::of(self.app, host, &self.gpus, cell));
         let Some(lanes) = result.get_mut("memory").and_then(|m| m.get_mut("cards")).and_then(Value::as_array_mut) else { return };
         for lane in lanes {
             let mut room = lane.get("freeMiB").and_then(Value::as_f64);
-            if copy.is_some() {
+            if own.runs() {
                 let card = lane.get("card").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
-                let release = card.and_then(|n| measured.as_ref()?.get(&n).copied());
+                let release = card.and_then(|n| own.frees(n));
                 Coerce::put(lane, "releaseMiB", json!(release));
                 room = room.zip(release).map(|(free, own)| free + own);
+            }
+            // The margin its settings keep is not the model's to take, wherever it was counted (#753).
+            let held = self.held_back(lane);
+            if held > 0. {
+                Coerce::put(lane, "heldMiB", json!(held.round() as i64));
+                room = room.map(|free| (free - held).max(0.));
             }
             let total = lane.get("totalBytes").and_then(Value::as_u64);
             let known = total.or_else(|| lane.get("lowerBytes").and_then(Value::as_u64));
@@ -42,7 +45,7 @@ impl Train<'_> {
 }
 
 impl Train<'_> {
-    fn changed() -> AppError {
+    pub(super) fn changed() -> AppError {
         AppError::with_status("occupants changed", 409).said("trainReload", std::iter::empty::<(&str, &str)>())
     }
 
@@ -67,17 +70,21 @@ impl Train<'_> {
 
     /// Simulate only the stops named in the draft. The controller measures their processes,
     /// never a byte count supplied by the browser. The original report stays untouched.
+    /// A kept build names itself in `cellId`, and its own running copy is set aside by that
+    /// name alone: among the stops it would be counted twice (#753).
     pub(crate) fn after_stops(mut self, body: &Value) -> Result<Self, AppError> {
         let Some(request) = body.get("evict") else { return Ok(self) };
-        if body.get("cellId").is_some() || body.get("train") != Some(&Value::Bool(true)) {
+        if body.get("train") != Some(&Value::Bool(true)) {
             return Err(Self::changed());
         }
+        let own = body.get("cellId").and_then(rules::CellId::read);
         let nodes = self.host.as_ref().and_then(|h| h.get("llamaNodes")).and_then(Value::as_array).ok_or_else(Self::changed)?;
         let mut gone = std::collections::BTreeSet::new();
         let mut released = BTreeMap::new();
         let mut charge = 0.;
         for item in request.as_array().ok_or_else(Self::changed)? {
-            let id = item.get("cellId").and_then(rules::CellId::read).ok_or_else(Self::changed)?;
+            let id = item.get("cellId").and_then(rules::CellId::read).filter(|id| Some(id) != own.as_ref());
+            let id = id.ok_or_else(Self::changed)?;
             let pid = item.get("pid").and_then(Value::as_i64).filter(|p| *p > 0).ok_or_else(Self::changed)?;
             let mut copies = nodes.iter().filter(|n| ServerCells::node_cell(n).as_ref() == Some(&id));
             let node = copies.next().ok_or_else(Self::changed)?;
