@@ -159,8 +159,11 @@ impl DraftMemory {
         let Some(cell) = twin else {
             return Value::Null; // absent-ok: no assembly of the draft is kept on the machine — nothing was ever run of it there
         };
-        let slot = app.admin.change(|doc| Topology::of(doc).slot(&cell));
-        RunMeasure::against(&fields, host_id, config, build.get("values"), &PeakKeep::engine_of(&slot), &slot)
+        app.admin.change(|doc| {
+            let slot = Topology::of(doc).slot(&cell);
+            let reading = RunMeasure::against(&fields, host_id, config, build.get("values"), &PeakKeep::engine_of(&slot), &slot);
+            RunMeasure::for_target(app, doc, &slot, reading)
+        })
     }
 }
 

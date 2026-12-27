@@ -506,11 +506,15 @@ fn a_name_that_opencode_acts_on_is_told_as_it_is() {
         assert_eq!(retold(&busy).unwrap(), json!({"error": {"message": "The model `x` is busy. Try again later."}}));
         let (status, said) = told(400, &busy.to_string());
         assert_eq!((status, said["error"]["code"].as_str()), (429, Some("rate_limit_exceeded")), "{said}");
+        // Nor is it one in words that name no reason.
+        let (status, said) = told(400, &body("", "", &format!("Unknown field: «what is a {name}?»")));
+        assert_eq!((status, &said["error"]["code"]), (400, &Value::Null), "{said}");
     }
     let late = json!({"error": {"code": "user_request_timeout", "message": "Request Timeout"}});
     assert_eq!(retold(&late).unwrap(), late);
     let (status, said) = told(408, &late.to_string());
-    assert_eq!((status, said["error"]["code"].as_str()), (408, Some("user_request_timeout")), "{said}");
+    // With this status it is sent again whatever its code is, as it always was.
+    assert_eq!((status, said["error"]["code"].as_str()), (408, None), "{said}");
 }
 
 /// Of these the caravan had words of its own before.

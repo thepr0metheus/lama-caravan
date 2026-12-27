@@ -43,6 +43,14 @@ impl OnDemandSwitch<'_> {
             return;
         }
         let pair = view.cell(&to).and_then(|cell| cell.mover.pair);
+        // A retry may have been planned before the engine took its place. Do not gamble
+        // on unmeasured RAM in the gap between its stop and its return.
+        if view.cells.iter().any(|cell| cell.restarting)
+            && swap.room_of(view, card, &[], beside).takes(None, view.cell(&to).and_then(CellView::ram_mib)) != Some(true)
+        {
+            swap.lanes.entry(card).or_default().settle();
+            return;
+        }
         if tries == 0 || waiting_vram || pair.is_some() {
             if let Some(block) = self.short_of_ram(view, swap, card, beside) {
                 return self.blocked(view, swap, card, block, now);
@@ -68,7 +76,7 @@ impl OnDemandSwitch<'_> {
                 said => {
                     self.failed(view, swap, card, &to, (Ended::Failed, words.message), now);
                     // A machine that is silent refused nothing.
-                    return swap.bar(view, &to, || said != Readiness::Silent);
+                    return swap.bar(view, &to, || !next.is_some_and(CellView::for_check) && said != Readiness::Silent);
                 }
             },
         }
@@ -93,7 +101,7 @@ impl OnDemandSwitch<'_> {
         let unweighed = from.is_empty() && !waiting_vram && !swap.weighs(view, card);
         // What the start takes of the card is not known any more, for its settings changed since, and somebody is still on it (#755).
         let beside_somebody =
-            next.is_some_and(|cell| cell.start_need().card.is_none()) && !swap.in_the_way(view, card).is_empty();
+            next.is_some_and(|cell| cell.sharing_need().card.is_none()) && !swap.in_the_way(view, card).is_empty();
         // The report may have expired after selection, including while waiting to retry VRAM.
         let expired = next.is_some_and(|cell| cell.mover.pair.is_some())
             && !GroupView::current_report(self.app, view.reported_at, self.app.now());
@@ -149,7 +157,7 @@ impl OnDemandSwitch<'_> {
     ) -> Option<StartBlock> {
         let SwapPhase::Starting { to, from, waiting_vram, since, .. } = &swap.lanes.get(&card)?.phase else { return None };
         let next = view.cell(to)?;
-        if let Some(words) = next.short_pair(view) {
+        if let Some(words) = next.short_pair(|on| view.rooms.iter().find(|r| r.card == on)?.free_mib) {
             return Some(StartBlock::Unsaid(words));
         }
         let anew = view.reported_at.is_some_and(|at| at > *since)
@@ -260,7 +268,14 @@ impl OnDemandSwitch<'_> {
         (ended, error): (Ended, AppError),
         now: f64,
     ) {
-        if !swap.lanes.entry(card).or_default().adopted() {
+        let lane = swap.lanes.entry(card).or_default();
+        if !lane.adopted() {
+            if let SwapPhase::Starting { from, .. } = &lane.phase
+                && !from.is_empty()
+            {
+                let previous = Self::from_words(from);
+                swap.note(card, previous);
+            }
             swap.note(card, json!({"to": to, "failedAt": now, "error": error.message}));
             swap.close(card);
         }

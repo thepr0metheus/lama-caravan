@@ -57,6 +57,8 @@ impl Front {
     const MODELS: &'static str = "/v1/models";
     const ONE_MODEL: &'static str = "/v1/models/";
     const SHOW: &'static str = "/api/show";
+    /// The list's other question: what the entry hands on under each name, not what the model promises. `opencodeSetting` (static/js/consumers.js) asks it.
+    const ACCEPTED: &'static str = "show=accepted";
 
     /// What the head alone decides. `now` is what a list says as its `created`.
     pub fn before_body(settings: &Settings, head: &RequestHead, now: i64) -> BeforeBody {
@@ -73,7 +75,7 @@ impl Front {
         }
         let path = head.path();
         match head.method.as_str() {
-            "GET" => Self::question(settings, route, path, now),
+            "GET" => Self::question(settings, route, head, now),
             "OPTIONS" => BeforeBody::Refuse(EntryRefusal::invalid_url("OPTIONS", path), Some(route.clone())),
             "POST" if path.trim_end_matches('/') == Self::SHOW => BeforeBody::ReadBody(route.clone(), BodyFor::Show),
             "POST" if !RequestKind::is_inference(&head.method, path) => {
@@ -109,8 +111,8 @@ impl Front {
     }
 
     /// The model list, one model of it, and any other question: a path the entry has not.
-    fn question(settings: &Settings, route: &Route, path: &str, now: i64) -> BeforeBody {
-        let models = &settings.models;
+    fn question(settings: &Settings, route: &Route, head: &RequestHead, now: i64) -> BeforeBody {
+        let (models, path) = (&settings.models, head.path());
         if route.is_paused() {
             return BeforeBody::Refuse(EntryRefusal::paused(), Some(route.clone()));
         }
@@ -123,7 +125,9 @@ impl Front {
             return BeforeBody::Refuse(EntryRefusal::settings_unreadable(), Some(route.clone()));
         }
         let Some(one) = one.filter(|_| !listed) else {
-            return BeforeBody::Answer(models.list(route, now));
+            let accepted =
+                head.target.split_once('?').is_some_and(|(_, query)| query.split('&').any(|asked| asked == Self::ACCEPTED));
+            return BeforeBody::Answer(if accepted { models.list_of_accepted(route, now) } else { models.list(route, now) });
         };
         let wanted = Percent::decode(one);
         match models.pick(&route.deny, &wanted) {
@@ -506,6 +510,20 @@ mod tests {
             assert_eq!(list["data"][0]["created"], json!(NOW), "{target}");
             assert_eq!(list["object"], json!("list"));
         }
+    }
+
+    #[test]
+    fn the_list_says_what_the_entry_accepts_only_to_a_client_that_asks() {
+        let plain = answer(question("/v1/models"));
+        for target in ["/v1/models?show=accepted", "/v1/models/?x=1&show=accepted"] {
+            let gemma = answer(question(target))["data"][1].clone();
+            assert_eq!(gemma["architecture"]["input_modalities"], json!(["text", "image"]), "{target}");
+            assert_eq!(gemma["supported_parameters"], json!(["tools", "reasoning_effort"]), "{target}");
+        }
+        for target in ["/v1/models?show", "/v1/models?show=else", "/v1/models?show=accepted2", "/v1/models?shown=accepted"] {
+            assert_eq!(answer(question(target)), plain, "{target}");
+        }
+        assert_eq!(answer(question("/v1/models/gemma?show=accepted")), plain["data"][1]);
     }
 
     #[test]

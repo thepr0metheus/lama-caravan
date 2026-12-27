@@ -187,6 +187,19 @@ impl RunMeasure {
         Self::against(fields, &host, &config, slot.get(BuildValues::KEY), &PeakKeep::engine_of(slot), slot)
     }
 
+    /// A different target of the same engine ID keeps the estimate. Name the version it came from only when
+    /// the engine or version is known to differ. A new measurement or a return to that target clears the note.
+    pub(crate) fn for_target(app: &App, doc: &Document, slot: &Value, mut reading: Value) -> Value {
+        if reading.get("state").and_then(Value::as_str) == Some("measured")
+            && let Some((engine, version)) = Self::proved(slot)
+            && let Some(run) = RunEngine::of_start(doc, &app.runners, slot, app.now_whole())
+            && (run.engine != engine || run.version.as_deref().is_some_and(|target| target != version))
+        {
+            Coerce::put(&mut reading, "formerVersion", json!(version));
+        }
+        reading
+    }
+
     /// The same word on `slot`'s last run, weighed against `config` with `values` on engine ID `engine_id` on machine `host` instead of
     /// the slot's own settings: `measured` only where a run of them there prints as the run kept, under that ID — by the one print `of`
     /// reads, so a draft that is the same assembly as a kept one (issue #349) is measured or stale by the very rule the group plans by,

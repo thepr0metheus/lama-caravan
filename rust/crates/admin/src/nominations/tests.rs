@@ -378,7 +378,15 @@ fn an_agent_is_asked_for_rules_where_judges_check() -> Result<(), AppError> {
     };
     for judged in [json!({"nomination": "logic", "count": 2}), json!({"name": "Texts", "check": "judges", "count": 2})] {
         let text = brief(judged)?;
-        for word in ["\"rule\"", "\"spoiled\"", "from 0 to 10", "from 1 to 5", "tell nobody about them"] {
+        for word in [
+            "\"rule\"",
+            "\"spoiled\":[{\"text\":",
+            "\"what\":",
+            "from 0 to 10",
+            "from 1 to 5",
+            "tell nobody about them",
+            "in the language of the task",
+        ] {
             assert!(text.contains(word), "{word} is missing: {text}");
         }
         assert!(!text.contains("\"answer\"") && !text.contains("write questions and reference answers"), "{text}");
@@ -386,7 +394,10 @@ fn an_agent_is_asked_for_rules_where_judges_check() -> Result<(), AppError> {
     assert!(brief(json!({"name": "Texts", "check": "judges", "count": 2}))?.contains("\"check\":\"judges\""));
     for compared in [json!({"nomination": "code", "count": 2}), json!({"name": "Sums", "check": "answer", "count": 2})] {
         let text = brief(compared)?;
-        assert!(text.contains("\"answer\"") && !text.contains("spoiled") && !text.contains("\"rule\""), "{text}");
+        assert!(
+            text.contains("\"answer\"") && !text.contains("spoiled") && !text.contains("\"rule\"") && !text.contains("\"what\""),
+            "{text}"
+        );
     }
     assert!(brief(json!({"name": "Texts", "check": "people", "count": 2})).is_err());
     Ok(())
@@ -773,6 +784,38 @@ fn checks_joint_undo_restores_the_first_previous_mark() -> Result<(), AppError> 
     book["check"]["state"] = json!("done");
     Change::apply(&mut book, &builds, "undo", &json!({"revision":0,"change":1}), Author::Operator("tester"), 124)?;
     assert_eq!(book["results"]["p"], json!({"a":{"mark":"timeout"}}));
+    Ok(())
+}
+
+/// The entry of a check says of how many participants and tasks its marks are: eight models at one task are not eight tasks. A check of one participant is told by its
+/// name, and so are its tasks by the number of the marks.
+#[test]
+fn checks_say_how_many_participants_and_tasks_they_were_of() -> Result<(), AppError> {
+    let builds = json!({"x":{"id":"p","cell":"x","file":"toy","auto":true},"y":{"id":"q","cell":"y","file":"toy2","auto":true}});
+    let mut book = Book::initial();
+    for id in ["a", "b", "c"] {
+        book["tasks"][id] = json!({"id":id,"nomination":"code","text":"Count","answer":"4"});
+    }
+    book["check"] =
+        json!({"state":"running","done":0,"queue":[["p","a","x"],["p","b","x"],["q","a","y"],["q","b","y"],["p","c","x"]]});
+    let steps = [
+        ("p", "a", (json!("p"), json!(1), Value::Null, Value::Null)),
+        ("p", "b", (json!("p"), json!(2), Value::Null, Value::Null)),
+        ("q", "a", (Value::Null, json!(3), json!(2), json!(2))),
+        ("q", "b", (Value::Null, json!(4), json!(2), json!(2))),
+        ("p", "c", (Value::Null, json!(5), json!(2), json!(3))),
+    ];
+    for (person, task, said) in steps {
+        let body = json!({"revision":0,"participant":person,"results":[{"task":task,"mark":"yes"}]});
+        Change::apply(&mut book, &builds, "checked", &body, Author::Operator("tester"), 123)?;
+        let last = Change::public(&book["changes"][0]);
+        assert_eq!(
+            (last["participant"].clone(), last["count"].clone(), last["people"].clone(), last["tasks"].clone()),
+            said,
+            "{person} {task}"
+        );
+    }
+    assert_eq!(book["changes"].as_array().map(Vec::len), Some(1));
     Ok(())
 }
 

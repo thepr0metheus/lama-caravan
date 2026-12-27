@@ -166,12 +166,14 @@ pub(super) struct GroupRules<'app, 'doc> {
     pub(super) kept: Kept<'doc>,
     /// The moment of this reading, one for everything it says (`now`).
     read_at: OnceCell<f64>,
+    /// Missing files the list knows about before it reads the group.
+    pub(super) missing: super::verdicts::MissingFiles,
 }
 
 impl<'app, 'doc> GroupRules<'app, 'doc> {
     /// The rules of `app` over `doc`.
     pub(super) fn of(app: &'app App, doc: &'doc Document) -> Self {
-        Self { app, kept: Kept::of(doc), read_at: OnceCell::new() }
+        Self { app, kept: Kept::of(doc), read_at: OnceCell::new(), missing: super::verdicts::MissingFiles::default() }
     }
 
     /// The moment of this reading: every run, load and transfer verdict in it is weighed against the same instant (#734).

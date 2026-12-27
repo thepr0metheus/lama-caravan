@@ -48,6 +48,16 @@ pub(super) struct Turn<'turns> {
     names: Vec<String>,
 }
 
+impl Turn<'_> {
+    /// A removal has finished its stop. Only the shelf's word is outstanding, for the assembly alone.
+    pub(super) fn give_back(&mut self, name: &str) {
+        if let Some(at) = self.names.iter().position(|held| held == name) {
+            self.turns.taken().remove(&self.names.swap_remove(at));
+            self.turns.freed.notify_all();
+        }
+    }
+}
+
 impl Drop for Turn<'_> {
     fn drop(&mut self) {
         let mut taken = self.turns.taken();

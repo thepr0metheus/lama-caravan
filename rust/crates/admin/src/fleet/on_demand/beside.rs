@@ -38,7 +38,7 @@ impl MachineStarts {
             // One started past the switch takes the same memory (#751), and holds up nobody's start: it may hang as it loads.
             starts.count += started.iter().filter(|(_, adopted)| !adopted).count();
             let coming = other.cells.iter().filter(|cell| cell.arriving() || started.iter().any(|(to, _)| *to == cell.cell));
-            starts.ram_mib += coming.filter_map(CellView::ram_mib).sum::<f64>();
+            starts.ram_mib += coming.filter_map(CellView::reserved_ram).sum::<f64>();
         }
         starts
     }
@@ -46,5 +46,13 @@ impl MachineStarts {
     /// Whether a start is under way on another group of the machine.
     pub fn any(&self) -> bool {
         self.count > 0
+    }
+}
+
+impl CellView {
+    /// A move to a different engine ID invalidates the estimate for ordinary starts. Keep
+    /// the previous process's RAM for the restart itself until the move releases its place.
+    pub(super) fn reserved_ram(&self) -> Option<f64> {
+        if self.restarting { self.last_run.get("ramMiB").and_then(serde_json::Value::as_f64) } else { self.ram_mib() }
     }
 }

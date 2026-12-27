@@ -1819,8 +1819,11 @@ fn nomination_checks_return_the_same_build_and_leave_the_rule_out_of_its_prompt(
     page.machine.runs(&[ON]);
     page.stand.ready();
     page.heard();
+    // Answered at once, the check would ask for the saved line before anybody here reads that the model can answer.
+    page.machine.hold();
     page.until("the model can answer", |p| p.stand.app.on_demand.wishes.ready(ON, p.now()) == Ok(true));
     page.machine.reached(1);
+    page.machine.go();
     Page::soon("the worker asked to restore the saved line", || app.on_demand.wishes.as_saved().contains(ON));
     page.swapped_to(ON);
     page.heard();
@@ -2133,7 +2136,8 @@ fn nomination_checks_restore_the_nonfirst_residents_of_both_groups_after_a_tempo
         page.machine.brings_up(cell);
         page.stand.ready();
         page.heard();
-        page.until("check may use the card", |_| app.on_demand.wishes.ready(cell, app.now()) == Ok(true));
+        // The check ends its wish once it reads that word itself, and may be first: gone is as good as ready.
+        page.until("check may use the card", |_| app.on_demand.wishes.ready(cell, app.now()) != Ok(false));
     };
     bring(SMALL, " x3");
     Page::soon("second group", || app.on_demand.wishes.as_saved().contains(VLLM));
@@ -2360,4 +2364,86 @@ fn nomination_checks_ask_a_loop_inside_the_file_its_new_tasks_at_night() {
     Page::soon("the night begins", || page.progress()["state"] == "running");
     page.checks_by_the_saved_lines(&[ON]);
     page.marked(&who, ON);
+}
+
+#[test]
+fn merge_check_b_removal_waits_for_the_answer_in_progress() {
+    let page = Page::new("check-departure");
+    page.machine.hold();
+    let who = page.check(ON);
+    page.wait_for_check();
+    page.machine.reached(1);
+    let app = &page.stand.app;
+    OnDemandGroups::of(app).remove(&json!({"groupId":page.stand.group(),"cellId":ON})).unwrap();
+    page.second();
+    app.outputs.wrote(OnDemandSwitch::of(app).marks(), &[], app.now());
+    page.seconds(3);
+    let during = page.hands();
+    page.machine.go();
+    assert!(during.is_empty(), "stopped during the answer: {during:?}");
+    Page::soon("answer finished", || page.progress()["state"] == "done");
+    page.seconds(3);
+    let after = page.hands();
+    assert_eq!(after.first(), Some(&format!("stop {ON}")));
+    assert_eq!(after.iter().filter(|action| *action == &format!("stop {ON}")).count(), 1);
+    assert_eq!(page.progress()["missed"][who]["left"], 1);
+    assert_eq!(page.machine.asked().len(), 1);
+}
+
+/// The answer of a removed build gives way as any check does: who asks for another model of the group waits for no end of it.
+#[test]
+fn merge_check_b_the_answer_of_a_removed_build_gives_way_to_a_request() {
+    let page = Page::new("check-departure-request");
+    page.machine.hold();
+    page.check(ON);
+    page.wait_for_check();
+    page.machine.reached(1);
+    let app = &page.stand.app;
+    OnDemandGroups::of(app).remove(&json!({"groupId":page.stand.group(),"cellId":ON})).unwrap();
+    page.second();
+    app.outputs.wrote(OnDemandSwitch::of(app).marks(), &[], app.now());
+    page.seconds(3);
+    assert!(page.hands().is_empty(), "nobody waits yet");
+    page.says(&[(NEXT, Some(app.now()), 0, None)]);
+    page.seconds(2);
+    let hands = page.hands();
+    page.machine.go();
+    assert_eq!(hands.first(), Some(&format!("stop {ON}")));
+    Page::soon("the check is over", || page.progress()["state"] == "done");
+}
+
+/// Another group's cards are not the check's to fill: a neighbour moved there meanwhile stays as that group has it.
+#[test]
+fn merge_check_c_a_former_neighbour_moved_to_another_group_is_not_started_there() {
+    let page = Page::empty_during_check("neighbour-moved");
+    let (app, group) = (&page.stand.app, page.stand.group());
+    OnDemandGroups::of(app).remove(&json!({"groupId":group,"cellId":LONE})).unwrap();
+    app.admin.change(|doc| {
+        let groups = &mut doc["topology"][OnDemandGroups::SECTION];
+        let mut other = groups[&group].clone();
+        other["id"] = json!("g-other");
+        other["cards"] = json!([1]);
+        other["cellIds"] = json!([LONE]);
+        groups["g-other"] = other;
+    });
+    page.seconds(3);
+    crate::nominations::checks::Checks::tick(app);
+    Page::soon("release without the moved neighbour", || page.progress()["cards"].is_null());
+    assert_eq!(page.progress()["error"], Value::Null);
+    assert!(!app.on_demand.wishes.as_saved().contains(LONE));
+    assert!(page.hands().is_empty());
+}
+
+#[test]
+fn merge_check_c_a_former_neighbour_removed_during_the_check_is_not_returned() {
+    let page = Page::empty_during_check("neighbour-left");
+    let app = &page.stand.app;
+    OnDemandGroups::of(app).remove(&json!({"groupId":page.stand.group(),"cellId":LONE})).unwrap();
+    page.seconds(3);
+    assert!(page.hands().is_empty());
+    crate::nominations::checks::Checks::tick(app);
+    Page::soon("release without the former neighbour", || page.progress()["cards"].is_null());
+    assert_eq!(page.progress()["error"], Value::Null);
+    assert!(page.hands().is_empty());
+    assert!(!app.on_demand.wishes.as_saved().contains(LONE));
 }

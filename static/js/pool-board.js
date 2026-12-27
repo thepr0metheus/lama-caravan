@@ -433,9 +433,9 @@ export class PoolBoard {
   }
 
   // Clients and subscriptions are added on the main board (the owner, 2026-10-12): Routing's columns of clients and of models
-  // have no "＋" of their own; it connects what is there. The built-in clients stand first, in their kinds' order
-  // (ConsumerCards.of), with no seat: they stand first whatever the order, and a grip would offer to carry one where it cannot
-  // stay. Since 1.3.675 they are clients as any other — no line under them, the same card.
+  // have no "＋" of their own; it connects what is there. The built-in client, Open WebUI, stands first (ConsumerCards.of),
+  // with no seat: it stands first whatever the order, and a grip would offer to carry it where it cannot stay. Since 1.3.675
+  // it is a client as any other — no line under it, the same card.
   clientsHtml() {
     // The head says the name the cloud providers see, and opens its field at the top of the column. The name is in the clients' file, as the whole policy is.
     const policy = this.top?.proxyPolicy, said = (drawn) => this.unread.whenKnown("clients", drawn);
@@ -467,7 +467,7 @@ export class PoolBoard {
     }).join("");
     return `<article class="pb-card pb-client${builtin ? " builtin" : ""}${paused ? " paused" : ""}" data-pb-client="${id}" data-pb-node="client:${id}" data-t="pb-client" data-t-id="${id}" data-t-state="${builtin ? "builtin" : deny.length ? "closed" : "open"}"${builtin ? ` data-builtin="${escapeHtml(EntryClients.kind(c))}"` : ""}>
       ${builtin ? "" : PoolParts.gripHtml()}<span class="pb-client-name" title="${name}">${name}</span>
-      ${builtin ? `<span class="pb-chip pb-builtin" data-t="pb-client-builtin" title="${escapeHtml(ConsumerCards.words(c).title)}">${escapeHtml(t("consumerBuiltinChip"))}</span>` : ""}
+      ${builtin ? `<span class="pb-chip pb-builtin" data-t="pb-client-builtin" title="${escapeHtml(t("consumerBuiltinTitle"))}">${escapeHtml(t("consumerBuiltinChip"))}</span>` : ""}
       <span class="pb-key" title="${escapeHtml(t("consumerKeyTitle"))}">${CaravanIcon.html("key")} …${escapeHtml(String(c.keyTail || ""))}</span>
       <span class="pb-dot out anchor" data-pb-anchor aria-hidden="true"></span>
       <span class="pb-client-sub"><span class="pb-client-count" data-t="pb-client-count" data-t-state="${sees}">${escapeHtml(ConsumerCards.seesText(c, this.top?.entryModels))}</span>${badge}</span>

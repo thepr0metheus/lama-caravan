@@ -25,6 +25,26 @@ use rules::on_demand::Room;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+impl GroupRules<'_, '_> {
+    /// Until the next launch the machine still serves the previous name.
+    fn output_of(&self, host: &str, record: &Value, cell: &str, slot: &Value) -> String {
+        let name = MachineOutputs::reported_name(record, cell).map(str::to_owned).unwrap_or_else(|| self.name(cell, slot));
+        MachineOutputs::output_id(host, &name)
+    }
+
+    /// While the card belongs to another group, the source group still owns the run until the machine reports its stop.
+    fn transfer_running(&self, group: &OnDemandGroup, slot: &Value, card: Option<u32>, node: Option<&Value>) -> Option<bool> {
+        let card = card?;
+        slot.get(TransferPlan::REVISION).filter(|v| v.is_string())?;
+        self.other_groups(group).any(|other| other.cards().contains(&card)).then(|| node.is_some_and(AssemblyRuns::up))
+    }
+
+    /// What the group can use for the build's next start, on the version its engine ID names now.
+    pub(super) fn measurement(&self, fields: &AssemblyFields, slot: &Value) -> Value {
+        RunMeasure::for_target(self.app, self.kept.doc(), slot, RunMeasure::of(fields, slot))
+    }
+}
+
 /// One assembly of a group, as the document says it now.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CellView {
@@ -39,6 +59,8 @@ pub struct CellView {
     /// Whether its machine's last report names its start on its way, not running yet (`AssemblyRuns::up`), or it was asked past the switch
     /// and no report names it yet (`StartsByHand`).
     pub coming: bool,
+    /// The engine is restarting this build. Its card stays reserved even between its stop and its start.
+    pub restarting: bool,
     /// Whether that report says its run still loads its model (#751): its memory is not all taken yet, whatever the card says is free. No
     /// longer than a start may take (`OnDemandSwitch::START_LIMIT`), and never of a scout that does not say it.
     pub loading: bool,
@@ -145,22 +167,18 @@ impl CellView {
         let starts = !running && node.is_some_and(AssemblyRuns::up);
         let other_run = OtherRun::of(slot, node);
         let own = node.filter(|_| other_run.is_none());
-        let last_run = RunMeasure::of(fields, slot);
+        let last_run = rules.measurement(fields, slot);
         let mover = rules.mover(cell, slot, said.machine, &last_run);
         let found = node.filter(|_| running).and_then(|node| GroupRules::found_on(said.record, node));
         let card = Self::current_card(slot, &mover, found.as_deref());
-        let transfer_running = card
-            .filter(|card| {
-                slot.get(TransferPlan::REVISION).is_some_and(Value::is_string)
-                    && rules.other_groups(group).any(|other| other.cards().contains(card))
-            })
-            .map(|_| node.is_some_and(AssemblyRuns::up));
+        let transfer_running = rules.transfer_running(group, slot, card, node);
         Some(Self {
             cell: cell.to_owned(),
-            output: MachineOutputs::output_id(&group.host, &rules.name(cell, slot)),
+            output: rules.output_of(&group.host, said.record, cell, slot),
             up,
             ready: ready && own.is_some(),
             coming: asked || starts,
+            restarting: false,
             loading,
             loaded,
             on_its_way: (starts || loading) && own.is_some(),
@@ -198,7 +216,7 @@ impl CellView {
 
     /// Whether its machine's word has it on its way onto its card: its start, or its run that still loads.
     pub(super) fn arriving(&self) -> bool {
-        self.coming || self.loading
+        self.restarting || self.coming || self.loading
     }
 
     /// Whether it comes onto another card than `card` already, started past the switch: nobody leaves `card` for it, and it is not started there.
@@ -275,9 +293,16 @@ pub struct GroupView {
     pub held_by: Vec<CardHolder>,
     /// The machine's cards, as that report said them (issue #317).
     pub rooms: Vec<CardRoom>,
+    /// Cards whose absence the machine has confirmed.
+    pub(super) gone: BTreeSet<u32>,
 }
 
 impl GroupView {
+    /// Without a known single card for every restart, neither card is safe to give away.
+    pub(super) fn restart_cards(&self) -> Option<BTreeSet<u32>> {
+        self.cells.iter().filter(|cell| cell.restarting).map(|cell| cell.card.filter(|_| cell.mover.pair.is_none())).collect()
+    }
+
     /// Whether a check must leave the machine alone because its last report is stale.
     pub(crate) fn silent(&self) -> bool {
         self.silence.is_some()
@@ -325,7 +350,18 @@ impl GroupView {
         // absent-ok: a machine of no record has no card an assembly's settings could name.
         let machine = rules.kept.machine(&group.host).unwrap_or_default();
         let said = MachineSaid { record: &record, nodes: AssemblyRuns::nodes(&record), machine: &machine };
-        let cells = group.cells.iter().filter_map(|cell| CellView::of(rules, fields, &group, cell, &said)).collect();
+        let restarting = crate::fleet::engine_moves::EngineMoves::restarting(rules.kept.doc(), &group.id);
+        let rooms = CardRoom::of_record(&record);
+        let gone = super::absence::CardGaps::confirmed(&record, rules.now());
+        let cells = group
+            .cells
+            .iter()
+            .filter_map(|cell| {
+                let mut view = CellView::of(rules, fields, &group, cell, &said)?;
+                view.restarting = restarting.contains(cell);
+                Some(view)
+            })
+            .collect();
         let reported_at = record.get("lastSeen").and_then(Value::as_f64);
         let silence = Silence::of_host(rules.app, rules.kept.doc(), &group.host, rules.now());
         let (cards_read_at, said_at) = (CardsRead::of(&record), CardsRead::said_at(&record));
@@ -333,64 +369,6 @@ impl GroupView {
         let gb = |key: &str| ram.and_then(|ram| ram.get(key)).and_then(Coerce::float);
         let free_ram_mib = gb("totalGb").zip(gb("usedGb")).map(|(total, used)| (total - used).max(0.0) * 1024.0);
         let held_by = rules.holders(&group);
-        let rooms = CardRoom::of_record(&record);
-        Self { group, cells, reported_at, silence, cards_read_at, said_at, free_ram_mib, held_by, rooms }
-    }
-}
-
-/// The evidence used both for transfer admission and for the panel. Only a complete report establishes absence.
-pub(super) enum ReportedRun {
-    Unknown,
-    Stopped,
-    Starting,
-    /// Physical GPUs identified by the machine, if it could enumerate processes.
-    Running(Option<Vec<u32>>),
-}
-
-impl ReportedRun {
-    pub(super) fn of(record: &Value, cell: &str) -> Self {
-        let Some(reported) = record.get("llamaNodes").and_then(Value::as_array) else { return Self::Unknown };
-        let nodes = AssemblyRuns::nodes(record);
-        // With no cells the scout's first_view is an anonymous idle row, copied into the empty list by HostReport.
-        if nodes.len() != reported.len() {
-            if let [only] = reported.as_slice()
-                && nodes.is_empty()
-                && only["phase"] == "idle"
-                && only["running"] == false
-                && only["id"].is_null()
-                && only["port"].is_null()
-                && only["pid"].is_null()
-                && only.get("pids").is_none_or(|pids| pids.as_array().is_some_and(Vec::is_empty))
-            {
-                return Self::Stopped;
-            }
-            return Self::Unknown;
-        }
-        let mut mine = nodes.into_iter().filter(|(id, _)| id == cell);
-        let Some((_, node)) = mine.next() else { return Self::Stopped };
-        if mine.next().is_some() {
-            return Self::Unknown;
-        }
-        let found = GroupRules::found_on(record, node);
-        match (node.get("running").and_then(Value::as_bool), node.get("phase").and_then(Value::as_str)) {
-            // The scout reports an empty phase for a stopped CellProcess.
-            (Some(false), Some("" | "idle" | "stopped" | "error")) if found.is_none() => Self::Stopped,
-            (Some(true), Some("running")) => Self::Running(found),
-            (Some(false), _) if AssemblyRuns::up(node) => Self::Starting,
-            _ => Self::Unknown,
-        }
-    }
-
-    /// A pair is ordered by its primary device, not by the order of the machine's process list.
-    pub(super) fn card(&self, cell: &CellView) -> Option<u32> {
-        match self {
-            Self::Running(None) => cell.card,
-            Self::Running(Some(seen)) => match cell.mover.pair {
-                Some([primary, _]) => seen.contains(&primary).then_some(primary),
-                None if seen.len() == 1 => seen.first().copied(),
-                None => None,
-            },
-            _ => None,
-        }
+        Self { group, cells, reported_at, silence, cards_read_at, said_at, free_ram_mib, held_by, rooms, gone }
     }
 }

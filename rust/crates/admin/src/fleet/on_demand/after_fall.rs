@@ -5,12 +5,14 @@
 //! machine owes it no start more: a request brings it back in its turn, as any.
 
 use super::OnDemandGroups;
+use super::admission::GroupRules;
 use super::beside::MachineStarts;
 use super::by_hand::StartByHand;
 use super::demand::{Demand, ProxyDemand};
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
 use super::view::GroupView;
 use crate::app::App;
+use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::reports::FleetReads;
 use crate::store::topology::Topology;
 use plumbing::log::Log;
@@ -23,9 +25,10 @@ impl<'app> OnDemandGroups<'app> {
     pub fn lets_back(&self, host: &str, cell: &str) -> Result<Option<StartByHand<'app>>, AppError> {
         let app: &'app App = self.app;
         let mine = |view: &GroupView| view.group.on && view.group.host == host && view.cell(cell).is_some();
-        let Some(id) = GroupView::all(app).iter().find(|view| mine(view)).map(|view| view.group.id.clone()) else {
+        let Some(group) = GroupView::all(app).into_iter().find(mine).map(|view| view.group) else {
             return Ok(None);
         };
+        let id = group.id.clone();
         // The report of before the fall names it up, and not who came since. Asked with no lock held: the machine may take two seconds.
         if !Self::awaits(&app.on_demand.swap_of(&id), cell) {
             FleetReads::of(app).pull_after(host, "a fall");
@@ -43,9 +46,13 @@ impl<'app> OnDemandGroups<'app> {
             let words = format!(
                 "the on-demand group {id} has no place for {cell} now: it does not start again by itself, and a request starts it in its turn"
             );
-            return Err(
-                AppError::with_status(words, 409).said("onDemandStartAfterFall", [("cell", cell.to_string()), ("group", id)])
-            );
+            let name = app.admin.read(|doc| {
+                let rules = GroupRules::of(app, doc);
+                rules.kept.slot(cell).map(|slot| rules.name(cell, slot))
+            });
+            let cards = OnDemandGroup::words_of(group.cards());
+            let params = [("cell", name.unwrap_or_else(|| cell.to_string())), ("group", cards)];
+            return Err(AppError::with_status(words, 409).said("onDemandStartAfterFall", params));
         };
         let record = app.admin.change(|doc| Topology::of(doc).hosts().get(host).cloned());
         // absent-ok: a machine of no record named no run.

@@ -9,7 +9,7 @@ use super::view::{CellView, GroupView};
 use crate::domain::assembly::AssemblyFields;
 use crate::fleet::ram_plan::peak::PeakWarning;
 use crate::fleet::server_cells::PeakKeep;
-use rules::on_demand::{ShareFacts, SharedRoom};
+use rules::on_demand::{Room, ShareFacts, SharedRoom};
 use serde_json::Value;
 
 /// The most an assembly was seen to hold of a card, MiB; none where nobody saw it.
@@ -37,10 +37,16 @@ impl AtWork {
 }
 
 impl CellView {
+    /// Other passes need a card to themselves (#778). For sharing only, treat their card demand as unknown. RAM is still shared.
+    pub(super) fn sharing_need(&self) -> Room {
+        let need = self.start_need();
+        Room { card: need.card.filter(|_| self.next_by().is_none()), ..need }
+    }
+
     /// One that waits, as the card's rule weighs it: by what its start needs, and what it takes at work. Its own requests change nothing in the rule: who is
     /// next is decided before it.
     pub(super) fn waiting(&self) -> ShareFacts {
-        let need = self.start_need();
+        let need = self.sharing_need();
         ShareFacts {
             cell: self.cell.clone(),
             running: 0,

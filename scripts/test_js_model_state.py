@@ -314,6 +314,27 @@ PINS = [
      '''[["GPU 0 + 1", "47,0 ГиБ"], ["GPU 1", "0,1 ГиБ"], ["", "размер не измеряли"]]''',
      "Модель на двух картах подписана «GPU 0 + 1», модель без карты подписи не имеет"),
 
+    ("former_version", "",
+     '''await (async () => {
+        const { ModelPanel } = await j("model-panel.js");
+        const text = (run) => {
+          const room = world(member("stopped", { lastRun: { ...RUN, ...run } })).room("a");
+          const panel = Object.assign(Object.create(ModelPanel.prototype), { room, cards: [] });
+          return [room.words, room.title, room.load, panel.share];
+        };
+        const bad = [];
+        try {
+          for (const lang of ["ru", "en", "de", "es", "zh", "ar"]) {
+            await I.setLang(lang);
+            if (!text({ formerVersion: "b10" }).every((word) => word.includes("b10") && !word.includes("{"))) bad.push(lang);
+          }
+        } finally { await I.setLang("ru"); }
+        return [bad, text({ formerVersion: "b10" }), text({ state: "stale" })];
+     })()''',
+     json.dumps([[], ["30,9 ГиБ на b10", "Замер прошлого запуска на прежней версии движка, b10", "≈25\u00a0с на b10", "30,9 ГиБ на b10"],
+                 ["30,9 ГиБ до изменений", "Замер прошлого запуска. С тех пор настройки поменяли", "≈25\u00a0с до изменений", "30,9 ГиБ до изменений"]], ensure_ascii=False),
+     "Маршрутизация различает замер другой версии и замер прежних настроек на шести языках"),
+
     ("load_time", "",
      '''[{}, { lastRun: { ...RUN, state: "stale" } }, { lastRun: { state: "unmeasured" } }].map((over) => world(member("stopped", over)).room("a").load)''',
      '''["≈25\u00a0с", "≈25\u00a0с до изменений", ""]''', "Время загрузки: замер, замер до изменений, пусто — не измеряли"),

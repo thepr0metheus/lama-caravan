@@ -76,6 +76,8 @@ impl OnDemandGroups<'_> {
         })?;
         if switched {
             self.app.on_demand.reset_failures(id, self.app.now_whole());
+            drop(_membership);
+            super::switch::OnDemandSwitch::of(self.app).publish();
         }
         let how = if holds { format!("{cell} stopped on {host} for it") } else { format!("{cell} held none of its cards") };
         Log::line(&format!("[on-demand] group {id} switched on: {how}"));

@@ -33,6 +33,7 @@ pub use switch::{OnDemandMemory, OnDemandSwitch};
 pub(crate) use view::GroupView;
 pub(crate) use wishes::Wishes;
 
+pub(in crate::fleet) mod absence;
 mod admission;
 mod after_fall;
 mod at_work;
@@ -43,6 +44,7 @@ mod cards;
 mod clearing;
 mod course;
 pub(crate) mod demand;
+mod departure;
 mod evict;
 mod failures;
 pub(crate) mod hands;
@@ -64,6 +66,7 @@ mod pending;
 mod place;
 mod placement;
 mod plan;
+mod reported_run;
 mod shelf;
 pub mod silence;
 mod starting;
@@ -222,8 +225,10 @@ impl<'app> OnDemandGroups<'app> {
         let fields = AssemblyFields::read(&self.app.runners)?;
         let swaps = self.app.on_demand.swaps().clone();
         let demand = demand::ProxyDemand::of(self.app).read();
+        let missing = verdicts::MissingFiles::of(self.app, &group.host);
         let shown = self.app.admin.read(|doc| {
-            let rules = GroupRules::of(self.app, doc);
+            let mut rules = GroupRules::of(self.app, doc);
+            rules.missing = missing;
             let groups = rules.kept.groups();
             let neighbours = groups
                 .iter()

@@ -74,6 +74,18 @@ impl MachineModels {
 pub struct MachineOutputs;
 
 impl MachineOutputs {
+    /// A saved name can already be for the next launch. The scout knows which output is serving this copy now.
+    pub(super) fn reported_name<'a>(record: &'a Value, cell: &str) -> Option<&'a str> {
+        let models = record.get("entryModels")?.as_array()?;
+        models.iter().find_map(|model| {
+            let mut copies = model.get("copies")?.as_array()?.iter();
+            if !copies.any(|copy| copy.get("id").and_then(Value::as_str) == Some(cell)) {
+                return None;
+            }
+            model.get("id")?.as_str().filter(|name| !name.is_empty())
+        })
+    }
+
     /// The output's id.
     pub fn output_id(host_id: &str, model: &str) -> String {
         let hex = Sha1::of(format!("{host_id}\n{model}").as_bytes());

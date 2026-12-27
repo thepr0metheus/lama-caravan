@@ -277,3 +277,22 @@ fn an_assembly_deleted_on_another_machine_is_let_go_by_its_group_s() {
 
 #[path = "waits/tests.rs"]
 mod waits;
+
+#[test]
+fn a_removal_holds_only_the_assembly_while_its_files_are_released() {
+    let (_folder, app) = controller("release-turn");
+    let scout = SlowScout::of(&app, "hotel");
+    let id = id_of(&made(&app, json!([1]), &[LLAMA]));
+    scout.slow(Some("let-go"));
+    std::thread::scope(|scope| {
+        let left = scope.spawn(|| desk(&app).remove(&json!({"groupId": id, "cellId": LLAMA})));
+        let asked = scout.came(&format!("let-go {LLAMA}"), 1, LONG);
+        let turns = &app.on_demand.turns;
+        let during = (turns.busy(&id), turns.busy(LLAMA));
+        scout.slow(None);
+        left.join().unwrap().unwrap();
+        assert!(asked);
+        assert_eq!(during, (false, true));
+        assert!(!turns.busy(LLAMA));
+    });
+}

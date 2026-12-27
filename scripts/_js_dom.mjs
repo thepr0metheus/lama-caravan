@@ -175,10 +175,11 @@ export class El extends Placed {
   /** Another of its kind with its attributes, on no page and with nothing in it: the copy the code asks for. */
   cloneNode() { return new El(this.tag, this.attrs, this.doc); }
   appendChild(node) { return this.insertBefore(node, null); }
-  /** Markup put at the end of what the element holds: the one place the code asks for. */
+  /** Markup put at the end of what the element holds, or beside the element: the places the code asks for. */
   insertAdjacentHTML(place, markup) {
-    if (place !== "beforeend") throw new Error(`the page of the snapshots puts markup at the end of an element, not ${place}`);
-    for (const one of [...parse(markup, this.doc)]) this.appendChild(one);
+    const [into, before] = { beforebegin: [this.parent, this], beforeend: [this, null], afterend: [this.parent, this.nextSibling] }[place] || [];
+    if (!into) throw new Error(`the page of the snapshots puts markup at the end of an element or beside it, not ${place}`);
+    for (const one of [...parse(markup, this.doc)]) into.insertBefore(one, before);
   }
   insertBefore(node, before) {
     node.remove();
@@ -214,8 +215,9 @@ export class El extends Placed {
   }
   /** What the code itself says of an element: heard by the page as a person's own. */
   dispatchEvent({ type }) { this.doc.fire(type, { target: this }); return true; }
-  /** A window over the page hears its own events by itself (`Page.fire`). */
-  addEventListener(type, heard) { (this.heard ??= new Map()).set(type, [...(this.heard.get(type) || []), heard]); }
+  /** A window over the page hears its own events by itself (`Page.fire`). `more`: before the others that hear the same element, as a browser tells them. */
+  addEventListener(type, heard, more = false) { const into = more ? "before" : "heard"; (this[into] ??= new Map()).set(type, [...(this[into].get(type) || []), heard]); }
+  removeEventListener(type, heard, more = false) { const from = this[more ? "before" : "heard"]; from?.set(type, (from.get(type) || []).filter((one) => one !== heard)); }
   /** A window over the page gives the keyboard back, when it closes, to what had it at the opening — as the browser does. */
   showModal() { this.open = true; this.left = this.doc.activeElement; }
   close() {
@@ -270,7 +272,7 @@ export class Page {
   fire(type, event = {}) { return this.told(type, event).answers; }
   told(type, event) {
     const { target } = event, way = [], answers = [], page = target instanceof El && !target.isConnected ? new Map() : this.listeners;
-    for (let one = target; one instanceof El; one = one.parent) way.push([...(one[`on${type}`] ? [one[`on${type}`]] : []), ...(one.heard?.get(type) || [])]);
+    for (let one = target; one instanceof El; one = one.parent) way.push([...(one.before?.get(type) || []), ...(one[`on${type}`] ? [one[`on${type}`]] : []), ...(one.heard?.get(type) || [])]);
     let kept = false, over = false;
     const said = { defaultPrevented: false, preventDefault() { said.defaultPrevented = true; }, stopPropagation() { kept = true; }, stopImmediatePropagation() { over = true; }, ...event };
     for (const heard of [page.get(`${type}, before the elements`) || [], ...way, page.get(type) || []]) {

@@ -414,6 +414,8 @@ jobs:
           python3 scripts/test_js_dialogs.py
           # The keyboard of the question window: a key held down, Tab, and where it goes with the answer (#772).
           python3 scripts/test_js_question_keys.py
+          # The window that gives a client's key away and stays: every copy, its words, the keyboard, a press beside it (#786).
+          python3 scripts/test_js_copy_out.py
           python3 scripts/test_confirm_typed_css.py
           # A dialog taller than the screen keeps its buttons: only its long list scrolls (issue #257).
           python3 scripts/test_confirm_dialog_fit_css.py
@@ -562,6 +564,8 @@ jobs:
           python3 scripts/test_js_nomination_check.py
           # The blind judges of a nomination: what the page says of them and what it offers to press (#779).
           python3 scripts/test_js_nomination_judges.py
+          # The judges' mean in the rows of a nomination: its words, its rounding and whom «and N more» counts (#779).
+          python3 scripts/test_js_nomination_means.py
           python3 scripts/test_board_cards_fit_css.py
           # The 24h cloud-error block is compact and unfolds on click: yellow while live, green once recovered (issue #9).
           python3 scripts/test_cloud_errors_css.py

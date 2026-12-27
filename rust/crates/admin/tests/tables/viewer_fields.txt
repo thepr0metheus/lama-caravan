@@ -18,9 +18,11 @@
 #/api/machine-runs/since
 #/api/machine-runs/speaks
 #/api/nominations/answers
+#/api/nominations/changes
 #/api/nominations/check
 #/api/nominations/judging
 #/api/nominations/models
+#/api/nominations/scores
 #/api/nominations/sources
 #/api/nominations/unidentified
 #/api/on-demand/groups/groups
@@ -119,6 +121,10 @@
 #cells/cellId
 #cells/gone
 #cells/run
+#changes/count
+#changes/participant
+#changes/people
+#changes/tasks
 #check/answersReady
 #check/done
 #check/due
@@ -177,6 +183,15 @@
 #runs/kept
 #runs/name
 #runs/to
+#scores/asked
+#scores/mean
+#scores/participant
+#scores/scores
+#scores/seconds
+#scores/solved
+#scores/stale
+#scores/state
+#scores/waiting
 #step/at
 #step/of
 #unidentified/again
@@ -1301,8 +1316,6 @@ oauth.clientId
 oauth.revokeUrl
 oauth.tokenUrl
 oauthConfig.tokenUrl
-offer.id
-offer.name
 omniscience.at
 omniscience.error
 omniscience.numbers

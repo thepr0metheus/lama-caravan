@@ -377,16 +377,59 @@ connect it: in Open WebUI, Admin Panel → Settings → Connections → OpenAI A
 and the key "Give a key" on its card shows once; voice and document search take the same address and
 key. It cannot be deleted and the entry stays on while it is there.
 
-**opencode is there too** (since 1.3.673; the owner, 2026-10-27: "let it work the same way"): a second
-built-in client, made the same way and standing after Open WebUI. It sees what every client sees — the
-pools first, a pool whose rows go on to the next model when one is out among them. opencode does not read
-the entry's model list: its models are written in its own config. Its card
-gives the key once — in opencode: `/connect` → Other → `caravan` → the key — and "Copy opencode.json":
-the provider `caravan` at the entry's address with every model the caravan knows that chats (a stopped one
-answers 503 "is not running now"), each pool named with the models it tries in turn; put it in
-`~/.config/opencode/opencode.json` and restart opencode, and copy it again when a new model appears. A
-client made for opencode before is moved in from its card (`{"port": …, "kind": "opencode"}`): it keeps its
-key and what is blocked for it.
+**OpenCode reads the models by itself** (#786), from its version 2.6.0 on. Its client is a client as any other:
+
+1. On the main board press ＋ and name the client. The window shows its key once and stays open while you copy.
+2. Press "Copy the OpenCode config" and put the text into `~/.config/opencode/opencode.json` on the client's machine:
+
+   ```json
+   {
+     "$schema": "https://opencode.ai/config.json",
+     "providers": {
+       "caravan": {
+         "name": "Caravan",
+         "package": "@opencode/ai/providers/openai-compatible",
+         "settings": { "baseURL": "https://caravan-api.example.org/v1" },
+         "discovery": { "format": "openrouter", "path": "/v1/models?show=accepted" },
+         "models": { "coder-auto": {} }
+       }
+     }
+   }
+   ```
+
+   `models` has the names of this client's pools and nothing under a name: the rest comes from the caravan's list. A pool known to do
+   other work than a chat, search or speech, is not named.
+
+   A file that is there already stays the person's: add or replace `caravan` inside its `providers` and leave the rest as it is. With no
+   `providers` in it, add the whole `providers` of this text.
+3. Press "Copy the key". In OpenCode type `/connect`, choose Caravan and paste the key: the file does not hold it. Choose a pool in the
+   list that opens then: until a model is chosen OpenCode stands on a free cloud model of its own, whatever the file names.
+
+OpenCode asks the entry for the list when it starts and every 10 minutes after. It is what `GET /v1/models` gives this client: the pools,
+then the models that run, without what is blocked for it. A model that starts, stops or is blocked comes and goes by itself, and the file
+stays as it is. What to know of it:
+
+- The pools' names hold OpenCode on the pool chosen in it while the caravan does not answer or the key is wrong: it says what is wrong,
+  and once the caravan is back it goes on by itself. With no name of the caravan's in the file OpenCode has nothing to stand on then: it
+  begins a new talk with a free cloud model of its own, the question goes to opencode.ai, and only the model's name under the box of the
+  question says so. A single model is not named, since models come and go, and one that stops leaves the list: to hold OpenCode on it,
+  write its name beside the pools', in the same way.
+- A name in the file stays in OpenCode's list whatever becomes of the pool. Of a pool renamed, deleted or blocked for the client the former
+  name stands there until the text in the file is replaced, and the caravan answers a question to it with a refusal that says why.
+- The address in the config ends in `/v1`: the entry gives its list there alone. The button writes it in when the entry's address was
+  saved without a path; do the same in a text of your own. `path` counts from the host's root: an address with a path before `/v1` has
+  that path in it too.
+- `?show=accepted` is why a picture and a thinking level reach a pool: the plain list says what a model promises, this one what the entry
+  hands on to it. OpenCode takes the plain list's silence for a "no".
+- A pool stands by its name alone; what it tries in turn is in Routing.
+- What answers in words but is no chat stands in OpenCode's list too: speech recognition, translation, a voice chat. OpenCode does not
+  tell them from a chat; a question to one is refused with the words to pick another model.
+- `opencode run --standalone` answers for a pool the file names. For a model it does not name it says "Model unavailable" (OpenCode
+  2.6.7): it asks for the model before it has read the list. Without `--standalone` such a model answers too.
+
+An OpenCode connected before #786 works on as it is: its key, and its file with the list of models written in it. To have it read the
+list by itself, change the caravan's part of that file and nothing else: take `caravan` out of `provider`, where that text had it, and put
+the `caravan` of the text above, with your entry's address, into `providers`. The other settings of the file stay, and so does the key.
 
 A pool is listed by its name; two pools cannot share a name (the board refuses it). A
 request without `stream` gets one JSON answer, with `stream: true` a stream of chunks,

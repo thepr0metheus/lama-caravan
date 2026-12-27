@@ -12,6 +12,7 @@
 
 use super::OnDemandGroups;
 use super::admission::{Gone, Here, Kept};
+use super::departure::Departure;
 use super::hands::ScoutHands;
 use super::pending::{Pending, Stands};
 use crate::app::App;
@@ -83,10 +84,14 @@ impl OnDemandGroups<'_> {
         let cell = ServerCells::asked_id(body)?;
         let waiting = Coerce::truthy(body.get("waiting"));
         // The group's turn too: until the stop ends, the switch starts nobody on the card this one still holds.
-        let turn = self.app.on_demand.turns.take(&[cell.clone(), id.clone()]);
+        let mut turn = self.app.on_demand.turns.take(&[cell.clone(), id.clone()]);
         let (group, leaving) = self.leave(&id, &cell, waiting)?;
         Log::line(&leaving.line(&cell, &id));
         let stopped = leaving.act(self.app, &cell);
+        if leaving == Leaving::Draining {
+            super::switch::OnDemandSwitch::of(self.app).publish();
+        }
+        turn.give_back(&id);
         let mut answer = self.answer(&group)?;
         Coerce::put(&mut answer, "stopped", stopped);
         // The shelf of the group's machine stops holding the copies of an assembly that left the group, and deletes nothing: its files stay
@@ -100,7 +105,8 @@ impl OnDemandGroups<'_> {
     /// without it, and what that does to its machine. Only one that waits, or was refused, where `waiting` says so.
     fn leave(&self, id: &str, cell: &str, waiting: bool) -> Result<(OnDemandGroup, Leaving), AppError> {
         let _membership = self.accept_leaving(id, Some(cell))?;
-        let left = self.app.admin.saving(|doc| {
+        let run = Departure::before_removal(self.app, id, cell);
+        let mut left = self.app.admin.saving(|doc| {
             let kept = Kept::of(&*doc);
             let mut group = kept.group(id)?;
             if !group.cells.iter().any(|other| other == cell) {
@@ -125,6 +131,12 @@ impl OnDemandGroups<'_> {
             Ok((group, leaving))
         })?;
         self.app.on_demand.left(id, cell);
+        if matches!(left.1, Leaving::Stops { .. })
+            && let Some(run) = run
+        {
+            run.wait(self.app, id, cell);
+            left.1 = Leaving::Draining;
+        }
         Ok(left)
     }
 
@@ -184,6 +196,8 @@ impl OnDemandGroups<'_> {
 pub(super) enum Leaving {
     /// It stops on `host`, the group's machine as its slot named it.
     Stops { host: String },
+    /// The switch owns this stop until the last answer ends.
+    Draining,
     /// No stop is sent anywhere: it is gone from the group's machine, as said.
     Kept(Gone),
     /// It was no assembly of the group yet, and waits to be one no more: nothing of it ran for the group.
@@ -205,6 +219,7 @@ impl Leaving {
     pub(super) fn line(&self, cell: &str, group: &str) -> String {
         match self {
             Self::Stops { host } => format!("[on-demand] {cell} taken out of the group {group}: it stops on {host}"),
+            Self::Draining => format!("[on-demand] {cell} taken out of {group}: stopping after its last answer"),
             Self::Kept(gone) => format!("[on-demand] {cell} taken out of the group {group}: {}", Self::why(cell, gone)),
             Self::Waited => format!("[on-demand] {cell} waits to join the group {group} no more: cancelled"),
             Self::Read => format!("[on-demand] {cell} did not join the group {group}: its refusal was read"),
@@ -216,6 +231,7 @@ impl Leaving {
     pub(super) fn act(&self, app: &App, cell: &str) -> Value {
         let host = match self {
             Self::Stops { host } => host,
+            Self::Draining => return json!({"sent":false,"why":format!("{cell} will stop after its last answer")}),
             Self::Kept(gone) => return json!({"sent": false, "why": Self::why(cell, gone)}),
             Self::Waited | Self::Read => {
                 return json!({"sent": false, "why": format!("{cell} was no assembly of the group: nothing was stopped")});

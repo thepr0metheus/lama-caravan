@@ -37,6 +37,7 @@ fn listed(app: &App, id: &str, cell: &str) -> (Value, Value, Value) {
 #[test]
 fn where_a_machine_has_no_folder_the_list_refuses_in_the_words_of_the_add() {
     let (_folder, app) = controller("list-folder");
+    available_model(&app, LLAMA);
     let id = made(&app, json!([1]), &[PINNED])["id"].as_str().unwrap().to_string();
     let add = |cell: &str| desk(&app).add(&json!({"groupId": id, "cellId": cell}));
     let chosen = app.admin.read(|doc| doc["topology"]["hosts"]["hotel"]["modelCache"].clone());
@@ -92,4 +93,50 @@ fn the_settings_of_a_groups_assembly_are_saved_where_no_folder_is_chosen() {
         assert!(saved.is_ok(), "{saved:?}");
         assert_eq!(app.admin.change(|doc| Topology::of(doc).slot(LLAMA))["config"]["CTX_SIZE"], json!(window));
     }
+}
+
+#[test]
+fn a_missing_file_is_named_only_after_a_complete_library_reading() {
+    use crate::models::stores::StoreRegistry;
+    let (_folder, app) = controller("missing-library-file");
+    let group = made(&app, json!([1]), &[PINNED])["id"].as_str().unwrap().to_string();
+    app.admin.saving(|doc| {
+        doc.insert("modelStores".into(), json!([{"id":"library","path":"/unread","role":"library"}]));
+    });
+    assert_eq!(listed(&app, &group, LLAMA).0, true, "unknown is not missing");
+    app.admin.saving(|doc| {
+        doc.remove("modelStores");
+    });
+    let root = app.models_dir();
+    std::fs::create_dir_all(&root).unwrap();
+    let registry = StoreRegistry::of(&app);
+    registry.statuses(true);
+    assert!(registry.all_were_read());
+    let (may, _, key) = listed(&app, &group, LLAMA);
+    assert_eq!((may, key), (json!(false), json!("modelFileNotInLibrary")));
+    available_model(&app, LLAMA);
+    assert_eq!(listed(&app, &group, LLAMA).0, true);
+}
+
+#[test]
+fn gap_p15_a_file_of_another_library_is_not_missing() {
+    use crate::models::store_probe::MARKER_NAME;
+    use crate::models::stores::StoreRegistry;
+    let (folder, app) = controller("gap-other-library");
+    let group = made(&app, json!([1]), &[PINNED])["id"].as_str().unwrap().to_string();
+    std::fs::create_dir_all(app.models_dir()).unwrap();
+    let file = app.admin.read(|doc| crate::fleet::machine_cells::SlotModel::path(&app, &doc["topology"]["serverSlots"][LLAMA]));
+    let other = folder.path.join("second-library");
+    std::fs::create_dir_all(other.join(&file).parent().unwrap()).unwrap();
+    std::fs::write(other.join(&file), b"model").unwrap();
+    std::fs::write(other.join(MARKER_NAME), json!({"id": "lib-two", "name": "second"}).to_string()).unwrap();
+    app.admin.saving(|doc| {
+        doc.insert("modelStores".into(), json!([{"id": "lib-two", "name": "second", "path": other, "role": "library"}]));
+    });
+    let registry = StoreRegistry::of(&app);
+    registry.statuses(true);
+    assert!(registry.all_were_read(), "{:?}", registry.statuses(false));
+    assert!(registry.listed().contains_key(&file), "{:?}", registry.listed());
+    let (may, error, key) = listed(&app, &group, LLAMA);
+    assert_eq!((may, key), (json!(true), Value::Null), "{error}");
 }

@@ -1,6 +1,7 @@
 // Styled in-app replacements for window.confirm()/window.prompt(): Promise
 // wrappers over the shared #confirmOverlay dialog. Native dialogs block the
 // renderer and look foreign — nothing in the app should call them directly.
+import { CopyOut } from "./copy-out.js";
 import { ui } from "./state.js";
 import { t } from "./i18n.js";
 import { QuestionKeys } from "./question-keys.js";
@@ -26,6 +27,8 @@ let _must = null;
 // The gate of a prompt (PromptGate) or null for a prompt with none and for any other dialog: reset by every dialog that opens, read by the
 // box's typing, by Enter and by the settle itself — as _must is — so a click, a key or a call of `ui.pendingConfirm` cannot get past it.
 let _gate = null;
+// What a "copies" dialog gives away (CopyOut) or null for any other dialog: reset by every dialog that opens, read by the settle itself — as _gate is.
+let _copies = null;
 
 // The keyboard of the window, while it is open and after it.
 const KEYS = new QuestionKeys(() => document).bind();
@@ -120,6 +123,8 @@ function openDialog(message, opts, mode) {
     _choice = null;
     _checks = null;
     _fields = null;
+    _copies?.close();
+    _copies = mode === "copies" ? new CopyOut(opts) : null;
     _must = mode === "confirm-typed" ? String(opts.must ?? "") : null;
     // A prompt asks for text; a "confirm-choice" offers choices instead.
     const asks = mode === "prompt";
@@ -374,6 +379,13 @@ export function appConfirmFields(message, opts = {}) {
   return openDialog(message, opts, "confirm-fields");
 }
 
+// Words to take away, shown once: a client's key, and the setting of its program (#786). Each of opts.copies — [{label, text, said}], the main button's first — copies
+// its text by opts.copy and leaves the dialog, which says `said` then; opts.note is a line under the buttons. Only the cancel button and Escape close it, not a press
+// beside it: what it shows is shown nowhere again. Resolves when it is closed.
+export function appCopies(message, opts) {
+  return openDialog(message, { ...opts, danger: false, confirmLabel: opts.copies[0].label }, "copies");
+}
+
 // Resolve the pending dialog (ok=true → confirmed / input submitted). Returns
 // whether one was pending — closeConfirmModal calls this first so Cancel/
 // Escape/overlay-click resolve the promise instead of leaving it hanging.
@@ -389,6 +401,8 @@ export function settleAppConfirm(ok) {
     if (_gate.holds(typed)) return true;
     if (_gate.asks(typed)) { askGate(typed); return true; }
   }
+  // The main button of a "copies" dialog copies, as its other ones do, and the dialog stays.
+  if (ok && _copies && _resolve) { _copies.take(0); return true; }
   const resolve = _resolve;
   _resolve = null;
   const value = _mode === "prompt" ? (ok ? $("confirmInput").value : null)
@@ -400,6 +414,8 @@ export function settleAppConfirm(ok) {
   _must = null;
   _fields = null;
   _gate = null;
+  _copies?.close();
+  _copies = null;
   syncGate();
   $("confirmOverlay").hidden = true;
   $("confirmInput").hidden = true;

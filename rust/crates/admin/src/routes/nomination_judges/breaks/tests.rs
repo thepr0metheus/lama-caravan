@@ -233,7 +233,7 @@ fn a_round_of_a_lost_book_waits_for_a_copy_of_it() {
     for text in &texts {
         assert_eq!(Judge::of(&s, text).answers().0, 401);
     }
-    let finish = s.owner("judges/finish", json!({"nomination": "review"}));
+    let finish = s.finish(1);
     assert_eq!((&finish.1["key"], &s.revoke(0).1["key"]), (&json!("judgesSeat"), &json!("judgesSeat")));
     assert_eq!((&own(&s).1["key"], &names(&s).1["key"]), (&json!("judgesSeat"), &json!("judgesClosed")));
     judged_anew(&s);
@@ -246,7 +246,7 @@ fn a_round_of_a_lost_book_waits_for_a_copy_of_it() {
     for (at, text) in texts.iter().enumerate().skip(1) {
         assert_eq!(Judge::of(&s, text).judge(at).0, 200);
     }
-    assert_eq!((own(&s).0, s.owner("judges/finish", json!({"nomination": "review"})).0), (200, 200));
+    assert_eq!((own(&s).0, s.finish(3).0), (200, 200));
     assert_eq!((names(&s).0, s.mark("amber")["said"].as_array().unwrap().len()), (200, 3));
 }
 
@@ -487,7 +487,7 @@ fn a_round_whose_answers_were_not_written_does_not_stay() {
 fn a_score_that_crosses_the_end_of_the_round_is_not_taken() {
     let ends: [(&str, End); 3] = [
         ("the keys are taken back", |s| assert_eq!(s.revoke(1).0, 200)),
-        ("the owner goes on without it", |s| assert_eq!(s.owner("judges/finish", json!({"nomination": "review"})).0, 200)),
+        ("the owner goes on without it", |s| assert_eq!(s.finish(1).0, 200)),
         ("the password is forgotten", |s| {
             let lock = s.page(&s.admin)["answers"]["lock"].clone();
             assert_eq!(s.owner("answers/forget", json!({"lock": lock})).0, 200);

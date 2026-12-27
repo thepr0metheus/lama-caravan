@@ -24,11 +24,12 @@ export class NominationJudges {
   opened(id) { return Boolean(this.of(id).opened) && this.round(id)?.kind !== "again"; }
 
   /* ---- the words ---- */
-  /** A score or a mean: whole as it is, any other to one figure after the comma. */
-  static points(n) {
-    const count = Counting.of(lang);
-    return Number.isInteger(n) ? count.figure(n) : count.tenth(n);
-  }
+  /** A mean as it is read, to one figure after the comma. The controller rounds the means of the rows by the same rule (`JudgesMean`), and one table holds the two:
+   *  contract/judges_mean.json. A half goes up, one put together of thirds too, which is a hair under it. */
+  static shown(mean) { return Math.round(mean * 10 + 1e-9) / 10; }
+
+  /** The same in the page's figures: whole where nothing stands after the comma, as a score is. */
+  static points(n) { return Counting.of(lang).figure(NominationJudges.shown(n)); }
 
   /** The name of a judge: an agent's, or an account's, which the reader finds as «myself» when it is the reader's own. */
   name(judge) {
@@ -49,6 +50,12 @@ export class NominationJudges {
 
   /** How many judges of `id` are done, of those at work. */
   done(id) { return this.round(id)?.done ?? 0; }
+
+  /** The judges of `id` who are still at work: «Finish without the rest» leaves them out. A viewer is told how many judges there are and not who they are. */
+  late(id) {
+    const { judges } = this.round(id) ?? {};
+    return Array.isArray(judges) ? judges.filter(judge => !judge.done && !judge.out) : [];
+  }
 
   /** One phrase for a row that is shut, none where no answer waits. */
   line(id) {

@@ -66,7 +66,9 @@ impl OnDemandSwitch<'_> {
         let deciding = now >= swap.pause_until && !swap.starting() && !beside.any();
         let given =
             |card: &u32| swap.weighs(view, *card) && !view.cells.iter().any(|cell| cell.card == Some(*card) && cell.arriving());
-        waits && deciding && anew(swap.settled_at) && !(heard && view.group.cards().iter().all(given))
+        let another =
+            !heard && !swap.idle_refused.is_empty() && view.cells.iter().any(|cell| swap.idle_candidate(view, demand, cell, now));
+        (waits || another) && deciding && anew(swap.settled_at) && !(heard && view.group.cards().iter().all(given))
     }
 
     /// Asks the machines of `hosts` for their word, each no sooner than `RETRY_EVERY` after the last time.

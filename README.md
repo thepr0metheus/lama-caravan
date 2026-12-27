@@ -511,13 +511,14 @@ window — 32768, a number of its launcher's line — beside the window its mode
 
 ## Screenshots
 
-These were taken on 2026-12-07 on [the stand](docs/stand.md): the machine (`sierra-pc`), its two cards, the
-entry's address and the clients are made up, the models are GGUF headers with no weights behind them, and the
-running assemblies are a stand-in that computes nothing — a stand's, not a real fleet's. The disk figures are
-those of the computer the stand ran on, and the `/hf` picture shows what Hugging Face answered that day.
+These were taken on [the stand](docs/stand.md), the main board and Routing on 2026-12-27, the machine page and
+`/hf` on 2026-12-07: the machine (`sierra-pc`), its two cards, the entry's address and the clients are made up,
+the models are GGUF headers with no weights behind them, and the running assemblies are a stand-in that
+computes nothing — a stand's, not a real fleet's. The disk figures are those of the computer the stand ran on,
+and the `/hf` picture shows what Hugging Face answered that day.
 
-The main board, in three columns — the entry's address and its clients on the left (Open WebUI and
-opencode are built in, any other client gets a key of its own), each with its recent requests as marks;
+The main board, in three columns — the entry's address and its clients on the left (Open WebUI is
+built in, any other client gets a key of its own), each with its recent requests as marks;
 the Routing card in the middle, with how many clients and how many pools there are; on the right the
 machines, each card with what runs on it and its history, and the cloud providers:
 
@@ -1064,10 +1065,12 @@ once no request passes through it, ten minutes at the most.
   and the pools); one model in two places is two models, the place in brackets.
   It is not deleted, and its card says how to connect Open WebUI until it first
   calls.
-- opencode built in too (1.3.673), after Open WebUI. opencode reads no model list
-  from the entry, so its card gives the key once (`/connect` → Other → `caravan`)
-  and copies a ready `opencode.json`: every pool, named with the models it tries
-  in turn, then every model the caravan knows that chats.
+- OpenCode (2.6.0 or newer) reads the models by itself (#786): the window that
+  shows a client's key once copies a short config for it too — the entry's
+  address, the word to read the list there and the names of the client's pools,
+  which keep OpenCode on the pool you chose while the caravan is silent, but no
+  key — and the key is typed into OpenCode (`/connect` → Caravan)
+  ([docs/operations.md](docs/operations.md)).
 - Pools of rows: a pool is a list of rows, each a subscription's model or a
   machine's assembly (two ChatGPT subscriptions, then a local assembly). The proxy
   takes the first row that fits and moves on at a limit — the model's own two
@@ -1272,14 +1275,16 @@ The full endpoint reference (the admin surface and the proxy surface) lives in
 - `GET /api/on-demand/groups` — the on-demand groups: assemblies of one machine put together to share its cards, the slice and
   the wait of each group, and what each assembly's last start took — the seconds to its first healthy answer, the memory of each
   card and of the machine, as its scout measured it. Each assembly also names the `output` it serves: the id Routing's board keys
-  the model's card, queue and cable by, so the queue can say why its requests wait. A group is switched on or off (issue #333),
+  the model's card, queue and cable by, so the queue can say why its requests wait. When loading takes longer than the last start,
+  the strip shows how long the model has been loading above the last start's duration. A group is switched on or off (issue #333),
   and is made off (issue #460): on, it takes its cards with no request waiting and no assembly outside it starts on them; it is
   switched on only while no assembly outside it holds its cards, and `heldBy` names the one that does — the caravan never stops it,
   the operator does: `POST /api/on-demand/group/switch` with `stopCellId` stops that one and switches the group on in one request
   (issue #459), and a stop the scout confirmed brings its machine's state to the controller at once; off, it gives its cards up
   and its assemblies stop. One that comes onto the cards of a group switched on past the rule (a scout that did not hear the
   controller, or is older than the rule) takes no requests, and where its machine finds it on the group's cards alone the
-controller stops it itself (issue #355, `heldBy[].stopping`). An assembly taken out of a group stops. A
+controller stops it itself (issue #355, `heldBy[].stopping`). An assembly taken out of a group leaves the list at once.
+  It finishes its answers before it stops. A
   group holds one card, and a machine has a group on each card it gives one (issue #454): the card holds as
   many of the group's assemblies as its memory takes (issue #470), and an assembly the group moves goes on
   it by its last run's memory — the machine's memory, one for every card and every group of the machine,

@@ -70,7 +70,8 @@ export class ModelRoom {
   get source() {
     if (this.mib === null) return "none";
     if (this.now?.every((spot) => spot.measured)) return "now";
-    return this.run.state === "stale" ? "stale" : "last";
+    if (this.run.state === "stale") return "stale";
+    return this.run.formerVersion ? "former" : "last";
   }
 
   /** «30,9»: the figure alone, for words that say the unit after the card's own memory. */
@@ -82,20 +83,27 @@ export class ModelRoom {
   /** «30,9 ГиБ», or that nobody measured it. */
   get size() { return this.mib === null ? t("pbSizeNever") : t("trainGib", { n: this.figure }); }
 
+  /** Give both the memory and the start time the origin of their measurement. */
+  describe(size, source = this.source) {
+    if (source === "stale") return t("pbSizeStale", { size });
+    if (source === "former") return t("pbSizeFormer", { size, version: this.run.formerVersion });
+    return size;
+  }
+
   /** The figure at the right of the model's row: the memory, and what is to be known of it or of the model. */
   get words() {
     const { look, parked } = this.state, tail = ModelRoom.TAILS[look];
     if (this.source === "none") return tail ? `${this.size} · ${t(tail)}` : this.size;
     if (tail) return `${this.size} · ${t(tail)}`;
-    if (this.source === "stale") return t("pbSizeStale", { size: this.size });
+    if (this.source === "stale" || this.source === "former") return this.describe(this.size);
     return parked && this.load ? `${this.size} · ${this.load}` : this.size;
   }
 
-  static TITLES = { now: "pbSizeNowTitle", last: "pbSizeLastTitle", stale: "pbSizeStaleTitle" };
+  static TITLES = { now: "pbSizeNowTitle", last: "pbSizeLastTitle", former: "pbSizeFormerTitle", stale: "pbSizeStaleTitle" };
 
   get title() {
     const { source } = this;
-    if (source !== "none") return t(ModelRoom.TITLES[source]);
+    if (source !== "none") return t(ModelRoom.TITLES[source], { version: this.run.formerVersion });
     return t(this.state.serves ? "pbSizeUnsaidTitle" : "pbSizeNeverTitle");
   }
 
@@ -107,6 +115,6 @@ export class ModelRoom {
     const { took } = this;
     if (!took) return "";
     const time = OnDemandWaits.approx(took.seconds);
-    return took.stale ? t("pbSizeStale", { size: time }) : time;
+    return this.describe(time, took.stale ? "stale" : took.formerVersion ? "former" : "last");
   }
 }

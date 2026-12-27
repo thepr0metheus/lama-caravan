@@ -158,18 +158,6 @@ impl Restart {
         build.up && build.began_on(engine, &self.to.version) && heard.zip(put_back).is_some_and(|(heard, back)| heard < back)
     }
 
-    /// A saved name can already be for the next launch. The scout knows which output is serving this copy now.
-    fn reported_name<'a>(doc: &'a Document, build: &BuildOn) -> Option<&'a str> {
-        let models = Topology::hosts_in(doc)?.get(&build.host)?.get("entryModels")?.as_array()?;
-        models.iter().find_map(|model| {
-            let mut copies = model.get("copies")?.as_array()?.iter();
-            if !copies.any(|copy| copy.get("id").and_then(Value::as_str) == Some(build.cell)) {
-                return None;
-            }
-            model.get("id")?.as_str().filter(|name| !name.is_empty())
-        })
-    }
-
     pub(super) fn place(doc: &Document, build: &BuildOn) -> Value {
         json!({"group":OnDemandGroups::restart_place(doc,build.cell),"card":build.slot.get(OnDemandGroups::PLACED)})
     }
@@ -233,6 +221,16 @@ impl Kept {
 }
 
 impl EngineMoves<'_> {
+    /// Builds whose restarts keep a place in the group, from the same document as the group's view.
+    pub(crate) fn restarting(doc: &Document, group: &str) -> Vec<String> {
+        Self::records_in(doc)
+            .into_iter()
+            .map(|(_, job)| job)
+            .filter(|job| job.reserves() && job.group() == Some(group))
+            .map(|job| job.cell)
+            .collect()
+    }
+
     fn holding(&self, cell: &str) -> Option<Restart> {
         self.jobs().into_iter().map(|(_, job)| job).find(|job| job.cell == cell && job.holds())
     }
@@ -266,7 +264,8 @@ impl EngineMoves<'_> {
     }
 
     fn model_name(&self, doc: &Document, build: &BuildOn) -> String {
-        Restart::reported_name(doc, build)
+        Topology::hosts_in(doc)
+            .and_then(|hosts| MachineOutputs::reported_name(hosts.get(&build.host)?, build.cell))
             .map(str::to_string)
             .unwrap_or_else(|| ModelName::of(build.slot.get("config"), &SlotModel::path(self.app, build.slot), build.cell))
     }

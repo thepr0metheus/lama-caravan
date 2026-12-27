@@ -231,10 +231,10 @@ its own, `judge-…`, 256 random bits, and nothing but that key lets a judge in 
 - **It goes out** with the judge's last score, after 24 hours by the caravan's clock, when the owner takes the keys back, and with the fifth model it names that
   is refused. A restart does not prolong the day. A dead key, an unknown one and somebody else's get the same 401.
 - **A judge reads its own answers only**, under numbers dealt by the system's chance. The names of the models are cut out of them. It is told neither how long
-  an answer took nor on which engine, and it is not told that some answers were spoiled on purpose.
+  an answer took nor on which engine, and it is not told that some answers were spoiled on purpose, nor what was done to them.
 - **Until the last judge is done nobody reads a score, a reason or whose a number is**, on the page or in the file: all three are shut with the lock of the
   answers. In the open stand who the judges are, on which models, and how many answers each has scored. A viewer is told how many of them are done. An agent is
-  told nothing.
+  told nothing. After that it reads which answers passed and no mean. Its rows go by the solved and then by the time: an order by the mean would tell it the mean.
 - **The texts of a round are closed whatever the mark** until its names are open, with the password too. A round of one more judge closes none: its names
   stay open.
 - **A reason is somebody else's text**, and it may retell an answer. The page shows it to the owner alone, as plain text.

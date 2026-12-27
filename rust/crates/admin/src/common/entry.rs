@@ -68,7 +68,7 @@ impl EntryDoor {
     }
 }
 
-/// The clients the caravan makes itself.
+/// The clients the caravan makes itself: Open WebUI's alone since #786.
 pub struct BuiltinClient;
 
 impl BuiltinClient {
@@ -76,20 +76,22 @@ impl BuiltinClient {
     pub const FIELD: &'static str = "builtin";
     /// Open WebUI.
     pub const OPEN_WEBUI: &'static str = "open-webui";
-    /// opencode.
+    /// The mark OpenCode's clients were given until #786. It means nothing now, and no new client gets it; a record that has it keeps it: a controller
+    /// of before, put back on the same data, knows its clients by it and would otherwise make one more.
     pub const OPENCODE: &'static str = "opencode";
-    /// Every kind: its name, whether it holds a config of its own, whether it may have more than one client.
-    pub const KINDS: [(&'static str, &'static str, bool, bool); 2] =
-        [(Self::OPEN_WEBUI, "Open WebUI", false, false), (Self::OPENCODE, "opencode", true, true)];
+    /// Every kind, with the name its client is made with.
+    pub const KINDS: [(&'static str, &'static str); 1] = [(Self::OPEN_WEBUI, "Open WebUI")];
 
-    fn clean(raw: Option<&Value>) -> Option<&str> {
-        raw.and_then(Value::as_str).filter(|said| Self::KINDS.iter().any(|(kind, ..)| kind == said))
+    /// Whether the caravan makes clients of this kind itself.
+    pub fn is_kind(said: &str) -> bool {
+        Self::KINDS.iter().any(|(kind, _)| *kind == said)
     }
 
-    /// The field as both normalizers keep it.
+    /// The field as both normalizers keep it, the former mark too.
     pub fn fields(route: &Value) -> Map<String, Value> {
         let mut out = Map::new();
-        if let Some(said) = Self::clean(route.get(Self::FIELD)) {
+        let said = route.get(Self::FIELD).and_then(Value::as_str);
+        if let Some(said) = said.filter(|said| Self::is_kind(said) || *said == Self::OPENCODE) {
             out.insert(Self::FIELD.to_string(), json!(said));
         }
         out
@@ -101,22 +103,12 @@ impl BuiltinClient {
             return "";
         }
         // absent-ok: a route of no built-in kind has none.
-        Self::clean(route.get(Self::FIELD)).unwrap_or_default()
+        route.get(Self::FIELD).and_then(Value::as_str).filter(|said| Self::is_kind(said)).unwrap_or_default()
     }
 
     /// The name a kind is made with.
     pub fn name(kind: &str) -> &'static str {
-        Self::KINDS.iter().find(|(said, ..)| *said == kind).map_or("", |row| row.1)
-    }
-
-    /// Whether a kind holds a config the board writes out.
-    pub fn has_config(kind: &str) -> bool {
-        Self::KINDS.iter().any(|row| row.0 == kind && row.2)
-    }
-
-    /// Whether a kind may have more than one client.
-    pub fn many(kind: &str) -> bool {
-        Self::KINDS.iter().any(|row| row.0 == kind && row.3)
+        Self::KINDS.iter().find(|(said, _)| *said == kind).map_or("", |row| row.1)
     }
 
     /// The built-in client of `kind` among `routes`.
@@ -126,7 +118,7 @@ impl BuiltinClient {
 
     /// A write of the routes refused when it would take a kind's last client.
     pub fn audit(before: &[Value], after: &[Value]) -> Result<(), AppError> {
-        for (kind, name, ..) in Self::KINDS {
+        for (kind, name) in Self::KINDS {
             if Self::find(after, kind).is_none() && Self::find(before, kind).is_some() {
                 return Err(AppError::with_status(
                     format!("{name} is built into the caravan and its last client stays: it cannot be deleted"),
@@ -226,6 +218,17 @@ mod tests {
         assert_eq!(BuiltinClient::kind(&json!({"builtin": "open-webui"})), "");
         assert_eq!(BuiltinClient::audit(std::slice::from_ref(&client), &[]).unwrap_err().status, 409);
         assert!(BuiltinClient::audit(std::slice::from_ref(&client), std::slice::from_ref(&client)).is_ok());
+    }
+
+    /// A record the caravan of 2.2.87 or before made for opencode (#786).
+    #[test]
+    fn the_former_mark_is_kept_and_means_nothing() {
+        let client = json!({"kind": "consumer", "builtin": "opencode"});
+        assert_eq!(BuiltinClient::kind(&client), "", "a client as any other");
+        assert!(BuiltinClient::audit(std::slice::from_ref(&client), &[]).is_ok(), "the last one too can be deleted");
+        let kept = json!({"deny": [], "builtin": "opencode"});
+        assert_eq!(Value::Object(ClientFields::of(&client)), kept, "a controller of before, put back, knows its client by it");
+        assert_eq!(BuiltinClient::fields(&json!({"kind": "consumer", "builtin": "hermes"})).len(), 0, "any other word goes");
     }
 
     #[test]

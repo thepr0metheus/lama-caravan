@@ -135,7 +135,9 @@ impl GroupRules<'_, '_> {
             if cards.as_ref().is_some_and(Vec::is_empty) {
                 continue;
             }
-            let name = slot.map_or_else(|| cell.clone(), |slot| self.name(&cell, slot));
+            let name = MachineOutputs::reported_name(record, &cell)
+                .map(str::to_owned)
+                .unwrap_or_else(|| slot.map_or_else(|| cell.clone(), |slot| self.name(&cell, slot)));
             let output = MachineOutputs::output_id(&group.host, &name);
             let barred = Self::barred(group, &cell, &name, cards.as_deref());
             holders.push(CardHolder { cell, name, cards, output, barred, stopping });
@@ -238,7 +240,18 @@ impl GroupRules<'_, '_> {
         }
         let asked = boards.first().copied();
         // A fallen one its machine starts again is in no lane: the card is its by the group's «yes» (#755).
-        let booked = swap.booked(cell).or_else(|| self.app.on_demand.by_hand.given(&group.host, cell));
+        // The engine owns the saved placement until its restart ends. A stopped report can clear
+        // the live lane, and after a controller restart there may be no lane to consult at all.
+        let restart = || {
+            let reserved = crate::fleet::engine_moves::EngineMoves::restarting(self.kept.doc(), &group.id);
+            if !reserved.iter().any(|id| id == cell) {
+                return None;
+            }
+            let saved = self.placed_slot(cell, self.kept.standing(group, cell).ok()?.slot);
+            let cards = self.placed(&saved).on(&machine)?;
+            cards.first().copied().filter(|_| cards == boards)
+        };
+        let booked = swap.booked(cell).or_else(|| self.app.on_demand.by_hand.given(&group.host, cell)).or_else(restart);
         if booked.is_none() || booked != asked || boards.iter().any(|n| !group.cards().contains(n)) {
             return refused("must wait for its group's card reservation", "onDemandStartUnbooked");
         }

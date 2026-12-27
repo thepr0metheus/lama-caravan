@@ -7,6 +7,7 @@ use super::machine_models::MachineModels;
 use super::machine_rows::MachineRows;
 use super::machine_runs::MachineRuns;
 use super::model_cache::ModelCacheFacts;
+use super::on_demand::absence::CardGaps;
 use super::remote_cells::RemoteCells;
 use super::scout::ScoutCall;
 use super::scout_follow::ScoutFollow;
@@ -138,6 +139,13 @@ impl<'app> FleetReads<'app> {
         })
     }
 
+    fn measurement_fields(&self, id: &str) -> Option<AssemblyFields<'_>> {
+        // The table is the program's own text: one that does not read is its defect, said with every report it costs a measurement.
+        AssemblyFields::read(&self.app.runners)
+            .inspect_err(|error| Log::line(&format!("[runs] {id}: no run measured: {}", error.message)))
+            .ok()
+    }
+
     /// Stores what a scout says about its machine; `None` for a machine this controller does not hold when `only_known`. In memory: the
     /// file takes the report with the writer's next pass only when it changed what the machine is — a machine first heard of, a cell
     /// that started, a setting — and never for its figures alone (`HostFigures`), which the next report brings again within seconds. A run
@@ -146,7 +154,8 @@ impl<'app> FleetReads<'app> {
     /// its model file, and what lifts it, in the memory of the loads (`LoadFailures`, issue #155) — read against the library's rows as last
     /// listed and the version each engine runs as on the machine (#383).
     pub fn record(&self, payload: &Value, only_known: bool) -> Result<Option<Value>, AppError> {
-        let now = self.app.now_whole();
+        let received = self.app.now();
+        let now = received.trunc() as i64;
         let mut report = HostReport::of(payload, now)?;
         let id = Coerce::text(report.get("id"));
         let (known, late) = self.prepare(&id, &mut report, now);
@@ -157,10 +166,7 @@ impl<'app> FleetReads<'app> {
         let loads = LoadFailures::new(&self.app.runners, rows.as_deref().map(Vec::as_slice), now);
         // Before the document takes the report, and not under its lock: the record of runs has one of its own.
         let followed = MachineRuns::of(self.app, now).follow(&id, &report)?;
-        // The table is the program's own text: one that does not read is its defect, said with every report it costs a measurement.
-        let fields = AssemblyFields::read(&self.app.runners)
-            .inspect_err(|error| Log::line(&format!("[runs] {id}: no run measured: {}", error.message)))
-            .ok();
+        let fields = self.measurement_fields(&id);
         let held = self.app.admin.change(|doc| {
             // The pull may have landed while the journal was being written. Check again before replacing the board.
             if let Some(newer) = Topology::of(doc).hosts().get(&id).filter(|old| Self::late(old, &report, now)) {
@@ -181,7 +187,9 @@ impl<'app> FleetReads<'app> {
             VariantRun::follow(&mut topology, &id, (&previous, &mut report), now);
             let (before, own) = (VariantRun::apart(&previous), VariantRun::apart(&report));
             self.app.on_demand.heard(&id, &report, now);
-            topology.hosts().insert(id.clone(), report.clone());
+            let stored = CardGaps::record(doc, &id, &report, payload, received);
+            let mut topology = Topology::of(doc);
+            topology.hosts().insert(id.clone(), stored);
             MachineSettings::remember(&mut topology, &id, &report);
             AssemblyRuns::follow(&mut topology, &id, (&before, &own), (now, self.app.paths.host_report_ttl), &followed.ended);
             // What each run goes on (#760), kept before whatever is kept of a run reads it.

@@ -235,7 +235,6 @@ fn a_mark_somebody_else_wrote_is_put_right() {
     crate::topology::RouterOutputs::follow(&stand.app);
     assert_eq!(written(), json!("off"), "a save of the board wrote it");
     stand.switch(true).unwrap();
-    switch.publish();
     assert_eq!(written(), json!("held"));
 }
 
@@ -830,4 +829,220 @@ fn a_failed_start_says_until_when_its_requests_are_refused() {
             "{name}: nor does a program hear a time: {mark}"
         );
     }
+}
+
+#[test]
+fn a_failed_swap_names_the_resident_that_left() {
+    let stand = Stand::next_after_on("failed-swap");
+    stand.answers_of_a_start(Readiness::Failed(FELL.into()));
+    stand.seconds(2, &WAITS);
+    let last = stand.swap().history.back().unwrap().clone();
+    assert_eq!(last["to"], NEXT);
+    assert_eq!(last["from"], ON, "{last}");
+}
+
+#[test]
+fn stopping_in_the_second_a_run_opened_tells_its_waiting_requests() {
+    let stand = Stand::next_starts("stop-at-ready");
+    stand.answers_of_a_start(Readiness::Ready(None));
+    stand.seconds(1, &WAITS);
+    assert_eq!(stand.mark(NEXT), rules::OnDemandState::Open);
+    let state = stand.said(&[], 30_000, 0, 40.0);
+    let scout = StandIn::scout("hotel", move |request| {
+        let mut said = if request.contains("/api/state") { state.clone() } else { json!({"ok":true}) };
+        said["controllerUrl"] = json!("http://controller.test");
+        StandIn::answer("200 OK", "Content-Type: application/json\r\n", said.to_string().as_bytes())
+    });
+    let mut report = stand.said(&[Run(NEXT, 71, 5, Some(0))], 20_000, 0, 40.0);
+    report["agentUrl"] = json!(scout.address());
+    FleetReads::of(&stand.app).record(&report, false).unwrap();
+    let stopped = CellOps::of(&stand.app).action(&json!({"cellId":NEXT,"action":"stop"})).unwrap();
+    assert_eq!(stopped["ok"], true);
+    stand.seconds(1, &WAITS);
+    assert!(stand.swap().holds(NEXT).is_none());
+    assert_eq!(stand.why()["stopped"], true);
+    assert!(matches!(stand.mark(NEXT), rules::OnDemandState::Failed(_)));
+}
+
+impl Stand {
+    pub(super) fn names_version(&self, version: &str) {
+        self.app.admin.saving(|doc| {
+            doc.insert(
+                "engineIds".into(),
+                json!({"next":2,"ids":[{"number":"E1","rowId":"r-00000000000000a1","name":null,"engine":"llama-server",
+                    "version":{"kind":"exact","value":version},"place":1}]}),
+            );
+        });
+    }
+
+    fn on_e1(&self, cell: &str) {
+        self.app.admin.saving(|doc| doc["topology"]["serverSlots"][cell]["engineId"] = json!("E1"));
+    }
+
+    pub(super) fn measured_on_b10(name: &str) -> Self {
+        let stand = Stand::new(name);
+        stand.names_version("b10");
+        stand.on_e1(NEXT);
+        stand.measure(NEXT, 8_192, 4_096);
+        stand.report(&[], 10.);
+        stand
+    }
+}
+
+#[test]
+fn former_version_keeps_both_figures_until_a_new_run_and_disappears_on_return() {
+    let stand = Stand::measured_on_b10("same-id-new-version");
+    let run = || cards::said(&stand, &stand.group(), NEXT)["lastRun"].clone();
+    let first = run();
+    assert_eq!(first["state"], "measured");
+    assert!(first.get("formerVersion").is_none());
+    stand.names_version("b11");
+    let old = run();
+    assert_eq!(old["state"], "measured");
+    assert_eq!(old["formerVersion"], "b10");
+    let need = stand.sees(NEXT).start_need();
+    assert_eq!((need.card, need.ram), (Some(8_192.), Some(4_096.)));
+    assert_eq!(old["healthSeconds"], first["healthSeconds"]);
+    stand.names_version("b10");
+    assert_eq!(run(), first);
+    stand.names_version("b11");
+    stand.pass(5);
+    let ready = json!({"at": 1_004, "healthSeconds": 11.0, "vramMiB": [{"card": 0, "mib": 7000}], "ramMiB": 5000});
+    stand.report_nodes(
+        vec![json!({"id": NEXT, "running": true, "phase": "running", "pid": 88, "uptimeSec": 3, "ready": ready})],
+        10.,
+        None,
+    );
+    let fresh = run();
+    assert_eq!(fresh["state"], "measured");
+    assert!(fresh.get("formerVersion").is_none(), "{fresh}");
+    let need = stand.sees(NEXT).start_need();
+    assert_eq!((need.card, need.ram), (Some(7_000.), Some(5_000.)));
+}
+
+#[test]
+fn gap_p20_another_engine_of_the_same_version_names_the_former_version() {
+    let stand = Stand::measured_on_b10("gap-other-engine");
+    assert_eq!(stand.sees(NEXT).last_run["state"], "measured");
+    stand.app.admin.saving(|doc| doc["engineIds"]["ids"][0]["engine"] = json!("whisper"));
+    let run = stand.sees(NEXT).last_run;
+    assert_eq!(run["state"], "measured");
+    assert_eq!(run["formerVersion"], "b10");
+}
+
+#[test]
+fn former_version_is_not_an_estimate_after_a_change_of_settings_model_machine_or_id() {
+    let stand = Stand::measured_on_b10("former-version-stale");
+    stand.names_version("b11");
+    stand.app.admin.read(|doc| {
+        let fields = crate::domain::assembly::AssemblyFields::read(&stand.app.runners).unwrap();
+        let rules = crate::fleet::on_demand::admission::GroupRules::of(&stand.app, doc);
+        let mut slot = doc["topology"]["serverSlots"][NEXT].clone();
+        slot["hostId"] = json!("another-machine");
+        let moved = rules.measurement(&fields, &slot);
+        assert_eq!(moved["state"], "stale");
+        assert!(moved.get("formerVersion").is_none());
+    });
+    for (key, value) in [("CTX_SIZE", "65536"), ("MODEL_FILE", "proton/other.gguf")] {
+        let original = stand.app.admin.read(|doc| doc["topology"]["serverSlots"][NEXT]["config"].clone());
+        stand.app.admin.saving(|doc| doc["topology"]["serverSlots"][NEXT]["config"][key] = json!(value));
+        let run = stand.sees(NEXT).last_run;
+        assert_eq!(run["state"], "stale", "{key}");
+        assert!(run.get("formerVersion").is_none());
+        stand.app.admin.saving(|doc| doc["topology"]["serverSlots"][NEXT]["config"] = original);
+        assert_eq!(stand.sees(NEXT).last_run["state"], "measured");
+    }
+    stand.app.admin.saving(|doc| doc["topology"]["serverSlots"][NEXT]["engineId"] = json!("E2"));
+    let run = stand.sees(NEXT).last_run;
+    assert_eq!(run["state"], "stale");
+    assert!(run.get("formerVersion").is_none());
+    stand.on_e1(NEXT);
+    stand.app.admin.saving(|doc| {
+        doc["topology"]["serverSlots"][NEXT].as_object_mut().unwrap().remove("lastRun");
+    });
+    assert_eq!(stand.sees(NEXT).last_run, json!({"state":"unmeasured"}));
+}
+
+#[test]
+fn former_version_allows_a_different_gpu_when_the_configured_one_is_outside_or_busy() {
+    for outside in [true, false] {
+        let stand = cards::stand(&format!("former-place-{outside}"));
+        stand.names_version("b10");
+        stand.on_e1(cards::SMALL);
+        let desk = OnDemandGroups::of(&stand.app);
+        let gpus = if outside { vec![0] } else { vec![0, 1] };
+        let ids = if outside { vec![cards::SMALL] } else { vec![cards::SMALL, cards::BIG] };
+        let group = desk.create(&json!({"hostId":"hotel","cards":gpus,"cellIds":ids})).unwrap();
+        let id = group["group"]["id"].as_str().unwrap();
+        let ready = json!({"at": 950, "healthSeconds": 30., "vramMiB": [{"card": 1, "mib": 9000}], "ramMiB": 4096});
+        let node = json!({"id": cards::SMALL,"running":true,"phase":"running","pid":81,"uptimeSec":30,"ready":ready});
+        FleetReads::of(&stand.app).record(&cards::payload(vec![node], 10.), false).unwrap();
+        stand.names_version("b11");
+        cards::report(&stand, if outside { &[] } else { &[cards::BIG] }, 10.);
+        desk.switch(&json!({"groupId":id,"on":true})).unwrap();
+        let requests = [(cards::SMALL, Some(999.), 0, None), (cards::BIG, None, 2, None)];
+        stand.seconds(2, &requests[..ids.len()]);
+        assert_eq!(stand.hands.done(), [format!("start {}", cards::SMALL)]);
+        assert_eq!(cards::placed(&stand, cards::SMALL), 0);
+    }
+}
+
+#[test]
+fn former_version_keeps_the_normal_retry_deadline_with_a_resident() {
+    for (name, wait) in [("missing-version", 30), ("two-falls", 600)] {
+        let stand = Stand::measured_on_b10(name);
+        stand.names_version("b11");
+        if wait == 30 {
+            stand.hands.0.starts.lock().unwrap().push_back(Err("version is not installed".into()));
+        }
+        stand.report_with_card(&[], 10., Some(30_000.));
+        stand.seconds(2, &WAITS);
+        if wait == 600 {
+            stand.answers_of_a_start(Readiness::FellAgain(FELL.to_string()));
+            stand.seconds(1, &WAITS);
+            stand.answers_of_a_start(Readiness::NotYet);
+        }
+        let now = stand.app.now();
+        if wait == 600 {
+            let mark = &OnDemandSwitch::of(&stand.app).marks()[&stand.output(NEXT)];
+            assert_eq!(mark["retryAt"], now as i64 + 600);
+        }
+        stand.pass(wait - 1);
+        stand.report_with_card(&[ON], 10., Some(1_000.));
+        let view = GroupView::all(&stand.app).remove(0);
+        let cell = view.cell(NEXT).unwrap();
+        let swap = stand.swap();
+        let until = now + wait as f64;
+        assert_eq!(swap.refusal(&view, cell, until - 1.).unwrap().retry_at, Some(until as i64), "{name}");
+        assert!(swap.refusal(&view, cell, until).is_none());
+        assert!(!swap.failed_alone(cell));
+        stand.report_with_card(&[], 10., Some(30_000.));
+        stand.seconds(2, &WAITS);
+        assert_eq!(stand.times(&format!("start {NEXT}")), 2, "{name}");
+    }
+}
+
+#[test]
+fn former_version_keeps_the_ram_estimate_even_before_the_first_request() {
+    let stand = cards::stand("former-ram");
+    stand.names_version("b10");
+    stand.on_e1(cards::WIDE);
+    let ready = json!({"at": 950, "healthSeconds": 30., "vramMiB": [{"card": 0, "mib": 9000}], "ramMiB": 20_480});
+    let node = json!({"id": cards::WIDE, "running":true, "phase":"running", "pid":81, "uptimeSec":30, "ready":ready});
+    FleetReads::of(&stand.app).record(&cards::payload(vec![node], 10.), false).unwrap();
+    cards::report(&stand, &[cards::BIG], 50.4);
+    cards::group(&stand, 0, &[cards::WIDE]);
+    stand.names_version("b11");
+    stand.seconds(3, &[]);
+    assert!(stand.hands.done().is_empty());
+    // A planned start in the journal does not mean that the controller asked the scout to launch the process.
+    let request = [(cards::WIDE, Some(999.), 0, None)];
+    stand.seconds(3, &request);
+    assert!(stand.hands.done().is_empty());
+    let rules::OnDemandState::Failed(words) = stand.mark(cards::WIDE) else { panic!("missing RAM refusal") };
+    assert!(words.contains("needs 20.0 GiB of RAM") && words.contains("hotel has 11.6 GiB free"), "{words}");
+    stand.pass(31);
+    cards::report(&stand, &[], 10.);
+    stand.seconds(3, &request);
+    assert_eq!(stand.hands.done(), [format!("start {}", cards::WIDE)]);
 }

@@ -279,7 +279,11 @@ impl Checks {
         if !go() {
             return Err("retry");
         }
-        let answer = Question::ask(app, cell, text, expected.is_some(), &go);
+        let wishes = &app.on_demand.wishes;
+        // Removal lets just this answer finish. Validation afterwards still requires a seat in the group.
+        let during = || Self::continuing(app) && matches!(wishes.ready(cell, app.now()), Ok(true) | Err("left"));
+        let ask = || Question::ask(app, cell, text, expected.is_some(), &during);
+        let answer = wishes.question(cell, app.now(), ask).ok_or("retry")?;
         let failed = matches!(answer, Err("model" | "machine"));
         let fell = (failed || matches!(answer, Err("yield"))) && seats.fell(cell, failed)?;
         let reply = Self::settled(app.clock.as_ref(), answer, expected, keep, &go);

@@ -124,6 +124,7 @@ impl OnDemandGroups<'_> {
         self.app.on_demand.joined(id, cell, now);
         if switched {
             self.app.on_demand.reset_failures(id, now);
+            super::switch::OnDemandSwitch::of(self.app).publish();
             Log::line(&format!("[on-demand] {cell} taken into the group {id}, and the group switched on"));
         }
         Ok(group)

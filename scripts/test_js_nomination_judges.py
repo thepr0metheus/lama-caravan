@@ -22,6 +22,7 @@ const { NominationWindow } = await import("../static/js/nomination-window.js");
 const { NominationAnswers } = await import("../static/js/nomination-answers.js");
 const { setLang, errorWords } = await import("../static/js/i18n.js");
 await setLang("en");
+globalThis.__fields = {};
 const reset = () => {};
 const strip = (html) => html.replace(/<[^>]*>/g, " ").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 const presses = (html) => [...html.matchAll(/data-do="([^"]*)"/g)].map((one) => one[1]);
@@ -95,6 +96,16 @@ const later = (state, { loading = false, then = () => {}, check } = {}) => {
 /** The page with a check of the models on it as well (#778), `check` being what the controller says of it. */
 const checking = (check, ...of) => { const made = page(...of); made.data.check = { state: "idle", enabled: false, offers: {}, answersReady: true, number: 1, ...check };
   made.rows = new NominationRows(made); return made; };
+/** The window of «Finish without the rest» or «Revoke the keys». The page reads each of `rounds` in turn, the last one ever after; the caravan answers each request with the next of `said`: it
+ *  takes it at null, and refuses by a key. `times` the red button of the question is pressed. Told are the questions, what was sent, the words of a refusal, under the question or over
+ *  the page where no question stands, and whether one does. */
+const ending = async (action, rounds, said = [], times = 0) => { const made = page({ round: rounds[0] }), asked = [], sent = [], area = { textContent: "", scrollIntoView() {} }; let read = 0;
+  made.load = async () => { read = Math.min(read + 1, rounds.length - 1); if (!rounds[read]) return; made.data.judging.of.tale = { round: rounds[read] }; made.rows = new NominationRows(made); return 1; };
+  const box = { open: false, showModal() { this.open = true; }, close() { this.open = false; }, querySelector: () => area, set innerHTML(html) { asked.push(strip(html)); area.textContent = ""; } };
+  const window = Object.assign(Object.create(NominationWindow.prototype), { page: made, box, post: async (op, body) => { sent.push([op, body.nomination, body.done]);
+    const key = said.shift(); if (key) throw Object.assign(new Error(key), { status: 409, data: { error: key, key } }); } });
+  const toast = globalThis.__fields.toast = { textContent: "", classList: { add() {}, remove() {} } };
+  await window.open(action, "tale"); while (times--) await window.attempt(() => window.press(action, "tale")); return [asked, sent, box.open ? area.textContent : toast.textContent, box.open]; };
 /** What the window says of a refusal: the words, `data` being the answer the refusal came with. */
 const refusal = async (data) => { const made = page({}), area = { scrollIntoView() {} }; made.data.changes = [{ by: { user: "Tester" }, at: 100000 }];
   made.data.nominations.logic = { id: "logic", order: 2 };
@@ -174,6 +185,18 @@ PINS = [
      "[window.title, [...window.body.matchAll(/nm-end\">([^<]*)</g)].map((one) => one[1]), strip(window.body).startsWith('The mean of 2 judges, from 0 to 10. An answer passes with 7 or more. Scores that do not read: Cyd.'), window.body.includes('Because.')]",
      '["Tales: the names are open", ["8.5", "7", "2.5"], true, false]',
      "the names: the best first, the spoiled answers apart, whose scores do not read, a participant the page does not know left out, and no reason before a press"),
+    ("names_order", """const order = (...rows) => { const each = (value) => Object.fromEntries(rows.map((row) => [row[0], value(...row)]));
+        const page = { data: { participants: each(() => ({})), results: each((_, mean, seconds) => ({ t1: { mark: "yes", mean, seconds } })) } };
+        const part = Object.assign(Object.create(NominationVerdicts.prototype), { page, editor: { words: { person: () => "" } }, told: { tasks: { t1: { answers: each(() => ({ said: [] })) } } } });
+        return part.answers("t1").map((row) => row.key.slice(3)); };""",
+     "[order(['slow', 8, 19], ['fast', 8, 8]), order(['tenth', 8.7, 5], ['third', 26 / 3, 2]), order(['untimed', 8, null], ['slow', 8, 19]), order(['waits', undefined, 1], ['zero', 0, 2], ['untimed', 0, null])]",
+     '[["fast", "slow"], ["third", "tenth"], ["slow", "untimed"], ["zero", "untimed", "waits"]]',
+     "the answers stand as the rows over them do: by the mean as it is read, those that read alike by their time, one without a time after them, and one without a mean last"),
+    ("spoiled_names", """const spoiled = [{ text: "one", what: "Two <b>words</b> of another tale" }, { text: "two" }, null].map((answer) => ({ mean: 2, mark: "no", apart: false, answer, said: [line("Ada", 2)] }));
+        const window = names({ tasks: { t1: { answers: { amber: { answer: { text: "one" }, said: [line("Ada", 9)] } }, spoiled } } }, { said: { amber: { t1: [line("Ada", 9)] } } });""",
+     "[...window.body.split('Check of the judges')[1].matchAll(/<\\/span><span>(<b.*?<\\/b>)<\\/span>/g)].map((one) => one[1])",
+     '["<b dir=\\"auto\\">Two &lt;b&gt;words&lt;/b&gt; of another tale</b>", "<b>Spoiled answer 2</b>", "<b>Spoiled answer 3</b>"]',
+     "an answer spoiled on purpose has the name of what was done to it, as the agent said it; one nobody said it of, and one whose text is gone, have a number"),
     ("one_judge", """const marks = { amber: { t1: [line("Ada", 9)] } };
         const window = names({ tasks: { t1: { answers: { amber: { answer: { text: "one" }, said: marks.amber.t1 } }, spoiled: [] } } }, { said: marks });""",
      "[strip(window.body).startsWith('Judge: Ada Ada 5 . An answer passes with 7 or more.'), window.body.includes('Check of the judges')]", "[true, false]",
@@ -253,6 +276,41 @@ PINS = [
         return made.rows.row(made.rows.list.row("all")).match(/nom-passed">([^<]*)</)[1]; };""",
      "[row('none', 'none'), row('wait', 'none'), row('yes', 'wait')]", '["Not tested yet", "waiting for judges", "1 of 1 passed"]',
      "the row of all the categories says that the answers wait, and not that nobody was tested"),
+    ("finish_asks", """const two = round({ judges: [seat("Ada", 6), seat("Ben", 2), { name: "Cyd", scored: 0, done: false }, seat("Tester", 1, { own: true, model: undefined }), seat("Dot", 3, { out: true })] });""",
+     "[await ending('finish', [round()]), (await ending('finish', [two]))[0]]",
+     json.dumps([[["Finish without the rest? × This judge is not done yet, and its scores will be lost. Ben Ben 5 2 scores Finish without the rest Cancel"], [], "", True],
+                 ["Finish without the rest? × These judges are not done yet, and their scores will be lost. Ben Ben 5 2 scores Cyd 0 scores Myself 1 score Finish without the rest Cancel"]]),
+     "the round ends by a question: who is not done, and how many scores of each go with it; one that is out already is not among them"),
+    ("finish_sends", "", "[await ending('finish', [round()], [null], 1), await ending('revoke', [round()], [null], 1)]",
+     json.dumps([[["Finish without the rest? × This judge is not done yet, and its scores will be lost. Ben Ben 5 2 scores Finish without the rest Cancel"], [["judges/finish", "tale", 1]], "", False],
+                 [["Revoke the keys? × 1 judge is done already. Those scores will be lost, and the answers will wait for judges again. Revoke the keys Cancel"], [["judges/revoke", "tale", 1]], "", False]]),
+     "what is sent says how many judges the question spoke of"),
+    ("finish_since", """const three = (ben, cyd) => round({ done: 1 + Number(ben === 6), judges: [seat("Ada", 6), seat("Ben", ben), seat("Cyd", cyd)] });""",
+     "await ending('finish', [three(5, 1), three(5, 1), three(6, 2)], ['judgesSince', null], 1)",
+     json.dumps([["Finish without the rest? × These judges are not done yet, and their scores will be lost. Ben Ben 5 5 scores Cyd Cyd 5 1 score Finish without the rest Cancel",
+                  "Finish without the rest? × This judge is not done yet, and its scores will be lost. Cyd Cyd 5 2 scores Finish without the rest Cancel"], [["judges/finish", "tale", 1]],
+                 "One more judge was done meanwhile. Nothing was changed, and the scores are safe.", True]),
+     "a judge that was done under the open window: nothing is done, and the question stands anew with who is left"),
+    ("finish_since_again", """const three = (ben, cyd) => round({ done: 1 + Number(ben === 6), judges: [seat("Ada", 6), seat("Ben", ben), seat("Cyd", cyd)] });""",
+     "(await ending('finish', [three(5, 1), three(5, 1), three(6, 2)], ['judgesSince', null], 2)).slice(1)", '[[["judges/finish", "tale", 1], ["judges/finish", "tale", 2]], "", false]',
+     "and a second word goes with the new number"),
+    ("finish_over", """const over = round({ state: "ended", done: 2, judges: [seat("Ada", 6), seat("Ben", 6)] }), anew = round({ done: 0, judges: [seat("Dot", 1)] });""",
+     "[await ending('finish', [round(), over], ['judgesSeat']), await ending('finish', [round(), round(), over], ['judgesSeat'], 1), await ending('finish', [round(), round(), anew], ['judgesClosed'], 1)].map(([asked, sent, ...rest]) => [asked.length, sent.length, ...rest])",
+     json.dumps([[0, 1, "No judging is under way here: it is over, or its keys were revoked.", False], [1, 1, "No judging is under way here: it is over, or its keys were revoked.", False], [1, 1, "There is nothing to open yet: no judge is done.", False]]),
+     "nobody is left out of a round that is over by now, and there is nobody to go on with where another window has begun a new one: the page says so and no question stands"),
+    ("unread", "", "[await ending('finish', [round(), null], [null], 0), await ending('revoke', [round(), null], [null], 0), await ending('revoke', [round({ done: 0 }), null], [null], 0)]",
+     json.dumps([[[], [], "", False]] * 3), "where the caravan does not answer the page cannot tell whose scores go: it neither asks nor ends the round"),
+    ("finish_viewer", "", "await ending('finish', [round(), round({ judges: 2 })], ['judgesSeat'])",
+     json.dumps([[], [["judges/finish", "tale", 1]], "No judging is under way here: it is over, or its keys were revoked.", False]),
+     "an account that is a viewer's by now is told a number in the place of the judges: the page leaves the refusal to the caravan and does not break over it"),
+    ("finish_words", "const said = {}; for (const lang of ['ru', 'de', 'es', 'zh', 'ar']) { await setLang(lang); said[lang] = (await ending('finish', [round({ judges: [seat('Ada', 6), seat('Ben', 0), seat('Cyd', 1), seat('Dot', 3), seat('Eve', 5)] })]))[0][0]; } await setLang('en');",
+     "said", json.dumps({
+         "ru": "Закончить без остальных? × Эти судьи ещё не закончили, и их оценки пропадут. Ben Ben 5 0 оценок Cyd Cyd 5 1 оценка Dot Dot 5 3 оценки Eve Eve 5 5 оценок Закончить без остальных Отмена",
+         "de": "Ohne die übrigen abschließen? × Diese Juroren sind noch nicht fertig, und ihre Noten gehen verloren. Ben Ben 5 0 Noten Cyd Cyd 5 1 Note Dot Dot 5 3 Noten Eve Eve 5 5 Noten Ohne die übrigen abschließen Abbrechen",
+         "es": "¿Terminar sin los demás? × Estos jueces aún no han terminado y sus notas se perderán. Ben Ben 5 0 notas Cyd Cyd 5 1 nota Dot Dot 5 3 notas Eve Eve 5 5 notas Terminar sin los demás Cancelar",
+         "zh": "不等其余评审，直接结束？ × 这些评审尚未完成，他们的分数会丢失。 Ben Ben 5 0 个分数 Cyd Cyd 5 1 个分数 Dot Dot 5 3 个分数 Eve Eve 5 5 个分数 不等其余评审，直接结束 取消",
+         "ar": "الإنهاء دون الباقين؟ × لم ينتهِ هؤلاء المحكّمون بعد، وستضيع درجاتهم. Ben Ben 5 0 درجة Cyd Cyd 5 درجة واحدة Dot Dot 5 3 درجات Eve Eve 5 5 درجات الإنهاء دون الباقين إلغاء"}, ensure_ascii=False),
+     "the question in every language, with the forms of its numbers"),
     ("whose_change", "", "[await refusal({ error: 'old', key: 'nominationStale' }), await refusal({ error: 'old' }), await refusal({ error: 'no', key: 'judgesSeat' })]",
      json.dumps(["Tester · 1/2/1970 just changed the categories. Review your edit and retry."] * 2 + ["No judging is under way here: it is over, or its keys were revoked."]),
      "an old revision names who changed the page, and a refusal of the judges says its own words"),

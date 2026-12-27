@@ -57,6 +57,7 @@ export class OnDemandTalk {
     busy: (talk) => [talk.stands, talk.lastFailure, ...talk.residents, talk.start],
     stuck: (talk, sent) => [t("onDemandTalkStuck"), ...talk.residents, t(sent ? "onDemandTalkCancelOrStop" : "onDemandTalkStopAnother"), talk.start],
     held: (talk) => talk.held,
+    unreported: ({ cell }) => [OnDemandTalk.MISSES.unreported(cell.goes)],
     none: (talk) => [talk.unfit],
     failed: (talk) => [talk.lastFailure || t("onDemandTalkFailed", { why: t("onDemandTalkWhyUnsaid") }), talk.barred, talk.again],
     unsaid: (talk) => [talk.lastFailure],

@@ -48,8 +48,14 @@ impl Line<'_> {
             return silence.json();
         }
         if view.group.on
+            && let Some(words) = view.lost(cell)
+        {
+            return json!({"reason":"failed", "error":words});
+        }
+        if view.group.on
             && !serving
             && !swap.reported_ready(view, cell)
+            && !swap.lanes.values().any(|lane| lane.adopted() && lane.moving().contains(&cell.cell.as_str()))
             && let Some(words) = swap.failure_words(cell)
         {
             let mut said = json!({"reason": "failed", "error": words});
@@ -96,6 +102,7 @@ impl Line<'_> {
     fn card_reason(&self, cell: &CellView, took: Option<f64>) -> Value {
         let (view, swap) = (self.view, self.swap);
         let card = match Course::of(view, swap, cell) {
+            Course::Unreported(card) => return json!({"reason":"unreported", "card":card}),
             Course::Refused(words) => return json!({"reason": "failed", "error": words}),
             Course::Free(card) => return json!({"reason": "free", "card": card, "expectSeconds": took}),
             Course::Held => {
@@ -167,7 +174,7 @@ impl Line<'_> {
         let (view, swap) = (self.view, self.swap);
         match cell.mover.choose(&view.rooms, view.group.cards(), &swap.free_for(view, Some(&cell.cell))) {
             Choice::Busy(cards) => cards,
-            Choice::On(_) | Choice::Refused(_) => Vec::new(),
+            Choice::Unreported(_) | Choice::On(_) | Choice::Refused(_) => Vec::new(),
         }
     }
 
@@ -191,7 +198,7 @@ impl Line<'_> {
     /// That, as the list says it: null while the word of its machine or of the proxy is not of now, for nothing is promised by an older
     /// one, and while the card is in a swap already.
     pub(super) fn place_said(&self, cell: &CellView) -> Value {
-        let alone = cell.start_need().card.is_none();
+        let alone = cell.sharing_need().card.is_none();
         if self.swap.barred(self.view, cell) {
             return self.occupied(cell).first().map_or(Value::Null, |card| Place::Failed.json(*card, alone));
         }

@@ -152,7 +152,12 @@ impl<'a> Seats<'a> {
             if !free(self) {
                 return Ok(());
             }
-            let cell = view.cell(id).ok_or("group")?;
+            // A person may have removed or moved this neighbour while the check held the card.
+            let Ok(current) = self.view(id) else { continue };
+            if current.group.id != view.group.id {
+                continue;
+            }
+            let Some(cell) = current.cell(id) else { continue };
             // The machine still lists a resident while stopping it. Ask for it back in that case.
             let moves = self.app.on_demand.swap_of(&view.group.id).moves(id);
             if cell.up && !cell.not_its_own() && !moves {

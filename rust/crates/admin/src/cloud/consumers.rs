@@ -63,9 +63,11 @@ impl<'app> ConsumerDesk<'app> {
         Ok(route)
     }
 
-    /// A new client, closed to nothing.
+    /// A new client, closed to nothing. A page opened before #786, or somebody's script, may still ask for the kind "opencode" and leave
+    /// the name out: it gets a client as any other.
     pub fn create(&self, name: Option<&Value>, kind: &str) -> Result<Value, AppError> {
-        if !kind.is_empty() && !BuiltinClient::KINDS.iter().any(|row| row.0 == kind) {
+        let builtin = if kind == BuiltinClient::OPENCODE { "" } else { kind };
+        if !builtin.is_empty() && !BuiltinClient::is_kind(builtin) {
             return Err(AppError::new(format!("kind must be one of {}", Self::kinds_word())));
         }
         self.config().change_loaded(|payload| {
@@ -76,18 +78,18 @@ impl<'app> ConsumerDesk<'app> {
                 ));
             }
             let mut routes = Self::routes_of(payload);
-            if !kind.is_empty() && !BuiltinClient::many(kind) && BuiltinClient::find(&routes, kind).is_some() {
+            if !builtin.is_empty() && BuiltinClient::find(&routes, builtin).is_some() {
                 return Err(AppError::with_status(
-                    format!("{} is one client: its row on the board is the one to connect", BuiltinClient::name(kind)),
+                    format!("{} is one client: its row on the board is the one to connect", BuiltinClient::name(builtin)),
                     409,
                 ));
             }
             let name = if !kind.is_empty() && Coerce::stripped(name).is_empty() {
-                Self::builtin_name(&routes, kind, None)
+                Self::free_name(&routes, if builtin.is_empty() { kind } else { BuiltinClient::name(builtin) })
             } else {
                 Self::clean_name(name, &routes, None)?
             };
-            let route = Self::new_route(&routes, &name, kind)?;
+            let route = Self::new_route(&routes, &name, builtin)?;
             routes.push(route.clone());
             KeyAudit::enforce(&routes)?;
             Coerce::put(payload, "routes", Value::Array(routes));
@@ -194,7 +196,7 @@ impl<'app> ConsumerDesk<'app> {
             if BuiltinClient::find(&routes, kind).is_some() {
                 return Ok(None);
             }
-            let name = Self::builtin_name(&routes, kind, None);
+            let name = Self::free_name(&routes, BuiltinClient::name(kind));
             let route = Self::new_route(&routes, &name, kind)?;
             let id = route.get("id").cloned();
             routes.push(route);
@@ -204,14 +206,10 @@ impl<'app> ConsumerDesk<'app> {
         })
     }
 
-    /// The kind's name, or "… 2", 3… when a client of that name is there (`but`, a client's id, not counted).
-    fn builtin_name(routes: &[Value], kind: &str, but: Option<&str>) -> String {
-        let taken: BTreeSet<String> = routes
-            .iter()
-            .filter(|route| Self::is_consumer(route) && Some(ClientIds::of(route).as_str()) != but)
-            .map(|route| EntryModels::key_of(&Coerce::text(route.get("label"))))
-            .collect();
-        let base = BuiltinClient::name(kind);
+    /// `base`, or "… 2", 3… when a client of that name is there.
+    fn free_name(routes: &[Value], base: &str) -> String {
+        let consumers = routes.iter().filter(|route| Self::is_consumer(route));
+        let taken: BTreeSet<String> = consumers.map(|route| EntryModels::key_of(&Coerce::text(route.get("label")))).collect();
         let (mut name, mut number) = (base.to_string(), 2);
         while taken.contains(&EntryModels::key_of(&name)) {
             name = format!("{base} {number}");
@@ -327,6 +325,7 @@ impl<'app> ConsumerDesk<'app> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::{TestApp, TestFolder, put_down};
 
     #[test]
     fn a_name_is_trimmed_and_unique_without_case() {
@@ -342,10 +341,35 @@ mod tests {
     }
 
     #[test]
-    fn a_built_in_name_is_made_free() {
-        let routes = [json!({"kind": "consumer", "id": "client-oc", "label": "opencode"})];
-        assert_eq!(ConsumerDesk::builtin_name(&routes, "opencode", None), "opencode 2");
-        assert_eq!(ConsumerDesk::builtin_name(&routes, "opencode", Some("client-oc")), "opencode");
-        assert_eq!(ConsumerDesk::builtin_name(&[], "open-webui", None), "Open WebUI");
+    fn a_taken_name_is_numbered() {
+        let named = |label: &str| json!({"kind": "consumer", "label": label});
+        let routes = [named("OpenCode"), named("opencode 2"), json!({"kind": "service", "label": "Open WebUI"})];
+        assert_eq!(ConsumerDesk::free_name(&routes, "opencode"), "opencode 3");
+        assert_eq!(ConsumerDesk::free_name(&routes, "Open WebUI"), "Open WebUI", "only a client's name is taken");
+    }
+
+    /// A tab opened before the update, or somebody's script (#786).
+    #[test]
+    fn who_asks_for_opencode_gets_a_client_as_any_other() {
+        let folder = TestFolder::new("consumers-former-kind");
+        let app = TestApp::over(&folder.path, &[]);
+        let own =
+            json!({"id": "client-own", "label": "Open WebUI", "kind": "consumer", "builtin": "open-webui", "apiKey": "lcv1_own"});
+        let former =
+            json!({"id": "client-oc", "label": "opencode", "kind": "consumer", "builtin": "opencode", "apiKey": "lcv1_oc"});
+        put_down(app.proxies.path(), &json!({"routes": [own, former], "entry": {"port": 23999}}));
+        let desk = ConsumerDesk::of(&app);
+        let made = |name: Value| desk.create(Some(&name), "opencode").unwrap()["name"].clone();
+        assert_eq!(
+            (made(json!(" Laptop ")), made(json!(""))),
+            (json!("Laptop"), json!("opencode 2")),
+            "that tab may leave the name out"
+        );
+        let stored = ConsumerDesk::routes_of(&ProxiesConfig::of(&app).load().unwrap());
+        let marks: Vec<Value> = stored.iter().map(|route| route[BuiltinClient::FIELD].clone()).collect();
+        assert_eq!(marks, [json!("open-webui"), json!("opencode"), Value::Null, Value::Null], "the mark is only where it was");
+        assert_eq!(desk.create(Some(&json!("Two")), "open-webui").unwrap_err().status, 409);
+        let refused = desk.create(Some(&json!("X")), "hermes").unwrap_err();
+        assert_eq!((refused.status, refused.message.as_str()), (400, "kind must be one of open-webui"));
     }
 }

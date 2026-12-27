@@ -8,14 +8,14 @@ use super::admission::GroupRules;
 use super::beside::MachineStarts;
 use super::course::Goes;
 use super::demand::Demand;
+use super::reported_run::ReportedRun;
 use super::switch::{GroupSwap, Lane, OnDemandSwitch, SwapPhase};
 use super::transfer::TransferPlan;
-use super::view::{CellView, GroupView, ReportedRun};
+use super::view::{CellView, GroupView};
 use super::waits::Line;
 use super::wishes::Wishes;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::on_demand::OnDemandGroup;
-use crate::fleet::server_cells::RunMeasure;
 use rules::{AfterFailure, Coerce, OnDemandMark, OnDemandState};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -98,6 +98,13 @@ impl OnDemandSwitch<'_> {
                 }
             }
         }
+        for (group, swap) in swaps {
+            for run in swap.evicting.values().filter_map(|eviction| eviction.removal.as_ref()) {
+                let state = OnDemandState::Off("removed from the group".to_string());
+                let mark = OnDemandMark { group: group.clone(), state, after: AfterFailure::default() };
+                marks.entry(run.output.clone()).or_insert_with(|| mark.json());
+            }
+        }
         self.mark_apart(&views, &mut marks);
         crate::fleet::engine_moves::EngineMoves::of(self.app).marks(&mut marks);
         marks
@@ -135,6 +142,9 @@ impl OnDemandSwitch<'_> {
         // With a check's passes it answers nobody who works with the models (#778): another model than the one asked would.
         let own = cell.other_run.is_none();
         // Before the first pass after a restart the report alone speaks, including its loading flag (#772).
+        if let Some(words) = view.lost(cell) {
+            return OnDemandState::Failed(words);
+        }
         let serving = cell.up && !cell.loading;
         let Some(swap) = swap else {
             return if serving && own { OnDemandState::Open } else { OnDemandState::Held };
@@ -224,6 +234,9 @@ impl OnDemandSwitch<'_> {
         let card = line.swap.lane_of(&cell.cell).map(|(card, _)| card);
         let goes = Goes::of(line.view, line.swap, cell, line.now);
         let mut fit = cell.mover.fit(&line.view.rooms, line.view.group.cards()).json();
+        if let Some(words) = line.view.lost(cell) {
+            Coerce::put(&mut fit, "words", json!(words));
+        }
         if let Some(pair) = cell.mover.pair {
             Coerce::put(&mut fit, "pair", json!(pair));
         }
@@ -270,7 +283,7 @@ impl OnDemandGroups<'_> {
                     Ok(here) => here.slot,
                     Err(gone) => return json!({"cellId": cell, "gone": gone.words()}),
                 };
-                let mut row = json!({"cellId": cell, "name": rules.name(cell, slot), "lastRun": RunMeasure::of(fields, slot)});
+                let mut row = json!({"cellId": cell, "name": rules.name(cell, slot), "lastRun": rules.measurement(fields, slot)});
                 // absent-ok: every assembly kept here is one of the view's; one that is not is said with no mark, queue or wait.
                 Coerce::extend(&mut row, said.get(cell).unwrap_or(&Value::Null));
                 if transfers && let Some(member) = view.cell(cell) {

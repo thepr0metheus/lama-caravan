@@ -18,11 +18,11 @@ use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::build_fields::BuildFields;
 use crate::domain::on_demand::OnDemandGroup;
-use crate::fleet::server_cells::RunMeasure;
 use crate::store::base::Document;
 use rules::Coerce;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+mod choice;
+pub use choice::Choice;
 
 /// One card of a machine, as its last report said it.
 #[derive(Debug, Clone, PartialEq)]
@@ -122,17 +122,6 @@ pub struct Mover {
     pack_supported: Option<bool>,
 }
 
-/// Where an assembly goes now.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Choice {
-    /// On this free card.
-    On(u32),
-    /// Only cards another assembly holds now take it: these, by their numbers. It waits for one of them.
-    Busy(Vec<u32>),
-    /// No card of the group takes it, in words.
-    Refused(String),
-}
-
 /// Why a card of the group does not take an assembly (issue #356): one reason a card, with its figures, which the page says in its six
 /// languages.
 #[derive(Debug, Clone, PartialEq)]
@@ -203,6 +192,24 @@ impl CardFit {
         OnDemandGroup::words_of(&self.misses.iter().map(|(card, _)| *card).collect::<Vec<_>>())
     }
 
+    /// No measured alternative, and at least one possible card was not read.
+    fn unreported(&self) -> Option<u32> {
+        self.missing().next().filter(|_| self.takes.is_empty())
+    }
+
+    fn missing(&self) -> impl Iterator<Item = u32> + '_ {
+        self.misses.iter().filter_map(|(card, why)| (*why == CardMiss::Unreported).then_some(*card))
+    }
+
+    /// A pair needs both cards. An assembly that can move waits while any possible card may still reappear.
+    pub(super) fn lost(&self, gone: &std::collections::BTreeSet<u32>) -> Option<String> {
+        self.unreported()?;
+        let lost = |card| gone.contains(&card);
+        let pair = self.fixed == Some(Fixed::Cards) && self.group.len() == 2;
+        let refused = if pair { self.missing().any(lost) } else { self.missing().all(lost) };
+        self.refusal().filter(|_| refused)
+    }
+
     /// The refusal in words where no card of the group takes it; none where one does.
     pub fn refusal(&self) -> Option<String> {
         if !self.takes.is_empty() {
@@ -242,7 +249,7 @@ impl CardFit {
         let refused: Vec<Value> = self.misses.iter().map(|(card, miss)| miss.json(*card)).collect();
         let (fixed, reason) = (self.fixed.as_ref().map(Fixed::words), self.fixed.as_ref().map(Fixed::code));
         json!({"by": by, "fixed": fixed, "fixedReason": reason, "needMiB": self.need_mib, "takes": self.takes, "refused": refused,
-            "words": self.refusal()})
+            "words": self.refusal().filter(|_| self.unreported().is_none())})
     }
 }
 
@@ -314,28 +321,6 @@ impl Mover {
         fit.takes = takes.into_iter().map(|(card, _)| card).collect();
         fit
     }
-
-    /// The card it goes on now, of the `free` cards of the group: the first of `fit`'s cards that is free. `Busy` where only cards
-    /// another assembly holds now take it, by their numbers; the refusal in words where none of the group does.
-    pub fn choose(&self, rooms: &[CardRoom], group_cards: &[u32], free: &BTreeSet<u32>) -> Choice {
-        let fit = self.fit(rooms, group_cards);
-        if let Some(words) = fit.refusal() {
-            return Choice::Refused(words);
-        }
-        if let Some([first, second]) = self.pair {
-            return if free.contains(&first) && free.contains(&second) {
-                Choice::On(first)
-            } else {
-                Choice::Busy(vec![first, second])
-            };
-        }
-        if let Some(card) = fit.takes.iter().copied().find(|card| free.contains(card)) {
-            return Choice::On(card);
-        }
-        let mut taken = fit.takes;
-        taken.sort_unstable();
-        Choice::Busy(taken)
-    }
 }
 
 impl GroupRules<'_, '_> {
@@ -393,7 +378,7 @@ impl OnDemandGroups<'_> {
         let machine = rules.kept.machine(&group.host).unwrap_or_default();
         let record = rules.kept.section("hosts").and_then(|hosts| hosts.get(&group.host));
         let rooms = record.map_or_else(Vec::new, CardRoom::of_record);
-        rules.mover(cell, slot, &machine, &RunMeasure::of(fields, slot)).fit(&rooms, group.cards()).json()
+        rules.mover(cell, slot, &machine, &rules.measurement(fields, slot)).fit(&rooms, group.cards()).json()
     }
 }
 
@@ -401,6 +386,7 @@ impl OnDemandGroups<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     #[test]
     fn the_card_room_reads_what_the_report_leaves_free() {
@@ -525,17 +511,8 @@ mod tests {
         fp4.fp4 = true;
         let fit = fp4.fit(&rooms, &[0, 4]);
         assert_eq!(fit.misses, vec![(0, CardMiss::Fp4("NVIDIA GeForce RTX 3090".to_string())), (4, CardMiss::Unreported)]);
-        assert_eq!(
-            fit.json()["words"],
-            serde_json::json!(
-                "c0a1b2c3d needs 8.8 GiB of a card as its last run held, and no card of the group takes it: GPU 0, GPU 4 its machine's report does not name, and NVFP4 computes only on a card of the RTX 50 series"
-            )
-        );
-        assert_eq!(
-            fp4.choose(&rooms, &[0, 4], &free(&[0])),
-            Choice::Refused(fit.refusal().unwrap()),
-            "the start goes by the same"
-        );
+        assert_eq!(fit.json()["words"], serde_json::Value::Null, "the other card might still take it");
+        assert_eq!(fp4.choose(&rooms, &[0, 4], &free(&[0])), Choice::Unreported(4));
         let mut fixed = mover(9_000.0, 1);
         fixed.fixed = Some(Fixed::Unmeasured);
         let said = fixed.fit(&rooms, &[0, 1]).json();

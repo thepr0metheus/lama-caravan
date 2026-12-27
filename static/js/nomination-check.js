@@ -125,7 +125,8 @@ export class NominationCheck {
       checkAgain:{participants:list.stale} }[action] ?? null;
   }
 
-  /** The window with that choice, or with the one of a request the caravan has refused. Where no categories are named every one is chosen. */
+  /** The window with that choice, or with the one of a request the caravan has refused. Where no categories are named every one is chosen. Whoever is chosen as it opens stands first in the list,
+   *  which is a few rows high on a phone. A press changes nobody's place. */
   show(editor,{task,participants = [],nominations,when = "night"}) {
     this.editor = editor;
     this.when = when;
@@ -139,7 +140,7 @@ export class NominationCheck {
       stale:ids(free.filter(p => scores.some(s => s.participant === p.id && s.stale))), all:ids(free) };
     const quick = [["new","nomUntested"],["stale","nomOutdated"],["all","nomEveryone"]].map(([key,label]) =>
       this.picks[key].length ? this.button("select",t(label)+" · "+this.picks[key].length,key) : "").join("");
-    const rank = p => this.offers[p.id].reason ? 3 : this.picks.new.includes(p.id) ? 0 : this.picks.stale.includes(p.id) ? 1 : 2;
+    const rank = p => this.who.has(p.id) ? -1 : this.offers[p.id].reason ? 3 : this.picks.new.includes(p.id) ? 0 : this.picks.stale.includes(p.id) ? 1 : 2;
     const people = this.people.sort((a,b) => rank(a)-rank(b)).map(p => {
       const reason = this.offers[p.id].reason;
       const label = [p.name,p.passes > 1 ? "loop × "+p.passes : "",this.rows.words.engine(p),reason ? t(reasons[reason]) : ""];

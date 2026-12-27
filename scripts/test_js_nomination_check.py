@@ -138,6 +138,12 @@ PINS = [
     ("from_task", "const made = await opened('check', 'c1');", "[chosen(made), made.editor.part.selected().map((q) => q.id)]", '[[[], ["count", "code", "tale"], "night", "c1"], ["c1"]]', "from a task, that task alone"),
     ("order", "const made = await opened('check');", "made.editor.part.people.map((p) => p.id)", '["cedar", "looped", "birch", "amber", "elm", "dahlia"]',
      "first whoever nobody asked, then the outdated, then the rest, and those who cannot be asked at the end"),
+    ("order_chosen", "const of = async (...way) => (await opened(...way)).editor.part.people.map((p) => p.id);", "[await of('checkPerson', 'looped', { open: 'count' }), await of('checkAgain')]",
+     '[["looped", "cedar", "birch", "amber", "elm", "dahlia"], ["birch", "cedar", "looped", "amber", "elm", "dahlia"]]', "whoever the way to the window has chosen is the first, and the rest stand as ever"),
+    ("order_stays", "const made = await opened('checkAgain'), { part, box } = made.editor, html = box.innerHTML, order = part.people.map((p) => p.id).join();",
+     "[['who', 'birch'], ['who', 'amber'], ['select', 'new'], ['select', 'stale'], ['select', 'all'], ['what', 'code'], ['when', 'now']]"
+     ".map(([action, value]) => { part.press(action, value); return [...part.who].length + (box.innerHTML === html && made.editor.part === part && part.people.map((p) => p.id).join() === order ? '' : ' moved'); })",
+     '["0", "1", "2", "1", "4", "4", "4"]', "the order is made once, as the window opens: no press moves a row under the hand"),
     ("time", "const made = await opened('checkCategory', 'count', { open: 'count' }); const said = (...who) => { made.editor.part.who = new Set(who); made.editor.part.update(); return estimate(made).split('.')[0]; };",
      "[said('amber'), said('birch'), said('amber', 'birch'), said('cedar'), said()]",
      '["1 participant × 2 tasks, about 2 min", "1 participant × 2 tasks, about 1 min", "2 participants × 2 tasks, about 2 min", "1 participant × 2 tasks, about 2 min", "Select participants and tasks"]',

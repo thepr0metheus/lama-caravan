@@ -488,7 +488,7 @@ fn two_scores_at_once_are_both_kept() {
 fn whoever_is_not_done_is_left_out_and_comes_too_late() {
     let s = Stand::answered("judges-finish");
     let judges = s.trial();
-    let finish = || s.owner("judges/finish", json!({"nomination": "review"}));
+    let finish = || s.finish(1);
     assert_eq!((finish().0, &finish().1["key"]), (409, &json!("judgesClosed")), "nobody is done: there is nothing to count");
     assert_eq!(judges[0].judge(0).0, 200);
     let late = judges[2].lines(2);
@@ -503,6 +503,36 @@ fn whoever_is_not_done_is_left_out_and_comes_too_late() {
     let said = s.mark("ember")["said"].clone();
     assert_eq!(said.as_array().unwrap().len(), 1, "the nine scores of the third are not told: {said}");
     assert_eq!(finish().0, 409);
+}
+
+/// The owner goes on without the rest by what the page said of them. A judge that was done since is a question to the owner first: it counts now, and the page named it
+/// among those whose scores would go.
+#[test]
+fn nobody_is_left_out_over_a_judge_the_owner_was_not_told_of() {
+    let s = Stand::answered("judges-finish-since");
+    let judges = s.trial();
+    assert_eq!((judges[0].judge(0).0, judges[1].judge(1).0), (200, 200));
+    let held = s.file("nomination-judging.json");
+    let since = s.finish(1);
+    assert_eq!((since.0, &since.1["key"], &since.1["params"]["n"]), (409, &json!("judgesSince"), &json!("2")));
+    for body in [
+        json!({"nomination": "review"}),
+        json!({"nomination": "review", "done": -1}),
+        json!({"nomination": "review", "done": "2"}),
+        json!({"nomination": "review", "done": null}),
+    ] {
+        let (status, refused) = s.owner("judges/finish", body.clone());
+        assert_eq!((status, &refused["params"]["field"]), (400, &json!("done")), "{body}");
+    }
+    assert_eq!(s.file("nomination-judging.json"), held, "nothing is changed");
+    let late = judges[2].lines(2);
+    assert_eq!(judges[2].scores(&json!(late[..9])).0, 200);
+    assert_eq!(s.finish(2).0, 200, "one more score of a judge that is not done asks nothing");
+    assert_eq!(judges[2].scores(&json!(late[9..])).0, 401);
+    let round = s.judging()["round"].clone();
+    assert_eq!((&round["state"], &round["done"]), (&json!("ended"), &json!(2)));
+    // Whoever is told that everybody is done has nobody to leave out.
+    assert_eq!((s.finish(2).0, &s.finish(2).1["key"]), (409, &json!("judgesSeat")));
 }
 
 /// A day by the caravan's clock, and a restart does not make it longer.
@@ -913,7 +943,7 @@ fn a_long_spoiled_answer_is_cut_like_a_long_one_of_a_model() {
     let long = |letter: &str, bytes: usize| letter.repeat(bytes / letter.len());
     let add = |spoiled: &str| {
         let revision = s.page(&s.admin)["revision"].clone();
-        let task = json!({"text": "Tell a long tale.", "rule": RULE, "spoiled": [spoiled]});
+        let task = json!({"text": "Tell a long tale.", "rule": RULE, "spoiled": [{"text": spoiled, "what": "One letter for a whole tale"}]});
         s.owner("tasks", json!({"revision": revision, "nomination": "review", "add": [task]}))
     };
     assert_eq!(add(&long("ж", 64 * 1024 + 2)).0, 400, "64 KiB are the most");
@@ -931,6 +961,8 @@ fn a_long_spoiled_answer_is_cut_like_a_long_one_of_a_model() {
     let answers = read["answers"].as_array().unwrap();
     assert_eq!((answers.len(), looks(&answers[0])), (2, looks(&answers[1])));
     assert_eq!(looks(&answers[0]).2, Some(8 * 1024), "the end of it is there: {:?}", looks(&answers[0]));
+    let fields = ["text", "tail", "cut", "no", "scored"];
+    assert_eq!(looks(&answers[0]).0, fields, "neither says what was done to one of them");
     let letters: BTreeSet<_> = answers.iter().filter_map(|answer| answer["text"].as_str()?.chars().next()).collect();
     assert_eq!(letters, BTreeSet::from(['ж', 'ю']));
 }

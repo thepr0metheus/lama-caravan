@@ -420,8 +420,16 @@ fn hold_asked(scout: &StandIn) -> Value {
     hold.split_once("\r\n\r\n").and_then(|(_, body)| serde_json::from_str(body).ok()).unwrap_or(Value::Null)
 }
 
+/// The model that the scout of this test accepts for the group's shelf must be available in the library too.
+fn available_model(app: &App) {
+    let file = app.models_dir().join(MODEL);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, b"GGUF").unwrap();
+}
+
 /// An empty on-demand group of the card of `box`, whose list says the kept build on the line may join it: its id.
 fn open_group(app: &App) -> String {
+    available_model(app);
     let groups = OnDemandGroups::of(app);
     let made = groups.create(&json!({"hostId": "box", "cards": [0], "cellIds": []})).unwrap();
     let listed = groups.list("box").unwrap();
@@ -598,8 +606,7 @@ fn line_ready_at(app: &App, engine: &str) -> String {
 fn a_build_is_asked_where_its_start_told_the_machine_that_it_says_it_is_ready() {
     let folder = TestFolder::new("own-line-ready-at");
     let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
-    std::fs::create_dir_all(app.models_dir().join("Org/M-GGUF/Q4_K_M")).unwrap();
-    std::fs::write(app.models_dir().join(MODEL), b"GGUF").unwrap();
+    available_model(&app);
     let scout = shelf_scout();
     reported(&app, &scout, true, false);
     // Two packages of their own start line, added by link: one names only where its server says it, one another path for a build that names none.

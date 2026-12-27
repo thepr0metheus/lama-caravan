@@ -36,7 +36,7 @@ pub(super) enum Refused<'said> {
     Closed,
     /// The seat the owner judges from is gone, or it is another administrator's.
     Seat,
-    /// So many judges are done, and the owner who takes the keys back was told of fewer: their scores would go without a question.
+    /// So many judges are done, and the owner who ends the round was told of fewer: scores would go that nobody asked about.
     Since(usize),
     /// The file is there and is not to be trusted, and why.
     Unread(String),
@@ -94,7 +94,7 @@ impl Refused<'_> {
             Self::Closed => conflict("There are no names to open here yet").said("judgesClosed", NOTHING),
             Self::Seat => conflict("You are no judge of these answers any more").said("judgesSeat", NOTHING),
             Self::Since(done) => conflict(&format!(
-                "{done} of the judges are done by now, more than \"done\" says. Their scores would be lost, and nothing is changed"
+                "{done} of the judges are done by now, more than \"done\" says. Nothing is changed: read the round again before you end it"
             ))
             .said("judgesSince", [("n", done.to_string())]),
             Self::Unread(why) => conflict(&format!(
@@ -105,6 +105,11 @@ impl Refused<'_> {
             Self::Write(why) => AppError::with_status(format!("the caravan did not write {}: {why}", JudgeFile::NAME), 503)
                 .said("judgesWrite", [("why", why)]),
         }
+    }
+
+    /// The owner ends a round by what the page said of it: `told` of its judges were done. With more of them by now, `done`, the owner is asked again.
+    pub(super) fn since(done: usize, told: u64) -> Result<(), AppError> {
+        if done as u64 > told { Err(Self::Since(done).told()) } else { Ok(()) }
     }
 
     /// The system gave no random bytes, or shut nothing: a judge gets no order and no key made in another way.

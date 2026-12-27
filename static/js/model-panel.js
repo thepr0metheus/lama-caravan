@@ -136,7 +136,7 @@ export class ModelPanel {
   get share() {
     const { cards, room } = this, totals = cards.map((card) => card.total), known = totals.length > 0 && totals.every((mib) => mib > 0);
     const size = known ? t("pbFactOf", { size: room.figure, total: RackFace.amount(totals.reduce((sum, mib) => sum + mib, 0) * 2 ** 20) }) : room.size;
-    return room.source === "stale" ? t("pbSizeStale", { size }) : size;
+    return room.describe(size);
   }
 
   get load() { return this.state.parked ? ["pbFactLoad", escapeHtml(this.room.load || t("pbFactNever"))] : null; }

@@ -88,6 +88,12 @@ impl Change<'_> {
         self.entry["count"] = json!(first["count"].as_u64().ok_or_else(Book::unavailable)? + 1);
         if self.entry["participant"] != first["participant"] {
             self.entry.as_object_mut().ok_or_else(Book::unavailable)?.shift_remove("participant");
+            // Eight participants at one task are eight marks and not eight tasks: a run of several says both numbers.
+            let marks = self.entry["before"]["results"].as_object().ok_or_else(Book::unavailable)?;
+            let tasks: BTreeSet<&String> = marks.values().filter_map(Value::as_object).flat_map(|own| own.keys()).collect();
+            let (people, tasks) = (marks.len(), tasks.len());
+            self.entry["people"] = json!(people);
+            self.entry["tasks"] = json!(tasks);
         }
         Ok(())
     }

@@ -19,6 +19,8 @@ struct Asked {
     cell: String,
     /// The process of the run before it: a report made before its stop may come after the start.
     before: Option<i64>,
+    /// A repeated report of the previous failure does not end the new start.
+    failure: Option<Value>,
     /// When the machine took the start; none while it is asked.
     taken_at: Option<f64>,
     /// The card its group gave it for this start; none of a start its group was not asked about.
@@ -74,8 +76,10 @@ impl StartsByHand {
             let Some(taken_at) = asked.taken_at.filter(|_| asked.host == host) else {
                 return true;
             };
-            let new =
-                |node: &Value| AssemblyRuns::up(node) && TransferStops::pid(node).is_none_or(|pid| Some(pid) != asked.before);
+            let new = |node: &Value| {
+                AssemblyRuns::newly_failed(asked.failure.as_ref(), node)
+                    || (AssemblyRuns::up(node) && TransferStops::pid(node).is_none_or(|pid| Some(pid) != asked.before))
+            };
             let named = AssemblyRuns::nodes(report).into_iter().any(|(id, node)| id == asked.cell && new(node));
             !named && now <= taken_at + Self::LOST
         });
@@ -119,7 +123,7 @@ impl Drop for StartByHand<'_> {
 impl super::OnDemandGroups<'_> {
     /// A report in the same second as a start does not supersede the switch. A confirmed
     /// stop does, even when the next report is missing. Finish the write before replying.
-    pub(in crate::fleet) fn stopped_by_hand(&self, cell: &str) {
+    pub(in crate::fleet) fn stopped_by_hand(&self, cell: &str, asked: f64) {
         if self.held_on(cell).is_none() {
             return;
         }
@@ -138,8 +142,14 @@ impl super::OnDemandGroups<'_> {
                 swap.keep_to(&view, now);
                 swap.settled_at = now;
             }
+            // Discovery after a controller restart does not mean the run just became ready.
+            let started = swap.cell_failure_reset_at.get(cell).is_some_and(|at| *at as f64 >= asked.floor());
+            let just_opened = swap.holds(cell).is_some_and(|(_, opened)| opened >= asked.floor());
             for lane in swap.lanes.values_mut().filter(|lane| lane.held(cell).is_some()) {
                 lane.leave(cell, now);
+            }
+            if started && just_opened {
+                swap.stopped_at_ready(cell, now);
             }
         }
         crate::topology::RouterOutputs::follow(self.app);
@@ -149,9 +159,10 @@ impl super::OnDemandGroups<'_> {
 impl OnDemandMemory {
     /// `cell` of machine `host` is started now, or started again, by its last report `record`: said before anything is asked of the machine.
     pub(in crate::fleet) fn starts_by_hand(&self, host: &str, cell: &str, record: &Value) -> StartByHand<'_> {
-        let before =
-            AssemblyRuns::nodes(record).into_iter().find_map(|(id, node)| (id == cell).then(|| TransferStops::pid(node))?);
-        self.by_hand.begun(Asked { host: host.to_string(), cell: cell.to_string(), before, taken_at: None, given: None })
+        let previous = AssemblyRuns::nodes(record).into_iter().find_map(|(id, node)| (id == cell).then_some(node));
+        let before = previous.and_then(TransferStops::pid);
+        let failure = previous.filter(|node| AssemblyRuns::failed(node)).cloned();
+        self.by_hand.begun(Asked { host: host.to_string(), cell: cell.to_string(), before, failure, taken_at: None, given: None })
     }
 
     /// A report of machine `host`, under the document's lock that keeps it: what this controller keeps of the runs until a report says them.

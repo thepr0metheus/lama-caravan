@@ -10,6 +10,7 @@ pub mod daytime;
 pub mod draft;
 pub mod entry;
 pub mod freshness;
+pub mod judges_mean;
 pub mod misc;
 pub mod model_jobs;
 pub mod model_kinds;

@@ -4,7 +4,7 @@
 use super::dealing::Dealt;
 use super::refused::Refused;
 use super::round::{Round, Seat, State};
-use super::verdicts::Verdicts;
+use super::verdicts::{Judge, Verdicts};
 use super::{Book, Judging};
 use crate::domain::author::Author;
 use crate::nominations::answers::Unlocked;
@@ -249,8 +249,22 @@ impl Judging<'_> {
         Ok(json!({"ok": true, "tasks": told, "broken": broken}))
     }
 
-    /// The spoiled answers to a question, `asked` with its number in the book, and what each judge gave them. A judge who scored them in two rounds is heard in
-    /// the last.
+    /// The judges of a task as the rows of its answers have them, those of the answers that were judged first before any other. A row keeps the order its judges were
+    /// heard in, and a round over a new participant may have asked the same ones in another.
+    fn jury(book: &Value, task: &str) -> Vec<Judge> {
+        let mut rows: Vec<_> = Book::rows(&book["results"]).filter_map(|marks| marks[task]["said"].as_array()).collect();
+        rows.sort_by_key(|said| said.iter().filter_map(|line| line["round"].as_u64()).min());
+        let mut jury = Vec::new();
+        for judge in rows.into_iter().flatten().map(Verdicts::judge) {
+            if !jury.contains(&judge) {
+                jury.push(judge);
+            }
+        }
+        jury
+    }
+
+    /// The spoiled answers to a question, `asked` with its number in the book, and what each judge gave them, the judges as in the rows over them (`jury`). A judge
+    /// who scored them in two rounds is heard in the last.
     fn spoiled(&self, book: &Value, read: &[Read], asked: (&str, &str), unlocked: &Unlocked<'_>) -> Value {
         let (question, task) = asked;
         let mut said: BTreeMap<u64, BTreeMap<_, Value>> = BTreeMap::new();
@@ -263,8 +277,12 @@ impl Judging<'_> {
             }
         }
         let boxes: Vec<&str> = Spoiled::boxes(&book["tasks"][task], self.lock().as_deref()).collect();
+        let jury = Self::jury(book, task);
+        let place = |judge: &Judge| jury.iter().position(|one| one == judge).unwrap_or(jury.len());
         let rows = said.into_iter().map(|(at, lines)| {
-            let lines: Vec<Value> = lines.into_values().collect();
+            let mut lines: Vec<_> = lines.into_iter().collect();
+            lines.sort_by_key(|(judge, _)| place(judge));
+            let lines: Vec<Value> = lines.into_iter().map(|(_, line)| line).collect();
             let scores: Vec<u64> = lines.iter().filter_map(|line| line["score"].as_u64()).collect();
             let answer = boxes.get(at as usize).and_then(|line| unlocked.read(Change::SPOILED, line));
             let mut row = Verdicts::sum(&scores);
@@ -275,16 +293,19 @@ impl Judging<'_> {
         rows.collect()
     }
 
-    /// «Finish without the rest»: the judges who are done are those who count. One at least has to be.
-    pub(crate) fn finish(&self, nomination: &str, now: i64) -> Result<(), AppError> {
+    /// «Finish without the rest»: the judges who are done are those who count. One at least has to be. `told` is how many were when the owner was asked: with more of them by
+    /// now nobody is left out, and the owner is asked again.
+    pub(crate) fn finish(&self, nomination: &str, told: u64, now: i64) -> Result<(), AppError> {
         let book = Book::read(&self.app.nominations)?;
         self.change(now, |held| {
             let on = |round: &&mut Value| Round(round).is_about(&book, nomination) && Round(round).state(now) == State::On;
             let round = held.rounds.iter_mut().find(on).ok_or_else(|| Refused::Seat.told())?;
-            if !Round(round).seats().any(|seat| seat.done()) {
+            let done: Vec<bool> = Round(round).seats().map(|seat| seat.done()).collect();
+            let count = done.iter().filter(|done| **done).count();
+            if count == 0 {
                 return Err(Refused::Closed.told());
             }
-            let done: Vec<bool> = Round(round).seats().map(|seat| seat.done()).collect();
+            Refused::since(count, told)?;
             for (seat, _) in round["judges"].as_array_mut().into_iter().flatten().zip(done).filter(|(_, done)| !done) {
                 seat[Seat::OUT] = json!(true);
             }
@@ -299,10 +320,7 @@ impl Judging<'_> {
         self.change(now, |held| {
             let goes = |round: &Value| Round(round).is_about(&book, nomination) && Round(round).state(now) != State::Opened;
             let seats = held.rounds.iter().filter(|round| goes(round)).flat_map(|round| Round(round).seats());
-            let done = seats.filter(|seat| seat.done()).count();
-            if done as u64 > told {
-                return Err(Refused::Since(done).told());
-            }
+            Refused::since(seats.filter(|seat| seat.done()).count(), told)?;
             let before = held.rounds.len();
             held.rounds.retain(|round| !goes(round));
             if held.rounds.len() == before { Err(Refused::Seat.told()) } else { Ok(()) }

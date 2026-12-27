@@ -12,15 +12,61 @@ use super::placement::CardRoom;
 use super::switch::GroupSwap;
 use super::transfer::Admission;
 use super::wishes::Wishes;
+use crate::app::App;
 use crate::common::verdict::Verdict;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::on_demand::OnDemandGroup;
+use crate::fleet::machine_cells::SlotModel;
 use crate::fleet::model_cache::{ModelCache, ShelfNeed};
-use crate::fleet::server_cells::RunMeasure;
+use crate::models::stores::StoreRegistry;
 use crate::paths::HostIds;
 use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Only a complete listing proves a file missing. Do not wait for a library or look at the local disk under the document lock.
+#[derive(Default)]
+pub(super) struct MissingFiles(BTreeSet<String>);
+
+impl MissingFiles {
+    pub(super) fn of(app: &App, host: &str) -> Self {
+        let stores = StoreRegistry::of(app);
+        if !stores.all_were_read() {
+            return Self::default();
+        }
+        let listed = stores.listed();
+        let root = app.models_dir();
+        let formats = app.runners.weight_formats();
+        let paths: BTreeSet<String> = app.admin.read(|doc| {
+            Kept::of(doc)
+                .section("serverSlots")
+                .into_iter()
+                .flatten()
+                .map(|(_, slot)| slot)
+                .filter(|slot| host.is_empty() || HostIds::canonical(&Coerce::stripped(slot.get("hostId"))) == host)
+                .map(|slot| SlotModel::path(app, slot))
+                .collect()
+        });
+        let missing = paths.into_iter().filter(|path| {
+            path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+                && formats.of_name(path).is_some()
+                && !listed.contains_key(path)
+                && matches!(root.join(path).try_exists(), Ok(false))
+        });
+        Self(missing.collect())
+    }
+
+    fn check(&self, app: &App, slot: &Value) -> Result<(), AppError> {
+        if !self.0.is_empty() {
+            let file = SlotModel::path(app, slot);
+            if self.0.contains(&file) {
+                let why = AppError::with_status(format!("no library has {file}"), 409);
+                return Err(why.said("modelFileNotInLibrary", [("file", file)]));
+            }
+        }
+        Ok(())
+    }
+}
 
 impl GroupRules<'_, '_> {
     /// Each assembly of `group`'s machine outside the group — in no group, or in another —, in the order the document keeps them:
@@ -37,11 +83,11 @@ impl GroupRules<'_, '_> {
         let outside = slots.filter(|(cell, _)| !group.cells.contains(cell) && self.kept.standing(group, cell).is_ok());
         outside
             .map(|(cell, slot)| {
-                let fit = self.mover(cell, slot, &machine, &RunMeasure::of(fields, slot)).fit(&rooms, group.cards()).json();
+                let fit = self.mover(cell, slot, &machine, &self.measurement(fields, slot)).fit(&rooms, group.cards()).json();
                 // The verdict's own shape (`Verdict`), which a part of a model dragged over a lane says too (issue #504).
                 let mut row = Map::new();
                 row.insert("cellId".to_string(), json!(cell));
-                row.extend(Verdict::of(&self.admit(group, cell)));
+                row.extend(Verdict::of(&self.admit(group, cell).and_then(|()| self.missing.check(self.app, slot))));
                 row.insert("cardFit".to_string(), fit);
                 Value::Object(row)
             })
@@ -98,9 +144,11 @@ impl OnDemandGroups<'_> {
         let host = HostIds::canonical(host);
         // PageMessages::take checks the engine under its lock. Read the queue once, before taking the document it needs.
         let demand = ProxyDemand::of(self.app).read();
+        let missing = MissingFiles::of(self.app, &host);
         let mut groups: Vec<Value> = self.app.admin.read(|doc| {
             let swaps = self.app.on_demand.swaps().clone();
-            let rules = GroupRules::of(self.app, doc);
+            let mut rules = GroupRules::of(self.app, doc);
+            rules.missing = missing;
             let groups = rules.kept.readings();
             let wanted = |group: &OnDemandGroup| host.is_empty() || group.host == host;
             let views = Self::showing_views(

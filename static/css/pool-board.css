@@ -512,7 +512,7 @@
 .pb-entry .pb-client-url { font-size: 10.5px; }
 /* A client's second line: how many models it sees, and a badge when it was refused. */
 .pb-client-sub { display: flex; align-items: center; justify-content: space-between; flex: 1 0 100%; min-width: 0; color: var(--muted); font-size: 11.5px; }
-/* The built-in clients, Open WebUI and opencode (2026-10-27): first, in their own colour, cards as any other's since 1.3.675. */
+/* The built-in client, Open WebUI (2026-10-27): first, in its own colour, a card as any other's since 1.3.675. */
 .pb-client.builtin { border-color: color-mix(in srgb, var(--builtin) 55%, var(--line)); background: color-mix(in srgb, var(--builtin) 6%, var(--panel)); }
 .pb-chip.pb-builtin { border-color: color-mix(in srgb, var(--builtin) 55%, transparent); background: color-mix(in srgb, var(--builtin) 12%, transparent); color: var(--builtin); }
 .pb-client.builtin > .pb-key { margin-left: auto; }

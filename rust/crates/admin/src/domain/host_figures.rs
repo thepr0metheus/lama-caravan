@@ -15,11 +15,15 @@ use serde_json::Value;
 pub struct HostFigures;
 
 impl HostFigures {
+    /// The controller alone remembers which cards were absent from consecutive reports.
+    pub(crate) const GAPS: &'static str = "onDemandCardGaps";
+
     /// The record's own: when it was heard and the moments it says of itself, the processes on its cards, how hot each of its parts runs (#340: a record read from the file
     /// says none until the next report, not knowing and not a cold machine), the scout's counters of its watch, a build's progress, the
     /// crashes of the last quarter of an hour. No record holds an install job since #715, nor an engine's trial since #760
     /// (`HostReport::of`).
-    const RECORD: [&'static str; 9] = [
+    const RECORD: [&'static str; 10] = [
+        Self::GAPS,
         "lastSeen",
         "gpusReadAt",
         "time",

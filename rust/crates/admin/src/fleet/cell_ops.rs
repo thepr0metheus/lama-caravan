@@ -288,10 +288,11 @@ impl<'app> CellOps<'app> {
         let stop_body = json!({"hostId": host_id, "cellId": id});
         if action == "stop" {
             check_over();
+            let asked = self.app.now();
             let stop = || start.stop(&stop_body);
             let result = if by_hand { super::engine_moves::EngineMoves::of(self.app).stop_by_hand(&id, stop)? } else { stop()? };
             if by_hand && Coerce::truthy(result.get("ok")) {
-                OnDemandGroups::of(self.app).stopped_by_hand(&id);
+                OnDemandGroups::of(self.app).stopped_by_hand(&id, asked);
             }
             return Ok(answered(result));
         }

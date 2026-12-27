@@ -4,11 +4,12 @@
 use super::OnDemandGroups;
 use super::admission::{GroupRules, Kept};
 use super::placement::CardRoom;
+use super::reported_run::ReportedRun;
 use super::switch::GroupSwap;
-use super::view::{CellView, ReportedRun};
+use super::view::CellView;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::on_demand::OnDemandGroup;
-use crate::fleet::server_cells::{AssemblyRuns, RunMeasure, ServerCells};
+use crate::fleet::server_cells::{AssemblyRuns, ServerCells};
 use crate::paths::HostIds;
 use crate::store::base::{CommitError, Document};
 use crate::store::topology::Topology;
@@ -201,7 +202,8 @@ impl GroupRules<'_, '_> {
                 fields
             }
         };
-        let fit = self.mover(cell, slot, machine, &RunMeasure::of(fields, slot)).fit(&CardRoom::of_record(record), group.cards());
+        let fit =
+            self.mover(cell, slot, machine, &self.measurement(fields, slot)).fit(&CardRoom::of_record(record), group.cards());
         if let Some(words) = fit.refusal() {
             let params = [("cell", cell.to_string()), ("cards", OnDemandGroup::words_of(group.cards()))];
             return Err(AppError::with_status(words, 409).said("onDemandJoinCardFit", params));

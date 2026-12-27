@@ -715,5 +715,164 @@ fn the_board_s_restart_keeps_the_card_through_the_passes_between_its_stop_and_it
     assert_eq!(cards::said(&stand, &stand.group(), NEXT)["waits"], json!({"reason": "behind", "card": 0, "first": ON}));
 }
 
+#[test]
+fn an_idle_failure_asks_for_a_reading_before_the_next_idle_start() {
+    let stand = Stand::measured_pair("idle-report", 1_000.0);
+    stand.says(&[], 30_000, 0);
+    stand.hands.0.starts.lock().unwrap().push_back(Err("not installed".to_string()));
+    stand.seconds(3, &[]);
+    assert_eq!(stand.hands.done(), [format!("start {ON}")]);
+    assert_eq!(stand.hands.asked(), 1);
+    stand.says(&[], 30_000, 0);
+    stand.seconds(2, &[]);
+    assert_eq!(stand.hands.done(), [format!("start {ON}"), format!("start {NEXT}")]);
+}
+
+#[test]
+fn a_confirmed_stop_asks_again_when_the_first_report_times_out() {
+    let stand = Stand::measured_pair("stop-delayed", 1_000.0);
+    let scout = StandIn::scout("hotel", |request| {
+        if request.contains("/api/state") {
+            std::thread::sleep(std::time::Duration::from_millis(2_200));
+        }
+        StandIn::answer("200 OK", "Content-Type: application/json\r\n", br#"{"ok":true}"#)
+    });
+    let mut report = stand.said(&[Run(ON, 70, 40, Some(10))], 1_000, 0, 40.0);
+    report["agentUrl"] = json!(scout.address());
+    FleetReads::of(&stand.app).record(&report, false).unwrap();
+    stand.seconds(1, &WAITS);
+    let before = stand.hands.asked();
+    let said = CellOps::of(&stand.app).action(&json!({"cellId":ON,"action":"stop"})).unwrap();
+    assert_eq!(said["ok"], true, "{said}");
+    stand.seconds(1, &WAITS);
+    assert_eq!(stand.hands.asked(), before + 1);
+    assert!(stand.hands.done().is_empty(), "the old reading cannot give the card away");
+    assert!(!stand.swap().failed.contains_key(ON), "finding an old resident is not the moment it became ready");
+    stand.says(&[], 30_000, 0);
+    stand.seconds(4, &WAITS);
+    assert_eq!(stand.hands.done(), [format!("start {NEXT}")]);
+}
+
+/// A scout can omit a card, and the same report can reach the controller more than once.
+impl Stand {
+    fn missing_card(&self, stamp: i64) {
+        let mut payload = cards::payload(Vec::new(), 10.);
+        payload["gpus"].as_array_mut().unwrap().pop();
+        payload["time"] = json!(stamp);
+        payload["gpusReadAt"] = json!(stamp);
+        FleetReads::of(&self.app).record(&payload, false).unwrap();
+    }
+
+    fn waiting_for_card(&self, id: &str) -> Value {
+        self.proxy(&[(cards::SMALL, Some(self.clock.epoch()), 0, None)]);
+        self.tick();
+        cards::said(self, id, cards::SMALL)
+    }
+}
+
+#[test]
+fn missing_card_one_report_read_twice_is_not_two_even_after_thirty_seconds() {
+    let stand = cards::stand("missing-once");
+    let id = cards::group(&stand, 1, &[cards::SMALL]);
+    stand.missing_card(12);
+    for _ in 0..3 {
+        let row = stand.waiting_for_card(&id);
+        assert_eq!(row["waits"], json!({"reason":"unreported","card":1}));
+        assert!(row["cardFit"]["words"].is_null());
+        stand.pass(15);
+    }
+    stand.missing_card(12);
+    assert_eq!(stand.waiting_for_card(&id)["mark"], "held");
+    stand.missing_card(13);
+    assert_eq!(stand.waiting_for_card(&id)["mark"], "failed");
+    assert!(stand.hands.done().is_empty());
+}
+
+#[test]
+fn missing_card_returns_at_nine_and_a_half_seconds_then_gets_a_whole_new_interval() {
+    let stand = cards::stand("missing-twice");
+    let id = cards::group(&stand, 1, &[cards::SMALL]);
+    stand.missing_card(10);
+    stand.pass(2);
+    stand.missing_card(11);
+    stand.clock.sleep(std::time::Duration::from_millis(7_500));
+    cards::report(&stand, &[], 10.);
+    assert_eq!(cards::said(&stand, &id, cards::SMALL)["goes"]["reason"], "free");
+    stand.missing_card(20);
+    stand.pass(1);
+    stand.missing_card(21);
+    stand.clock.sleep(std::time::Duration::from_millis(28_999));
+    assert_eq!(stand.waiting_for_card(&id)["mark"], "held");
+    stand.clock.sleep(std::time::Duration::from_millis(1));
+    let row = stand.waiting_for_card(&id);
+    assert_eq!(row["mark"], "failed");
+    assert_eq!(row["waits"]["error"], row["cardFit"]["words"]);
+    assert!(row["waits"]["error"].as_str().unwrap().contains("GPU 1 its machine's report does not name"));
+    cards::report(&stand, &[], 10.);
+    assert_eq!(stand.waiting_for_card(&id)["mark"], "held");
+    stand.seconds(1, &[(cards::SMALL, Some(999.), 0, None)]);
+    assert_eq!(stand.hands.done(), [format!("start {}", cards::SMALL)]);
+}
+
+#[test]
+fn missing_card_the_first_request_an_hour_later_gets_no_new_interval_and_restart_forgets() {
+    let stand = cards::stand("missing-old");
+    let id = cards::group(&stand, 1, &[cards::SMALL]);
+    stand.missing_card(1);
+    stand.pass(3600);
+    stand.missing_card(3601);
+    assert_eq!(cards::said(&stand, &id, cards::SMALL)["mark"], "failed");
+    assert_eq!(stand.waiting_for_card(&id)["mark"], "failed");
+    stand.app.admin.save().unwrap();
+    let app = TestApp::with_clock(&stand._folder.path, &[], stand.clock.clone());
+    let again = Stand { app, hands: TestHands::default(), ..stand };
+    again.missing_card(3602);
+    again.pass(31);
+    assert_eq!(again.waiting_for_card(&id)["waits"]["reason"], "unreported");
+}
+
+#[test]
+fn missing_card_uses_another_card_of_the_group_right_away() {
+    let stand = cards::stand("missing-spare");
+    let groups = OnDemandGroups::of(&stand.app);
+    let body = json!({"hostId":"hotel","cards":[0,1],"cellIds":[cards::SMALL],"sliceMinutes":1,"waitSeconds":10});
+    let id = groups.create(&body).unwrap()["group"]["id"].clone();
+    groups.switch(&json!({"groupId": id, "on":true})).unwrap();
+    stand.missing_card(1);
+    stand.waiting_for_card(id.as_str().unwrap());
+    stand.seconds(1, &[(cards::SMALL, Some(999.), 0, None)]);
+    assert_eq!(stand.hands.done(), [format!("start {}", cards::SMALL)]);
+    assert_eq!(stand.swap().lane_of(cards::SMALL).unwrap().0, 0);
+}
+
+#[test]
+fn missing_card_wrong_number_counts_from_the_first_report_even_if_never_seen() {
+    let stand = cards::stand("missing-wrong");
+    let id = cards::group(&stand, 1, &[cards::SMALL]);
+    stand.app.admin.change(|doc| doc["topology"][OnDemandGroups::SECTION][&id]["cards"] = json!([7]));
+    stand.missing_card(1);
+    assert_eq!(stand.waiting_for_card(&id)["waits"], json!({"reason":"unreported","card":7}));
+    stand.pass(30);
+    stand.missing_card(2);
+    assert_eq!(stand.waiting_for_card(&id)["mark"], "failed");
+    assert!(stand.hands.done().is_empty());
+}
+
 #[path = "restart/tests.rs"]
 mod restart;
+
+/// A check reads no output mark: a card gone for good ends it at once, as any other refusal does.
+#[test]
+fn missing_card_gone_for_good_ends_a_check() {
+    let stand = cards::stand("missing-check");
+    cards::group(&stand, 1, &[cards::SMALL]);
+    let ready = || stand.app.on_demand.wishes.ready(cards::SMALL, stand.app.now());
+    stand.missing_card(1);
+    Wishes::ask(&stand.app, cards::SMALL, None).unwrap();
+    stand.seconds(1, &[]);
+    assert_eq!(ready(), Ok(false), "the card may come back");
+    stand.pass(30);
+    stand.missing_card(32);
+    stand.seconds(1, &[]);
+    assert_eq!(ready(), Err("load"));
+}

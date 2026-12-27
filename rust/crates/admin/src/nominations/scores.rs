@@ -1,5 +1,6 @@
 //! Count each question once, then project the same marks into a category and the overall row.
-use super::{Book, Verdicts};
+use super::{Book, Change, Verdicts};
+use crate::common::judges_mean::JudgesMean;
 use serde_json::{Value, json};
 
 pub(super) struct Scores<'a> {
@@ -58,6 +59,13 @@ impl<'a> Scores<'a> {
          "seconds":(timed>0).then(||seconds/f64::from(timed)), "state":Self::state(solved,(asked,waiting),ids.len(),need)})
     }
 
+    /// The judges' mean of a participant over those of the tasks that have one, as a person reads it. None where no judge has scored it yet.
+    fn mean(&self, p: &Value, ids: &[&str]) -> Option<f64> {
+        let marks = self.marks(p);
+        let means: Vec<_> = ids.iter().filter_map(|id| marks[*id]["mean"].as_f64()).collect();
+        (!means.is_empty()).then(|| JudgesMean::shown(means.iter().sum::<f64>() / means.len() as f64))
+    }
+
     fn pairs(&self, ids: &[&str]) -> Vec<Value> {
         let mut pairs = Vec::new();
         for p in self.people.iter().filter(|p| p["passes"].as_u64().is_some_and(|n| n > 0) && p["builtIn"] != true) {
@@ -88,8 +96,21 @@ impl<'a> Scores<'a> {
         let total = ids.len();
         let need = n["threshold"].as_u64().map_or_else(|| (total * 4).div_ceil(5), |v| total.min(v as usize));
         let mut scores: Vec<_> = self.people.iter().map(|p| self.score(p, &ids, need)).collect();
+        if n["check"] == Change::JUDGES {
+            for (p, score) in self.people.iter().zip(&mut scores) {
+                if let Some(mean) = self.mean(p, &ids) {
+                    score["mean"] = json!(mean);
+                }
+            }
+        }
+        // Whom no judge has scored stands after everybody they did, and whom nobody has timed after everybody timed. An agent is told no mean (`Verdicts::bare`), and
+        // its rows go by the solved and the time: neither their order nor the best one tells it the mean.
+        let mean = |v: &Value| v["mean"].as_f64().unwrap_or(f64::NEG_INFINITY);
         let time = |v: &Value| v["seconds"].as_f64().unwrap_or(f64::INFINITY);
-        scores.sort_by(|a, b| b["solved"].as_u64().cmp(&a["solved"].as_u64()).then_with(|| time(a).total_cmp(&time(b))));
+        scores.sort_by(|a, b| {
+            let solved = b["solved"].as_u64().cmp(&a["solved"].as_u64());
+            solved.then_with(|| mean(b).total_cmp(&mean(a))).then_with(|| time(a).total_cmp(&time(b)))
+        });
         let tried = scores.iter().filter(|s| s["state"] != "none" && s["state"] != "wait");
         let best = tried.clone().next().map(|s| &s["participant"]);
         let passed = scores.iter().filter(|s| s["state"] == "yes").count();
@@ -122,3 +143,7 @@ impl<'a> Scores<'a> {
         out
     }
 }
+
+#[cfg(not(feature = "half_two"))]
+#[cfg(test)]
+mod tests;

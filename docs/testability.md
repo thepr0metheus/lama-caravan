@@ -650,7 +650,6 @@ themselves.
 
 **client**
 - `client-add`
-- `client-add-kind`
 
 **cloud**
 - `cloud-account-plan`
@@ -679,19 +678,21 @@ themselves.
 - `confirm-check`
 - `confirm-check-all`
 - `confirm-choice`
+- `confirm-copy`
 - `confirm-field`
 - `confirm-input`
 - `confirm-input-why`
 - `confirm-meta`
+- `confirm-note`
 - `confirm-overlay`
 - `confirm-path`
+- `confirm-said`
 - `confirm-text`
 - `confirm-title`
 
 **consumer**
 - `consumer-activity`
 - `consumer-block`
-- `consumer-block-count`
 - `consumer-builtin`
 - `consumer-connect`
 - `consumer-connect-copy`
@@ -702,7 +703,6 @@ themselves.
 - `consumer-key`
 - `consumer-live`
 - `consumer-new-key`
-- `consumer-oc-config`
 - `consumer-others-none`
 - `consumer-rename`
 
@@ -1457,6 +1457,7 @@ themselves.
 - `nom-judges-refused`
 - `nom-judges-said`
 - `nom-judges-summary`
+- `nom-late`
 - `nom-mark-detail`
 - `nom-more`
 - `nom-open`

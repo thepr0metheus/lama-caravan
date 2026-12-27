@@ -1316,13 +1316,30 @@ box changes; a late answer about a dialog that is gone settles nothing. `opts.ex
 example: Tab does not take it. The settle holds the gate as it holds the typed words, so no key or call gets past it.
 The window of a page that opens such a prompt carries the line `#confirmInputWhy` (the board, /routing, /models): without it a refusal is not seen (#758).
 
+`appCopies(message, opts)` is a window that gives words away and is shut by its own button alone (`copy-out.js`, below).
+
 A dialog takes the keyboard and gives it back with the answer, by itself: no caller names its press (`question-keys.js`, below).
 
 `appConfirm` with `opts.notice` has nothing to answer: «Cancel» is hidden and one button stands (#762: which files of a deletion stayed, and why).
 The settle shows «Cancel» again.
 
 - Owns: the pending-dialog resolver, the pressed choice, the ticks, the typed words and the prompt's gate.
-- Key exports: `appConfirm`, `appConfirmChoice`, `appConfirmChecks`, `appConfirmTyped`, `appPrompt`.
+- Key exports: `appConfirm`, `appConfirmChoice`, `appConfirmChecks`, `appConfirmTyped`, `appPrompt`, `appCopies`.
+
+## copy-out.js
+
+`CopyOut`: the part of the question window that gives words away and leaves the window open (`appCopies`, #786). The window that shows
+a client's key is one: the key is shown nowhere again, so a window shut by the first copy would take it away, and the second thing to copy
+with it.
+
+- `opts.copies` lists what is given: `{label, text, said}`. The first one is behind the window's main button, the others get buttons
+  before it. A press copies the text (`opts.copy`, `copyText` of utils.js when none is given) and writes `said` over the buttons. When the browser gave no
+  clipboard the window says that, and shows the text itself, to be selected by hand. The keyboard stays on the button pressed.
+- `opts.note` is one line under the buttons.
+- Only «Cancel», under a name of its own (`opts.cancelLabel`: "Done"), and Esc shut the window; a press beside it does not. Shut, or taken
+  by another question, it leaves nothing of itself, not even its words, and a copy that ends later writes nowhere.
+- Owns: the parts it put into the shared window, until it is shut.
+- Key exports: `CopyOut`.
 
 ## question-keys.js
 
@@ -5273,10 +5290,10 @@ reading and works out nothing of its own; `POOL_BOARD` is the page's one board, 
 `#topologyProxies` in place of the router's workspace (`html(topology)`, then `mount(container)`).
 
 - **Clients** — the clients of the entry (`ConsumerCards.of`), in the operator's order (1.3.503,
-  `topology.layout.clientOrder`; the clients it does not name after them, by name), the built-in ones first, in their
-  kinds' order, with no seat and no grip — they stand first whatever the order — and a chip saying what they are, but a
-  card as any other's (no line under them since 1.3.675). A card is the name, the key's last four characters, how many
-  models the client sees against what a client blocked for nothing sees (`ConsumerCards.seesText`, `topology.entryModels`:
+  `topology.layout.clientOrder`; the clients it does not name after them, by name), the built-in one, Open WebUI, first,
+  with no seat and no grip — it stands first whatever the order — and a chip saying what it is, but a card as any
+  other's (no line under it since 1.3.675). OpenCode's clients are carried as any other's (#786). A card is the name, the
+  key's last four characters, how many models the client sees against what a client blocked for nothing sees (`ConsumerCards.seesText`, `topology.entryModels`:
   "Sees all 20", "Sees 17 of 20", "Sees 0 of 20"; "not known" when either was not read), the badge of its errors, a chip
   "⊘ name" for each thing blocked for it (`denyLabel`: a pool or a model by its name, an account or a machine by its
   card's; a key whose pool, model or source the board no longer has is said as gone — it blocks nothing — and is taken
@@ -5902,8 +5919,23 @@ client's activity, ⤢.
 
 ＋ in the column's head is `create()`: the entry first when it is off (`setupEntry`), then the
 name, then `POST /api/consumers/create`, and the key shown once beside the address and the models it
-sees — or the words that none runs yet (`consumerNoModels`). "Copy the key" copies it, "Done" loses it for
-good. `newKey` says first that the old key stops working at once (`POST /api/consumers/key`);
+sees — or the words that none runs yet (`consumerNoModels`). The window (`showKey`) gives two things away and stays over
+both (`appCopies`, copy-out.js): "Copy the key" and "Copy the OpenCode config" (#786); "Done" and Esc shut it and lose the
+key for good. The config (`opencodeSetting`) is OpenCode's own form: the provider `caravan` at the entry's address, and
+`discovery`, which has OpenCode read the list of models there by itself, from its 2.6.0 on. The key is not in it: it is typed into
+OpenCode by `/connect`, and the line under the buttons says so. It names the client's pools and no other model (`models`,
+`EntryClients.chatPools`; no such pool — no `models`), and says nothing under a name: what OpenCode knows of a pool still comes from
+the list. While the caravan is silent, an OpenCode with such a name in its file stays on the pool chosen in it and says what is wrong; with
+none it begins a new talk with a cloud model of its own. The provider is `caravan` as in the
+file the board gave before: a model once chosen is kept as `caravan/<its name>`. The list is read in the form `openrouter`:
+in it OpenCode learns a model's window and whether it takes pictures, in `openai` nothing but the names. The button is there
+for any client, since the caravan does not know which program takes the key, but not for Open WebUI's, which is one; without
+an address of the entry there is none. The entry gives its list at `/v1/models` alone, though it takes a question without the
+`/v1`: an address saved without a path gets `/v1` in the config, one with a path stands there as it is. The config asks the list
+with `?show=accepted`: what the entry hands on under a name, pictures and thinking levels among it, not what the model promises.
+OpenCode counts `discovery.path` from the host's root, so it is made of the same address, its own path included, and starts with one
+slash whatever the address has: for a path that starts with two OpenCode drops the provider and says nothing.
+`newKey` says first that the old key stops working at once (`POST /api/consumers/key`);
 `rename` and `remove` go through the route's own doors (`route-policy` with `label`,
 `route-delete`). `bind(lane)` catches the column's buttons — the entry's copy and setup among them —
 with one listener, bound once: the cards are drawn anew on every render.
@@ -5914,7 +5946,13 @@ classes and a hover lights its cable. Its handle on the right is where its cable
 (cables.js); every client has one (the owner, 2026-10-27: "the cables on the main board — there are few of them, let
 them stay").
 
-**A block for each program** (1.3.700; the owner, 2026-11-01, variant Б1: "opencode clients can be many: put them in one block and create them from it; Open WebUI the same, but one, without the plus"). `ConsumerCards.blockHtml` draws one `consumer-block` per kind of `EntryClients.KINDS`: the program's name, how many (a kind of `many`), what they all see and the opencode.json they all take (`blockFile`; said on the rows when they differ, since a closure changes a client's list), the ＋ (`data-client-add-kind`, a kind of `many` only), a row per client with its own key, ✕ and cable, and at the foot of a kind of `many` the way to move an older client in, which keeps its name and deletes nothing. ＋ asks a name, empty for the kind's numbered; the row of a client made here opens on how its program is connected (`howto`), and says its key was shown rather than offering a second one (`keyShown`). A row that never called keeps those steps behind a button: they took 315 px of a client nobody connected. Open WebUI stays one: `POST /api/consumers/create` with its kind answers 409 when it has its client.
+**The block of the built-in client** (1.3.700; the owner, 2026-11-01, variant Б1). `ConsumerCards.blockHtml` draws one
+`consumer-block`: the program's name, what the client is and how many models it sees, and under them the client's row with its
+key and its cable. A row that never called keeps the steps of connecting behind a button (`howto`): they took 315 px of a
+client nobody connected. Open WebUI has one client, and `POST /api/consumers/create` with its kind answers 409 when it is there;
+two of them, made while there could be many, share the block, and what they do not see alike is said on their rows. OpenCode's
+clients had a block of their own until #786, with a ＋ and a file that held the list of models. OpenCode reads the list by
+itself now, and they stand among the others: the same card, the operator's order, a ✕ on the last one too. The page has one ＋.
 
 The built-in client, Open WebUI (the owner, 2026-10-27; `EntryClients.builtin`, entry-clients.js), stands
 first whatever the operator's order, right under the entry's line — which then has no ✕: the client is
@@ -5926,17 +5964,8 @@ and how many models it sees, in Routing's words (`liveHtml`, `seesText`: "Sees a
 20"; "not known" when it was not read, never "none"). Until its first request it says how Open WebUI is connected
 (`connectHtml`): where in Open WebUI, the entry's address with copy, and "Give a key" (`firstKey`, no
 question first: the key it was made with was shown to nobody). The built-in clients are a table,
-`EntryClients.KINDS` (the twin of the controller's `BuiltinClient.KINDS`): Open WebUI, then opencode (1.3.673; the
-owner, 2026-10-27: "let it work the same way"), each in its kind's place first. opencode's
-words are its own (`ConsumerCards.WORDS` by kind — each a `t()` the i18n guard finds). opencode reads no
-model list from the entry, so until its first request its card has two steps (`opencodeHtml`): "Give a key"
-— typed into opencode by `/connect → Other → caravan`, the file carries none — and "Copy opencode.json"
-(`copyOpencodeConfig`): opencode's own format (`opencodeConfig`: a provider `caravan` of
-`@ai-sdk/openai-compatible` at the entry's address, the models the controller `offer`s by name, each pool
-with what it tries in turn; no `limit` — its file wants the output's limit too, and a guessed one is worse
-than none), with how many models; none while the entry is off or the models were not read. The copy stays
-on the card after the first request too (`opencodeFileHtml`): the file changes when a model is added, and
-opencode does not learn of it by itself.
+`EntryClients.KINDS` (the twin of the controller's `BuiltinClient.KINDS`), of one row since #786: the mark
+`builtin: "opencode"`, which a record made before still has, is no kind.
 
 - Owns: nothing (the instance `CONSUMER_CARDS` holds only its collaborators; the entry's desk is
   read when it is used, since this module, consumer-access.js and the renderer import one another).
@@ -5944,11 +5973,13 @@ opencode does not learn of it by itself.
 
 ## entry-clients.js
 
-Two rules about the entry's clients, one place for the three readers — the main board's cards
+Three rules about the entry's clients, one place for the three readers — the main board's cards
 (consumers.js), its cables (cables.js) and Routing (pool-board.js): which client is a built-in one
 (`EntryClients.builtin`, `kind`, `rank`: its route's `builtin` names a kind of `EntryClients.KINDS`, the twin of
-the controller's `BuiltinClient.KINDS` — never its name), and what a client sees against what a client blocked for
-nothing sees (`EntryClients.sees(p, entryModels)`: "all", "some", "none", or "unknown" while either was not read).
+the controller's `BuiltinClient.KINDS` — never its name), what a client sees against what a client blocked for
+nothing sees (`EntryClients.sees(p, entryModels)`: "all", "some", "none", or "unknown" while either was not read),
+and which of the pools it calls may hold a chat (`EntryClients.chatPools(p, pools)`: all but those whose `kind` says
+other work — a pool nobody said the work of, or whose rows do different work, may).
 Every client's cable goes on to Routing since 1.3.675: each sees every pool and every model that runs.
 
 - Owns: nothing.
@@ -6402,7 +6433,9 @@ Such a row comes on the screen and gets the keyboard (`NominationWindow.arrive`)
 | «Results by participant» | The table, whom nobody has asked, the outside sites, and the last change of marks, scores or answers |
 | «Tasks» | The list, the removed ones, «Ask an agent…» and «+ Task», and the last change of the tasks |
 
-The last change is said in one line (`NominationRows.history`). An undo stands where the change it took back stood and names that change with its own numbers: «Results
+The last change is said in one line (`NominationRows.history`). Results of one participant have its name («{name} · tasks 4»). Those of several say how many there
+were of them and of the tasks («participants 8 · tasks 1»), and an entry from before the caravan counted them the number of its marks alone («8 in all»): that is
+neither of the two (`whose`, #779). An undo stands where the change it took back stood and names that change with its own numbers: «Results
 undone · {name} · tasks 4», and after «Restore» «Results restored · …». `undone` finds the change by the chain of undos. The caravan keeps the last 200 changes, so an
 older one is «Earlier change undone». A new kind of change needs its own words in `kinds`.
 
@@ -6426,6 +6459,9 @@ pressed line would go from under the hand; while it is there the first row on th
 
 `nomination-list.js` filters the ranked participants and keeps one external score per model.
 `nomination-rows.js` shows solved tasks out of those asked. The threshold and strip cover all scored tasks.
+Where judges check, the judges' mean stands in the place of that fraction, under the name of the best one and in the column «Solved»: «8.7 points», with both numbers in its
+hint (`NominationWords.result`, #779). The rows are in the order of the controller: by the solved, by the mean as it is read, by the time. «And N more» counts those that are
+equal to the best one in the first two. The overall row, «Regular vs loop» and a category with correct answers have no mean and show the fraction.
 A narrow collapsed row shows the fraction solved. The expanded strip wraps. Each external score has its own
 source, date and scale.
 
@@ -6437,7 +6473,11 @@ says «scores still being read» in place of «no data yet» where the site's ta
 `nomination-edit.js` remembers accepted changes so a retry sends only the unsaved part. A conflict refreshes
 the page and waits for the user to retry. `nomination-people.js` manages launch variants.
 `nomination-brief.js` asks the server for instructions and enables copying only the latest response.
-Tests live in `scripts/test_js_nominations.py`, `scripts/test_js_nomination_parts.py`, `scripts/test_js_nomination_check.py`, `scripts/test_js_nomination_unidentified.py`,
+
+A task says «too easy» where everybody who was asked has solved it, and they are five at least and half of the participants at least, the hidden ones aside
+(`NominationList.isEasy`, #784). What the strong models alone were asked tells nothing yet. `nomination-brief.js` offers to replace those very tasks, and nothing where there are none.
+
+Tests live in `scripts/test_js_nominations.py`, `scripts/test_js_nomination_parts.py`, `scripts/test_js_nomination_means.py`, `scripts/test_js_nomination_check.py`, `scripts/test_js_nomination_unidentified.py`,
 and in a browser in `scripts/test_js_nominations_chrome.py`, `scripts/test_js_nomination_parts_chrome.py`, `scripts/test_js_nomination_check_chrome.py` and
 `scripts/test_js_nomination_unidentified_chrome.py`.
 
@@ -6467,7 +6507,8 @@ Each button opens the window with what it stands beside already chosen (`choice`
 
 The choice is an object of ids. It is taken when the button is pressed, before the password of the answers is asked for: the page may be drawn anew by then. A refusal
 because the page is old (409) draws the window anew by the same object. While a check goes none of these buttons is on the page. A model that cannot be asked is a name with the
-reason in its hint. In the window the models nobody asked come first, then the outdated, the rest, and those that cannot be asked. The page that reads itself keeps the window and its choice.
+reason in its hint. In the window whoever is chosen as it opens comes first, for the list is a few rows high on a phone. Then come the models nobody asked, the outdated,
+the rest, and those that cannot be asked. The order is made once, and a press moves no row. The page that reads itself keeps the window and its choice.
 
 **The models' answers (#778).** `nomination-answers.js` puts «Show the answer…» under a mark and «Show the answers…» under a task, where a text is kept. An open
 text leaves the page with the password that opened it, and with any change of the book. The page is drawn by the clock before it is read again, so a text
@@ -6492,10 +6533,14 @@ results, and its mark is `pending`.
 | `nomination-judges.js` | What the page says of a nomination's judges: how many answers wait, how far each judge is, what each gave once the names are open. It decides which press the owner is offered next |
 | `nomination-jury.js` | The window «Choose judges…»: names, the owner's own seat, then a text with a key for each agent. A text is shown once, so the window asks before it goes with one that was not copied |
 | `nomination-seat.js` | The owner's own scores: one answer at a time, from 0 to 10 |
-| `nomination-verdicts.js` | The names after the round: the mean of each answer, every judge's score and reason, and the answers spoiled on purpose. Where the models have answered again meanwhile and no score has come to any answer, it says that |
+| `nomination-verdicts.js` | The names after the round: the mean of each answer, every judge's score and reason, and the answers spoiled on purpose. The answers stand as the rows over them do: by the mean as it is read, then by the time. Such an answer is named by what was done to it (`what`), or by a number where whoever wrote it did not say. Where the models have answered again meanwhile and no score has come to any answer, it says that |
 
-Before «Revoke the keys» and «Finish without the rest» the window reads the page once more and asks by what it says then (`NominationWindow.over`). The request
-to revoke carries the number the owner was told of. A refusal brings the new number, and the question is asked again.
+A mean is rounded to one figure after the comma by `NominationJudges.shown`. The controller rounds the means of the rows by the same rule, and `contract/judges_mean.json`
+holds the two together.
+
+Before «Revoke the keys» and «Finish without the rest» the window reads the page once more and asks by what it says then (`NominationWindow.over`, `sure`). The first
+question says how many judges are done, for their scores go with the keys. The second names every judge who is not, with the number of its scores that go. Where no score
+goes there is nothing to ask. Either request carries how many judges were done when the owner was asked. A refusal brings the new number, and the question is asked again.
 
 A key is told once, so a window with a text nobody copied does not go by itself (`NominationJury.holds`). Chrome shuts a dialog at the second Esc in a
 row without asking the page, so the key itself is caught (`keydown`). Reading the page anew asks first (`beforeunload`).

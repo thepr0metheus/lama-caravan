@@ -142,3 +142,30 @@ fn settings_changed_before_a_start_beside_the_others_give_the_card_anew() {
     stand.goes_on(1, &[WAITS]);
     assert_eq!((stand.hands.done(), stand.leavers()), (Vec::new(), vec![ON.to_string(), LONE.to_string()]));
 }
+
+#[test]
+fn restoring_a_measurement_during_a_drain_spares_the_other_resident() {
+    let stand = Stand::crowded("restored-during-drain", 14_000, 2_048);
+    stand.changes(NEXT, "131072");
+    stand.goes_on(1, &[WAITS]);
+    assert_eq!(stand.leavers().len(), 2);
+    stand.app.admin.saving(|doc| doc["topology"]["serverSlots"][NEXT]["config"].as_object_mut().unwrap().remove("CTX_SIZE"));
+    stand.goes_on(3, &[WAITS]);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
+}
+
+#[test]
+fn restoring_settings_after_the_first_stop_keeps_the_drain_in_progress() {
+    let stand = Stand::crowded("restored-after-stop", 14_000, 2_048);
+    stand.changes(NEXT, "131072");
+    stand.goes_on(1, &[WAITS]);
+    assert_eq!(stand.leavers(), [ON, LONE]);
+    let answer = stand.delayed_stop();
+    stand.app.admin.saving(|doc| doc["topology"]["serverSlots"][NEXT]["config"].as_object_mut().unwrap().remove("CTX_SIZE"));
+    stand.goes_on(2, &[WAITS]);
+    assert!(stand.lane().stopping.is_some());
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
+    super::super::delayed::finish(answer, Ok(()));
+    stand.goes_on(1, &[WAITS]);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}"), format!("stop {LONE}")]);
+}

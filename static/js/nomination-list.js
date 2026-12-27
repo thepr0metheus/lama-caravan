@@ -42,7 +42,8 @@ export class NominationList {
     const people = scores.scores.filter(s => this.ids.has(s.participant));
     // Whose answers all wait for judges has neither solved nor failed: it is counted there (`NominationJudges`), and stands in no list here.
     const tested = people.filter(s => !["none", "wait"].includes(s.state)), best = tested[0];
-    const same = tested.slice(1).filter(s => s.solved === best.solved).length;
+    // By what the rows go: judges' means that are read alike are equal, and only the time tells these participants apart.
+    const same = tested.slice(1).filter(s => s.solved === best.solved && s.mean === best.mean).length;
     const passed = tested.filter(s => s.state === "yes").length;
     const untested = people.filter(s => s.state === "none"), waits = people.some(s => s.state === "wait");
     const source = this.data.sources[n.source];
@@ -76,6 +77,10 @@ export class NominationList {
   /** The same by category, for the overall row: of every one that has any, a hidden one too, for so the controller counts the overall scores (`Scores::page`). */
   all() { return this.ordered.map(n => ({ n, tasks:this.live(n.id) })).filter(({ tasks }) => tasks.length); }
 
-  isEasy(q) { return !q.removed && q.asked >= 5 && q.asked === q.solved; }
+  /** Everybody who was asked has solved it, and they are five at least and half of the participants at least. What the strong ones alone were asked tells nothing yet. */
+  isEasy(q) {
+    const people = Object.values(this.data.participants).filter(p => !p.hidden).length;
+    return !q.removed && q.asked >= Math.max(5,people/2) && q.asked === q.solved;
+  }
   easy(id) { return this.tasks(id).filter(q => this.isEasy(q)); }
 }

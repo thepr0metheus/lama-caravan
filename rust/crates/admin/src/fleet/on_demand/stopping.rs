@@ -82,7 +82,7 @@ pub(super) struct Stopping {
     pub(super) pid: Option<i64>,
     /// When it was asked.
     pub(super) asked_at: f64,
-    said: StopAsked,
+    pub(super) said: StopAsked,
 }
 
 /// A stop that ended.

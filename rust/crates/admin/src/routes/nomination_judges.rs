@@ -44,6 +44,11 @@ impl NominationJudgeRoutes {
         Change::word(body, "nomination", 120)
     }
 
+    /// How many judges were done when the owner was asked to end the round of a category: the caravan ends it by that word alone.
+    fn told(body: &Value) -> Result<u64, AppError> {
+        body.get("done").and_then(Value::as_u64).ok_or_else(|| Change::bad("done"))
+    }
+
     fn give(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         Change::fields(&body, &["nomination", "kind", "judges", "own", "language", "password"])?;
         let (user, address) = (Self::user(app, h)?, EngineIdRoutes::caravan(h)?);
@@ -54,17 +59,15 @@ impl NominationJudgeRoutes {
     }
 
     fn finish(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        Change::fields(&body, &["nomination"])?;
-        Judging::of(app).finish(Self::category(&body)?, app.now_whole())?;
+        Change::fields(&body, &["nomination", "done"])?;
+        Judging::of(app).finish(Self::category(&body)?, Self::told(&body)?, app.now_whole())?;
         h.ok(&json!({"ok": true}));
         Ok(())
     }
 
     fn revoke(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         Change::fields(&body, &["nomination", "done"])?;
-        let category = Self::category(&body)?;
-        let told = body.get("done").and_then(Value::as_u64).ok_or_else(|| Change::bad("done"))?;
-        Judging::of(app).revoke(category, told, app.now_whole())?;
+        Judging::of(app).revoke(Self::category(&body)?, Self::told(&body)?, app.now_whole())?;
         h.ok(&json!({"ok": true}));
         Ok(())
     }
@@ -125,6 +128,14 @@ mod breaks;
 #[cfg(test)]
 #[path = "nomination_judges/closed/tests.rs"]
 mod closed;
+#[cfg(not(feature = "half_one"))]
+#[cfg(test)]
+#[path = "nomination_judges/means/tests.rs"]
+mod means;
+#[cfg(not(feature = "half_one"))]
+#[cfg(test)]
+#[path = "nomination_judges/spoiled/tests.rs"]
+mod spoiled;
 #[cfg(not(feature = "half_one"))]
 #[cfg(test)]
 mod stand;

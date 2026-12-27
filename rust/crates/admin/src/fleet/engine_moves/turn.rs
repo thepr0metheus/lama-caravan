@@ -95,15 +95,17 @@ impl EngineMoves<'_> {
 
     /// The same with those that came to their end: a person reads of them in the strip.
     pub(super) fn records(&self) -> Vec<(String, Restart)> {
-        self.app.admin.read(|doc| {
-            let mut records = Vec::new();
-            for engine in Kept::engines(doc) {
-                if let Ok(kept) = Kept::of(doc, engine) {
-                    records.extend(kept.restarts.into_iter().map(|job| (engine.clone(), job)));
-                }
+        self.app.admin.read(Self::records_in)
+    }
+
+    pub(super) fn records_in(doc: &Document) -> Vec<(String, Restart)> {
+        let mut records = Vec::new();
+        for engine in Kept::engines(doc) {
+            if let Ok(kept) = Kept::of(doc, engine) {
+                records.extend(kept.restarts.into_iter().map(|job| (engine.clone(), job)));
             }
-            records
-        })
+        }
+        records
     }
 
     pub(crate) fn marks(&self, marks: &mut BTreeMap<String, Value>) {

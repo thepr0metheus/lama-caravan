@@ -96,7 +96,7 @@ rust/crates/scout/src/main.rs    → caravan-scout    (`Scout::new`, then `Api::
 `caravan-admin` first checks what a container must be told (`TZ`,
 `LLAMA_TOPOLOGY_SERVER_IP`) and its port ranges, and that it can write the data
 folder. `Startup::run` (`rust/crates/admin/src/startup.rs`) then starts the proxy and
-its watchdog, runs the one-shot migrations, makes the built-in clients (opening the
+its watchdog, runs the one-shot migrations, makes the built-in client (opening the
 entry when it is off) and starts the background threads: the first walk of the models
 folder and the first read of the board, the monitor sampler (1 s loop), a one-shot
 cloud-fallback bootstrap, the queue-thresholds refresher (6 h loop), the watch of the

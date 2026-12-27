@@ -5,6 +5,7 @@
 
 use admin::common::draft::DraftFile;
 use admin::common::freshness::ModelFreshness;
+use admin::common::judges_mean::JudgesMean;
 use admin::common::misc::SharedQueuePolicy;
 use admin::common::model_jobs::ModelJobs;
 use admin::common::window::Windows;
@@ -1511,5 +1512,15 @@ fn the_gate_of_new_assemblies_holds_a_package_by_link_no_engine_id_names() {
     assert_eq!(id_row(&data), data["idRow"], "the ID's row of GET /api/aliases");
     for case in rows(&data, "cases") {
         assert_eq!(gate_of(&data, case), case["gate"], "{}", text(&case["say"]));
+    }
+}
+
+/// A mean of the judges' scores as a person reads it (#779). The controller puts the rows of /benchmarks in the order of these, and the page writes the means it
+/// counts itself by the same rule (`NominationJudges.shown`, scripts/test_js_nomination_means.py): of two that are read alike the time decides.
+#[test]
+fn a_mean_of_the_judges_is_rounded_as_the_page_rounds_it() {
+    for case in rows(&table("judges_mean"), "cases") {
+        let shown = JudgesMean::shown(case["mean"].as_f64().unwrap());
+        assert_eq!(Some(shown), case["shown"].as_f64(), "{}", text(&case["say"]));
     }
 }

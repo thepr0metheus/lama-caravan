@@ -38,7 +38,7 @@ holds the clock, the machine's tools and the environment, and a test says each.
 | `topology/` | The board's picture of the fleet: `mod.rs`, `nodes.rs`, `server.rs` and `server/`, `assignments.rs`, `board_proxy.rs`, `unread.rs` (the lists whose file does not read), `windows.rs`. |
 | `monitoring/` | The system monitor: `sampler.rs`, `machine.rs`, `activity.rs`, `incidents.rs`. |
 | `benchmarks/` | Model quality metadata (`mod.rs`, `quality.rs`, `tables.rs`) and public readings for nominations in `nominations.rs`, `naming.rs`, `refresh.rs`. |
-| `common/` | The rules the controller reads and the proxy does not need: `account_credit.rs`, `artifacts.rs`, `checkout.rs`, `cloud_file.rs` and `cloud_file/`, `cloud_pools.rs`, `cloud_sources.rs`, `daytime.rs`, `draft.rs`, `entry.rs`, `freshness.rs`, `misc.rs`, `model_jobs.rs`, `model_kinds.rs`, `model_prices.rs`, `window.rs`, `zone.rs`. |
+| `common/` | The rules the controller reads and the proxy does not need: `account_credit.rs`, `artifacts.rs`, `checkout.rs`, `cloud_file.rs` and `cloud_file/`, `cloud_pools.rs`, `cloud_sources.rs`, `daytime.rs`, `draft.rs`, `entry.rs`, `freshness.rs`, `judges_mean.rs`, `misc.rs`, `model_jobs.rs`, `model_kinds.rs`, `model_prices.rs`, `window.rs`, `zone.rs`. |
 | `board_layout.rs`, `data_tree.rs`, `metrics.rs`, `packages.rs`, `settings.rs` and `settings/`, `status.rs` | The order of the board's cards; the data folder's subfolders; `/metrics`; `/api/packages`; the settings file, out and in; `/api/state` and the Controller card. |
 
 Below it stand the library crates, `rules`, `files`, `net`, `plumbing`, `wire` and `os`: [architecture.md](architecture.md#components).
@@ -56,6 +56,7 @@ Below it stand the library crates, `rules`, `files`, `net`, `plumbing`, `wire` a
 | `common/checkout.rs` | Which commit a checkout's code is: `git rev-parse` of the checkout, else the commit an image build baked into `CARAVAN_GIT_HEAD`, else the commit `git archive` wrote into `VERSION` (a release's one witness), else `""` — never a guessed number. The admin's `/health` and version chip read it. | `CheckoutCommit` (`commit`, `from_git`, `baked`, `error`) |
 | `common/zone.rs` | What a container must be told before it starts. In a container (`CARAVAN_CONTAINER=1`) the controller refuses to start, with exit code 2 and the reason, unless `TZ` names a time zone (by name AND by effect: the C library's offset must equal the zone's, or the image has no zone data) and `LLAMA_TOPOLOGY_SERVER_IP` is an address the fleet reaches (not loopback, not `0.0.0.0`). Natively nothing is asked: the machine knows both. | `ContainerPreflight` (`problems`, `in_container`) |
 | `common/misc.rs` | When the admin stops trusting the proxy's state file (30 s). The proxy rewrites it every 5 s whatever happened, and at once when something did (`rust/crates/proxy/src/proxy.rs`). It used to be written on requests only: a cloud-only controller probed no cells, and its pool card fell back to "Not measured yet" 30 s after each (2026-10-08). | `ProxyHeartbeat` (`STALE_SECONDS`, `fresh`) |
+| `common/judges_mean.rs` | A mean of the judges of /benchmarks as a person reads it, to one figure after the point; a half goes up (#779). The page rounds by the same rule (`NominationJudges.shown`), and `contract/judges_mean.json` holds the two together. | `JudgesMean` (`shown`) |
 | `common/draft.rs`, `config/draft_file.rs` | Which speculative type a draft file is for, from its path: the first word of its name (`mtp`, `dflash`, `dspark`, `eagle3`, followed by `-`, `_` or `.`, any case), else `draft-mtp` for a file under a folder named `mtp` (the layout before upstream's `mtp-` names), else no sidecar (`""`) — launched as `draft-simple`. The model scanner files exactly the sidecars as drafts, and the builder launches a cell with an empty type by it. Twin of `static/js/draft-file.js`, both run against one table (`contract/draft_file.json`): until 2026-10-11 the rule was read five ways, and a head in a model's `mtp/` folder was offered with the model and launched as `draft-simple`. | `DraftFile` (`sidecar_type`, `launch_type`) |
 | `rust/crates/rules/src/cell_config.rs` (`KvCache`) | Which pair of flash attention and V cache type llama.cpp starts with: a quantized V cache (q8_0, q4_0 …) needs flash attention ON, and with it stated OFF the server exits at once with `quantized V cache requires flash_attn to be enabled` (a new cell's form offered that pair, 2026-10-14: four crashes in ten minutes). The draft model's V cache is held to the same rule (issue #202): the engine's check stands in the context constructor, and the draft context takes the draft's cache types beside the same flash-attn switch. `KvCache.refused_type(config)` is the quantized type the pair is refused for, `""` when it starts, and `KvCache.refused_field(config)` names the field refused (`CACHE_TYPE_V` first, then `SPEC_DRAFT_CACHE_TYPE_V`) — flash attention left unstated is not refused (llama.cpp decides), nor is a K cache of either model (the engine checks the V type only) or a V cache of plain numbers (`f32`, `f16`, `bf16`). `KvCache.check` raises the refusal, with the cause and both ways out named for the field it read, from `preflight_start` of the llama.cpp and PrismML runners. Twin of `static/js/kv-cache.js`, both run against one table (`contract/kv_cache.json`); `scripts/check_kv_cache_rule.py` holds the rule to one home per language. | `KvCache` (`refused_type`, `refused_field`, `check`) |
 | `rust/crates/rules/src/cell_config.rs` (`AskedWindow`) | The window a cell is started with: the number its context field says (`CTX_SIZE`, vLLM's `MAX_MODEL_LEN`, Strata's `STRATA_CONTEXT`), and for a field left empty — or `"0"`, llama.cpp's own "from the model" — the window its model was trained for (the owner, 2026-10-26: "if the context size was not entered by hand, put in exactly the largest the model was trained on"). `AskedWindow.of(field, trained)` is that number, `None` when neither is known or the field is not a number; `AskedWindow.empty(field)` says whether the field asks for the trained one. The llama.cpp builder passes it as `--ctx-size` (left unset, llama.cpp's `--fit` shrinks the window to fit the cards), the Strata runner as `--context`, the board shows it as a stored cell's window; the trained window of a file is read in one place, `config_builder.model_trained_window`. Twin of `static/js/asked-window.js`, both run against one table (`contract/asked_window.json`). | `AskedWindow` (`of`, `empty`) |
@@ -186,7 +187,7 @@ line when a file stops reading and one when it reads again.
   such account" and "the key is revoked" would be guesses: `ProxiesConfig::load`, `CloudData::known`, `CloudData::opening` (a provider is not asked without
   the key nobody read). The board is drawn and says what it lacks, `unreadLists` of `/api/topology`: by the list's name — `clients`, `pools`, `keys` — the refusal and
   `known`, whether what is drawn is what the file said last. An account's row says `credentialUnread` then, not that it has no key. What is worked out of the
-  three together is null while one of them is unknown (`UnreadLists::all_known`): what each client sees (`models`, `offer`, `entryModels`), what there is to block
+  three together is null while one of them is unknown (`UnreadLists::all_known`): what each client sees (`models`, `entryModels`), what there is to block
   (`denyChoices`), the models called straight (`liveCatalog`), the answer of the reader of pictures (`reader`).
 - **The routers keep the pools they hold while nobody has read the pools' file** (`RouterOutputs::pools`). Their outputs follow the pools and are saved in the
   clients' file: rewritten out of an empty list they lose the pools, and a router whose default is a pool gets a machine's model for it. The board shows them
@@ -1017,14 +1018,13 @@ refuses a write that loses it or makes a second one (`write_agent_proxy_payload`
 409 — a ✕, a page's whole list, any door), and `EntrySettings.write` keeps the entry on while it is there
 (409).
 
-A second built-in client, opencode (1.3.673; the owner, 2026-10-27: "let it work the same way"), is a kind of
-the same table (`BuiltinClient.KINDS`, in the order they stand: its name, and whether it writes its models down):
-`builtin: "opencode"`. Made at start as Open WebUI is (`ensure_builtin(kind=…)`, one per kind, "opencode 2" when a client has
-the name), not deleted, one of its kind (`audit` per kind). opencode reads no /v1/models — its models are written in
-opencode.json — so the board gets the list it is configured with (`annotate_consumers` → `offer`, `EntryModels.offer`): every
-pool not blocked for it, each named with the models it tries in turn (`chain`), then every model the board knows, running or
-not (the owner: "all known": a stopped one answers 503), but one blocked for it and one that does not chat
-(`LiveModels.chats`: an ear, a voice, an embedding; one that says nothing is offered).
+OpenCode's clients were a second kind from 1.3.673 to #786: OpenCode read no list of models then, and the board gave it a file with
+one, worked out here. It reads `/v1/models` by itself now, and its clients are clients as any other: the start makes none, and the last
+one can be deleted. **The mark `builtin: "opencode"` stays in the records that have it** (`BuiltinClient::fields`) and means nothing
+(`BuiltinClient::kind`): a controller of before, put back on the same data, knows its clients by the mark, and would make one more
+without it. A new client does not get it. `POST /api/consumers/create` with `kind: "opencode"` — a tab opened before the update, a
+script — makes a client as any other, and its name may be left out as before ("opencode", "opencode 2").
+
 Owns: nothing in memory; the consumers live in `agent-proxies.json`.
 Key names: `ConsumerDesk` (`create`, `set_deny`, `new_key`, `migrate`, `ensure_builtin`).
 
@@ -1380,6 +1380,8 @@ each mark with its progress. Consecutive marks share a history entry until a per
 or the judges’ scores go into it. The next mark begins another entry so undo respects the order of edits. While a run is active, the category
 shows the last change other than the run's current entry. Automatic marks advance `check.done` without changing
 the edit `revision`. Use the history entry's `id` for undo. A failed question leaves the previous mark alone.
+An entry of one participant names it, and `count` says how many marks the entry holds. One of several says besides how many participants (`people`)
+and how many tasks (`tasks`) it was of (`Change::join_check`, #779). An older entry has `count` alone, which is neither of the two.
 The check moves on to the next participant after three consecutive failures to answer. The page reports
 `check.skipped` and `check.offers[participant].missed`, counts by reason. A restart ends an interrupted run with `restarted`. A scheduled run retains its queue.
 
@@ -1579,11 +1581,21 @@ language ("Step", "North"), is cut with the version that follows it in the parti
 behind it goes too: figures, sizes, packings, the words after them, whatever dash or colon joins them. A spoiled answer is read by the same rules as
 a model's: up to 64 KiB, of which a long one loses its middle (`Answers::kept_of`), so that neither its length nor its fields tell which it is.
 
+**What was done to a spoiled answer.** An item of `spoiled` is a text, or `{text, what}`: `what` says in up to 120 characters what was done to it. It lies in
+the same box as the text (`Spoiled::kept_of`). The deck of the judges takes the text out of the box and nothing else, so no judge reads it. `names` tells
+it to the owner. The judges of a spoiled answer stand there as in the rows of the models' answers (`Judging::jury`): those of the earliest round first.
+
 **The scores in the book.** An answer that waits for judges has the mark `pending`. The opening writes `said` beside it, a line for each judge:
 agent, model, score and round, without the reason. `pending` stays: the mean and the mark hang on who else was judged and are worked out at
 every reading (`Verdicts::applied`). An answer is solved from a mean of 7. The judges parted when the highest score is 4 or more above the
 lowest. The judges of the task's first round are the measure: an answer that lacks one of them waits. Of the judges added later only those who scored
 every compared answer count. An agent sees the mark alone, a viewer the scores without the reasons.
+
+**The order of the rows.** The participants of a category go by the solved and then by the time (`Scores::row`). Where judges check, their mean stands
+between the two: a row has `mean`, the average of the means its tasks have, rounded once (`JudgesMean::shown`), and goes by that number. Two that read
+alike are equal, and the time decides. A task nobody has scored yet is not in the average. No other row has a `mean`, the overall one neither. An agent
+is told whether an answer passed and no mean of it (`Verdicts::bare`), so its rows have none and go by the solved and the time: neither their order
+nor `best` tells it the mean. A round that closes the names closes the mean with them.
 
 Whoever knows how long an answer took knows whose it is, so its time is told with the names. The plan of a check keeps to that too:
 `check.offers[participant].seconds` is counted by the times the page tells and by no other (`Plan::of`). The scores are an entry of the history that nobody undoes, and an
@@ -1595,9 +1607,9 @@ Nothing but its forgotten password takes it out of the file: with a copy of its 
 
 **Two hands at once.** Whatever a request has read may be older than what it writes over, so every change looks again inside its own turn. A round puts
 its scores into the book once, however many windows open it: an answer that has a line of this round, or of a later one, stays as it is
-(`Change::together`). The number of a new round is above every number the book speaks of. `revoke` says how many judges were done when the owner was
-asked (`done`): with more of them by now nothing is taken back, and the refusal (`judgesSince`) tells the new number. `finish` needs no such word, for a
-judge that is done since takes nothing from anybody.
+(`Change::together`). The number of a new round is above every number the book speaks of. `revoke` and `finish` say how many judges were done when the
+owner was asked (`done`): with more of them by now nothing is changed, and the refusal (`judgesSince`) tells the new number (`Refused::since`).
+Before `finish` the owner was told whom it leaves out and how many scores go. With one more judge done that is another list, so the page asks again.
 
 **What a round takes away.** `again` puts new scores in the place of the old ones. An answer it does not deal, for its text is gone or its participant is
 hidden, loses the old scores and gets none. The page tells the owner how many there are before the round is given (`deals.again.stripped`).
@@ -2191,7 +2203,7 @@ or the board tick's save of the outputs wrote its copy over a router saved in th
 a change needs of the fleet or another document is read before its turn; a change asked inside another is
 refused, not left to wait for itself. A change that changes nothing, or whose text the file holds already,
 writes nothing and keeps no copy; a file that is there and does not read is refused, not written over. The
-controller normalizes the routers and clients, keeps the built-in clients and updates the cloud fallback marks.
+controller normalizes the routers and clients, keeps the built-in client and updates the cloud fallback marks.
 The startup cleanup and a settings import both use the file's writer queue.
 `sync_router_outputs` auto-derives every router's outputs: one per engine model the operator made an output, one
 `mm:<hash>` per model of each machine's entry (`MachineOutputs`), and one `cb:<pool id>` per pool
@@ -3259,7 +3271,14 @@ machine's cells do, and by a save of the board. Whoever writes them says which m
 the next pass puts right what another wrote a moment before. An assembly is `open` where a report newer than the switch's last change names it up and loaded,
 else where the switch itself opened its card; while it loads it is `held`, whoever started it.
 
-A pair of cards (`pairs.rs`) is given as before: its cards are cleared one resident at a time, by the pauses alone.
+**When the group changes** (#772). Switching a group on or off publishes its marks to the proxy before the request returns.
+While a process answers under its previous name, the group reads demand for the name its machine reports.
+After a confirmed manual stop the group gives up the resident immediately. A waiting request still needs a fresh reading
+to use its memory. If the first request for that reading times out, `needs_word` asks again at its usual rate.
+
+A pair of cards (`pairs.rs`) is cleared one resident at a time, by the pauses alone. While the first resident drains,
+both cards are reserved for the pair. The list shows the actual residents of each. A restart on a known single card
+leaves the other card usable. A restart of a pair or one whose location is unknown keeps both cards busy.
 Tests: `switch/several/`, `switch/reading/`, `switch/rare/`, `switch/fallen/`, `switch/silent/`, rules' own in `rules/src/on_demand.rs`.
 
 ## `fleet/on_demand/` — who joins a group, who waits to, and who leaves it
@@ -3319,7 +3338,8 @@ the pass tells the new machine to keep their files. It is in no list, and a refu
 wait for each other assembly by assembly: an add, a group made, a removal, a group deleted, an assembly deleted, a move to another machine, the pass. A turn is taken
 before the groups' lock and never under it; the lock is held for the writing alone. A late «let go» cannot undo a newer «keep»: `take_back` reads
 the document in the assembly's turn, and says nothing to a machine one of whose groups holds the assembly or waits for it. A removal takes the turn of
-the group as well: until the assembly has stopped, its card is not free, and the switch passes that group over.
+the group as well. It gives the group its turn back after sending the stop or handing it to the switch, before asking the machine
+to release the files. The assembly keeps its own turn until that last answer.
 
 The switch also skips a group reserved for an engine restart (#767). Creation and addition check for a restart under the membership lock
 before asking for copies and again before writing the group. A press gets 409 `engineRestartBusy`. A pending join keeps its row and
@@ -3332,6 +3352,11 @@ A restart takes no assembly turn. Once it owns its place it never waits for the 
 **Who leaves** (`leaving.rs`). `Leaving` says what it does to the machine: `Stops` the assembly there, `Kept` — it is gone from that machine, and no stop is sent —,
 `Waited` — it was no assembly of the group yet —, or `Read`, a refusal somebody closed. An assembly that is deleted leaves its group too, and the machine of
 that group is told, not the one the assembly stood on last.
+
+For a running assembly, `Draining` removes it from the list at once and blocks new requests (#772). The reply says
+`stopped.sent: false`. The switch waits for a proxy reading after the mark and for both proxy and page answers to end. It uses
+a stop already in flight. Switching the group off keeps that obligation. A move or a new membership cancels it. Deleting the
+group or restarting the controller clears this in-memory record. An outside run on a switched-on group's cards still follows #355.
 
 A stop can take 40 s. «Stop it and switch on» (`clearing.rs`) keeps the turn of the assembly and the group but releases the groups' lock
 while the machine stops it. The switch asks for its own stops on separate threads (`stopping.rs`). A later pass reads the result.
@@ -3795,7 +3820,7 @@ the socket's queue. Two flags are their own programs: `--health`, the container'
 tool to ask with), and `StoreProbe::CHILD_FLAG`, a look inside a store as a child process.
 `Startup::run`: a data folder this process cannot write stops the start; then the proxy and its watchdog, the
 one-shot migrations (a step that fails says so and the rest go on; the last retires the models' default cells,
-`fleet/default_cells_retired.rs`), the built-in clients, the pools' rows of the machines, and the background threads (`startup/background.rs`): the first walk of the models folder, the board's first read over the
+`fleet/default_cells_retired.rs`), the built-in client, the pools' rows of the machines, and the background threads (`startup/background.rs`): the first walk of the models folder, the board's first read over the
 journal, the monitor sampler loop (1s cadence), a one-shot refresh of the clients' cloud fallback marks
 (writing `agent-proxies.json` only when something changed), the 6-hour threshold
 refresh loop, a minute's giving back of freed memory, the GPU driver's watch and the machines'

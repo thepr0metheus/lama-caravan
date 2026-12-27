@@ -173,6 +173,11 @@ impl Stand {
         self.call(&self.admin, "POST", &format!("/api/nominations/{op}"), Some(&body))
     }
 
+    /// The owner goes on without the judges who are not done, told that `done` are.
+    pub fn finish(&self, done: u64) -> (u16, Value) {
+        self.owner("judges/finish", json!({"nomination": "review", "done": done}))
+    }
+
     /// The owner takes the keys back, told that `done` judges are done.
     pub fn revoke(&self, done: u64) -> (u16, Value) {
         self.owner("judges/revoke", json!({"nomination": "review", "done": done}))

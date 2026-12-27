@@ -143,6 +143,11 @@ PINS = [
         ("leaving", "The model is giving GPU 1 up. Next — gemma-5-31B.", "The model is giving GPU 1 up. Next — gemma-5-31B."),
         "«on» + «leaving»: модель уходит с карты в эту минуту, и страница называет следующую", "{ running: true }"),
 
+    row("unreported", "{ mine: { goes: { card: 1, reason: 'unreported' }, waits: { card: 1, reason: 'unreported' } } }",
+        ("unreported", "машина не называет GPU 1", "машина не называет GPU 1"),
+        ("unreported", "the machine does not name GPU 1", "the machine does not name GPU 1"),
+        "«unreported»: причина и номер карты видны над полем и под сообщением"),
+
     row("free", "{ mine: { goes: { card: 1, reason: 'free' } }, lanes: [lane({ holders: [] })] }",
         ("free", f"{STANDS_RU} Карта свободна. Старт ≈25 с.", "Карта свободна. Старт ≈25 с."),
         ("free", f"{STANDS_EN} The card is free. A start takes ≈25 s.", "The card is free. A start takes ≈25 s."),

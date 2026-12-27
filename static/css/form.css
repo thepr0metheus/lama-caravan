@@ -478,6 +478,33 @@
   color: var(--bad);
 }
 
+/* The window that gives words away and stays (copy-out.js, #786): what the clipboard has by now, over the buttons, in a line that
+   takes its place before anything is copied; and a line under them. */
+.modal .dlg-said,
+.modal .dlg-note {
+  min-height: 1lh;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* What the window says by itself reads in the direction of its own first letter: Arabic words with a program's name after them. */
+.modal .dlg-said,
+.modal .dlg-note,
+.modal .dlg-copy {
+  unicode-bidi: plaintext;
+}
+
+.modal .dlg-said {
+  text-align: right;
+  color: var(--good);
+}
+
+.modal .dlg-said[data-tone="refused"] {
+  color: var(--bad);
+}
+
 #confirmOverlay .modal-actions {
   flex-wrap: wrap;
   margin-top: 2px;
@@ -498,13 +525,15 @@
   transform: translateY(1px);
 }
 
-#confirmCancel {
+#confirmCancel,
+.modal .dlg-copy {
   border: 1px solid var(--line);
   background: transparent;
   color: var(--muted);
 }
 
-#confirmCancel:hover {
+#confirmCancel:hover,
+.modal .dlg-copy:hover {
   color: var(--text);
   border-color: color-mix(in srgb, var(--text) 25%, var(--line));
   background: rgba(255, 255, 255, 0.03);
@@ -539,6 +568,7 @@
 }
 
 #confirmCancel:focus-visible,
+.modal .dlg-copy:focus-visible,
 #confirmDelete:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--dlg-tone) 70%, #fff);
   outline-offset: 2px;

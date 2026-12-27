@@ -11,7 +11,7 @@ impl GroupSwap {
     /// Whether its machine's word stands `cell` on its card, whoever started it: on its way up, or up by a report newer than this
     /// controller's last change of the group's cards.
     pub fn stands(&self, view: &GroupView, cell: &CellView) -> bool {
-        cell.unconfirmed || cell.coming || self.reported_up(view, cell)
+        cell.restarting || cell.unconfirmed || cell.coming || self.reported_up(view, cell)
     }
 
     /// The cards of the group a pass may start an assembly on now: steady with nobody on them — a card no pass went over yet is —,
@@ -65,6 +65,8 @@ impl GroupSwap {
 /// Where a request takes an assembly off every card now.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Course {
+    /// No placement decision until the next reading.
+    Unreported(u32),
     /// No card of the group takes it: the refusal in words (`CardFit::refusal`).
     Refused(String),
     /// A free card takes it: the next pass starts it there.
@@ -88,6 +90,7 @@ impl Course {
         let held = view.held_cards();
         let free = swap.free_for(view, Some(&cell.cell));
         let taken = match cell.mover.choose(&view.rooms, view.group.cards(), &free) {
+            Choice::Unreported(card) => return view.lost(cell).map_or(Self::Unreported(card), Self::Refused),
             Choice::Refused(words) => return Self::Refused(words),
             Choice::On(card) => return Self::Free(card),
             Choice::Busy(taken) => taken,
@@ -109,6 +112,8 @@ impl Course {
 /// request waits or not. Never nothing: a card none is for has its reason.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Goes {
+    /// A missing card reading.
+    Unreported(u32),
     /// Its group is switched off: nothing comes onto its cards.
     Off,
     /// Its machine is silent (issue #761): a request hears that, and goes nowhere.
@@ -147,6 +152,7 @@ impl Goes {
             return if cell.other_run.is_some() { Self::Free(card) } else { Self::On(card) };
         }
         match Course::of(view, swap, cell) {
+            Course::Unreported(card) => Self::Unreported(card),
             Course::Refused(_) => Self::Nowhere,
             Course::Free(card) => Self::Free(card),
             Course::Held => Self::Held,
@@ -157,6 +163,7 @@ impl Goes {
     /// `{card, reason}`: `card` null where it goes on none, and `reason` why — `off`, `silent`, `failed`, `none`, `on`, `free`, `busy`, `held`.
     pub fn json(&self) -> Value {
         let (card, reason) = match self {
+            Self::Unreported(card) => (Some(*card), "unreported"),
             Self::Off => (None, "off"),
             Self::Silent => (None, "silent"),
             Self::Failed => (None, "failed"),

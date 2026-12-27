@@ -1,0 +1,20 @@
+{
+  "why": "A mean of the judges' scores as a person reads it, to one figure after the comma (#779): admin::common::judges_mean::JudgesMean and NominationJudges.shown (static/js/nomination-judges.js) answer every case alike. The rows of /benchmarks are ordered by what is shown, so two copies that round apart would put them in an order nobody can read off the page.",
+  "cases": [
+    {"mean": 8.666666666666666, "shown": 8.7, "say": "8, 9, 9"},
+    {"mean": 6.333333333333333, "shown": 6.3, "say": "9, 5, 5"},
+    {"mean": 4.666666666666667, "shown": 4.7, "say": "5, 4, 5"},
+    {"mean": 7.0, "shown": 7.0, "say": "a whole one stays whole"},
+    {"mean": 0.0, "shown": 0.0, "say": "the least"},
+    {"mean": 10.0, "shown": 10.0, "say": "the most"},
+    {"mean": 8.64, "shown": 8.6, "say": "down"},
+    {"mean": 8.25, "shown": 8.3, "say": "a half goes up"},
+    {"mean": 8.249999999999998, "shown": 8.3, "say": "8,25 put together of thirds: a hair is lost on the way, and it is a half all the same"},
+    {"mean": 8.45, "shown": 8.5, "say": "a half that has no exact number is a half"},
+    {"mean": 8.35, "shown": 8.4, "say": "and so is this one"},
+    {"mean": 8.2499, "shown": 8.2, "say": "less than a half by more than a hair goes down"},
+    {"mean": 6.95, "shown": 7.0, "say": "what is shown may be whole where the mean is not"},
+    {"mean": 9.96, "shown": 10.0, "say": "up to the most"},
+    {"mean": 0.04, "shown": 0.0, "say": "down to nothing"}
+  ]
+}

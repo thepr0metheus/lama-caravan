@@ -49,6 +49,11 @@ impl Looks {
         self.last_words().insert(cell.to_string(), look);
     }
 
+    /// A restart interrupts the comparison. Its progress is unknown until the machine answers again.
+    fn interrupted(&self, cell: &str) {
+        self.last_words().remove(cell);
+    }
+
     /// Only the words about those that wait are kept.
     fn only(&self, rows: &[Pending]) {
         self.last_words().retain(|cell, _| rows.iter().any(|row| row.cell == *cell));
@@ -98,7 +103,7 @@ impl OnDemandGroups<'_> {
             let row = Pending::of(doc, cell)?;
             row.group().map(str::to_string).or_else(|| Kept::of(doc).group_of(cell).map(|group| group.id))
         });
-        self.accept_restarts(group.as_deref(), [cell])
+        self.accept_restarts(group.as_deref(), [cell]).inspect_err(|_| self.app.on_demand.looks.interrupted(cell))
     }
 
     /// The assembly `cell` one step on: its machine asked, and what it said done.
@@ -131,7 +136,9 @@ impl OnDemandGroups<'_> {
                 }
                 Ok(_) => {}
                 // A restart won during the ask. The pending row still owns its files and retries next pass.
-                Err(why) if why.said.as_ref().is_some_and(|said| said.key == "engineRestartBusy") => {}
+                Err(why) if why.said.as_ref().is_some_and(|said| said.key == "engineRestartBusy") => {
+                    self.app.on_demand.looks.interrupted(cell);
+                }
                 Err(_) => drop(self.take_back(turn, &asked.host, cell)),
             }
         }

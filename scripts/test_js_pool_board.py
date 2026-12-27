@@ -149,14 +149,14 @@ const TOPO = () => ({
       { cellId: "c22010", id: "slot:c22010", port: null, phase: "stopped", cellLabel: "Big" },
       { cellId: "c22011", id: "remote:c22011", port: null, phase: "error", cellLabel: "Small" }] }],
 });
-// The built-in clients (2026-10-27) are clients as any other since 1.3.675: Open WebUI sees everything and called gpt-sol straight;
-// opencode is closed to the whole account "sub".
+// The built-in client, Open WebUI (2026-10-27), is a client as any other since 1.3.675: it sees everything and called gpt-sol straight. A client made for
+// OpenCode before #786 keeps its former mark in the record, which means nothing; this one is closed to the whole account "sub".
 const OWUI = (over = {}) => ({ id: "client-owui", kind: "consumer", builtin: "open-webui", label: "Open WebUI", keyTail: "b0b0", deny: [],
   models: ["Standart", "Econom", "gpt-sol", "gpt-astra", "Coder"], calls: [{ pool: "live:acc:sub/gpt-sol", count: 4, last: 995 }], ...over });
 const WITH_OWUI = (over) => st.setTopology({ ...TOPO(), proxies: [...TOPO().proxies, OWUI(over)] });
 const OCODE = (over = {}) => ({ id: "client-ocode", kind: "consumer", builtin: "opencode", label: "opencode", keyTail: "c0c0", deny: ["account:sub"],
   models: ["Standart", "Econom", "Coder"], calls: [], ...over });
-const WITH_BOTH = () => st.setTopology({ ...TOPO(), proxies: [...TOPO().proxies, OCODE(), OWUI()] });
+const WITH_BOTH = (over) => st.setTopology({ ...TOPO(), proxies: [...TOPO().proxies, OCODE(over), OWUI()] });
 const CATALOGUE = { models: [{ id: "gpt-sol", chat: true }, { id: "gpt-luna", chat: true }, { id: "gpt-astra", chat: true }, { id: "embed-1", chat: false }] };
 const OR_CATALOGUE = { models: [{ id: "a/one", chat: true }, { id: "b/two", chat: true }, { id: "c/three", chat: true }] };
 // A stand-in for an element: attributes, dataset, a parent — enough for closest() and matches(); a selector is an
@@ -2573,8 +2573,8 @@ PINS = [
      '[true,true]',
      "в слоте полосы — сколько идёт запрос и сколько ещё ждёт его клиент, по сроку, который сказал прокси (владелец, 2026-10-26: "
      "«почему не известен?»); negative: без срока — «конец неизвестен», как прежде"),
-    # The built-in clients (2026-10-27) stand first; since 1.3.675 they are clients as any other: what they see, what is closed to them,
-    # what they called.
+    # The built-in client, Open WebUI (2026-10-27), stands first; since 1.3.675 it is a client as any other: what it sees, what is closed to it,
+    # what it called.
     ("clients_column_with_builtin",
      'WITH_OWUI();',
      r"""(() => { const [b] = board(); const h = b.clientsHtml(); const own = part(h, 'data-pb-client="client-owui"'); const at = (x) => h.indexOf(x);
@@ -2612,16 +2612,19 @@ PINS = [
      "что запрещено клиенту, видно и на моделях (владелец, 2026-10-27, макет: «запрещена для: SpiderMonkey»): модель машины — на своей строке, аккаунт и машина целиком — "
      "в голове своей карточки, с именами клиентов в подсказке; ключ модели на доске → ключ её запрета: выход машины — model:<выход>, модель аккаунта — model:acc:…; "
      "negative: модель, запрещённая только через источник, своей метки не несёт (метка у источника); никому ничего не запрещено — меток нет; ключ не модели — пусто"),
-    ("two_builtins_on_routing",
+    ("an_opencode_client_on_routing_is_as_any_other",
      'WITH_BOTH();',
-     r"""(() => { const [b] = board(); const h = b.clientsHtml(); const ow = part(h, 'data-pb-client="client-owui"'), oc = part(h, 'data-pb-client="client-ocode"'); const at = (x) => h.indexOf(x);
-       const subHead = part(part(b.modelsHtml(), 'data-pb-account="sub"'), '<div class="pb-src-head"', "</div>");
-       return [at('data-pb-client="client-owui"') < at('data-pb-client="client-ocode"') && at('data-pb-client="client-ocode"') < at('data-pb-client="client-bot"'),
+     r"""(() => { const [b] = board(); const h = b.clientsHtml(); const oc = part(h, 'data-pb-client="client-ocode"'); const at = (id) => h.indexOf(`data-pb-client="${id}"`);
+       const subHead = part(part(b.modelsHtml(), 'data-pb-account="sub"'), '<div class="pb-src-head"', "</div>"), path = [...m.PoolBoard.path(st.topology, "client:client-ocode").nodes];
+       WITH_BOTH({ builtin: undefined }); const plain = board()[0].clientsHtml(); st.topology.layout = { clientOrder: ["client-ocode", "client-hermes"] }; const carried = board()[0].clientsHtml();
+       return [h === plain, h.includes('data-pb-seat="client-ocode"'), oc.includes("pb-card-grip"), (h.match(/pb-client-builtin/g) || []).length,
+         ["client-owui", "client-bot", "client-hermes", "client-ocode"].map(at).every((x, i, all) => x > (all[i - 1] ?? -1)), carried.indexOf('data-pb-seat="client-ocode"') < carried.indexOf('data-pb-seat="client-hermes"'),
          oc.includes(">⟦blocked⟧ ChatGPT<"), oc.includes(`title="${esc(fill(en.pbDenySource, { name: "ChatGPT" }))}"`), oc.includes(">" + fill(en.pbClientSeesSome, { n: "3", all: "5" }) + "<"),
-         ow.includes("data-pb-anchor") && oc.includes("data-pb-anchor"), [...m.PoolBoard.path(st.topology, "client:client-ocode").nodes], subHead.includes(">⟦blocked⟧ opencode<")]; })()""",
-     '[true,true,true,true,true,["client:client-ocode"],true]',
-     "два встроенных — первыми, в порядке видов, потом остальные; opencode запрещён аккаунт целиком — на его карточке чип с именем аккаунта, «видит 3 из 5», а голова "
-     "аккаунта говорит, кому он запрещён; оба — с точкой своих канатов; путь opencode, который ничего не звал, — он один"),
+         path, subHead.includes(">⟦blocked⟧ opencode<")]; })()""",
+     '[true,true,true,1,true,true,true,true,true,["client:client-ocode"],true]',
+     "клиент OpenCode, сделанный раньше (#786), — карточка как у всех: место в порядке, ручка переноса, по имени среди остальных, а перенесли — где поставили; ему запрещён аккаунт "
+     "целиком — чип с именем аккаунта, «видит 3 из 5», а голова аккаунта говорит, кому он запрещён; никого не звал — путь он один; negative: знак встроенного один, у Open WebUI, и прежняя "
+     "пометка в записи не меняет на странице ничего"),
     ("builtin_path",
      'WITH_OWUI();',
      r"""(() => { const top = st.topology; const own = m.PoolBoard.path(top, "client:client-owui"); const sol = m.PoolBoard.path(top, "model:acc:sub/gpt-sol");

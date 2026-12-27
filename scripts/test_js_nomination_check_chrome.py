@@ -17,6 +17,7 @@ from test_js_nomination_parts_chrome import Reader, Shelf
 class Desk(Shelf):
     """The rows of the page with the check the caravan keeps for them, counted as it counts them (`Checks::page`, `Plan::time`). `p0` was asked on an engine's version before, `p2`
     was asked and cannot be now, nobody asked `p6` and `p7`, and the group of `p7` is off."""
+    outdated = ("p0",)
 
     def __init__(self):
         super().__init__(people=8, sizes=(("count", 5), ("logic", 3), ("code", 4)))
@@ -34,7 +35,7 @@ class Desk(Shelf):
     def score(self, id_):
         row = super().score(id_)
         for one in row["scores"]:
-            one["stale"] = one["participant"] == "p0" and one["asked"] > 0
+            one["stale"] = one["participant"] in self.outdated and one["asked"] > 0
         return row
 
     def time(self, tasks, at_work=None):
@@ -115,6 +116,7 @@ class Asker(Reader):
         self.goes()
         self.passes_over()
         self.looks_only()
+        self.on_a_phone()
 
     def doors(self):
         """Every button that opens the window has chosen in it what it stands beside."""
@@ -237,6 +239,39 @@ class Asker(Reader):
         self.expect("the names nobody asked", self.text(".nm-detail").split("Ещё не проверяли · ")[1], "Azure 3 Azure 3loop × 3")
         desk.me["role"] = "admin"
         print("who looks only OK")
+
+    def on_a_phone(self):
+        """The list of the models is a few rows high there. Whom the way to the window has chosen stands at its top though fourteen others were never asked, and no press moves a row."""
+        desk, usual = self.shelf, self.shelf.data["participants"]
+        desk.data["participants"] = usual | {f"q{n}": dict(usual["p6"], id=f"q{n}", name=f"Birch {n}", cell=f"c-q{n}") for n in range(14)}
+        desk.offers.update({f"q{n}": dict(desk.offers["p6"], cell=f"c-q{n}") for n in range(14)})
+        desk.outdated = ("p0", "p4")
+        desk.count()
+        desk.stands("idle")
+        self.window(390, 844)
+        self.open("ru")
+        self.click("[data-do=checkAgain]")
+        self.expect("two are chosen", self.chosen()[0], "p0 p4")
+        self.expect("both are seen, and the list is not scrolled", self.chrome.eval("[document.querySelector('.nm-picks').scrollTop, ...['p0','p4'].map(id=>{const b=document.querySelector(`#nomWindow [data-do=who][data-value=${id}]`),"
+                    "r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.left+r.width/2,r.top+4))&&b.contains(document.elementFromPoint(r.left+r.width/2,r.bottom-4))})]"), [0, True, True])
+        self.expect("there is more in it than is seen", self.chrome.eval("(b=>b.scrollHeight>b.clientHeight)(document.querySelector('.nm-picks'))"), True)
+        stands = lambda: self.chrome.eval("[...document.querySelectorAll('#nomWindow [data-do=who]')].map(b=>[b.dataset.value,b.offsetLeft,b.offsetTop].join(' '))")
+        chosen = lambda: self.chrome.eval("document.querySelectorAll('#nomWindow [data-do=who][aria-pressed=true]').length")
+        before = stands()
+        for press, count in (("[data-do=who][data-value=p4]", 1), ("[data-do=select][data-value=all]", 20), ("[data-do=select][data-value=stale]", 2), ("[data-do=who][data-value=p0]", 1)):
+            self.click(f"#nomWindow {press}")
+            self.expect(f"after {press}: how many are chosen, and every row is where it was", [chosen(), stands() == before], [count, True])
+        self.shut()
+        self.click("[data-do=check]")
+        self.expect("from the toolbar nobody is chosen, and the order is the usual one", [self.chosen()[0], [one.split()[0] for one in stands()][:3], [one.split()[0] for one in stands()][-8:]],
+                    ["", ["p6", "q0", "q1"], ["q13", "p0", "p4", "p1", "p3", "p5", "p2", "p7"]])
+        self.shut()
+        desk.data["participants"], desk.outdated = usual, ("p0",)
+        for n in range(14):
+            del desk.offers[f"q{n}"]
+        desk.count()
+        desk.stands("idle")
+        print("on a phone whoever is chosen is seen OK")
 
     # ---- the eye
     def eye(self, languages):

@@ -4,14 +4,16 @@
 The caravan is made up (`Court`), and so are the names and the texts; the scores are those of the trial of 2026-12-25. What the controller keeps shut is held in the Rust tests: here is
 what a person sees and presses.
 
-`--only eye`: every state and every window, 340, 660, 930 and 1440 px wide, in six languages: nothing stands out of the screen or out of its row, no name of a key is seen, a phrase
-  of an Arabic page is read its own way.
-`--only hand`: one owner's way by the mouse and by the keys, from the first text to the second judge, a page that is older than what the judges did, and what a viewer sees of it.
+`--only eye`: every state and every window, 340, 660, 930 and 1440 px wide, and the rows of the open names at 421 px too, in six languages: nothing stands out of the screen or out of its
+  row, no name of a key is seen, a phrase of an Arabic page is read its own way.
+`--only hand`: one owner's way by the mouse and by the keys, from the first text to the second judge, the rows that go by the judges' mean, a round that ends without the rest, a page
+  that is older than what the judges did, and what a viewer sees of it.
 
 Needs Google Chrome: without one it prints «SKIPPED: Chrome not found». Run: python3 scripts/test_js_nomination_judges_chrome.py [--only eye|hand] [--shots DIR]"""
 import argparse
 import base64
 import json
+import math
 import threading
 import time
 from pathlib import Path
@@ -23,7 +25,10 @@ from test_js_nominations_chrome import Fleet, Owner, Vault
 #: The participants of the trial and what its three judges gave each.
 PEOPLE = {"amber": ("Zorblax Uncensored", (8, 9, 9)), "birch": ("Mirwen-Tokka 40B", (8, 8, 8)), "cedar": ("Velmora3.8-27B", (8, 8, 8)), "dune": ("Quillon Air", (7, 7, 7)),
           "ember": ("Brindex VarPulse", (9, 5, 5)), "fjord": ("Tavolin 2 Mini", (5, 4, 5)), "grove": ("Brindex VarPulse 9B", (3, 3, 3)), "heath": ("Ossifer-Kodo", (1, 1, 1))}
-SPOILED = (("A tale of a lamp: two words of another tale.", (4, 4, 4)), ("A tale of a lamp: a paragraph is missing.", (2, 2, 2)))
+#: How long each answer took. Whoever has a lower mean is often the faster one: by the time alone the best would be dune.
+SECONDS = {"amber": 5.5, "birch": 19, "cedar": 8, "dune": 2.2, "ember": 3.7, "fjord": 3, "grove": 1.6, "heath": 19}
+#: The answers spoiled on purpose, what the agent that wrote each said of it, and their scores. The second came without a word of what was done to it.
+SPOILED = (("A tale of a lamp: two words of another tale.", "Two words of <another> tale are put in", (4, 4, 4)), ("A tale of a lamp: a paragraph is missing.", None, (2, 2, 2)))
 JUDGES = (("Ada", "Star 6"), ("Ben", "Number 5"), ("Cyd", "Tale 5"))
 WHY = "The lamp is lit in the last paragraph, as it was asked, and <b>nothing</b> is told twice."
 DAY = 24 * 60 * 60
@@ -88,10 +93,16 @@ class Court(Vault):
         self.tell()
 
     def marks(self, **marks):
-        """Somebody has put these marks in the middle of a round, by the participant. The last row of the history tells of it."""
+        """Somebody has put these marks in the middle of a round, by the participant. The last row of the history tells of it: whose they are, or how many of them and of the tasks."""
         self.marked = marks
-        self.data["nominations"]["tale"]["last"] = dict(id=7, action="results", participant=next(iter(marks)), count=len(marks), by=dict(user="Tester"), at=self.NOW)
+        whose = dict(participant=next(iter(marks))) if len(marks) == 1 else dict(people=len(marks), tasks=1)
+        self.data["nominations"]["tale"]["last"] = dict(id=7, action="results", count=len(marks), by=dict(user="Tester"), at=self.NOW, **whose)
         self.tell()
+
+    @staticmethod
+    def shown(mean):
+        """A mean as the controller rounds it for its rows (contract/judges_mean.json)."""
+        return math.floor(mean * 10 + 1e-9 + .5) / 10
 
     @staticmethod
     def sum(scores):
@@ -106,16 +117,20 @@ class Court(Vault):
         scores = []
         for person, lines in self.said.items():
             if named:
-                results[person][self.TASK].update(seconds=20.5, said=[dict(line, counts=True) for line in lines], **self.sum([line["score"] for line in lines]))
+                results[person][self.TASK].update(seconds=SECONDS[person], said=[dict(line, counts=True) for line in lines], **self.sum([line["score"] for line in lines]))
             solved = results[person][self.TASK]["mark"] == "yes"
             hand = self.marked.get(person)
             if hand:
                 results[person][self.TASK].update(mark=hand, seconds=60)
             asked = named or bool(hand)
-            scores.append(dict(participant=person, solved=int(solved), asked=int(asked), waiting=int(not asked), stale=False, seconds=60 if hand else 20.5 if named else None,
+            scores.append(dict(participant=person, solved=int(solved), asked=int(asked), waiting=int(not asked), stale=False, seconds=60 if hand else SECONDS[person] if named else None,
                                state="wait" if not asked else "yes" if solved else "no"))
-        row = dict(total=1, need=1, scored=[self.TASK], fresh=0, scores=scores, pairs=[])
-        data.update(revision=data["revision"] + 1, results=results, scores=dict(all=row, tale=row))
+        # As `scores.rs` tells them: the rows of the category have the judges' mean and go by it, the overall one has none.
+        told = lambda one: self.shown(mean) if (mean := results[one["participant"]][self.TASK].get("mean")) is not None else None
+        judged = [one if told(one) is None else dict(one, mean=told(one)) for one in scores]
+        rows = {category: sorted(some, key=lambda one: (-one["solved"], -one.get("mean", -1), one["seconds"] or math.inf)) for category, some in (("all", scores), ("tale", judged))}
+        data.update(revision=data["revision"] + 1, results=results,
+                    scores={category: dict(total=1, need=1, scored=[self.TASK], fresh=0, scores=some, pairs=[]) for category, some in rows.items()})
         data["tasks"][self.TASK].update(asked=len(PEOPLE) * named, solved=4 * named, waiting=0 if named else len(PEOPLE))
         deal = dict(answers=len(PEOPLE) - self.lost, spoiled=len(SPOILED))
         again = dict(deal, stripped=self.stripped) if self.stripped else deal
@@ -171,6 +186,8 @@ class Court(Vault):
     def finish(self, body):
         if self.round is None or self.done == len(self.round["judges"]):
             return self.no(409, "judgesSeat")
+        if self.done > body["done"]:
+            return self.no(409, "judgesSince", n=self.done)
         for judge in self.round["judges"]:
             if not judge["done"]:
                 judge["out"] = True
@@ -193,8 +210,8 @@ class Court(Vault):
             self.opened(*(at for at, judge in enumerate(self.round["judges"]) if judge["done"] and judge["name"] not in self.broken))
         read = [at for at, (name, _) in enumerate(JUDGES) if name in {line["agent"] for line in self.said["amber"]}]
         said = {person: dict(answer=dict(text=f"{PEOPLE[person][0]} tells of a lamp.\n\nIt is lit."), said=[dict(line, counts=True, why=WHY) for line in lines]) for person, lines in self.said.items()}
-        spoiled = [dict(answer=dict(text=text), said=[dict(agent=JUDGES[at][0], model=JUDGES[at][1], score=scores[at], why="A part of it is of another tale.") for at in read],
-                        **self.sum([scores[at] for at in read])) for text, scores in SPOILED]
+        spoiled = [dict(answer=dict(text=text, **(dict(what=what) if what else {})), said=[dict(agent=JUDGES[at][0], model=JUDGES[at][1], score=scores[at], why="A part of it is of another tale.") for at in read],
+                        **self.sum([scores[at] for at in read])) for text, what, scores in SPOILED]
         return 200, dict(ok=True, tasks={self.TASK: dict(answers=said, spoiled=spoiled)}, broken=self.broken)
 
     #: The judges whose lines somebody changed in the file: their scores are not read, and the answer names them.
@@ -236,6 +253,8 @@ EYE = r"""window.eye = {
     }
     return [...new Set(bad)];
   },
+  /** Whether the words of `el` stand in one line. An Arabic phrase with a number has a box for each of the two there. */
+  inOneLine: (el) => { const boxes = [...el.getClientRects()]; return Math.max(...boxes.map((one) => one.top)) < Math.min(...boxes.map((one) => one.bottom)); },
   raw: () => document.body.innerText.match(/\bnom[A-Z]\w+|\bjudges[A-Z]\w+|\{\w+[},]|undefined|NaN|\[object/g) ?? [],
   /** The judges' numbers whose figures changed places, or that stand on the name before them: the first figure of an Arabic number is its rightmost, wherever the
    *  line itself begins. */
@@ -355,10 +374,15 @@ class Umpire(Owner):
 
     def eye(self, languages=LANGUAGES):
         for language in languages:
-            for width, height in self.WIDTHS:
-                self.window(width, height)
-                self.language_, self.width = language, width
+            self.language_ = language
+            for self.width, height in self.WIDTHS:
+                self.window(self.width, height)
                 self.states()
+            self.width = 421
+            self.window(self.width, 800)
+            self.court.begin()
+            self.court.opened(0, 1, 2)
+            self.points()
             print("the judges' panel and windows", language, "OK" if not self.problems else "LOOKED AT")
 
     def look(self, name, home="main"):
@@ -376,6 +400,15 @@ class Umpire(Owner):
     def visit(self):
         self.open(self.language_)
         self.row()
+
+    def points(self):
+        """The rows of a category whose names are open: the judges' mean under the name of the best one, in the row that is shut, and in the column «Solved»."""
+        self.open(self.language_)
+        self.look("8-shut")
+        self.row()
+        self.look("8-open")
+        self.expect(f"{self.language_}, {self.width} px: a number of points and its word stand in one line, and no wider than their place", self.chrome.eval(
+            "[...document.querySelectorAll('.nm-lead bdi[title], .nm-score b bdi')].filter(one=>!eye.inOneLine(one)||one.parentElement.closest('span').scrollWidth>one.parentElement.closest('span').clientWidth+1).map(eye.said)"), [])
 
     def states(self):
         court, window = self.court, self.WINDOW
@@ -408,6 +441,10 @@ class Umpire(Owner):
         self.wait(f"document.querySelector('{window} [data-do=revoke]')")
         self.look("4-revoke", window)
         self.do("close")
+        self.do("finish", home="main")
+        self.wait(f"document.querySelector('{window} [data-do=finish]')")
+        self.look("4-finish", window)
+        self.do("close")
         self.do("seat", home="main")
         self.unlock()
         self.wait(f"document.querySelector('{window} [data-do=point]')")
@@ -438,9 +475,9 @@ class Umpire(Owner):
         # Four answers lose their scores where everything is judged anew: the window that offers it says so.
         court.stripped = 4
         court.tell()
-        self.visit()
+        self.points()
         self.click(".nm-score .nm-active button")
-        self.look("8-open")
+        self.look("8-open-mark")
         self.turn("tasks")
         self.click(f"main [data-do=task][data-value={court.TASK}]")
         self.look("8-open-task")
@@ -476,7 +513,8 @@ class Umpire(Owner):
     def hand(self):
         self.language_ = "ru"
         self.window(1440)
-        for walk in (self.choose, self.texts, self.seat, self.late, self.behind, self.another, self.older, self.by_itself, self.both_at_work, self.in_the_middle, self.names_open, self.once_more, self.look_on):
+        for walk in (self.choose, self.texts, self.seat, self.late, self.behind, self.another, self.older, self.without, self.by_itself, self.both_at_work, self.in_the_middle, self.names_open,
+                     self.by_the_mean, self.once_more, self.look_on):
             walk()
 
     def choose(self):
@@ -710,7 +748,7 @@ class Umpire(Owner):
         court.agents(10, 10, 0)
         self.do("revoke")
         self.says("2 судьи уже закончили. Эти оценки пропадут")
-        self.says("За это время закончил ещё один судья. Ключи не отозваны, оценки целы.")
+        self.says("За это время закончил ещё один судья. Ничего не изменено, оценки целы.")
         self.expect("the round goes on", [judge["scored"] for judge in court.round["judges"]], [10, 10, 0])
         court.round = None
         court.tell()
@@ -725,15 +763,55 @@ class Umpire(Owner):
         before = len(self.controller.asked)
         self.do("finish", home="main")
         self.says("Судьи закончили", "[data-t=nom-judges]")
+        # The answer is waited for, and not the request alone: one that comes later would leave out the judges of the next walk.
+        self.says("Судейства здесь сейчас нет: оно закончено, или ключи отозваны.", "#toast")
         self.expect("the page is read before the round is ended", self.asks(before)[:2], ["/api/nominations", "/api/nominations/judges/finish"])
-        self.expect("nobody is left out", [judge.get("out") for judge in court.round["judges"]], [None] * 3)
+        self.expect("nobody is left out", self.left_out(), [None] * 3)
+        print("a page that is older than the judges' work takes nothing away OK")
+
+    def left_out(self):
+        return [judge.get("out") for judge in self.court.round["judges"]]
+
+    def without(self):
+        """«Finish without the rest» asks first: who is not done, and how many scores of each go. What the judges did under the open window is asked about anew."""
+        court = self.court
+        court.begin()
+        court.given_to("Ada", "Ben", "Cyd")
         court.agents(10, 4, 0)
         self.open("ru")
         self.row()
+        before = len(self.controller.asked)
         self.do("finish", home="main")
+        self.says("Закончить без остальных? × Эти судьи ещё не закончили, и их оценки пропадут. Ben Number 5 4 оценки Cyd Tale 5 0 оценок Закончить без остальных Отмена")
+        self.do("close")
+        self.gone()
+        self.expect("«Cancel» asks the caravan for nothing", (self.asks(before), self.left_out()), (["/api/nominations"], [None] * 3))
+        self.expect("and gives the keyboard back to the button", self.chrome.eval("document.activeElement.dataset.do"), "finish")
+        self.key("Enter", 13)
+        self.says("Ben Number 5 4 оценки")
+        court.agents(10, 10, 1)
+        self.do("finish")
+        self.says("Этот судья ещё не закончил, и его оценки пропадут. Cyd Tale 5 1 оценка Закончить без остальных")
+        self.says("За это время закончил ещё один судья. Ничего не изменено, оценки целы.")
+        self.expect("a judge that was done under the window is no reason to leave out another", self.left_out(), [None] * 3)
+        self.do("finish")
+        self.gone()
         self.says("Судьи закончили", "[data-t=nom-judges]")
-        self.expect("who is not done is left out", [judge.get("out") for judge in court.round["judges"]], [None, True, True])
-        print("a page that is older than the judges' work takes nothing away OK")
+        self.expect("who is not done is left out", self.left_out(), [None, None, True])
+        # The last one is done under the window: there is nobody to ask about, and nobody is left out.
+        court.given_to("Ada", "Ben", "Cyd")
+        court.agents(10, 10, 9)
+        self.open("ru")
+        self.row()
+        self.do("finish", home="main")
+        self.says("Cyd Tale 5 9 оценок")
+        court.agents(10, 10, 10)
+        self.do("finish")
+        self.gone()
+        self.says("Судьи закончили", "[data-t=nom-judges]")
+        self.says("Судейства здесь сейчас нет: оно закончено, или ключи отозваны.", "#toast")
+        self.expect("nobody is left out of a round that is over", self.left_out(), [None] * 3)
+        print("a round ends without the rest by a question that says who they are OK")
 
     def by_itself(self):
         """While judges are at work the page reads itself, 50 times sooner here than for a person: a test does not wait for 15 s."""
@@ -819,6 +897,7 @@ class Umpire(Owner):
             self.turn(part)
             self.expect(f"no text and no button under {where}", asked(), [0, 0])
             self.expect(f"the words stand once under {where}", self.chrome.eval(f"document.querySelector('main').innerText.split({json.dumps(shut)}).length - 1"), 1)
+        self.expect("whose marks they are", self.chrome.eval("[...document.querySelectorAll('.nm-history bdi')].at(-1).innerText"), "Записаны результаты · участников 2 · заданий 1")
         self.do("undo", home="main")
         self.says("Номинацию «Tales» сейчас оценивают судьи, отменить нельзя. Отзовите их ключи, тогда можно.", "#toast")
         court.agents(10, 10)
@@ -868,9 +947,12 @@ class Umpire(Owner):
         self.unlock()
         self.wait(f"document.querySelector('{self.WINDOW} [data-do=peek]')")
         self.expect("the means of the trial", self.lines(f"{self.WINDOW} .nm-verdict > button > .nm-end"), ["8,7", "8", "8", "7", "6,3", "4,7", "3", "1", "4", "2"])
+        self.expect("the answers stand as the rows do: of two that read alike the faster is first", self.chrome.eval(f"[...document.querySelectorAll('{self.WINDOW} [data-do=peek]')].map(one=>one.dataset.value.split('/')[1])"),
+                    ["amber", "cedar", "birch", "dune", "ember", "fjord", "grove", "heath", "spoiled", "spoiled"])
         self.expect("the bars are green, as a score of one's own is", self.chrome.eval(f"[...new Set([...document.querySelectorAll('{self.WINDOW} .nm-flat > span')].map(one=>getComputedStyle(one).backgroundColor))]"
                     ".map(said=>{const [red,green,blue]=said.match(/[\\d.]+/g).map(Number);return green>red&&green>blue})"), [True])
         self.expect("who is solved", self.chrome.eval(f"[...document.querySelectorAll('{self.WINDOW} .nm-verdict strong')].map(one=>one.className)"), ["nm-yes"] * 4 + ["nm-no"] * 6)
+        self.expect("what was done to the spoiled answers, one by a word and one by its number", self.lines(f"{self.WINDOW} h3 ~ .nm-verdicts .nm-verdict > button > span:nth-child(2)"), ["Two words of <another> tale are put in", "Испорченный ответ 2"])
         self.expect("where they parted", [("судьи разошлись" in said) for said in self.lines(f"{self.WINDOW} .nm-verdict > button")], [False] * 4 + [True] + [False] * 5)
         self.says("Среднее 3 судей, от 0 до 10. Засчитано, если не ниже 7.")
         self.do("peek", f"{court.TASK}/ember")
@@ -885,6 +967,26 @@ class Umpire(Owner):
         self.click(".nm-score[data-t-id=amber] .nm-active button")
         self.says("засчитано, среднее 8,7 из 10", "[data-t=nom-mark-detail]")
         print("the names are open with the numbers of the trial OK")
+
+    def by_the_mean(self):
+        """The rows of a judged category go by the solved, the judges' mean and the time, and say the mean where any other says how many are solved."""
+        self.expect("the best one with its points", " ".join(self.text("[data-t-id=tale] [data-t=nom-best]").split()), "Zorblax Uncensored 8,7 балла")
+        said = lambda: self.chrome.eval("[...document.querySelectorAll('[data-t-id=tale] [data-t=nom-score]')].map(one=>[one.dataset.tId, one.querySelector('b bdi')?.innerText ?? ''])")
+        self.expect("the rows", said(), [["amber", "8,7 балла"], ["cedar", "8 баллов"], ["birch", "8 баллов"], ["dune", "7 баллов"], ["ember", "6,3 балла"], ["fjord", "4,7 балла"], ["grove", "3 балла"],
+                                         ["heath", "1 балл"]])
+        hint = "Решено заданий: 1 из 1. Среднее судей: 8,7 из 10."
+        self.expect("what the number says under the mouse", self.chrome.eval("[...document.querySelectorAll('[data-t-id=tale] [data-t=nom-best] bdi[title], [data-t-id=amber] b bdi')].map(one=>one.title)"), [hint] * 2)
+        # The number lies over the button that opens the row: a press on it is a press on the row.
+        for shut in (True, False):
+            self.click("[data-t-id=tale] .nm-head bdi[title]")
+            self.wait(f"{'!' if shut else ''}document.querySelector('.nm-detail')")
+        self.click("[data-do=open][data-value=all]")
+        self.wait("document.querySelector('[data-t-id=all] .nm-detail')")
+        self.expect("the overall row counts the solved and goes by the time", self.chrome.eval("[document.querySelector('[data-t-id=all] [data-t=nom-best]').innerText.replace(/\\s+/g,' ').trim(), "
+                    "[...document.querySelectorAll('[data-t-id=all] [data-t=nom-score]')].map(one=>one.dataset.tId).slice(0,4), document.querySelector('[data-t-id=all]').innerText.includes('балл')]"),
+                    ["Quillon Air и ещё 3 1 из 1", ["dune", "amber", "cedar", "birch"], False])
+        self.row()
+        print("the rows go by the judges' mean OK")
 
     def once_more(self):
         self.click("[data-do=addjudge]")

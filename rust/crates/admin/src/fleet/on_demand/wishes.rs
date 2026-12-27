@@ -64,6 +64,8 @@ pub(super) struct Wish {
     pub(super) since: f64,
     grounds: Grounds,
     seat: Seat,
+    /// An answer already in flight outlives membership, but gives no right to ask another question.
+    answering: bool,
 }
 
 impl Wish {
@@ -93,6 +95,16 @@ pub(crate) struct Wishes {
     asked: Mutex<Asked>,
     /// The stops of runs with a check's passes asked past the lanes of the groups, by cell.
     pub(super) swept: Mutex<BTreeMap<String, Swept>>,
+}
+
+impl Seat {
+    fn ready(self, now: f64) -> Result<bool, &'static str> {
+        match self {
+            Self::Over(word) => Err(word),
+            Self::Waits => Ok(false),
+            Self::Ready(at) => Ok(now - at <= Wishes::WORD_SECONDS),
+        }
+    }
 }
 
 impl Wishes {
@@ -178,18 +190,35 @@ impl Wishes {
         }
         asked.last += 1;
         let number = asked.last;
-        asked.kept.insert(cell.to_string(), Wish { number, other, since, grounds, seat: Seat::Waits });
+        asked.kept.insert(cell.to_string(), Wish { number, other, since, grounds, seat: Seat::Waits, answering: false });
         Ok(())
     }
 
     /// Whether the model of build `cell` may be asked a question of its check at `now`, by the last pass; the word of why its check is over.
     pub(crate) fn ready(&self, cell: &str, now: f64) -> Result<bool, &'static str> {
-        match self.lock().kept.get(cell).map(|wish| wish.seat) {
-            None => Err("over"),
-            Some(Seat::Over(word)) => Err(word),
-            Some(Seat::Waits) => Ok(false),
-            Some(Seat::Ready(read_at)) => Ok(now - read_at <= Self::WORD_SECONDS),
+        self.lock().kept.get(cell).ok_or("over")?.seat.ready(now)
+    }
+
+    /// Begin a question under the same lock that ends the wish on removal. Never hold it across the network call.
+    pub(crate) fn question<T>(&self, cell: &str, now: f64, ask: impl FnOnce() -> T) -> Option<T> {
+        let number = {
+            let mut asked = self.lock();
+            let wish = asked.kept.get_mut(cell)?;
+            if wish.seat.ready(now) != Ok(true) {
+                return None;
+            }
+            wish.answering = true;
+            wish.number
+        };
+        let answer = ask();
+        if let Some(wish) = self.lock().kept.get_mut(cell).filter(|wish| wish.number == number) {
+            wish.answering = false;
         }
+        Some(answer)
+    }
+
+    pub(super) fn answering(&self, cell: &str) -> bool {
+        self.lock().kept.get(cell).is_some_and(|wish| wish.answering)
     }
 
     /// Nobody asks for build `cell` any more.

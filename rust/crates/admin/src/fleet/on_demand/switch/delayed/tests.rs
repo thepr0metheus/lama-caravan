@@ -37,7 +37,7 @@ impl Stand {
     }
 
     /// The stop of ON is asked and not answered yet. The switch sees the reply only on its next pass.
-    fn delayed_stop(&self) -> Reply {
+    pub(super) fn delayed_stop(&self) -> Reply {
         let reply = self.next_stop_waits();
         self.seconds(1, &WAITS);
         assert_eq!(self.hands.done(), [format!("stop {ON}")]);
@@ -170,4 +170,17 @@ fn a_slow_stop_leaves_the_other_machine_and_the_groups_doors_free() {
             stand.seconds(1, &[]);
         }
     });
+}
+
+#[test]
+fn removing_the_run_already_stopping_uses_the_same_stop() {
+    let stand = Stand::draining_now("remove-already-stopping");
+    let answer = stand.delayed_stop();
+    let result = OnDemandGroups::of(&stand.app).remove(&json!({"groupId": stand.group(), "cellId": ON})).unwrap();
+    assert_eq!(result["stopped"]["sent"], false);
+    stand.seconds(3, &WAITS);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
+    finish(answer, Ok(()));
+    stand.seconds(2, &WAITS);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
 }

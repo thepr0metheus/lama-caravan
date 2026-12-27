@@ -26,7 +26,7 @@ choice).
 What is blocked for a client is a list of keys: a pool, a model (a machine's or an account's), or a whole source — an account or
 a machine. A new client blocks nothing ("everything, at once"); at the move to this form every client dropped its set and started
 with nothing blocked, and Routing showed the move once, offering to delete the pools that became twins of their model. The
-built-in clients, Open WebUI and opencode (the owner, 2026-10-27), are clients like any other: made at install, they stand first on
+built-in client, Open WebUI (the owner, 2026-10-27), is a client like any other: made at install, it stands first on
 the main board and in Routing (`rust/crates/admin/src/common/entry.rs`, `BuiltinClient`; `rust/crates/rules/src/entry_models.rs`, `LiveEntry`).
 
 ## In Routing

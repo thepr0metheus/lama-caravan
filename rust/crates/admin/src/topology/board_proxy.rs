@@ -4,7 +4,7 @@ use super::server::TopologyServer;
 use super::windows::{PoolWindows, RouteWindow};
 use crate::app::App;
 use crate::cloud::pools::PoolDesk;
-use crate::common::entry::{BuiltinClient, ClientFields, EntryDoor};
+use crate::common::entry::{ClientFields, EntryDoor};
 use crate::proxies::client_ids::{ClientIds, FormerPorts};
 use crate::proxies::entry_settings::ConsumerAddress;
 use crate::proxies::stats::ProxyStats;
@@ -114,9 +114,6 @@ impl<'app> BoardProxies<'app> {
             let deny = ClientDeny::clean(proxy.get(ClientDeny::FIELD));
             Coerce::put(proxy, ClientDeny::FIELD, json!(ClientFields::deny_list(proxy.get(ClientDeny::FIELD))));
             Coerce::put(proxy, "models", models.map_or(Value::Null, |models| json!(models.names(&deny))));
-            if BuiltinClient::has_config(BuiltinClient::kind(proxy)) {
-                Coerce::put(proxy, "offer", models.map_or(Value::Null, |models| Value::Array(models.offer(&deny))));
-            }
         }
     }
 

@@ -168,6 +168,10 @@ impl OnDemandSwitch<'_> {
         swap.keep_brought(view, demand);
         let (turn, now) = (view.group.on && !view.is_waited_for(demand), self.app.now());
         let (mut wished, mut shares) = (Cow::Borrowed(view), Cow::Borrowed(demand));
+        // A departing build is absent from both the view and the live wishes. Its last question can still be on the wire, and gives way as any.
+        for id in swap.evicting.keys().filter(|id| turn && self.app.on_demand.wishes.answering(id)) {
+            shares.to_mut().checks.insert(id.clone(), OutputDemand { running: 1, ..OutputDemand::default() });
+        }
         for (at, cell) in view.cells.iter().enumerate() {
             let Some(wish) = wishes.get(&cell.cell) else { continue };
             let under_way = |lane: &Lane| matches!(&lane.phase, SwapPhase::Starting { to, asked: true, .. } if *to == cell.cell);
@@ -271,10 +275,14 @@ impl OnDemandSwitch<'_> {
         if !view.group.on || view.silence.is_some() || !view.cells.iter().all(quiet) {
             return Vec::new();
         }
+        // A restart owns its cards through the stop and start, even if the last report still shows a ready resident.
+        let Some(restarting) = view.restart_cards() else { return Vec::new() };
         let heard = view.reported_at.is_some_and(|at| at > swap.settled_at);
         // As its mark goes (`state_of`): by a report newer than the switch's last change, else as the switch knows it.
         let stands = |cell: &&CellView| {
-            swap.holds(&cell.cell).is_some() && !swap.moves(&cell.cell) && (!heard || (cell.up && !cell.loading))
+            swap.holds(&cell.cell).is_some_and(|(card, _)| !restarting.contains(&card))
+                && !swap.moves(&cell.cell)
+                && (!heard || (cell.up && !cell.loading))
         };
         let seated = |cell: &CellView| {
             let wish = &cell.wished.as_ref()?.wish;
@@ -322,7 +330,8 @@ impl OnDemandSwitch<'_> {
         // word that is younger than they are.
         let by_lanes = |cell: &str, failed: bool| {
             let of_group = views.iter().find_map(|view| view.cell(cell));
-            of_group.is_some_and(|cell| !failed || cell.up || cell.arriving()) || swaps.values().any(|swap| swap.moves(cell))
+            of_group.is_some_and(|cell| !failed || cell.up || cell.arriving())
+                || swaps.values().any(|swap| swap.moves(cell) || swap.evicting.contains_key(cell))
         };
         let left: Vec<(String, String)> = self.app.admin.read(|doc| {
             let slots = Topology::slots_in(doc).into_iter().flatten();

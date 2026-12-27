@@ -17,6 +17,7 @@ Run: python3 scripts/test_js_consumers.py
 """
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -52,7 +53,7 @@ const TOPO = () => ({ proxies: [
   pools: [{ id: "std", name: "Standart" }, { id: "eco", name: "Econom" }], entryModels: ["Standart", "Econom", "qwen-x", "small"],
   entry: { ...ENTRY }, clients: [], routers: [], assignments: {} });
 const desk = (over = {}) => {
-  const log = { asks: [], calls: [], notes: [], applied: [], copied: [], prompts: [], setups: 0 };
+  const log = { asks: [], shown: [], calls: [], notes: [], applied: [], copied: [], prompts: [], setups: 0 };
   const answers = [...(over.answers || [true, true])];
   const typed = [...(over.prompts || [])];
   const access = {
@@ -64,6 +65,7 @@ const desk = (over = {}) => {
   const d = new m.ConsumerCards({
     confirm: async (text, opts) => { log.asks.push([text, opts]); return answers.length ? answers.shift() : true; },
     ask: async (text, opts) => { log.prompts.push([text, opts]); return typed.length ? typed.shift() : null; },
+    give: async (text, opts) => { log.shown.push([text, opts]); return false; },
     call: async (path, o) => {
       log.calls.push(o ? [path, JSON.parse(o.body)] : [path]);
       if (over.fail) throw new Error("controller is down");
@@ -76,10 +78,9 @@ const desk = (over = {}) => {
 };
 const B = (over = {}) => ({ id: "c23009", label: "Open WebUI", kind: "consumer", builtin: "open-webui", keyTail: "b0b0", deny: [],
   models: ["Standart", "Econom", "qwen-x", "small"], lastRequestAt: 0, ...over });
-// The built-in opencode client (2026-10-27) is given its opencode.json (`offer`): the pools first, then every model the caravan knows.
+// A client made before #786 for OpenCode: its record still says so, and the board draws it as any other.
 const OC = (over = {}) => ({ id: "c23003", label: "opencode", kind: "consumer", builtin: "opencode", keyTail: "c0c0", deny: [],
-  models: ["Standart", "Econom", "qwen-x", "small"],
-  offer: [{ id: "coder-auto", name: "coder-auto — sol → qwen-x" }, { id: "qwen-x", name: "qwen-x" }, { id: "gemma-x", name: "gemma-x" }], ...over });
+  models: ["Standart", "Econom", "qwen-x", "small"], ...over });
 // What the built-in card reads besides its client: the entry, and what a client blocked for nothing sees.
 const TOP = { entry: ENTRY, entryModels: ["Standart", "Econom", "qwen-x", "small"] };
 const reset = () => { st.setTopology(TOPO()); };
@@ -162,35 +163,56 @@ PINS = [
      ' const r = await d.create();'
      ' return [log.prompts[0][0] === en.consumerNameAsk && log.prompts[0][1].text === en.consumerNameText,'
      ' log.calls, log.applied.length,'
-     ' log.asks[0][0] === fill(en.consumerKeyShownText, { name: "Hermes 2", key: "lcv1_new", address: ENTRY.url, model: en.consumerNoModels }),'
-     ' [log.asks[0][1].title === fill(en.consumerKeyShownTitle, { name: "Hermes 2" }), log.asks[0][1].danger, log.asks[0][1].confirmLabel === en.consumerCopyKey, log.asks[0][1].cancelLabel === en.consumerDone],'
-     ' log.copied, log.notes, r.routeId]; })()',
-     '[true,[["/api/consumers/create",{"name":"Hermes 2"}]],1,true,[true,false,true,true],["lcv1_new"],["Key copied"],"c23005"]',
+     ' log.shown[0][0] === fill(en.consumerKeyShownText, { name: "Hermes 2", key: "lcv1_new", address: ENTRY.url, model: en.consumerNoModels }),'
+     ' [log.shown[0][1].title === fill(en.consumerKeyShownTitle, { name: "Hermes 2" }), log.shown[0][1].cancelLabel === en.consumerDone, log.shown.length, log.asks.length], r.routeId]; })()',
+     '[true,[["/api/consumers/create",{"name":"Hermes 2"}]],1,true,[true,true,1,0],"c23005"]',
      "＋: имя (пробелы срезаны), и клиент сделан — без выбора моделей: он видит всё сразу (владелец, 2026-10-27); ключ показан один раз с адресом, а вместо "
-     "модели сказано, что ни одна ещё не работает; копируется по слову"),
-    ("plus_of_a_block_makes_a_client_of_its_program",
-     'st.setTopology({ ...TOPO(), entry: { ...ENTRY } });',
-     'await (async () => { const res = { ok: true, routeId: "c23005", name: "opencode m2", key: "lcv1_new", entryUrl: ENTRY.url, topology: { marker: 1 } };'
-     ' const [d, log] = desk({ res, answers: [false], prompts: ["  opencode m2 "] }); const r = await d.createOf("opencode");'
-     ' const [c, lc] = desk({ res, prompts: [null] }); const none = await c.createOf("opencode");'
-     ' const [e, le] = desk({ res, answers: [false], prompts: [""] }); await e.createOf("opencode");'
-     ' return [log.prompts.length, log.prompts[0][1].text === en.consumerKindNameText, log.calls, log.asks[0][1].title === fill(en.consumerKeyShownTitle, { name: "opencode m2" }), r.routeId, d.howto.has("c23005"),'
-     ' lc.calls, none, c.howto.size, le.calls, d.opencodeHtml(OC({ id: "c23005" }), ENTRY).includes("data-consumer-first-key"), d.opencodeHtml(OC({ id: "c23005" }), ENTRY).includes(esc(en.consumerKeyWasShown)),'
-     ' d.opencodeHtml(OC(), ENTRY).includes("data-consumer-first-key")]; })()',
-     '[1,true,[["/api/consumers/create",{"kind":"opencode","name":"opencode m2"}]],true,"c23005",true,[],null,0,[["/api/consumers/create",{"kind":"opencode","name":""}]],false,true,true]',
-     "＋ блока (владелец, 2026-11-01): спрашивает имя, делает клиента этого вида, показывает ключ один раз, и его строка открыта на том, как подключить; "
-     "ключ уже показан — второй кнопки «выдать ключ» нет: она заменила бы только что вставленный; negative: отмена — ничего не сделано; пустое имя — решает контроллер: "
-     "имя программы с номером; клиент, сделанный не здесь, кнопку сохраняет"),
-    ("small_plus_needs_the_entry",
-     'st.setTopology({ ...TOPO(), entry: { url: "" } });',
-     'await (async () => { const [d, log] = desk(); const r = await d.createOf("open-webui"); return [r, log.calls, log.setups, log.notes.includes(en.entryNeedsSetupFirst)]; })()',
-     '[null,[],1,true]',
-     "negative: вход выключен — сначала настройка входа, а без неё клиент не делается"),
+     "модели сказано, что ни одна ещё не работает"),
+    ("key_window_gives_the_key_and_the_opencode_setting",
+     'globalThis.__gives = async (client, res = {}) => { st.setTopology({ ...TOPO(), entry: { ...ENTRY }, proxies: [...TOPO().proxies, B(), ...(client ? [client] : [])], ...(res.top || {}) }); const [d, log] = desk();'
+     ' await d.showKey({ routeId: client?.id || "c23001", name: "Hermes", key: "lcv1_k", ...res }); const [, opts] = log.shown[0]; const out = opts.copies.map((c) => [c.label, c.said]); return { opts, out, log, d }; };',
+     'await (async () => { try { const all = [["lcv1_k", en.consumerCopyKey, en.consumerKeyCopied], [en.consumerCopyOpencode, en.consumerOpencodeCopied]];'
+     ' const two = (g) => [g.opts.copies[0].text, g.out[0][0] === all[0][1], g.out[0][1] === all[0][2], g.out[1]?.[0] === all[1][0], g.out[1]?.[1] === all[1][1], g.opts.note === en.consumerOpencodeNote];'
+     ' const any = await __gives(null), opencode = await __gives(OC({ id: "c23003" })), unknown = await __gives(null, { routeId: "c9" });'
+     ' const own = await __gives(B({ id: "c23009" })), off = await __gives(null, { top: { entry: { url: "" } } });'
+     ' await any.opts.copy("x"); return [two(any), two(opencode), two(unknown), any.log.copied, any.log.notes,'
+     ' [own.opts.copies.length, own.opts.note], [off.opts.copies.length, off.opts.note]]; } finally { delete globalThis.__gives; } })()',
+     '[["lcv1_k",true,true,true,true,true],["lcv1_k",true,true,true,true,true],["lcv1_k",true,true,true,true,true],["x"],[],[1,""],[1,""]]',
+     "окно ключа (#786): ключ — главной кнопкой, настройка OpenCode — второй, у любого клиента: караван не знает, какой программе дают ключ; под кнопками — куда её положить; "
+     "negative: у Open WebUI и пока у входа нет адреса второй кнопки и строки нет; тоста нет — о скопированном говорит само окно"),
+    ("opencode_setting",
+     '',
+     'await (async () => { const [d, log] = desk(); await d.showKey({ routeId: "c23001", name: "Hermes", key: "lcv1_k", entryUrl: "https://other.example/v1" }); const text = log.shown[0][1].copies[1].text;'
+     ' return [JSON.parse(text), text.includes("\\n  "), text.includes("lcv1_"), log.shown[0][0].includes("https://other.example/v1")]; })()',
+     json.dumps([{"$schema": "https://opencode.ai/config.json", "providers": {"caravan": {"name": "Caravan", "package": "@opencode/ai/providers/openai-compatible",
+                 "settings": {"baseURL": "https://other.example/v1"}, "discovery": {"format": "openrouter", "path": "/v1/models?show=accepted"}, "models": {"Standart": {}, "Econom": {}}}}}, True, False, True]),
+     "настройка OpenCode: провайдер прежнего имени `caravan`, адрес тот же, что показывает окно, и просьба читать список у каравана в формате, где OpenCode берёт и окно модели, и "
+     "картинки; список спрашивается словами `show=accepted` — по обычному OpenCode не шлёт картинку пулу и не даёт уровней размышления; пулы клиента названы одними именами; "
+     "negative: ключа в ней нет, отдельных моделей (qwen-x, small) тоже"),
+    ("opencode_setting_names_the_pools_that_may_hold_a_chat",
+     'globalThis.__named = async (models, over = {}) => { const pools = [["Coder / main one", { jobs: ["llm"], inputs: ["text"] }], ["Nobody said", null], ["Rows differ", { mixed: true }], ["Search", { jobs: ["embed"] }], ["Ears", { jobs: ["asr"], languages: ["ru"] }],'
+     ' ["Closed", { jobs: ["llm"], inputs: ["text"] }]].map(([name, kind], at) => ({ id: `p${at}`, name, kind })); st.setTopology({ ...TOPO(), pools, proxies: [{ id: "c1", label: "C", kind: "consumer", deny: ["pool:p5"], models }], ...over }); const [d, log] = desk();'
+     ' await d.showKey({ routeId: "c1", name: "C", key: "lcv1_k" }); return JSON.parse(log.shown[0][1].copies[1].text).providers.caravan.models ?? "no field"; };',
+     'await (async () => { try { const all = ["Coder / main one", "Nobody said", "Rows differ", "Search", "Ears", "qwen-x"];'
+     ' return [await __named(all), await __named(["Search", "qwen-x"]), await __named([]), await __named(undefined), await __named(all, { pools: null }), await __named(all, { proxies: [] })]; } finally { delete globalThis.__named; } })()',
+     json.dumps([{"Coder / main one": {}, "Nobody said": {}, "Rows differ": {}}, *["no field"] * 5], ensure_ascii=False),
+     "в настройке — пулы, которые зовёт ключ и которые могут вести разговор (#786): без имени в файле OpenCode уходит с выбранного пула, пока караван молчит "
+     "или ключ неверен, и молча начинает разговор со своей облачной моделью; о работе пула никто не сказал или его строки заняты разным — вход отвечает и на разговор, имя стоит; negative: пул поиска и пул речи не названы — OpenCode "
+     "показала бы их среди собеседников, закрытый клиенту — тоже, работающая модель — тоже: её даёт список; нет таких пулов, список клиента, пулы или сам клиент не прочитаны — поля нет"),
+    ("opencode_setting_of_an_address_without_v1",
+     '',
+     'await (async () => { const got = []; for (const entryUrl of ["https://other.example", "https://other.example:8443//", "https://other.example/v1/", "https://other.example/door/v1", "http://[fd00::1]:27039//v1"]) {'
+     ' const [d, log] = desk(); await d.showKey({ routeId: "c23001", name: "Hermes", key: "lcv1_k", entryUrl }); const { settings, discovery } = JSON.parse(log.shown[0][1].copies[1].text).providers.caravan;'
+     ' got.push([settings.baseURL, discovery.path.split("?")[0]]); } return got; })()',
+     json.dumps([["https://other.example/v1", "/v1/models"], ["https://other.example:8443/v1", "/v1/models"], ["https://other.example/v1/", "/v1/models"], ["https://other.example/door/v1", "/door/v1/models"],
+                 ["http://[fd00::1]:27039//v1", "/v1/models"]]),
+     "адрес входа записан без пути: сервер такой берёт, вопросы через него идут, а список моделей вход отдаёт только на /v1/models — настройка дописывает /v1; путь списка OpenCode "
+     "считает от корня хоста, поэтому собирается из этого же адреса; negative: адрес с путём она не меняет"),
     ("plus_over_a_file_nobody_read_sets_no_second_entry",
      'globalThis.__plus = async (part, known) => { st.setTopology({ ...TOPO(), entry: { url: "" }, unreadLists: { [part]: { known, params: { file: "x.json", why: "a comma too many" } } } }); const [d, log] = desk();'
-     ' const made = [await d.create(), await d.createOf("opencode")]; return [made, log.calls, log.prompts, log.setups, log.notes.map((said) => said === fill(en.listUnread, { file: "x.json", why: "a comma too many" }))]; };',
+     ' const made = await d.create(); return [made, log.calls, log.prompts, log.setups, log.notes.map((said) => said === fill(en.listUnread, { file: "x.json", why: "a comma too many" }))]; };',
      'await (async () => { try { return [await __plus("clients", false), (await __plus("pools", false))[3]]; } finally { delete globalThis.__plus; } })()',
-     '[[[null,null],[],[],0,[true,true]],2]',
+     '[[null,[],[],0,[true]],1]',
      "файл клиентов не прочитан ни разу: настроен ли вход, записано в нём, поэтому «＋» говорит, что файл не читается, и второго входа не заводит (#769); negative: не читается "
      "другой файл — про вход известно, он выключен, и открывается его настройка"),
     ("the_last_of_a_kind_stays",
@@ -198,11 +220,11 @@ PINS = [
      '(() => { const [d] = desk(); const has = (h) => h.includes(\'data-consumer-delete="c23009"\'); const others = (...p) => ({ ...TOP, proxies: p });'
      ' return [has(d.builtinHtml(B(), others(B(), B({ id: "c23010" })))), has(d.builtinHtml(B(), others(B(), OC()))), has(d.builtinHtml(B(), others(B())))]; })()',
      '[true,false,false]',
-     "✕ у клиента программы, пока есть другой того же вида; negative: opencode рядом не считается, а последний остаётся: караван сделал бы его снова"),
+     "✕ у Open WebUI, пока есть второй; negative: клиент OpenCode рядом не считается, а последний остаётся: караван сделал бы его снова"),
     ("key_window_names_what_the_client_sees",
      '',
      'await (async () => { const [d, log] = desk(); await d.showKey({ routeId: "c23001", name: "Hermes", key: "lcv1_k", entryUrl: ENTRY.url });'
-     ' return log.asks[0][0] === fill(en.consumerKeyShownText, { name: "Hermes", key: "lcv1_k", address: ENTRY.url, model: "Standart, Econom, qwen-x, small" }); })()',
+     ' return log.shown[0][0] === fill(en.consumerKeyShownText, { name: "Hermes", key: "lcv1_k", address: ENTRY.url, model: "Standart, Econom, qwen-x, small" }); })()',
      'true',
      "окно ключа называет модели, которые клиент видит, — все пулы и работающие модели, кроме запрещённых"),
     ("create_cancelled_or_refused",
@@ -221,13 +243,13 @@ PINS = [
      "вход выключен: сначала «Настроить вход»; negative: его отменили — имя не спрашивается; включили — дальше имя"),
     ("new_key_warns_first",
      '',
-     'await (async () => { const [d, log] = desk({ answers: [true, false], res: { ok: true, routeId: "c23001", name: "Hermes", key: "lcv1_fresh", entryUrl: ENTRY.url, topology: { marker: 3 } } });'
+     'await (async () => { const [d, log] = desk({ answers: [true], res: { ok: true, routeId: "c23001", name: "Hermes", key: "lcv1_fresh", entryUrl: ENTRY.url, topology: { marker: 3 } } });'
      ' await d.newKey("c23001"); const [c, lc] = desk({ answers: [false] }); await c.newKey("c23001");'
      ' return [log.asks[0][0] === fill(en.consumerNewKeyText, { name: "Hermes" }) && log.asks[0][1].danger && log.asks[0][1].confirmLabel === en.consumerNewKey,'
-     ' log.calls, log.applied, log.asks[1][0] === fill(en.consumerKeyShownText, { name: "Hermes", key: "lcv1_fresh", address: ENTRY.url, model: "Standart, Econom, qwen-x, small" }),'
-     ' log.copied, lc.calls.length]; })()',
-     '[true,[["/api/consumers/key",{"routeId":"c23001"}]],[{"marker":3}],true,[],0]',
-     "новый ключ: сначала сказано, что старый перестанет работать; новый показан один раз с моделями, которые видит клиент, «Готово» не копирует; "
+     ' log.calls, log.applied, log.shown[0][0] === fill(en.consumerKeyShownText, { name: "Hermes", key: "lcv1_fresh", address: ENTRY.url, model: "Standart, Econom, qwen-x, small" }),'
+     ' log.shown[0][1].copies.length, log.copied, lc.calls.length, lc.shown.length]; })()',
+     '[true,[["/api/consumers/key",{"routeId":"c23001"}]],[{"marker":3}],true,2,[],0,0]',
+     "новый ключ: сначала сказано, что старый перестанет работать; новый показан один раз тем же окном, с моделями, которые видит клиент; само окно ничего не копирует; "
      "negative: отмена — ничего"),
     ("rename_and_delete",
      '',
@@ -242,15 +264,15 @@ PINS = [
     ("lane_buttons_bound_once",
      '',
      'await (async () => { const [d, log] = desk({ answers: [false] }); const seen = []; d.newKey = (p) => seen.push(["key", p]); d.rename = (p) => seen.push(["rename", p]);'
-     ' d.remove = (p) => seen.push(["delete", p]); d.createOf = (k) => seen.push(["add", k]); d.toggleHowto = (p) => seen.push(["howto", p]);'
+     ' d.remove = (p) => seen.push(["delete", p]); d.toggleHowto = (p) => seen.push(["howto", p]);'
      ' const handlers = []; const lane = { dataset: {}, addEventListener: (type, fn) => handlers.push([type, fn]) }; d.bind(lane); d.bind(lane);'
      ' const btn = (ds, attr = "") => ({ dataset: ds, hasAttribute: (a) => a === attr }); const click = (target) => handlers[0][1]({ target: { closest: () => target }, stopPropagation() {} });'
-     ' click(btn({ consumerKey: "c23001" })); click(btn({ consumerRename: "c23002" })); click(btn({ consumerDelete: "c23004" })); click(btn({ clientAddKind: "opencode" })); click(btn({ consumerHowto: "c23003" }));'
+     ' click(btn({ consumerKey: "c23001" })); click(btn({ consumerRename: "c23002" })); click(btn({ consumerDelete: "c23004" })); click(btn({ consumerHowto: "c23003" }));'
      ' click(btn({}, "data-cv-entry-setup")); click(btn({}, "data-cv-entry-copy")); click(btn({}, "data-cv-entry-off"));'
      ' handlers[0][1]({ target: { closest: () => null }, stopPropagation() {} });'
      ' return [handlers.length, handlers[0][0], seen, log.setups, log.calls]; })()',
-     '[1,"click",[["key","c23001"],["rename","c23002"],["delete","c23004"],["add","opencode"],["howto","c23003"]],1,[["copyEntry"],["turnOffEntry"]]]',
-     "кнопки полосы ловит один слушатель, повторная привязка его не множит; кнопки входа (✎, ⧉, ✕), ＋ блока и «как подключить» — тоже здесь; negative: щелчок мимо кнопок — ничего"),
+     '[1,"click",[["key","c23001"],["rename","c23002"],["delete","c23004"],["howto","c23003"]],1,[["copyEntry"],["turnOffEntry"]]]',
+     "кнопки полосы ловит один слушатель, повторная привязка его не множит; кнопки входа (✎, ⧉, ✕) и «как подключить» — тоже здесь; negative: щелчок мимо кнопок — ничего"),
     # The owner, 2026-10-27: Open WebUI is the caravan's own client — first, under it a line, then the clients with sets; no set,
     # no ✕; it sees every model that runs (`catalog`, the controller's reading); until its first request its card says how to connect it.
     ("builtin_stands_first",
@@ -305,86 +327,43 @@ PINS = [
      '(() => { const [d] = desk(); return [d.laneHtml(st.topology).includes(en.consumerOthersNone.replace("[[add|+]]", "⟦add⟧")), d.laneHtml(st.topology, { others: true }).includes(en.consumerOthersNone.replace("[[add|+]]", "⟦add⟧"))]; })()',
      '[true,false]',
      "под чертой никого — сказано, для кого это место; negative: ниже стоят клиенты старого вида — подсказки нет"),
-    ("builtins_stand_first_in_their_kinds_order",
+    # The owner, #786: "opencode's clients are ordinary ones"; OpenCode reads the entry's models by itself, so its block, its file and its own ＋ are gone.
+    ("an_opencode_client_is_drawn_as_any_other",
      '',
-     'm.ConsumerCards.of({ proxies: [OC(), { id: "c23001", label: "Alpha", kind: "consumer" }, B()], layout: { clientOrder: ["c23001", "c23003"] } }).map((p) => p.label)',
-     '["Open WebUI","opencode","Alpha"]',
-     "встроенные — первыми, в порядке видов: Open WebUI, потом opencode, что бы ни говорил порядок оператора; потом остальные"),
-    ("opencode_card_parts",
+     '(() => { const [d] = desk(); const plain = ({ builtin, ...p }) => p; const hermes = { id: "c23001", label: "Hermes", kind: "consumer", keyTail: "a1b2" };'
+     ' const lane = (...clients) => d.laneHtml({ ...TOP, proxies: [B(), ...clients] }); const h = lane(OC(), hermes, OC({ id: "c23008", label: "opencode m1", lastRequestAt: 1793000000 }));'
+     ' const [own, rest] = h.split(\'data-t="consumer-divider"\'); const count = (s, x) => s.split(x).length - 1;'
+     ' return [h === lane(plain(OC()), hermes, plain(OC({ id: "c23008", label: "opencode m1", lastRequestAt: 1793000000 }))), count(h, \'data-t="consumer-block"\'), own.includes("opencode"),'
+     ' count(own, \'data-t="board-consumer-card"\'), count(rest, \'data-t="board-consumer-card"\'), ["key", "rename", "delete"].map((a) => rest.includes(`data-consumer-${a}="c23003"`)), rest.includes(\'data-consumer-activity="opencode"\'),'
+     ' h.includes("⟦add⟧"), h.includes("opencode.json"), d.laneHtml({ ...TOP, proxies: [OC()] }).includes("consumer-block")]; })()',
+     '[true,1,false,1,3,[true,true,true],true,false,false,false]',
+     "клиент OpenCode, сделанный раньше (#786), — такая же карточка под чертой, буква в букву как у клиента без прежней пометки: ключ, имя, ✕ (и у последнего), его запросы; "
+     "negative: блок на странице один, Open WebUI; второй «＋» и opencode.json в полосе нет; один клиент OpenCode — блока нет"),
+    ("an_opencode_client_stands_where_the_order_puts_it",
      '',
-     '(() => { const [d] = desk(); d.howto.add("c23003");'
-     ' const h = d.builtinHtml(OC(), TOP); const block = d.blockHtml("opencode", [OC()], TOP);'
-     ' return [h.includes(\'data-builtin="opencode"\'), block.includes(`title="${esc(en.consumerOcBuiltinTitle)}"`), h.includes("consumer-set"),'
-     ' (h.match(/class="consumer-step"/g) || []).length, h.includes(\'data-consumer-first-key="c23003"\'), h.includes(esc(en.consumerOcKeyWhere)),'
-     ' h.includes(\'data-consumer-oc-config="c23003"\'), h.includes(esc(fill(en.consumerOcConfigModels, { n: "3" }))),'
-     ' block.includes("consumer-adopt"),'
-     ' h.includes(esc(en.consumerConnectWhere)), h.includes(\'data-consumer-delete="c23003"\')]; })()',
-     '[true,true,false,2,true,true,true,true,false,false,false]',
-     "строка opencode: два шага — ключ (вписать /connect → Other → caravan) и «скопировать opencode.json» с числом моделей; "
-     "negative: набора нет (1.3.675), переноса старого клиента нет (владелец, 2026-11-02), шагов Open WebUI нет, у последнего ✕ нет"),
-    ("a_block_holds_all_the_clients_of_a_program",
-     'st.setTopology({ ...TOPO(), entry: { ...ENTRY }, entryModels: TOP.entryModels, proxies: [B(), OC(), OC({ id: "c23008", label: "opencode m1", lastRequestAt: 1793000000 }),'
-     ' { id: "c23001", label: "hermes", kind: "consumer", keyTail: "d9a3" }, { id: "c23033", label: "opencode old", kind: "consumer", keyTail: "aaaa" }] });',
-     '(() => { const [d] = desk(); const h = d.laneHtml(st.topology); const blocks = h.split(\'<section class="consumer-block"\').slice(1); const [owui, oc] = blocks; const rest = oc.split(\'data-t="consumer-divider"\')[1];'
-     ' const count = (s, x) => s.split(x).length - 1;'
-     ' return [blocks.length, owui.includes(\'data-t-id="open-webui"\'), oc.includes(\'data-t-id="opencode"\'),'
-     ' count(owui, \'data-t="board-consumer-card"\'), count(oc.split(\'data-t="consumer-divider"\')[0], \'data-t="board-consumer-card"\'), count(rest, \'data-t="board-consumer-card"\'),'
-     ' count(h, \'data-client-add-kind\'), oc.includes(\'data-client-add-kind="opencode" data-t="client-add-kind" data-t-id="opencode"\'), owui.includes(\'consumer-block-count\'), oc.includes(\'consumer-block-count" data-t="consumer-block-count">2<\'),'
-     ' count(oc.split(\'data-t="consumer-divider"\')[0], \'data-consumer-oc-config="c23003"\'), count(oc.split(\'data-t="consumer-divider"\')[0], \'data-consumer-oc-config="c23008"\'),'
-     ' count(owui, \'data-t="consumer-live"\'), count(oc.split(\'data-t="consumer-divider"\')[0], \'data-t="consumer-live"\'),'
-     ' h.includes("consumer-adopt"),'
-     ' count(h, \'data-topology-proxy-output="1"\'), count(owui, \'data-consumer-delete\'), count(oc, \'data-consumer-delete="c23003"\')]; })()',
-     '[2,true,true,1,2,2,1,true,false,true,1,0,1,1,false,5,0,1]',
-     "блок на программу (владелец, 2026-11-01, Б1): Open WebUI один, opencode два, остальные под чертой; ＋ только у opencode и счёт только у него; "
-     "opencode.json один, в шапке: файл без ключа, у них одинаковый; «видит» один раз на блок; у каждого клиента свой канат; "
-     "negative: у Open WebUI нет ни ＋, ни счёта, ни ✕; переноса нет нигде (владелец, 2026-11-02); у строки opencode ✕ есть, пока есть второй"),
+     '(() => { const of = (...order) => m.ConsumerCards.of({ proxies: [OC(), { id: "c23001", label: "Alpha", kind: "consumer" }, { id: "c23007", label: "Zed", kind: "consumer" }, B()],'
+     ' layout: { clientOrder: order } }).map((p) => p.label); return [of("c23007", "c23003"), of("c23003"), of()]; })()',
+     '[["Open WebUI","Zed","opencode","Alpha"],["Open WebUI","opencode","Alpha","Zed"],["Open WebUI","Alpha","opencode","Zed"]]',
+     "порядок клиента OpenCode — общий: сначала порядок «Маршрутизации», без него — по имени; negative: впереди всех стоит только Open WebUI"),
     ("a_block_says_on_its_rows_what_they_do_not_share",
      '',
-     '(() => { const [d] = desk(); const one = OC(), two = OC({ id: "c23008", label: "m1", offer: [{ id: "qwen-x", name: "qwen-x" }], models: ["qwen-x"] });'
-     ' const h = d.blockHtml("opencode", [one, two], TOP); const count = (x) => h.split(x).length - 1; const off = d.blockHtml("opencode", [one], { ...TOP, entry: { url: "" } });'
-     ' const unknown = d.blockHtml("opencode", [OC({ offer: null })], TOP); const nobody = d.blockHtml("opencode", [], TOP);'
-     ' return [count(\'data-consumer-oc-config="c23003"\'), count(\'data-consumer-oc-config="c23008"\'), count(\'data-t="consumer-live"\'), h.includes("consumer-block-tools\\">⟦copy⟧"), count("consumer-oc-file"),'
-     ' off.includes("data-consumer-oc-config"), off.includes(esc(en.consumerConnectNoEntry)), unknown.includes(esc(en.consumerOcConfigUnknown)), nobody]; })()',
-     '[1,1,2,false,2,false,true,true,""]',
-     "запрет у одного клиента: списки и «видит» разные — у каждой строки свой файл и свой счёт, в шапке их нет; "
-     "negative: вход закрыт или модели не прочитаны — кнопки нет, и сказано почему; клиентов вида нет — блока нет"),
+     '(() => { const [d] = desk(); const one = B(), two = B({ id: "c23010", label: "Open WebUI 2" }), less = { ...two, models: ["qwen-x"] }; const parts = (...clients) => {'
+     ' const h = d.laneHtml({ ...TOP, proxies: clients }); const [head, ...rows] = h.split("</div>\\n      <article"); return [head, rows.join("")].map((s) => s.split(\'data-t="consumer-live"\').length - 1); };'
+     ' return [parts(one), parts(one, two), parts(one, less)]; })()',
+     '[[1,0],[1,0],[0,2]]',
+     "сколько моделей видит Open WebUI — один раз, в шапке блока; два клиента Open WebUI видят разное — на строке каждого, а в шапке не сказано"),
     ("how_to_connect_opens_and_closes",
-     'st.setTopology({ ...TOPO(), entry: { ...ENTRY }, proxies: [OC()] });',
-     '(() => { const [d, log] = desk(); d.toggleHowto("c23003"); const open = d.howto.has("c23003"); d.toggleHowto("c23003"); return [open, d.howto.has("c23003"), log.applied.length]; })()',
+     'st.setTopology({ ...TOPO(), entry: { ...ENTRY }, proxies: [B()] });',
+     '(() => { const [d, log] = desk(); d.toggleHowto("c23009"); const open = d.howto.has("c23009"); d.toggleHowto("c23009"); return [open, d.howto.has("c23009"), log.applied.length]; })()',
      '[true,false,2]',
      "«как подключить» открывается и закрывается по кнопке, и доска рисуется заново"),
-    ("opencode_file_stays_after_first_call",
-     '',
-     '(() => { const [d] = desk(); const used = d.builtinHtml(OC({ lastRequestAt: 1793000000 }), TOP); const owui = d.builtinHtml(B({ lastRequestAt: 1793000000 }), TOP);'
-     ' const off = d.builtinHtml(OC({ lastRequestAt: 1793000000 }), { ...TOP, entry: { url: "" } });'
-     ' return [used.includes(\'data-consumer-activity="opencode"\'), used.includes(\'data-consumer-oc-config="c23003"\'), used.includes("consumer-connect"),'
-     ' owui.includes("data-consumer-oc-config"), off.includes("data-consumer-oc-config"), off.includes(esc(en.consumerConnectNoEntry))]; })()',
-     '[true,true,false,false,false,true]',
-     "после первого запроса у opencode — его запросы и всё равно «скопировать opencode.json»: файл меняется с новой моделью, а сам opencode "
-     "о ней не узнаёт; negative: шагов подключения уже нет, у Open WebUI такой кнопки нет; вход закрыт — копировать нечего, так и сказано"),
-    ("opencode_config_file",
-     '',
-     '(() => { const c = m.ConsumerCards.opencodeConfig(OC(), "https://caravan-api.example/v1");'
-     ' return [c, m.ConsumerCards.opencodeConfig(OC(), ""), m.ConsumerCards.opencodeConfig(OC({ offer: null }), "https://x/v1")]; })()',
-     json.dumps([{"$schema": "https://opencode.ai/config.json", "provider": {"caravan": {"npm": "@ai-sdk/openai-compatible", "name": "Caravan",
-                 "options": {"baseURL": "https://caravan-api.example/v1"},
-                 "models": {"coder-auto": {"name": "coder-auto — sol → qwen-x"}, "qwen-x": {"name": "qwen-x"}, "gemma-x": {"name": "gemma-x"}}}}},
-                None, None], ensure_ascii=False),
-     "opencode.json — провайдер caravan (@ai-sdk/openai-compatible) по адресу входа и модели по именам, пул набора — с тем, что он пробует; "
-     "ключа в файле нет; negative: вход закрыт или модели не прочитаны — файла нет, а не пустой"),
-    ("opencode_copy",
-     'st.setTopology({ ...TOPO(), proxies: [...TOPO().proxies, OC({ label: "opencode 2", id: "c23040" })] });',
-     'await (async () => { const [c, lc] = desk(); await c.copyOpencodeConfig("c23040");'
-     ' return [JSON.parse(lc.copied[0]).provider.caravan.options.baseURL, lc.copied[0].includes("\\n  "), lc.notes]; })()',
-     json.dumps(["https://caravan-api.example/v1", True, ["Copied: opencode.json, 3 models"]], ensure_ascii=False),
-     "«скопировать opencode.json» кладёт файл с отступами и говорит, сколько в нём моделей"),
     ("builtin_first_key",
      'st.setTopology({ ...TOPO(), proxies: [...TOPO().proxies, B()] });',
-     'await (async () => { const [k, lk] = desk({ res: { id: "c23009", name: "Open WebUI", key: "lcv1_new" } }); await k.firstKey("c23009");'
-     ' return [lk.calls, lk.asks.length, lk.asks[0][1].confirmLabel === en.consumerCopyKey,'
+     'await (async () => { const [k, lk] = desk({ res: { routeId: "c23009", name: "Open WebUI", key: "lcv1_new" } }); await k.firstKey("c23009");'
+     ' return [lk.calls, lk.asks.length, lk.shown[0][1].copies.map((c) => c.text),'
      ' ["consumerAdoptTextNoSet", "consumerOcAdoptTextNoSet", "consumerAdoptedDropped", "consumerAdoptedKept", "consumerMoveHere", "consumerAdoptAction", "consumerJoined"].filter((k) => k in en)]; })()',
-     '[[["/api/consumers/key",{"routeId":"c23009"}]],1,true,[]]',
-     "первый ключ — без вопроса «старый перестанет работать» (его никто не видел), сразу окно ключа; "
+     '[[["/api/consumers/key",{"routeId":"c23009"}]],0,["lcv1_new"],[]]',
+     "первый ключ — без вопроса «старый перестанет работать» (его никто не видел), сразу окно ключа, с одной кнопкой «Скопировать ключ»; "
      "negative: ни набора, ни переноса старого клиента в словах больше нет (1.3.675; владелец, 2026-11-02)"),
 ]
 
@@ -428,11 +407,11 @@ def main():
     both = json.loads(run.stdout.strip().splitlines()[-1])
     got, rev = both["out"], both["rev"]
     print("клиенты входа на доске: карточка, ＋, ключ, пул:")
-    index = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-    render = (ROOT / "static" / "js" / "topology-render.js").read_text(encoding="utf-8")
-    head = index[index.index('id="topologyClientAddBtn"'):index.index('id="topologyClients"')]
-    check('data-client-add-kind' not in head and 'data-client-add-kind' not in render,
-          "negative: маленьких кнопок программ в шапке клиентов больше нет: ＋ стоит в блоке программы, и его ловит лента клиентов")
+    static = ROOT / "static"
+    words = re.findall(r"^\s*(consumer\w*):", (static / "js/i18n/en.js").read_text(encoding="utf-8"), re.M)
+    page = "\n".join(file.read_text(encoding="utf-8") for file in static.rglob("*") if file.suffix in (".js", ".html") and "i18n" not in file.parts)
+    unsaid = [word for word in words if not re.search(rf"\b{word}\b", page)]
+    check(words and not unsaid, "каждое слово о клиентах из словаря страница говорит (#786)" + (f"; никто не говорит: {', '.join(unsaid)}" if unsaid else ""))
     for pid, _s, _e, expected, msg in PINS:
         want, have = json.loads(expected), got.get(pid, "\0missing")
         check(have == want, msg if have == want else

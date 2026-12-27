@@ -322,13 +322,11 @@ fn one_taken_out_of_the_group_as_two_leave_is_weighed_anew() {
     let stand = Stand::crowded("out-as-two-leave", 30_000, 2_048);
     stand.goes_on(1, &[WAITS]);
     assert_eq!(stand.leavers(), [ON, LONE]);
-    OnDemandGroups::of(&stand.app).remove(&json!({"groupId": stand.group(), "cellId": LONE})).ok();
+    let removed = OnDemandGroups::of(&stand.app).remove(&json!({"groupId": stand.group(), "cellId": LONE})).unwrap();
+    assert_eq!(removed["stopped"]["sent"], false);
     stand.goes_on(1, &[WAITS]);
-    assert_eq!(
-        stand.hands.done(),
-        Vec::<String>::new(),
-        "ON alone frees too little, and LONE is no assembly of the group any more"
-    );
+    // The switch now owns the operator's stop too. It must cancel the other stop of the old pair.
+    assert_eq!(stand.hands.done(), [format!("stop {LONE}")], "ON alone frees too little");
 }
 
 /// Trap 7: both that left are kept off the card they gave until their machine reports it again.
@@ -465,11 +463,11 @@ fn the_list_names_no_memory_nobody_weighed() {
     assert_eq!(stand.place(NEXT)["alone"], true);
 }
 
-/// A card is cleared for a model of two by no figure (`release_for_pair`): the machine's memory named short would be a reason nobody leaves for.
+/// An admitted pair takes both cards. No shortage remains once its resident leaves.
 #[test]
 fn the_list_names_no_memory_to_a_model_of_two_cards() {
     let stand = train_queue("short-of-a-pair");
-    stand.takes(ON, 40_000, 90_112);
+    stand.takes(ON, 20_000, 4_096);
     cards::report(&stand, &[cards::SMALL], 10.0);
     stand.proxy(&[]);
     stand.tick();
@@ -675,4 +673,132 @@ fn a_card_somebody_did_not_stop_on_is_not_named_before_a_sure_one() {
     let frees = two.stand.app.now() + 8.0;
     assert!(frees > ends, "negative: by the moment alone the card of SMALL is the sooner");
     assert_eq!(two.named(), (json!(0), json!([{"cellId": cards::WIDE, "at": frees}])));
+}
+
+impl Stand {
+    fn pair_line(name: &str) -> Self {
+        let stand = train_queue(name);
+        OnDemandGroups::of(&stand.app).add(&json!({"groupId":stand.group(), "cellId":cards::WIDE})).unwrap();
+        cards::report(&stand, &[cards::SMALL], 10.);
+        stand
+    }
+}
+
+#[test]
+fn pair_line_keeps_the_free_gpu_until_cancellation_then_releases_it_in_the_same_pass() {
+    let stand = Stand::pair_line("pair-line-free-card-cancel");
+    let later = (cards::WIDE, Some(999.), 0, None);
+    let busy = (cards::SMALL, None, 1, None);
+    let first = (ON, Some(998.), 0, None);
+    stand.seconds(3, &[first, later, busy]);
+    assert!(stand.swap().lane_of(cards::WIDE).is_none());
+    assert!(stand.hands.done().is_empty());
+    stand.seconds(1, &[later, busy]);
+    assert_eq!(stand.swap().booked(cards::WIDE), Some(0));
+    assert_eq!(stand.mark(cards::SMALL), rules::OnDemandState::Open);
+}
+
+#[test]
+fn pair_line_preserves_an_older_single_and_the_order_of_two_pairs() {
+    let stand = Stand::pair_line("pair-line-order");
+    let single = (cards::WIDE, Some(997.), 0, None);
+    let first = (NEXT, Some(998.), 0, None);
+    let second = (ON, Some(999.), 0, None);
+    stand.seconds(1, &[second, first, single]);
+    assert_eq!(stand.swap().booked(cards::WIDE), Some(0));
+
+    let stand = Stand::pair_line("pair-line-two");
+    let busy = (cards::SMALL, None, 1, None);
+    let later = (cards::WIDE, Some(1_000.), 0, None);
+    stand.seconds(1, &[second, later, first, busy]);
+    assert!(stand.swap().lane_of(cards::WIDE).is_none());
+    stand.pass(1);
+    cards::report(&stand, &[], 10.);
+    stand.seconds(1, &[later, second, first]);
+    assert_eq!(stand.swap().booked(NEXT), Some(0));
+    stand.seconds(1, &[later, second]);
+    assert_eq!(stand.swap().booked(ON), Some(1));
+    assert!(stand.hands.done().is_empty());
+}
+
+#[test]
+fn pair_line_holds_the_resident_after_its_slice_without_cutting_an_answer_short() {
+    let stand = Stand::pair_line("pair-line-answer");
+    let first = (ON, Some(998.), 0, None);
+    let busy = (cards::SMALL, None, 1, None);
+    let later = (cards::WIDE, Some(999.), 0, None);
+    stand.seconds(1, &[first, busy, later]);
+    stand.pass(298);
+    cards::report(&stand, &[cards::SMALL], 10.);
+    stand.seconds(1, &[first, busy, later]);
+    assert_eq!(stand.mark(cards::SMALL), rules::OnDemandState::Open);
+    stand.seconds(3, &[first, busy, later]);
+    assert_eq!(stand.mark(cards::SMALL), rules::OnDemandState::Held);
+    assert!(stand.hands.done().is_empty());
+    stand.seconds(1, &[first, later, (cards::SMALL, Some(1_302.), 0, Some(1_303.))]);
+    assert_eq!(stand.hands.done(), [format!("stop {}", cards::SMALL)]);
+    stand.pass(1);
+    cards::report(&stand, &[], 10.);
+    stand.seconds(2, &[first, later]);
+    assert_eq!(stand.hands.done(), [format!("stop {}", cards::SMALL), format!("start {ON}")]);
+}
+
+#[test]
+fn pair_line_loses_its_turn_on_refusal_or_when_the_measurement_no_longer_fits() {
+    for why in ["refused", "ram", "card", "cancel"] {
+        let stand = Stand::pair_line(&format!("pair-line-{why}"));
+        let first = (ON, Some(998.), 0, None);
+        let later = (cards::WIDE, Some(999.), 0, None);
+        stand.seconds(1, &[first]);
+        stand.pass(11);
+        stand.seconds(1, &[first]);
+        assert!(stand.swap().drains());
+        let group = stand.group();
+        match why {
+            "refused" => {
+                stand.app.on_demand.swaps().get_mut(&group).unwrap().record_failure(ON, "refused".into(), stand.app.now())
+            }
+            "ram" => stand.takes(ON, 9_000, 90_112),
+            "card" => stand.takes(ON, 28_000, 4_096),
+            _ => {}
+        }
+        cards::report_with_card(&stand, &[cards::SMALL], 10., Some((0, 23_000.)));
+        let line = [later, first];
+        stand.seconds(1, if why == "cancel" { &line[..1] } else { &line });
+        assert_eq!(stand.swap().booked(cards::WIDE), Some(0), "{why}");
+        assert!(stand.hands.done().is_empty(), "{why}");
+        assert_eq!(stand.mark(cards::SMALL), rules::OnDemandState::Open);
+    }
+}
+
+#[test]
+fn pair_line_lets_a_resident_answer_what_it_was_asked_before_the_pair() {
+    let stand = Stand::pair_line("pair-line-older-queue");
+    let first = (ON, Some(998.), 0, None);
+    // One answer runs, and the next in its queue came before the request of the pair.
+    let older = (cards::SMALL, Some(997.), 1, None);
+    stand.seconds(1, &[first, older]);
+    stand.pass(298);
+    cards::report(&stand, &[cards::SMALL], 10.);
+    stand.seconds(4, &[first, older]);
+    assert_eq!(stand.mark(cards::SMALL), rules::OnDemandState::Open);
+    assert!(stand.hands.done().is_empty());
+    stand.seconds(3, &[first, (cards::SMALL, Some(999.), 1, None)]);
+    assert_eq!(stand.mark(cards::SMALL), rules::OnDemandState::Held);
+}
+
+/// A check takes no model somebody works with, not even once its slice is over: the pair it asks for waits.
+#[test]
+fn pair_line_of_a_check_leaves_the_resident_somebody_works_with() {
+    let stand = Stand::pair_line("pair-line-check");
+    let busy = (cards::SMALL, None, 1, None);
+    Wishes::ask(&stand.app, ON, None).unwrap();
+    stand.seconds(1, &[busy]);
+    stand.pass(298);
+    cards::report(&stand, &[cards::SMALL], 10.);
+    stand.seconds(4, &[busy]);
+    assert_eq!(stand.mark(cards::SMALL), rules::OnDemandState::Open);
+    // Between two of its requests the model is not stopped either.
+    stand.seconds(1, &[(cards::SMALL, None, 0, Some(stand.clock.epoch()))]);
+    assert!(stand.hands.done().is_empty());
 }

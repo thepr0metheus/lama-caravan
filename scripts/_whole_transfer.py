@@ -190,6 +190,47 @@ class GroupTransfer:
                 raise AssertionError((state, row, self.commands(), self.w.told(5)))
             time.sleep(0.4)
 
+    def complete_stream(self, stream):
+        status, text = stream.result(5)
+        self.require(status == 200 and text.count(b"data: ") == 4 and text.strip().endswith(b"[DONE]"), text)
+        self.note("stream complete", parts=4, commands=self.commands())
+
+    def remove_during_answer(self, group):
+        """The assembly leaves the list now. Its process leaves the card only after the client has its answer (#772)."""
+        gate = self.machine / "end-stream"
+        with ThreadPoolExecutor(max_workers=1) as client:
+            stream = client.submit(self.chat, "stream")
+            try:
+                active = until(lambda: self.member(group)["queue"]["running"] == 1 and self.events()[-1]["event"] == "stream", 10)
+                self.require(active and not stream.done(), self.events())
+                removed = self.group("remove", groupId=group, cellId=self.cell)
+                stopped = removed["stopped"]
+                self.require(removed["ok"] is True and stopped["sent"] is False
+                             and stopped == {"sent": False, "why": f"{self.cell} will stop after its last answer"}, removed)
+                self.require(not self.groups()[group]["cells"] and self.held()["assemblies"] == 0, removed)
+                # Leave the stream open through fresh proxy readings and switch passes. Catch a stop even if the HTTP status was 200.
+                early = until(lambda: stream.done() or self.commands() != ["start"], 6)
+                node = self.w.scouts_cell()
+                self.require(not early and node and node["running"] and node["pid"] == self.events()[-1]["pid"],
+                             (node, self.commands(), self.events()))
+                self.note("remove", stopped=stopped, commands=self.commands())
+            finally:
+                gate.touch()
+            self.complete_stream(stream)
+        gate.unlink()
+
+        def stopped_once():
+            commands = self.commands()
+            self.require(commands in (["start"], ["start", "stop"]), commands)
+            if commands == ["start"]:
+                return False
+            status, body, _ = self.w.on_scout("GET", "/api/llama-node/status")
+            self.require(status == 200, (status, body))
+            return body["nodes"] == [] and self.events()[-1]["event"] == "terminate"
+
+        self.require(until(stopped_once, 40), (self.commands(), self.events()))
+        self.note("stopped after answer", commands=self.commands(), events=self.events())
+
     def run(self):
         a, b = [self.group("create", hostId=self.w.host, cards=[index])["group"]["id"] for index in range(2)]
         self.group("add", groupId=a, cellId=self.cell)
@@ -205,17 +246,15 @@ class GroupTransfer:
         self.require(self.commands() == [], self.commands())
         self.group("switch", groupId=a, on=True)
         self.wait_run(a, "ready", 0)
-        removed = self.group("remove", groupId=a, cellId=self.cell)
-        self.require(removed["stopped"]["ok"] and self.commands() == ["start", "stop"]
-                     and self.w.scouts_cell() is None and self.held()["assemblies"] == 0, removed)
-        self.note("remove", stopped=removed["stopped"], commands=self.commands())
+        self.key = self.w.ask("POST", "/api/consumers/create", {"name": "Transfer"})[1]["key"]
+        self.remove_during_answer(a)
         self.group("switch", groupId=a, on=False)
         self.beat()
         self.group("add", groupId=a, cellId=self.cell, switchOn=True)
         self.group("switch", groupId=b, on=True)
         self.wait_run(a, "ready", 0, places=2)
+        self.require(self.commands() == ["start", "stop", "start"], self.commands())
         self.write_failure(a, b)
-        self.key = self.w.ask("POST", "/api/consumers/create", {"name": "Transfer"})[1]["key"]
         with ThreadPoolExecutor(max_workers=3) as clients:
             try:
                 self.overlap(clients, a, b)
@@ -336,9 +375,7 @@ if port:
         self.note("queued", output=self.output, **row["queue"])
         (self.machine / "slow").touch()
         (self.machine / "end-stream").touch()
-        status, text = stream.result(5)
-        self.require(status == 200 and text.count(b"data: ") == 4 and text.strip().endswith(b"[DONE]"), text)
-        self.note("stream complete", parts=4, commands=self.commands())
+        self.complete_stream(stream)
         self.require(until(lambda: self.commands() != before, 10), "no stop")
         began = time.monotonic()
         self.note("stop", commands=self.commands())

@@ -71,7 +71,7 @@ fn a_waiting_build_is_not_asked_while_its_group_or_the_build_restarts() {
         case.pass();
         assert_eq!(case.scout.words(), words);
         assert_eq!(case.document(), doc);
-        assert_eq!(case.joining()[0]["state"], "checking");
+        assert_eq!(case.joining()[0]["state"], "looking");
         case.join_after_restart();
     }
 }
@@ -85,7 +85,7 @@ fn the_pass_keeps_the_wait_and_the_files_if_a_restart_won_during_the_ask() {
             let ((), doc) = case.during_hold(cell, || case.pass());
             assert_eq!(case.scout.words(), [format!("hold {LLAMA}"), format!("hold {LLAMA}")]);
             assert_eq!(case.document(), doc);
-            assert_eq!(case.joining()[0]["state"], "checking");
+            assert_eq!(case.joining()[0]["state"], "looking");
             case.scout.shelf(Shelf::Takes);
             case.join_after_restart();
         }

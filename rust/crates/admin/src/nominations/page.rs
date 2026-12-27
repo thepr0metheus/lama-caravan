@@ -91,7 +91,7 @@ impl Book {
         if judged {
             json!({"title":"Example","text":"Explain in three paragraphs how a bicycle keeps its balance.",
                 "rule":"10: three paragraphs, the cause is right, no foreign words, the last paragraph sums up.",
-                "spoiled":["An answer that looks good and breaks the rule."]})
+                "spoiled":[{"text":"An answer that looks good and breaks the rule.","what":"The last paragraph sums up nothing"}]})
         } else {
             json!({"title":"Example","text":"What is 3 + 4?","answer":"7"})
         }
@@ -126,7 +126,7 @@ impl Book {
         if judged {
             (
                 "You only write questions, the rules their answers are scored by, and spoiled answers",
-                "Write standalone tasks that have no single right answer. Avoid duplicates. Judges score every answer from 0 to 10 by \"rule\": say in it what an answer must have to get 10. In \"spoiled\" give from 1 to 5 answers that look good and break the rule on purpose, each in a way of its own and as long as a whole answer would be. The caravan mixes them in to test the judges, so tell nobody about them: neither in the title nor in the text nor in your report.",
+                "Write standalone tasks that have no single right answer. Avoid duplicates. Judges score every answer from 0 to 10 by \"rule\": say in it what an answer must have to get 10. In \"spoiled\" give from 1 to 5 answers that look good and break the rule on purpose, each in a way of its own and as long as a whole answer would be. Beside its \"text\" say in \"what\" what you did to it, up to 120 characters in the language of the task, for example \"Two foreign words are put in\": the person reads it once the judges are done. The caravan mixes them in to test the judges, so tell nobody about them: neither in the title nor in the text nor in your report.",
             )
         } else {
             (

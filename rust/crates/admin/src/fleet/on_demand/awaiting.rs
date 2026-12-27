@@ -27,7 +27,7 @@ impl GroupSwap {
         if view.reported_at.is_none_or(|at| at <= self.settled_at) {
             return;
         }
-        for cell in view.cells.iter().filter(|cell| cell.arriving() && demand.of_cell(cell).waiting > 0) {
+        for cell in view.cells.iter().filter(|cell| !cell.restarting && cell.arriving() && demand.of_cell(cell).waiting > 0) {
             if self.moves(&cell.cell) || self.blocks_retry(view, cell, now) {
                 continue;
             }
@@ -68,6 +68,8 @@ impl OnDemandSwitch<'_> {
     ) {
         let said = self.hands.readiness(&view.group.host, to);
         let adopted = swap.lanes.get(&card).is_some_and(super::switch::Lane::adopted);
+        // Settling the lane forgets who asked, and the check may already have ended.
+        let for_check = swap.lanes.get(&card).is_some_and(|lane| lane.for_check);
         if matches!(said, Readiness::Ready(_) | Readiness::Failed(_) | Readiness::FellAgain(_) | Readiness::NotYet) {
             swap.lanes.entry(card).or_default().gone_since = None;
         }
@@ -75,11 +77,11 @@ impl OnDemandSwitch<'_> {
             Readiness::Ready(on) => self.opened(view, swap, (card, on), to, from, now),
             Readiness::Failed(words) => {
                 self.failed(view, swap, card, to, (Ended::Failed, words), now);
-                swap.bar(view, to, || true);
+                swap.bar(view, to, || !for_check);
             }
             Readiness::FellAgain(words) => {
                 self.failed(view, swap, card, to, (Ended::FellAgain, words), now);
-                swap.bar(view, to, || true);
+                swap.bar(view, to, || !for_check);
             }
             Readiness::Stopped if self.gone(view, swap, card, to, now) => {
                 self.failed(view, swap, card, to, (Ended::Stopped, format!("{to} was stopped while it was loading")), now);
@@ -92,7 +94,7 @@ impl OnDemandSwitch<'_> {
                 let words = format!("{to} did not answer its health in {} min", (Self::START_LIMIT / 60.0) as i64);
                 self.failed(view, swap, card, to, (Ended::Late, words), now);
                 // One that is there no more a person stopped.
-                swap.bar(view, to, || late == Readiness::NotYet);
+                swap.bar(view, to, || !for_check && late == Readiness::NotYet);
             }
             Readiness::NotYet | Readiness::Absent | Readiness::Stopped | Readiness::Lost | Readiness::Silent => {}
         }

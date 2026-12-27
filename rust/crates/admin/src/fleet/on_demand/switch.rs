@@ -233,10 +233,8 @@ impl<'app> OnDemandSwitch<'app> {
             && let Some(demand) = ProxyDemand::of(self.app).read()
         {
             for id in &kept {
-                // A removal still owns its turn until its stop ends. A restart reserves its group across several passes.
-                if self.app.on_demand.turns.busy(id)
-                    || crate::fleet::engine_moves::EngineMoves::of(self.app).reserved(id).is_err()
-                {
+                // A removal still owns its turn until it sends the stop or hands it to the switch.
+                if self.app.on_demand.turns.busy(id) {
                     continue;
                 }
                 let mut swap = self.app.on_demand.swap_of(id);
@@ -278,6 +276,7 @@ impl<'app> OnDemandSwitch<'app> {
     /// and a person do, and asks nobody to come or to go.
     fn step(&self, view: &GroupView, demand: &Demand, swap: &mut GroupSwap, beside: &MachineStarts, may: bool) {
         let now = self.app.now();
+        let Some(restarting) = view.restart_cards() else { return };
         let on = view.group.on;
         let silent = view.silence.is_some();
         swap.keep_to(view, now);
@@ -289,7 +288,7 @@ impl<'app> OnDemandSwitch<'app> {
         if may {
             self.evict(view, demand, swap, now);
         }
-        let cards: Vec<u32> = swap.lanes.keys().copied().collect();
+        let cards: Vec<u32> = swap.lanes.keys().copied().filter(|card| !restarting.contains(card)).collect();
         for card in cards {
             let ours = view.group.cards().contains(&card);
             match swap.lanes.entry(card).or_default().phase.clone() {

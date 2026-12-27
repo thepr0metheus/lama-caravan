@@ -74,8 +74,7 @@ export class NominationWindow {
       }
       if (e.status === 409 && ["finish","revoke"].includes(this.action)) {
         await this.page.load();
-        if (this.action === "revoke" && this.rows.judges.done(this.id)) this.revoke();
-        else this.box.close();
+        if (!this.sure()) this.box.close();
       }
       if (this.edit.saved) message = t("nomPartial") + " " + message;
       const area = this.box.querySelector("[role=alert]");
@@ -124,13 +123,9 @@ export class NominationWindow {
     return this.part.show();
   }
 
-  /** Ends the round by what the caravan says at this minute. The page may be older, and a judge may be done since: taking the keys back is asked about then, for
-   *  the scores of whoever is done go with them. */
+  /** Ends the round by what the caravan says at this minute: the page may be older. Where scores go with it, the owner is asked about them first. */
   async over() {
-    if (await this.page.load() === undefined) return;
-    if (this.action === "revoke" && this.rows.judges.done(this.id)) return this.revoke();
-    this.told = 0;
-    return this.write(this.action,this.id);
+    if (await this.page.load() !== undefined && !this.sure()) return this.write(this.action,this.id);
   }
 
   async checkCommand(body) {
@@ -160,8 +155,7 @@ export class NominationWindow {
       await this.edit.send("tasks",{nomination:this.page.data.tasks[id].nomination,[action]:[id]});
     }
     if (action === "undo") await this.edit.send("undo",{change:Number(id)});
-    if (action === "finish") await this.post("judges/finish",{nomination:id});
-    if (action === "revoke") await this.post("judges/revoke",{nomination:id,done:this.told});
+    if (["finish","revoke"].includes(action)) await this.post("judges/" + action,{nomination:id,done:this.told});
     if (action === "show" && this.page.open !== id) this.page.unfold(id);
     if (["erase","hide"].includes(action) && this.page.open === id) this.page.open = "";
     await this.page.load();
@@ -193,12 +187,17 @@ export class NominationWindow {
     this.brief.bind();
   }
 
-  /** Asks about the scores that go with the keys. The request says how many judges the question spoke of (`told`): with more of them by then the caravan takes nothing
-   *  back, and the question is asked anew. */
-  revoke() {
-    this.told = this.rows.judges.done(this.id);
-    this.show(t("nomRevokeSure"),`<p dir="auto">${esc(t("nomRevokeLoss",{n:this.told}))}</p><div class="nm-flex">
-      ${this.button("revoke",t("nomJudgesRevoke"),this.id,'class="nm-danger"')}${this.button("close",t("cancel"))}</div>`);
+  /** Asks about the scores that go: with the keys those of whoever is done, and without the rest those of whoever is not. The request says how many judges were done when the owner was asked
+   *  (`told`): with more of them by then the caravan does nothing, and the question is asked anew. False where no score goes: there is nothing to ask. */
+  sure() {
+    const { judges } = this.rows, finish = this.action === "finish", late = finish ? judges.late(this.id) : [];
+    this.told = judges.done(this.id);
+    if (!this.told || finish && !late.length) return false;
+    const [title, loss, label] = finish ? ["nomFinishSure",t("nomFinishLoss",{n:late.length}),"nomJudgesFinish"] : ["nomRevokeSure",t("nomRevokeLoss",{n:this.told}),"nomJudgesRevoke"];
+    const list = late.map(judge => `<span>${judges.who(judge)} <bdi>${esc(t("nomScoreCount",{n:judge.scored}))}</bdi></span>`).join("");
+    this.show(t(title),`<p dir="auto">${esc(loss)}</p>${list && `<p class="nm-jury" data-t="nom-late">${list}</p>`}<div class="nm-flex">
+      ${this.button(this.action,t(label),this.id,'class="nm-danger"')}${this.button("close",t("cancel"))}</div>`);
+    return true;
   }
 
   confirm(task) {
@@ -332,6 +331,6 @@ export class NominationWindow {
     }
     if (action === "queue") this.add();
     if (action === "save") return this.save();
-    if (["erase","hide","revoke"].includes(action)) return this.write(action,value);
+    if (["erase","hide","finish","revoke"].includes(action)) return this.write(action,value);
   }
 }

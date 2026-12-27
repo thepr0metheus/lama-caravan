@@ -153,10 +153,15 @@ class EngineNamesBase:
 
 BREAKAGES = {
     "check_lock_order": [
-        # Restore the inversion that blocked the controller (#772). The other direction lives in PageMessages.
+        # Move only the demand read under the document lock (#772). MissingFiles reads the document itself and stays outside.
+        # The other direction lives in PageMessages.
         ([], "rust/crates/admin/src/fleet/on_demand.rs",
-         "let demand = demand::ProxyDemand::of(self.app).read();\n        let shown = self.app.admin.read(|doc| {",
-         "let shown = self.app.admin.read(|doc| {\n            let demand = demand::ProxyDemand::of(self.app).read();"),
+         "let demand = demand::ProxyDemand::of(self.app).read();\n"
+         "        let missing = verdicts::MissingFiles::of(self.app, &group.host);\n"
+         "        let shown = self.app.admin.read(|doc| {",
+         "let missing = verdicts::MissingFiles::of(self.app, &group.host);\n"
+         "        let shown = self.app.admin.read(|doc| {\n"
+         "            let demand = demand::ProxyDemand::of(self.app).read();"),
     ],
     "test_js_machine_edge_tabs": [
         ([], "static/js/machine-head.js", "body: `${grid}${drawer.html()}`", "body: grid"),

@@ -12,6 +12,7 @@
 //! its work on the group's card at once (issue #454, `OnDemandSwitch::move_on`).
 
 use super::beside::MachineStarts;
+use super::place::SharedCard;
 use super::stopping::Stopped;
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
 use super::view::{CellView, GroupView};
@@ -92,9 +93,8 @@ impl OnDemandSwitch<'_> {
         card: u32,
         beside: &MachineStarts,
     ) -> bool {
-        let Some(SwapPhase::Draining { mut from, to, why, since }) = swap.lanes.get(&card).map(|lane| lane.phase.clone()) else {
-            return false;
-        };
+        let Some(lane) = swap.lanes.get(&card) else { return false };
+        let SwapPhase::Draining { mut from, to, why, since } = lane.phase.clone() else { return false };
         let leaving: Vec<&CellView> = from.iter().filter_map(|cell| view.cell(cell)).collect();
         // A person started one of them again meanwhile, and it leaves by the rule once it is loaded; or the next one, on another card (#755); or
         // nobody waits for the card any more.
@@ -104,10 +104,26 @@ impl OnDemandSwitch<'_> {
             swap.lanes.entry(card).or_default().settle();
             return false;
         };
+        if next.mover.pair.is_some()
+            && (swap.blocks_retry(view, next, self.app.now())
+                || next.mover.fit(&view.rooms, view.group.cards()).refusal().is_some()
+                || !swap.can_clear_pair(view, next, beside))
+        {
+            swap.lanes.entry(card).or_default().settle();
+            return false;
+        }
         if !self.app.outputs.heard(since, demand.at) || leaving.iter().any(|cell| demand.of_cell(cell).running > 0) {
             return false;
         }
         let pair = leaving.iter().chain([&next]).any(|cell| cell.mover.pair.is_some());
+        // The first stop commits this drain. Before it, restored settings can spare a resident.
+        if !pair
+            && from.len() > 1
+            && SharedCard::occupied(view, demand, swap, (card, lane), beside, self.app.now()).spares(next, from.len())
+        {
+            swap.lanes.entry(card).or_default().settle();
+            return false;
+        }
         if !pair && !swap.has_room(view, card, next, &from, beside) {
             Log::line(&format!(
                 "[on-demand] {}: {} stays on GPU {card}: {to} would not have room there any more",
@@ -250,12 +266,8 @@ impl OnDemandSwitch<'_> {
 }
 
 impl CellView {
-    /// What the last run of this configuration took, independently for the card and the machine. Nobody knows what a start with a check's passes takes
-    /// (#778): it gets a card to itself.
+    /// Both figures of the last measured start also bound a check. Sharing the card is a separate decision.
     pub(super) fn start_need(&self) -> Room {
-        if self.next_by().is_some() {
-            return Room::default();
-        }
         let measured = self.last_run.get("state").and_then(Value::as_str) == Some("measured");
         let card = self.mover.card_mib.filter(|_| measured);
         Room { card, ram: self.ram_mib() }
@@ -280,8 +292,12 @@ impl GroupSwap {
             })
         };
         let coming_onto = |cell: &CellView| started_on(cell).or(cell.card.filter(|_| cell.arriving()));
-        let own: f64 =
-            view.cells.iter().filter(|cell| coming_onto(cell).is_some_and(|on| on != card)).filter_map(CellView::ram_mib).sum();
+        let own: f64 = view
+            .cells
+            .iter()
+            .filter(|cell| coming_onto(cell).is_some_and(|on| on != card))
+            .filter_map(CellView::reserved_ram)
+            .sum();
         let free = view.rooms.iter().find(|room| room.card == card).and_then(|room| room.free_mib);
         Room {
             card: free.map(|free| free + card_back),

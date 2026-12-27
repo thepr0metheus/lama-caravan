@@ -2454,3 +2454,81 @@ fn a_resident_cannot_release_its_old_peak_a_duplicate_or_another_process() {
     }
     assert!(stand.hands.done().is_empty());
 }
+
+#[test]
+fn a_pair_draining_a_resident_keeps_the_other_card_free_for_itself() {
+    let stand = train_queue("pair-drain");
+    cards::report(&stand, &[cards::SMALL], 10.);
+    stand.seconds(1, &[]);
+    stand.pass(60);
+    let waits = [(ON, Some(901.), 0, None)];
+    stand.seconds(1, &waits);
+    let view = GroupView::all(&stand.app).remove(0);
+    let swap = stand.swap();
+    assert!(matches!(swap.lanes[&1].phase, SwapPhase::Draining { .. }));
+    assert!(swap.free_for(&view, None).is_empty());
+    stand.seconds(1, &waits);
+    stand.pass(1);
+    cards::report(&stand, &[], 10.);
+    stand.seconds(2, &waits);
+    assert_eq!(stand.hands.done(), [format!("stop {}", cards::SMALL), format!("start {ON}")]);
+}
+
+#[test]
+fn one_missing_card_reading_does_not_refuse_a_measured_model() {
+    let stand = cards::stand("card-missing");
+    let id = cards::group(&stand, 1, &[cards::SMALL]);
+    let waits = [(cards::SMALL, Some(990.), 0, None)];
+    let mut payload = cards::payload(Vec::new(), 10.);
+    payload["gpus"] = json!([]);
+    FleetReads::of(&stand.app).record(&payload, false).unwrap();
+    stand.seconds(2, &waits);
+    assert_eq!(stand.mark(cards::SMALL), rules::OnDemandState::Held);
+    assert_ne!(cards::said(&stand, &id, cards::SMALL)["waits"]["reason"], "failed");
+    assert!(stand.hands.done().is_empty());
+    cards::report(&stand, &[], 10.);
+    stand.seconds(2, &waits);
+    assert_eq!(stand.hands.done(), [format!("start {}", cards::SMALL)]);
+}
+
+#[test]
+fn the_output_of_a_renamed_run_stays_with_its_requests() {
+    let stand = Stand::new("renamed");
+    let output = stand.output(ON);
+    stand.app.admin.saving(|doc| {
+        doc["topology"]["hosts"]["hotel"]["entryModels"] = json!([{"id":"sierra-a","copies":[{"id":ON}]}]);
+        doc["topology"]["serverSlots"][ON]["config"]["MODEL_NAME"] = json!("another-name");
+    });
+    assert_eq!(stand.output(ON), output);
+    stand.proxy(&[(ON, None, 1, None), (NEXT, Some(995.), 0, None)]);
+    stand.tick();
+    stand.pass(61);
+    stand.seconds(3, &[(ON, None, 1, None), (NEXT, Some(995.), 0, None)]);
+    assert!(stand.hands.done().is_empty());
+    stand.switch(false).unwrap();
+    stand.seconds(3, &[(ON, None, 1, None)]);
+    assert!(stand.hands.done().is_empty());
+}
+
+#[test]
+fn both_single_residents_keep_their_own_cards_until_the_pair_takes_them() {
+    let stand = train_queue("pair-both-singles");
+    let id = stand.group();
+    OnDemandGroups::of(&stand.app).add(&json!({"groupId":id,"cellId":cards::WIDE})).unwrap();
+    cards::report(&stand, &[cards::WIDE, cards::SMALL], 10.);
+    let waits = [(ON, Some(901.), 0, None)];
+    stand.seconds(1, &waits);
+    stand.pass(61);
+    stand.seconds(1, &waits);
+    let lanes = &stand.said_group(&id)["switch"]["lanes"];
+    assert_eq!(lanes[0]["holders"][0]["cellId"], cards::WIDE);
+    assert_eq!(lanes[1]["holders"][0]["cellId"], cards::SMALL);
+    stand.seconds(1, &waits);
+    stand.pass(1);
+    cards::report(&stand, &[cards::SMALL], 10.);
+    stand.seconds(2, &waits);
+    stand.pass(1);
+    cards::report(&stand, &[], 10.);
+    stand.seconds(2, &waits);
+    assert_eq!(stand.hands.done(), [format!("stop {}", cards::WIDE), format!("stop {}", cards::SMALL), format!("start {ON}")]);
+}

@@ -63,6 +63,14 @@ fn assembly(app: &App, host: &str, cell: &str, config: Value) {
     ServerCells::of(app).fixture_slot(host, cell, Some(&config), None, None).unwrap();
 }
 
+/// A model the controller can offer to a new group, on the test's local disk.
+fn available_model(app: &App, cell: &str) {
+    let file = app.admin.read(|doc| crate::fleet::machine_cells::SlotModel::path(app, &doc["topology"]["serverSlots"][cell]));
+    let path = app.models_dir().join(file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, b"model").unwrap();
+}
+
 fn desk(app: &App) -> OnDemandGroups<'_> {
     OnDemandGroups::of(app)
 }
@@ -1320,6 +1328,7 @@ fn an_assembly_is_taken_into_a_group_and_the_group_switched_on_by_one_request() 
 #[test]
 fn the_list_says_of_each_assembly_outside_a_group_whether_the_add_takes_it() {
     let (_folder, app) = controller("admits");
+    available_model(&app, SECOND);
     let id = made(&app, json!([1]), &[PINNED])["id"].as_str().unwrap().to_string();
     let other = made(&app, json!([0]), &[LLAMA])["id"].as_str().unwrap().to_string();
     let (split, twin) = ("c0a1b2c3e", "c0a1b2c3d");

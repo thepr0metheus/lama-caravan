@@ -1,10 +1,10 @@
-//! What the board reads of the same reading the entry answers from: who may be closed to what, and what a client that writes its models down
-//! is told. It stands beside `EntryModels` so that the list a client sees and the list the board draws cannot disagree.
+//! What the board reads of the same reading the entry answers from: who may be closed to what, and what each model it draws stands on.
+//! It stands beside `EntryModels` so that the list a client sees and the list the board draws cannot disagree.
 
 use super::{EntryModels, LiveEntry};
 use crate::casefold::Casefold;
 use crate::client_deny::ClientDeny;
-use crate::cloud_pools::{Pool, PoolRow, RowWork};
+use crate::cloud_pools::{PoolRow, RowWork};
 use crate::coerce::Coerce;
 use serde_json::{Map, Value, json};
 
@@ -88,31 +88,6 @@ impl EntryModels {
             }
             RowWork::Output(_) | RowWork::Open => String::new(),
         }
-    }
-
-    /// A pool's name with the models it tries in turn, as a client that lists models by name shows it.
-    pub fn chain(&self, pool: &Pool) -> String {
-        let names: Vec<String> =
-            pool.rows.iter().filter(|row| row.enabled).map(|row| self.row_model(row)).filter(|name| !name.is_empty()).collect();
-        if names.len() > 1 { format!("{} — {}", pool.name, names.join(" → ")) } else { pool.name.clone() }
-    }
-
-    /// Whether a model holds a chat; `None` for one whose work the board does not know.
-    fn chats(&self, entry: &LiveEntry) -> Option<bool> {
-        self.kind(&entry.pool).map(|kind| kind.chats())
-    }
-
-    /// What a built-in client that writes its models down is configured with: its pools, then the models the board knows, stopped ones too,
-    /// but those that do not hold a chat: opencode offers every line of its list as a chat.
-    pub fn offer(&self, deny: &ClientDeny) -> Vec<Value> {
-        let pools = self.pools.iter().filter(|pool| !deny.closes_pool(&pool.id));
-        let mut out: Vec<Value> = pools.map(|pool| json!({"id": pool.name, "name": self.chain(pool)})).collect();
-        for entry in self.names_shadowed() {
-            if !deny.closes(&entry.place, &entry.account, &entry.host) && self.chats(entry) != Some(false) {
-                out.push(json!({"id": entry.name, "name": entry.name}));
-            }
-        }
-        out
     }
 
     /// The clients of the entry that call `pool_id` now, by name.
@@ -215,20 +190,6 @@ mod tests {
         let names: Vec<&str> =
             choices["models"].as_array().unwrap().iter().map(|model| model["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["qwen", "shared (h2)", "gpt", "shared (open)"]);
-    }
-
-    #[test]
-    fn a_chain_names_the_models_a_pool_tries_in_turn() {
-        let read = reading();
-        assert_eq!(read.chain(&read.file_pools()[0]), "Fast — gpt → qwen");
-        assert_eq!(read.chain(&read.file_pools()[1]), "twin");
-    }
-
-    #[test]
-    fn a_model_that_does_not_chat_is_not_offered() {
-        let offer = reading().offer(&ClientDeny::clean(Some(&json!(["pool:twin"]))));
-        let ids: Vec<&str> = offer.iter().map(|row| row["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["Fast", "qwen", "gpt", "shared (open)"]);
     }
 
     #[test]

@@ -30,6 +30,15 @@ so the two pages say the same thing: the machine page's «pictures?» and Routin
 
 A pool **advertises** only what all rows that may serve can promise: that intersection is what `/v1/models` and Routing publish, and an unknown row cannot be turned into a text-only promise. A request is **served** by one row, so the promise a request is judged against is the serving row's, not the shared one. The two facts are kept apart: a mixed pool advertises text alone and still serves a picture from its vision row. A request may be refused only when no row that may serve reads the picture and no reader is wired; selection then has no candidate, and the pool refuses. See [Pools](pools.md).
 
+**The list for a client that takes silence for a «no»** (issue #786). `GET /v1/models` says what a model promises;
+`GET /v1/models?show=accepted` says what the entry hands on to it (`EntryModels::list_of_accepted`). There a chat has `image`
+among its `input_modalities` wherever the entry does not refuse a picture: a pool with one row that reads pictures, a chat
+that named no inputs, a model that says nothing of itself, and a text model while the board's reader reads for it. The answer
+is the one a request with a picture meets, `EntryModels::media` for this client and this pool, so the list and the refusal
+cannot disagree: with the reader switched off, or closed to the client, a text model stands there with `text` alone. A chat
+also names `tools` and `reasoning_effort` there, in `supported_parameters`. Other work stands as in the plain list, and the
+plain list says what it said before. OpenCode asks the second one: told nothing of pictures, it keeps them to itself.
+
 The row-selection step (`pool_steps/rows.rs`) asks each row's own promise (with `Wired::Nothing`: the question is the row's, not the wiring's) and is told by the entry whether the board's reader reads for this request (`PoolQuestion::reads`). A row that cannot read the picture is then a candidate marked `read_first` (`readFirst` in the pool's state); without a reader it is no candidate.
 
 ## What a wiring says, and what it answers

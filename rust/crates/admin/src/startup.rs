@@ -324,7 +324,54 @@ impl Startup {
 mod tests {
     use super::*;
     use crate::proxies::{config::ProxiesConfig, dsl::RouterDsl};
-    use crate::tests::{TestApp, TestFolder};
+    use crate::tests::{TestApp, TestFolder, put_down};
+
+    /// The clients as 2.2.87 kept them: its own Open WebUI and opencode, two more opencode clients made on the board, and seven others (#786).
+    #[test]
+    fn the_start_keeps_the_opencode_clients_and_makes_none() {
+        let folder = TestFolder::new("startup-opencode-clients");
+        let app = TestApp::over(&folder.path, &[]);
+        let client = |at: usize, label: &str, builtin: &str| {
+            let deny = if at == 3 { json!(["pool:std"]) } else { json!([]) };
+            let mut route = json!({"id": format!("client-{at:02}"), "label": label, "kind": "consumer", "apiKey": format!("lcv1_{at}"), "deny": deny});
+            if !builtin.is_empty() {
+                Coerce::put(&mut route, BuiltinClient::FIELD, json!(builtin));
+            }
+            route
+        };
+        let own = [
+            (1, "Open WebUI", "open-webui"),
+            (2, "opencode", "opencode"),
+            (3, "opencode laptop", "opencode"),
+            (4, "opencode 2", "opencode"),
+        ];
+        let others =
+            ["ann", "bob", "cat", "dan", "eve", "fox", "gil"].into_iter().zip(5..).map(|(label, at)| client(at, label, ""));
+        let routes: Vec<Value> = own.into_iter().map(|(at, label, builtin)| client(at, label, builtin)).chain(others).collect();
+        put_down(app.proxies.path(), &json!({"routes": routes, "entry": {"port": 23999}}));
+        let config = ProxiesConfig::of(&app);
+        let row = |route: &Value| json!([route["id"], route["label"], route["apiKey"], route["deny"], route["builtin"]]);
+        let kept = || -> Vec<Value> { config.load().unwrap()["routes"].as_array().unwrap().iter().map(row).collect() };
+        let before: Vec<Value> = routes.iter().map(row).collect();
+        Startup::of(&app).builtin_clients();
+        assert_eq!(
+            kept(),
+            before,
+            "each record as it was: its key, its name, what it is closed to, and the mark a controller of before looks for"
+        );
+        for at in 2..=4 {
+            config.delete_route(&format!("client-{at:02}")).unwrap();
+        }
+        Startup::of(&app).builtin_clients();
+        assert_eq!(
+            kept(),
+            [&before[..1], &before[4..]].concat(),
+            "the last opencode client goes as any other, and no start makes one"
+        );
+        let refused = config.delete_route("client-01").unwrap_err();
+        let words = "Open WebUI is built into the caravan and its last client stays: it cannot be deleted";
+        assert_eq!((refused.status, refused.message.as_str()), (409, words));
+    }
 
     #[test]
     fn the_start_takes_the_made_up_output_out_of_the_proxy_s_document() {

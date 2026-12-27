@@ -43,7 +43,7 @@ impl Stand {
 
     /// The refusal of the group: it has no place for NEXT now.
     fn no_place(&self) -> Option<Value> {
-        Some(json!({"key": "onDemandStartAfterFall", "params": {"cell": NEXT, "group": self.group()}}))
+        Some(json!({"key": "onDemandStartAfterFall", "params": {"cell": "sierra-b", "group": "GPU 0"}}))
     }
 }
 
@@ -254,4 +254,29 @@ fn it_comes_back_on_the_card_a_request_would_find() {
     let said = CellOps::of(&stand.app).start_after_fall("hotel", cards::SMALL);
     assert!(said["refused"].is_null(), "{said}");
     assert_eq!(cards::placed(&stand, cards::SMALL), json!(1));
+}
+
+#[test]
+fn the_restart_of_a_fallen_run_takes_precedence_over_the_old_error() {
+    let stand = Stand::measured_pair("fall-then-restart", 1_000.0);
+    stand.next_fell(&[], 30_000, 10.);
+    stand.proxy(&WAITS);
+    assert_eq!(stand.refused_back(), None);
+    stand.tick();
+    let said = cards::said(&stand, &stand.group(), NEXT);
+    assert_eq!(said["waits"]["reason"], "starting", "{}", said["waits"]);
+}
+
+#[test]
+fn a_second_fall_ends_the_start_the_machine_took() {
+    let stand = Stand::measured_pair("another-fall", 1_000.0);
+    stand.next_fell(&[], 30_000, 10.);
+    stand.by_hand(NEXT).taken(stand.app.now());
+    stand.next_fell(&[], 30_000, 10.);
+    assert!(stand.comes(), "a repeat of the old failure");
+    let mut said = stand.said(&[], 30_000, 0, 10.);
+    said["llamaNodes"] = json!([{"id":NEXT,"running":false,"phase":"error","crashed":true,
+        "exitCode":1,"lastError":FELL,"crash":{"count":2,"failedInRow":2,"reason":FELL}}]);
+    FleetReads::of(&stand.app).record(&said, false).unwrap();
+    assert!(!stand.comes());
 }

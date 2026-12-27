@@ -1238,3 +1238,58 @@ fn quiet_checks_replace_a_resident_even_when_the_number_is_unchanged() {
     stand.after(1, &[], &[]);
     assert_eq!(stand.news(), [stops(ON), starts(ON)]);
 }
+
+#[test]
+fn merge_check_a_start_uses_both_figures_of_the_previous_version() {
+    for passes in [SAVED, LOOPED] {
+        let stand = Stand::measured_on_b10(if passes.is_some() { "check-other-room" } else { "check-former-room" });
+        stand.names_version("b11");
+        stand.asks(NEXT, passes).unwrap();
+        let view = GroupView::all(&stand.app).remove(0);
+        let demand = Demand::default();
+        let (wished, _) =
+            OnDemandSwitch::of(&stand.app).with_wishes((&view, &demand), &mut stand.swap(), &Wishes::live(&stand.app));
+        let cell = wished.cell(NEXT).unwrap();
+        assert!(cell.for_check());
+        let need = cell.start_need();
+        assert_eq!((need.card, need.ram), (Some(8_192.), Some(4_096.)));
+        assert_eq!(cell.waiting().ram_mib, need.ram);
+    }
+}
+
+#[test]
+fn merge_check_d_the_running_build_measured_on_the_former_version_can_answer_now() {
+    let stand = Stand::measured_on_b10("check-former-running");
+    stand.names_version("b11");
+    stand.measure(NEXT, 8_192, 4_096);
+    let view = GroupView::all(&stand.app).remove(0);
+    let run = &view.cell(NEXT).unwrap().last_run;
+    assert_eq!(run["state"], "measured");
+    assert_eq!(run["formerVersion"], "b10");
+    stand.asks(NEXT, SAVED).unwrap();
+    stand.proxy(&[]);
+    stand.tick();
+    assert_eq!(stand.may_ask(NEXT), Ok(true));
+    assert!(stand.news().is_empty());
+}
+
+#[test]
+fn merge_check_e_a_failed_check_start_does_not_bar_the_unmeasured_build() {
+    for immediate in [true, false] {
+        let stand = Stand::new(if immediate { "check-start-error" } else { "check-load-error" });
+        if immediate {
+            stand.hands.0.starts.lock().unwrap().push_back(Err("not installed".into()));
+        }
+        *stand.hands.0.ready.lock().unwrap() = Some(Readiness::Failed("load failed".into()));
+        stand.asks(NEXT, SAVED).unwrap();
+        stand.after(1, &[], &[]);
+        stand.after(1, &[], &[]);
+        if !immediate {
+            stand.after(1, &[], &[]);
+        }
+        assert_eq!(stand.may_ask(NEXT), Err("load"));
+        let view = GroupView::all(&stand.app).remove(0);
+        assert!(stand.swap().failed.contains_key(NEXT));
+        assert!(!stand.swap().failed_alone(view.cell(NEXT).unwrap()), "start refused immediately: {immediate}");
+    }
+}

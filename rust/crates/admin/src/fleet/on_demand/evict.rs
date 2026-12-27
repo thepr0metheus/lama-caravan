@@ -12,6 +12,7 @@
 //! journal says each stop, and why.
 
 use super::demand::Demand;
+use super::departure::Departure;
 use super::stopping::StopAsked;
 use super::switch::{GroupSwap, OnDemandSwitch};
 use super::view::GroupView;
@@ -23,6 +24,8 @@ use plumbing::log::Log;
 pub struct Eviction {
     /// When the switch first saw it to stop: its mark went to the proxy at that pass.
     pub seen: f64,
+    /// An explicit removal also stops a build on an inactive group or outside the group's current cards.
+    pub(super) removal: Option<Departure>,
     /// When its stop was last asked, or ended where it did; none before the first.
     pub asked: Option<f64>,
     /// The stop its machine has not answered yet, and who it is in the words of the journal.
@@ -32,7 +35,7 @@ pub struct Eviction {
 impl Eviction {
     /// One first seen at `now`.
     pub(super) fn seen(now: f64) -> Self {
-        Self { seen: now, asked: None, stop: None }
+        Self { seen: now, asked: None, stop: None, removal: None }
     }
 }
 
@@ -41,12 +44,24 @@ impl OnDemandSwitch<'_> {
     pub(super) fn evict(&self, view: &GroupView, demand: &Demand, swap: &mut GroupSwap, now: f64) {
         let stopping = |cell: &str| view.held_by.iter().any(|holder| holder.stopping && holder.cell == cell);
         // A report may take it off the card before its stop is answered: how that ended is said all the same.
-        swap.evicting.retain(|cell, eviction| stopping(cell) || eviction.stop.is_some());
+        swap.evicting.retain(|cell, eviction| {
+            if eviction.stop.is_some() {
+                return true;
+            }
+            if eviction.removal.as_ref().is_some_and(|run| run.belongs(self.app, view, cell)) {
+                return true;
+            }
+            eviction.removal = None;
+            stopping(cell)
+        });
         let heard = view.reported_at.filter(|_| GroupView::current_report(self.app, view.reported_at, now));
         for holder in view.held_by.iter().filter(|holder| holder.stopping) {
             let eviction = swap.evicting.entry(holder.cell.clone()).or_insert_with(|| Eviction::seen(now));
+            if eviction.removal.is_some() {
+                continue;
+            }
             let anew = |at: f64| eviction.asked.is_none_or(|asked| at > asked && now >= asked + Self::PAUSE);
-            let answers = demand.of_output(&holder.output).running;
+            let answers = demand.of_output(&holder.output).running + demand.of_page(&holder.cell).running;
             let waits = eviction.stop.is_some() || !self.app.outputs.heard(eviction.seen, demand.at) || answers > 0;
             if waits || !heard.is_some_and(anew) {
                 continue;
@@ -54,7 +69,15 @@ impl OnDemandSwitch<'_> {
             eviction.asked = Some(now);
             eviction.stop = Some((self.hands.stop(&view.group.host, &holder.cell), holder.words()));
         }
-        for eviction in swap.evicting.values_mut() {
+        for (cell, eviction) in &mut swap.evicting {
+            if let Some(run) = &eviction.removal
+                && eviction.stop.is_none()
+                && heard.is_some()
+                && self.app.outputs.heard(eviction.seen, demand.at)
+                && run.finished(demand, cell)
+            {
+                eviction.stop = Some((self.hands.stop(&view.group.host, cell), cell.clone()));
+            }
             self.evicted(view, eviction);
         }
     }
@@ -66,12 +89,14 @@ impl OnDemandSwitch<'_> {
             return;
         };
         let group = &view.group.id;
-        match said {
-            Ok(()) => Log::line(&format!(
+        match (eviction.removal.take(), said) {
+            (Some(_), Ok(())) => Log::line(&format!("[on-demand] {group}: {who} stopped after removal")),
+            (None, Ok(())) => Log::line(&format!(
                 "[on-demand] {group}: {who} stopped — an assembly outside the group on the group's cards alone, which came there past its rule"
             )),
-            Err(why) if ScoutCall::wrong_machine(&why) => {}
-            Err(words) => Log::line(&format!(
+            (_, Err(why)) if ScoutCall::wrong_machine(&why) => {}
+            (Some(_), Err(words)) => Log::line(&format!("[on-demand] {group}: {who} did not stop after removal: {words}")),
+            (None, Err(words)) => Log::line(&format!(
                 "[on-demand] {group}: {who} did not stop: {words} — asked again once its machine reports it there anew"
             )),
         }

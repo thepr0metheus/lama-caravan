@@ -15,6 +15,7 @@ import "./_js_globals.mjs";
 const { NominationRows } = await import("../static/js/nomination-rows.js");
 const { NominationsPage } = await import("../static/js/nominations-page.js");
 const { NominationWindow } = await import("../static/js/nomination-window.js");
+const { NominationBrief } = await import("../static/js/nomination-brief.js");
 const { setLang, t } = await import("../static/js/i18n.js");
 const { Page } = await import("./_js_dom.mjs");
 await setLang("en");
@@ -65,6 +66,15 @@ const failures = [];
 const pressed = (made, ...keys) => { for (const key of keys) made.press(...key.split(" ")).catch((error) => failures.push(String(error.stack))); return made; };
 /** The row of category `id` open on each of its parts in turn. */
 const both = (made, id) => ["results", "tasks"].map((part) => { made.open = ""; return row(pressed(made, `open ${id}`, `part ${part}`), id); });
+/** What is too easy among tasks that were `asked` of some of `people` participants ({task: [asked, solved]}), `hidden` more being hidden: the tasks that say so on the page, and what the window
+ *  «Ask an agent…» offers to replace. */
+const easy = (people, asked, { hidden = 0, filter = "all", ...more } = {}) => { const made = page(), one = made.data.participants.amber;
+  made.data.participants = Object.fromEntries(Array.from({ length: people + hidden }, (_, at) => [`p${at}`, { ...one, id: `p${at}`, passes: at % 2 * 3, hidden: at >= people }]));
+  made.data.tasks = Object.fromEntries(Object.entries(asked).map(([id, [asked, solved]]) => [id, { ...made.data.tasks.c1, id, fresh: false, asked, solved, ...more }]));
+  made.data.results = {}; made.data.scores = scored(made.data); made.mode = filter; made.paint();
+  const said = [...row(pressed(made, "tasks code"), "code").matchAll(/data-do="task" data-value="(\w+)".*?<small>(.*?)<\/small>/gs)].filter(([, , words]) => words.startsWith("too easy")).map(([, id]) => id);
+  const brief = new NominationBrief({ rows: made.rows, button: (...args) => made.rows.button(...args) }, made.data.nominations.code);
+  return [said.join(" "), strip(brief.body()).match(/Replace .*?\)/)?.[0] ?? "", brief.easy.join(" ")]; };
 const at = ({ open, part, task, mark }) => [open, part, task, mark];
 /** The two buttons of the opened row, the one that is pressed in brackets. */
 const parts = (html) => [...html.matchAll(/data-do="part"[^>]*aria-pressed="(\w+)"[^>]*>([^<]*)</g)].map(([, on, label]) => on === "true" ? `[${label}]` : label);
@@ -135,9 +145,9 @@ const undone = (action, times, { forgotten = 0, more = {} } = {}) => {
   for (let i = 0; i < times; i++) { const { id, added, removed, participant, categories } = changes.at(-1); changes.push({ id: id + 1, action: "undo", by, at: 100000, added: removed, removed: added, participant, categories, undone: id }); }
   return page({ last: { count: changes.at(-1) }, changes: changes.slice(forgotten) });
 };
-/** What the line of the last change says, and its button. */
+/** What the line of the last change says, and its button. The date is left out: in Arabic it holds marks of its direction. */
 const line = (made) => { const html = both(made, "count").find((one) => one.includes("nm-history"));
-  return strip(html.slice(html.indexOf("nm-history") + 12).split("</div>")[0]).replace(/ · [\d./]+ · /, " · "); };
+  return strip(html.slice(html.indexOf("nm-history") + 12).split("</div>")[0]).replace(/ · [\d./\u200f]+ · /, " · "); };
 """
 
 PINS = [
@@ -281,7 +291,18 @@ PINS = [
     ("undo_forgotten", "", "[line(undone('results', 1, { forgotten: 1 })), line(undone('results', 2, { forgotten: 1 })), line(undone('results', 2, { forgotten: 2 }))]",
      '["Tester · Earlier change undone Restore", "Tester · Earlier change restored Undo", "Tester · Earlier change undone Restore"]',
      "a change the caravan has forgotten is an earlier one, with no number"),
-    ("undo_many", "", "line(undone('results', 1, { more: { participant: undefined } }))", '"Tester · Results undone · Participant · tasks 4 Restore"', "a check of several models has no one name"),
+    ("undo_many", "const several = (times, more) => line(undone('results', times, { more: { participant: undefined, count: 8, ...more } }));",
+     "[...[0, 1, 2].map((times) => several(times, { people: 8, tasks: 1 })), ...[0, 1, 2].map((times) => several(times))]",
+     '["Tester · Results recorded · participants 8 · tasks 1 Undo", "Tester · Results undone · participants 8 · tasks 1 Restore", "Tester · Results restored · participants 8 · tasks 1 Undo",'
+     ' "Tester · Results recorded · 8 in all Undo", "Tester · Results undone · 8 in all Restore", "Tester · Results restored · 8 in all Undo"]',
+     "a check of several models says how many took part and how many tasks they had, and eight models at one task are not eight tasks; an entry from before the caravan counted them says how many results there are"),
+    ("undo_unknown", "", "line(undone('results', 0, { more: { participant: 'gone' } }))", '"Tester · Results recorded · Participant · tasks 4 Undo"', "one the page does not know is a participant, and its tasks are its own"),
+    ("undo_many_words", "const said = {}; for (const lang of ['ru', 'de', 'es', 'zh', 'ar']) { await setLang(lang); said[lang] = [{ people: 8, tasks: 1 }, {}].map((more) => line(undone('results', 0, { more: { participant: undefined, count: 8, ...more } })).split(' · ').slice(1).join(' · ')); } await setLang('en');",
+     "said", json.dumps({"ru": ["Записаны результаты · участников 8 · заданий 1 Отменить", "Записаны результаты · всего 8 Отменить"],
+                         "de": ["Ergebnisse gespeichert · Teilnehmer 8 · Aufgaben 1 Rückgängig", "Ergebnisse gespeichert · insgesamt 8 Rückgängig"],
+                         "es": ["Resultados guardados · participantes 8 · tareas 1 Deshacer", "Resultados guardados · 8 en total Deshacer"],
+                         "zh": ["已记录成绩 · 8 个参评模型 · 1 道题 撤销", "已记录成绩 · 共 8 项 撤销"],
+                         "ar": ["سُجلت النتائج · المشاركون 8 · المهام 1 تراجع", "سُجلت النتائج · المجموع 8 تراجع"]}, ensure_ascii=False), "the same in every language"),
     ("undo_apart", "const html = both(undone('tasks', 1), 'count')[1];", "[...html.slice(html.indexOf('nm-history')).matchAll(/<bdi>([^<]*)<\\/bdi>/g)].slice(0, 3).map((one) => one[1].replace(/^[\\d.\\/]+$/, 'the date'))",
      '["Tester", "the date", "Change of tasks undone: added 5, removed 1"]', "the name, the date and the phrase are each read their own way: in Arabic the figures of a date mix with the numbers beside it otherwise"),
     ("undo_viewer", "const made = undone('tasks', 1); made.admin = false; made.paint();", "line(made)", '"Tester · Change of tasks undone: added 5, removed 1"', "a viewer reads it and has nothing to press"),
@@ -306,6 +327,15 @@ PINS = [
      "[/Text of n1.*Correct answer · 7.*Did not solve it Looped/.test(all[0]), own[0] === `${all[0]} Remove`, all[1], own[1]]", '[true, true, ["check n1"], ["check n1", "remove n1"]]',
      "a task opens there as it does in its own category, and is taken off there alone: the overall row has no list of the removed to bring it back from"),
     # The last one: in the other order it is the first, and nothing was pressed yet.
+    ("easy", "", "[easy(22, { six: [6, 6], ten: [10, 10], half: [11, 11], missed: [12, 11] }), easy(8, { four: [4, 4], five: [5, 5] }), easy(9, { four: [4, 4], five: [5, 5] }), easy(11, { five: [5, 5], six: [6, 6] })]",
+     json.dumps([[one, "Replace easy tasks (1)", one] for one in ("half", "five", "five", "six")]),
+     "a task is too easy where everybody asked has solved it, and they are five at least and half of the participants at least; the window offers to replace those very tasks"),
+    ("easy_all", "", "easy(6, { all: [6, 6], five: [5, 5], one: [6, 5] })", '["all five", "Replace easy tasks (2)", "all five"]', "the window says how many there are"),
+    ("easy_hidden", "", "easy(10, { five: [5, 5] }, { hidden: 2 })", '["five", "Replace easy tasks (1)", "five"]', "whoever is hidden is no participant of the half: nobody asks them, and nobody counts their answers"),
+    ("easy_removed", "", "easy(8, { gone: [8, 8] }, { removed: true })", '["", "", ""]', "a task that was taken off is not replaced"),
+    ("easy_none", "", "easy(22, { six: [6, 6], ten: [10, 10], missed: [22, 21] })", '["", "", ""]', "where none is too easy the window does not speak of it"),
+    ("easy_views", "", "['all', 'plain', 'repeat'].map((filter) => easy(22, { ten: [10, 10], half: [11, 11] }, { filter })[0])", '["half", "half", "half"]',
+     "the half is of all the participants, whichever of them the page shows: so many were asked"),
     ("presses", "await null; await null;", "failures", "[]", "no press of those above threw"),
 ]
 

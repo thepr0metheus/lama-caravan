@@ -306,7 +306,8 @@ impl Sign {
                 None if named.contains(&Self::NOT_VALID) => Why::NotValid,
                 None => Why::Failed,
             };
-            (why, named.into_iter().find_map(|name| Self::among(&Self::PLAIN, name)))
+            // What a client is to send again it sends again by the status, and a code may tell it otherwise.
+            (why, named.into_iter().find_map(|name| Self::among(&Self::PLAIN, name)).filter(|_| why != Why::NotNow))
         })
     }
 

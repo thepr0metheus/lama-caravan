@@ -73,6 +73,8 @@ impl OnDemandGroups<'_> {
         })?;
         if switched {
             self.app.on_demand.reset_failures(&id, self.app.now_whole());
+            drop(_membership);
+            super::switch::OnDemandSwitch::of(self.app).publish();
         }
         Log::line(&format!("[on-demand] group {id} switched {}", if on { "on" } else { "off" }));
         self.answer(&group)

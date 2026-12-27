@@ -8,12 +8,12 @@ import { NominationWords } from "./nomination-words.js";
 
 const filters = { all:"nomEveryone", plain:"nomPlain", repeat:"nomRepeated", pairs:"nomPairs" };
 /** The last change of a row by its kind: the part it belongs to, none for one of the category itself, and its words as it was made, taken back, and brought back again.
- *  What nobody can take back has the first of them alone. */
+ *  What nobody can take back has the first of them alone. `whose`: results say besides whose they are. */
 const kinds = {
   save:{ words:["nomSaved","nomUndoneSave","nomRedoneSave"] },
   tasks:{ part:"tasks", words:["nomChanges","nomUndoneTasks","nomRedoneTasks"] },
   delete:{ part:"tasks", words:["nomChanges"] },
-  results:{ part:"results", words:["nomRecorded","nomUndoneResults","nomRedoneResults"] },
+  results:{ part:"results", words:["nomRecorded","nomUndoneResults","nomRedoneResults"], whose:true },
   judged:{ part:"results", words:["nomJudgedNews"] },
   unanswered:{ part:"results", words:["nomUnansweredNews"] },
 };
@@ -90,12 +90,19 @@ export class NominationRows {
   history(r, place) {
     const c = r.last;
     if (!c) return "";
-    const { made, turn } = this.undone(c), { part = "", words } = kinds[made?.action] ?? forgotten;
+    const { made, turn } = this.undone(c), { part = "", words, whose } = kinds[made?.action] ?? forgotten;
     if (place !== undefined && place !== part) return "";
     // The numbers are those of the change itself: an undo has them the other way round, and tells of no marks.
-    const summary = t(words[turn],{ a:made?.added, b:made?.removed, n:made?.count, name:this.data.participants[made?.participant]?.name || t("nomParticipant") });
+    const summary = t(words[turn],{ a:made?.added, b:made?.removed, n:made?.count }) + (whose ? " · " + this.whose(made) : "");
     const undo = words.length > 1 && this.page.admin ? this.button("undo",t(turn === 1 ? "nomShow" : "nomUndo"),c.id) : "";
     return `<div class="nm-note nm-between nm-history"><span>${this.words.signed(c)} · <bdi>${esc(summary)}</bdi></span>${undo}</div>`;
+  }
+
+  /** Whose results a change recorded: one participant's by its name, and several by their number. A check from before the caravan counted them (#779) has the number of the
+   *  marks alone, which is that of neither the participants nor the tasks. */
+  whose({ participant, people, tasks, count }) {
+    if (participant) return t("nomOfOne",{ name:this.data.participants[participant]?.name || t("nomParticipant"), n:count });
+    return people ? t("nomOfSeveral",{ p:people, n:tasks }) : t("nomOfAll",{ n:count });
   }
 
   /** What is done with the task itself. It is taken off in its own category: the overall row has no list of the removed to bring it back from. */
@@ -128,8 +135,8 @@ export class NominationRows {
       const s = r.best, p = d.participants[s.participant];
       const many = this.list.people.some(other => other.name === p.name && other.engine !== p.engine);
       return `<span class="nm-lead" data-t="nom-best"><span>${w.person(p, many ? w.engine(p) : "")}
-        ${r.same ? `<small class="nm-more" title="${t("nomSlower")}">${t("nomMore",{n:r.same})}</small>` : ""}</span>
-        <span>${w.symbol(s.state)} ${w.ratio(s)}</span>${this.strip(r,s,false)}</span>`;
+        ${r.same ? `<small class="nm-more" title="${t(s.mean === undefined ? "nomSlower" : "nomSlowerJudged")}">${t("nomMore",{n:r.same})}</small>` : ""}</span>
+        <span>${w.symbol(s.state)} ${w.result(s)}</span>${this.strip(r,s,false)}</span>`;
     }
     const first = r.external[0];
     if (!r.total && !r.fresh && first) return `<span class="nm-lead"><b>${esc(d.participants[first.id].name)}</b>
@@ -213,7 +220,7 @@ export class NominationRows {
     const w = this.words, p = this.data.participants[s.participant];
     return `<div class="nm-score" data-t="nom-score" data-t-id="${esc(p.id)}">
       ${w.person(p,w.facts(p))}${this.strip(r,s,true)}
-      <span>${w.symbol(s.state)} <b>${w.ratio(s)}</b>
+      <span>${w.symbol(s.state)} <b>${w.result(s)}</b>
       <small>${w.state(s.state)}${s.stale ? this.stale(r,p,versions) : ""}</small></span>
       <span class="nm-end">${w.time(s.seconds)}</span>${this.judges.under(r,p.id)}</div>${this.mark(r,p)}`;
   }

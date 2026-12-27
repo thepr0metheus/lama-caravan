@@ -3,7 +3,7 @@
 
 use super::beside::MachineStarts;
 use super::demand::{Demand, OutputDemand};
-use super::switch::GroupSwap;
+use super::switch::{GroupSwap, Lane};
 use super::view::{CellView, GroupView};
 use rules::Coerce;
 use rules::on_demand::{CardShare, Leaver, NoPlace, Room, ShareFacts, ShareStep, Stay};
@@ -93,8 +93,21 @@ impl SharedCard {
         beside: &MachineStarts,
         now: f64,
     ) -> Option<Self> {
+        let lane = swap.sharing(view, card)?;
+        Some(Self::occupied(view, demand, swap, (card, lane), beside, now))
+    }
+
+    /// Weigh the residents again while a drain is in progress. The waiting build's settings may have changed since it began.
+    pub(super) fn occupied(
+        view: &GroupView,
+        demand: &Demand,
+        swap: &GroupSwap,
+        (card, lane): (u32, &Lane),
+        beside: &MachineStarts,
+        now: f64,
+    ) -> Self {
         let now = now.max(swap.pause_until);
-        let holders = &swap.sharing(view, card)?.holders;
+        let holders = &lane.holders;
         let standing: Vec<(ShareFacts, f64)> = holders
             .iter()
             .filter_map(|(cell, since)| {
@@ -104,7 +117,12 @@ impl SharedCard {
             .collect();
         let unstopped = holders.iter().map(|(cell, _)| cell.clone()).filter(|cell| swap.unstopped.contains_key(cell)).collect();
         let room = swap.room_of(view, card, &[], beside);
-        Some(Self { card, standing, unstopped, room, stay: view.stay_for(demand), now })
+        Self { card, standing, unstopped, room, stay: view.stay_for(demand), now }
+    }
+
+    /// Publish a smaller drain before stopping anyone if the build now fits beside more residents.
+    pub(super) fn spares(&self, next: &CellView, count: usize) -> bool {
+        matches!(self.place(next), Place::After(leavers) | Place::Stuck(leavers) if leavers.len() < count)
     }
 
     /// What the card does for `next`, were it the next in line.

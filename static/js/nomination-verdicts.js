@@ -25,16 +25,20 @@ export class NominationVerdicts {
     this.draw();
   }
 
-  /** The answers to one task, the best first. One that lacks a judge the others had has no mean yet and stands last. */
+  /** The answers to one task, in the order the controller gives the rows over them: by the mean as it is read, and those that read alike by their time. One that lacks a judge the others had has
+   *  no mean yet and stands last. */
   answers(task) {
     const { participants, results } = this.page.data;
+    const mean = row => row.mean === undefined ? -1 : NominationJudges.shown(row.mean), time = row => row.seconds ?? Number.MAX_VALUE;
     const rows = Object.entries(this.told.tasks[task].answers).filter(([person]) => results[person]?.[task] && participants[person]);
     return rows.map(([person,row]) => ({...row,...results[person][task],said:row.said,key:`${task}/${person}`,name:this.editor.words.person(participants[person])}))
-      .sort((a,b) => (b.mean ?? -1) - (a.mean ?? -1));
+      .sort((a,b) => mean(b) - mean(a) || time(a) - time(b));
   }
 
+  /** The answers spoiled on purpose, each by what was done to it as the agent that wrote it said. One nobody said it of has a number. */
   spoiled(task) {
-    return this.told.tasks[task].spoiled.map((row,at) => ({...row,key:`${task}/spoiled/${at}`,name:`<b>${esc(t("nomSpoiledName",{n:at + 1}))}</b>`}));
+    const name = (what,n) => what ? `<b dir="auto">${esc(what)}</b>` : `<b>${esc(t("nomSpoiledName",{n}))}</b>`;
+    return this.told.tasks[task].spoiled.map((row,at) => ({...row,key:`${task}/spoiled/${at}`,name:name(row.answer?.what,at + 1)}));
   }
 
   draw() {

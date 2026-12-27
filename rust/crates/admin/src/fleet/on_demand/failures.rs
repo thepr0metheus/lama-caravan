@@ -69,6 +69,12 @@ impl GroupSwap {
         self.keep_failure(cell, (Ended::Failed, AppError::with_status(words, 503)), None, now);
     }
 
+    /// The stop and readiness crossed. The requests that had just been let through need the same mark as a stop during loading.
+    pub(super) fn stopped_at_ready(&mut self, cell: &str, now: f64) {
+        let error = AppError::with_status(format!("{cell} was stopped as it became ready"), 503);
+        self.keep_failure(cell, (Ended::Stopped, error), None, now);
+    }
+
     /// The start of `cell` ended so, in these words.
     pub(super) fn fail(&mut self, view: &GroupView, cell: &str, ended: Ended, error: AppError, now: f64) {
         let settings = view.cell(cell).map(|cell| cell.settings.clone()).filter(|_| ended == Ended::FellAgain);
@@ -100,12 +106,16 @@ impl GroupSwap {
     /// Whether nobody leaves a card for `cell`: with these very settings it did not start on one given to it alone, and on each card that
     /// takes it somebody would have to leave. On a free one it is tried as any.
     pub(super) fn barred(&self, view: &GroupView, cell: &CellView) -> bool {
-        let unfit = self.failed.get(&cell.cell).and_then(|failure| failure.unfit.as_ref());
-        unfit == Some(&cell.settings)
+        self.failed_alone(cell)
             && match cell.mover.choose(&view.rooms, view.group.cards(), &self.free_for(view, Some(&cell.cell))) {
                 Choice::Busy(cards) => !cards.into_iter().any(|card| self.goes_beside(view, card, cell)),
-                Choice::On(_) | Choice::Refused(_) => false,
+                Choice::Unreported(_) | Choice::On(_) | Choice::Refused(_) => false,
             }
+    }
+
+    /// This build already failed with the whole card to itself. A retry must cost no resident its place.
+    pub(super) fn failed_alone(&self, cell: &CellView) -> bool {
+        self.failed.get(&cell.cell).and_then(|failure| failure.unfit.as_ref()) == Some(&cell.settings)
     }
 
     /// Whether `cell` goes on the occupied card `card` with nobody gone, by that report alone: the pass decides no start while another group of
@@ -208,6 +218,7 @@ impl OnDemandMemory {
     }
 
     pub(super) fn left(&self, id: &str, cell: &str) {
+        self.wishes.over(cell, "left");
         self.stops.forget(cell);
         if let Some(swap) = self.swaps().get_mut(id) {
             swap.failed.remove(cell);

@@ -559,6 +559,13 @@ fn one_that_did_not_start_sends_nobody_away_for_the_machine_s_memory_either() {
     let words = "CUDA error: out of memory — no other assembly leaves the card for it again with these settings: change them, or switch the group off and on";
     assert_eq!(stand.mark(NEXT), OnDemandState::Failed(words.to_string()), "its requests hear why at once");
     reports(true, 40.0);
+    // A restart in another group holds RAM even when the switch did not ask for it.
+    let view = GroupView::all(&stand.app).remove(0);
+    let mut swap = stand.swap();
+    let beside = MachineStarts { count: 0, ram_mib: 16_384.0 };
+    let demand = ProxyDemand::of(&stand.app).read().unwrap();
+    OnDemandSwitch::of(&stand.app).plan(&view, &demand, &mut swap, &beside, stand.app.now());
+    assert!(!swap.drains(), "the restart leaves too little RAM to try beside the resident");
     stand.goes_on(2, &[WAITS]);
     assert_eq!(stand.count(&format!("start {NEXT}")), 2, "negative: with memory for both nobody has to leave, and it is tried");
     assert_eq!(stand.count(&format!("stop {ON}")), 1);

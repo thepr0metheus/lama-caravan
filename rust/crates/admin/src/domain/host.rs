@@ -59,6 +59,9 @@ impl HostRecord {
     /// The record as the pages show it: the name a person gave the machine on the board (`topology.clientAliases`, by its `id`) stands in
     /// `name`, the name its scout reports in `reportedName`. The lists of machines and the words for an agent (#714) name a machine by it.
     pub fn aliased(mut row: Value, aliases: &Map<String, Value>) -> Value {
+        if let Some(fields) = row.as_object_mut() {
+            fields.remove(super::host_figures::HostFigures::GAPS);
+        }
         let reported = {
             let name = row.get("name").filter(|said| Coerce::truthy(Some(*said)));
             name.or_else(|| row.get("id").filter(|said| Coerce::truthy(Some(*said)))).cloned().unwrap_or_else(|| json!(""))

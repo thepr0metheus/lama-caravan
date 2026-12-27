@@ -74,6 +74,7 @@ class Caravan:
     def __init__(self, looks=None, guest=None, off=(), role="admin", second=False):
         self.looks = {NORTH: "live", SOUTH: "held", EAST: "held", EAR: "live", VOICE: "live", **(looks or {})}
         self.guest, self.off, self.role, self.second = guest, set(off), role, second
+        self.former = {}
         self.requests = []
         self.presses = []
         self.slow = 0   # how long the answer to a pool's save takes, seconds
@@ -142,10 +143,11 @@ class Caravan:
         look, card, now = self.look(name), self.card(name), time.time()
         waits = {"up": {"reason": "starting", "card": card, "since": now - 5, "expectSeconds": 25}, "down": {"reason": "leaving", "card": card, "next": self.cell_of(SOUTH), "since": now - 2},
                  "bad": {"reason": "failed", "error": self.WHY, "retryAt": now + 24, "stopped": True}}.get(look)
+        source = {"formerVersion": self.former[name]} if name in self.former else {}
         off, stands = card in self.off, look in ("live", "up", "down")
         return {"cellId": self.cell_of(name), "output": f"mm:{name}", "name": name, "mark": "off" if off else "failed" if look == "bad" else "open" if stands else "held", "card": card if stands and not off else None,
                 "goes": {"card": None if off else card, "reason": "off" if off else "on" if stands else "busy"}, "waits": waits, "queue": {"waiting": 0, "waitingSince": None, "running": 0, "lastDoneAt": None},
-                "lastRun": {"state": "stale" if name == EAST else "measured", "at": 700, "healthSeconds": 24.8, "vramMiB": [{"card": card, "mib": self.HOLDS[name]}], "ramMiB": 4096},
+                "lastRun": {**source, "state": "stale" if name == EAST else "measured", "at": 700, "healthSeconds": 24.8, "vramMiB": [{"card": card, "mib": self.HOLDS[name]}], "ramMiB": 4096},
                 "cardFit": {"by": "lastRun", "takes": [card], "refused": [], "words": None}}
 
     def group(self, card, names):
@@ -460,6 +462,7 @@ class EyeCases(Cases):
     @staticmethod
     def quiet():
         world = Caravan()
+        world.former[SOUTH] = "b10"
         world.ask(f"live:mm:{NORTH}", NORTH)
         return world
 
@@ -481,6 +484,10 @@ class EyeCases(Cases):
             for language in LANGUAGES:
                 person.window(*self.WINDOWS[0])
                 self.enter(person, language)
+                if name == "quiet":
+                    size = f"{Person.name(SOUTH)}.querySelector('.pb-model-size')"
+                    self.expect(f"{language}: the measurement names its engine version in both places",
+                                person.read(f"[{size}.textContent, {size}.title].map(word => word.includes('b10'))"), [True, True])
                 for wide, high in self.WINDOWS:
                     person.window(wide, high)
                     self.windows(person, f"{name}, {language}, {wide} × {high}", views, world.off)

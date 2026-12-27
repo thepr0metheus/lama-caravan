@@ -152,7 +152,7 @@ PINS = [
           startingNo: w("starting", { expectSeconds: null }), draining: w("draining", { holder: "c1" }), drainingMany: w("draining", { holder: "c1", holders: ["c1", "c2"] }), leaving: w("leaving", { next: "c2" }),
           behind: w("behind", { first: "c1" }), free: w("free", { expectSeconds: 47 }), freeNo: w("free", {}),
           noRoom: w("no-room", { card: 0 }), noCard: w("no-room", { card: null }),
-          unknown: w("teleport"), none: w(null), noReason: w(undefined), noNames: w("draining", { holder: "cX" }) }; })()''',
+          missing: w("unreported", { card: 0 }), unknown: w("teleport"), none: w(null), noReason: w(undefined), noNames: w("draining", { holder: "cX" }) }; })()''',
      '''{"failed": {"key": "onDemandWhyFailed", "vars": {"why": "no room on the card"}},
         "stopped": {"key": "onDemandWhyStopped", "vars": {}},
         "starting": {"key": "onDemandWhyStarting", "vars": {"time": "≈30\u00a0s"}},
@@ -165,6 +165,7 @@ PINS = [
         "freeNo": {"key": "onDemandWhyFreeNoTime", "vars": {}},
         "noRoom": {"key": "onDemandWhyNoRoom", "vars": {"card": 0}},
         "noCard": {"key": "onDemandWhyNoRoomNoCard", "vars": {}},
+        "missing": {"key": "onDemandTalkMissUnreported", "vars": {"card": 0}},
         "unknown": {"key": "onDemandWhyUnknown", "vars": {"reason": "teleport"}},
         "none": null, "noReason": null, "noNames": {"key": "onDemandWhyDraining", "vars": {"name": "?"}}}''',
      "известные причины названы. Без номера карты или оценки старта фраза обходится без них. Неизвестная причина показана как пришла. "
@@ -211,6 +212,27 @@ PINS = [
                "waits its turn: at work GPU 1 has too little memory for it beside sierra"]}""",
      "#761: для старта места хватает, а в работе обе на карте не поместятся. Это не «на карте не осталось места»: модель ждёт свою очередь. Названы числа, которыми считал контроллер "
      "(`waits.lacks`), и те, кто мешает (`waits.beside`). Чисел нет — слова без чисел. У «карты уступают» та же причина (`waits.why`)"),
+
+    ("both_cards_and_their_residents", '',
+     """(() => { const g = swapGroup({ cards: [0, 1], lanes: [{ card: 0, holders: [{ cellId: "c1" }] }, { card: 1, holders: [{ cellId: "c4" }] }],
+        waiting: { cardFit: { pair: [1, 0] }, waits: { reason: "behind", card: 0, first: "c1" } } }); return g.why(g.member("c2")); })()""",
+     """{"key":"onDemandTalkOnMany","vars":{"card":"1, 0","names":"qwen4, gemma"}}""",
+     "#772: For a pair, name both occupied cards and their residents."),
+
+    ("behind_a_resident_or_a_request", '',
+     """(() => { const why = (first) => { const g = swapGroup({ waiting: { waits: { reason: "behind", card: 1, first } } }); return g.why(g.member("c2")); };
+        return [why("c1"), why("c4")]; })()""",
+     """[{"key":"onDemandWhyOccupied","vars":{"name":"qwen4"}},{"key":"onDemandWhyBehind","vars":{"name":"gemma"}}]""",
+     "#772: A resident holds the card. Only another waiting assembly can be ahead in the queue."),
+
+    ("a_measurement_is_missing_for_these_settings", '',
+     """await (async () => { const g = swapGroup({ waiting: { lastRun: STALE, ...leaves({ c1: 1010 }, { alone: true }) } });
+        const words = [];
+        try { for (const [lang, settings] of Object.entries({ en: "settings", de: "Einstellungen", es: "configuración", zh: "设置", ar: "الإعدادات" })) {
+          await I.setLang(lang); words.push(g.whyWords(g.member("c2")).includes(settings));
+        } return words; } finally { await I.setLang("en"); } })()""",
+     """[true,true,true,true,true]""",
+     "#772: A run may have been measured before the settings changed."),
 
     ("wait_names_who_leaves_for_an_unknown_size", '',
      """await (async () => { const says = (waiting) => { const g = swapGroup({ waiting: { lastRun: UNMEASURED, goes: { card: 1, reason: "busy" }, ...waiting } }); return g.whyWords(g.member("c2")); };
@@ -348,12 +370,27 @@ PINS = [
         return { early: swapSaid(starting(993, 23.7)), late: swapSaid(starting(960, 23.7)), unmeasured: swapSaid(starting(993, null)),
           parts: [starting(993, 23.7), starting(993, null)].map((g) => OnDemandSwap.of(g, g.member("c2")).parts.length) }; })()''',
      '''{"early": ["load", "Loading on GPU 1 · 0:07 of ≈24\u00a0s", [["load", "loading ≈24\u00a0s", 29.5]]],
-        "late": ["load", "Loading on GPU 1 · 0:40 of ≈24\u00a0s", [["load", "loading ≈24\u00a0s", 100]]],
+        "late": ["load", "Longer than usual · GPU 1 · 0:40", [["load", "last start ≈24\u00a0s", 100]]],
         "unmeasured": ["load", "Loading on GPU 1 · 0:07, the last start was not measured", [["load", "loading: not measured", null]]],
         "parts": [1, 1]}''',
      "#743, решение координатора: загрузка идёт — у полосы одна часть, загрузка qwen3.8, ориентир — её прошлый старт (`expectSeconds`, "
      "`lastRun.healthSeconds` 23,7 с). Ответ не говорит, уходила ли перед стартом другая модель, поэтому отрезка и ответа нет. "
      "Без замера старта загрузка без заливки и сказана словами, а не нулём"),
+
+    ("swap_strip_outlasts_the_previous_start", '',
+     '''await (async () => { await I.setLang("ru");
+        try {
+          const group = swapGroup({ waiting: { waits: { reason: "starting", card: 0, since: 1000, expectSeconds: 27 } } });
+          const at = (now) => swapSaid(new OnDemandGroup(group.raw, now));
+          const steps = [1026, 1027, 1028, 1079].map(at);
+          group.member("c2").waits = null;
+          return [...steps, at(1080)];
+        } finally { await I.setLang("en"); } })()''',
+     '''[["load", "Загрузка на GPU 0 · 0:26 из ≈27\u00a0с", [["load", "загрузка ≈27\u00a0с", 96.3]]],
+         ["load", "Загрузка на GPU 0 · 0:27 из ≈27\u00a0с", [["load", "загрузка ≈27\u00a0с", 100]]],
+         ["load", "Дольше обычного · GPU 0 · 0:28", [["load", "прошлый запуск ≈27\u00a0с", 100]]],
+         ["load", "Дольше обычного · GPU 0 · 1:19", [["load", "прошлый запуск ≈27\u00a0с", 100]]], null]''',
+     "#772: only after the previous duration has passed, keep that measurement inside the full bar and count time up until ready"),
 
     ("swap_strip_promises_no_swap_the_controller_does_not", '',
      '''(() => { const go = leaves({ c1: 1192 }), passed = { since: 600, holder: idle(995) };
@@ -722,7 +759,7 @@ PINS = [
           lacks: langs.map((code) => said(code, "modelDiskNoRoom", { need: 60, free: 31, reserve: 20, missing: 29 }).match(/[^.。]*[.。]$/)[0].trim()),
           holders: langs.map((code) => said(code, "machineHolders", { count: 2 })),
           page: t("onDemandReading") }; })()''',
-     '''{"count": 199, "missing": [], "mismatched": [],
+     '''{"count": 202, "missing": [], "mismatched": [],
         "machine": {"modelDiskNoRoom": "free,missing,need,reserve", "modelLibrarySilent": "", "modelFileNotInLibrary": "file", "modelFolderNotListed": "file",
           "modelFileNotOurs": "file", "modelFileAndFolder": "file", "modelFolderMoving": ""},
         "requests": [["0 requests", "1 request", "3 requests"], ["0 запросов", "1 запрос", "3 запроса"],

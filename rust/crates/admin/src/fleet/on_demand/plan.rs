@@ -64,17 +64,38 @@ impl StartWhy {
     }
 }
 
-impl OnDemandSwitch<'_> {
-    /// The steady cards of the group, decided; `beside` the starts under way on the other groups of its machine.
-    pub(super) fn plan(&self, view: &GroupView, demand: &Demand, swap: &mut GroupSwap, beside: &MachineStarts, now: f64) {
+impl GroupSwap {
+    /// Drop the record of each past stop once demand or a new report supersedes it.
+    fn refresh_stops(&mut self, view: &GroupView, demand: &Demand, fresh: bool) {
         // A request puts the assembly back in the ordinary queue even while the machine's report is pending.
-        swap.yielded.retain(|cell, (_, stopped_at)| {
+        self.yielded.retain(|cell, (_, stopped_at)| {
             !view.reported_at.is_some_and(|at| at > *stopped_at)
                 && view.cell(cell).is_some_and(|cell| demand.of_cell(cell).waiting == 0)
         });
-        let fresh = view.reported_at.is_some_and(|at| at > swap.settled_at);
         // One that did not stop is asked as any once it is gone, or runs as another process.
-        swap.unstopped.retain(|cell, pid| view.cell(cell).is_some_and(|cell| !fresh || (cell.up && cell.pid == *pid)));
+        self.unstopped.retain(|cell, pid| view.cell(cell).is_some_and(|cell| !fresh || (cell.up && cell.pid == *pid)));
+    }
+
+    /// A different resident can still take an empty card after an idle start failed.
+    pub(super) fn idle_candidate(&self, view: &GroupView, demand: &Demand, cell: &CellView, now: f64) -> bool {
+        let said = demand.of_cell(cell);
+        self.lane_of(&cell.cell).is_none()
+            && !cell.unconfirmed
+            && !cell.up
+            && !cell.coming
+            && !cell.restarting
+            && !self.blocks_retry(view, cell, now)
+            && !self.idle_refused.contains(&cell.cell)
+            && said.waiting == 0
+            && said.running == 0
+    }
+}
+
+impl OnDemandSwitch<'_> {
+    /// The steady cards of the group, decided; `beside` the starts under way on the other groups of its machine.
+    pub(super) fn plan(&self, view: &GroupView, demand: &Demand, swap: &mut GroupSwap, beside: &MachineStarts, now: f64) {
+        let fresh = view.reported_at.is_some_and(|at| at > swap.settled_at);
+        swap.refresh_stops(view, demand, fresh);
         if now < swap.pause_until {
             return;
         }
@@ -95,6 +116,11 @@ impl OnDemandSwitch<'_> {
         let mut queued: Vec<(&CellView, Vec<u32>)> = Vec::new();
         for (cell, _) in &waiting {
             match cell.mover.choose(&view.rooms, view.group.cards(), &free) {
+                // Confirmed absences refuse directly in the output mark. A new reading must clear them without a retry delay. A check reads no mark.
+                Choice::Unreported(_) if view.lost(cell).is_some() => {
+                    self.check_heard(view, &cell.cell);
+                }
+                Choice::Unreported(_) => {}
                 Choice::Refused(words) => self.refuse(view, swap, &cell.cell, words, now),
                 Choice::On(card) => {
                     free.remove(&card);
@@ -106,6 +132,13 @@ impl OnDemandSwitch<'_> {
                         self.start_on(view, swap, card, &cell.cell, StartWhy::of(cell), now);
                     }
                 }
+                Choice::Busy(_) if cell.mover.pair.is_some() => {
+                    // Claim both cards for this pass only, even between the two stops. A cancelled request leaves no claim.
+                    if gate && queued.is_empty() && swap.can_clear_pair(view, cell, beside) {
+                        self.release_for_pair(view, demand, swap, cell, now);
+                        return;
+                    }
+                }
                 Choice::Busy(cards) => queued.push((cell, cards.into_iter().filter(|card| !held.contains(card)).collect())),
             }
         }
@@ -115,7 +148,6 @@ impl OnDemandSwitch<'_> {
         {
             return;
         }
-        queued.retain(|(c, _)| c.mover.pair.is_none());
         if gate {
             self.share_out(view, demand, swap, beside, (&queued, &free), now);
         }
@@ -139,7 +171,10 @@ impl OnDemandSwitch<'_> {
         let first = |does: fn(&Place) -> bool| -> Vec<(&SharedCard, &CellView)> {
             let next = |card: &SharedCard| {
                 let line = queued.iter().filter(|(_, cards)| cards.contains(&card.card)).map(|(cell, _)| *cell);
-                line.into_iter().find(|cell| does(&card.place(cell)))
+                line.into_iter().find(|cell| {
+                    // A watchdog restart on another card also takes RAM, even though the switch made no start of its own.
+                    (!swap.failed_alone(cell) || swap.has_room(view, card.card, cell, &[], beside)) && does(&card.place(cell))
+                })
             };
             shared.iter().filter_map(|card| Some((card, next(card)?))).collect()
         };
@@ -200,17 +235,7 @@ impl OnDemandSwitch<'_> {
             weighed.then(|| (card, empty, swap.room_of(view, card, &[], beside)))
         };
         let rooms: Vec<_> = view.group.cards().iter().filter_map(room).collect();
-        let ready = |cell: &&CellView| {
-            let said = demand.of_cell(cell);
-            swap.lane_of(&cell.cell).is_none()
-                && !cell.unconfirmed
-                && !cell.up
-                && !cell.coming
-                && !swap.blocks_retry(view, cell, now)
-                && !swap.idle_refused.contains(&cell.cell)
-                && said.waiting == 0
-                && said.running == 0
-        };
+        let ready = |cell: &&CellView| swap.idle_candidate(view, demand, cell, now);
         let first = view.cells.iter().filter(ready).find_map(|cell| {
             if cell.mover.pair.is_some() && free.len() != 2 {
                 return None;
@@ -230,7 +255,7 @@ impl OnDemandSwitch<'_> {
                 .collect();
             match cell.mover.choose(&view.rooms, view.group.cards(), &available) {
                 Choice::On(card) => Some((cell, card)),
-                Choice::Busy(_) | Choice::Refused(_) => None,
+                Choice::Unreported(_) | Choice::Busy(_) | Choice::Refused(_) => None,
             }
         });
         if let Some((cell, card)) = first {

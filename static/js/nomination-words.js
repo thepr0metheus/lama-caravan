@@ -77,6 +77,13 @@ export class NominationWords {
     return icon ? `<strong class="nm-${key}" aria-label="${esc(this.state(key))}">${CaravanIcon.html(icon, 14)}</strong>` : "";
   }
   ratio(score) { return t("nomRatio",{a:score.solved,b:score.asked}); }
+  /** What a participant has come to in a category, as markup: the judges' mean where they gave it scores, else the solved of those asked. The controller tells the mean as it is read,
+   *  for its rows go by the solved first and by that mean then: the hint says both. */
+  result(score) {
+    if (score.mean === undefined) return esc(this.ratio(score));
+    const hint = t("nomMeanHint",{a:score.solved,b:score.asked,n:Counting.of(lang).figure(score.mean)});
+    return `<bdi title="${esc(hint)}">${esc(t("nomMean",{n:score.mean}))}</bdi>`;
+  }
   delta(pair) {
     const n = pair.delta;
     if (n == null) return `<small>${t("nomNoCommon")}</small>`;

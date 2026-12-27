@@ -764,8 +764,8 @@ consumer's name once it is known (`rust/crates/rules/src/entry_refusal.rs`).
   client that one of its pools calls is reached through the pool: the pool works
   whole. A consumer of the forms before 1.3.675 (`set`, `pool`, `models`) is read
   as one that blocks nothing until the controller rewrites it
-  (`ConsumerDesk.migrate`). The built-in clients, Open WebUI and opencode
-  (2026-10-27; the route's `builtin`, `BuiltinClient`), call as any client does.
+  (`ConsumerDesk.migrate`). The built-in client, Open WebUI
+  (2026-10-27; the route's `builtin`, `BuiltinClient`), calls as any client does.
   The pool found, the request is served by `Exchange` with the consumer's dialect
   (`OpenAiDialect`). Only inference paths are routed
   (`rust/crates/rules/src/request_kind.rs`); any other path is 404
@@ -801,6 +801,14 @@ consumer's name once it is known (`rust/crates/rules/src/entry_refusal.rs`).
   but no inputs keeps the job — it serves chats and refuses other paths — while its input promise
   is absent (`ModelKind`'s `unsaid`): no `inputs` and no `architecture` are published for it, and
   a picture goes to it as it came, not through the board's reader (`docs/vision-describe.md`).
+  OpenCode reads this list by itself since its 2.6.0 (#786), in OpenRouter's form: `id`, the window from
+  `context_length`, pictures from `architecture`, thinking levels from `supported_parameters`; a model without
+  `context_length` gets OpenCode's own 200000. It takes silence for «no», so its config asks
+  `GET /v1/models?show=accepted` (`EntryModels::list_of_accepted`): the plain list says what a model promises, this one
+  what the entry hands on to it. There a chat's `architecture` has pictures wherever the entry does not refuse one —
+  the answer is `EntryModels::media`, the rule a request with a picture meets, for this client and this pool — and
+  `supported_parameters` are `tools` and `reasoning_effort`, always both: without `tools` OpenCode takes the model for one that uses
+  none. Other work is as in the plain list, and any other word of the query changes nothing.
   One more question is answered (since 1.3.495): Ollama's `POST /api/show`,
   which Hermes asks for a model's window — the consumer's pool in Ollama's
   shape, the window under `model_info` `caravan.context_length` and as

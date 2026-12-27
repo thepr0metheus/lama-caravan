@@ -327,6 +327,12 @@ impl ModelKind {
         }))
     }
 
+    /// OpenRouter's `architecture` of a chat that takes these words.
+    pub fn chat_architecture<'a>(takes: impl IntoIterator<Item = &'a str>) -> Option<Value> {
+        let takes: Vec<&str> = takes.into_iter().collect();
+        Self::new(&[Self::CHAT], &takes, None, None).architecture()
+    }
+
     /// What a model of `GET /v1/models` adds: `architecture` and `caravan`; nothing for a mixed pool.
     pub fn models_entry(&self) -> Map<String, Value> {
         let mut entry = Map::new();

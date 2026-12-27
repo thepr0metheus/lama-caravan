@@ -43,6 +43,7 @@ export class OnDemandWaits {
       };
     },
     leaving: (w, names) => ({ key: "onDemandWhyLeaving", vars: { name: names(w.next) } }),
+    unreported: ({ card }) => ({ key: "onDemandTalkMissUnreported", vars: { card } }),
     behind: (w, names) => ({ key: "onDemandWhyBehind", vars: { name: names(w.first) } }),
     free: (w) => OnDemandWaits.said(w.expectSeconds, "onDemandWhyFree", "onDemandWhyFreeNoTime"),
     "no-room": (w, names) => OnDemandWaits.noRoom(w, names),
@@ -285,6 +286,13 @@ export class OnDemandGroup {
     }
     const { waits, place } = cell || {};
     if (waits?.reason === "failed") return null;
+    if (waits?.reason === "behind" && this.lanes.some((lane) => lane.card === waits.card && lane.holders.some((one) => one.cellId === waits.first))) {
+      if (OnDemandPlace.paired(cell)) {
+        const place = new OnDemandPlace(this, cell);
+        if (place.others.length > 1) return { key: "onDemandTalkOnMany", vars: { card: place.cards.join(", "), names: place.names } };
+      }
+      return { key: "onDemandWhyOccupied", vars: { name: this.name(waits.first) } };
+    }
     // Nobody knows what it needs: that is why everybody leaves before it, and «no room» would be a figure nobody has.
     if (waits?.reason === "no-room" && place?.alone && place.leaves.length) return { key: "onDemandWhyAlone", vars: { names: this.names(place.leaves.map((one) => one.cellId)) } };
     return OnDemandWaits.words(waits, (cellId) => this.name(cellId), this.now);
@@ -304,7 +312,11 @@ export class OnDemandGroup {
   static start(cell) {
     const run = (cell && cell.lastRun) || {};
     const seconds = Number(run.healthSeconds);
-    if (run.state === "measured" && seconds > 0) return { seconds, stale: false };
+    if (run.state === "measured" && seconds > 0) {
+      const took = { seconds, stale: false };
+      if (run.formerVersion) took.formerVersion = run.formerVersion;
+      return took;
+    }
     return run.state === "stale" && seconds > 0 ? { seconds, stale: true } : null;
   }
 }
@@ -419,12 +431,16 @@ export class OnDemandSwap {
     return Number(said) > 0 ? Number(said) : null;
   }
 
+  /** The last measurement is a comparison, not a deadline. */
+  get longer() { return this.phase === "load" && this.expect !== null && this.loaded > this.expect; }
+
   /** The words a reader sees over the parts, and the strip's name for a screen reader. */
   get head() {
     const card = this.card;
     if (this.phase === "slice") return t("onDemandSwapNotBefore", { card, time: QueueTime.clock(Math.ceil(this.left)) });
     if (this.phase === "answer") return this.after;
     const time = QueueTime.clock(this.loaded);
+    if (this.longer) return t("onDemandSwapLonger", { card, time });
     return this.expect ? t("onDemandSwapLoading", { card, time, expect: OnDemandWaits.approx(this.expect) })
       : t("onDemandSwapLoadingNoTime", { card, time });
   }
@@ -439,7 +455,8 @@ export class OnDemandSwap {
   /** `[{look, grow, fill, words}]`: `fill` the share done, in per cent, null where its length is not known. */
   get parts() {
     const share = (done, whole) => Number(Math.min(100, done / whole * 100).toFixed(1));
-    const words = this.expect ? t("onDemandSwapLoadPart", { expect: OnDemandWaits.approx(this.expect) }) : t("onDemandSwapLoadPartNoTime");
+    const label = this.longer ? "onDemandSwapPrevious" : "onDemandSwapLoadPart";
+    const words = this.expect ? t(label, { expect: OnDemandWaits.approx(this.expect) }) : t("onDemandSwapLoadPartNoTime");
     if (this.phase === "load") return [{ look: "load", grow: 1, fill: this.expect ? share(this.loaded, this.expect) : null, words }];
     const slice = QueueTime.clock(this.slice);
     const first = this.phase === "slice"
