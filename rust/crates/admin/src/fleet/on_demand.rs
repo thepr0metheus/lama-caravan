@@ -45,6 +45,7 @@ mod clearing;
 mod course;
 pub(crate) mod demand;
 mod departure;
+mod disk_look;
 mod evict;
 mod failures;
 pub(crate) mod hands;
@@ -61,6 +62,7 @@ mod names;
 mod nowhere;
 mod page_messages;
 mod page_talk;
+mod pair_files;
 mod pairs;
 mod pending;
 mod place;
@@ -111,13 +113,18 @@ impl<'app> OnDemandGroups<'app> {
     /// Every group, or the groups of machine `host` where it names one, as the API says them (`shown`), in the order they were made. A
     /// record that does not read is said with why, whatever machine is asked of: which machine it is of does not read either.
     pub fn list(&self, host: &str) -> Result<Value, AppError> {
-        self.listing(host, false)
+        let host = HostIds::canonical(host);
+        self.read_pairs(None);
+        self.listing(&host, verdicts::MissingFiles::of(self.app, &host), false)
     }
 
     /// The panel requests a consistent view across the membership change and switch passes (#734).
     pub fn list_with_transfers(&self, host: &str) -> Result<Value, AppError> {
+        let host = HostIds::canonical(host);
+        self.read_pairs(None);
+        let missing = verdicts::MissingFiles::of(self.app, &host);
         let _membership = self.app.on_demand.membership();
-        self.listing(host, true)
+        self.listing(&host, missing, true)
     }
 
     /// A new group: `{hostId, cards, cellIds?, sliceMinutes?, waitSeconds?}` — the machine, the card or the two the group shares, the
@@ -134,6 +141,7 @@ impl<'app> OnDemandGroups<'app> {
         let (slice_minutes, wait_seconds) =
             (OnDemandGroup::slice_of(body.get("sliceMinutes"))?, OnDemandGroup::wait_of(body.get("waitSeconds"))?);
         let asked = Self::cells_of(body.get("cellIds"))?;
+        self.read_pairs(None);
         let turn = self.app.on_demand.turns.take(&asked);
         drop(self.accept_restarts(None, asked.iter().map(String::as_str))?);
         let (id, created_at) = (self.fresh_id()?, self.app.now_whole());
@@ -177,7 +185,8 @@ impl<'app> OnDemandGroups<'app> {
     /// leaves goes on with its work on the new one (`OnDemandSwitch::move_on`). A group stays on its machine.
     pub fn change(&self, body: &Value) -> Result<Value, AppError> {
         let id = Self::group_id(body)?;
-        let _membership = self.app.on_demand.membership();
+        self.read_pairs(None);
+        let membership = self.app.on_demand.membership();
         crate::fleet::engine_moves::EngineMoves::of(self.app).reserved(&id)?;
         let said = |key: &str| body.get(key).filter(|said| !said.is_null());
         let cards = said("cards").map(|cards| OnDemandGroup::cards_of(Some(cards))).transpose()?;
@@ -212,6 +221,7 @@ impl<'app> OnDemandGroups<'app> {
         if card_changed {
             self.app.on_demand.reset_failures(&id, self.app.now_whole());
         }
+        drop(membership);
         self.answer(&changed)
     }
 
@@ -249,11 +259,13 @@ impl<'app> OnDemandGroups<'app> {
         change: impl FnOnce(&mut Document) -> Result<OnDemandGroup, AppError>,
     ) -> Result<OnDemandGroup, AppError> {
         let _membership = self.accept_restarts(Some(id), cells)?;
-        self.app.admin.saving(|doc| {
+        let group = self.app.admin.saving(|doc| {
             let group = change(doc)?;
             Self::put(doc, &group);
-            Ok(group)
-        })
+            Ok::<_, AppError>(group)
+        })?;
+        self.app.on_demand.stops_follow(&group);
+        Ok(group)
     }
 
     fn put(doc: &mut Document, group: &OnDemandGroup) {

@@ -3264,6 +3264,10 @@ move (`engine_moves/turn.rs`, `drained`): the build goes on at work until its ho
 file took late counts from the moment it took it (`WrittenOutputs::heard`): until then the proxy let requests in, and those are answers the stop waits for.
 The pools' file holds up nobody: the marks are written without it.
 
+An assembly of the group that works on a card outside it works on there meanwhile (#793, `GroupSwap::keep_to`). Stopped there, it could not start on
+the group's card before the file takes the marks, and nobody answered to its name. One that was held to stop there and was not told yet is let back. The
+rule is that of a group switched on: one switched off lets go of what a person told it to, as ever.
+
 An occupied card is kept for the first in line that can have it, and no assembly starts there without a request meanwhile. It is kept for
 none of these: one that somebody did not stop for (`Place::Stuck`), one the card is too small for whoever leaves (`no-room`), one whose way
 is barred by a resident of unknown size (`unmeasured`), and one that failed on a card given to it alone (`failed`, below).
@@ -3340,8 +3344,19 @@ controller's disk and every library, each of them read whole (`Locations::lacks`
 shelf alone (`MachineShelves::lacks`). A library that does not read, one that named a part of its files, a scout that does not name its copies: what is not known
 refuses nothing, the machine is asked and says it. The question is asked by the pass that would ask others to leave (`OnDemandSwitch::may_come`), once more
 when their answers have ended, right before the first stop, and before a pair of cards is given up or taken (`release_for_pair`). The requests of the refused one hear why at once,
-by the key of the words, and for 30 s; the others serve on, and the card goes to the next in line. A start on a free card is not asked about: it costs nobody
-the card, and its machine may know more.
+by the key of the words, and for 30 s; the others serve on, and the card goes to the next in line. A start on a free card is asked about too, but what the
+files say against it is not heard there: it costs nobody the card, and its machine may know more.
+
+**The disk with the models may hang** (issue #793, `disk_look.rs`). A pass of the groups holds the lock that the groups of every machine, their list and their
+settings wait for, and it looked at the files with that lock in its hand. So each look is taken on a thread of its own (`DiskLook`), and whoever asks waits for it
+for 1 s at most. While one is under way no other begins. A pass that has no word yet takes nobody off a card and starts nothing; those held to leave already are
+held on. After 30 s (`ScoutHands::DISK_SECONDS`) the requests of the one that would start hear that the disk does not answer, and those that were held go on
+with their work. A start reads its files again under the lock, so it is asked only right after such a look ended. The list of the groups looks for the files that no
+library has before it takes the lock (`MissingFiles::of`), and a file the disk has yet to answer about is not said to be missing.
+Two more ways to that disk led through the lock. The switch writes the marks of the outputs with the lock in its hand, and the outputs were taken from the whole
+answer about the machines, with the size and the place of each model: now they are made without a look at a file (`topology/server/outputs.rs`). The rule of the
+cards read the kind of model from the file of each assembly on a pair of cards: it goes by the word of the last look (`pair_files.rs`, `OnDemandGroups::read_pairs`),
+taken before the lock and in one wait for all of them. Nothing is refused for a word nobody has: the look before the start judges such an assembly.
 
 **The machine's word** (`word.rs`, `reports/cards_read.rs`). A start is weighed by a report whose cards were read after the last run on
 them got ready or left: `gpusReadAt` and `ready` are times of the machine's own clock and are compared with each other alone
@@ -3508,8 +3523,22 @@ that group is told, not the one the assembly stood on last.
 
 For a running assembly, `Draining` removes it from the list at once and blocks new requests (#772). The reply says
 `stopped.sent: false`. The switch waits for a proxy reading after the mark and for both proxy and page answers to end. It uses
-a stop already in flight. Switching the group off keeps that obligation. A move or a new membership cancels it. Deleting the
-group or restarting the controller clears this in-memory record. An outside run on a switched-on group's cards still follows #355.
+a stop already in flight. Switching the group off keeps that obligation. A move or a new membership cancels it, but for a stop
+that was sent (below). Deleting the group or restarting the controller clears this in-memory record. An outside run on a
+switched-on group's cards still follows #355.
+
+**Put back while its machine stops it** (#793). A stop that was sent cannot be taken back, and the requests of those seconds broke off with a 502. So an assembly
+put into a group again, the same or another, brings its stop along (`OnDemandMemory::stops_follow`). Its name is `held`, and the group decides nothing before
+the machine has answered (`OnDemandSwitch::waits_for_stop`). One that stopped has left its card then, whatever a report made before says, and its requests start
+it anew. One that did not stop serves on. Taken out once more meanwhile, it is not told to stop twice.
+
+**A name that two assemblies answer to** (#793, `departure.rs`). A mark is the name's, and the machine's entry gives a request to any running assembly that answers
+to it. So while another such assembly runs, the name of the one taken out stays open. At a moment with no answer on the name it becomes `held`. Once the proxy has
+heard that and still nothing runs, the stop is sent, and the requests that came meanwhile go to the other one. A request that came in before the hold was heard is
+answered, with the name open again. Under answers that overlap no such moment comes, and the one taken out stands on the group's card. So the name is open for
+the group's `waitSeconds` from the removal, and no longer than until somebody of the group waits for that card (`GroupSwap::waited_for`). Then it is held and opens no
+more: the answers begun go on to their ends, and the stop follows. While the machine is silent the name is open, for nobody can stop the one that leaves. Where the
+other assembly is of another group, the hold takes the place of that group's `open`, and of no other mark of it.
 
 A stop can take 40 s. «Stop it and switch on» (`clearing.rs`) keeps the turn of the assembly and the group but releases the groups' lock
 while the machine stops it. The switch asks for its own stops on separate threads (`stopping.rs`). A later pass reads the result.

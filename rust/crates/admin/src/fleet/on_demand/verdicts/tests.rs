@@ -118,6 +118,21 @@ fn a_missing_file_is_named_only_after_a_complete_library_reading() {
     assert_eq!(listed(&app, &group, LLAMA).0, true);
 }
 
+/// Issue #793: the disk with the model files hangs, and the list that asked it opened when it came back. The list opens, and a file it has yet to answer about is
+/// not said to be missing.
+#[test]
+fn the_list_opens_while_the_disk_with_the_model_files_hangs() {
+    use crate::models::stores::StoreRegistry;
+    let (_folder, app) = controller("hung-library");
+    let group = made(&app, json!([1]), &[PINNED])["id"].as_str().unwrap().to_string();
+    std::fs::create_dir_all(app.models_dir()).unwrap();
+    StoreRegistry::of(&app).statuses(true);
+    let disk = app.on_demand.disk.missing.hangs("hotel", app.now());
+    assert_eq!(listed(&app, &group, LLAMA), (json!(true), Value::Null, Value::Null));
+    drop(disk);
+    assert_eq!(listed(&app, &group, LLAMA).2, json!("modelFileNotInLibrary"), "it answers again");
+}
+
 #[test]
 fn gap_p15_a_file_of_another_library_is_not_missing() {
     use crate::models::store_probe::MARKER_NAME;

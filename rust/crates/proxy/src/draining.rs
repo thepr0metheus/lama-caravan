@@ -19,7 +19,10 @@ use legacy::Legacy;
 /// The predecessors this writer is responsible for showing.
 pub(crate) struct Draining {
     folder: PathBuf,
+    /// Those the controller or the public file named: one of them that does not report is said to be missing.
     pids: BTreeSet<u32>,
+    /// Those that nobody named and that report by themselves: their controller was away longer than the public file is believed (issue #793).
+    alone: BTreeSet<u32>,
     legacy: Option<Legacy>,
 }
 
@@ -67,7 +70,7 @@ impl Draining {
             .as_ref()
             .and_then(|state| Legacy::from_state(state, &config.journal_folder))
             .filter(|legacy| pids.contains(&legacy.pid));
-        Self { folder, pids, legacy }
+        Self { folder, pids, alone: BTreeSet::new(), legacy }
     }
 
     /// The process whose report a file here is: whole, under its number, or the temporary file of its write, which a process that ends in
@@ -90,7 +93,14 @@ impl Draining {
     }
 
     pub(crate) fn empty(&self) -> bool {
-        self.pids.is_empty()
+        self.pids.is_empty() && self.alone.is_empty()
+    }
+
+    /// The processes that nobody named and whose reports lie here, fresh or not: `include` reads them. This process may have the number of one that ended.
+    fn unnamed(&self) -> BTreeSet<u32> {
+        let files = fs::read_dir(&self.folder).into_iter().flatten().flatten();
+        let writers = files.filter_map(|file| file.file_name().to_str().and_then(Self::writer_of));
+        writers.filter(|pid| !self.pids.contains(pid) && *pid != std::process::id()).collect()
     }
 
     fn read(path: &Path, epoch: impl Fn() -> f64) -> Option<Value> {
@@ -149,32 +159,41 @@ impl Draining {
 
     pub(crate) fn include(&mut self, state: &mut Value, epoch: impl Fn() -> f64) {
         let now = epoch();
-        let mut missing = Vec::new();
-        let mut oldest = now;
-        self.pids.retain(|pid| {
-            let file = self.folder.join(pid.to_string());
-            if !Signals::alive(i64::from(*pid)) {
-                Self::clear(&self.folder, |writer| writer == *pid);
-                return false;
+        let (mut missing, mut oldest) = (Vec::new(), now);
+        let unnamed = self.unnamed();
+        let (folder, legacy) = (&self.folder, &mut self.legacy);
+        let runs = |pid: &u32| {
+            let runs = Signals::alive(i64::from(*pid));
+            if !runs {
+                Self::clear(folder, |writer| writer == *pid);
             }
-            let report = if let Some(legacy) = self.legacy.as_mut().filter(|legacy| legacy.pid == *pid) {
+            runs
+        };
+        let mut shown = |pid: u32| {
+            let report = if let Some(legacy) = legacy.as_mut().filter(|legacy| legacy.pid == pid) {
                 Coerce::put(state, "legacyDrain", json!(pid));
                 legacy.report(now)
             } else {
-                Self::read(&file, &epoch).filter(|report| report.get("pid") == Some(&json!(pid)))
+                Self::read(&folder.join(pid.to_string()), &epoch).filter(|report| report.get("pid") == Some(&json!(pid)))
             };
             if let Some(at) = report.as_ref().and_then(|row| row.get("time")).and_then(Value::as_f64) {
                 oldest = oldest.min(at);
             }
-            if !report.is_some_and(|report| Self::merge(state, report)) {
+            report.is_some_and(|report| Self::merge(state, report))
+        };
+        self.pids.retain(|pid| {
+            let runs = runs(pid);
+            if runs && !shown(*pid) {
                 missing.push(*pid);
             }
-            true
+            runs
         });
+        // Its report is all that is known of such a one: with none that is fresh there is nobody to wait for.
+        self.alone = unnamed.into_iter().filter(|pid| runs(pid) && shown(*pid)).collect();
         if self.legacy.as_ref().is_some_and(|legacy| !self.pids.contains(&legacy.pid)) {
             self.legacy = None;
         }
-        Coerce::put(state, "drains", json!(self.pids));
+        Coerce::put(state, "drains", json!(self.pids.union(&self.alone).collect::<Vec<_>>()));
         if oldest < now {
             Coerce::put(state, "oldestDrainAt", json!(oldest));
         }
@@ -225,7 +244,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("caravan-drain-clock-{pid}"));
         let path = root.join("state");
         let folder = Draining::folder(&path);
-        let mut older = Draining { folder, pids: BTreeSet::from([pid]), legacy: None };
+        let mut older = Draining { folder, pids: BTreeSet::from([pid]), alone: BTreeSet::new(), legacy: None };
         for (at, now, accepted) in [
             (101, 100.999, true),
             (100, 100.0, true),
@@ -255,6 +274,62 @@ mod tests {
         let mut view = json!({"time":100,"agents":{}});
         older.include(&mut view, || time.replace(101.0 + EntrySocket::STALE_SECONDS));
         assert_eq!(view["missingDrains"], json!([pid]));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Issue #793: the controller was away longer than the public file is believed. The proxy it left alone goes on writing its own report, and nobody
+    /// names it. Its requests are shown while that report is fresh, and nobody waits for one that is not.
+    #[test]
+    fn a_proxy_that_nobody_names_is_shown_by_its_own_report() {
+        let root = std::env::temp_dir().join(format!("caravan-drain-alone-{}", std::process::id()));
+        let config = ProxyConfig::from_lookup(|name| match name {
+            "CARAVAN_RUST_ENTRY_PORT" => Some("23998".to_string()),
+            "CARAVAN_DATA_DIR" => Some(root.display().to_string()),
+            EntrySocket::DRAINS => Some("[]".to_string()),
+            _ => None,
+        })
+        .unwrap();
+        let folder = Draining::folder(&config.state_file);
+        let shown = |draining: &mut Draining, now: f64| {
+            let mut state = json!({"time": now, "agents": {}});
+            draining.include(&mut state, || now);
+            assert!(state.get("missingDrains").is_none(), "at {now}: {state}");
+            let rows = state["agents"].as_object().unwrap().values().flat_map(|row| row["active"].as_array().unwrap());
+            let mut rows: Vec<String> = rows.map(|row| row["id"].as_str().unwrap().to_string()).collect();
+            rows.sort();
+            assert_eq!(state["drains"].as_array().unwrap().len(), rows.len(), "{state}");
+            assert_eq!(draining.empty(), rows.is_empty());
+            (rows, state.get("oldestDrainAt").and_then(Value::as_f64))
+        };
+        let nobody = (Vec::new(), None);
+
+        assert_eq!(shown(&mut Draining::before(&config, || 1000.0), 1000.0), nobody, "there is no folder yet");
+        fs::create_dir_all(&folder).unwrap();
+        let mut others = [(); 3].map(|()| std::process::Command::new("sleep").arg("60").spawn().unwrap());
+        let [first, second, reused] = [0, 1, 2].map(|at: usize| others[at].id());
+        let report = |file: u32, pid: u32, time: i64, id: &str| {
+            let said = json!({"pid": pid, "time": time, "agents": {id: {"active": [{"id": id, "phase": "queued"}]}}});
+            fs::write(folder.join(file.to_string()), said.to_string()).unwrap();
+        };
+        // The public file went stale with the controller, and says nothing of them.
+        fs::write(&config.state_file, json!({"time": 900, "pid": first, "drains": []}).to_string()).unwrap();
+        report(first, first, 990, "waits");
+        report(second, second, 998, "waits too");
+        report(reused, first, 999, "a report that is of another process");
+        report(std::process::id(), std::process::id(), 999, "of the one whose number is this process's now");
+        let mut serving = Draining::before(&config, || 1000.0);
+        let both = vec!["waits".to_string(), "waits too".to_string()];
+        assert_eq!(shown(&mut serving, 1000.0), (both.clone(), Some(990.0)));
+        // One stands still, as after a sleep of the machine, and is shown again with its next report.
+        assert_eq!(shown(&mut serving, 1006.0), (vec!["waits too".to_string()], Some(998.0)));
+        report(first, first, 1007, "waits");
+        assert_eq!(shown(&mut serving, 1008.0), (both, Some(998.0)));
+        for other in &mut others {
+            other.kill().unwrap();
+            other.wait().unwrap();
+        }
+        assert_eq!(shown(&mut serving, 1008.0), nobody, "they ended");
+        assert!(![first, second].iter().any(|pid| folder.join(pid.to_string()).exists()), "their reports went with them");
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -295,7 +370,8 @@ mod tests {
         };
 
         put();
-        let mut serving = Draining { folder: folder.clone(), pids: BTreeSet::from([left, runs]), legacy: None };
+        let mut serving =
+            Draining { folder: folder.clone(), pids: BTreeSet::from([left, runs]), alone: BTreeSet::new(), legacy: None };
         serving.include(&mut json!({"agents": {}}), || 100.0);
         assert_eq!(there(), others, "a predecessor of this process left while it served");
         put();
@@ -310,7 +386,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("caravan-drains-{pid}"));
         let path = root.join("state");
         let folder = Draining::folder(&path);
-        let mut older = Draining { folder: folder.clone(), pids: BTreeSet::from([pid]), legacy: None };
+        let mut older = Draining { folder: folder.clone(), pids: BTreeSet::from([pid]), alone: BTreeSet::new(), legacy: None };
         let view = || json!({"agents": {"a": {"active": [{"id": "new"}]}}});
         let mut missing = view();
         older.include(&mut missing, || 100.0);

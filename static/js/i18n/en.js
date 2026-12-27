@@ -4897,6 +4897,7 @@ export default {
   "engineRestartBusy": "The assembly “{name}” is restarting. Wait for it to finish.",
   "engineRestartChanged": "The state of “{name}” changed. Reopen the window.",
   "engineRestartFile": "File {file} was not found.",
+  "modelDiskSilent": "The disk with the model files does not answer.",
   "engineRestartMemory": "There is not enough memory to start the model.",
   "engineRestartPlace": "its group “On demand” changed before its turn came",
   "engineRestartLost": "The machine no longer reports this start.",

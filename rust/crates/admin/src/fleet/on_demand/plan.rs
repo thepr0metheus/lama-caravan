@@ -13,6 +13,7 @@
 use super::beside::MachineStarts;
 use super::demand::Demand;
 use super::failures::Ended;
+use super::hands::FilesSay;
 use super::place::{Place, SharedCard};
 use super::placement::Choice;
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
@@ -66,6 +67,20 @@ impl StartWhy {
 }
 
 impl GroupSwap {
+    /// The assemblies of the group a request waits for that have no card of it, the oldest request first. One its machine names up or on its way up
+    /// stands on its card, whoever started it (`GroupSwap::stands`).
+    pub(super) fn in_line<'view>(&self, view: &'view GroupView, demand: &Demand, now: f64) -> Vec<&'view CellView> {
+        let on_card = |cell: &CellView| self.lane_of(&cell.cell).is_some() || self.stands(view, cell);
+        let mut line: Vec<(&CellView, f64)> = view
+            .cells
+            .iter()
+            .filter(|cell| !on_card(cell) && (cell.next_by().is_some() || !self.blocks_retry(view, cell, now)))
+            .filter_map(|cell| Some((cell, demand.of_cell(cell).waiting_since?)))
+            .collect();
+        line.sort_by(|left, right| left.1.total_cmp(&right.1));
+        line.into_iter().map(|(cell, _)| cell).collect()
+    }
+
     /// Drop the record of each past stop once demand or a new report supersedes it.
     fn refresh_stops(&mut self, view: &GroupView, demand: &Demand, fresh: bool) {
         // A request puts the assembly back in the ordinary queue even while the machine's report is pending.
@@ -103,19 +118,10 @@ impl OnDemandSwitch<'_> {
         let held = view.held_cards();
         let quiet = !swap.starting() && !beside.any() && !swap.moving_in(view);
         let mut gate = fresh && GroupView::current_report(self.app, view.reported_at, now) && quiet;
-        // An assembly its machine names up or on its way up stands on its card, whoever started it (`GroupSwap::stands`); the free cards
-        // are the ones the group's list reads too (`GroupSwap::free_for`).
-        let on_card = |swap: &GroupSwap, cell: &CellView| swap.lane_of(&cell.cell).is_some() || swap.stands(view, cell);
+        // The free cards are the ones the group's list reads too (`GroupSwap::free_for`).
         let mut free: BTreeSet<u32> = swap.free_for(view, None);
-        let mut waiting: Vec<(&CellView, f64)> = view
-            .cells
-            .iter()
-            .filter(|cell| !on_card(swap, cell) && (cell.next_by().is_some() || !swap.blocks_retry(view, cell, now)))
-            .filter_map(|cell| Some((cell, demand.of_cell(cell).waiting_since?)))
-            .collect();
-        waiting.sort_by(|left, right| left.1.total_cmp(&right.1));
         let mut queued: Vec<(&CellView, Vec<u32>)> = Vec::new();
-        for (cell, _) in &waiting {
+        for cell in swap.in_line(view, demand, now) {
             match cell.mover.choose(&view.rooms, view.group.cards(), &free) {
                 // Confirmed absences refuse directly in the output mark. A new reading must clear them without a retry delay. A check reads no mark.
                 Choice::Unreported(_) if view.lost(cell).is_some() => {
@@ -195,7 +201,9 @@ impl OnDemandSwitch<'_> {
         match card.step(next) {
             ShareStep::Keep => return false,
             ShareStep::Join(cell) => self.start_on(view, swap, card.card, &cell, StartWhy::of(next), now),
-            ShareStep::MakeRoom { ref to, .. } if !self.may_come(view, swap, (to, Some(card.card)), now) => return false,
+            ShareStep::MakeRoom { ref to, .. } if self.may_come(view, swap, (to, Some(card.card)), now) != Some(true) => {
+                return false;
+            }
             ShareStep::MakeRoom { from, to, why } => {
                 let names = from.join(", ");
                 let for_what = match why {
@@ -301,10 +309,21 @@ impl OnDemandSwitch<'_> {
 
     /// Whether others may leave their card for `cell`: nobody does for a start that would be refused on the card it goes `on` (#787). None: the last report
     /// gives it no card, and the start says so. A second look of a swap may find what the first did not: what a start needs can go while the answers of
-    /// those that leave end.
-    pub(super) fn may_come(&self, view: &GroupView, swap: &mut GroupSwap, (cell, on): (&str, Option<u32>), now: f64) -> bool {
-        let looked = on.map_or(Ok(()), |card| self.hands.can_start(cell, card));
-        looked.map_err(|why| self.refuse(view, swap, cell, why, now)).is_ok()
+    /// those that leave end. None while the disk with its files has yet to answer (#793).
+    pub(super) fn may_come(
+        &self,
+        view: &GroupView,
+        swap: &mut GroupSwap,
+        (cell, on): (&str, Option<u32>),
+        now: f64,
+    ) -> Option<bool> {
+        let looked = match on.map(|card| self.hands.can_start(cell, card)) {
+            None => Ok(()),
+            Some(FilesSay::NotYet) => return None,
+            Some(FilesSay::Seen(said)) => said,
+            Some(FilesSay::Silent(why)) => Err(why),
+        };
+        Some(looked.map_err(|why| self.refuse(view, swap, cell, why, now)).is_ok())
     }
 
     /// Nothing starts `cell` as it stands: the requests that wait for it hear why, a while, and it is weighed again after.

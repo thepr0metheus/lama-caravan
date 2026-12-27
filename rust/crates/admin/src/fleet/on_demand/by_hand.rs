@@ -134,12 +134,12 @@ impl super::OnDemandGroups<'_> {
             let Some(view) = super::view::GroupView::all(self.app).into_iter().find(|view| view.cell(cell).is_some()) else {
                 return;
             };
-            let now = self.app.now();
+            let (now, may) = (self.app.now(), crate::topology::RouterOutputs::stand(self.app));
             let mut swaps = self.app.on_demand.swaps();
             let swap = swaps.entry(view.group.id.clone()).or_default();
             // If the pull failed, carry the other residents forward before disregarding the old report.
             if view.cell(cell).is_some_and(|one| one.up) {
-                swap.keep_to(&view, now);
+                swap.keep_to(&view, now, may);
                 swap.settled_at = now;
             }
             // Discovery after a controller restart does not mean the run just became ready.

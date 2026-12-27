@@ -78,9 +78,9 @@ impl GroupSwap {
         self.lanes.iter().find_map(|(card, lane)| Some((*card, lane.held(cell)?)))
     }
 
-    /// Whether a swap moves `cell` now: held, started or let go.
+    /// Whether `cell` is on its way now: a swap holds, starts or lets it go, or its machine stops it since before the group had it (#793).
     pub fn moves(&self, cell: &str) -> bool {
-        self.lanes.values().any(|lane| lane.moving().contains(&cell))
+        self.being_stopped(cell) || self.lanes.values().any(|lane| lane.moving().contains(&cell))
     }
 
     /// Whether a change of any of its cards is under way.
@@ -116,7 +116,7 @@ pub struct OnDemandMemory {
     swaps: Mutex<BTreeMap<String, GroupSwap>>,
     /// When each machine was last asked for its word (`word.rs`).
     pub(super) asked: Mutex<BTreeMap<String, f64>>,
-    membership: Mutex<()>,
+    pub(super) membership: Mutex<()>,
     /// Whose copies are spoken of with a machine now, one change at a time (issue #763).
     pub(super) turns: super::turns::Turns,
     /// What the machines last said of the assemblies that wait for them (`joins.rs`).
@@ -125,15 +125,11 @@ pub struct OnDemandMemory {
     pub(super) presses: super::switching::Presses,
     /// What the checks of the nominations ask for (#778).
     pub(crate) wishes: Wishes,
+    /// The looks at the files of the libraries, which nobody waits for with the groups in the hand (#793).
+    pub(super) disk: super::disk_look::DiskLooks,
 }
 
 impl OnDemandMemory {
-    #[cfg(test)]
-    pub(crate) fn fixture_leaving(&self, group: &str, card: u32, cell: &str, since: f64) {
-        self.swaps().entry(group.into()).or_default().lanes.entry(card).or_default().phase =
-            SwapPhase::Leaving { from: cell.into(), since };
-    }
-
     /// Serializes the switch's passes with changes to the groups and their membership.
     pub(crate) fn membership(&self) -> MutexGuard<'_, ()> {
         #[cfg(test)]
@@ -212,6 +208,7 @@ impl<'app> OnDemandSwitch<'app> {
 
     /// The pass itself: the machines whose word a request waits for.
     fn pass(&self) -> BTreeSet<String> {
+        super::OnDemandGroups::of(self.app).read_pairs(None);
         // A pass must not put a refusal back after a switch, a card change, or a removal cleared it.
         let _membership = self.app.on_demand.membership();
         super::OnDemandGroups::of(self.app).settle_unswitched();
@@ -246,6 +243,10 @@ impl<'app> OnDemandSwitch<'app> {
                 let Some(view) = views.iter().find(|view| view.group.id == *id) else {
                     continue;
                 };
+                if self.waits_for_stop(view, &mut swap) {
+                    self.app.on_demand.swaps().insert(id.clone(), swap);
+                    continue;
+                }
                 let beside = MachineStarts::of(&views, view, &self.app.on_demand.swaps());
                 let (view, demand) = self.with_wishes((view, &demand), &mut swap, &wishes);
                 self.step(&view, &demand, &mut swap, &beside, may);
@@ -279,7 +280,7 @@ impl<'app> OnDemandSwitch<'app> {
         let Some(restarting) = view.restart_cards() else { return };
         let on = view.group.on;
         let silent = view.silence.is_some();
-        swap.keep_to(view, now);
+        swap.keep_to(view, now, may);
         if on && may && !silent {
             self.let_go(view, demand, swap, now);
         }

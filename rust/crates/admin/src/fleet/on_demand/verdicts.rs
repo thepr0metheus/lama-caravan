@@ -8,6 +8,7 @@
 use super::OnDemandGroups;
 use super::admission::{GroupRules, Kept};
 use super::demand::ProxyDemand;
+use super::disk_look::Looked;
 use super::placement::CardRoom;
 use super::switch::GroupSwap;
 use super::transfer::Admission;
@@ -24,18 +25,37 @@ use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Only a complete listing proves a file missing. Do not wait for a library or look at the local disk under the document lock.
-#[derive(Default)]
+/// Only a complete listing proves a file missing. Do not wait for a library or look at the local disk under the document lock, nor under that of the groups:
+/// whoever changes them, and every machine's switch, waits for it (#793).
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct MissingFiles(BTreeSet<String>);
 
 impl MissingFiles {
+    /// Those of the machine `host`, of every machine where it names none. A file the disk has yet to answer about is not known to be missing.
     pub(super) fn of(app: &App, host: &str) -> Self {
-        let stores = StoreRegistry::of(app);
-        if !stores.all_were_read() {
+        #[cfg(test)]
+        app.on_demand.forbid_a_look("MissingFiles::of");
+        let doubtful = Self::unlisted(app, host);
+        if doubtful.is_empty() {
             return Self::default();
         }
+        let look = move |app: &App| {
+            let root = app.models_dir();
+            Self(doubtful.into_iter().filter(|path| matches!(root.join(path).try_exists(), Ok(false))).collect())
+        };
+        match app.on_demand.disk.missing.take(app, host, look) {
+            Looked::Seen(missing) => missing,
+            Looked::UnderWay(_) | Looked::Broken => Self::default(),
+        }
+    }
+
+    /// The files of the builds there that no library lists, each of them read to its end.
+    fn unlisted(app: &App, host: &str) -> BTreeSet<String> {
+        let stores = StoreRegistry::of(app);
+        if !stores.all_were_read() {
+            return BTreeSet::new();
+        }
         let listed = stores.listed();
-        let root = app.models_dir();
         let formats = app.runners.weight_formats();
         let paths: BTreeSet<String> = app.admin.read(|doc| {
             Kept::of(doc)
@@ -47,13 +67,12 @@ impl MissingFiles {
                 .map(|slot| SlotModel::path(app, slot))
                 .collect()
         });
-        let missing = paths.into_iter().filter(|path| {
+        let unlisted = paths.into_iter().filter(|path| {
             path.split('/').all(|part| !matches!(part, "" | "." | ".."))
                 && formats.of_name(path).is_some()
                 && !listed.contains_key(path)
-                && matches!(root.join(path).try_exists(), Ok(false))
         });
-        Self(missing.collect())
+        unlisted.collect()
     }
 
     fn check(&self, app: &App, slot: &Value) -> Result<(), AppError> {
@@ -139,12 +158,11 @@ impl GroupRules<'_, '_> {
 }
 
 impl OnDemandGroups<'_> {
-    pub(super) fn listing(&self, host: &str, transfers: bool) -> Result<Value, AppError> {
+    /// The groups of machine `host`, a canonical name, or of all; `missing` is looked for before anybody holds them (#793).
+    pub(super) fn listing(&self, host: &str, missing: MissingFiles, transfers: bool) -> Result<Value, AppError> {
         let fields = AssemblyFields::read(&self.app.runners)?;
-        let host = HostIds::canonical(host);
         // PageMessages::take checks the engine under its lock. Read the queue once, before taking the document it needs.
         let demand = ProxyDemand::of(self.app).read();
-        let missing = MissingFiles::of(self.app, &host);
         let mut groups: Vec<Value> = self.app.admin.read(|doc| {
             let swaps = self.app.on_demand.swaps().clone();
             let mut rules = GroupRules::of(self.app, doc);

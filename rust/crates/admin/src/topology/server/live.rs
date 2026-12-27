@@ -28,6 +28,14 @@ pub(super) struct LiveHealth {
     pub(super) unsaid: bool,
 }
 
+/// What a live cell says of itself: its health, what it takes in, what it is, and the model a cell nobody keeps names on its own page.
+pub(super) struct LiveWords {
+    pub(super) health: LiveHealth,
+    pub(super) modalities: Option<Value>,
+    pub(super) meta: Map<String, Value>,
+    model: String,
+}
+
 /// What a live cell's card is drawn from, once it has been asked.
 pub(super) struct LiveFacts {
     pub(super) is_command: bool,
@@ -44,8 +52,8 @@ pub(super) struct LiveFacts {
 }
 
 impl<'app> TopologyServer<'app> {
-    /// One running, starting or failed cell, as its machine reports it, and whether it has still to say what it is.
-    pub(super) fn live_row(&self, row: &LiveRow<'_>, reading: &ServerReading<'_>) -> (Value, bool) {
+    /// One running, starting or failed cell, as its machine reports it.
+    pub(super) fn live_row(&self, row: &LiveRow<'_>, reading: &ServerReading<'_>) -> Value {
         let facts = self.live_facts(row, reading);
         let mut out = self.live_card(row, &facts, reading);
         Coerce::extend(&mut out, &self.live_progress(row, &facts));
@@ -64,7 +72,7 @@ impl<'app> TopologyServer<'app> {
         if let Some(slot) = row.slot.filter(|_| facts.effective == "error") {
             Coerce::put(&mut out, "lastStop", reading.runs.word(&row.cell, slot));
         }
-        (out, facts.health.unsaid)
+        out
     }
 
     /// What a cell's own health page says, for a cell whose command the operator wrote; the board's word on the rest. Both are
@@ -156,23 +164,13 @@ impl<'app> TopologyServer<'app> {
         out
     }
 
-    pub(super) fn live_facts(&self, row: &LiveRow<'_>, reading: &ServerReading<'_>) -> LiveFacts {
+    /// What the cell of `row` says of itself, asked through its machine's scout. The library is not asked: whoever writes the routers' outputs reads this
+    /// under the lock of the on-demand groups (`cells`).
+    pub(super) fn live_words(&self, row: &LiveRow<'_>, is_command: bool) -> LiveWords {
         let (node, config) = (row.node, &row.config);
-        let is_command = self.app.runners.for_config(config).row().command_path;
         let remote = RemoteCells::of(self.app);
         let way = CellDoorway::of(self.app, row.client, &row.cell);
-        // The model as a stopped cell's card says it (`parked_row`): the record's own `model` may be of the engine the build was on before (#772).
-        // absent-ok: a run nobody keeps a record of names none here.
-        let slot_model = row.slot.map(|slot| SlotModel::path(self.app, slot)).unwrap_or_default();
-        // A machine names the file of a run. Of a start it names what was asked for, and of a command the first letters of its line. The record of a cell
-        // says its model, or that it has none: it does so of a start, and wherever the machine's words may be a line.
-        let said = Coerce::text(node.get("modelPath"));
-        let path = if row.slot.is_some() && (!row.running || ShownLine::may_be_line(&said)) { "" } else { &said };
         let mut health = self.live_health(row, is_command, way.as_ref());
-        let current = super::run_model::RunModel::changed(self.app, reading, row, &slot_model, &health, path);
-        let fallback = current.as_ref().map_or(slot_model.as_str(), |model| model.place.as_str());
-        let model_path = if path.is_empty() { fallback.to_owned() } else { said };
-        let (effective, note) = Self::live_phase(row, &health, is_command);
         let well = way.as_ref().filter(|_| health.word.as_deref() == Some("ok") && !is_command);
         let pid = node.get("pid").and_then(Value::as_i64);
         let props = well.map(|way| remote.llama_modalities(way, pid));
@@ -181,6 +179,30 @@ impl<'app> TopologyServer<'app> {
         let modalities =
             props.and_then(|props| props.words).or_else(|| Some(RemoteCells::normalize_modalities(node.get("modalities"))));
         let about = about.map_or_else(|| json!({}), |about| about.words);
+        let mut meta = self.cell_meta(health.body.as_ref(), config, is_command);
+        for said in ["engine", "kinds", "langs", "maxAudioMs", "targetLang"] {
+            if let Some(value) = about.get(said).filter(|_| !meta.contains_key(said)) {
+                meta.insert(said.to_string(), value.clone());
+            }
+        }
+        LiveWords { health, modalities, meta, model: Coerce::text(about.get("model")) }
+    }
+
+    pub(super) fn live_facts(&self, row: &LiveRow<'_>, reading: &ServerReading<'_>) -> LiveFacts {
+        let node = row.node;
+        let is_command = self.is_command(&row.config);
+        // The model as a stopped cell's card says it (`parked_row`): the record's own `model` may be of the engine the build was on before (#772).
+        // absent-ok: a run nobody keeps a record of names none here.
+        let slot_model = row.slot.map(|slot| SlotModel::path(self.app, slot)).unwrap_or_default();
+        // A machine names the file of a run. Of a start it names what was asked for, and of a command the first letters of its line. The record of a cell
+        // says its model, or that it has none: it does so of a start, and wherever the machine's words may be a line.
+        let said = Coerce::text(node.get("modelPath"));
+        let path = if row.slot.is_some() && (!row.running || ShownLine::may_be_line(&said)) { "" } else { &said };
+        let LiveWords { health, modalities, meta, model } = self.live_words(row, is_command);
+        let current = super::run_model::RunModel::changed(self.app, reading, row, &slot_model, &health, path);
+        let fallback = current.as_ref().map_or(slot_model.as_str(), |model| model.place.as_str());
+        let model_path = if path.is_empty() { fallback.to_owned() } else { said };
+        let (effective, note) = Self::live_phase(row, &health, is_command);
         let mut model_name = current.as_ref().map_or_else(
             || match slot_model.is_empty() {
                 true if ShownLine::may_be_line(&model_path) => model_path.clone(),
@@ -190,13 +212,7 @@ impl<'app> TopologyServer<'app> {
             |model| model.name.clone(),
         );
         if model_name.is_empty() {
-            model_name = Coerce::text(about.get("model"));
-        }
-        let mut meta = self.cell_meta(health.body.as_ref(), config, is_command);
-        for said in ["engine", "kinds", "langs", "maxAudioMs", "targetLang"] {
-            if let Some(value) = about.get(said).filter(|_| !meta.contains_key(said)) {
-                meta.insert(said.to_string(), value.clone());
-            }
+            model_name = model;
         }
         let cells = CellCommand::of(self.app);
         let trained = Self::positive_int(node.get("ctxTrained"))

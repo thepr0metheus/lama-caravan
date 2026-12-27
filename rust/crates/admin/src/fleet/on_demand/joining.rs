@@ -54,6 +54,7 @@ impl OnDemandGroups<'_> {
         let presses = &self.app.on_demand.presses;
         let pressed = presses.of(&id);
         let switch_on = || switch_on && presses.of(&id) == pressed;
+        self.read_pairs(None);
         let turn = self.app.on_demand.turns.take(std::slice::from_ref(&cell));
         drop(self.accept_restarts(Some(&id), [cell.as_str()])?);
         let asked = self.app.admin.read(|doc| {

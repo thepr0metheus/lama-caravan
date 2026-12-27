@@ -1,6 +1,8 @@
 //! One card of an on-demand group (issue #317): who is on it, and where its swap stands. What moves it is `switch.rs` and the steps beside it.
 
 use super::stopping::Stopping;
+#[cfg(test)]
+use super::switch::OnDemandMemory;
 use rules::YieldWhy;
 use serde_json::Value;
 
@@ -130,5 +132,13 @@ impl Lane {
         if let Err(at) = self.holders.binary_search_by(|(on, _)| on.as_str().cmp(cell)) {
             self.holders.insert(at, (cell.to_string(), now));
         }
+    }
+}
+
+#[cfg(test)]
+impl OnDemandMemory {
+    pub(crate) fn fixture_leaving(&self, group: &str, card: u32, cell: &str, since: f64) {
+        self.swaps().entry(group.into()).or_default().lanes.entry(card).or_default().phase =
+            SwapPhase::Leaving { from: cell.into(), since };
     }
 }

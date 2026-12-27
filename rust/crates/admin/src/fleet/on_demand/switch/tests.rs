@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::domain::runner::{CheckRun, OtherPasses};
-use crate::fleet::on_demand::hands::ScoutHands;
+use crate::fleet::on_demand::hands::{FilesSay, ScoutHands};
 use crate::fleet::on_demand::stopping::StopAsked;
 use crate::fleet::on_demand::{OnDemandGroups, Readiness};
 use crate::fleet::reports::FleetReads;
@@ -72,14 +72,14 @@ impl CardHands for TestHands {
         StopAsked::over(said.inspect(|()| self.0.runs.lock().unwrap().push((cell.to_string(), Told::Stopped))))
     }
 
-    fn can_start(&self, cell: &str, card: u32) -> Result<(), rules::AppError> {
+    fn can_start(&self, cell: &str, card: u32) -> FilesSay {
         self.0.looked.lock().unwrap().push((cell.to_string(), card));
         if let Some(app) = self.0.sees.lock().unwrap().as_ref() {
             return ScoutHands { app }.can_start(cell, card);
         }
         let gone = self.0.gone.lock().unwrap().contains(cell);
         let said = || rules::AppError::with_status(NO_FILE, 409).said("engineRestartFile", [("file", "m.gguf")]);
-        if gone { Err(said()) } else { Ok(()) }
+        FilesSay::Seen(if gone { Err(said()) } else { Ok(()) })
     }
 
     fn start(&self, cell: &str) -> Result<(), rules::AppError> {
@@ -469,7 +469,7 @@ fn a_card_without_holders_holds_none() {
     stand.report(&[], 40.0);
     let view = GroupView::all(&stand.app).remove(0);
     let mut swap = stand.swap();
-    swap.keep_to(&view, 1_000.0);
+    swap.keep_to(&view, 1_000.0, true);
     assert!(swap.lanes[&0].holders.is_empty());
     assert_eq!(swap.holds(ON), None);
     assert!(swap.free_for(&view, None).contains(&0));
@@ -497,7 +497,7 @@ fn a_losing_lane_keeps_the_others() {
     let mut view = GroupView::all(&stand.app).remove(0);
     view.cells.iter_mut().find(|cell| cell.cell == NEXT).unwrap().card = Some(1);
     let mut swap = stand.swap();
-    swap.keep_to(&view, 1_000.0);
+    swap.keep_to(&view, 1_000.0, true);
     assert!(matches!(&swap.lanes[&1].phase, SwapPhase::Leaving { from, .. } if from == NEXT));
     assert_eq!(holder_ids(&swap.lanes[&0]), [ON]);
     assert_eq!(swap.lanes[&0].phase, SwapPhase::Steady);

@@ -304,6 +304,11 @@ If a live process has a missing, unreadable or stale report (over 15 s), `missin
 controller to suspend rotation. The oldest report time (`oldestDrainAt`) limits how soon the
 controller may assume every process saw an admission hold.
 
+A controller that was away longer than those 15 s names nobody, and the public file is too old to name anyone. The proxy it left
+alone goes on writing its own report, and the new writer looks through the folder on each of its turns: whoever reports there is
+shown, so an on-demand group loads the model such a request waits for (#793). One that stops reporting is no longer shown, and is not
+missing: its number may be another process's by then.
+
 A 2.2.26 proxy stops writing on SIGTERM. The first upgrade can carry only requests visible in
 its last fresh snapshot. For those IDs the new writer follows admission and completion events
 in the journal until the process exits. The journal never starts or replays a request. A rollback
@@ -928,7 +933,8 @@ on content is told by that code: it is about the request.
 - In a stream the event keeps its shape, and the `message`, `code` and `type` of its error are the caravan's (`ProviderStream`). Beside the error stay the fields by which
   programs know an event (`ProviderStream::BESIDE`). In an event with more than 128 failures, as many answers as a program can ask for, the words of the others are not
   read: each is told by its code alone (`ProviderStream::READ`).
-- A whole JSON answer of 200 is a refusal when it holds an `error` that says something: its own, or that of a choice, which some providers break off so. An error of zeros,
+- A whole JSON answer of 200 is a refusal when it holds an `error` that says something: its own, or that of a choice, which some providers break off so. Of several variants
+  (`n` of the request) all have to fail: while any came the answer goes on as it came, with the failure of another in its place (#793). An error of zeros,
   `false` and empty values says nothing, and the answer beside it goes on as it came. The refusal is told with the status the error names, else with that of its reason, else
   with 502, and no more of it is kept than of any other. To know it the entry gathers the answer before its client gets any of it (`Exchange::gathered`); no program reads
   half a JSON text. The blank lines by which a provider keeps the client of a slow answer go on as they come, and a refusal after them is told in the answer of 200 that

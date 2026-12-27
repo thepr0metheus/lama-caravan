@@ -3,6 +3,7 @@
 //! hands of the test's own and no machine (`switch_tests.rs`); the switch on a running controller has the scout's (`ScoutHands`).
 
 use super::OnDemandGroups;
+use super::disk_look::Looked;
 use super::stopping::StopAsked;
 use crate::app::App;
 use crate::domain::runner::OtherPasses;
@@ -55,12 +56,24 @@ impl Readiness {
     }
 }
 
+/// What the files of a start say of it, before its machine is asked (#787). They lie in the libraries, whose disk may hang (#793).
+#[derive(Debug, Clone)]
+pub enum FilesSay {
+    /// They were looked at: what keeps the start from being made, where anything does.
+    Seen(Result<(), AppError>),
+    /// Their disk has yet to answer: asked again at the next pass.
+    NotYet,
+    /// It has not answered for long, in words: nothing is started by them now.
+    Silent(AppError),
+}
+
 /// The switch's hands.
 pub trait CardHands: Send + Sync {
     /// Asks machine `host` to stop the assembly `cell`: what became of it is read off the answer, at this pass or at a later one.
     fn stop(&self, host: &str, cell: &str) -> StopAsked;
-    /// What keeps the assembly `cell` from starting on card `card` of its group, where that shows before its machine is asked (#787).
-    fn can_start(&self, cell: &str, card: u32) -> Result<(), AppError>;
+    /// What keeps the assembly `cell` from starting on card `card` of its group, where that shows before its machine is asked (#787). Whoever asks holds the
+    /// groups, and waits for no disk (#793).
+    fn can_start(&self, cell: &str, card: u32) -> FilesSay;
     /// Starts the assembly `cell`; the machine's words where it refused.
     fn start(&self, cell: &str) -> Result<(), AppError>;
     /// The same with `other` passes through its model's layers than its saved line asks: the start of a check of the nominations (#778).
@@ -83,6 +96,8 @@ impl ScoutHands<'_> {
     /// How many starts in a row that did not take its requests wait for (#755). The first may be of a moment: the machine starts it again 10 s
     /// later, and that one is waited for. After the second they hear why.
     pub(super) const FALLS: i64 = 2;
+    /// For so long the requests wait for a disk that does not answer. After it they hear why.
+    const DISK_SECONDS: f64 = 30.0;
 
     /// What the word of `cell`'s run says of its start; none where the machine names no run of it, nor how one ended.
     fn of_run(&self, cell: &str, node: &Value) -> Option<Readiness> {
@@ -161,10 +176,22 @@ impl CardHands for ScoutHands<'_> {
         StopAsked::on_its_way(self.app, move |app| ScoutHands { app }.stop_on(&host, &cell))
     }
 
-    fn can_start(&self, cell: &str, card: u32) -> Result<(), AppError> {
-        let slot = OnDemandGroups::of(self.app).slot_on(cell, card);
-        // One its group puts on no such card is refused by its start, in the start's words.
-        slot.map_or(Ok(()), |slot| CellOps::of(self.app).check_start(cell, &slot))
+    fn can_start(&self, cell: &str, card: u32) -> FilesSay {
+        let (at, cell) = (format!("{cell} on {card}"), cell.to_string());
+        let looked = self.app.on_demand.disk.starts.take(self.app, &at, move |app| {
+            let slot = OnDemandGroups::of(app).slot_on(&cell, card);
+            // One its group puts on no such card is refused by its start, in the start's words.
+            slot.map_or(Ok(()), |slot| CellOps::of(app).check_start(&cell, &slot))
+        });
+        match looked {
+            Looked::Seen(said) => FilesSay::Seen(said),
+            Looked::UnderWay(since) if self.app.now() - since < Self::DISK_SECONDS => FilesSay::NotYet,
+            Looked::UnderWay(_) => {
+                let why = AppError::with_status("the disk with the model files does not answer", 503);
+                FilesSay::Silent(why.said("modelDiskSilent", [] as [(&str, &str); 0]))
+            }
+            Looked::Broken => FilesSay::Silent(AppError::with_status("the look at the model files broke off", 503)),
+        }
     }
 
     fn start(&self, cell: &str) -> Result<(), AppError> {

@@ -41,11 +41,18 @@ pub struct ProviderRefusal {
 }
 
 impl ProviderRefusal {
+    /// Where an answer holds its variants.
+    const CHOICES: &str = "/choices";
+
     /// The refusal that a whole answer of 200 is when it tells of a failure, as some providers do: its status, the one the failure names or that of its reason,
-    /// and the failure as the body of a refusal, of which the first `kept` bytes are read, as of any. `None` for an answer that tells of none.
+    /// and the failure as the body of a refusal, of which the first `kept` bytes are read, as of any. `None` for an answer that tells of none, and for one of
+    /// several variants of which any came: its client reads there why another did not (issue #793).
     pub fn within(answer: &[u8], kept: usize) -> Option<(u16, String)> {
         let mut read: Value = serde_json::from_slice(answer).ok()?;
-        let place = Self::places(&read).into_iter().next()?;
+        let places = Self::places(&read);
+        let failed = places.iter().filter(|place| place.starts_with(Self::CHOICES)).count();
+        let came = read.pointer(Self::CHOICES).and_then(Value::as_array).is_some_and(|choices| failed < choices.len());
+        let place = places.into_iter().next().filter(|place| !(came && place.starts_with(Self::CHOICES)))?;
         let error = read.pointer(&place)?;
         let named = Self::status_named(error);
         // One that is there and holds no words has them beside it.
@@ -70,8 +77,8 @@ impl ProviderRefusal {
     /// Where `said` tells of a failure: at its top, in the response that an event of a stream holds, in its choices.
     fn places(said: &Value) -> Vec<String> {
         let mut places = vec!["/error".to_string(), "/response/error".to_string()];
-        if let Some(Value::Array(choices)) = said.get("choices") {
-            places.extend((0..choices.len()).map(|at| format!("/choices/{at}/error")));
+        if let Some(Value::Array(choices)) = said.pointer(Self::CHOICES) {
+            places.extend((0..choices.len()).map(|at| format!("{}/{at}/error", Self::CHOICES)));
         }
         places.retain(|place| said.pointer(place).is_some_and(Self::says_something));
         places

@@ -4898,6 +4898,7 @@ export default {
   "engineRestartBusy": "„{name}“ wird neu gestartet. Bitte warten Sie, bis der Neustart abgeschlossen ist.",
   "engineRestartChanged": "Der Zustand von „{name}“ hat sich geändert. Öffnen Sie das Fenster erneut.",
   "engineRestartFile": "Datei {file} wurde nicht gefunden.",
+  "modelDiskSilent": "Das Laufwerk mit den Modelldateien antwortet nicht.",
   "engineRestartMemory": "Zum Starten des Modells ist nicht genug Speicher verfügbar.",
   "engineRestartPlace": "ihre Gruppe „Nach Bedarf“ hat sich geändert, bevor sie an der Reihe war",
   "engineRestartLost": "Die Maschine meldet diesen Start nicht mehr.",

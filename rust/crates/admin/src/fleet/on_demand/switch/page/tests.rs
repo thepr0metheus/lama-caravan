@@ -194,7 +194,7 @@ impl CardHands for MachineHands<'_> {
         }
         stop
     }
-    fn can_start(&self, cell: &str, card: u32) -> Result<(), rules::AppError> {
+    fn can_start(&self, cell: &str, card: u32) -> FilesSay {
         self.0.stand.hands.can_start(cell, card)
     }
     fn start(&self, cell: &str) -> Result<(), rules::AppError> {

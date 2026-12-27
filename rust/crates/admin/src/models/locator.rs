@@ -240,6 +240,8 @@ impl Locations {
             return None;
         }
         let local = format!("{}/{rel}", HomePath::of(local_root, &self.home).trim_end_matches('/'));
+        #[cfg(test)]
+        crate::tests::SilentFolder::stands(Path::new(&local));
         if Path::new(&local).is_file() {
             return Some(Located::local(rel, local));
         }
@@ -257,6 +259,8 @@ impl Locations {
 
     /// A file or a whole checkpoint folder. The slash keeps a sibling with a longer name out.
     pub(crate) fn holds(&self, place: &str, root: &Path) -> bool {
+        #[cfg(test)]
+        crate::tests::SilentFolder::stands(&root.join(place));
         let folder = format!("{place}/");
         self.index.contains_key(place)
             || self.index.range(folder.clone()..).next().is_some_and(|(name, _)| name.starts_with(&folder))

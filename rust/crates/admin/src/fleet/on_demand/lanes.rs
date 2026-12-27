@@ -47,8 +47,9 @@ impl GroupSwap {
     /// its machine names up there by a report newer than this controller's last change; a lane that names an assembly
     /// the group no longer keeps — taken out, its slot deleted — let go of it (the desk stopped it: `OnDemandGroups::remove`); a card
     /// outside the group let go of once nothing is on it, and the assembly on it held to stop — a card that left the group, or one an
-    /// assembly ran on when it joined (issue #454): it moves onto the group's card once it stopped (`leaving`).
-    pub(super) fn keep_to(&mut self, view: &GroupView, now: f64) {
+    /// assembly ran on when it joined (issue #454): it moves onto the group's card once it stopped (`leaving`). Unless the group `may` start it there: until
+    /// then it works on where it is (#793).
+    pub(super) fn keep_to(&mut self, view: &GroupView, now: f64, may: bool) {
         for card in view.group.cards() {
             self.lanes.entry(*card).or_default();
         }
@@ -72,7 +73,14 @@ impl GroupSwap {
             view.group.cards().contains(card) || lane.phase != SwapPhase::Steady || !lane.holders.is_empty()
         });
         for (card, lane) in &mut self.lanes {
-            if view.group.cards().contains(card) || lane.phase != SwapPhase::Steady {
+            if view.group.cards().contains(card) {
+                continue;
+            }
+            // One held to stop here is let back. One told to stop already goes, and one that a person's switch lets go stops as ever.
+            if view.group.on && !may && matches!(lane.phase, SwapPhase::Leaving { .. }) && !lane.stops() {
+                lane.settle();
+            }
+            if (view.group.on && !may) || lane.phase != SwapPhase::Steady {
                 continue;
             }
             if let Some((from, _)) = lane.holders.first().cloned() {

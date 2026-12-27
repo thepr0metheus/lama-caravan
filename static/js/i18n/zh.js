@@ -4897,6 +4897,7 @@ export default {
   "engineRestartBusy": "“{name}”正在重启。请等待重启完成。",
   "engineRestartChanged": "“{name}”的状态已更改。请重新打开窗口。",
   "engineRestartFile": "找不到文件 {file}。",
+  "modelDiskSilent": "存放模型文件的磁盘没有响应。",
   "engineRestartMemory": "内存不足，无法启动模型。",
   "engineRestartPlace": "轮到它之前，它的“按请求”组发生了变化",
   "engineRestartLost": "机器不再报告此启动任务。",

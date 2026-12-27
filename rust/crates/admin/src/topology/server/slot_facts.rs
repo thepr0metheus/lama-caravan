@@ -71,6 +71,8 @@ impl<'app> TopologyServer<'app> {
         if model_path.is_empty() {
             return 0;
         }
+        #[cfg(test)]
+        crate::tests::SilentFolder::stands(&models_dir.join(model_path));
         let now = self.app.now();
         {
             let held = self.app.slot_sizes.held.lock().unwrap_or_else(PoisonError::into_inner);

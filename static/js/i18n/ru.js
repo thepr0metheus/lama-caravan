@@ -4897,6 +4897,7 @@ export default {
   "engineRestartBusy": "Сборка «{name}» перезапускается. Дождитесь окончания перезапуска.",
   "engineRestartChanged": "Состояние сборки «{name}» изменилось. Откройте окно заново.",
   "engineRestartFile": "Файл {file} не найден.",
+  "modelDiskSilent": "Диск с файлами моделей не отвечает.",
   "engineRestartMemory": "Для запуска модели не хватает памяти.",
   "engineRestartPlace": "состав её группы «По запросу» изменился раньше, чем подошла очередь",
   "engineRestartLost": "Машина больше не сообщает о запуске.",

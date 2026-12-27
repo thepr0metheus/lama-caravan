@@ -42,8 +42,10 @@ use std::sync::{Mutex, PoisonError};
 mod slot_facts;
 
 mod live;
+mod outputs;
 mod run_model;
 use live::LiveRow;
+pub use outputs::FleetCells;
 
 /// What a parked cell's weights weigh on disk, for a while, and the memory the plan of its build calculates (`calc`, #712).
 #[derive(Default)]
@@ -79,7 +81,7 @@ impl<'app> TopologyServer<'app> {
     /// A cell that does not run: no port — the scout leases one when it starts (Papyrus `caravan-scout-port-lease`).
     fn parked_row(&self, cell: &str, slot: &Value, client: &Value, reading: &ServerReading<'_>) -> Value {
         let host_id = Coerce::text(slot.get("hostId"));
-        let config = slot.get("config").map_or_else(BuildFields::new, BuildFields::of_value);
+        let config = Self::config_of(slot);
         let model_path = SlotModel::path(self.app, slot);
         let runner = self.app.runners.for_config(&config);
         let is_command = runner.row().command_path;
@@ -135,11 +137,6 @@ impl<'app> TopologyServer<'app> {
 
     /// The whole answer: the machine of the controller, and every cell.
     pub fn state(&self) -> Value {
-        self.cells().state
-    }
-
-    /// The same, and which of the cells at work have not said what they are.
-    pub fn cells(&self) -> FleetCells {
         // absent-ok: an unreadable config reads as the defaults here: what it would break is said on the page that shows it.
         let config = self.app.parse_config().unwrap_or_default();
         let gpu_read = MachineState::of(self.app).gpu_state();
@@ -157,16 +154,24 @@ impl<'app> TopologyServer<'app> {
                 row
             })
             .collect();
-        let (servers, unsaid) = self.fleet_servers(&config);
-        let state = json!({
+        json!({
             "id": CONTROLLER_HOST_ID,
             "hostname": ControllerMachine::name(&Host::name()),
             "ip": self.app.paths.topology_server_ip,
             "gpus": gpus,
             "gpuError": gpu_error,
-            "llamaServers": servers,
-        });
-        FleetCells { state, unsaid }
+            "llamaServers": self.fleet_servers(&config),
+        })
+    }
+
+    /// Whether a cell of these fields runs a command.
+    fn is_command(&self, config: &BuildFields) -> bool {
+        self.app.runners.for_config(config).row().command_path
+    }
+
+    /// The fields the board keeps of a build.
+    fn config_of(slot: &Value) -> BuildFields {
+        slot.get("config").map_or_else(BuildFields::new, BuildFields::of_value)
     }
 
     /// What a machine's cell says of itself as a row to draw; `None` for a cell with nothing to say yet, or a report that names no cell.
@@ -195,14 +200,40 @@ impl<'app> TopologyServer<'app> {
         Some(LiveRow { client, node, slot, config: BuildFields::of_map(config), cell, port, ip, phase, running })
     }
 
-    /// The cells of a machine's report; a report of before names one.
-    fn nodes_of(client: &Value) -> Vec<Value> {
+    /// The cells of a machine's report; a report of before names one, or none.
+    fn nodes_of(client: &Value) -> Vec<&Value> {
         match client.get("llamaNodes").and_then(Value::as_array).filter(|nodes| !nodes.is_empty()) {
-            Some(nodes) => nodes.clone(),
-            None => {
-                vec![client.get("llamaNode").filter(|node| Coerce::truthy(Some(*node))).cloned().unwrap_or_else(|| json!({}))]
-            }
+            Some(nodes) => nodes.iter().collect(),
+            None => client.get("llamaNode").filter(|node| Coerce::truthy(Some(*node))).into_iter().collect(),
         }
+    }
+
+    /// The cells the machines report that have a row to draw, but for the runs of deleted builds that have none, each by its machine and its cell (`gone`).
+    fn live_rows<'row>(hosts: &'row Document, slots: &'row Document, gone: &BTreeSet<(String, String)>) -> Vec<LiveRow<'row>> {
+        let nodes =
+            hosts.iter().flat_map(|(host, client)| Self::nodes_of(client).into_iter().map(move |node| (host, client, node)));
+        nodes
+            .filter_map(|(host, client, node)| Some((host, Self::live_row_of(client, node, slots)?)))
+            .filter(|(host, row)| !gone.contains(&((*host).clone(), row.cell.clone())))
+            .map(|(_, row)| row)
+            .collect()
+    }
+
+    /// The builds only the board keeps: those with no row of `live`.
+    fn parked<'row>(slots: &'row Document, live: &[LiveRow<'_>]) -> impl Iterator<Item = (&'row String, &'row Value)> {
+        let live: BTreeSet<String> = live.iter().map(|row| row.cell.clone()).collect();
+        slots.iter().filter(move |(cell, _)| !live.contains(*cell))
+    }
+
+    /// Whether a build is kept on an engine ID.
+    fn on_an_id(slot: &Value) -> bool {
+        slot.get("engineId").and_then(Value::as_str).is_some_and(|id| !id.is_empty())
+    }
+
+    /// The fields of a build on an engine ID as they are shown and read, in the place of those it keeps.
+    fn project_config(&self, doc: &Document, slot: &mut Value) {
+        let config = EngineIds::slot_config(doc, &self.app.runners, slot).into_map();
+        Coerce::put(slot, "config", Value::Object(config));
     }
 
     fn project_slots(&self, doc: &Document, slots: &mut Map<String, Value>) -> BTreeMap<String, Value> {
@@ -223,11 +254,11 @@ impl<'app> TopologyServer<'app> {
             {
                 Coerce::put(slot, "restartPending", json!(pending));
             }
-            if slot.get("engineId").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
+            if Self::on_an_id(slot) {
                 if let Some(line) = SavedLine::of(self.app, doc, slot) {
                     lines.insert(cell.clone(), line.form());
                 }
-                Coerce::put(slot, "config", Value::Object(EngineIds::slot_config(doc, &self.app.runners, slot).into_map()));
+                self.project_config(doc, slot);
             }
         }
         lines
@@ -236,8 +267,7 @@ impl<'app> TopologyServer<'app> {
     /// The cells the machines report, then the ones only the board keeps. A kept build on an engine ID with its own line (#721) says the
     /// line as the build window reads it (`ownLine`, `OwnLine::form`): whether its start is refused now and why, at every reading — the
     /// board withholds such a start and says why (the review of !1202, finding 4). The last refused start stays `startRefusal`, history.
-    /// With them, those at work that have still to say what they are (`FleetCells::unsaid`).
-    fn fleet_servers(&self, config: &BuildFields) -> (Vec<Value>, Vec<String>) {
+    fn fleet_servers(&self, config: &BuildFields) -> Vec<Value> {
         let (hosts, slots, lines, starts, gone) = self.app.admin.change(|doc| {
             let (hosts, mut slots) = {
                 let mut topology = Topology::of(doc);
@@ -259,29 +289,16 @@ impl<'app> TopologyServer<'app> {
             runs: &LastStops::of(self.app),
             checked: &self.app.on_demand.wishes.as_saved(),
         };
+        let live = Self::live_rows(&hosts, &slots, &gone);
         let mut servers = Vec::new();
-        let mut unsaid = Vec::new();
-        let mut live_cells: Vec<String> = Vec::new();
-        for (host, client) in &hosts {
-            for node in &Self::nodes_of(client) {
-                let shown = |row: &LiveRow| !gone.contains(&(host.clone(), row.cell.clone()));
-                if let Some(row) = Self::live_row_of(client, node, &slots).filter(shown) {
-                    live_cells.push(row.cell.clone());
-                    let (mut said, silent) = self.live_row(&row, &reading);
-                    let pending = row.slot.filter(|_| AssemblyRuns::up(node)).and_then(|slot| slot.get("restartPending"));
-                    Coerce::put(&mut said, "restartPending", json!(pending));
-                    servers.push(said);
-                    if silent {
-                        unsaid.push(format!("{} {}", row.cell, Coerce::str_of(node.get("pid"))));
-                    }
-                }
-            }
+        for row in &live {
+            let mut said = self.live_row(row, &reading);
+            let pending = row.slot.filter(|_| AssemblyRuns::up(row.node)).and_then(|slot| slot.get("restartPending"));
+            Coerce::put(&mut said, "restartPending", json!(pending));
+            servers.push(said);
         }
         let empty = json!({});
-        for (cell, slot) in &slots {
-            if live_cells.contains(cell) {
-                continue;
-            }
+        for (cell, slot) in Self::parked(&slots, &live) {
             let host_id = Coerce::text(slot.get("hostId"));
             servers.push(self.parked_row(cell, slot, hosts.get(&host_id).unwrap_or(&empty), &reading));
         }
@@ -290,7 +307,7 @@ impl<'app> TopologyServer<'app> {
                 Coerce::put(row, "ownLine", line.clone());
             }
         }
-        (servers, unsaid)
+        servers
     }
 
     /// Each row of `server_obj` with the cell it repeats, `sameAs`: another cell of its machine that keeps the same assembly (issue #110),
@@ -323,16 +340,6 @@ impl<'app> TopologyServer<'app> {
     pub fn declared(entry: &Value) -> Option<i64> {
         Windows::declared(entry)
     }
-}
-
-/// The fleet's cells as one reading found them.
-#[derive(Default)]
-pub struct FleetCells {
-    /// The whole answer (`TopologyServer::state`).
-    pub state: Value,
-    /// The models at work that had not said what they are, each by its run, the cell and its process: it did not answer, was loading or failed. No word of
-    /// the board's: what is made of this reading for good is made again until each has said (`RouterOutputs::sync`).
-    pub unsaid: Vec<String>,
 }
 
 /// What every row of the answer reads.
@@ -678,7 +685,7 @@ mod tests {
             let mut record = crate::fleet::reports::HostReport::of(&report, 1000).unwrap();
             Coerce::put(&mut record, "ip", json!("127.0.0.1"));
             app.admin.change(|doc| doc["topology"] = json!({"hosts": {"box": record}}));
-            TopologyServer::of(&app).fleet_servers(&BuildFields::new()).0.remove(0)
+            TopologyServer::of(&app).fleet_servers(&BuildFields::new()).remove(0)
         };
         let note = |more: Value| {
             let mut note = json!({"count": 1, "reason": "out of memory", "failedInRow": 1});

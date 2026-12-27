@@ -173,13 +173,15 @@ impl Train<'_> {
         )
     }
 
-    /// The group already holds the document lock. Resolve the installed version on that snapshot.
+    /// The group already holds the document lock. Resolve the installed version on that snapshot. `arch` is the architecture the model's file named when it
+    /// was last read: nobody goes to its disk here (#793). While nobody has read it nothing is refused for it, and the start, which reads the file, says it.
     pub(crate) fn pack_pair_supported(
         app: &App,
         doc: &crate::store::base::Document,
         slot: &Value,
         config: &BuildFields,
         host: &Value,
+        arch: Option<&str>,
     ) -> bool {
         let Ok(Some(pair)) = PackCards::read(config) else { return false };
         let Ok((engine, Some(version), _)) = Self::target(app, doc, slot) else { return false };
@@ -199,15 +201,25 @@ impl Train<'_> {
         {
             return false;
         }
-        let arch = Self::pack_arch(app, config);
-        PackPair::confirmed(&engine, &version, host, second, &arch, PackPair::fp4(config))
-            .is_ok_and(|modes| modes.contains(&pair.mode.as_str()))
+        arch.is_none_or(|arch| {
+            PackPair::confirmed(&engine, &version, host, second, arch, PackPair::fp4(config))
+                .is_ok_and(|modes| modes.contains(&pair.mode.as_str()))
+        })
     }
 
-    fn pack_arch(app: &App, config: &BuildFields) -> String {
+    /// The model file of a build of `config` on a pair of cards, whose engine takes only some models there (`pack_pair_supported`); none of any other.
+    pub(crate) fn pair_file(app: &App, config: &Value) -> Option<String> {
+        // Most builds lay out no cards, and are told apart before their fields are copied.
+        config.get(Self::LAYOUT.name())?.get("cards")?;
+        let config = BuildFields::of_value(config);
+        let pack = CellRamPlan::basalt_weighs(app.runners.for_config(&config).row());
+        (pack && matches!(PackCards::read(&config), Ok(Some(_)))).then(|| config.word(Field::MODEL_FILE))
+    }
+
+    /// The architecture the model file `rel` of the library names; empty for one that is not here, or names none. It asks the disk, which may hang.
+    pub(crate) fn pack_arch(app: &App, rel: &str) -> String {
         let root = app.models_dir();
-        let rel = config.word(Field::MODEL_FILE);
-        if crate::models::part_index::PartIndex::safe(&root, &rel).is_err() {
+        if crate::models::part_index::PartIndex::safe(&root, rel).is_err() {
             return String::new();
         }
         Coerce::text(crate::models::headers::ModelHeader::of_path(app, &root.join(rel)).get("architecture"))
@@ -224,7 +236,7 @@ impl Train<'_> {
         let (_, version, id) = app.admin.read(|doc| Self::target(app, doc, body))?;
         let roles = BuildLine::of(app).aliases()?.roles.words_of(&BuildValues::of_slot(body)?, &id);
         if roles.word(rules::AliasRole::Parallel).is_some() || roles.word(rules::AliasRole::KvCache).is_some() {
-            PackPair::flags(&Self::pack_arch(app, &config), version.as_deref(), &roles)?;
+            PackPair::flags(&Self::pack_arch(app, &config.word(Field::MODEL_FILE)), version.as_deref(), &roles)?;
         }
         Ok(())
     }

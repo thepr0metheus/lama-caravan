@@ -52,6 +52,9 @@ impl OnDemandSwitch<'_> {
                 _ => {}
             }
         }
+        if swap.being_stopped(&cell.cell) {
+            return say("leaving", card, None);
+        }
         if let Some((asked, since)) = swap.lanes.values().find_map(|lane| match &lane.phase {
             SwapPhase::Starting { to, asked, since, .. } if to == &cell.cell => Some((*asked, *since)),
             _ => None,
@@ -90,8 +93,10 @@ impl OnDemandSwitch<'_> {
             }
         }
         for view in &views {
+            // The name of one just taken out of the group may be another's too, that runs: what it says then is below (#793).
+            let shares = |cell: &str| swaps.get(&view.group.id).is_some_and(|swap| swap.leaves_a_shared_name(cell));
             for holder in &view.held_by {
-                if let Some(words) = &holder.barred {
+                if let Some(words) = holder.barred.as_ref().filter(|_| !shares(&holder.cell)) {
                     let state = OnDemandState::Failed(words.clone());
                     let mark = OnDemandMark { group: view.group.id.clone(), state, after: AfterFailure::default() };
                     marks.entry(holder.output.clone()).or_insert_with(|| mark.json());
@@ -100,9 +105,14 @@ impl OnDemandSwitch<'_> {
         }
         for (group, swap) in swaps {
             for run in swap.evicting.values().filter_map(|eviction| eviction.removal.as_ref()) {
-                let state = OnDemandState::Off("removed from the group".to_string());
-                let mark = OnDemandMark { group: group.clone(), state, after: AfterFailure::default() };
-                marks.entry(run.output.clone()).or_insert_with(|| mark.json());
+                let Some(state) = run.mark() else { continue };
+                let holds = state == OnDemandState::Held;
+                let mark = OnDemandMark { group: group.clone(), state, after: AfterFailure::default() }.json();
+                let said = marks.entry(run.output.clone()).or_insert_with(|| mark.clone());
+                // The other of its name may be another group's: open there, and held all the same until this one has stopped (#793).
+                if holds && said.get("state").and_then(Value::as_str) == Some("open") {
+                    *said = mark;
+                }
             }
         }
         self.mark_apart(&views, &mut marks);

@@ -151,7 +151,7 @@ impl OnDemandSwitch<'_> {
             leaver.map(|(holder, _)| (*card, holder.clone()))
         });
         if let Some((card, holder)) = next
-            && self.may_come(view, swap, (&waiting.cell, waiting.on_either(view)), now)
+            && self.may_come(view, swap, (&waiting.cell, waiting.on_either(view)), now) == Some(true)
         {
             let lane = swap.lanes.entry(card).or_default();
             lane.phase = SwapPhase::Draining { from: vec![holder], to: waiting.cell.clone(), why: YieldWhy::NoRoom, since: now };

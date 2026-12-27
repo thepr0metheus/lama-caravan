@@ -158,6 +158,9 @@ impl<'app> ServerCells<'app> {
         Self::refuse_controller_host(host_id)?;
         // Hold the switch out of an edit. A start already holds membership and only records its result.
         let edit = save.config.filter(|_| save.kept && save.started.is_none());
+        if edit.is_some() {
+            OnDemandGroups::of(self.app).read_pairs(edit);
+        }
         let _membership = edit.map(|_| self.app.on_demand.membership());
         self.app.admin.saving(|doc| {
             let mut slot = self.saved_slot(doc, host_id, id, save, held)?;

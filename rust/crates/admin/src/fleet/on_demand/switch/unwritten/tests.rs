@@ -3,7 +3,7 @@
 
 use super::reading::{Run, WAITS};
 use super::*;
-use crate::tests::StandIn;
+use crate::tests::{SilentFolder, StandIn};
 use crate::topology::RouterOutputs;
 use crate::topology::watch::BoardWatch;
 use rules::OnDemandState;
@@ -16,7 +16,7 @@ impl CardHands for Writing<'_> {
     fn stop(&self, host: &str, cell: &str) -> StopAsked {
         self.0.hands.stop(host, cell)
     }
-    fn can_start(&self, cell: &str, card: u32) -> Result<(), rules::AppError> {
+    fn can_start(&self, cell: &str, card: u32) -> FilesSay {
         self.0.hands.can_start(cell, card)
     }
     fn start(&self, cell: &str) -> Result<(), rules::AppError> {
@@ -205,6 +205,72 @@ fn a_group_takes_nobody_off_its_cards_while_the_file_does_not_take_its_marks() {
     stand.files(&whole);
     stand.runs(10, &[]);
     assert_eq!(stand.hands.done(), [format!("start {ON}"), format!("stop {ON}")]);
+}
+
+/// Issue #793: the disk with the model files does not answer. The groups went to it for each change of their marks, and for a pair of cards at each pass, with the
+/// lock every machine's group waits at in their hand: nobody was started anywhere, and the list did not open. Here one machine's group is of a pair, and a request
+/// comes to the group of another.
+#[test]
+fn a_disk_of_models_that_does_not_answer_keeps_no_other_machine_waiting() {
+    use crate::fleet::on_demand::tests::{peer_assembly, peer_machine, peer_model};
+    const PAIR: &str = "c0a1b2c50";
+    let stand = Stand::serving("silent-library");
+    peer_machine(&stand.app, "india");
+    peer_model(&stand.app, "x.basalt", "qwen4exp");
+    peer_assembly(&stand.app, "india", PAIR, "x.basalt");
+    let desk = OnDemandGroups::of(&stand.app);
+    desk.create(&json!({"hostId": "india", "cards": [0, 1], "cellIds": [PAIR]})).unwrap();
+    let _silent = SilentFolder::of(&stand.app.models_dir());
+    let looks = &stand.app.on_demand.disk;
+    let _disk = (looks.pairs.look.hangs("the pairs", 1_000.0), looks.missing.hangs("the files", 1_000.0));
+    // The slice of the model on the card is over, and NEXT is asked for.
+    stand.runs(60, &[]);
+    stand.hears(&[Run(ON, 70, 162, Some(152))], 1_000);
+    stand.runs(3, &WAITS);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
+    stand.hears(&[], 1_000);
+    stand.runs(2, &WAITS);
+    stand.hears(&[], 30_000);
+    stand.runs(3, &WAITS);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}"), format!("start {NEXT}")]);
+    stand.ready();
+    stand.hears(&[Run(NEXT, 71, 5, Some(4))], 1_000);
+    stand.runs(3, &[]);
+    assert_eq!(stand.filed(), ["held", "open"], "the proxy has the marks");
+    let list = desk.list("").unwrap();
+    assert_eq!(list["groups"].as_array().unwrap().len(), 2, "and the list opens: {list}");
+}
+
+/// Issue #793: an assembly of the group works on a card outside it. Stopped there, it could not start on the group's card before the file reads.
+#[test]
+fn an_assembly_on_a_card_outside_its_group_works_on_there_while_the_file_does_not_take_its_marks() {
+    for answers in [0, 1] {
+        let stand = cards::stand(&format!("unwritten-outside-{answers}"));
+        // Its machine names no model, and a file with nothing to say is not written.
+        stand.files(br#"{"routes": []}"#);
+        cards::group(&stand, 0, &[cards::SMALL]);
+        let heard = || {
+            cards::report(&stand, &[cards::SMALL], 10.0);
+            assert!(stand.app.cells_follow.idle(Duration::from_secs(10)), "the report's own write ends");
+        };
+        // An answer of it keeps the stop off until the file is broken: the hold is decided already then.
+        let whole = if answers == 0 { stand.breaks() } else { Vec::new() };
+        heard();
+        stand.runs(3, &[(cards::SMALL, None, answers, None)]);
+        let whole = if answers == 0 { whole } else { stand.breaks() };
+        heard();
+        stand.runs(20, &[]);
+        assert_eq!(stand.hands.done(), [""; 0], "answers {answers}");
+        assert_eq!(stand.mark(cards::SMALL), OnDemandState::Open, "answers {answers}: who writes to it on the page is answered");
+        stand.files(&whole);
+        heard();
+        stand.runs(3, &[]);
+        assert_eq!(stand.hands.done(), [format!("stop {}", cards::SMALL)], "answers {answers}: the file reads");
+        cards::report(&stand, &[], 10.0);
+        stand.runs(8, &[]);
+        assert_eq!(stand.hands.done(), [format!("stop {}", cards::SMALL), format!("start {}", cards::SMALL)]);
+        assert_eq!(cards::placed(&stand, cards::SMALL), json!(0));
+    }
 }
 
 /// A person's «Stop» and «Start» go to the machine whatever the file says, and their marks reach it as soon as it reads.

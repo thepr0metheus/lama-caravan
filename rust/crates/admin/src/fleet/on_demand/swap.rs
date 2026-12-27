@@ -101,16 +101,14 @@ impl OnDemandSwitch<'_> {
         let again = leaving.iter().any(|cell| cell.arriving());
         let waits = |next: &&CellView| !next.elsewhere(card) && demand.of_cell(next).waiting > 0;
         let Some(next) = view.cell(&to).filter(waits).filter(|_| !again) else {
-            swap.lanes.entry(card).or_default().settle();
-            return false;
+            return swap.nobody_leaves(card);
         };
         if next.mover.pair.is_some()
             && (swap.blocks_retry(view, next, self.app.now())
                 || next.mover.fit(&view.rooms, view.group.cards()).refusal().is_some()
                 || !swap.can_clear_pair(view, next, beside))
         {
-            swap.lanes.entry(card).or_default().settle();
-            return false;
+            return swap.nobody_leaves(card);
         }
         if !self.app.outputs.heard(since, demand.at) || leaving.iter().any(|cell| demand.of_cell(cell).running > 0) {
             return false;
@@ -121,8 +119,7 @@ impl OnDemandSwitch<'_> {
             && from.len() > 1
             && SharedCard::occupied(view, demand, swap, (card, lane), beside, self.app.now()).spares(next, from.len())
         {
-            swap.lanes.entry(card).or_default().settle();
-            return false;
+            return swap.nobody_leaves(card);
         }
         if !pair && !swap.has_room(view, card, next, &from, beside) {
             Log::line(&format!(
@@ -130,13 +127,14 @@ impl OnDemandSwitch<'_> {
                 view.group.id,
                 from.join(", ")
             ));
-            swap.lanes.entry(card).or_default().settle();
-            return false;
+            return swap.nobody_leaves(card);
         }
         let on = if pair { next.on_either(view) } else { Some(card) };
-        if !self.may_come(view, swap, (&to, on), self.app.now()) {
-            swap.lanes.entry(card).or_default().settle();
-            return false;
+        match self.may_come(view, swap, (&to, on), self.app.now()) {
+            Some(true) => {}
+            Some(false) => return swap.nobody_leaves(card),
+            // The disk has yet to say: those that leave are held a moment longer.
+            None => return false,
         }
         // One that did not stop before is asked first: while it stays, the others need not go.
         from.sort_by_key(|cell| !swap.unstopped.contains_key(cell));
@@ -280,6 +278,12 @@ impl CellView {
 }
 
 impl GroupSwap {
+    /// Those held to leave card `card` go on with their work.
+    fn nobody_leaves(&mut self, card: u32) -> bool {
+        self.lanes.entry(card).or_default().settle();
+        false
+    }
+
     /// What one more start can take of the card and the machine, by the last report. A report older than the last stop still counts
     /// `back` as running, and so does one made before it and heard after: it names them up (#751). A stop returns RAM to the machine and
     /// VRAM only to the card it ran on, as much as its run held (`CellView::holds`). Starts on the group's other cards, whoever asked

@@ -682,6 +682,55 @@ impl StuckDisk {
     }
 }
 
+/// A folder whose disk does not answer, till it is let go: whoever looks into it stands there. The thread of the test itself stops at once in words instead, for
+/// it would stand there too, with whatever it holds. The places the program looks into a library at come here first (`stands`).
+pub struct SilentFolder(PathBuf);
+
+/// The silent folders of all the tests under way, each with the thread of its test.
+type Silences = Vec<(PathBuf, std::thread::ThreadId)>;
+
+impl SilentFolder {
+    /// How long somebody stands there at the most: a test nobody should wait in ends whichever way the code goes.
+    const LIMIT: Duration = Duration::from_secs(60);
+
+    /// `folder` answers nobody from now on.
+    pub fn of(folder: &Path) -> Self {
+        Self::held().push((folder.to_path_buf(), std::thread::current().id()));
+        Self(folder.to_path_buf())
+    }
+
+    fn held() -> std::sync::MutexGuard<'static, Silences> {
+        static HELD: Mutex<Silences> = Mutex::new(Vec::new());
+        HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Told whenever one answers again.
+    fn answered() -> &'static Condvar {
+        static ANSWERED: Condvar = Condvar::new();
+        &ANSWERED
+    }
+
+    /// Somebody has come to look at `path`.
+    #[track_caller]
+    pub fn stands(path: &Path) {
+        let held = Self::held();
+        let Some((_, test)) = held.iter().find(|(folder, _)| path.starts_with(folder)) else { return };
+        if *test == std::thread::current().id() {
+            drop(held);
+            panic!("the thread of the test looks at {}, whose disk does not answer", path.display());
+        }
+        let silent = |held: &mut Silences| held.iter().any(|(folder, _)| path.starts_with(folder));
+        drop(Self::answered().wait_timeout_while(held, Self::LIMIT, silent));
+    }
+}
+
+impl Drop for SilentFolder {
+    fn drop(&mut self) {
+        Self::held().retain(|(folder, _)| *folder != self.0);
+        Self::answered().notify_all();
+    }
+}
+
 /// One answer of the controller's as a client receives it: a GET of `target` (with these fields) handed to `answer`, which writes into
 /// the exchange; what comes back is its status, its head and its body. A route's handler is called the way the server calls it.
 pub struct OneAnswer;

@@ -4,7 +4,7 @@
 
 use super::beside::MachineStarts;
 use super::failures::Ended;
-use super::hands::Readiness;
+use super::hands::{FilesSay, Readiness};
 use super::switch::{GroupSwap, OnDemandSwitch, SwapPhase};
 use super::view::{CellView, GroupView};
 use crate::fleet::reports::FleetReads;
@@ -51,13 +51,9 @@ impl OnDemandSwitch<'_> {
             swap.lanes.entry(card).or_default().settle();
             return;
         }
-        if tries == 0 || waiting_vram || pair.is_some() {
-            if let Some(block) = self.short_of_ram(view, swap, card, beside) {
-                return self.blocked(view, swap, card, block, now);
-            }
-            if let Err(words) = super::OnDemandGroups::of(self.app).place(&to, card) {
-                return self.failed(view, swap, card, &to, (Ended::Failed, words), now);
-            }
+        let weighed = tries == 0 || waiting_vram || pair.is_some();
+        if !self.may_be_asked(view, swap, (card, &to), weighed.then_some(beside), now) {
+            return;
         }
         let next = view.cell(&to);
         swap.lanes.entry(card).or_default().for_check = next.is_some_and(CellView::for_check);
@@ -83,6 +79,38 @@ impl OnDemandSwitch<'_> {
         }
         swap.lanes.entry(card).or_default().phase =
             SwapPhase::Starting { to, from, since, tries, waiting_vram: false, next_try, asked: true };
+    }
+
+    /// Whether the start of `to` on card `card` may be asked now: weighed against `beside`, where it is weighed, it has room, and its card is written down;
+    /// and what it reads of its files was read a moment ago. The start reads them again under the lock of the groups, and their disk may hang (#793).
+    fn may_be_asked(
+        &self,
+        view: &GroupView,
+        swap: &mut GroupSwap,
+        (card, to): (u32, &str),
+        beside: Option<&MachineStarts>,
+        now: f64,
+    ) -> bool {
+        if let Some(beside) = beside {
+            if let Some(block) = self.short_of_ram(view, swap, card, beside) {
+                self.blocked(view, swap, card, block, now);
+                return false;
+            }
+            if let Err(words) = super::OnDemandGroups::of(self.app).place(to, card) {
+                self.failed(view, swap, card, to, (Ended::Failed, words), now);
+                return false;
+            }
+        }
+        match self.hands.can_start(to, card) {
+            // What they say against the start it says itself.
+            FilesSay::Seen(_) => true,
+            FilesSay::NotYet => false,
+            FilesSay::Silent(why) => {
+                Log::line(&format!("[on-demand] {}: {to} was not started on GPU {card}: {why}", view.group.id));
+                self.end_start(view, swap, card, to, (Ended::Failed, why), now);
+                false
+            }
+        }
     }
 
     /// Whether the start planned on card `card` goes by a word of the machine that is not its word any more: the rule gives the card anew.

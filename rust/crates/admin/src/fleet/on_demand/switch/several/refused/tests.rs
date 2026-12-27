@@ -3,7 +3,7 @@
 
 use super::changed::BOTH;
 use super::*;
-use crate::fleet::on_demand::hands::ScoutHands;
+use crate::fleet::on_demand::hands::{FilesSay, ScoutHands};
 use crate::tests::PinsHeld;
 use rules::OnDemandState;
 
@@ -149,9 +149,71 @@ fn a_start_is_looked_at_on_the_card_it_goes_on() {
         assert_eq!(cards::placed(&stand, NEXT), json!(put));
         stand.goes_on(4, &[WAITS]);
         assert_eq!(stand.hands.done(), [format!("stop {ON}"), format!("stop {LONE}"), format!("start {NEXT}")], "{put:?}");
-        assert_eq!(*stand.hands.0.looked.lock().unwrap(), vec![(NEXT.to_string(), 0); 2]);
+        // Before anybody is held, before the first stop, and before the start itself.
+        assert_eq!(*stand.hands.0.looked.lock().unwrap(), vec![(NEXT.to_string(), 0); 3]);
         assert_eq!(cards::placed(&stand, NEXT), json!(0));
     }
+}
+
+const SILENT: &str = "the disk with the model files does not answer";
+
+/// The machine reports ON and LONE again, and its engines with them: a start is refused where the last report names none.
+fn both_are_heard(stand: &Stand) {
+    stand.holds(&BOTH);
+    PinsHeld::on(&stand.app, "hotel");
+}
+
+/// Issue #793: the disk with the model files hangs. A start was made with the groups in the hand, and the groups of every machine waited for that disk. Now its
+/// own requests alone wait, and after half a minute they hear why. Those on the card serve on.
+#[test]
+fn a_disk_that_hangs_holds_up_nobody_but_the_start() {
+    let stand = laid_out_on_a_card_that_went("refused-ahead-disk", None, json!({}));
+    let marks = || [ON, LONE, NEXT].map(|cell| stand.mark(cell));
+    let disk = stand.app.on_demand.disk.starts.hangs("another start", stand.app.now());
+    for _ in 0..2 {
+        stand.goes_on(14, &[WAITS]);
+        both_are_heard(&stand);
+        assert_eq!((stand.lane().phase, stand.hands.done()), (SwapPhase::Steady, Vec::new()));
+        assert_eq!(marks(), [OnDemandState::Open, OnDemandState::Open, OnDemandState::Held]);
+    }
+    stand.goes_on(3, &[WAITS]);
+    assert_eq!(marks(), [OnDemandState::Open, OnDemandState::Open, OnDemandState::Failed(SILENT.to_string())]);
+    drop(disk);
+    stand.pass(30);
+    both_are_heard(&stand);
+    stand.goes_on(6, &[WAITS]);
+    assert_eq!(stand.hands.done(), [format!("stop {ON}"), format!("stop {LONE}"), format!("start {NEXT}")], "it answers again");
+}
+
+/// It hangs once those on the card were held: nobody of them is stopped, and they serve on as the words come. It hangs once they were stopped: the start is not asked
+/// before it answers.
+#[test]
+fn a_disk_that_hangs_on_the_way_stops_nobody_and_starts_nobody() {
+    let stand = laid_out_on_a_card_that_went("refused-ahead-disk-held", None, json!({}));
+    let files = &stand.app.on_demand.disk.starts;
+    stand.goes_on(1, &[WAITS]);
+    assert_eq!(stand.leavers(), [ON, LONE]);
+    let disk = files.hangs("another start", stand.app.now());
+    stand.goes_on(20, &[WAITS]);
+    assert_eq!((stand.leavers(), stand.hands.done()), (vec![ON.to_string(), LONE.to_string()], Vec::new()));
+    both_are_heard(&stand);
+    stand.goes_on(12, &[WAITS]);
+    assert_eq!((stand.lane().phase, stand.hands.done()), (SwapPhase::Steady, Vec::new()));
+    assert_eq!([ON, LONE].map(|cell| stand.mark(cell)), [OnDemandState::Open, OnDemandState::Open]);
+    drop(disk);
+    stand.pass(30);
+    both_are_heard(&stand);
+    let stopped = [format!("stop {ON}"), format!("stop {LONE}")];
+    while stand.hands.done().len() < stopped.len() {
+        assert!(stand.app.now() < 1_300.0, "{:?}", stand.lane());
+        stand.goes_on(1, &[WAITS]);
+    }
+    let disk = files.hangs("another start", stand.app.now());
+    stand.goes_on(5, &[WAITS]);
+    assert_eq!(stand.hands.done(), stopped, "{:?}", stand.lane());
+    drop(disk);
+    stand.goes_on(1, &[WAITS]);
+    assert_eq!(stand.hands.done()[2..], [format!("start {NEXT}")]);
 }
 
 /// Its draft stands on the card that went, wherever NEXT itself goes: nobody leaves for that.
@@ -223,6 +285,14 @@ fn a_refusal_makes_no_fall_good() {
     }
 }
 
+/// What the files of a start say of it to a running controller, whose disk answers.
+fn files_say(hands: &ScoutHands<'_>, cell: &str, card: u32) -> Result<(), rules::AppError> {
+    match hands.can_start(cell, card) {
+        FilesSay::Seen(said) => said,
+        silent => panic!("{cell} on {card}: {silent:?}"),
+    }
+}
+
 /// The look of a running controller. That ON and LONE hold the card is what the group is about to change, and its own word on a start it does not ask for: neither refuses NEXT. Its model
 /// does.
 #[test]
@@ -232,21 +302,21 @@ fn a_running_controller_looks_for_the_model_and_not_for_the_card() {
     let work =
         |doc: &mut crate::store::base::Document| doc["topology"]["hosts"]["hotel"]["modelCache"]["work"]["inventory"] = json!([]);
     let hands = ScoutHands { app: &stand.app };
-    assert_eq!(hands.can_start(NEXT, 0), Ok(()), "its machine says nothing of its copies");
+    assert_eq!(files_say(&hands, NEXT, 0), Ok(()), "its machine says nothing of its copies");
     stand.app.admin.saving(work);
-    let why = hands.can_start(NEXT, 0).unwrap_err();
+    let why = files_say(&hands, NEXT, 0).unwrap_err();
     assert_eq!((why.status, why.answer()["key"].clone()), (409, json!("engineRestartFile")), "{why}");
     for (cell, card) in [(NEXT, 1), ("c0000dead", 0)] {
-        assert_eq!(hands.can_start(cell, card), Ok(()), "{cell}: its group puts nothing on GPU {card}, and the start says so");
+        assert_eq!(files_say(&hands, cell, card), Ok(()), "{cell}: its group puts nothing on GPU {card}, and the start says so");
     }
     let model = stand.app.models_dir().join("proton/sierra-b.gguf");
     std::fs::create_dir_all(model.parent().unwrap()).unwrap();
     std::fs::write(&model, b"m").unwrap();
-    assert_eq!(hands.can_start(NEXT, 0), Ok(()));
+    assert_eq!(files_say(&hands, NEXT, 0), Ok(()));
     stand.switch(false).unwrap();
     let slot = stand.app.admin.read(|doc| doc["topology"]["serverSlots"][NEXT].clone());
     assert!(OnDemandGroups::of(&stand.app).lets_start(NEXT, &slot).is_err(), "a group switched off lets no start by");
-    assert_eq!(hands.can_start(NEXT, 0), Ok(()), "and is not asked");
+    assert_eq!(files_say(&hands, NEXT, 0), Ok(()), "and is not asked");
 }
 
 /// A pair is looked at as it is laid out on both its cards, by the first of them.
@@ -255,8 +325,8 @@ fn a_running_controller_looks_at_a_pair_on_both_its_cards() {
     let stand = train_queue("refused-ahead-pair-look");
     PinsHeld::on(&stand.app, "hotel");
     let hands = ScoutHands { app: &stand.app };
-    assert_eq!(hands.can_start(NEXT, 0), Ok(()));
+    assert_eq!(files_say(&hands, NEXT, 0), Ok(()));
     stand.app.admin.saving(|doc| doc["topology"]["hosts"]["hotel"]["modelCache"]["work"]["inventory"] = json!([]));
-    assert_eq!(hands.can_start(NEXT, 0).unwrap_err().answer()["key"], "engineRestartFile");
-    assert_eq!(hands.can_start(NEXT, 1), Ok(()), "no start of it goes by its second card");
+    assert_eq!(files_say(&hands, NEXT, 0).unwrap_err().answer()["key"], "engineRestartFile");
+    assert_eq!(files_say(&hands, NEXT, 1), Ok(()), "no start of it goes by its second card");
 }

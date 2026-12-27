@@ -155,6 +155,8 @@ impl ModelHeader {
 
     /// The header's runtime facts where this controller reads it; empty for a file that is not here.
     pub fn of_path(app: &App, path: &Path) -> Value {
+        #[cfg(test)]
+        crate::tests::SilentFolder::stands(path);
         if !path.is_file() {
             return json!({});
         }

@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 impl GroupRules<'_, '_> {
     /// Until the next launch the machine still serves the previous name.
-    fn output_of(&self, host: &str, record: &Value, cell: &str, slot: &Value) -> String {
+    pub(super) fn output_of(&self, host: &str, record: &Value, cell: &str, slot: &Value) -> String {
         let name = MachineOutputs::reported_name(record, cell).map(str::to_owned).unwrap_or_else(|| self.name(cell, slot));
         MachineOutputs::output_id(host, &name)
     }

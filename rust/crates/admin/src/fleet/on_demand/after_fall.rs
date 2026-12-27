@@ -15,6 +15,7 @@ use crate::app::App;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::reports::FleetReads;
 use crate::store::topology::Topology;
+use crate::topology::RouterOutputs;
 use plumbing::log::Log;
 use rules::AppError;
 
@@ -93,7 +94,7 @@ impl OnDemandSwitch<'_> {
         let mut view = view.clone();
         // Its machine says that it fell: by a report of before it runs.
         view.cells.iter_mut().filter(|one| one.cell == cell).for_each(super::view::CellView::fell);
-        swap.keep_to(&view, now);
+        swap.keep_to(&view, now, RouterOutputs::stand(self.app));
         // That the group gave up on it a moment ago is no reason (the coordinator's word).
         swap.failed.remove(cell);
         demand.asks(cell, now);

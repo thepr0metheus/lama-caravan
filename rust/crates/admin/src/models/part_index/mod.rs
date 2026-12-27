@@ -182,6 +182,8 @@ impl PartIndex {
             return Err(AppError::new("placement requires a relative library file")
                 .said("trainRelative", std::iter::empty::<(&str, &str)>()));
         }
+        #[cfg(test)]
+        crate::tests::SilentFolder::stands(root);
         let mut path = root.to_path_buf();
         for component in rel.split('/') {
             path.push(component);

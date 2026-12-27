@@ -1139,6 +1139,17 @@ fn a_whole_answer_that_tells_of_a_failure_is_a_refusal_wherever_it_tells_it() {
             429,
             "It is busy.",
         ),
+        // Of several variants none came (issue #793), and one that did changes nothing where the answer itself tells of its failure.
+        (
+            r#"{"choices": [{"error": {"code": 429, "message": "It is busy."}}, {"error": {"code": 502, "message": "It fell."}}]}"#,
+            429,
+            "It is busy.",
+        ),
+        (
+            r#"{"error": {"code": 402, "message": "It is spent."}, "choices": [{"message": {"content": "spo"}}, {"error": "It fell."}]}"#,
+            402,
+            "It is spent.",
+        ),
     ] {
         let (told_status, body) = ProviderRefusal::within(answer.as_bytes(), KEPT).unwrap_or_else(|| panic!("{answer}"));
         let reason = UpstreamFailure::summary(told_status, &body).0;
@@ -1153,6 +1164,9 @@ fn a_whole_answer_that_tells_of_a_failure_is_a_refusal_wherever_it_tells_it() {
         r#"{"error": {"message": " ", "code": 0}, "choices": []}"#,
         r#"{"error": {"retryable": false, "after": 0.0, "details": [], "more": {}}, "choices": []}"#,
         r#"{"error": false, "choices": []}"#,
+        // Its provider did not give one variant of the two, and the other is the answer (issue #793), whichever of them comes first.
+        r#"{"choices": [{"index": 0, "message": {"content": "spoken"}}, {"index": 1, "error": {"code": 502, "message": "It fell."}}]}"#,
+        r#"{"choices": [{"index": 0, "error": {"code": 502, "message": "It fell."}}, {"index": 1, "message": {"content": "spoken"}}]}"#,
         r#"{"errors": ["words"]}"#,
         r#"["error"]"#,
         r#"{"error": {"message": "cut off"#,

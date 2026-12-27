@@ -1480,7 +1480,7 @@ fn idle_assemblies_start_in_joining_order_when_the_machine_is_quiet() {
     let mut view = GroupView::all(&app).remove(0);
     let now = app.now();
     let mut swap = GroupSwap::default();
-    swap.keep_to(&view, now);
+    swap.keep_to(&view, now, true);
     view.rooms[1].free_mib = Some(20_000.0);
     let switch = OnDemandSwitch::of(&app);
     let demand = Demand::default();
@@ -1504,7 +1504,7 @@ fn idle_assemblies_start_in_joining_order_when_the_machine_is_quiet() {
     assert_eq!(swap.lanes[&1].phase, SwapPhase::Steady, "a start waits for a report newer than the last change");
     view.reported_at = Some(now + 1.0);
     view.rooms[1].free_mib = Some(10_000.0);
-    swap.keep_to(&view, now + 1.0);
+    swap.keep_to(&view, now + 1.0, true);
     switch.plan(&view, &demand, &mut swap, &quiet, now + 1.0);
     assert!(matches!(&swap.lanes[&1].phase, SwapPhase::Starting { to, .. } if to == LLAMA), "the next assembly fits too");
 }
@@ -1787,28 +1787,51 @@ fn train_review_ordinary_name_needs_the_same_pair_proof() {
     peer_proof("x.basalt");
 }
 
-fn peer_proof(model: &str) {
+/// The version of the engine of packs that runs some models on an RTX 5090 and an RTX 3090.
+const PEER: &str = "0.7.3-peer-aaec0942c";
+
+/// A machine of both cards with that engine on it.
+pub(super) fn peer_machine(app: &App, host: &str) {
+    let card =
+        |index: i64, name: &str| json!({"index": index, "uuid": format!("GPU-{index}"), "name": name, "memoryTotalMiB": 32_607});
+    let engine = json!({"state": "installed", "engine": "basalt", "version": PEER, "path": "/fake",
+        "commit": "aaec0942c50a7c5877833cab6fc7a8b99df29564", "peerAmpere": true});
+    let said = json!({"host": {"id": host, "name": host}, "gpus": [card(0, "NVIDIA GeForce RTX 3090"), card(1, "NVIDIA GeForce RTX 5090")],
+        "modelCache": {"keep": 1, "work": {"dir": "/nvme/work", "chosen": true}}, "installedEngines": [engine]});
+    FleetReads::of(app).record(&said, false).unwrap();
+}
+
+/// A model file of that engine's in the library, of architecture `arch`.
+pub(super) fn peer_model(app: &App, model: &str, arch: &str) {
+    std::fs::create_dir_all(app.models_dir()).unwrap();
+    let path = app.models_dir().join(model);
+    let meta = json!({"gguf_kv": {"general.architecture": arch}}).to_string();
+    crate::models::part_index::tests::Sample::with_meta(&path, &[("experts", 2 << 20, 4096)], 4 << 20, meta.as_bytes());
+}
+
+/// An assembly on both cards of `host` with that engine.
+pub(super) fn peer_assembly(app: &App, host: &str, cell: &str, model: &str) {
     use crate::domain::{aliases::Aliases, engine_ids::EngineIds};
     use crate::store::topology::Topology;
-    let (_folder, app) = controller(&format!("peer-proof-{model}"));
-    let version = "0.7.3-peer-aaec0942c";
-    let cell = "c0a1b2c3e";
-    std::fs::create_dir_all(app.models_dir()).unwrap();
-    crate::models::part_index::tests::Sample::with_meta(
-        &app.models_dir().join(model),
-        &[("experts", 2 << 20, 4096)],
-        4 << 20,
-        br#"{"gguf_kv":{"general.architecture":"qwen4exp"}}"#,
-    );
-    assembly(&app, "hotel", cell, json!({"RUNNER":"basalt","MODEL_FILE":model,"trainLayout":{"cards":[1,0],"mode":"peer"}}));
-    app.admin.saving(|doc|{
-        Aliases::ready(doc,&app.runners,&app.alias_ids).unwrap();
-        let source=EngineIds::first_of_engine(doc,&app.runners,"basalt").unwrap().unwrap().number;
-        let id=EngineIds::put(doc,&app.runners,&json!({"name":"peer","engine":"basalt","version":{"kind":"exact","value":version},"copyCommandsFrom":source})).unwrap();
-        let mut topology=Topology::of(doc);
-        topology.find_slot(cell).unwrap()["engineId"]=id["engineId"]["number"].clone();
-        topology.hosts().get_mut("hotel").unwrap()["installedEngines"]=json!([{"state":"installed","engine":"basalt","version":version,"path":"/fake","commit":"aaec0942c50a7c5877833cab6fc7a8b99df29564","peerAmpere":false}]);
+    assembly(app, host, cell, json!({"RUNNER": "basalt", "MODEL_FILE": model, "trainLayout": {"cards": [1, 0], "mode": "peer"}}));
+    app.admin.saving(|doc| {
+        Aliases::ready(doc, &app.runners, &app.alias_ids).unwrap();
+        let source = EngineIds::first_of_engine(doc, &app.runners, "basalt").unwrap().unwrap().number;
+        let said = json!({"name": format!("peer of {cell}"), "engine": "basalt", "version": {"kind": "exact", "value": PEER}, "copyCommandsFrom": source});
+        let id = EngineIds::put(doc, &app.runners, &said).unwrap();
+        Topology::of(doc).find_slot(cell).unwrap()["engineId"] = id["engineId"]["number"].clone();
     });
+}
+
+fn peer_proof(model: &str) {
+    use crate::store::topology::Topology;
+    let (_folder, app) = controller(&format!("peer-proof-{model}"));
+    let cell = "c0a1b2c3e";
+    peer_machine(&app, "hotel");
+    peer_model(&app, model, "qwen4exp");
+    peer_assembly(&app, "hotel", cell, model);
+    app.admin
+        .saving(|doc| Topology::of(doc).hosts().get_mut("hotel").unwrap()["installedEngines"][0]["peerAmpere"] = json!(false));
     let create = || desk(&app).create(&json!({"hostId":"hotel","cards":[0,1],"cellIds":[cell]}));
     assert_eq!(refused(create()).0, 409);
     app.admin
@@ -1818,6 +1841,8 @@ fn peer_proof(model: &str) {
 
 #[path = "copies/tests.rs"]
 mod copies;
+#[path = "pair_files/tests.rs"]
+mod pair_files;
 #[path = "transfer/tests.rs"]
 mod transfers;
 #[path = "verdicts/tests.rs"]

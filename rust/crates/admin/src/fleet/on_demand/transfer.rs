@@ -328,6 +328,7 @@ impl OnDemandGroups<'_> {
     pub fn transfer(&self, body: &Value) -> Result<Value, AppError> {
         let request = TransferRequest::read(body)?;
         let fields = AssemblyFields::read(&self.app.runners)?;
+        self.read_pairs(None);
         let _membership = self.app.on_demand.membership();
         crate::fleet::engine_moves::EngineMoves::of(self.app).reserved(&request.from)?;
         crate::fleet::engine_moves::EngineMoves::of(self.app).reserved(&request.to)?;

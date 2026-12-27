@@ -4898,6 +4898,7 @@ export default {
   "engineRestartBusy": "Se está reiniciando el ensamblaje «{name}». Espere a que termine.",
   "engineRestartChanged": "Cambió el estado de «{name}». Vuelva a abrir la ventana.",
   "engineRestartFile": "No se encontró el archivo {file}.",
+  "modelDiskSilent": "El disco con los archivos de los modelos no responde.",
   "engineRestartMemory": "No hay memoria suficiente para iniciar el modelo.",
   "engineRestartPlace": "su grupo «Bajo demanda» cambió antes de que llegara su turno",
   "engineRestartLost": "La máquina ya no informa de este inicio.",

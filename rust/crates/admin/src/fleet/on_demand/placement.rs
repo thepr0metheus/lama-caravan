@@ -16,7 +16,7 @@ use super::OnDemandGroups;
 use super::admission::GroupRules;
 use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
-use crate::domain::build_fields::BuildFields;
+use crate::domain::build_fields::{BuildFields, Field};
 use crate::domain::on_demand::OnDemandGroup;
 use crate::store::base::Document;
 use rules::Coerce;
@@ -358,8 +358,16 @@ impl GroupRules<'_, '_> {
         let fp4 = model.to_ascii_uppercase().contains("NVFP4");
         // The model name may require an extra check. It never proves the installed build or the GPU order.
         let pack_supported = (pair.is_some() && crate::fleet::ram_plan::CellRamPlan::basalt_weighs(runner.row())).then(|| {
+            let arch = self.app.on_demand.disk.pairs.arch(&config.word(Field::MODEL_FILE));
             self.kept.section("hosts").and_then(|h| h.get(&Coerce::text(slot.get("hostId")))).is_some_and(|host| {
-                crate::fleet::ram_plan::train::Train::pack_pair_supported(self.app, self.kept.doc(), slot, &config, host)
+                crate::fleet::ram_plan::train::Train::pack_pair_supported(
+                    self.app,
+                    self.kept.doc(),
+                    slot,
+                    &config,
+                    host,
+                    arch.as_deref(),
+                )
             })
         });
         let put_card = OnDemandGroups::put_card(slot);

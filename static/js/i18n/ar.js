@@ -4899,6 +4899,7 @@ export default {
   "engineRestartBusy": "تجري إعادة تشغيل «{name}». انتظر حتى تكتمل.",
   "engineRestartChanged": "تغيّرت حالة «{name}». افتح النافذة من جديد.",
   "engineRestartFile": "لم يُعثر على الملف {file}.",
+  "modelDiskSilent": "القرص الذي يحتوي على ملفات النماذج لا يستجيب.",
   "engineRestartMemory": "لا توجد ذاكرة كافية لتشغيل النموذج.",
   "engineRestartPlace": "تغيّرت مجموعتها «عند الطلب» قبل أن يحين دورها",
   "engineRestartLost": "لم يعد الجهاز يبلّغ عن عملية التشغيل هذه.",

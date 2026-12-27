@@ -55,7 +55,7 @@ impl OnDemandGroups<'_> {
             }
             refused
         };
-        let _membership = self.app.on_demand.membership();
+        let membership = self.app.on_demand.membership();
         let available = EngineMoves::of(self.app).reserved(id);
         let (group, switched) = self.app.admin.saving(|doc| {
             // The operator's own stop of it, as the board's is: it was made, whatever becomes of the switch.
@@ -76,7 +76,9 @@ impl OnDemandGroups<'_> {
         })?;
         if switched {
             self.app.on_demand.reset_failures(id, self.app.now_whole());
-            drop(_membership);
+        }
+        drop(membership);
+        if switched {
             super::switch::OnDemandSwitch::of(self.app).publish();
         }
         let how = if holds { format!("{cell} stopped on {host} for it") } else { format!("{cell} held none of its cards") };

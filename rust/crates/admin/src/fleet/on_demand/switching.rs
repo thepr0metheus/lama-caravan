@@ -49,7 +49,7 @@ impl OnDemandGroups<'_> {
         if let Some(cell) = Self::stop_first(body, on)? {
             return self.stop_and_switch_on(&id, &cell);
         }
-        let _membership = self.app.on_demand.membership();
+        let membership = self.app.on_demand.membership();
         let restarts = EngineMoves::of(self.app);
         if on {
             restarts.reserved(&id)?
@@ -73,7 +73,9 @@ impl OnDemandGroups<'_> {
         })?;
         if switched {
             self.app.on_demand.reset_failures(&id, self.app.now_whole());
-            drop(_membership);
+        }
+        drop(membership);
+        if switched {
             super::switch::OnDemandSwitch::of(self.app).publish();
         }
         Log::line(&format!("[on-demand] group {id} switched {}", if on { "on" } else { "off" }));
