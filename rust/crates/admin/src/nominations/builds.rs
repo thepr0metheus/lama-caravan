@@ -159,7 +159,10 @@ impl Book {
         let mut people = book["participants"].clone();
         if let Some(rows) = people.as_object_mut() {
             for p in rows.values_mut() {
-                let build = Self::rows(builds).filter(|b| Self::same_build(p, b)).min_by_key(|b| b["cell"] != p["cell"]);
+                // One file may be in several builds: the one that runs as the participant did goes first, and then the one in its former cell.
+                let build = Self::rows(builds)
+                    .filter(|b| Self::same_build(p, b))
+                    .min_by_key(|b| (b["passes"] != p["passes"] && !Self::same_loop(p, b), b["cell"] != p["cell"]));
                 p["buildGone"] = json!(build.is_none());
                 p["version"] = build.map_or(Value::Null, |b| b["version"].clone());
                 if let Some(b) = build {

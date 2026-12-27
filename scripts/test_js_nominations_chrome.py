@@ -32,7 +32,7 @@ class Fleet:
                    pairs=[dict(plain="p0",repeated="p1",delta=-1,common=3)])
         self.data = dict(ok=True,revision=0,participants=people,models={"p0":1},tasks=tasks,results=results,
                          builds={p["cell"]:dict(p) for p in people.values()},changes=[],
-                         sources={"aa_index":dict(at=100000,numbers={"p0":12})},
+                         sources={"aa_index":dict(at=100000,numbers={"p0":12},order=["p0"])},
                          nominations={"all":dict(id="all",order=0,source="aa_index"),"code":dict(id="code",order=1)},
                          scores={"all":row, "code":row}, answers=dict(lock=None,kept={},texts=0))
         self.data["nominations"]["code"]["last"] = dict(id=1,action="tasks",by=dict(name="Green"),at=100000,added=5,removed=1)
@@ -66,10 +66,12 @@ class Person(PageInChrome):
         self.click(f"[data-do=part][data-value={part}]")
 
     def fit(self):
-        bad = self.chrome.eval("""[...document.querySelectorAll('.nom,.nom *')].filter(e=>{
+        # A press on the number of the tasks reaches 6 px beyond its words, over the gap beside them (`.nm-head [data-do=tasks]`). It is the words that have to have room.
+        bad = self.chrome.eval("""(()=>{const presses=[...document.querySelectorAll('.nm-head [data-do=tasks]')],reach=(px)=>presses.forEach(e=>{e.style.marginRight=e.style.paddingRight=px});
+          reach('0'); const bad=[...document.querySelectorAll('.nom,.nom *')].filter(e=>{
           const r=e.getBoundingClientRect();
           return r.width>0 && (r.left< -1 || r.right>innerWidth+1 || (e.clientWidth && e.scrollWidth>e.clientWidth+2 && !e.matches('input,textarea,select')));
-        }).map(e=>[e.tagName,e.className,e.clientWidth,e.scrollWidth]).slice(0,5)""")
+        }).map(e=>[e.tagName,e.className,e.clientWidth,e.scrollWidth]).slice(0,5); reach(''); return bad})()""")
         assert not bad, bad
         assert not self.chrome.eval(r"/\bnom[A-Z]\w+|\{\w+\}/.test(document.querySelector('main').innerText)")
 
@@ -162,7 +164,7 @@ class Person(PageInChrome):
         data["scores"]["logic"] = dict(total=1,scored=["extra"],fresh=0,scores=[],pairs=[])
         data["tasks"]["extra"] = dict(id="extra",nomination="logic",title="A riddle",text="Who is it?",answer="7",fresh=False,asked=1,solved=1,by=dict(user="Tester"),at=110000)
         data["scores"]["front"] = dict(total=0,scored=[],fresh=0,scores=[],pairs=[])
-        source = dict(loading=True,at=110000,numbers={"p0":52.72},ratings={"p0":1371.9})
+        source = dict(loading=True,at=110000,numbers={"p0":52.72},order=["p0"],ratings={"p0":1371.9})
         data["sources"]["arena_webdev"] = source
         replies = iter([data,None])
         def answer(_):

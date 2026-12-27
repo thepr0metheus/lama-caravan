@@ -1,5 +1,5 @@
 //! The page and the agent see the same scores. Inverse changes stay on disk.
-use super::{Book, Change, Scores, Verdicts};
+use super::{Book, Change, Scores, Verdicts, emoji::Emojis};
 use rules::AppError;
 use serde_json::{Value, json};
 
@@ -35,19 +35,9 @@ impl Book {
             .filter(|c| !agent || c["participant"].as_str().is_none_or(|p| !people[p].is_null()))
             .map(Change::public)
             .collect();
-        let mut nominations = book["nominations"].clone();
-        if let Some(rows) = nominations.as_object_mut() {
-            for (id, n) in rows {
-                if agent {
-                    Self::describe(id, n);
-                }
-                n["last"] =
-                    json!(changes.iter().rev().find(|c| !Change::in_progress(book, &c["id"]) && Change::in_category(c, id)));
-            }
-        }
         let scores = Scores::of(book, &people).page();
         let mut out = json!({"revision":book["revision"],"ok":true});
-        out["nominations"] = nominations;
+        out["nominations"] = Self::nominations(book, &changes, agent);
         out["participants"] = people;
         out["tasks"] = tasks;
         out["results"] = results;
@@ -65,8 +55,25 @@ impl Book {
         out
     }
 
+    /// Each nomination with its emoji and its last change, and for an agent with the words of its name and its meaning.
+    fn nominations(book: &Value, changes: &[Value], agent: bool) -> Value {
+        let mut nominations = book["nominations"].clone();
+        let emojis = Emojis::of(book);
+        if let Some(rows) = nominations.as_object_mut() {
+            for (id, n) in rows {
+                if agent {
+                    Self::describe(id, n);
+                }
+                n[Emojis::FIELD] = json!(emojis.category(id));
+                n["last"] =
+                    json!(changes.iter().rev().find(|c| !Change::in_progress(book, &c["id"]) && Change::in_category(c, id)));
+            }
+        }
+        nominations
+    }
+
     fn describe(id: &str, n: &mut Value) {
-        if let Some((_, _, name, meaning)) = Self::START.iter().find(|row| row.0 == id) {
+        if let Some((.., name, meaning)) = Self::START.iter().find(|row| row.0 == id) {
             if n["name"].is_null() {
                 n["name"] = json!(name);
             }

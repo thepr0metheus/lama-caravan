@@ -73,10 +73,14 @@ impl EngineIcon {
             .said("engineIconUrlAdded", std::iter::empty::<(&str, &str)>())
     }
 
+    /// The one emoji `text` is, in the form that asks for its picture: a keyboard may type the gear without that sign, and it is the same gear. None for words and for two of them.
+    pub fn one(text: &str) -> Option<&'static str> {
+        emojis::get(text.trim()).map(emojis::Emoji::as_str)
+    }
+
     /// A legacy or package emoji. Old packages with another string still load and have no mark.
     pub fn emoji(text: &str) -> Option<Self> {
-        let text = text.trim();
-        emojis::get(text).map(|_| Self::Emoji(text.to_string()))
+        Self::one(text).map(|_| Self::Emoji(text.trim().to_string()))
     }
 
     /// A linked package may name the file included in the scout's look at its pinned tag.

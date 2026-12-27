@@ -1,5 +1,6 @@
 import { MachineBuildTargets } from "./machine-build-targets.js";
 import { MachineBuildsList } from "./machine-builds-list.js";
+import { BUILD_EMOJI } from "./build-emoji.js";
 // #733. Page-local drawer controls. The persistent identity of a row is its assembly number, never its visible position.
 import { CaravanIcon } from "./caravan-icons.js";
 import { RackLegend } from "./ui-parts.js";
@@ -64,6 +65,7 @@ export class MachineBuildsPanel {
       state.query = e.target.value;
       state.apply(panel);
       this.scroll(panel, previous);
+      BUILD_EMOJI.drawn(panel);
     });
     doc.addEventListener("click", e => {
       const button = e.target.closest?.("[data-build-fold]");
@@ -76,6 +78,7 @@ export class MachineBuildsPanel {
       if (buildFold && !state.folded.delete(buildFold)) state.folded.add(buildFold);
       state.apply(panel);
       this.scroll(panel, previous);
+      BUILD_EMOJI.drawn(panel);
     });
     // A group's menu opens in the list, under its heading. At the list's lower edge that is out of sight: the list brings it up whole (#737).
     doc.addEventListener("click", e => {
@@ -158,6 +161,11 @@ export class MachineBuildsPanel {
     this.scroll(panel, previous);
   }
 
+  /** The page or the list was drawn: the rows stand where they stay, the drawer is open as it was and the keyboard is back in it. */
+  static settled(root) {
+    BUILD_EMOJI.drawn(root.querySelector?.(".machine-builds"));
+  }
+
   static update(list, rows, root, head, drawer) {
     const panel = list?.closest?.(".machine-builds");
     if (!panel) return false;
@@ -175,7 +183,10 @@ export class MachineBuildsPanel {
       (el.dataset.buildSearch === row.search && el.className === "ui-legend-item " + row.itemCls));
     // What moves by itself is written into the items that stay: they never become others by it (#737).
     rows.forEach((row, i) => { if (row.live && same(items.get(next[i][0]), row, next[i][1])) row.live.write(items.get(next[i][0])); });
-    if (items.size === rows.length && next.every(([key, sum], i) => list.children[i].dataset.legendKey === key && same(items.get(key), rows[i], sum))) return true;
+    if (items.size === rows.length && next.every(([key, sum], i) => list.children[i].dataset.legendKey === key && same(items.get(key), rows[i], sum))) {
+      this.settled(root);
+      return true;
+    }
     const previous = this.remember(panel);
     const active = root.ownerDocument.activeElement;
     const focused = list.contains(active) && drawer.focused(root, active);
@@ -198,6 +209,7 @@ export class MachineBuildsPanel {
     if (focused && active !== root.ownerDocument.activeElement && !head.map.plan?.dragging) {
       drawer.resume(root, focused);
     }
+    this.settled(root);
     return true;
   }
 }

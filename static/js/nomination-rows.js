@@ -2,8 +2,10 @@ import { t } from "./i18n.js";
 import { CaravanIcon } from "./caravan-icons.js";
 import { escapeHtml as esc } from "./utils.js";
 import { NominationCheck } from "./nomination-check.js";
+import { NominationEmoji } from "./nomination-emoji.js";
 import { NominationJudges } from "./nomination-judges.js";
 import { NominationList } from "./nomination-list.js";
+import { NominationMark } from "./nomination-mark.js";
 import { NominationWords } from "./nomination-words.js";
 
 const filters = { all:"nomEveryone", plain:"nomPlain", repeat:"nomRepeated", pairs:"nomPairs" };
@@ -121,7 +123,7 @@ export class NominationRows {
       : this.hasTasks(r) ? t(r.waits ? "nomWaits" : "nomUntested") : r.external.length ? t("nomExternalRow") : "";
     return `<section class="nm-row" data-t="nom-row" data-t-id="${esc(r.id)}">
       <div class="nm-head">
-      <span><button type="button" data-t="nom-open" data-do="open" data-value="${esc(r.id)}" aria-expanded="${open}">${esc(this.words.title(r))}</button><small>${this.hasTasks(r) ? this.button("tasks",total,r.id) : t("nomNoTasks")}</small></span>
+      <span class="nm-name">${NominationEmoji.html(r,this.words.title(r),this.page.admin)}<span><button type="button" data-t="nom-open" data-do="open" data-value="${esc(r.id)}" aria-expanded="${open}">${esc(this.words.title(r))}</button><small>${this.hasTasks(r) ? this.button("tasks",total,r.id) : t("nomNoTasks")}</small></span></span>
       ${pairs ? this.pairSummary(r) : this.leader(r) + `<small class="nm-end" data-t="nom-passed">${count}</small>`}
       <i class="nm-arrow" aria-hidden="true"></i></div>
       ${open ? this.detail(r) : ""}</section>`;
@@ -199,8 +201,8 @@ export class NominationRows {
     const names = r.untested.map(s => this.data.participants[s.participant]);
     const untested = names.length ? `<p class="nm-muted">${t("nomUntested")} · ${names.map(p => this.check.untested(p,r.id)).join("　")}</p>` : "";
     if (!r.tested.length) return untested || `<p class="nm-muted">${t("nomNoMarks")}</p>`;
-    const versions = new Map();
-    const rows = r.tested.map(s => this.score(r,s,versions)).join("");
+    const versions = new Map(), none = r.tested.some(s => s.place) ? NominationMark.NO_PLACE : "";
+    const rows = r.tested.map(s => this.score(r,s,versions,s.place ? NominationMark.place(s.place) : none)).join("");
     const notes = [...versions.values()].map(({engine,now,old}) =>
       t("nomStaleNote",{engine,now,old:this.joinVersions(old)}));
     return `<div class="nm-score nm-label"><span>${t("nomParticipant")}</span><span>${t("nomSequence")}</span>
@@ -226,10 +228,11 @@ export class NominationRows {
     return ` · <em class="nm-stale" title="${esc(title)}">${t("nomStale")}</em>`;
   }
 
-  score(r,s,versions) {
+  /** `place`: its place among all, as the controller gives it: a filter leaves out rows and counts nothing anew. */
+  score(r,s,versions,place) {
     const w = this.words, p = this.data.participants[s.participant];
     return `<div class="nm-score" data-t="nom-score" data-t-id="${esc(p.id)}">
-      ${w.person(p,w.facts(p))}${this.strip(r,s,true)}
+      ${w.person(p,w.facts(p),place)}${this.strip(r,s,true)}
       <span>${w.symbol(s.state)} <b>${w.result(s)}</b>
       <small>${w.state(s.state)}${s.stale ? this.stale(r,p,versions) : ""}</small></span>
       <span class="nm-end">${w.time(s.seconds)}</span>${this.judges.under(r,p.id)}</div>${this.mark(r,p)}`;

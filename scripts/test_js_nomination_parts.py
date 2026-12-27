@@ -40,9 +40,9 @@ const page = ({ admin = true, mode = "all", last = {}, changes = [], check, judg
   const task = (id, nomination, more = {}) => [id, { id, nomination, title: `Task ${id}`, text: `Text of ${id}`, answer: "7", fresh: false, asked: 0, solved: 0, waiting: 0, by: { user: "Tester" }, at: 100000, ...more }];
   const person = (id, more = {}) => [id, { id, name: id[0].toUpperCase() + id.slice(1), engine: "river", file: `${id}/${id}/Q4`, passes: 0, cell: `c-${id}`, ...more }];
   const mark = (word) => ({ mark: word, seconds: 2 });
-  const data = { revision: 1, sources: { arena_webdev: { at: 100000, numbers: { amber: 53 } } }, builds: {}, models: { amber: 1 }, answers: { lock: "lock", kept, texts: 0 }, check, judging, changes,
-    nominations: Object.fromEntries([["all", { order: 0 }], ["tale", { order: 5, name: "Tales", check: "judges" }], ["count", { order: 1 }], ["logic", { order: 2, hidden: true }], ["code", { order: 3 }],
-      ["front", { order: 4, source: "arena_webdev" }]].map(([id, more]) => [id, { id, ...more, last: last[id] ?? null }])),
+  const data = { revision: 1, sources: { arena_webdev: { at: 100000, numbers: { amber: 53 }, order: ["amber"] } }, builds: {}, models: { amber: 1 }, answers: { lock: "lock", kept, texts: 0 }, check, judging, changes,
+    nominations: Object.fromEntries([["all", { order: 0 }], ["tale", { order: 5, name: "Tales", check: "judges" }], ["count", { order: 1, emoji: "🧮" }], ["logic", { order: 2, hidden: true }], ["code", { order: 3 }],
+      ["front", { order: 4, source: "arena_webdev" }]].map(([id, more]) => [id, { id, emoji: "", ...more, last: last[id] ?? null }])),
     participants: Object.fromEntries([person("amber"), person("looped", { passes: 3 }), person("birch")]),
     tasks: Object.fromEntries([task("n1", "count", { asked: 2, solved: 1 }), task("n2", "count", { asked: 2, solved: 2 }), task("n3", "count", { fresh: true }), task("n0", "count", { removed: true }),
       task("l1", "logic", { asked: 1, solved: 1 }), task("c1", "code", { fresh: true }), task("c2", "code", { fresh: true }), task("w1", "tale", { answer: undefined, rule: "It is whole.", waiting: 3 })]),
@@ -50,7 +50,7 @@ const page = ({ admin = true, mode = "all", last = {}, changes = [], check, judg
   data.scores = scored(data);
   const edits = [];
   const made = Object.assign(Object.create(NominationsPage.prototype), { data, admin, mode, user: "Tester", engines: [], open: "", part: "results", task: "", mark: "", edits,
-    root: { querySelector: () => null }, editor: { open: (...asked) => { edits.push(asked); } }, unidentified: { explains: () => false, html: () => "" },
+    root: { querySelector: () => null }, editor: { open: (...asked) => { edits.push(asked); } }, unidentified: { explains: () => false, html: () => "" }, emoji: { painted() {} },
     answers: { refused: () => "", kept: (person, id) => Boolean(kept[person]?.includes(id)), shut: () => "", open: () => undefined, one: () => "", button: (label, id) => made.rows.button("answers", label, id) },
     reached: [], paint() { this.rows = new NominationRows(this); }, control({ do: action, value }) { return this.rows.list.rows.some((one) => one.id === value) ? { closest: () => null, focus: () => { this.keyboard = [action, value]; } } : null; }, reveal() { this.reached.push(this.open); } });
   made.paint();
@@ -152,12 +152,12 @@ const line = (made) => { const html = both(made, "count").find((one) => one.incl
 
 PINS = [
     ("head", "const made = page();", "[nested(head(made, 'count')), /<button[^>]*nm-head/.test(head(made, 'count')), presses(head(made, 'count')), strip(head(made, 'count'))]",
-     '[false, false, ["open count", "tasks count"], "Arithmetic 2 tasks + 1 new Amber 2 of 2 1 of 2 passed"]',
+     '[false, false, ["emoji count", "open count", "tasks count"], "🧮 Arithmetic 2 tasks + 1 new Amber 2 of 2 1 of 2 passed"]',
      "the head of a row is no button: one in it opens the row, the other its tasks, and no button stands in a button"),
     ("head_names", "", """[...head(page(), 'count').matchAll(/<button[^>]*data-t="([^"]*)"[^>]*>([^<]*)</g)].map((one) => [one[1], one[2]])""",
-     '[["nom-open", "Arithmetic"], ["nom-tasks", "2 tasks + 1 new"]]', "the first is named by the category, the second by the number of its tasks"),
+     '[["nom-emoji", ""], ["nom-open", "Arithmetic"], ["nom-tasks", "2 tasks + 1 new"]]', "the one that opens the row is named by the category, the one after it by the number of its tasks"),
     ("no_tasks", "const made = pressed(page(), 'open front');", "[presses(head(made, 'front')), parts(row(made, 'front')), order(row(made, 'front'), 'There are no local tasks', 'External scores'), presses(row(made, 'front')).slice(-2)]",
-     '[["open front"], [], ["There are no local tasks", "External scores"], ["ask front", "addTask front"]]', "with no tasks there is nothing to choose between: no link and no buttons, the row is as it was"),
+     '[["emoji front", "open front"], [], ["There are no local tasks", "External scores"], ["ask front", "addTask front"]]', "with no tasks there is nothing to choose between: no link and no buttons, the row is as it was"),
     ("opens_results", "", "at(pressed(page(), 'open count'))", '["count", "results", "", ""]', "a press on the row opens «who solved what»"),
     ("opens_tasks", "", "at(pressed(page(), 'open code'))", '["code", "tasks", "", ""]', "where nobody has solved anything the row opens on its tasks"),
     ("closes", "", "at(pressed(page(), 'open count', 'open count'))[0]", '""', "a second press on the row shuts it"),
@@ -180,7 +180,7 @@ PINS = [
      "[made.reached, made.keyboard ?? null, lost.reached, lost.keyboard]", '[[], null, [], ["create", "not-read-yet"]]',
      "a row this view leaves out is not looked for, nor one the page could not read"),
     ("reveals", "const open = (id, part, more = () => {}) => { const made = page(); more(made.data); return pressed(laid(made), `open ${id}`, `part ${part}`); }, either = (made, end) => [end - 1, end + 1].map((low) => brought(made, low));",
-     "[either(open('count', 'tasks'), 60.4 + 39.2), either(open('count', 'results'), 60.4 + 48.2 * 2), either(open('front', 'results', (data) => { data.sources.arena_webdev.numbers.birch = 48; data.models.birch = 2; }), 60.4 + 30.1),"
+     "[either(open('count', 'tasks'), 60.4 + 39.2), either(open('count', 'results'), 60.4 + 48.2 * 2), either(open('front', 'results', (data) => { data.sources.arena_webdev.numbers.birch = 48; data.sources.arena_webdev.order.push('birch'); data.models.birch = 2; }), 60.4 + 30.1),"
      " either(open('front', 'results', (data) => { data.nominations.front.source = null; }), 60.4), brought(open('count', 'tasks'), 300, 40)]",
      "[[80, 120], [80, 120], [80, 120], [80, 120], 80]",
      "the head goes up to the bar of the site where the first task has no room, or the first line of the scores, the first from outside, a row that has none of them; what is seen stays, but for a head under the bar"),

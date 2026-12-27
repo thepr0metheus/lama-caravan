@@ -150,6 +150,23 @@ fn checks_take_a_loop_inside_the_file_for_the_build_whose_line_names_no_count() 
     }
 }
 
+/// Which build answers, the number of passes alone says: the cell its participant has now is nothing to it (#792).
+#[test]
+fn checks_ask_the_same_build_whatever_cell_the_participant_has() {
+    let build = |cell: &str, passes: u64, auto: bool| json!({"cell":cell,"file":"Sky","engine":"toy","passes":passes,"passChoices":[3],"auto":auto});
+    for (passes, former, a, b, asked) in [
+        (0, "a", build("a", 3, true), build("b", 0, true), "b"),
+        (3, "gone", build("a", 0, true), build("b", 3, true), "b"),
+        (3, "a", build("a", 0, true), build("b", 3, true), "b"),
+        // The one that runs so is in no group: the other one is started with that number.
+        (3, "b", build("a", 0, true), build("b", 3, false), "a"),
+    ] {
+        let builds = json!({"a":a,"b":b});
+        let people = Book::people(&json!({"participants":{"p":build(former, passes, false)}}), &builds);
+        assert_eq!(Plan::offer(&people["p"], &builds, &|_, _| true)["cell"], asked, "{passes} passes, tested in {former}");
+    }
+}
+
 /// What the page is told of a check of two models (#784): `p` answered one task in 12 s, nobody timed `q`.
 struct TwoModels {
     _folder: crate::tests::TestFolder,

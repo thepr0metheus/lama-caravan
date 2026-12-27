@@ -778,3 +778,80 @@ fn checks_do_not_take_a_loop_inside_the_file_for_the_same_file_on_another_engine
     assert_eq!(check["offers"][id.as_str().unwrap()]["reason"], "group", "{check}");
     assert_eq!(check["newCount"], 1, "of the build itself");
 }
+
+/// Three builds that were asked five tasks of «code» and have solved all of them, four and one.
+fn town(name: &str) -> Stand {
+    let s = Stand::new(name);
+    let cells = ["c12345671", "c12345672", "c12345673"];
+    let mut slots = json!({});
+    for (cell, model) in cells.iter().zip(["blue", "red", "green"]) {
+        slots[cell] = json!({"config":{"RUNNER":"llama-server","MODEL_FILE":format!("Lake-{model}/default/{model}.gguf")}});
+    }
+    s.app.admin.change(|doc| {
+        doc.insert("topology".into(), json!({"onDemandGroups":{"g":{"hostId":"test","cellIds":cells}},"serverSlots":slots}));
+    });
+    let add: Vec<_> = (1..=5).map(|n| json!({"text":format!("PrivateQuestion {n}?")})).collect();
+    let tasks = s.edit_book("tasks", json!({"nomination":"code","add":add}))["ids"].clone();
+    for (cell, solved) in cells.iter().zip([5, 4, 1]) {
+        let mark = |(at, task)| json!({"task":task,"mark":if at < solved { "yes" } else { "no" }});
+        let results: Vec<_> = tasks.as_array().unwrap().iter().enumerate().map(mark).collect();
+        s.edit_book("results", json!({"participant":s.page()["builds"][cell]["id"],"results":results}));
+    }
+    s
+}
+
+/// The list of builds is told who is the first in what, and nothing of how that was found out. An agent may be a judge tomorrow: it is told no places (#792).
+#[test]
+fn people_read_the_places_and_agents_do_not() {
+    let s = town("nomination-places");
+    let path = "/api/nominations/places";
+    let (status, told) = s.as_admin("GET", path, None);
+    assert_eq!(status, 200, "{told}");
+    let first = json!({"nomination":"code","place":1,"passes":0,"builtIn":false,"solved":5,"asked":5});
+    assert_eq!(told["builds"]["c12345671"][1], first);
+    assert_eq!(told["builds"]["c12345672"][1]["place"], 2);
+    assert!(told["builds"].get("c12345673").is_none(), "the last of three has no place");
+    assert_eq!(s.as_viewer("GET", path, None), (200, told.clone()), "an account that only reads sees them too");
+    for private in ["PrivateQuestion", "\"t1-1\"", "mark", "gguf", "judg"] {
+        assert!(!told.to_string().contains(private), "{private}");
+    }
+    let page = s.page();
+    let rows = page["scores"]["code"]["scores"].as_array().unwrap();
+    assert_eq!(
+        rows.iter().map(|row| row["place"].clone()).collect::<Vec<_>>(),
+        [json!(1), json!(2), Value::Null],
+        "the page says the same"
+    );
+
+    assert_eq!(s.call("GET", path, &[], None).0, 401);
+    let grants = json!([{"action":"nominations.write","target":{}},{"action":"nominations.results","target":{}}]);
+    let (_, token) = s.agent("Ada", grants);
+    assert_eq!(s.as_agent(&token, "GET", path, None).0, 401);
+    assert_ne!(s.as_agent(&token, "GET", "/api/agent/nominations/places", None).0, 200);
+    let (status, page) = s.as_agent(&token, "GET", "/api/agent/nominations", None);
+    assert_eq!(status, 200);
+    assert_eq!(page["scores"]["code"]["scores"][0]["solved"], 5);
+    assert!(!page.to_string().contains("\"place\""), "{}", page["scores"]["code"]);
+    assert!(page["sources"].as_object().unwrap().values().all(|source| source.get("order").is_none()), "{}", page["sources"]);
+}
+
+/// An agent that writes categories gives one its emoji as a person does, and is held to the same rule (#792).
+#[test]
+fn an_agent_with_the_right_gives_a_category_its_emoji() {
+    let s = Stand::new("nominations-emoji");
+    let (_, writer) = s.agent("Writer", json!([{"action":"nominations.write","target":{}}]));
+    let (_, marker) = s.agent("Marker", json!([{"action":"nominations.results","target":{}}]));
+    let save = |token: &str, body: Value| s.as_agent(token, "POST", "/api/agent/nominations/save", Some(body));
+    assert_eq!(save(&marker, json!({"revision":0,"id":"code","emoji":"🚀"})).0, 403);
+    assert_eq!(s.as_viewer("POST", "/api/nominations/save", Some(json!({"revision":0,"id":"code","emoji":"🚀"}))).0, 403);
+    assert_eq!(s.page()["revision"], 0);
+    let (status, made) = save(&writer, json!({"revision":0,"name":"Sewing","emoji":"🪡"}));
+    assert_eq!(status, 200, "{made}");
+    let (status, refused) = save(&writer, json!({"revision":1,"id":"code","emoji":"🪡"}));
+    assert_eq!((status, &refused["key"], &refused["params"]["nomination"]), (400, &json!("nominationEmojiTaken"), &json!("n1")));
+    let (_, page) = s.as_agent(&writer, "GET", "/api/agent/nominations", None);
+    let seen = s.as_viewer("GET", "/api/nominations", None).1;
+    for page in [page, seen] {
+        assert_eq!((&page["nominations"]["n1"]["emoji"], &page["nominations"]["code"]["emoji"]), (&json!("🪡"), &json!("💻")));
+    }
+}

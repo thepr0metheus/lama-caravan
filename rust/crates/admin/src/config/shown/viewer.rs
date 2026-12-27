@@ -61,7 +61,7 @@ impl ViewerSight {
 
     /// The sight of the answer to a read of `path`, by the aliases of `doc`; none for an answer that tells nothing of the kind.
     pub fn of(path: &str, doc: &Document) -> Option<Self> {
-        if path == "/api/nominations" {
+        if ["/api/nominations", "/api/nominations/places"].contains(&path) {
             return Some(Self { nominations: true, ..Self::default() });
         }
         let others = OthersWords::of(path);

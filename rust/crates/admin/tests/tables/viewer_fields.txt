@@ -22,6 +22,9 @@
 #/api/nominations/check
 #/api/nominations/judging
 #/api/nominations/models
+#/api/nominations/nominations
+#/api/nominations/places/builds
+#/api/nominations/places/nominations
 #/api/nominations/scores
 #/api/nominations/sources
 #/api/nominations/unidentified
@@ -84,6 +87,7 @@
 #NominationSource/error
 #NominationSource/loading
 #NominationSource/numbers
+#NominationSource/order
 #NominationSource/ratings
 #NominationSource/source
 #OnDemandGroupSnapshot/cards
@@ -118,6 +122,14 @@
 #answers/lock
 #answers/refused
 #answers/texts
+#builds/asked
+#builds/builtIn
+#builds/mean
+#builds/nomination
+#builds/number
+#builds/passes
+#builds/place
+#builds/solved
 #cells/cellId
 #cells/gone
 #cells/run
@@ -159,6 +171,11 @@
 #left/seconds
 #module/signer
 #module/version
+#nominations/compared
+#nominations/emoji
+#nominations/id
+#nominations/name
+#nominations/own
 #of/deals
 #of/lost
 #of/opened
@@ -187,6 +204,7 @@
 #scores/asked
 #scores/mean
 #scores/participant
+#scores/place
 #scores/scores
 #scores/seconds
 #scores/solved
@@ -223,6 +241,7 @@
 *.numbers
 *.off
 *.on
+*.order
 *.passChoices
 *.path
 *.pin
@@ -461,6 +480,7 @@
 @/api/models/unused
 @/api/monitor/nvidia-smi
 @/api/nominations
+@/api/nominations/places
 @/api/on-demand/groups
 @/api/packages
 @/api/param-groups
@@ -574,6 +594,7 @@ aliases.id
 aliases.name
 aliases.role
 all.best
+all.emoji
 all.id
 all.last
 all.pairs
@@ -592,10 +613,12 @@ auto.lastInstall
 automation.at
 automation.error
 automation.numbers
+automation.order
 automation.source
 available.package
 available.version
 back.best
+back.emoji
 back.id
 back.last
 back.pairs
@@ -610,6 +633,7 @@ balances.total
 boardProviders.accounts
 boardProviders.kind
 boss.best
+boss.emoji
 boss.id
 boss.last
 boss.pairs
@@ -693,6 +717,7 @@ cloudProviderPresets.name
 cloudProviderPresets.oauth
 cloudProviderPresets.type
 code.best
+code.emoji
 code.id
 code.last
 code.meaning
@@ -711,6 +736,7 @@ computeApps.gpuUuid
 computeApps.name
 computeApps.pid
 computer.best
+computer.emoji
 computer.id
 computer.last
 computer.pairs
@@ -729,6 +755,7 @@ correlatedActivity.ok
 correlatedActivity.recentRequests
 correlatedActivity.time
 count.best
+count.emoji
 count.id
 count.last
 count.pairs
@@ -760,6 +787,7 @@ crash.kind
 critpt.at
 critpt.error
 critpt.numbers
+critpt.order
 critpt.source
 daily.date
 data.*
@@ -853,6 +881,7 @@ files.path
 files.readBy
 files.referencedBy
 finish.best
+finish.emoji
 finish.id
 finish.last
 finish.pairs
@@ -880,6 +909,7 @@ from.number
 from.rowId
 from.version
 front.best
+front.emoji
 front.id
 front.last
 front.pairs
@@ -945,6 +975,7 @@ heldBy.name
 help.*
 history.to
 honest.best
+honest.emoji
 honest.id
 honest.last
 honest.pairs
@@ -1062,6 +1093,7 @@ key1.total
 kodus.at
 kodus.error
 kodus.numbers
+kodus.order
 kodus.source
 lanes.holders
 lanes.next
@@ -1201,6 +1233,7 @@ llamaSuspect.lastSeenAt
 local.byModel
 logic.best
 logic.check
+logic.emoji
 logic.id
 logic.last
 logic.pairs
@@ -1279,6 +1312,13 @@ mount.answers
 mount.host
 mount.source
 mount.type
+n0.best
+n0.emoji
+n0.id
+n0.last
+n0.name
+n0.pairs
+n0.scored
 name.en
 net.rxBytesPerSec
 net.txBytesPerSec
@@ -1311,6 +1351,9 @@ nodes.runsRevision
 nodes.scoutCommit
 nodes.scoutVersion
 nodes.servers
+nominations.emoji
+nominations.id
+nominations.name
 notes.*
 notes.maker
 oauth.clientId
@@ -1320,6 +1363,7 @@ oauthConfig.tokenUrl
 omniscience.at
 omniscience.error
 omniscience.numbers
+omniscience.order
 omniscience.source
 onDisk.*
 onDisk.moonshine
@@ -1478,6 +1522,7 @@ refused.reason
 refused.setCard
 request.model
 research.best
+research.emoji
 research.id
 research.last
 research.pairs
@@ -1489,6 +1534,7 @@ restoreCandidate.commit
 restoreCandidate.id
 restoreCandidate.version
 review.best
+review.emoji
 review.id
 review.last
 review.pairs
@@ -1711,6 +1757,7 @@ template.unit
 terminal41.at
 terminal41.error
 terminal41.numbers
+terminal41.order
 terminal41.source
 to.number
 to.rowId

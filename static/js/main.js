@@ -4,6 +4,7 @@ import { LAUNCH_CATALOG } from "./launch-catalog.js";
 import { modelsByPath } from "./form.js";
 import { initDialogLlamas } from "./dialog-llamas.js";
 import { BOARD_VIEW } from "./board-view.js";
+import { BUILD_EMOJI } from "./build-emoji.js";
 import { COLUMN_HEADS } from "./board-heads.js";
 import { CARD_FOLD, FoldPeek } from "./card-fold.js";
 import { CELL_CHAT } from "./cell-chat.js";
@@ -50,7 +51,7 @@ import { RoomScroll } from "./room-scroll.js";
 import { mountScoutAdd } from "./scout-add.js";
 import { machinePageView, openIncidentsModal } from "./topology-nodes.js";
 import { state, topology, ui } from "./state.js";
-import { activeView, applyTopologyUpdate, flushPendingTopologyRender, machinePageNode, patchMachinePage, refreshTopology, renderAll, renderTopology, setActiveView } from "./topology-render.js";
+import { activeView, applyTopologyUpdate, flushPendingTopologyRender, machinePageNode, patchMachinePage, pressHeld, refreshTopology, renderAll, renderTopology, setActiveView } from "./topology-render.js";
 import { openUsageStatsModal, refreshUsageOnReturn } from "./usage-stats.js";
 import { $, api, bindTooltips, markPageState, toast, fillVersionChipFromHealth } from "./utils.js";
 
@@ -208,7 +209,11 @@ document.addEventListener("DOMContentLoaded", async () => {
                                 write: (path, body) => api(path, { method: "POST", body }) });
   // The parts' "⋯" menus (ui-menus.js): open, close by Escape or a click outside, step aside when an item is chosen.
   UI_MENUS.bind();
-  if (BOARD_VIEW.isMachine) MachineDrawer.bind(document, FoldPeek.layerAbove);
+  if (BOARD_VIEW.isMachine) {
+    MachineDrawer.bind(document, FoldPeek.layerAbove);
+    // The emoji of the winners in the drawer of the builds (build-emoji.js, #792). A row somebody presses is not written anew under the hand: the next reading writes it.
+    BUILD_EMOJI.bind(document, { open: () => !!document.querySelector(MachineDrawer.BUILDS), patch: () => { if (!pressHeld()) patchMachinePage(); } });
+  }
   // The parts' strips (ui-strips.js): the mouse wheel turns a strip sideways while it holds more than it shows.
   UI_STRIPS.bind();
   // A cell chosen on a machine's map (machine-head.js): its blocks ringed and its row in the list beside the lanes opened, without a drawing

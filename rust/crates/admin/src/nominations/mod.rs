@@ -10,24 +10,25 @@ use scores::Scores;
 pub(crate) struct Book;
 
 impl Book {
-    const START: [(&str, &str, &str, &str); 12] = [
-        ("all", "aa_index", "Overall intelligence", "Includes the tasks of all other categories."),
-        ("count", "critpt", "Arithmetic", "Calculates accurately."),
-        ("logic", "livebench_reasoning", "Logic", "Draws conclusions from given conditions."),
-        ("code", "livebench_coding", "Code", "Reads a program and predicts its output."),
-        ("front", "arena_webdev", "Frontend", "Builds usable pages and apps."),
-        ("back", "terminal41", "Backend", "Writes and fixes server code."),
-        ("boss", "automation", "Manager", "Plans work and assigns tasks."),
-        ("review", "kodus", "Review", "Finds bugs in existing code."),
-        ("computer", "livebench_browser", "Computer use", "Uses apps and a browser."),
-        ("finish", "livebench_agentic", "Finishes tasks", "Completes multi-step tasks."),
-        ("honest", "omniscience", "Avoids fabrication", "Admits when it does not know."),
-        ("research", "livebench_research", "Research", "Finds information and checks sources."),
+    /// The first categories: the number of each, the site whose numbers it has, its emoji (#792), its name and its meaning.
+    const START: [(&str, &str, &str, &str, &str); 12] = [
+        ("all", "aa_index", "🧠", "Overall intelligence", "Includes the tasks of all other categories."),
+        ("count", "critpt", "🧮", "Arithmetic", "Calculates accurately."),
+        ("logic", "livebench_reasoning", "🧩", "Logic", "Draws conclusions from given conditions."),
+        ("code", "livebench_coding", "💻", "Code", "Reads a program and predicts its output."),
+        ("front", "arena_webdev", "🎨", "Frontend", "Builds usable pages and apps."),
+        ("back", "terminal41", "⚙️", "Backend", "Writes and fixes server code."),
+        ("boss", "automation", "👔", "Manager", "Plans work and assigns tasks."),
+        ("review", "kodus", "🐞", "Review", "Finds bugs in existing code."),
+        ("computer", "livebench_browser", "👆", "Computer use", "Uses apps and a browser."),
+        ("finish", "livebench_agentic", "🏁", "Finishes tasks", "Completes multi-step tasks."),
+        ("honest", "omniscience", "😇", "Avoids fabrication", "Admits when it does not know."),
+        ("research", "livebench_research", "📚", "Research", "Finds information and checks sources."),
     ];
 
     fn initial() -> Value {
         let mut book = json!({"revision":0,"nominations":{},"tasks":{},"participants":{},"results":{},"changes":[]});
-        for (order, (id, source, _, _)) in Self::START.into_iter().enumerate() {
+        for (order, (id, source, ..)) in Self::START.into_iter().enumerate() {
             book["nominations"][id] = json!({"id":id,"source":source,"order":order});
         }
         book
@@ -93,9 +94,11 @@ impl Book {
 mod answers;
 mod builds;
 mod change;
+mod emoji;
 mod history;
 mod judged;
 mod judging;
+mod places;
 mod spoiled;
 #[cfg(not(feature = "half_two"))]
 #[cfg(test)]
@@ -106,6 +109,7 @@ pub(crate) use answers::{AnswerFile, Answers, Refusal};
 pub(crate) use builds::Builds;
 pub(crate) use change::Change;
 pub(crate) use judging::{Desk, JudgeFile, Judging, Order};
+pub(crate) use places::Places;
 pub(crate) use spoiled::Spoiled;
 pub(crate) mod checks;
 mod page;

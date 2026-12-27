@@ -82,6 +82,7 @@ impl Planted {
         crate::nominations::Book::edit(&door.app.nominations, |book| {
             let by = json!({"user":"admin"});
             book["nominations"]["code"]["meaning"] = json!("Find sk-zq7-purpose in the sample.");
+            book["nominations"]["n0"] = json!({"id":"n0","order":12,"name":"Sewing with sk-zq7-category","emoji":"🪡"});
             book["tasks"]["t1-1"] = json!({"id":"t1-1","nomination":"code","by":by,"at":now,
                 "title":"Check sk-zq7-title","text":"Read sk-zq7-question","answer":"Use sk-zq7-reference"});
             book["participants"]["test-run"] = json!({"id":"test-run","name":"Blue sk-zq7-nickname",

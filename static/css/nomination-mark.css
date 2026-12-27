@@ -1,0 +1,9 @@
+/* How a category of /benchmarks is told by a mark (nomination-mark.js, #792). That page and the list of a machine's builds draw it alike. */
+.nm-mark { flex: none; font: normal 14.5px/18px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+/* A place by the numbers of somebody else's site is as grey as the bars of those numbers are. */
+.nm-mark.is-site { filter: grayscale(1) brightness(1.12); }
+/* A place in it: a digit on gold, silver or bronze. */
+.nm-place { flex: none; display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 5px; background: var(--metal); color: #17130a; font: 750 10.5px/1 var(--ui-font); font-variant-numeric: tabular-nums; }
+.nm-place-1 { --metal: #e6b84a; }
+.nm-place-2 { --metal: #b9c6cd; }
+.nm-place-3 { --metal: #cf9263; }

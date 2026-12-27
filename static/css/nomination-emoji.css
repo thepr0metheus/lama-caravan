@@ -1,0 +1,36 @@
+/* The emoji before the name of a category on /benchmarks, and the choice a press on it opens (nomination-emoji.js, #792). */
+.nm-name { display: flex; align-items: center; gap: 9px; }
+.nm-name > span:last-child { flex: 1; min-width: 0; }
+.nm-emoji { flex: none; display: grid; place-items: center; width: 32px; height: 32px; }
+.nm-emoji .nm-mark { font-size: 20px; line-height: 24px; }
+/* It lies over the button that opens the row, which lies over the whole head. */
+.nom .nm-head button.nm-emoji { position: relative; z-index: 1; border: 1px solid transparent; }
+.nom .nm-head button.nm-emoji:is(:hover, [aria-expanded="true"]) { border-color: var(--ui-act); background: color-mix(in srgb, var(--ui-act) 14%, transparent); }
+.nm-emoji-none { display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px dashed var(--ui-line-strong); border-radius: 50%; color: var(--ui-muted); font: 500 14px/1 var(--ui-font); }
+
+/* The places of the first three in «Who solved what»: a digit hangs before the name. The names stand at one edge with every line of theirs and what is under them. */
+.nm-person:has(> .nm-place) { padding-inline-start: 29px; }
+.nm-person > .nm-place { margin-inline: -29px 8px; vertical-align: 1px; }
+.nm-person > .nm-place.is-none { visibility: hidden; }
+
+.nm-emoji-choice { position: absolute; inset: auto; box-sizing: border-box; width: 318px; margin: 0; padding: 11px 12px 12px; overflow: visible; overflow-wrap: anywhere;
+  border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r3); background: var(--ui-raised); box-shadow: var(--ui-shadow-pop); color: var(--ui-text); font: 400 var(--ui-fs-body)/1.4 var(--ui-font); text-align: start; }
+.nm-emoji-choice > b { display: block; margin-bottom: 7px; font: 650 var(--ui-fs-row)/1.3 var(--ui-font); }
+.nm-emoji-choice button { box-sizing: border-box; min-height: 0; border: 1px solid transparent; border-radius: var(--ui-r2); background: none; color: inherit; cursor: pointer; }
+.nm-emoji-choice :focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.nm-emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+.nm-emoji-grid button { display: grid; place-items: center; height: 34px; padding: 0; }
+.nm-emoji-grid .nm-mark { font-size: 19px; line-height: 22px; }
+.nm-emoji-grid button:hover { background: color-mix(in srgb, var(--ui-act) 18%, transparent); }
+.nm-emoji-grid button[aria-pressed="true"] { border-color: var(--ui-act); background: color-mix(in srgb, var(--ui-act) 22%, transparent); }
+/* Another category has it. */
+.nm-emoji-grid button[aria-disabled="true"] { background: none; cursor: not-allowed; }
+.nm-emoji-grid button[aria-disabled="true"] .nm-mark { opacity: .28; }
+.nm-emoji-own { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 9px; }
+.nm-emoji-own label { display: flex; align-items: center; gap: 8px; color: var(--ui-muted); font: 400 12px/1.4 var(--ui-font); }
+.nm-emoji-own input { box-sizing: border-box; width: 52px; height: 32px; min-height: 0; padding: 0; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-text); font: 400 17px/1 var(--ui-font); text-align: center; }
+.nm-emoji-own button { height: 34px; padding: 0 11px; border-color: var(--ui-line-strong); font: 600 12px/1 var(--ui-font); }
+.nm-emoji-own button:hover { border-color: var(--ui-act); }
+.nm-emoji-own button:disabled { opacity: .45; cursor: default; }
+.nm-emoji-choice p { margin: 8px 0 0; color: var(--ui-bad); }
+.nm-emoji-choice p:empty { margin: 0; }

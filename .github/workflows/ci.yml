@@ -328,6 +328,8 @@ jobs:
           python3 scripts/test_js_builds_drawer.py
           python3 scripts/test_js_builds_drawer_chrome.py
           python3 scripts/test_js_builds_rows.py
+          # The emoji of the winners in the drawer of builds, how many have room, and the window with the places (#792).
+          python3 scripts/test_js_build_emoji.py
           python3 scripts/test_js_run_strip.py
           python3 scripts/test_js_builds_usage.py
           python3 scripts/test_js_ram_lane_limits.py
@@ -565,6 +567,8 @@ jobs:
           python3 scripts/test_js_nominations.py
           # The two parts of an opened nomination, and what a press opens (#784).
           python3 scripts/test_js_nomination_parts.py
+          # The emoji before the name of a nomination and the choice a press on it opens (#792).
+          python3 scripts/test_js_nomination_emoji.py
           # The bar of a check of the models, and what its window has chosen by the button that opened it (#784).
           python3 scripts/test_js_nomination_check.py
           # The blind judges of a nomination: what the page says of them and what it offers to press (#779).

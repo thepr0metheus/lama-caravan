@@ -1,5 +1,5 @@
 //! One successful request has one revision. Only validated fields enter the book.
-use super::{Book, Builds};
+use super::{Book, Builds, emoji::Emojis};
 use crate::domain::author::Author;
 use rules::{AppError, EngineFolder};
 use serde_json::{Value, json};
@@ -105,7 +105,7 @@ impl<'a> Change<'a> {
     }
 
     fn save(&mut self, b: &Value) -> Result<(), AppError> {
-        Self::fields(b, &["revision", "id", "name", "meaning", "hidden", "threshold", "order", "check"])?;
+        Self::fields(b, &["revision", "id", "name", "meaning", "hidden", "threshold", "order", "check", Emojis::FIELD])?;
         let new = b.get("id").is_none();
         let id = if new { format!("n{}", self.revision) } else { Self::word(b, "id", 120)?.to_owned() };
         let mut row = self.book["nominations"][&id].clone();
@@ -139,6 +139,9 @@ impl<'a> Change<'a> {
                 }
                 row[k] = v.clone();
             }
+        }
+        if let Some(said) = b.get(Emojis::FIELD) {
+            row[Emojis::FIELD] = json!(Emojis::of(self.book).given(&id, said)?);
         }
         self.category(&id);
         self.put("nominations", &id, row)
@@ -302,7 +305,7 @@ impl<'a> Change<'a> {
     }
 
     /// The version participant `p` answered on, and its build from now on. The page names the version of that build and compares the marks with it, so one that
-    /// answered a check on another version takes its place.
+    /// answered a check on another version takes its place. It is the page's as long as no other one runs as the participant did (`Book::people`, #792).
     fn answered_by(&self, b: &Value, p: &Value, checked: bool) -> Result<(Value, Value), AppError> {
         if checked {
             // One participant may have several matching builds. Only the one in the queue answered.

@@ -34,7 +34,7 @@ from _js_pins import emit  # noqa: E402
 
 TOKENS = ROOT / "static" / "css" / "ui.css"
 #: The stylesheets moved onto the parts: their rules take colours, font sizes and radii from the tokens only.
-UI_CSS = ["static/css/ui.css", "static/css/machine.css", "static/css/run-strip.css", "static/css/launch-settings.css", "static/css/params.css", "static/css/launch-safety.css", "static/css/launch-path.css", "static/css/path-line.css", "static/css/stage-parts.css", "static/css/launch-engine.css", "static/css/launch-quant.css", "static/css/settings-step.css", "static/css/model-import.css", "static/css/model-rename.css", "static/css/quants.css", "static/css/tokens.css", "static/css/engines.css", "static/css/system-page.css"]
+UI_CSS = ["static/css/ui.css", "static/css/machine.css", "static/css/run-strip.css", "static/css/build-emoji.css", "static/css/launch-settings.css", "static/css/params.css", "static/css/launch-safety.css", "static/css/launch-path.css", "static/css/path-line.css", "static/css/stage-parts.css", "static/css/launch-engine.css", "static/css/launch-quant.css", "static/css/settings-step.css", "static/css/model-import.css", "static/css/model-rename.css", "static/css/quants.css", "static/css/tokens.css", "static/css/engines.css", "static/css/system-page.css"]
 PARTS = ROOT / "static" / "js" / "ui-parts.js"
 
 COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(")

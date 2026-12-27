@@ -241,8 +241,12 @@ editor `scripts/check_cell_form_text.py` finds it.
   The latter reads its own words and reloads on selection. The code and the user name have their own spans,
   so writing them cannot erase their icons. A row of the list is the language's picture and its name (#700): the picture comes from
   `LANGS` (`HF_LANGS` on /hf, held equal by `check_tour_i18n.py`) and is hidden from a screen reader, which hears the name once.
-  These six emoji are the owner's one exception to the SVG drawings below, for this list alone: the header's button, the
+  These six emoji are the owner's first exception to the SVG drawings below, for this list alone: the header's button, the
   tour's language buttons and the sign-in page have none, and `test_interface_icons.py` lets through these six rows and no other.
+  The second is of 2026-12-27 (#792): each nomination of /benchmarks has an emoji, and in the list of a machine's builds it stands at the
+  model that is first there. Emoji stand in two tables of the sources, and the same test lets through nothing beside them: the ready ones
+  of the choice (`NominationEmoji.READY`) and those of the first twelve nominations (`Book::START` of the controller). All the others
+  come with the data.
 - `caravan-icons.js` holds the Caravan SVG paths by meaning (#693). Use `CaravanIcon.html(name)` for
   controls built by JS. Keep PATHS valid JSON for `scripts/gen_header.py` and rerun that script when a header
   drawing changes. The first paint includes only the drawings each page needs. Engine marks and user text stay separate.
@@ -620,6 +624,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
 - `MachineBuildsPanel` shows one detailed list (#738). `MachineBuildsRow` separates the name, quantization,
   author and status. The pick button’s accessible name and tooltip include the full status and number. Running rows show a green dot
   and memory. Lookalikes carry their numbers. A measured figure, a lower bound (≥) and an estimate (≈) mean different things.
+  At the right end under the memory stand the emoji of the nominations the build is first in (`BuildEmoji`, build-emoji.js, #792).
   A build that takes all the memory its card has free (`fit.how` "free": Basalt, a Strata pack) says the most its runs held, the cards and
   the RAM together (`BuildUsage`, build-usage.js, out of the row's `peak`), chosen or not; with no measurement it says no figure (#653). The
   free room of its card is the forecast of a start this minute, and its places are the dashes on the lanes and the step «4 · Place». The hover of the
@@ -4720,6 +4725,34 @@ goes from the left in every language, as the page is laid out (the owner, 2026-1
 works or when it last did, after its author (`MachineBuildsRow.clock`); one that starts, stops, fell or is not heard says nothing. Tests:
 scripts/test_js_run_strip.py, test_js_builds_rows.py and, in a real Chrome, test_js_run_strip_chrome.py.
 
+## build-emoji.js / build-emoji-tip.js
+
+What a build is best at, in the drawer of assemblies (#792): the emoji of every nomination of /benchmarks its model is first in, at the right of the row under its size. A build
+that is second or third somewhere and first nowhere has none.
+
+`BuildEmoji` (one a page, `BUILD_EMOJI`, bound by `main.js` on the machine's page) keeps the last answer of `GET /api/nominations/places`. Who is first the controller alone counts.
+The page asks when the drawer is opened, and while it is open once a minute at the most. After a failed request the emoji stay as they were, and the page says nothing of it:
+they tell of tests made some day. The row takes its emoji from `html` and the words for whoever hears it from `said`: «1st place: Code. 2nd place: Logic».
+
+**How many have room.** The emoji are drawn over the row, so its height is the same with them and without. `fit` measures the words of the row and leaves as many emoji as stand
+beside them; the others are a number, «+2». One stays always. A row is measured once (`data-fit`), and again when the drawer has another width (`ResizeObserver`) or the time
+in the row changes its words (`BuildEmoji.anew`). All the rows are read together and written after that, so the page is laid out once.
+
+**The window with the places** (`BuildEmojiTip`) says all the places 1–3 of the build: the nomination, the result, how many were compared. The row of the emoji under the mouse is
+lit. Where the build took all its places with loop, the mark stands at its name, else at the rows it took with loop.
+
+| What | When |
+|---|---|
+| Opens it | The mouse on the emoji, the keyboard on the row (`:focus-visible`), a finger on the emoji. That touch does not choose the build |
+| Shuts it | The mouse or the keyboard elsewhere, a touch beside it, a scroll, the row carried or gone, the build first in nothing any more, Escape. The first Escape is of the window, the next of the drawer |
+
+The page draws the list anew every few seconds, so the window is a popover beside the list and not a part of it. After each drawing `drawn` finds the row again, writes
+what has changed and puts the window in its place. `MachineBuildsPanel.settled` calls it when the whole page was drawn, once the drawer is open again: a
+moment before that the row is there and the drawer is not. Chrome sends `focusout` as it takes the row with the keyboard off the page, before the new row has it. Where the keyboard is
+now `BuildEmojiTip` looks therefore after the drawing and not in the event. Over the emoji the hint of the row is silent (`title=""`).
+
+Tests: scripts/test_js_build_emoji.py, test_js_builds_rows.py and, in a real Chrome, test_js_build_emoji_chrome.py.
+
 ## on-demand-list.js
 
 The switch in the group's heading turns it on and off. The word next to it says where it stands. A refused press leaves the switch there and puts
@@ -6506,7 +6539,26 @@ scrolls by whole points, so `place` remembers where the line is to stand: withou
 page: what has gone from there, as the strip of a check does, is left blank until the page is scrolled. A press takes nothing from the blank and adds nothing to it, or the
 pressed line would go from under the hand; while it is there the first row on the screen stands too, with nothing open.
 
-`nomination-list.js` filters the ranked participants and keeps one external score per model.
+**The emoji of a nomination (#792).** `nomination-emoji.js` draws the emoji before the name of a row, the overall one too, and the choice a press on it opens. It is a
+button over the head of the row, as the number of the tasks is, so a press on it opens no row. A nomination without an emoji has a «+» there. A viewer has
+no button, and nothing where there is no emoji.
+
+| What is in the choice | What it does |
+|---|---|
+| The ready ones (`READY`), eight in a row | A press gives that one. One that another nomination has is pale, and its hint and a press on it say whose it is: «Taken: Code» |
+| The field «Your own» | Takes what a keyboard types, by Enter or as the field is left. What one emoji is and whose it is the controller alone decides, and its refusal is said in the choice |
+| «Remove» | Leaves the nomination without one |
+
+The choice is a popover of the page and not a part of the row: the page may draw itself while somebody chooses, and `painted` then takes the new button and says anew who has
+what. It opens under its button, or over it where it has no room below, and stays on that side. The arrows go over the ready ones, Tab leads to the field, Escape shuts the
+choice and gives the keyboard back to the button. Each choice is saved by itself (`NominationEdit`), so there is nothing to apply.
+
+`nomination-mark.js` (`NominationMark`) draws an emoji and a place in one way for this page and for the builds of a machine: an emoji by our tasks is in its colours, one by the
+numbers of a site is grey, and a place is a digit on gold, silver or bronze. In «Results by participant» the digits 1–3 stand before the names, as
+`place` of the score says (`Places` of the controller, [backend-admin.md](backend-admin.md)). It is the place among all: under «Regular» and «With loop» the first one shown
+may be the third. The names of the others begin where theirs do. The numbers of an outside site stand without digits.
+
+`nomination-list.js` filters the ranked participants and keeps one external score per model: the controller says which and in what order (`order` of a source), and the page counts no place.
 `nomination-rows.js` shows solved tasks out of those asked. The threshold and strip cover all scored tasks.
 Where judges check, the judges' mean stands in the place of that fraction, under the name of the best one and in the column «Solved»: «8.7 points», with both numbers in its
 hint (`NominationWords.result`, #779). The rows are in the order of the controller: by the solved, by the mean as it is read, by the time. «And N more» counts those that are
@@ -6530,8 +6582,8 @@ the page and waits for the user to retry. `nomination-people.js` manages launch 
 A task says «too easy» where everybody who was asked has solved it, and they are five at least and half of the participants at least, the hidden ones aside
 (`NominationList.isEasy`, #784). What the strong models alone were asked tells nothing yet. `nomination-brief.js` offers to replace those very tasks, and nothing where there are none.
 
-Tests live in `scripts/test_js_nominations.py`, `scripts/test_js_nomination_parts.py`, `scripts/test_js_nomination_means.py`, `scripts/test_js_nomination_check.py`, `scripts/test_js_nomination_unidentified.py`,
-and in a browser in `scripts/test_js_nominations_chrome.py`, `scripts/test_js_nomination_parts_chrome.py`, `scripts/test_js_nomination_check_chrome.py` and
+Tests live in `scripts/test_js_nominations.py`, `scripts/test_js_nomination_emoji.py`, `scripts/test_js_nomination_parts.py`, `scripts/test_js_nomination_means.py`, `scripts/test_js_nomination_check.py`, `scripts/test_js_nomination_unidentified.py`,
+and in a browser in `scripts/test_js_nominations_chrome.py`, `scripts/test_js_nomination_emoji_chrome.py`, `scripts/test_js_nomination_parts_chrome.py`, `scripts/test_js_nomination_check_chrome.py` and
 `scripts/test_js_nomination_unidentified_chrome.py`.
 
 **A check of the models (#778, #784).** `nomination-check.js` has the bar of the check, the buttons that start one and the window they open. Whom a check may ask and how

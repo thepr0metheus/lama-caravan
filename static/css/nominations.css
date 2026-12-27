@@ -38,7 +38,7 @@ main.nom { max-width: 1120px; margin: 18px auto; padding: 0 20px 28px; container
 .nom .nm-head [data-do=tasks] { position: relative; margin: -2px -6px -4px; padding: 2px 6px 4px; outline-offset: -2px; font-weight: 400; color: var(--ui-act-strong); text-decoration: underline; text-underline-offset: 3px; }
 .nm-head [title] { position: relative; }
 .nm-arrow { display: block; width: 8px; height: 8px; border: solid var(--ui-muted); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); justify-self: center; }
-:is([aria-expanded="true"],.nm-head:has([aria-expanded="true"])) > .nm-arrow { transform: translateY(2px) rotate(225deg); }
+:is([aria-expanded="true"],.nm-head:has([data-do=open][aria-expanded="true"])) > .nm-arrow { transform: translateY(2px) rotate(225deg); }
 .nm-lead { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 10px; }
 .nm-person, .nom .nm-person small, .nom .nm-deltas small, .nom .nm-more, .nom h3 small { display: inline; }
 .nm-person > :not(:first-child) { margin-left: 6px; }
@@ -91,11 +91,13 @@ main.nom { max-width: 1120px; margin: 18px auto; padding: 0 20px 28px; container
 .nom button.nm-small { padding: 2px 9px; font-size: 12.5px; }
 .nm-answer { white-space: pre-wrap; max-height: min(55vh,420px); overflow: auto; margin: 6px 0; padding: 9px 12px; border-radius: 8px; background: var(--ui-well); }
 @container (max-width: 720px) {
-  .nom .nm-head { grid-template-columns: 24% minmax(0,1fr) 18% 12px; column-gap: 10px; }
+  /* 41px: the emoji before the name and its gap (nomination-emoji.css). */
+  .nom .nm-head { grid-template-columns: calc(24% + 41px) minmax(0,1fr) 18% 12px; column-gap: 10px; }
   .nm-score { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 102px 48px; column-gap: 9px; }
 }
 @container (max-width: 560px) {
-  .nom .nm-head { grid-template-columns: 1fr minmax(0,38%) 12px; padding: 12px 0; }
+  /* 176px, as in a wide window: the emoji and the longest word of a name. */
+  .nom .nm-head { grid-template-columns: minmax(176px,1fr) minmax(0,38%) 12px; padding: 12px 0; }
   .nm-lead, .nm-deltas, .nm-head > span:nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
   .nm-score { grid-template-columns: 1fr auto; padding: 10px 0; }
   .nm-score > .nm-person, .nm-score > .nm-strip { grid-column: 1 / -1; }

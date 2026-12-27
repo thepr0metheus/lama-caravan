@@ -1,4 +1,5 @@
 // #733. One display signature and one search index for the builds drawer.
+import { BUILD_EMOJI, BuildEmoji } from "./build-emoji.js";
 import { CheckRun } from "./check-run.js";
 import { Dating } from "./i18n-data.js";
 import { t } from "./i18n.js";
@@ -99,16 +100,17 @@ export class MachineBuildsRow {
     row.processNote = [saved, run.error].filter(Boolean).join(" · ");
   }
 
-  /** The words of a row that are in no element of its own: its accessible name and its hint. `time` — what stands after its author. */
+  /** The words of a row that are in no element of its own: its accessible name and its hint. `time` — what stands after its author. The places it has
+   *  on /benchmarks are in the name alone (#792): whoever sees the row has a window of their own over its emoji (build-emoji-tip.js). */
   static words(row) {
     const { name, full, quant, author, extra, stop } = row.build;
-    const label = [full, full.includes(name) ? "" : name, full.includes(quant) ? "" : quant, row.tId, row.status,
-      author, extra, row.figure, stop, row.call?.words, row.processNote].filter(Boolean).join(" · ");
-    return { label, title: [label, row.title].filter(Boolean).join("\n"), time: extra };
+    const said = (places) => [full, full.includes(name) ? "" : name, full.includes(quant) ? "" : quant, row.tId, row.status,
+      author, extra, row.figure, places, stop, row.call?.words, row.processNote].filter(Boolean).join(" · ");
+    return { label: said(BUILD_EMOJI.said(row.tId)), title: [said(""), row.title].filter(Boolean).join("\n"), time: extra };
   }
 
-  /** At the right of a row stands its size and nothing else (#737): the dot of its mark shows its state, and its hint and its accessible name
-   *  say it in words. */
+  /** At the right of a row stands its size, and under it the emoji of the categories it is first in (#792). It says its state nowhere there (#737): the
+   *  dot of its mark shows it, and its hint and its accessible name say it in words. */
   static html(row, { label, title, time } = this.words(row)) {
     const { name, quant, author, extra, number, grows } = row.build;
     const badge = quant ? `<bdi class="build-quant">${escapeHtml(quant)}</bdi>` : "";
@@ -126,14 +128,17 @@ export class MachineBuildsRow {
       + `<span class="build-icon">${RackLegend.mark(row)}<i></i></span>`
       + `<span class="build-text"><span class="build-first"><bdi class="build-name">${escapeHtml(name)}</bdi>${badge}${copy}</span>`
       + `<span class="build-meta"${attrs}>${meta}</span></span>`
-      + `<span class="build-data"><span class="ui-legend-figure">${escapeHtml(row.figure)}</span></span></button>`
+      + `<span class="build-data"><span class="ui-legend-figure">${escapeHtml(row.figure)}</span></span>${BUILD_EMOJI.html(row.tId)}</button>`
       + detail + (row.under || "") + (row.call && !row.callInName ? RackLegend.call(row) : "") + "</div>";
   }
 
   /** Writes the time that grew into the row drawn as `el`, and the words that say it. */
   static write(el, row) {
     const { label, title, time } = this.words(row), pick = el.querySelector(".build-pick"), grown = el.querySelector(".build-when time");
-    if (grown.textContent !== time) grown.textContent = time;
+    if (grown.textContent !== time) {
+      grown.textContent = time;
+      BuildEmoji.anew(el);
+    }
     if (pick.getAttribute("aria-label") !== label) pick.setAttribute("aria-label", label);
     if (pick.title !== title) pick.title = title;
   }

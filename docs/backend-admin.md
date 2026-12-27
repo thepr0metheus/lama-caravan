@@ -1395,6 +1395,21 @@ Key functions: `hf_get_benchmarks`, `hf_get_aa_scores`, `hf_get_reference_models
 inverse edits. A request that carries a model's answer is refused. A write based on an outdated revision returns 409.
 See [agent access](agent-access.md) for rights, operations and limits.
 
+**The emoji of a nomination (#792).** Each nomination has one emoji or none, and no two have the same: it stands before the name on the page, and in the list
+of a machine's builds beside the model that is first there. `nominations/emoji.rs` holds the rule, for the page and for an agent alike.
+
+| What the book says | What the nomination has |
+|---|---|
+| No word `emoji` | The emoji of `Book::START`, for the first twelve. The book is not rewritten for it when the controller starts |
+| `"emoji": "🚀"` | That one |
+| `"emoji": ""` | None: somebody took it away, and an update of the caravan gives nothing back |
+
+`save` takes one emoji in any spelling a keyboard has and writes the full one: `⚙` and `⚙️` are the same gear (`EngineIcon::one`, the rule of the marks of the engine IDs).
+Words, two emoji and what is no text are refused with 400 (`nominationEmoji`), and so is the emoji of another nomination (`nominationEmojiTaken` with its ID in `nomination`).
+A hidden nomination keeps its emoji, one deleted for good lets it go. An undo or «Restore» of a nomination whose emoji somebody took meanwhile brings the nomination back
+without one. A release before #792 keeps the word in the book and has no rule for it: where a book says one emoji twice, the nomination that was given it has it, then
+the one that is higher on the page.
+
 **Model checks (#778).** Administrators use `POST /api/nominations/check`. Use `action: start` with the current
 `revision`, a list of `participants`, either a list of `nominations` or a single `task`, and `when` set to `now` or
 `night`. Use `action: stop` with the current check `number`, or `action: night` with a boolean `enabled`.
@@ -1476,6 +1491,29 @@ build normally. The next ordinary start and the saved boot command keep their us
 The offer gives `logFile` for known options that tell the engine to open a log file itself. It gives
 `quietScout` if a quiet run needs a newer scout or the version is unknown. Ordinary runs need no upgrade.
 Check any custom command for additional output destinations before using private tasks.
+
+**Who is first (#792).** `nominations/places.rs` counts the first three places of each nomination, once, over the page a person reads (`Judging::seen`, `Book::page`,
+`Benchmarks::nominations`). /benchmarks and the list of a machine's builds both take them from there, and no page counts its own.
+
+- A nomination with tasks goes by them, in the order of the rows: the solved, the judges' mean, the time. A place is for whoever passed the threshold. A result of an
+  older version of the engine keeps its place.
+- A nomination without tasks goes by the numbers of its site. A site knows a model and not its builds, so a model has one place there. The build that has it is one that
+  is still here, and of those the one that is higher at the caravan's own tasks.
+- The last of those compared has no place: of two there is a first alone, of three a first and a second, and one alone has none.
+- Plain and with a loop are two participants. Hidden ones and those whose answers all wait for judges are not compared.
+- One file may be in several builds. A participant is the one that runs as it did (`Book::people`): with its file, its engine, its reasoning and as many passes, or with
+  the loop inside the file whose count a person named (`Book::same_loop`). Of several such, and where there is none, it is the one in its former cell. Its emoji stands at
+  that build, and by the engine of that build its results are out of date.
+
+| Where it is told | What it says |
+|---|---|
+| `scores[nomination].scores[].place` | 1, 2 or 3 beside the score, by our own tasks. Without a place there is no field |
+| `sources[site].order` | The participants the site has numbers of, one a model, the best first |
+| `GET /api/nominations/places` | The answer for the list of builds, a few kilobytes: `nominations` that have an emoji (`own` for our tasks, `compared` for how many were compared), and `builds` by cell with the places of each: `place`, `passes`, and `solved` of `asked` with `mean`, or `number` |
+
+`GET /api/nominations/places` has no tasks, no marks and not a word of the judges. A build with two of the three places in one nomination, plain and with a loop, has
+the better one alone there. A build that is gone has its place on /benchmarks and none in that answer: its cell may be another build's by now. An agent gets neither the
+field `place` nor `order` nor the address: it may be a judge tomorrow.
 
 **One name.** `naming.rs` decides whose scores a model can carry. Check the folder's repository and each base
 on the way in this order, up to two steps away.

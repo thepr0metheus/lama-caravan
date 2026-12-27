@@ -19452,6 +19452,19 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "nominations": {
+                      "type": "object",
+                      "description": "Keyed by ID.",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "emoji": {
+                            "type": "string",
+                            "description": "Its emoji, empty where it has none. No two nominations have the same."
+                          }
+                        }
+                      }
+                    },
                     "sources": {
                       "type": "object",
                       "description": "Keyed by nomination.source.",
@@ -19777,6 +19790,12 @@
                                     "wait",
                                     "none"
                                   ]
+                                },
+                                "place": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 3,
+                                  "description": "Its place by our tasks. Only a participant that passed has one, and the last of those compared never does."
                                 }
                               }
                             }
@@ -19828,6 +19847,114 @@
           "viewer"
         ],
         "description": "`unidentified` names the participants whose card on Hugging Face has not come (`reading`, `no_answer` or `no_page`), and when it is asked for again."
+      }
+    },
+    "/api/nominations/places": {
+      "get": {
+        "operationId": "get_api_nominations_places",
+        "summary": "Read who has the first three places in each nomination, by assembly",
+        "tags": [
+          "benchmarks"
+        ],
+        "responses": {
+          "200": {
+            "description": "Nominations with an emoji and the places of the assemblies in them. No task, no mark and no word of a judge.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nominations": {
+                      "type": "array",
+                      "description": "In the order of the page. A hidden nomination and one without an emoji are left out.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "emoji": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "Only where a person named it. The page has words of its own for the first twelve."
+                          },
+                          "own": {
+                            "type": "boolean",
+                            "description": "The places go by our tasks. Otherwise they go by the numbers of the site."
+                          },
+                          "compared": {
+                            "type": "integer",
+                            "description": "How many participants were compared, or how many models where the numbers are of a site. The last of them has no place."
+                          }
+                        }
+                      }
+                    },
+                    "builds": {
+                      "type": "object",
+                      "description": "Cell ID to the places of its assembly, the first ones first and then in the order of the nominations. An assembly without a place is left out.",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "nomination": {
+                              "type": "string"
+                            },
+                            "place": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 3
+                            },
+                            "passes": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "description": "The layer repetition count of the participant that took the place, 0 for the plain one. Null where it is unknown."
+                            },
+                            "builtIn": {
+                              "type": "boolean",
+                              "description": "The repetition is in the model file."
+                            },
+                            "solved": {
+                              "type": "integer"
+                            },
+                            "asked": {
+                              "type": "integer"
+                            },
+                            "mean": {
+                              "type": "number",
+                              "description": "The judges' mean, from 0 to 10, where they have scored it."
+                            },
+                            "number": {
+                              "type": "number",
+                              "description": "The number of the site, in the place of solved and asked."
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin",
+          "viewer"
+        ],
+        "description": "Counted over what GET /api/nominations tells a person now, so a round of judges that is not over does not show. Agents have no such address."
       }
     },
     "/api/nominations/save": {
@@ -19888,6 +20015,10 @@
                       "judges"
                     ],
                     "description": "How answers are checked. answer: the caravan compares them with the task's answer. judges: judges score them by the task's rule, without knowing whose an answer is. A nomination without the word is answer. The overall one (all) has none."
+                  },
+                  "emoji": {
+                    "type": "string",
+                    "description": "One emoji for the nomination, or an empty text to take its own away. An emoji of another nomination, a hidden one too, is refused with nominationEmojiTaken, and its `nomination` says whose it is."
                   }
                 },
                 "required": [
@@ -21715,6 +21846,19 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "nominations": {
+                      "type": "object",
+                      "description": "Keyed by ID.",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "emoji": {
+                            "type": "string",
+                            "description": "Its emoji, empty where it has none. No two nominations have the same."
+                          }
+                        }
+                      }
+                    },
                     "sources": {
                       "type": "object",
                       "description": "Keyed by nomination.source.",
@@ -21885,6 +22029,10 @@
                       "judges"
                     ],
                     "description": "How answers are checked. answer: the caravan compares them with the task's answer. judges: judges score them by the task's rule, without knowing whose an answer is. A nomination without the word is answer. The overall one (all) has none."
+                  },
+                  "emoji": {
+                    "type": "string",
+                    "description": "One emoji for the nomination, or an empty text to take its own away. An emoji of another nomination, a hidden one too, is refused with nominationEmojiTaken, and its `nomination` says whose it is."
                   }
                 },
                 "required": [
@@ -21919,7 +22067,7 @@
         "x-caravan-agent-actions": [
           "nominations.write"
         ],
-        "description": "Create a nomination by providing a name or change an existing one by id. Send the current revision. Set hidden to true to hide it. Permanent deletion and undo are administrator actions. Requires nominations.write."
+        "description": "Create a nomination by providing a name or change an existing one by id. Send the current revision. Set hidden to true to hide it. Set emoji to one emoji that no other nomination has, or to an empty text to take it away. Permanent deletion and undo are administrator actions. Requires nominations.write."
       }
     },
     "/api/agent/nominations/tasks": {
@@ -25759,6 +25907,13 @@
               "type": "number"
             },
             "description": "Participant ID to score. For WebDev, estimated wins out of 100 against the reference."
+          },
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Participant IDs, the best number first and one for each model: a build that is not removed, the one that is higher by our tasks. An agent is not told it."
           },
           "ratings": {
             "type": "object",

@@ -2671,7 +2671,7 @@ BREAKAGES = {
         ([], "static/js/machine-builds-row.js", "    else if (last.from !== null) Object.assign(", "    else Object.assign("),
         ([], "static/js/machine-builds-row.js", "      if (row.build.time) this.clock(row);\n", ""),
         ([], "static/js/machine-builds-row.js", '{ still: this.html(row, { label: "", title: "", time: "" }),', "{ still: this.html(row),"),
-        ([], "static/js/machine-builds-row.js", "    if (grown.textContent !== time) grown.textContent = time;\n", "    grown.textContent = time;\n"),
+        ([], "static/js/machine-builds-row.js", "    if (grown.textContent !== time) {\n", "    {\n"),
         ([], "static/js/machine-builds-list.js", "map.node.online !== false && ", ""),
         ([], "static/js/machine-builds-list.js", "time: member ? { began,", "time: true ? { began,"),
     ],

@@ -115,3 +115,54 @@ fn a_mean_is_closed_with_the_names_it_stands_under() {
         "the keys are taken back, and the scores are as they were"
     );
 }
+
+/// The list of builds is told who is the first when the names are open, and nothing before: neither by the scores that are in nor by the round that is over (#792).
+#[test]
+fn the_builds_have_their_places_when_the_names_open() {
+    let s = Stand::answered("judges-places");
+    let people = SECONDS.map(|(person, _)| person);
+    let cells = ["c12345671", "c12345672", "c12345673", "c12345674"];
+    let mut slots = json!({});
+    for (cell, person) in cells.iter().zip(people) {
+        slots[cell] = json!({"config":{"RUNNER":"llama-server","MODEL_FILE":format!("Lake-{person}/default/{person}.gguf")}});
+    }
+    s.app.admin.change(|doc| {
+        doc.insert("topology".into(), json!({"onDemandGroups":{"g":{"hostId":"test","cellIds":cells}},"serverSlots":slots}));
+    });
+    let builds = s.page(&s.admin)["builds"].clone();
+    s.book(|book| {
+        for (person, seconds) in SECONDS {
+            book["results"][person][&s.task]["seconds"] = json!(seconds);
+        }
+        for (cell, person) in cells.iter().zip(people) {
+            for field in ["file", "engine", "thinking"] {
+                book["participants"][person][field] = builds[cell][field].clone();
+            }
+        }
+    });
+    let told = || {
+        let (status, places) = s.call(&s.viewer, "GET", "/api/nominations/places", None);
+        assert_eq!(status, 200, "{places}");
+        places
+    };
+    let before = told();
+    assert_eq!(before["builds"], json!({}), "every answer waits for the judges");
+    for (at, judge) in s.trial().iter().enumerate() {
+        assert_eq!(judge.judge(at).0, 200);
+        assert_eq!(told(), before, "{} done, and the names are shut", at + 1);
+    }
+    names(&s);
+    let after = told();
+    let places = |cell: &str| -> Vec<(&str, u64)> {
+        let rows = after["builds"][cell].as_array().unwrap();
+        rows.iter().map(|row| (row["nomination"].as_str().unwrap(), row["place"].as_u64().unwrap())).collect()
+    };
+    let [amber, birch, cedar, dune] = cells.map(places);
+    assert_eq!(amber, [("review", 1), ("all", 2)], "by the judges it is the first, and overall another was faster");
+    assert_eq!((birch, cedar), (vec![("review", 3)], vec![("review", 2), ("all", 3)]));
+    assert_eq!(dune, [("all", 1)]);
+    assert_eq!(after["builds"][cells[0]][0]["mean"].as_f64().map(|mean| (mean * 10.0).round()), Some(87.0));
+    for private in ["Ada", "Star 6", "says of", "said", "score"] {
+        assert!(!after.to_string().contains(private), "{private}: {after}");
+    }
+}

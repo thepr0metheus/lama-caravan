@@ -11,7 +11,7 @@ import { NominationList } from "./static/js/nomination-list.js";
 const data = {
   nominations: { code:{id:"code", order:2}, hidden:{id:"hidden",order:4,hidden:true}, all:{id:"all", order:0}, front:{id:"front",order:3,source:"outside"} },
   participants: {a:{id:"a",name:"Blue",passes:0},b:{id:"b",name:"Blue",passes:3},c:{id:"c",name:"Blue II",passes:0},d:{id:"d",hidden:true},e:{id:"e",builtIn:true,passes:null},f:{id:"f",passes:null}},
-  models:{a:1,c:1}, sources:{outside:{numbers:{a:23,c:23}}},
+  models:{a:1,c:1}, sources:{outside:{numbers:{a:23,c:23},order:["a"]}},
   scores:{}, tasks:{}, results:{}
 };
 const row={total:17,need:4,fresh:1,scores:[{participant:"b",solved:6,state:"yes"},{participant:"a",solved:6,state:"yes"},{participant:"c",solved:3,state:"no"},{participant:"e",solved:0,state:"none"}],pairs:[{plain:"a",repeated:"b",delta:-1,common:3}]};
@@ -23,11 +23,11 @@ assert.equal(all.row("code").best.participant,"b");
 assert.equal(all.row("code").same,1);
 assert.equal(all.row("code").passed,2);
 assert.equal(all.row("front").external.length,1);
-// The external-only row has no tasks. Select its representative by all local tasks.
-const dup = new NominationList({...data,models:{d:1,c:1,a:1,b:1},
-  sources:{outside:{numbers:{d:99,c:36,a:36,b:36},ratings:{a:1412}}},
-  scores:{...data.scores,all:{...row,scores:[{participant:"a",asked:2},{participant:"c",asked:0}]}}},"all");
-assert.deepEqual(dup.row("front").external,[{id:"a",number:36,rating:1412}]);
+// The controller says which build stands for a model and in what order they go (#792). The page leaves out only whom its filter leaves out.
+const site={numbers:{a:36,b:40,c:36},ratings:{a:1412},order:["b","c","a"]};
+assert.deepEqual(all.external(site),[{id:"b",number:40,rating:undefined},{id:"c",number:36,rating:undefined},{id:"a",number:36,rating:1412}]);
+assert.deepEqual(list("plain").external(site).map(one=>one.id),["c","a"]);
+assert.deepEqual([all.external(undefined),all.external({numbers:{},order:[]})],[[],[]]);
 assert.equal(all.people.length,5);
 assert.deepEqual(list("plain").people.map(p=>p.id),["a","c"]);
 assert.deepEqual(list("repeat").people.map(p=>p.id),["b","e"]);
@@ -50,7 +50,7 @@ const manual=new NominationList({...data,participants:{
   fifth:{...base,id:"auto",cell:"fifth",auto:true}
 }},"repeat");
 assert.deepEqual(manual.available().map(b=>b.cell),["second","third"]);
-console.log("Nominations: filters, ties, pairs, one external reading per model OK");
+console.log("Nominations: filters, ties, pairs, the order of the external readings OK");
 import { NominationEdit } from "./static/js/nomination-edit.js";
 const calls=[];
 const write=async (op,b)=>{

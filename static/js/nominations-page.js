@@ -3,6 +3,7 @@ import { HeaderFit } from "./header-fit.js";
 import { applyLanguage, applyTheme, initLanguage, onLangChange, setupLangSelect, t } from "./i18n.js";
 import { api, fillVersionChipFromHealth, markPageState, toast } from "./utils.js";
 import { NominationAnswers } from "./nomination-answers.js";
+import { NominationEmoji } from "./nomination-emoji.js";
 import { NominationWindow } from "./nomination-window.js";
 import { NominationRows } from "./nomination-rows.js";
 import { NominationUnidentified } from "./nomination-unidentified.js";
@@ -20,6 +21,7 @@ export class NominationsPage {
     this.editor = new NominationWindow(this);
     this.answers = new NominationAnswers(this);
     this.unidentified = new NominationUnidentified(this);
+    this.emoji = new NominationEmoji(this);
   }
 
   async start() {
@@ -148,6 +150,7 @@ export class NominationsPage {
         menu.querySelector("summary").focus({preventScroll:true});
       }
       if (!this.admin) return;
+      if (action === "emoji") return this.emoji.toggle(value);
       const choice = this.rows.check.choice(action,value);
       const starts = choice || (action === "night" && !this.data.check.enabled);
       if (starts && this.data.answers && !await this.answers.password.ready()) return;
@@ -245,6 +248,7 @@ export class NominationsPage {
     // Nothing can be scrolled over the top of the page: what has gone from there is left blank, until the page is scrolled. A press leaves no more of it than there was.
     if (to < 0) this.root.style.paddingTop = `${pressed ? Math.min(blank, -to) : -to}px`;
     window.scrollTo(0,to);
+    this.emoji.painted();
   }
 
   focus(action, value) {

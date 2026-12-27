@@ -578,13 +578,18 @@ fn a_check_goes_to_the_version_of_the_page_and_its_mark_is_not_outdated() -> Res
     };
     assert_eq!(page(&book, &builds), (json!("v2"), json!(true)));
     assert_eq!(offer(&book, &builds, true), "second", "the version of the page, and not the first of the two");
-    // With other passes on its line it goes by a start of the check's own, and its version goes before the line of the other one.
+    // With other passes on its line it does not run as the participant did, and the other one does: the page names that one, and the check goes there (#792).
     builds["second"]["passes"] = json!(2);
-    assert_eq!(offer(&book, &builds, true), "second");
-    assert_eq!(offer(&book, &builds, false), "first", "it takes no other number");
+    assert_eq!((page(&book, &builds).0, offer(&book, &builds, true)), (json!("v1"), json!("first")));
     builds["second"]["passes"] = json!(0);
     builds["second"]["checkRefusal"] = json!("logFile");
     assert_eq!(offer(&book, &builds, true), "first", "it cannot be asked as it is");
+    // A third one of its version has other passes on its line: it goes by a start of the check's own, and its version goes before the line of the first.
+    let mut three = builds.clone();
+    three["third"] = build("third", "v2");
+    three["third"]["passes"] = json!(2);
+    assert_eq!(offer(&book, &three, true), "third");
+    assert_eq!(offer(&book, &three, false), "first", "it takes no other number");
     builds["second"]["checkRefusal"] = Value::Null;
     builds["second"]["auto"] = json!(false);
     assert_eq!(offer(&book, &builds, true), "first", "it is in no group any more");

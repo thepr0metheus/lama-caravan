@@ -33,7 +33,7 @@ class Shelf(Fleet):
                            dict(id=2, action="undo", by=by, at=110000, added=0, removed=0, participant="p1", undone=1, categories=["count"]),
                            dict(id=3, action="tasks", by=by, at=120000, added=5, removed=12, categories=["code"]), dict(id=4, action="undo", by=by, at=130000, added=12, removed=5, undone=3, categories=["code"])]
         data["nominations"]["count"]["last"], data["nominations"]["code"]["last"] = data["changes"][1], data["changes"][3]
-        data["sources"] = {"arena_webdev": dict(at=100000, numbers={"p0": 53, "p2": 41})}
+        data["sources"] = {"arena_webdev": dict(at=100000, numbers={"p0": 53, "p2": 41}, order=["p0", "p2"])}
         data["results"] = {person: {id_: dict(mark="yes" if (at * 7 + n * 3) % 5 else "no", seconds=2 + at, version="2")
                                     for n, (id_, task) in enumerate(data["tasks"].items()) if task["nomination"] not in ("tale",)}
                            for at, person in enumerate(data["participants"]) if at < people - 2}
@@ -228,13 +228,13 @@ class Reader(Person):
         print("the head of a row OK")
 
     def keys(self):
-        """The row, the number and the two buttons are pressed apart, by Tab and Enter alone."""
+        """The emoji (#792), the row, the number and the two buttons are pressed apart, by Tab and Enter alone."""
         self.open("ru")
         self.chrome.eval(f"document.querySelector('{self.open_('all')}').focus()")
         def tab():
             self.chrome.key("Tab", 9)
             return self.chrome.eval("[document.activeElement.dataset.do,document.activeElement.dataset.value]")
-        self.expect("Tab from row to row", [tab() for _ in range(3)], [["tasks", "all"], ["open", "count"], ["tasks", "count"]])
+        self.expect("Tab from row to row", [tab() for _ in range(4)], [["tasks", "all"], ["emoji", "count"], ["open", "count"], ["tasks", "count"]])
         self.enter()
         self.expect("Enter on the number", [self.now(), self.chrome.eval("document.activeElement.dataset.do")], [["count", "tasks", ""], "tasks"])
         stops = [tab() for _ in range(5)]

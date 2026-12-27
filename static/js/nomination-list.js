@@ -6,7 +6,6 @@ export class NominationList {
     this.mode = mode;
     this.people = Object.values(data.participants).filter(p => !p.hidden && this.includes(p));
     this.ids = new Set(this.people.map(p => p.id));
-    this.checked = new Set((data.scores.all?.scores || []).filter(s => s.asked > 0).map(s => s.participant));
     // Whoever of these has an answer that is checked, and of them those that gave it on another version of their engine.
     const tried = (data.scores.all?.scores || Object.values(data.scores).flatMap(row => row.scores)).filter(s => s.asked && this.ids.has(s.participant));
     const named = scores => [...new Set(scores.map(s => s.participant))];
@@ -50,18 +49,9 @@ export class NominationList {
     return { ...n, ...scores, tested, best, passed, same, untested, waits, site: source, external: this.external(source) };
   }
 
+  /** The numbers of a site in the order the controller gives them: one row a model, by its best build here (`Places`). */
   external(site) {
-    const rows = new Map();
-    for (const [id, number] of Object.entries(site?.numbers || {})) {
-      if (!this.ids.has(id)) continue;
-      const key = this.data.models[id];
-      if (!key) continue;
-      const first = rows.get(key);
-      if (!first || (!this.checked.has(first.id) && this.checked.has(id))) {
-        rows.set(key, { id, number, rating: site.ratings?.[id] });
-      }
-    }
-    return [...rows.values()].sort((a, b) => b.number - a.number);
+    return (site?.order ?? []).filter(id => this.ids.has(id)).map(id => ({ id, number: site.numbers[id], rating: site.ratings?.[id] }));
   }
 
   tasks(id) {

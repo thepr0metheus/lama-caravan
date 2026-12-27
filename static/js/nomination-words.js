@@ -56,8 +56,9 @@ export class NominationWords {
     if (p.passes == null) return `<small>${t("nomUnknown")}</small>`;
     return plain ? `<i class="nm-plain">${t("nomOrdinary")}</i>` : "";
   }
-  person(p, detail = "") {
-    return `<span class="nm-person"><b>${esc(p.name)}</b>${this.badge(p)}${detail ? `<small>${esc(detail)}</small>` : ""}</span>`;
+  /** `before`: what stands before the name, as markup. */
+  person(p, detail = "", before = "") {
+    return `<span class="nm-person">${before}<b>${esc(p.name)}</b>${this.badge(p)}${detail ? `<small>${esc(detail)}</small>` : ""}</span>`;
   }
   date(at) { return Dating.of(lang).date(at); }
   by(change) { return [change.by.name || change.by.user, this.date(change.at)]; }
@@ -80,10 +81,12 @@ export class NominationWords {
   /** What a participant has come to in a category, as markup: the judges' mean where they gave it scores, else the solved of those asked. The controller tells the mean as it is read,
    *  for its rows go by the solved first and by that mean then: the hint says both. */
   result(score) {
-    if (score.mean === undefined) return esc(this.ratio(score));
+    if (score.mean === undefined) return esc(this.came(score));
     const hint = t("nomMeanHint",{a:score.solved,b:score.asked,n:Counting.of(lang).figure(score.mean)});
-    return `<bdi title="${esc(hint)}">${esc(t("nomMean",{n:score.mean}))}</bdi>`;
+    return `<bdi title="${esc(hint)}">${esc(this.came(score))}</bdi>`;
   }
+  /** The same in words alone, and the `number` of a site for whoever has a place by it. */
+  came(score) { return score.number !== undefined ? this.points(score.number) : score.mean === undefined ? this.ratio(score) : t("nomMean",{n:score.mean}); }
   /** `points`: by how many the judges' mean differs. It is said where the two have solved as many. */
   delta(pair, points = 0) {
     const n = pair.delta;

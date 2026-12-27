@@ -14,6 +14,12 @@ class InterfaceIcons:
     MARK = re.compile(r"[\U0001F000-\U0001FAFFⅡ↗↩↪↳⇄↟↥↶↺↻⇅⇈⇢⇣⇪⊘⊞⊟⋮⋯⎘⏏⏰⏱⏳⏸⏹⏻ⓘ■▢▤▲▴▶▸▼▾◇○◌●☁★☆☕☰♥⚖⚙⚠⚡⛔✍✎✓✕✗✱❄❤➕⟳⠿⤓⤢⧉⬆⬇＋]")
     CONTROL = re.compile(r'>…</button>|<button[^>]*>[←→↑↓]|[←→]</a>|pbChipYielding: "[↑↓]')
     LANGUAGES = (("English", "☕"), ("中文", "🐼"), ("Español", "🥘"), ("Deutsch", "🥨"), ("Русский", "🪆"), ("العربية", "🕌"))
+    # The emoji of the categories of /benchmarks: the ready ones in the choice, as they stand there, and what the first twelve categories have (#792).
+    READY = ("🧠🧮🧩💻🎨⚙️👔🐞", "👆🏁😇📚🏆🎯🔬🧰", "🪆📜🖼️🌐🎓🕵️⚡🔥", "🚀🛡️🗣️🎧📷🧪🗂️💡")
+    CATEGORIES = (("all", "aa_index", "🧠"), ("count", "critpt", "🧮"), ("logic", "livebench_reasoning", "🧩"), ("code", "livebench_coding", "💻"),
+                  ("front", "arena_webdev", "🎨"), ("back", "terminal41", "⚙️"), ("boss", "automation", "👔"), ("review", "kodus", "🐞"),
+                  ("computer", "livebench_browser", "👆"), ("finish", "livebench_agentic", "🏁"), ("honest", "omniscience", "😇"),
+                  ("research", "livebench_research", "📚"))
     # Signatures, not whole files. A second icon on the same line must still fail.
     PRESERVED = {
         "page_shell.html": ('<h1>&#129433; LAMA CARAVAN</h1>',),
@@ -24,6 +30,9 @@ class InterfaceIcons:
         "i18n-data.js": tuple(f'label: "{label}", emoji: "{picture}"' for label, picture in LANGUAGES),
         "hf-text.js": tuple(f'"{label}", "{picture}"' for label, picture in LANGUAGES),
         "system.html": ('<span class="sys-tab-ico" aria-hidden="true">⚡</span><span class="sys-tab-label">vLLM',),
+        # The owner's second exception (#792, 2026-12-27): an emoji for each category. The two tables above and no other line of the caravan.
+        "nomination-emoji.js": tuple(", ".join(f'"{one}"' for one in re.findall(r".\uFE0F?", row)) + "," for row in READY),
+        "nominations/mod.rs": tuple(f'("{id}", "{source}", "{emoji}",' for id, source, emoji in CATEGORIES),
     }
 
     @classmethod
@@ -33,7 +42,7 @@ class InterfaceIcons:
             if line.lstrip().startswith("//"):
                 continue
             line = re.split(r"\s+//\s", line, maxsplit=1)[0]
-            for pattern in cls.PRESERVED.get(file.name, ()):
+            for pattern in cls.PRESERVED.get(file.name, ()) or cls.PRESERVED.get(f"{file.parent.name}/{file.name}", ()):
                 line = line.replace(pattern, "", 1)
             line = html.unescape(re.sub(r"\\u(?:\{([0-9a-fA-F]+)\}|([0-9a-fA-F]{4}))",
                                         lambda m: chr(int(m[1] or m[2], 16)), line))
@@ -137,13 +146,20 @@ console.log("Real SVG, routing, history, incidents, six dictionaries, ratings, n
             if not list(cls.scan(Path("sample.js"), sample)):
                 raise AssertionError(sample)
         for file, sample in (("i18n-data.js", 'label: "Русский", emoji: "🎎"'), ("i18n-data.js", 'label: "Русский", emoji: "🪆", mark: "🪆"'),
-                             ("hf-text.js", '["ru", "Русский", "🥨"]'), ("onboarding-tours.js", 'label: "Русский", emoji: "🪆"')):
+                             ("hf-text.js", '["ru", "Русский", "🥨"]'), ("onboarding-tours.js", 'label: "Русский", emoji: "🪆"'),
+                             ("nomination-emoji.js", '"🚀", "🛡️", "🗣️", "🎧", "📷", "🧪", "🗂️", "🎉",'),
+                             ("nomination-emoji.js", cls.PRESERVED["nomination-emoji.js"][0] + ' "🎉",'),
+                             ("nomination-rows.js", cls.PRESERVED["nomination-emoji.js"][0]),
+                             ("nominations/mod.rs", '("all", "aa_index", "🚀", "Overall intelligence", "")'),
+                             ("nominations/mod.rs", '("all", "aa_index", "🧠", "Overall intelligence 🧠", "")'),
+                             ("benchmarks/mod.rs", '("all", "aa_index", "🧠", "Overall intelligence", "")')):
             if not list(cls.scan(Path(file), sample)):
                 raise AssertionError(f"{file}: {sample}")
         files = [p for p in (cls.ROOT / "static").rglob("*") if p.suffix in {".html", ".css", ".js", ".mjs"}]
         admin = cls.ROOT / "rust/crates/admin/src"
         files.extend(admin / path for path in ("web/page_shell.html", "proxies/stats.rs",
-                                               "monitoring/incidents.rs", "cloud/subscription.rs", "config/field_help.json"))
+                                               "monitoring/incidents.rs", "cloud/subscription.rs", "config/field_help.json",
+                                               "nominations/mod.rs"))
         failures = [hit for p in sorted(files) for hit in cls.scan(p.relative_to(cls.ROOT), p.read_text(encoding="utf-8"))]
         if failures:
             print("\n".join(failures))

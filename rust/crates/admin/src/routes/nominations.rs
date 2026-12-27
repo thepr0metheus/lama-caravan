@@ -3,7 +3,7 @@ use super::engine_ids::EngineIdRoutes;
 use crate::app::App;
 use crate::domain::author::Author;
 use crate::nominations::checks::Checks;
-use crate::nominations::{Answers, Book, Builds, Change, Judging, Spoiled};
+use crate::nominations::{Answers, Book, Builds, Change, Judging, Places, Spoiled};
 use crate::web::{Exchange, Routes};
 use plumbing::Log;
 use rules::AppError;
@@ -13,7 +13,7 @@ pub(super) struct NominationRoutes;
 
 impl NominationRoutes {
     pub(super) const ROUTES: Routes = Routes {
-        get: &[("/api/nominations", Self::list)],
+        get: &[("/api/nominations", Self::list), ("/api/nominations/places", Self::places)],
         post: &[
             ("/api/nominations/check", Self::write),
             ("/api/nominations/save", Self::write),
@@ -43,6 +43,8 @@ impl NominationRoutes {
             let judging = judging.page(&book, &seen, fields.get("participants").unwrap_or(&Value::Null), whole, now);
             fields.insert("judging".to_string(), judging);
             fields.insert("answers".to_string(), Answers::of(app).page(&book));
+            // An agent may be a judge tomorrow, and is not told who is the first now.
+            Places::mark(&mut page);
         }
         Ok(page)
     }
@@ -57,6 +59,15 @@ impl NominationRoutes {
 
     fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
         h.ok_compact(&Self::page(app, false, !h.reads_less())?);
+        Ok(())
+    }
+
+    /// Who has the first places, for the list of a machine's builds: counted over what a person reads now, so a round of judges that is still on does not show in it.
+    fn places(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
+        let book = Judging::of(app).seen(Book::read(&app.nominations)?, false, app.now_whole());
+        let mut page = Book::page(&book, &Builds::snapshot(app), false);
+        crate::benchmarks::Benchmarks::of(app).nominations(&mut page);
+        h.ok_compact(&Places::of(&page).answer());
         Ok(())
     }
 

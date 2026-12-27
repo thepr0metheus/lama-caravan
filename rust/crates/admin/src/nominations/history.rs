@@ -1,5 +1,5 @@
 //! Keep inverse edits private. Permanent removal also discards the inverses that could bring a question back.
-use super::{Book, Change};
+use super::{Book, Change, emoji::Emojis};
 use rules::AppError;
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashSet};
@@ -209,7 +209,11 @@ impl Change<'_> {
             self.entry["participant"] = p.clone();
         }
         let before = c["before"].clone();
-        for section in ["nominations", "tasks", "participants"] {
+        for (id, v) in before["nominations"].as_object().into_iter().flatten() {
+            let row = Emojis::of(self.book).returned(id, v.clone());
+            self.put("nominations", id, row)?;
+        }
+        for section in ["tasks", "participants"] {
             for (id, v) in before[section].as_object().into_iter().flatten() {
                 self.put(section, id, v.clone())?;
             }

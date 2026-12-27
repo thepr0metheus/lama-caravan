@@ -195,11 +195,20 @@ PINS = [
       const now=at(0), later=at(60), another=at(60,{gpuMem:{0:2048}}), stands=builds(page([cell("a","stopped",{facts,lastStop:{state:"known",at:NOW-60,from:NOW-600}})],{...read([g]),when:WHEN}))[0];
       const drawn=(row)=>{const log=[], attr={"aria-label":said(row)[0]}, part=(kept)=>new Proxy(kept,{set:(o,k,v)=>{log.push(k+"="+v);o[k]=v;return true}});
         const time=part({textContent:row.build.extra}), pick=Object.assign(part({title:said(row)[1]}),{getAttribute:k=>attr[k],setAttribute:(k,v)=>{log.push(k);attr[k]=v}}); log.length=0;
-        return {log,querySelector:sel=>sel===".build-when time"?time:sel===".build-pick"?pick:null}};
-      const el=drawn(now); now.live.write(el); const none=[...el.log]; later.live.write(el);""",
-     r"""[now.html===later.html,RackLegend.sumOf(now)===RackLegend.sumOf(later),RackLegend.sumOf(now)===RackLegend.sumOf(another),none,el.log.map(w=>w.split("=")[0]),el.log[0],stands.live===undefined]""",
-     '[false,true,false,[],["textContent","aria-label","title"],"textContent=since 10:03 PM · 11 min",true]',
-     "#737: the time that grows makes no other row of it: it is written into the row that stands, and only when a minute passed; negative: what else the row says still draws it anew; one that stands has nothing to write"),
+        const emoji={dataset:{fit:""}};
+        return {log,emoji,querySelectorAll:sel=>sel===".build-emoji[data-fit]"&&"fit" in emoji.dataset?[emoji]:[],querySelector:sel=>sel===".build-when time"?time:sel===".build-pick"?pick:null}};
+      const el=drawn(now), fits=()=>"fit" in el.emoji.dataset; now.live.write(el); const none=[...el.log,fits()]; later.live.write(el);""",
+     r"""[now.html===later.html,RackLegend.sumOf(now)===RackLegend.sumOf(later),RackLegend.sumOf(now)===RackLegend.sumOf(another),none,el.log.map(w=>w.split("=")[0]),el.log[0],fits(),stands.live===undefined]""",
+     '[false,true,false,[true],["textContent","aria-label","title"],"textContent=since 10:03 PM · 11 min",false,true]',
+     "#737: the time that grows makes no other row of it: it is written into the row that stands, and only when a minute passed; and the emoji beside it are measured again then (#792); negative: what else the row says still draws it anew; one that stands has nothing to write"),
+    ("winners", r"""const {BUILD_EMOJI}=await import("../static/js/build-emoji.js"), {setLang}=await import("../static/js/i18n.js"), was=WHEN.lang; await setLang("en");
+      const g=group("one",["a"]), rows=()=>builds(page([cell("a","stopped",{facts}),cell("b","running",{facts})],read([g]))), plain=rows().map(said), before=rows().map(r=>r.html.includes("build-emoji"));
+      const N=(id,emoji,own)=>({id,emoji,own,compared:9});
+      BUILD_EMOJI.take({nominations:[N("all","🧠",true),N("front","🎨",false),N("logic","🧩",true)], builds:{a:[{nomination:"all",place:1},{nomination:"front",place:1},{nomination:"logic",place:2}],b:[{nomination:"all",place:2}]}});
+      const [a,b]=rows(), told=said(a), inside=a.html.split('<span class="build-data">')[1].split("</button>")[0]; BUILD_EMOJI.take({nominations:[],builds:{}});""",
+     r"""[before,seen(inside),told[0],told[1]===plain[0][1],b.html.includes("build-emoji"),said(b)[0]===plain[1][0],rows().map(said).join()===plain.join()]""",
+     '[[false,false],"≈1.0 GiB 🧠 🎨 +0","Anna/River-Two-Full · Q4_K · a · Stopped · Anna · ≈1.0 GiB · 1st place: Overall intelligence, Frontend. 2nd place: Logic · When it was last stopped is not known",true,false,true,true]',
+     "#792: under the size of a build stand the emoji of what it is first in, and its accessible name says all its places; its hint says none, and a build that is first in nothing is as it was"),
     ("late_before_scout", """const g=group("one",["a"]);g.cells[0].run={state:"ready",card:0};
        const p=page([cell("a","running")],{...read([g]),waiting:true});""",
      """[builds(p)[0].phase,builds(p)[0].status===builds(p)[0].when.words,p.counts.running]""", '["unknown",true,0]',

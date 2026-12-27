@@ -87,6 +87,7 @@ class Placed {
   get parentElement() { return this.parent; }
   get nextSibling() { return this.parent?.childNodes[this.parent.childNodes.indexOf(this) + 1] || null; }
   remove() { if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((one) => one !== this); this.parent = null; }
+  replaceWith(node) { this.parent.insertBefore(node, this); this.remove(); }
 }
 
 class Words extends Placed {
@@ -239,6 +240,8 @@ export class El extends Placed {
   scrollIntoView() { this.doc.brought.push(this); }
   /** There is no layout here: a pin that needs one says where an element stands (`Page.placed`) and how wide it is (`Page.wide`). */
   getBoundingClientRect() { return { top: 0, bottom: 0, left: 0, right: 0, ...this.doc.placed?.(this) }; }
+  /** Every element stands on one line here. */
+  getClientRects() { return [this.getBoundingClientRect()]; }
   get offsetWidth() { return this.doc.wide?.(this) ?? 0; }
   get clientWidth() { return this.offsetWidth; }
 }

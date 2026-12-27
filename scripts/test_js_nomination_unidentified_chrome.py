@@ -27,7 +27,7 @@ class Waiting(Person):
         data = self.fleet.data
         data["nominations"]["logic"] = dict(id="logic", order=2, source="livebench_reasoning")
         data["scores"]["logic"] = dict(total=0, need=0, scored=[], fresh=0, scores=[], pairs=[])
-        data["sources"]["livebench_reasoning"] = self.site = dict(source="livebench", at=1798200000, error=None, loading=False, numbers={})
+        data["sources"]["livebench_reasoning"] = self.site = dict(source="livebench", at=1798200000, error=None, loading=False, numbers={}, order=[])
         for one, name in (("p0", "Otter-7B"), ("p2", "Heron-9B-with-a-name-of-its-very-own-that-goes-on-and-on"), ("p4", "Crane-1B")):
             data["participants"][one]["name"] = name
         server.said.update(self.fleet.said)
@@ -84,11 +84,11 @@ class Waiting(Person):
         first = self.reads()
         assert self.text(self.LEAD) == "оценки ещё читаются"
         self.says(None)
-        self.site["numbers"] = {"p0": 81.6}
+        self.site.update(numbers={"p0": 81.6}, order=["p0"])
         self.wait(f"document.querySelector('{self.LEAD}').innerText.includes('82')")
         time.sleep(3)
         assert self.reads() == first + 1, "one reading at the time named, and none after the models are known"
-        self.site["numbers"] = {}
+        self.site.update(numbers={}, order=[])
         again = time.time() + self.SOON
         self.says("no_answer", again)
         self.open("ru")

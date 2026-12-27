@@ -181,8 +181,9 @@ fn an_administrator_reads_every_secret_where_it_stands() {
         ("/api/model-notes", "engine-note model-comment model-note model-params"),
         (
             "/api/nominations",
-            "folder judge judge-model kept-answer nickname purpose question reference rule seat seat-model title",
+            "category folder judge judge-model kept-answer nickname purpose question reference rule seat seat-model title",
         ),
+        ("/api/nominations/places", "category"),
         ("/api/on-demand/groups", "group-failure group-history"),
         (
             "/api/settings/export",
@@ -235,7 +236,7 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
     // What the computer the test runs on does now moves by itself.
     let own = |place: &String| ["cpu.", "gpu.", "memory."].iter().any(|part| place.starts_with(part));
     lost.get_mut("/api/state").unwrap().retain(|place| !own(place));
-    let told: [(&str, &[&str]); 21] = [
+    let told: [(&str, &[&str]); 22] = [
         (
             "/api/agent-proxy-logs",
             &[
@@ -284,6 +285,7 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
             &[
                 "answers",
                 "nominations.code.meaning",
+                "nominations.n0.name",
                 "tasks.t1-1.title",
                 "tasks.t1-1.text",
                 "tasks.t1-1.answer",
@@ -300,6 +302,7 @@ fn a_viewer_loses_what_may_hold_a_key_and_nothing_beside_it() {
                 "judging.closed",
             ],
         ),
+        ("/api/nominations/places", &["nominations.name"]),
         ("/api/model-notes", &["comments.maker", "notes.maker", "params.maker", "runners.note"]),
         ("/api/on-demand/groups", &["groups.cells.run.error", "groups.cells.waits.error", "groups.switch.history.error"]),
         ("/api/state", &["config.API_KEY", "config.EXTRA_ARGS"]),

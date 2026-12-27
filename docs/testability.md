@@ -458,6 +458,9 @@ themselves.
 **boot**
 - `boot-error`
 
+**build**
+- `build-emoji`
+
 **builds**
 - `builds-search`
 
@@ -1454,6 +1457,7 @@ themselves.
 - `nom-best`
 - `nom-check-person`
 - `nom-detail`
+- `nom-emoji`
 - `nom-judges`
 - `nom-judges-refused`
 - `nom-judges-said`

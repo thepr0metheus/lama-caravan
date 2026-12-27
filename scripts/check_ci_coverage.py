@@ -40,6 +40,8 @@ EXEMPT = {
     "test_js_nominations_chrome.py",  # A real Chrome, four widths and six languages on /benchmarks (#777).
     "test_js_nomination_parts_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#784): the parts of an opened nomination, where it stands on the screen.
     "test_js_nomination_check_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#784): the bar of a check of the models and its window, seen and pressed.
+    "test_js_nomination_emoji_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#792): the emoji of a nomination and its choice, seen and pressed.
+    "test_js_build_emoji_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#792): the emoji of the winners in the drawer of builds, seen and pressed.
     "test_js_nomination_judges_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#779): the judges of a nomination and their windows, seen and pressed.
     "test_js_routing_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#754): Routing's tiles, rows and panel, seen and pressed.
     "test_js_step_carry_chrome.py",  # Same local Chrome requirement as test_js_build_focus (#764): Routing's rows and cards carried by a quick hand.

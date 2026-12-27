@@ -31,6 +31,7 @@ import { MachineCpu } from "./machine-cpu.js";
 import { MachineHeat } from "./machine-heat.js";
 import { TopologyAsk } from "./topology-ask.js";
 import { MACHINE_HEAD_LIVE, MachinePanes } from "./machine-head.js";
+import { MachineBuildsPanel } from "./machine-builds-panel.js";
 import { MACHINE_MODELS } from "./machine-models.js";
 import { MACHINE_BUILD } from "./machine-build.js";
 import { MACHINE_DRAG } from "./machine-plan.js";
@@ -231,8 +232,7 @@ export function renderTopology() {
   if (window.ROUTER_STANDALONE) POOL_BOARD.mount($("topologyProxies"));
 
   applyNodesViewMode();
-  // The main board shows each machine at a glance; a machine's own window, its whole card
-  // (board-view.js; the owner, 2026-10-11).
+  // The main board shows each machine at a glance; a machine's own window, its whole card (board-view.js; the owner, 2026-10-11).
   const llamaServersEl = $("topologyLlamaServers");
   // One engine editor stands in a build's Settings tab while that tab holds it (cell-settings.js, issue #197): the drawing may replace the host around
   // it, and the node — one, moved, never copied — goes back into it before the lists stand where they were scrolled to (#750).
@@ -244,11 +244,11 @@ export function renderTopology() {
     MACHINE_BUILD.mounted(document);
     // The row of a model picked off the list — an assembly pressed on the rack, a link — in the list's sight, its pane alone (issue #152).
     MACHINE_MODELS.mounted(document);
+    MachineBuildsPanel.settled(document);
     // The rack's figures and little charts come with the drawing, not with the next tick of the monitor.
     drawNodeTelemetry();
   }
-  // The cloud providers under the machines, each at a glance (provider-glances.js; the owner,
-  // 2026-10-12). A machine's own window has none.
+  // The cloud providers under the machines, each at a glance (provider-glances.js; the owner, 2026-10-12). A machine's own window has none.
   if (!BOARD_VIEW.isMachine) PROVIDER_GLANCES.mount($("boardProviderCards"), topology, { after: drawTopologyCables });
   if (BOARD_VIEW.isMachine) {
     // The window is named after its machine, in the tab and in the page's head: "Main board" there

@@ -751,6 +751,19 @@ PINS += [
      "Караван отказал в перезагрузке и в выключении своей машины — видны слова отказа, а не «отправлено»; negative: ответа нет вовсе — его машина и вправду уходит, и «отправлено» "
      "верно; о чужой машине обрыв связи — это обрыв"),
 ]
+# #792: the drawer of a machine's builds is drawn with the whole page too, and the emoji of its rows and the window over them have to hear of it: the lane is written by then.
+_DRAWER_TOLD = r"""await (async () => { const at = (name) => import(pathToFileURL(process.env.JS_ROOT + name).href), { BOARD_VIEW } = await at("/board-view.js"), { MachineBuildsPanel } = await at("/machine-builds-panel.js");
+  const held = [globalThis.__fields, st.topology, MachineBuildsPanel.settled], told = [];
+  const box = () => ({ innerHTML: "", hidden: false, dataset: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, setAttribute() {}, querySelector: () => null, querySelectorAll: () => [] });
+  const drawn = (machine) => { BOARD_VIEW.machine = machine; globalThis.__fields = { topologyLlamaServers: box(), topologyProxies: box(), toast: box() }; m.renderTopology(); return told.splice(0); };
+  MachineBuildsPanel.settled = (root) => told.push([root === document, globalThis.__fields.topologyLlamaServers.innerHTML !== ""]);
+  st.setTopology({ proxies: [], clients: [], routers: [], assignments: {}, nodes: [], hosts: [] }); const said = [drawn("h1"), drawn(null)];
+  BOARD_VIEW.machine = null; [globalThis.__fields, , MachineBuildsPanel.settled] = held; st.setTopology(held[1]); return said; })()"""
+PINS += [
+    ("the_drawer_of_builds_hears_of_the_whole_drawing",
+     '', _DRAWER_TOLD, '[[[true, true]], []]',
+     "страница машины нарисована целиком: ящик «Сборки» узнаёт об этом один раз и после того, как полоса записана; negative: на главной доске ящика нет"),
+]
 # #769: the lane of the clients while their file does not read. The entry's address stands among the consumers' cards (consumers.js), and "waiting for clients" under them.
 _CLIENTS_LANE = r"""(() => { const held = [globalThis.__fields, st.topology];
   const box = () => ({ innerHTML: "", hidden: false, dataset: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, setAttribute() {}, querySelector: () => null, querySelectorAll: () => [] });
